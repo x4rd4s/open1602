@@ -1301,6 +1301,9 @@ Engine::ColonyRate Engine::colony_rate(const AiPlayer& p, const City& home, std:
     r.island = *out.island;
     r.land = free_land(*out.island, MapCell::kNoCity, &r.land_percent);
     out.land = r.land;
+    // shortcut: the kind is judged on the island's free land, and the founded city's own claim can
+    // make it a colony at the landing (22 of 374 raw colonies in p29L); upgrade with a claim
+    // predictor in P3.
     out.colony = becomes_colony(p, nullptr, r.land, 0);
     if (!out.colony) {
         return out;
