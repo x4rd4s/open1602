@@ -138,6 +138,10 @@ class ReportTest(unittest.TestCase):
     def test_a_player_without_people_never_collapses(self):
         self.assertFalse(report.collapsed({10: (0, 0, 0), 20: (0, 0, 0)}))
 
+    def test_track_city_goods_end_before_the_classes(self):
+        log = report.parse_log("[ai 2 600s] track city 1/0 people 9 tax 1 cost 1 goods 4:0/0/0/8/0 classes 9/40/3\n")
+        self.assertEqual(list(log["dry"]), [(2, 1, 0, 4)])
+
 
 if __name__ == "__main__":
     unittest.main()
