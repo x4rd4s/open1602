@@ -1255,6 +1255,22 @@ Engine::RawColonyValue Engine::raw_colony_value(const AiPlayer& p, const City& h
     return out;
 }
 
+Engine::HomeBuildValue Engine::best_home_build(const AiPlayer& p) const {
+    const std::uint32_t horizon = m_world.balance().ai_budget_horizon_minutes;
+    const std::uint64_t now = now_ms();
+    HomeBuildValue best;
+    if (p.player < m_home_builds.size()) {
+        for (const HomeBuildValue& h : m_home_builds[p.player]) {
+            const bool recent = now - h.ms <= std::uint64_t{horizon} * kGoodsMinuteMs;
+            // h.gold / h.cost above best.gold / best.cost
+            if (recent && h.cost > 0 && h.gold > 0 && (best.cost == 0 || h.gold * best.cost > best.gold * h.cost)) {
+                best = h;
+            }
+        }
+    }
+    return best;
+}
+
 void Engine::log_colony_rates(const AiPlayer& p, std::span<const std::uint8_t> crops) {
     // P2.9, only the log: the patience rule on each candidate. A raw-material colony is
     // worth founding when its gold at the budget's horizon is above zero and, per gold of its cost,
@@ -1269,17 +1285,7 @@ void Engine::log_colony_rates(const AiPlayer& p, std::span<const std::uint8_t> c
         return;
     }
     const std::uint32_t horizon = m_world.balance().ai_budget_horizon_minutes;
-    const std::uint64_t now = now_ms();
-    HomeBuildValue best;
-    if (p.player < m_home_builds.size()) {
-        for (const HomeBuildValue& h : m_home_builds[p.player]) {
-            const bool recent = now - h.ms <= std::uint64_t{horizon} * kGoodsMinuteMs;
-            // h.gold / h.cost above best.gold / best.cost
-            if (recent && h.cost > 0 && h.gold > 0 && (best.cost == 0 || h.gold * best.cost > best.gold * h.cost)) {
-                best = h;
-            }
-        }
-    }
+    const HomeBuildValue best = best_home_build(p);
     const std::vector<LuxuryCrop> luxuries = luxury_crops(p);
     const auto& m = m_buildings.materials();
     for (const std::uint8_t crop : crops) {

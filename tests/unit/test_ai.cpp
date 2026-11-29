@@ -4035,6 +4035,41 @@ void build_hungry_town(sim::World& world, const assets::BuildingTable& buildings
 
 }  // namespace
 
+TEST_CASE("ai: a public building granted to a city's projection keeps its houses' class there (P3.2)") {
+    // The hungry town's settler house lacks a chapel, so the game lets it fall back to pioneers. With
+    // a chapel granted in its reach the projection's own steps keep it: the settlers stay longer.
+    const assets::BuildingTable buildings = hungry_town_table();
+    const assets::FigureTable figures = make_figures();
+    sim::World world{60, 60};
+    build_hungry_town(world, buildings);
+    sim::Simulation s(world, buildings, figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p;
+    p.player = kHuman;
+    const assets::BuildingType& chapel = *buildings.by_id(20803);
+    const sim::ai::ServiceGrant grant[] = {{sim::service_of(chapel), 16, 11, 2, 2, chapel.radius}};
+    const sim::ai::CityProjection with = engine.project_city(p, *world.city(0, 0), 20, {}, {}, grant);
+    const sim::ai::CityProjection without = engine.project_city(p, *world.city(0, 0), 20);
+    REQUIRE(with.minutes.size() == 20);
+    REQUIRE(without.minutes.size() == 20);
+    std::uint32_t kept = 0;
+    for (std::size_t m = 0; m < 20; ++m) {
+        const auto settlers = [&](const sim::ai::CityProjection& f) {
+            return f.minutes[m].inhabitants.size() > 1 ? f.minutes[m].inhabitants[1] : 0U;
+        };
+        CHECK(settlers(with) >= settlers(without));
+        kept += settlers(with) > settlers(without) ? 1U : 0U;
+    }
+    CHECK(kept > 0);
+    // A bit no class needs changes nothing.
+    const sim::ai::ServiceGrant none[] = {{sim::house_service::kGalgen, 16, 11, 2, 2, chapel.radius}};
+    const sim::ai::CityProjection idle = engine.project_city(p, *world.city(0, 0), 20, {}, {}, none);
+    for (std::size_t m = 0; m < 20; ++m) {
+        CHECK(idle.minutes[m].inhabitants == without.minutes[m].inhabitants);
+    }
+}
+
 TEST_CASE("ai: a city's projection is the game's own, minute by minute: stock, supply, growth and descents (P2.4)") {
     // A town of its own (a human player's, so that no computer builds in it): two pioneer houses
     // and a settler house by a market, no chapel, a little food. The game runs it for 20 minutes and

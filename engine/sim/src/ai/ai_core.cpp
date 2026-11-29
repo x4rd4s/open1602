@@ -378,6 +378,44 @@ void Engine::log_flows(const AiPlayer& p, const City& c, std::uint32_t minutes) 
     log(p, "track flows %u/%u%s", unsigned{c.island}, unsigned{c.index}, flows.c_str());
 }
 
+void Engine::log_rise_value(AiPlayer& p, const City& c, const assets::BuildingType& b, std::uint8_t slot,
+                            std::size_t cls) {
+    // P3.2: the rise a public building of the next class brings, from the copy's own ascent steps
+    // (project_city with its service granted), at the budget's horizon, and the colony patience rule's
+    // verdict on it (the same bar). Only the log.
+    // shortcut: placed at the town zone's middle (PB.3), as the site search comes after the decision;
+    // upgrade when the value is taken once the site is found.
+    if (!logging()) {
+        return;
+    }
+    const TownZone& z = land_use(p).zone;
+    if (!z.valid) {
+        return;
+    }
+    std::uint32_t w = 1;
+    std::uint32_t h = 1;
+    rotated_size(b, 0, w, h);
+    const ServiceGrant grant[] = {{service_of(b), z.cx, z.cy, w, h, b.radius}};
+    const std::uint32_t horizon = m_world.balance().ai_budget_horizon_minutes;
+    Commitment commit;
+    commit.cost = b.build_cost.money;
+    commit.upkeep = b.running_cost;
+    const ActionValue v = action_value(project_city(p, c, horizon, {}, {}, grant), project_city(p, c, horizon), commit);
+    const std::int64_t gold = v.gold.empty() ? 0 : v.gold[std::min<std::size_t>(horizon, v.gold.size() - 1)];
+    const HomeBuildValue best = best_home_build(p);
+    std::string people;
+    for (const std::int64_t n : v.people) {
+        people += " " + std::to_string(n);
+    }
+    log(p,
+        "rise value city %u/%u public %u for class %zu gold %lld cost %lld upkeep %lld home %lld/%lld verdict %s "
+        "people%s",
+        unsigned{c.island}, unsigned{c.index}, unsigned{slot}, cls, static_cast<long long>(gold),
+        static_cast<long long>(commit.cost), static_cast<long long>(commit.upkeep), static_cast<long long>(best.gold),
+        static_cast<long long>(best.cost), patience_name(patience(gold, commit.cost, best.gold, best.cost)),
+        people.c_str());
+}
+
 void Engine::log_value(const AiPlayer& p, const char* kind, const City& c, std::span<const Inflow> extra,
                        const Commitment& commit, const City* source, std::span<const Inflow> taken,
                        std::span<const Sheet::Producer* const> planned, const ColonyUpkeep* derived) const {

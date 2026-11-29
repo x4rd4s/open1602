@@ -3194,15 +3194,16 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
     const auto key = std::tuple{c->island, c->index, which};
     const auto held = [&](const char* why, unsigned ware) {
         if (gate == 0) {
-            return;
+            return false;
         }
         auto [it, fresh] = m_held_logged.try_emplace(key, why, ware);
         if (!fresh && std::string_view(it->second.first) == why && it->second.second == ware) {
-            return;
+            return false;
         }
         it->second = {why, ware};
         log(p, "city %u/%u: public %u for class %zu held %s ware %u", c->island, c->index, unsigned{which}, gate, why,
             ware);
+        return true;
     };
     if (!(s.count < n || (r->flags & def->flag) == 0)) {
         return false;
@@ -3220,7 +3221,9 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
         return false;
     }
     if (!affordable(p, *c, *b)) {
-        held("cost", 0);
+        if (held("cost", 0)) {
+            log_rise_value(p, *c, *b, which, gate);
+        }
         return false;
     }
     // Open1602: no costly public building (a church, a bath, a college) while the people already

@@ -188,6 +188,16 @@ struct TownStyle {
     std::int32_t block = 7;         ///< length of the roads that open new blocks
     std::int32_t field_margin = 0;  ///< tiles fields keep beyond the zone
 };
+/// Open1602 (P3.2): a public building planned at (x, y), w by h, whose service bit (service_of)
+/// the projection gives the city's houses in its reach (houses.hpp reaches) from the first minute.
+struct ServiceGrant {
+    assets::ServiceBits bit = 0;
+    std::int32_t x = 0;
+    std::int32_t y = 0;
+    std::uint32_t w = 1;
+    std::uint32_t h = 1;
+    std::uint8_t radius = 0;
+};
 /// Open1602 (P2.4): a computer city a minute ahead, as Engine::project_city runs it.
 struct ProjectedMinute {
     std::vector<std::uint32_t> stock;        ///< per ware of the city (City::goods), 1/32 t
@@ -530,7 +540,8 @@ public:
     /// action list builds with it, idle at their table rates (P2.7c). Compute only: nothing decides by it yet.
     [[nodiscard]] CityProjection project_city(const AiPlayer& p, const City& c, std::uint32_t minutes,
                                               std::span<const Inflow> extra = {},
-                                              std::span<const Sheet::Producer* const> planned = {}) const;
+                                              std::span<const Sheet::Producer* const> planned = {},
+                                              std::span<const ServiceGrant> grants = {}) const;
     /// Open1602: the place of the island with the most unclaimed land fields of `field` could take
     /// about it, near the city's markets (kFieldLandTiles at least); false without one. A crop's
     /// field counts only where it bears (tile_fertile_at), so dry ground claims no market (K3).
@@ -796,6 +807,10 @@ private:
     /// P2.7: for the log, what an action is worth to city `c`: its goods `extra` and its costs `commit`
     /// in action_value, at every ten minutes of the budget's horizon, beside the decision's line.
     /// With `source` (an own city the goods come from), its loss `taken` is added (add_value).
+    /// P3.2: what public building `b` of slot `slot`, which lets houses rise into class `cls`, is
+    /// worth to the city tended (`c`), placed at its town zone's middle: action_value at the budget's
+    /// horizon and the colony patience rule's verdict on it. Only the log.
+    void log_rise_value(AiPlayer& p, const City& c, const assets::BuildingType& b, std::uint8_t slot, std::size_t cls);
     void log_value(const AiPlayer& p, const char* kind, const City& c, std::span<const Inflow> extra,
                    const Commitment& commit, const City* source = nullptr, std::span<const Inflow> taken = {},
                    std::span<const Sheet::Producer* const> planned = {}, const ColonyUpkeep* derived = nullptr) const;
@@ -1857,6 +1872,8 @@ private:
     };
     /// The home builds planned within the last budget horizon, per player (only the log).
     std::vector<std::vector<HomeBuildValue>> m_home_builds;
+    /// Of `p`'s home builds of the last horizon, the one with the most gold per gold (none: 0/0).
+    [[nodiscard]] HomeBuildValue best_home_build(const AiPlayer& p) const;
     /// The game minute of the last refusal logged, per player and kind of plan (only the log).
     mutable std::vector<std::array<std::uint64_t, kSpends>> m_refusals_logged;
     /// Why need_shipyard() builds no yard: the last reason logged per player (only the log).
