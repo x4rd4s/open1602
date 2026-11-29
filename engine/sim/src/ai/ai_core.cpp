@@ -317,7 +317,7 @@ void Engine::log_next_stage(const AiPlayer& p, const City& c, const CityProjecti
     // P3.1: what a house of the city's highest class lacks to rise, as the houses' ascent checks it
     // (ai_stage.hpp), and the next class's goods now and at the budget's horizon against the share
     // the class asks for. Only the log: nothing steers by it yet.
-    const NextStage s = next_stage(m_world.houses(), m_buildings, c);
+    const NextStage s = next_stage(m_world.houses(), m_buildings, c);  // ai-view: eigen: its own city's houses
     if (s.top) {
         log(p, "next stage city %u/%u class %u top", unsigned{c.island}, unsigned{c.index}, unsigned{s.cls});
         return;
