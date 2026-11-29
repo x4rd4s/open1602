@@ -2,7 +2,6 @@
 //
 // Scheduler, task stack, root task and (re)initialisation of the computer players.
 #include <algorithm>
-#include <charconv>
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
@@ -334,14 +333,12 @@ void Engine::log_next_stage(const AiPlayer& p, const City& c, const CityProjecti
                      (at != nullptr && w < at->ratio.size() ? std::to_string(at->ratio[w]) : std::string("-"));
         }
     }
-    // P3.2: of the full houses, those in reach of each need's public buildings, as need bits:houses.
+    // P3.2: of the full houses, those in reach of each need's public buildings, as need bits (decimal):houses.
     std::string reach;
     const std::span<const assets::ServiceBits> needs = class_needs(m_buildings, static_cast<std::uint8_t>(n));
     for (std::size_t i = 0; i < needs.size() && i < s.reached.size(); ++i) {
         if (needs[i] != 0) {
-            std::array<char, 2 * sizeof(assets::ServiceBits)> hex{};
-            const auto end = std::to_chars(hex.data(), hex.data() + hex.size(), needs[i], 16).ptr;
-            reach += " " + std::string(hex.data(), end) + ":" + std::to_string(s.reached[i]);
+            reach += " " + std::to_string(needs[i]) + ":" + std::to_string(s.reached[i]);
         }
     }
     log(p,
