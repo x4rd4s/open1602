@@ -3187,17 +3187,39 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
         r->flags |= def->flag;  // count only
     }
     SlotState& s = r->slots[which];
-    if (!(s.count < n || (r->flags & def->flag) == 0) || s.attempts >= 2) {
+    // P3.2: why a public building that lets houses rise into a class (gate_class) is not placed.
+    // Only the log.
+    const std::size_t gate = logging() ? gate_class(*def) : 0;
+    const auto held = [&](const char* why, unsigned ware) {
+        if (gate != 0) {
+            log(p, "city %u/%u: public %u for class %zu held %s ware %u", c->island, c->index, unsigned{which}, gate,
+                why, ware);
+        }
+    };
+    if (!(s.count < n || (r->flags & def->flag) == 0)) {
+        return false;
+    }
+    if (s.attempts >= 2) {
+        held("attempts", 0);
         return false;
     }
     const assets::BuildingType* b = by_id(def->building);
-    if (b == nullptr || !unlocked(p, *b) || !affordable(p, *c, *b)) {
+    if (b == nullptr) {
+        return false;
+    }
+    if (!unlocked(p, *b)) {
+        held("locked", 0);
+        return false;
+    }
+    if (!affordable(p, *c, *b)) {
+        held("cost", 0);
         return false;
     }
     // Open1602: no costly public building (a church, a bath, a college) while the people already
     // living in the city run out of one of their goods: the gold goes to the goods first, and a
     // building that lifts houses to a class whose goods are missing only makes them fall back.
     if (rivals() && b->build_cost.money >= kCostlyPublic && goods_lacking(*c)) {
+        held("lacking", lacking_ware(*c, false));
         return false;
     }
     // Open1602: nor one that lets houses rise into a class (a tavern, a theatre) before that
@@ -3210,6 +3232,7 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
             // its citizens would want never made, and fifty thousand gold in hand.
             // A good it can work from what it has in store gets its workshop first (workshop_for).
             const std::uint8_t w = source_missing(p, *c, g);
+            held("ascent", w);
             return w != 0 && (workshop_for(p, *c, w) ||
                               want_colony(p, static_cast<std::uint8_t>(std::min<std::size_t>(g, 4)), true, false));
         }
