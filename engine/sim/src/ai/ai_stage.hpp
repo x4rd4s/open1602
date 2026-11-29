@@ -8,6 +8,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 
 #include "o1602/assets/building_table.hpp"
 #include "o1602/sim/world.hpp"
@@ -29,7 +30,9 @@ struct NextStage {
     [[nodiscard]] std::uint32_t missing() const noexcept;
 };
 
-/// The next stage of `city` (of the world's houses, those of this city).
-[[nodiscard]] NextStage next_stage(const World& world, const assets::BuildingTable& buildings, const City& city);
+/// The next stage of `city`, of `houses` those of this city (the world's, which the caller reads as
+/// the computer's own).
+[[nodiscard]] NextStage next_stage(std::span<const House> houses, const assets::BuildingTable& buildings,
+                                   const City& city);
 
 }  // namespace o1602::sim::ai

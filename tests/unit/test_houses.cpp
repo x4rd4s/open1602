@@ -664,7 +664,7 @@ TEST_CASE("houses: the computer's next stage misses nothing exactly when rises()
             const std::uint32_t room = classes[cls].max_per_house * 64U;
             sim::House& h = town.add_house(14, 13, cls, room);
             sim::update_services(town.world, town.buildings);
-            const sim::ai::NextStage s = sim::ai::next_stage(town.world, town.buildings, city);
+            const sim::ai::NextStage s = sim::ai::next_stage(town.world.houses(), town.buildings, city);
             CHECK(s.cls == cls);
             CHECK(!s.top);
             CHECK(s.full == 1);

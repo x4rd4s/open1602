@@ -16,7 +16,7 @@ std::uint32_t NextStage::missing() const noexcept {
            (materials ? 0U : 1U);
 }
 
-NextStage next_stage(const World& world, const assets::BuildingTable& buildings, const City& city) {
+NextStage next_stage(std::span<const House> houses, const assets::BuildingTable& buildings, const City& city) {
     NextStage s;
     const auto& classes = buildings.resident_classes();
     for (std::size_t k = city.inhabitants.size(); k-- > 0;) {
@@ -35,7 +35,7 @@ NextStage next_stage(const World& world, const assets::BuildingTable& buildings,
     s.satisfaction = next < city.satisfaction.size() ? city.satisfaction[next] : 0;
     const assets::BuildingType* target = buildings.first_house(next);
     s.materials = target != nullptr && materials_available(city, buildings, *target);
-    for (const House& h : world.houses()) {
+    for (const House& h : houses) {
         if (h.island != city.island || h.city != city.index || h.resident_class != s.cls) {
             continue;
         }
