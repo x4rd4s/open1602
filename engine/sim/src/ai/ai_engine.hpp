@@ -784,6 +784,8 @@ private:
     void track(const AiPlayer& p) const;
     /// P2.4: a city's goods movements of the last minutes by kind ("track flows"). Logging only.
     void log_flows(const AiPlayer& p, const City& c, std::uint32_t minutes) const;
+    /// P3.1: the city's next stage (ai_stage.hpp) with its next class's goods now and at the horizon. Logging only.
+    void log_next_stage(const AiPlayer& p, const City& c, const CityProjection& f) const;
     /// Open1602 (P2.4): logs project_city of each own city at every `every` minutes of the budget's horizon.
     /// `kontors` is the own cities' share of the trade balance now (P2.6).
     void log_projection(const AiPlayer& p, std::uint32_t every, std::int64_t kontors) const;

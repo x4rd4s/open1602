@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The next stage of a computer's city (P3.1): the class above its highest one and what a house of
+// that highest class lacks to rise to it, read from the same inputs the houses' own ascent checks
+// (houses.hpp, rises): the city's food, the next class's satisfaction, the next class's public
+// buildings in reach of a full house, the material lock and the next house's build cost in stock.
+// Only the computer's own city and the game's tables; a package's classes count by their place.
+#pragma once
+
+#include <cstdint>
+
+#include "o1602/assets/building_table.hpp"
+#include "o1602/sim/world.hpp"
+
+namespace o1602::sim::ai {
+
+struct NextStage {
+    std::uint8_t cls = 0;           ///< the city's highest class with inhabitants
+    bool top = true;                ///< the table lists no class above it
+    std::uint32_t houses = 0;       ///< the city's houses of that class
+    std::uint32_t full = 0;         ///< of them, those at their room (the ones that try to rise)
+    std::uint8_t food = 0;          ///< the city's food supply (0..128)
+    std::uint8_t satisfaction = 0;  ///< the next class's satisfaction (0..128)
+    bool services = false;          ///< a full house has every public building the next class needs
+    bool lock = false;              ///< City::material_lock
+    bool materials = false;         ///< the city holds the next class's house's build cost
+
+    /// The parts of the ascent that fail: full house, food, satisfaction, services, lock, materials.
+    [[nodiscard]] std::uint32_t missing() const noexcept;
+};
+
+/// The next stage of `city` (of the world's houses, those of this city).
+[[nodiscard]] NextStage next_stage(const World& world, const assets::BuildingTable& buildings, const City& city);
+
+}  // namespace o1602::sim::ai

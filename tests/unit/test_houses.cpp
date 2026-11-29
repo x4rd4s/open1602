@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "../../engine/sim/src/ai/ai_stage.hpp"
 #include "../test_framework.hpp"
 
 #include "o1602/assets/cod_parser.hpp"
@@ -624,6 +625,54 @@ TEST_CASE("houses: a full house rises exactly when rises() says, over every inpu
             risen += expected ? 1U : 0U;
         }
         CHECK(risen == 1);  // all inputs given, and only then
+    }
+}
+
+TEST_CASE("houses: the computer's next stage misses nothing exactly when rises() lets a full house rise (P3.1)") {
+    const assets::BuildingTable table = make_buildings();
+    const auto& classes = table.resident_classes();
+    for (std::size_t c = 0; c + 1 < classes.size(); ++c) {
+        const auto cls = static_cast<std::uint8_t>(c);
+        const auto next = static_cast<std::uint8_t>(c + 1);
+        for (std::uint32_t combo = 0; combo < 32; ++combo) {
+            const bool food = (combo & 1U) != 0;
+            const bool satisfied = (combo & 2U) != 0;
+            const bool chapel = (combo & 4U) != 0;
+            const bool materials = (combo & 8U) != 0;
+            const bool lock = (combo & 16U) != 0;
+            Town town;
+            const assets::BuildingType& house = *town.buildings.first_house(cls);
+            const assets::BuildingType& target = *town.buildings.first_house(next);
+            town.place(kMarket, 10, 11);
+            if (chapel) {
+                town.place(kChapel, 16, 11);
+            }
+            town.place(house.id, 14, 13);
+            std::vector<std::pair<std::int32_t, std::int32_t>> productions{{10, 11}};
+            if (chapel) {
+                productions.emplace_back(16, 11);
+            }
+            town.finish(productions);
+            sim::City& city = *town.world.city(0, 0);
+            city.food_ratio = food ? assets::kFullSupply : assets::kFullSupply - 1;
+            city.satisfaction[next] = satisfied ? assets::kFullSupply : assets::kFullSupply - 1;
+            city.material_lock = lock;
+            for (const auto& [ware, amount] : town.buildings.ware_costs(target)) {
+                city.ensure_ware(ware);
+                city.goods[ware] = materials ? amount : 0;
+            }
+            const std::uint32_t room = classes[cls].max_per_house * 64U;
+            sim::House& h = town.add_house(14, 13, cls, room);
+            sim::update_services(town.world, town.buildings);
+            const sim::ai::NextStage s = sim::ai::next_stage(town.world, town.buildings, city);
+            CHECK(s.cls == cls);
+            CHECK(!s.top);
+            CHECK(s.full == 1);
+            const bool rises =
+                sim::rises(sim::AscentInputs{room + 1, room, true, city.food_ratio, city.satisfaction[next],
+                                             sim::has_services(h, town.buildings, next), lock, materials});
+            CHECK((s.missing() == 0) == rises);
+        }
     }
 }
 

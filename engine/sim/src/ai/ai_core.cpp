@@ -10,6 +10,7 @@
 
 #include "ai_archive.hpp"
 #include "ai_engine.hpp"
+#include "ai_stage.hpp"
 #include "ai_tables.hpp"
 #include "ai_view.hpp"
 
@@ -270,6 +271,7 @@ void Engine::log_projection(const AiPlayer& p, std::uint32_t every, std::int64_t
         const auto us =
             std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
         add_city_gold(gold, f);
+        log_next_stage(p, c, f);
         std::int64_t sum = 0;
         std::int64_t sales = 0;
         for (std::uint32_t m = 1; m <= horizon; ++m) {
@@ -309,6 +311,36 @@ void Engine::log_projection(const AiPlayer& p, std::uint32_t every, std::int64_t
             static_cast<long long>(gold[m] - trade[m]), static_cast<long long>(trade[m]),
             static_cast<long long>(sold[m]), static_cast<long long>(sold[m] - trade[m]));
     }
+}
+
+void Engine::log_next_stage(const AiPlayer& p, const City& c, const CityProjection& f) const {
+    // P3.1: what a house of the city's highest class lacks to rise, as the houses' ascent checks it
+    // (ai_stage.hpp), and the next class's goods now and at the budget's horizon against the share
+    // the class asks for. Only the log: nothing steers by it yet.
+    const NextStage s = next_stage(m_world, m_buildings, c);
+    if (s.top) {
+        log(p, "next stage city %u/%u class %u top", unsigned{c.island}, unsigned{c.index}, unsigned{s.cls});
+        return;
+    }
+    const auto n = static_cast<std::size_t>(s.cls) + 1;
+    const std::uint32_t h = m_world.balance().ai_budget_horizon_minutes;
+    const ProjectedMinute* at = h != 0 && h <= f.minutes.size() ? &f.minutes[h - 1] : nullptr;
+    std::string goods;
+    if (n < m_sheet.classes().size()) {
+        for (const assets::ResidentClass::Need& need : m_sheet.classes()[n].needs) {
+            const std::size_t w = need.ware;
+            goods += " " + std::to_string(w) + ":" + std::to_string(w < c.supply.size() ? c.supply[w].ratio : 0) + "/" +
+                     (at != nullptr && w < at->ratio.size() ? std::to_string(at->ratio[w]) : std::string("-"));
+        }
+    }
+    log(p,
+        "next stage city %u/%u class %u>%zu full %u/%u food %u satisfaction %u/%s share %u services %d lock %d "
+        "material %d missing %u goods%s",
+        unsigned{c.island}, unsigned{c.index}, unsigned{s.cls}, n, s.full, s.houses, unsigned{s.food},
+        unsigned{s.satisfaction},
+        at != nullptr && n < at->satisfaction.size() ? std::to_string(at->satisfaction[n]).c_str() : "-",
+        n < m_sheet.classes().size() ? m_sheet.classes()[n].share : 0U, s.services ? 1 : 0, s.lock ? 1 : 0,
+        s.materials ? 1 : 0, s.missing(), goods.c_str());
 }
 
 void Engine::log_flows(const AiPlayer& p, const City& c, std::uint32_t minutes) const {
