@@ -7,6 +7,7 @@
 #include <array>
 #include <limits>
 #include <span>
+#include <string_view>
 
 #include "ai_engine.hpp"
 #include "ai_tables.hpp"
@@ -3187,14 +3188,21 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
         r->flags |= def->flag;  // count only
     }
     SlotState& s = r->slots[which];
-    // P3.2: why a public building that lets houses rise into a class (gate_class) is not placed.
-    // Only the log.
+    // P3.2: why a public building that lets houses rise into a class (gate_class) is not placed,
+    // each time the gate changes; "free" once it passes them all. Only the log.
     const std::size_t gate = logging() ? gate_class(*def) : 0;
+    const std::uint32_t key = (std::uint32_t{c->island} << 16) | (std::uint32_t{c->index} << 8) | which;
     const auto held = [&](const char* why, unsigned ware) {
-        if (gate != 0) {
-            log(p, "city %u/%u: public %u for class %zu held %s ware %u", c->island, c->index, unsigned{which}, gate,
-                why, ware);
+        if (gate == 0) {
+            return;
         }
+        auto [it, fresh] = m_held_logged.try_emplace(key, why, ware);
+        if (!fresh && std::string_view(it->second.first) == why && it->second.second == ware) {
+            return;
+        }
+        it->second = {why, ware};
+        log(p, "city %u/%u: public %u for class %zu held %s ware %u", c->island, c->index, unsigned{which}, gate, why,
+            ware);
     };
     if (!(s.count < n || (r->flags & def->flag) == 0)) {
         return false;
@@ -3237,6 +3245,7 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
                               want_colony(p, static_cast<std::uint8_t>(std::min<std::size_t>(g, 4)), true, false));
         }
     }
+    held("free", 0);
     if (plan_building(p, def->task, *b, which, false)) {
         reserve(p, *b);
     }

@@ -16,6 +16,7 @@
 #include <deque>
 #include <functional>
 #include <limits>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -1882,6 +1883,8 @@ private:
     mutable std::vector<YardWait> m_yard_logged;
     /// Player and city whose sealed beaches were logged (only the log).
     mutable std::vector<std::pair<PlayerId, std::uint32_t>> m_sealed_logged;
+    /// need_public's last held line by island, city and slot: the gate and its ware (only the log).
+    mutable std::map<std::uint32_t, std::pair<const char*, unsigned>> m_held_logged;
     /// Player and city attack_ok passes over for towers out of the fleet's reach (only the log).
     mutable std::vector<std::pair<PlayerId, std::uint32_t>> m_skips_logged;
     /// log_seen_cities' lines written, as viewer, owner, island, place and counts (only the log): a
