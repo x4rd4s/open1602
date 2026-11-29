@@ -3191,7 +3191,7 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
     // P3.2: why a public building that lets houses rise into a class (gate_class) is not placed,
     // each time the gate changes; "free" once it passes them all. Only the log.
     const std::size_t gate = logging() ? gate_class(*def) : 0;
-    const std::uint32_t key = (std::uint32_t{c->island} << 16) | (std::uint32_t{c->index} << 8) | which;
+    const auto key = std::tuple{c->island, c->index, which};
     const auto held = [&](const char* why, unsigned ware) {
         if (gate == 0) {
             return;
