@@ -334,13 +334,14 @@ void Engine::log_next_stage(const AiPlayer& p, const City& c, const CityProjecti
         }
     }
     log(p,
-        "next stage city %u/%u class %u>%zu full %u/%u food %u satisfaction %u/%s share %u services %d lock %d "
+        "next stage city %u/%u class %u>%zu full %u/%u food %u satisfaction %u/%s share %u services %d lacks %llx lock "
+        "%d "
         "material %d missing %u goods%s",
         unsigned{c.island}, unsigned{c.index}, unsigned{s.cls}, n, s.full, s.houses, unsigned{s.food},
         unsigned{s.satisfaction},
         at != nullptr && n < at->satisfaction.size() ? std::to_string(at->satisfaction[n]).c_str() : "-",
-        n < m_sheet.classes().size() ? m_sheet.classes()[n].share : 0U, s.services ? 1 : 0, s.lock ? 1 : 0,
-        s.materials ? 1 : 0, s.missing(), goods.c_str());
+        n < m_sheet.classes().size() ? m_sheet.classes()[n].share : 0U, s.services ? 1 : 0,
+        static_cast<unsigned long long>(s.lacks), s.lock ? 1 : 0, s.materials ? 1 : 0, s.missing(), goods.c_str());
 }
 
 void Engine::log_flows(const AiPlayer& p, const City& c, std::uint32_t minutes) const {

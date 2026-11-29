@@ -672,6 +672,7 @@ TEST_CASE("houses: the computer's next stage misses nothing exactly when rises()
                 sim::rises(sim::AscentInputs{room + 1, room, true, city.food_ratio, city.satisfaction[next],
                                              sim::has_services(h, town.buildings, next), lock, materials});
             CHECK((s.missing() == 0) == rises);
+            CHECK((s.lacks == 0) == s.services);
         }
     }
 }

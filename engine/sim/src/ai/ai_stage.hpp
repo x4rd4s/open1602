@@ -23,8 +23,11 @@ struct NextStage {
     std::uint8_t food = 0;          ///< the city's food supply (0..128)
     std::uint8_t satisfaction = 0;  ///< the next class's satisfaction (0..128)
     bool services = false;          ///< a full house has every public building the next class needs
-    bool lock = false;              ///< City::material_lock
-    bool materials = false;         ///< the city holds the next class's house's build cost
+    /// The next class's needs (class_needs, one set of choices each) that the full house closest to
+    /// them lacks, or-ed: what a public building would have to add (0 with `services`).
+    assets::ServiceBits lacks = 0;
+    bool lock = false;       ///< City::material_lock
+    bool materials = false;  ///< the city holds the next class's house's build cost
 
     /// The parts of the ascent that fail: full house, food, satisfaction, services, lock, materials.
     [[nodiscard]] std::uint32_t missing() const noexcept;

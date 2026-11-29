@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ai_stage.hpp"
 
+#include <limits>
+
 #include "o1602/assets/game_data.hpp"
 #include "o1602/sim/houses.hpp"
 
@@ -35,6 +37,8 @@ NextStage next_stage(std::span<const House> houses, const assets::BuildingTable&
     s.satisfaction = next < city.satisfaction.size() ? city.satisfaction[next] : 0;
     const assets::BuildingType* target = buildings.first_house(next);
     s.materials = target != nullptr && materials_available(city, buildings, *target);
+    const std::span<const assets::ServiceBits> needs = class_needs(buildings, next);
+    unsigned fewest = std::numeric_limits<unsigned>::max();
     for (const House& h : houses) {
         if (h.island != city.island || h.city != city.index || h.resident_class != s.cls) {
             continue;
@@ -43,6 +47,19 @@ NextStage next_stage(std::span<const House> houses, const assets::BuildingTable&
         if (h.inhabitants() >= classes[s.cls].max_per_house) {
             ++s.full;
             s.services = s.services || has_services(h, buildings, next);
+            const assets::ServiceBits have = h.services | (h.market ? assets::public_building::kMarket : 0U);
+            assets::ServiceBits lacks = 0;
+            unsigned unmet = 0;
+            for (const assets::ServiceBits any : needs) {
+                if (any != 0 && (have & any) == 0) {
+                    lacks |= any;
+                    ++unmet;
+                }
+            }
+            if (unmet < fewest) {
+                fewest = unmet;
+                s.lacks = lacks;
+            }
         }
     }
     return s;
