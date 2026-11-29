@@ -2,6 +2,7 @@
 //
 // Scheduler, task stack, root task and (re)initialisation of the computer players.
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
@@ -338,9 +339,9 @@ void Engine::log_next_stage(const AiPlayer& p, const City& c, const CityProjecti
     const std::span<const assets::ServiceBits> needs = class_needs(m_buildings, static_cast<std::uint8_t>(n));
     for (std::size_t i = 0; i < needs.size() && i < s.reached.size(); ++i) {
         if (needs[i] != 0) {
-            char one[40];
-            std::snprintf(one, sizeof one, " %llx:%u", static_cast<unsigned long long>(needs[i]), s.reached[i]);
-            reach += one;
+            std::array<char, 2 * sizeof(assets::ServiceBits)> hex{};
+            const auto end = std::to_chars(hex.data(), hex.data() + hex.size(), needs[i], 16).ptr;
+            reach += " " + std::string(hex.data(), end) + ":" + std::to_string(s.reached[i]);
         }
     }
     log(p,
