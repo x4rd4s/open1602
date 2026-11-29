@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <span>
+#include <vector>
 
 #include "o1602/assets/building_table.hpp"
 #include "o1602/sim/world.hpp"
@@ -26,6 +27,9 @@ struct NextStage {
     /// The next class's needs (class_needs, one set of choices each) that the full house closest to
     /// them lacks, or-ed: what a public building would have to add (0 with `services`).
     assets::ServiceBits lacks = 0;
+    /// P3.2: per need of the next class (class_needs, in its order), the full houses in reach of one
+    /// of its public buildings (out of `full`).
+    std::vector<std::uint32_t> reached;
     bool lock = false;       ///< City::material_lock
     bool materials = false;  ///< the city holds the next class's house's build cost
 

@@ -673,6 +673,14 @@ TEST_CASE("houses: the computer's next stage misses nothing exactly when rises()
                                              sim::has_services(h, town.buildings, next), lock, materials});
             CHECK((s.missing() == 0) == rises);
             CHECK((s.lacks == 0) == s.services);
+            const auto needs = sim::class_needs(town.buildings, next);
+            REQUIRE(s.reached.size() == needs.size());
+            for (std::size_t i = 0; i < needs.size(); ++i) {
+                // The market reaches the house, the chapel when it was placed, nothing else.
+                const bool in_reach = needs[i] == 0 || (needs[i] & assets::public_building::kMarket) != 0 ||
+                                      (chapel && (needs[i] & sim::house_service::kKapelle) != 0);
+                CHECK(s.reached[i] == (in_reach ? 1U : 0U));
+            }
         }
     }
 }

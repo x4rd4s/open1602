@@ -333,15 +333,25 @@ void Engine::log_next_stage(const AiPlayer& p, const City& c, const CityProjecti
                      (at != nullptr && w < at->ratio.size() ? std::to_string(at->ratio[w]) : std::string("-"));
         }
     }
+    // P3.2: of the full houses, those in reach of each need's public buildings, as need bits:houses.
+    std::string reach;
+    const std::span<const assets::ServiceBits> needs = class_needs(m_buildings, static_cast<std::uint8_t>(n));
+    for (std::size_t i = 0; i < needs.size() && i < s.reached.size(); ++i) {
+        if (needs[i] != 0) {
+            char one[40];
+            std::snprintf(one, sizeof one, " %llx:%u", static_cast<unsigned long long>(needs[i]), s.reached[i]);
+            reach += one;
+        }
+    }
     log(p,
         "next stage city %u/%u class %u>%zu full %u/%u food %u satisfaction %u/%s share %u services %d lacks %llx lock "
-        "%d "
-        "material %d missing %u goods%s",
+        "%d material %d missing %u reach%s goods%s",
         unsigned{c.island}, unsigned{c.index}, unsigned{s.cls}, n, s.full, s.houses, unsigned{s.food},
         unsigned{s.satisfaction},
         at != nullptr && n < at->satisfaction.size() ? std::to_string(at->satisfaction[n]).c_str() : "-",
         n < m_sheet.classes().size() ? m_sheet.classes()[n].share : 0U, s.services ? 1 : 0,
-        static_cast<unsigned long long>(s.lacks), s.lock ? 1 : 0, s.materials ? 1 : 0, s.missing(), goods.c_str());
+        static_cast<unsigned long long>(s.lacks), s.lock ? 1 : 0, s.materials ? 1 : 0, s.missing(), reach.c_str(),
+        goods.c_str());
 }
 
 void Engine::log_flows(const AiPlayer& p, const City& c, std::uint32_t minutes) const {

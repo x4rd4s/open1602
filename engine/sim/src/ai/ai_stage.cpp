@@ -38,6 +38,7 @@ NextStage next_stage(std::span<const House> houses, const assets::BuildingTable&
     const assets::BuildingType* target = buildings.first_house(next);
     s.materials = target != nullptr && materials_available(city, buildings, *target);
     const std::span<const assets::ServiceBits> needs = class_needs(buildings, next);
+    s.reached.assign(needs.size(), 0);
     unsigned fewest = std::numeric_limits<unsigned>::max();
     for (const House& h : houses) {
         if (h.island != city.island || h.city != city.index || h.resident_class != s.cls) {
@@ -50,8 +51,11 @@ NextStage next_stage(std::span<const House> houses, const assets::BuildingTable&
             const assets::ServiceBits have = h.services | (h.market ? assets::public_building::kMarket : 0U);
             assets::ServiceBits lacks = 0;
             unsigned unmet = 0;
-            for (const assets::ServiceBits any : needs) {
-                if (any != 0 && (have & any) == 0) {
+            for (std::size_t i = 0; i < needs.size(); ++i) {
+                const assets::ServiceBits any = needs[i];
+                if (any == 0 || (have & any) != 0) {
+                    ++s.reached[i];
+                } else {
                     lacks |= any;
                     ++unmet;
                 }
