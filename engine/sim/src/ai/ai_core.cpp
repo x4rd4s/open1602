@@ -400,7 +400,8 @@ void Engine::log_rise_value(AiPlayer& p, const City& c, const assets::BuildingTy
     Commitment commit;
     commit.cost = b.build_cost.money;
     commit.upkeep = b.running_cost;
-    const ActionValue v = action_value(project_city(p, c, horizon, {}, {}, grant), project_city(p, c, horizon), commit);
+    const CityProjection without = project_city(p, c, horizon);
+    const ActionValue v = action_value(project_city(p, c, horizon, {}, {}, grant), without, commit);
     const std::int64_t gold = v.gold.empty() ? 0 : v.gold[std::min<std::size_t>(horizon, v.gold.size() - 1)];
     const HomeBuildValue best = best_home_build(p);
     std::string people;
@@ -409,11 +410,28 @@ void Engine::log_rise_value(AiPlayer& p, const City& c, const assets::BuildingTy
     }
     log(p,
         "rise value city %u/%u public %u for class %zu gold %lld cost %lld upkeep %lld home %lld/%lld verdict %s "
-        "people%s",
+        "people%s%s",
         unsigned{c.island}, unsigned{c.index}, unsigned{slot}, cls, static_cast<long long>(gold),
         static_cast<long long>(commit.cost), static_cast<long long>(commit.upkeep), static_cast<long long>(best.gold),
         static_cast<long long>(best.cost), patience_name(patience(gold, commit.cost, best.gold, best.cost)),
-        people.c_str());
+        people.c_str(), without_path(c, without).c_str());
+}
+
+std::string Engine::without_path(const City& c, const CityProjection& without) const {
+    std::string out = " without now";
+    for (const std::uint32_t n : c.inhabitants) {
+        out += " " + std::to_string(n);
+    }
+    out += " tax " + std::to_string(tax_income(c, m_buildings));
+    if (!without.minutes.empty()) {
+        const ProjectedMinute& last = without.minutes.back();
+        out += " +" + std::to_string(without.minutes.size());
+        for (const std::uint32_t n : last.inhabitants) {
+            out += " " + std::to_string(n);
+        }
+        out += " tax " + std::to_string(last.taxes);
+    }
+    return out;
 }
 
 void Engine::log_value(const AiPlayer& p, const char* kind, const City& c, std::span<const Inflow> extra,
@@ -491,10 +509,17 @@ void Engine::log_value(const AiPlayer& p, const char* kind, const City& c, std::
         }
         own += " payback " + std::to_string(d.payback) + " beyond " + beyond_of(d);
     }
+    // P3.3: what both arms keep of the ware from the ledger (ships, Kontor buying) beside the action's
+    // own rate a minute, and the "without" arm now and at its end.
+    const auto kept = [&](const std::vector<std::int64_t>& r) { return ware < r.size() ? r[ware] : 0; };
+    const std::string base = " base ships " + std::to_string(kept(without.ships)) + " bought " +
+                             std::to_string(kept(without.bought)) + " run " +
+                             std::to_string(extra.empty() ? 0 : extra.front().per_minute) + without_path(c, without);
     log(p,
-        "value %s city %u/%u gold%s payback %u people%s ware %u ratio%s path%s us %lld beyond validated horizon %s%s",
+        "value %s city %u/%u gold%s payback %u people%s ware %u ratio%s path%s us %lld beyond validated horizon "
+        "%s%s%s",
         kind, unsigned{c.island}, unsigned{c.index}, gold.c_str(), v.payback, people.c_str(), unsigned{ware},
-        ratio.c_str(), path.c_str(), static_cast<long long>(us), beyond.c_str(), own.c_str());
+        ratio.c_str(), path.c_str(), static_cast<long long>(us), beyond.c_str(), own.c_str(), base.c_str());
 }
 
 Commitment Engine::logged_commitment(const AiPlayer& p, std::uint8_t crop) const {

@@ -215,6 +215,10 @@ struct ProjectedMinute {
 struct CityProjection {
     std::vector<ProjectedMinute> minutes;  ///< minute 1, 2, ... after now
     std::int32_t running_cost = 0;         ///< gold a minute, as now
+    /// P3.3: per ware, the own ships' net inflow and the Kontor's buying a minute (1/32 t) that both
+    /// arms of a value keep from the ledger (only the log reads them).
+    std::vector<std::int64_t> ships;
+    std::vector<std::int64_t> bought;
 };
 
 /// Open1602 (P2.4): adds a city's projected taxes less its running costs, with its trade (P2.5), summed up to each
@@ -811,6 +815,9 @@ private:
     /// worth to the city tended (`c`), placed at its town zone's middle: action_value at the budget's
     /// horizon and the colony patience rule's verdict on it. Only the log.
     void log_rise_value(AiPlayer& p, const City& c, const assets::BuildingType& b, std::uint8_t slot, std::size_t cls);
+    /// P3.3: the "without" arm of a value as the log shows it: inhabitants per class and taxes now
+    /// and at its last minute.
+    [[nodiscard]] std::string without_path(const City& c, const CityProjection& without) const;
     void log_value(const AiPlayer& p, const char* kind, const City& c, std::span<const Inflow> extra,
                    const Commitment& commit, const City* source = nullptr, std::span<const Inflow> taken = {},
                    std::span<const Sheet::Producer* const> planned = {}, const ColonyUpkeep* derived = nullptr) const;

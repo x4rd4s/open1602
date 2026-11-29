@@ -4229,6 +4229,11 @@ TEST_CASE("ai: a city's projection adds each ware's inflow of the ledger, minute
         CHECK(f.minutes[m - 1].stock[kWood] == std::min<std::uint32_t>(10 * 32 + 50 * m, 100 * 32));
     }
     CHECK(world.city(0, 0)->goods[kTools] == 0);  // the game's city is left as it was
+    // What both arms of a value keep of each ware (P3.3): the ships' 50 a minute, no buying.
+    REQUIRE(f.ships.size() > kWood);
+    CHECK(f.ships[kWood] == 50);
+    CHECK(f.ships[kTools] == 0);
+    CHECK(f.bought[kWood] == 0);
 }
 
 TEST_CASE("ai: a city's projection trades at the ledger's rates as far as stock and room go (P2.6)") {
@@ -4292,6 +4297,8 @@ TEST_CASE("ai: a city's projection trades at the ledger's rates as far as stock 
         const std::int64_t bought = 20;
         CHECK(pm.trade == 3 * sold - 2 * bought);
     }
+    CHECK(f.bought[kBought] == 20);  // kept by both arms of a value (P3.3)
+    CHECK(f.bought[kSold] == 0);
 }
 
 TEST_CASE("ai: an action's value is the city's gold with it less without it, less its cost and running costs (P2.7)") {

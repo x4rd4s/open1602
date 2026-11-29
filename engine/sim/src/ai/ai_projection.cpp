@@ -192,6 +192,12 @@ CityProjection Engine::project_city(const AiPlayer& p, const City& c, std::uint3
             }
         }
     };
+    out.ships.resize(rate.size());
+    out.bought.resize(rate.size());
+    for (std::size_t w = 0; w < rate.size(); ++w) {
+        out.ships[w] = rate[w][kShips];
+        out.bought[w] = rate[w][kBought];
+    }
     std::uint32_t city_ms = m_sim.m_city_ms;
     out.minutes.reserve(minutes);
     for (std::uint32_t m = 0; m < minutes; ++m) {
