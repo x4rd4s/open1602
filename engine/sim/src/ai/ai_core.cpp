@@ -547,13 +547,28 @@ std::string Engine::bundle_text(const AiPlayer& p, const City& c, std::size_t cl
             if (table) {
                 in.per_minute = static_cast<std::int64_t>(Sheet::per_minute(risen * m_sheet.need_amount(cls, w)));
             }
-            const bool crop = std::ranges::any_of(crops, [&](const LuxuryCrop& k) { return k.good == w; });
-            goods += " " + std::to_string(w) + ":" + std::to_string(in.per_minute) + (table ? " t" : "") +
-                     (crop ? " c" : "");
-            if (in.per_minute > 0) {
-                commit.upkeep += market_cost(p, w, static_cast<std::uint64_t>(in.per_minute));
-                extra.push_back(in);
+            const auto crop = std::ranges::find_if(crops, [&](const LuxuryCrop& k) { return k.good == w; });
+            goods += " " + std::to_string(w) + ":" + std::to_string(in.per_minute) + (table ? " t" : "");
+            if (crop != crops.end()) {
+                goods += " c" + colony_text(p, c, crop->field);
             }
+            if (in.per_minute <= 0) {
+                continue;
+            }
+            // At the own chain's cost where the player's chain makes more than it uses by this much
+            // (marked o); else bought, since a new chain's buildings would belong in the bundle too.
+            const FlowTotals own = goods_totals(m_world, GoodsScope{p.player, std::nullopt}, w, horizon);
+            const std::uint64_t made = own.of(GoodsFlow::Produced) + own.of(GoodsFlow::Withheld);
+            const std::uint64_t used = own.of(GoodsFlow::Residents) + own.of(GoodsFlow::Workshops) +
+                                       own.of(GoodsFlow::Construction) + own.of(GoodsFlow::Military);
+            const auto amount = static_cast<std::uint64_t>(in.per_minute);
+            if (own.minutes != 0 && made > used && (made - used) / own.minutes >= amount) {
+                commit.upkeep += static_cast<std::int64_t>(chain_cost(w) * static_cast<double>(amount));
+                goods += " o";
+            } else {
+                commit.upkeep += market_cost(p, w, amount);
+            }
+            extra.push_back(in);
         }
     }
     const auto arm = [&](const char* name) {
@@ -580,6 +595,26 @@ std::string Engine::bundle_text(const AiPlayer& p, const City& c, std::size_t cl
         arm("materials");
     }
     return out;
+}
+
+std::string Engine::colony_text(const AiPlayer& p, const City& home, std::uint8_t crop) {
+    // A raw-material colony of the crop for this city, as log_colony_rates values one: its gold at
+    // the horizon and its cost.
+    const std::optional<std::uint16_t> island = colony_island(p, home, crop);
+    if (!island) {
+        return " colony none";
+    }
+    CityPlan r;
+    r.island = *island;
+    r.land = free_land(*island, MapCell::kNoCity, &r.land_percent);
+    if (!becomes_colony(p, nullptr, r.land, 0)) {
+        return " colony settlement";
+    }
+    const RawColonyValue v = loaded_colony_value(p, home, crop, r);
+    const std::uint32_t horizon = m_world.balance().ai_budget_horizon_minutes;
+    const std::int64_t gold =
+        v.value.gold.empty() ? 0 : v.value.gold[std::min<std::size_t>(horizon, v.value.gold.size() - 1)];
+    return " colony " + std::to_string(gold) + "/" + std::to_string(v.cost);
 }
 
 double Engine::chain_cost(std::uint8_t w) const {

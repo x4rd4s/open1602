@@ -527,6 +527,10 @@ public:
     [[nodiscard]] RawColonyValue raw_colony_value(const AiPlayer& p, const City& home, std::uint8_t crop,
                                                   std::uint16_t island, const CityPlan& r,
                                                   std::vector<std::uint32_t> stock) const;
+    /// P2.9: raw_colony_value on plan `r` with the founding ship's full load of materials as the
+    /// stock (colony_full_load).
+    [[nodiscard]] RawColonyValue loaded_colony_value(const AiPlayer& p, const City& home, std::uint8_t crop,
+                                                     const CityPlan& r) const;
     /// P2.9: the island colony_rank values a colony of `crop` on: the nearest it knows to grow the
     /// crop (any it knows for none), allowed, without a city of its own; none without.
     [[nodiscard]] std::optional<std::uint16_t> colony_island(const AiPlayer& p, const City& home, std::uint8_t crop);
@@ -856,6 +860,10 @@ private:
                                                          Commitment& commit);
     /// P3.3: for the log, " bundle N gold X stock S rate R of stock RS" and the stage of class
     /// cls - 1 at the end of the arm with class_grants, "short" the class's own goods.
+    /// P3.4, the computer log only: " colony G/C" for a raw-material colony of `crop` for `home`
+    /// (gold at the horizon, cost), " colony none" without an island, " colony settlement" where
+    /// the island would make a settlement.
+    [[nodiscard]] std::string colony_text(const AiPlayer& p, const City& home, std::uint8_t crop);
     [[nodiscard]] std::string bundle_text(const AiPlayer& p, const City& c, std::size_t cls, std::uint32_t horizon,
                                           const CityProjection& without);
     /// P3.3: for the log, " stock S fixed tax gold G stock S2 without tax T rate R of stock RS left L": the stock both
