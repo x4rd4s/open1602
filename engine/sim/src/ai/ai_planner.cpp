@@ -3238,7 +3238,7 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
     // living in the city run out of one of their goods: the gold goes to the goods first, and a
     // building that lifts houses to a class whose goods are missing only makes them fall back.
     if (rivals() && b->build_cost.money >= kCostlyPublic && goods_lacking(*c)) {
-        drop_rise(p, *c, which, "lacking");
+        keep_rise(p, *c, *b, which, *def);
         held("lacking", lacking_ware(*c, false));
         return false;
     }
@@ -3252,7 +3252,7 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
             // its citizens would want never made, and fifty thousand gold in hand.
             // A good it can work from what it has in store gets its workshop first (workshop_for).
             const std::uint8_t w = source_missing(p, *c, g);
-            drop_rise(p, *c, which, "ascent");
+            keep_rise(p, *c, *b, which, *def);
             held("ascent", w);
             return w != 0 && (workshop_for(p, *c, w) ||
                               want_colony(p, static_cast<std::uint8_t>(std::min<std::size_t>(g, 4)), true, false));
@@ -3276,9 +3276,9 @@ void Engine::rise_reserve(AiPlayer& p, const City& c, const assets::BuildingType
         return;
     }
     p.rise.ms = std::max<std::uint64_t>(now_ms(), 1);
-    // Not while a later hold of need_public would stop the building anyway: the gold would only lie.
-    if ((b.build_cost.money >= kCostlyPublic && goods_lacking(c)) || !ascent_ready(p, c, cls)) {
-        drop_rise(p, c, slot, "held");
+    // Not begun while a later hold of need_public would stop the building anyway: the gold would
+    // only lie. Once kept, it stays through such a hold while the bundle pays (keep_rise).
+    if (p.rise.gold == 0 && ((b.build_cost.money >= kCostlyPublic && goods_lacking(c)) || !ascent_ready(p, c, cls))) {
         return;
     }
     const std::uint32_t horizon = m_world.balance().ai_budget_horizon_minutes;
@@ -3318,6 +3318,21 @@ void Engine::rise_reserve(AiPlayer& p, const City& c, const assets::BuildingType
             grants.size(), static_cast<long long>(commit.cost), static_cast<long long>(commit.upkeep),
             static_cast<long long>(gold), static_cast<long long>(stock), static_cast<long long>(rate),
             static_cast<long long>(age));
+    }
+}
+
+void Engine::keep_rise(AiPlayer& p, const City& c, const assets::BuildingType& b, std::uint8_t slot,
+                       const ComputerSlot& def) {
+    // A rise held for its goods keeps its gold while the bundle pays: the gold waits for the goods
+    // and is not spent elsewhere. It keeps nothing from the goods themselves: their producers and
+    // the Kontor's buying do not go by the budget (affordable, buy_settings).
+    if (rise_own(p, c, slot) == 0) {
+        return;
+    }
+    if (const std::size_t cls = gate_class(def); cls != 0) {
+        rise_reserve(p, c, b, slot, cls);
+    } else {
+        drop_rise(p, c, slot, "held");
     }
 }
 

@@ -1539,6 +1539,10 @@ private:
     /// city keeps the building's gold (AiPlayer::rise), so other plans see it gone; else it lets
     /// go of it. At most once a goods minute, one rise at a time.
     void rise_reserve(AiPlayer& p, const City& c, const assets::BuildingType& b, std::uint8_t slot, std::size_t cls);
+    /// P3.6: weighs a rise kept for slot `slot` of `c` again while need_public holds its building
+    /// `b` for the class's goods: kept while the bundle pays, else let go.
+    void keep_rise(AiPlayer& p, const City& c, const assets::BuildingType& b, std::uint8_t slot,
+                   const ComputerSlot& def);
     /// P3.5: lets go of the gold kept for slot `slot` of `c`, logged with `why`.
     void drop_rise(AiPlayer& p, const City& c, std::uint8_t slot, const char* why);
     /// Whether the budget allows the plan (Budget::allows); a refusal is logged as `what`. `own` is
