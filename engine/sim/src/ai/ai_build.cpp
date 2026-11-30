@@ -1133,8 +1133,7 @@ void Engine::mine_roads(AiPlayer& p, const City& c) {
             continue;
         }
         const auto at = building_at(m_world, m_buildings, pr.island, TilePos{pr.x, pr.y});
-        if (!at || at->city != c.index || at->type == nullptr ||
-            !(at->type->id == id::kOreMine || at->type->id == id::kOreMineDeep || at->type->id == id::kGoldMine)) {
+        if (!at || at->city != c.index || at->type == nullptr || at->type->prod_kind != prod::kMine) {
             continue;
         }
         std::vector<BuildItem> road;
