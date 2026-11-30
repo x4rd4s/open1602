@@ -3224,7 +3224,7 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
         held("locked", 0);
         return false;
     }
-    if (!affordable(p, *c, *b, rise_own(p, *c, which))) {
+    if (!affordable(p, *c, *b, at_war(p) ? 0 : rise_own(p, *c, which))) {
         // P3.5: while the class's bundle pays, the city keeps the building's gold.
         if (const std::size_t rise = rivals() ? gate_class(*def) : 0; rise != 0) {
             rise_reserve(p, *c, *b, which, rise);
@@ -3271,6 +3271,11 @@ void Engine::rise_reserve(AiPlayer& p, const City& c, const assets::BuildingType
                           std::size_t cls) {
     if (p.pirates || (p.rise.gold != 0 && rise_own(p, c, slot) == 0)) {
         return;  // one rise at a time
+    }
+    // Not while a war or an attack is in sight: the gold goes to the defence first.
+    if (at_war(p) || threatened(p)) {
+        drop_rise(p, c, slot, "war");
+        return;
     }
     if (p.rise.ms != 0 && now_ms() - p.rise.ms < kGoodsMinuteMs) {
         return;

@@ -2075,6 +2075,20 @@ struct Border {
 
 }  // namespace
 
+bool Engine::at_war(const AiPlayer& p) const {
+    // A war any player can see: a playing human or computer, not the pirates, without a signed peace.
+    const Diplomacy& d = m_world.diplomacy();
+    for (std::size_t h = 0; h < m_world.players().size(); ++h) {
+        const auto id = static_cast<PlayerId>(h);
+        const Player& other = m_world.players()[h];
+        if (id != p.player && other.role != PlayerRole::Neutral && other.status == PlayerStatus::Playing &&
+            m_world.behaviour(other) != FactionBehaviour::Pirates && d.relation(p.player, id).peace != Treaty::Signed) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool Engine::at_war_with_a_human(const AiPlayer& p) const {
     const Diplomacy& d = m_world.diplomacy();
     for (std::size_t h = 0; h < m_world.players().size(); ++h) {

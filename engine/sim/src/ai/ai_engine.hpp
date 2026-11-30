@@ -1889,6 +1889,8 @@ private:
     bool relocate_farm(AiPlayer& p, const City& c, CityPlan& r);
     /// Some human still in the game has no peace treaty with the computer.
     [[nodiscard]] bool at_war_with_a_human(const AiPlayer& p) const;
+    /// Whether `p` has no signed peace with a playing human or computer (not the pirates).
+    [[nodiscard]] bool at_war(const AiPlayer& p) const;
     /// The wall or gate the sweep puts on tile (x, y) of the current city, if any. At war: walls
     /// on the border away from other cities and on the coast. At peace: walls on the border
     /// towards other cities and on the coast, gates where a wall crosses a road. A road under a

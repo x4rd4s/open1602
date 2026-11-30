@@ -156,7 +156,8 @@ std::int64_t Engine::reserved(const AiPlayer& p) const {
     // G4b: and from when the colony is planned (colony_plan); P3.5: and what a rise keeps.
     const std::int64_t colony =
         p.settle.active || p.settle.ship != 0 || p.settle.plan_crop != 0 ? std::int64_t{colony_money(p)} : 0;
-    return colony + p.rise.gold;
+    // A rise keeps nothing at war: the gold is free for the defence at once (rise_reserve lets go).
+    return colony + (p.rise.gold != 0 && !at_war(p) ? p.rise.gold : 0);
 }
 
 std::int64_t Engine::rise_own(const AiPlayer& p, const City& c, std::uint8_t slot) noexcept {
