@@ -1143,9 +1143,20 @@ void Engine::mine_roads(AiPlayer& p, const City& c) {
         if (!join_path(p, at->origin.x, at->origin.y, w, h, road) || road.empty()) {
             continue;
         }
+        // From the budget, as any build: the road's gold now, nothing a minute.
+        const assets::BuildingType* dirt = by_id(id::kRoadDirt);
+        Commitment plan;
+        plan.cost = dirt != nullptr ? std::int64_t{dirt->build_cost.money} * static_cast<std::int64_t>(road.size()) : 0;
+        if (!can_commit(p, plan, Spend::Building)) {
+            return;
+        }
         const std::size_t want = road.size();
+        const TownZone& zone = land_use(p).zone;
+        const auto in_town =
+            std::ranges::count_if(road, [&](const BuildItem& t) { return zone.valid && in_zone(zone, t.x, t.y); });
         const std::size_t placed = build(p, std::move(road), false);
-        log(p, "mine at %d,%d without road: %zu of %zu road tiles placed", at->origin.x, at->origin.y, placed, want);
+        log(p, "mine at %d,%d without road: %zu of %zu road tiles placed, %td in the town zone", at->origin.x,
+            at->origin.y, placed, want, in_town);
         return;
     }
 }
