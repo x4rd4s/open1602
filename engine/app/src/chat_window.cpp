@@ -32,7 +32,10 @@ constexpr std::size_t kPerRow = 4;
 constexpr std::int32_t kLineH = 24;
 constexpr std::int32_t kHistoryH = ChatWindow::kHistoryLines * kLineH + 12;
 constexpr std::int32_t kFieldH = 36;
-constexpr std::int32_t kTextW = kW - 40;  ///< a line of the history or over the map
+constexpr std::int32_t kTextW = kW - 58;  ///< a line of the history or over the map
+constexpr std::int32_t kSwatchW = 8;      ///< the writer's banner before a line
+constexpr std::int32_t kSwatchH = 14;
+constexpr std::int32_t kIndent = 18;  ///< from the swatch to the text, also of notices and wrapped lines
 
 std::string tr(MpText id) {
     return mp_text(id);
@@ -112,7 +115,12 @@ void ChatWindow::layout(const ChatModel& model, const std::deque<ChatLine>* line
     f.panel(Rect{12, top, kW - 24, kHistoryH});
     if (lines != nullptr && fonts != nullptr) {
         const ui::Font* font = form_font(m_style, *fonts);
-        std::vector<std::pair<std::string, Tone>> rows;  // newest first
+        struct Row {
+            std::string text;
+            Tone tone;
+            std::optional<sim::BannerId> banner;  ///< on a line's first row
+        };
+        std::vector<Row> rows;  // newest first
         for (auto it = lines->rbegin(); it != lines->rend() && rows.size() < kHistoryLines; ++it) {
             auto [text, tone] = shown(*it);
             std::vector<std::string> wrapped{text};
@@ -120,12 +128,16 @@ void ChatWindow::layout(const ChatModel& model, const std::deque<ChatLine>* line
                 wrapped = ui::wrap_text(*font, text, static_cast<std::uint32_t>(kTextW * font->design_scale()));
             }
             for (auto w = wrapped.rbegin(); w != wrapped.rend() && rows.size() < kHistoryLines; ++w) {
-                rows.emplace_back(std::move(*w), tone);
+                const bool first = w + 1 == wrapped.rend();
+                rows.push_back(Row{std::move(*w), tone, first && !it->name.empty() ? it->banner : std::nullopt});
             }
         }
         for (std::size_t i = 0; i < rows.size(); ++i) {
             const auto y = top + 6 + static_cast<std::int32_t>(rows.size() - 1 - i) * kLineH;
-            f.label(Rect{16, y, kW - 32, kLineH}, rows[i].first, Align::Left, rows[i].second);
+            if (rows[i].banner) {
+                f.swatch(Rect{16, y + (kLineH - kSwatchH) / 2, kSwatchW, kSwatchH}, banner_colour(*rows[i].banner));
+            }
+            f.label(Rect{16 + kIndent, y, kW - 32 - kIndent, kLineH}, rows[i].text, Align::Left, rows[i].tone);
         }
     }
 
@@ -184,13 +196,24 @@ std::vector<ui::DrawItem> ChatWindow::draw_recent(const std::deque<ChatLine>& li
     ground.half = true;
     out.push_back(ground);
     for (std::int32_t i = 0; i < n; ++i) {
-        const auto [text, tone] = shown(*recent[static_cast<std::size_t>(i)]);
+        const ChatLine& line = *recent[static_cast<std::size_t>(i)];
+        const auto [text, tone] = shown(line);
+        if (line.banner && !line.name.empty()) {
+            ui::DrawItem swatch;
+            swatch.kind = ui::DrawItem::Kind::Fill;
+            swatch.x = px(10);
+            swatch.y = px(-(i + 1) * kLineH - 4 + (kLineH - kSwatchH) / 2);
+            swatch.w = px(10 + kSwatchW) - swatch.x;
+            swatch.h = px(-(i + 1) * kLineH - 4 + (kLineH + kSwatchH) / 2) - swatch.y;
+            swatch.colour = banner_colour(*line.banner);
+            out.push_back(swatch);
+        }
         ui::DrawItem d;
         d.kind = ui::DrawItem::Kind::Text;
         d.block = m_style.font;
         d.colour = tone == Tone::Dim ? m_style.dim : tone == Tone::Heading ? m_style.heading : m_style.text;
         d.text = ui::fit_text(font, text, kTextW, false);
-        d.x = px(10);
+        d.x = px(10 + kIndent);
         d.y = px(ui::text_bottom(font, -(i + 1) * kLineH - 4, kLineH));
         out.push_back(std::move(d));
     }

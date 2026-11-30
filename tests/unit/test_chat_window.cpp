@@ -101,3 +101,35 @@ TEST_CASE("chat window: closed, the newest lines show over the map for a while")
     CHECK(app::chat_prefix(lines.back()) == "Bernd (an Euch): ");
     CHECK(app::chat_prefix(lines.front()) == "Anna: ");
 }
+
+TEST_CASE("chat window: a player's line starts with a swatch of the player's banner, a notice with none") {
+    ChatWindow chat;
+    chat.set_banners({10, 20, 30}, 99);
+    std::deque<ChatLine> lines;
+    lines.push_back(ChatLine{"", "Anna ist beigetreten.", 1, 1000, false, {}});
+    ChatLine anna{"Anna", "Hallo", 1, 1000, false, {}};
+    anna.banner = 2;
+    lines.push_back(anna);
+    lines.push_back(ChatLine{"Zuschauer", "Hallo", sim::kNoPlayer, 1000, false, {}});  // no banner
+    const auto swatches = [](const std::vector<ui::DrawItem>& items) {
+        std::vector<std::int32_t> colours;
+        std::int32_t text_x = -1;
+        for (const ui::DrawItem& d : items) {
+            if (d.kind == ui::DrawItem::Kind::Fill && !d.half && d.w < 20) {
+                colours.push_back(d.colour);
+            }
+            if (d.kind == ui::DrawItem::Kind::Text) {
+                text_x = d.x;
+            }
+        }
+        return std::pair{colours, text_x};
+    };
+    const auto [over_map, x] = swatches(chat.draw_recent(lines, 1000, kNoFonts));
+    CHECK((over_map == std::vector<std::int32_t>{30}));
+    CHECK(x > 10 + 8);  // the text right of the swatch
+
+    std::array<const ui::Font*, ui::kFontSlots> fonts = kNoFonts;
+    const auto in_window = swatches(chat.draw(two_partners(), lines, fonts)).first;
+    // The partner buttons' swatches (Anna 20, Bernd 30), then Anna's line.
+    CHECK((in_window == std::vector<std::int32_t>{20, 30, 30}));
+}
