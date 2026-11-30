@@ -4234,6 +4234,13 @@ TEST_CASE("ai: a city's projection adds each ware's inflow of the ledger, minute
     CHECK(f.ships[kWood] == 50);
     CHECK(f.ships[kTools] == 0);
     CHECK(f.bought[kWood] == 0);
+    // P3.3: the stock one arm holds beyond the other at the end, at what it costs bought (here, with
+    // nothing bought, the Kontor's starting price), and against it where it holds less.
+    const sim::ai::CityProjection g = engine.project_city(p, *world.city(0, 0), 2);
+    const sim::ai::CityProjection h = engine.project_city(p, *world.city(0, 0), 1);
+    CHECK(engine.stock_value(p, g, h) ==
+          std::int64_t{sim::base_price(kWood)} * 50 / 32 + std::int64_t{sim::base_price(kTools)} * 40 / 32);
+    CHECK(engine.stock_value(p, h, g) == -engine.stock_value(p, g, h));
 }
 
 TEST_CASE("ai: a city's projection trades at the ledger's rates as far as stock and room go (P2.6)") {

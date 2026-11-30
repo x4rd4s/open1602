@@ -545,7 +545,11 @@ public:
     [[nodiscard]] CityProjection project_city(const AiPlayer& p, const City& c, std::uint32_t minutes,
                                               std::span<const Inflow> extra = {},
                                               std::span<const Sheet::Producer* const> planned = {},
-                                              std::span<const ServiceGrant> grants = {}) const;
+                                              std::span<const ServiceGrant> grants = {}, bool own_taxes = true) const;
+    /// P3.3: the goods `with` holds at its last minute beyond `without`, at what they cost bought
+    /// (price_paid); a ware it holds less of counts against it. Only the log.
+    [[nodiscard]] std::int64_t stock_value(const AiPlayer& p, const CityProjection& with,
+                                           const CityProjection& without) const;
     /// Open1602: the place of the island with the most unclaimed land fields of `field` could take
     /// about it, near the city's markets (kFieldLandTiles at least); false without one. A crop's
     /// field counts only where it bears (tile_fertile_at), so dry ground claims no market (K3).
@@ -818,6 +822,14 @@ private:
     /// P3.3: the "without" arm of a value as the log shows it: inhabitants per class and taxes now
     /// and at its last minute.
     [[nodiscard]] std::string without_path(const City& c, const CityProjection& without) const;
+    /// P3.3: for the log, " stock S fixed tax gold G stock S2 without tax T": the stock both arms
+    /// hold at the end (stock_value, with `source`'s loss `taken`), then the same value with the
+    /// taxes kept as now in every arm (project_city's own_taxes off), and that "without" arm's taxes.
+    [[nodiscard]] std::string priced_value(const AiPlayer& p, const City& c, std::span<const Inflow> extra,
+                                           std::span<const Sheet::Producer* const> planned,
+                                           std::span<const ServiceGrant> grants, const Commitment& commit,
+                                           const CityProjection& with, const CityProjection& without,
+                                           const City* source = nullptr, std::span<const Inflow> taken = {}) const;
     void log_value(const AiPlayer& p, const char* kind, const City& c, std::span<const Inflow> extra,
                    const Commitment& commit, const City* source = nullptr, std::span<const Inflow> taken = {},
                    std::span<const Sheet::Producer* const> planned = {}, const ColonyUpkeep* derived = nullptr) const;

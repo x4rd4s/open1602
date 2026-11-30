@@ -401,7 +401,8 @@ void Engine::log_rise_value(AiPlayer& p, const City& c, const assets::BuildingTy
     commit.cost = b.build_cost.money;
     commit.upkeep = b.running_cost;
     const CityProjection without = project_city(p, c, horizon);
-    const ActionValue v = action_value(project_city(p, c, horizon, {}, {}, grant), without, commit);
+    const CityProjection with = project_city(p, c, horizon, {}, {}, grant);
+    const ActionValue v = action_value(with, without, commit);
     const std::int64_t gold = v.gold.empty() ? 0 : v.gold[std::min<std::size_t>(horizon, v.gold.size() - 1)];
     const HomeBuildValue best = best_home_build(p);
     std::string people;
@@ -410,11 +411,50 @@ void Engine::log_rise_value(AiPlayer& p, const City& c, const assets::BuildingTy
     }
     log(p,
         "rise value city %u/%u public %u for class %zu gold %lld cost %lld upkeep %lld home %lld/%lld verdict %s "
-        "people%s%s",
+        "people%s%s%s",
         unsigned{c.island}, unsigned{c.index}, unsigned{slot}, cls, static_cast<long long>(gold),
         static_cast<long long>(commit.cost), static_cast<long long>(commit.upkeep), static_cast<long long>(best.gold),
         static_cast<long long>(best.cost), patience_name(patience(gold, commit.cost, best.gold, best.cost)),
-        people.c_str(), without_path(c, without).c_str());
+        people.c_str(), without_path(c, without).c_str(),
+        priced_value(p, c, {}, {}, grant, commit, with, without).c_str());
+}
+
+std::int64_t Engine::stock_value(const AiPlayer& p, const CityProjection& with, const CityProjection& without) const {
+    if (with.minutes.empty() || without.minutes.empty()) {
+        return 0;
+    }
+    const std::vector<std::uint32_t>& a = with.minutes.back().stock;
+    const std::vector<std::uint32_t>& b = without.minutes.back().stock;
+    std::int64_t sum = 0;
+    for (std::size_t w = 0; w < std::max(a.size(), b.size()); ++w) {
+        const std::int64_t d = std::int64_t{w < a.size() ? a[w] : 0} - std::int64_t{w < b.size() ? b[w] : 0};
+        const auto ware = static_cast<std::uint8_t>(w);
+        sum += d < 0 ? -price_paid(p, ware, static_cast<std::uint64_t>(-d))
+                     : price_paid(p, ware, static_cast<std::uint64_t>(d));
+    }
+    return sum;
+}
+
+std::string Engine::priced_value(const AiPlayer& p, const City& c, std::span<const Inflow> extra,
+                                 std::span<const Sheet::Producer* const> planned, std::span<const ServiceGrant> grants,
+                                 const Commitment& commit, const CityProjection& with, const CityProjection& without,
+                                 const City* source, std::span<const Inflow> taken) const {
+    const std::uint32_t horizon = m_world.balance().ai_budget_horizon_minutes;
+    std::int64_t stock = stock_value(p, with, without);
+    const CityProjection with_kept = project_city(p, c, horizon, extra, planned, grants, false);
+    const CityProjection without_kept = project_city(p, c, horizon, {}, {}, {}, false);
+    ActionValue kept = action_value(with_kept, without_kept, commit);
+    std::int64_t stock_kept = stock_value(p, with_kept, without_kept);
+    if (source != nullptr) {
+        stock += stock_value(p, project_city(p, *source, horizon, taken), project_city(p, *source, horizon));
+        const CityProjection from = project_city(p, *source, horizon, taken, {}, {}, false);
+        const CityProjection from_without = project_city(p, *source, horizon, {}, {}, {}, false);
+        kept = add_value(std::move(kept), action_value(from, from_without, Commitment{}));
+        stock_kept += stock_value(p, from, from_without);
+    }
+    return " stock " + std::to_string(stock) + " fixed tax gold " +
+           std::to_string(kept.gold.empty() ? 0 : kept.gold.back()) + " stock " + std::to_string(stock_kept) +
+           " without tax " + std::to_string(without_kept.minutes.empty() ? 0 : without_kept.minutes.back().taxes);
 }
 
 std::string Engine::without_path(const City& c, const CityProjection& without) const {
@@ -514,7 +554,8 @@ void Engine::log_value(const AiPlayer& p, const char* kind, const City& c, std::
     const auto kept = [&](const std::vector<std::int64_t>& r) { return ware < r.size() ? r[ware] : 0; };
     const std::string base = " base ships " + std::to_string(kept(without.ships)) + " bought " +
                              std::to_string(kept(without.bought)) + " run " +
-                             std::to_string(extra.empty() ? 0 : extra.front().per_minute) + without_path(c, without);
+                             std::to_string(extra.empty() ? 0 : extra.front().per_minute) + without_path(c, without) +
+                             priced_value(p, c, extra, planned, {}, commit, with, without, source, taken);
     log(p,
         "value %s city %u/%u gold%s payback %u people%s ware %u ratio%s path%s us %lld beyond validated horizon "
         "%s%s%s",
