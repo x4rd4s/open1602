@@ -45,6 +45,7 @@ information fit in and the controls follow today's real-time strategy games (202
 | W A S D, arrow keys | scroll the map (Shift: faster) |
 | Q / E | rotate view |
 | Mouse wheel, Page Up / Page Down | zoom (free zoom: four notches or two key presses are one level) |
+| F4 | zoom back to 100 %: the size the game starts with (Open1602) |
 | Ctrl + / Ctrl − | the map twice / half as large |
 | F11, Alt+Enter | window or full screen |
 | Space | jump to the last message |

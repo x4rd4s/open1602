@@ -57,6 +57,8 @@ public:
         /// Zooms in (negative) or out around a screen point by notches of the mouse wheel (parts of
         /// one from a touchpad); the zoom level's graphics may have to be loaded.
         virtual void zoom_by(double steps, double sx, double sy) = 0;
+        /// F4: back to the size the game starts with, around a screen point.
+        virtual void reset_zoom(double sx, double sy) = 0;
         /// Ctrl +/-: the map twice as large or half as large (`direction` +1, -1).
         virtual void scale_by(int direction, double sx, double sy) = 0;
         /// F5 and F9: the quick savegame.

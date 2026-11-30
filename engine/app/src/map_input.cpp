@@ -154,6 +154,7 @@ bool MapInput::editor_key(ui::KeyAction action) noexcept {
         case KeyAction::RotateViewRight:
         case KeyAction::ZoomIn:
         case KeyAction::ZoomOut:
+        case KeyAction::ZoomReset:
         case KeyAction::Screenshot:
         case KeyAction::Help:
         case KeyAction::Cancel:
@@ -231,6 +232,7 @@ ui::KeyBindings MapInput::default_keys() {
     general(place(SDL_SCANCODE_E), KeyAction::RotateViewRight);
     general(chord(SDLK_PAGEUP), KeyAction::ZoomIn);
     general(chord(SDLK_PAGEDOWN), KeyAction::ZoomOut);
+    general(chord(SDLK_F4), KeyAction::ZoomReset);
     general(chord(SDLK_SPACE), KeyAction::JumpToMessage);
     general(chord(SDLK_HOME), KeyAction::CentreOnSelection);
     general(chord(SDLK_N), KeyAction::NextCity);
@@ -738,6 +740,9 @@ void MapInput::run_action(const ui::KeyBinding& b) {
             break;
         case KeyAction::ZoomOut:
             m_host.zoom_by(kKeyZoomSteps, cx, cy);
+            break;
+        case KeyAction::ZoomReset:
+            m_host.reset_zoom(cx, cy);
             break;
         case KeyAction::JumpToMessage:
             if (const auto t = m_hud ? m_hud->last_message_tile() : std::nullopt) {

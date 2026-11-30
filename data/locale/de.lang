@@ -108,6 +108,7 @@ keys.action.rotate_view_left = Ansicht nach links drehen
 keys.action.rotate_view_right = Ansicht nach rechts drehen
 keys.action.zoom_in = Heranzoomen
 keys.action.zoom_out = Herauszoomen
+keys.action.zoom_reset = Zoom auf 100 %
 keys.action.jump_to_message = Zur letzten Meldung
 keys.action.centre_on_selection = Zur Auswahl / zum Kontor
 keys.action.next_city = Zur nächsten Stadt

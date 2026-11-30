@@ -746,6 +746,7 @@ private:
                   std::optional<sim::PlayerId> about = std::nullopt);
     void zoom_by(double steps, double sx, double sy) override;
     void scale_by(int direction, double sx, double sy) override;
+    void reset_zoom(double sx, double sy) override;
     /// Free zoom: goes on towards the magnification asked for (smoothly, a few frames).
     void animate_zoom(std::uint32_t delta_ms);
     /// Shows a magnification of the free zoom around (sx, sy); its level's graphics may have to be

@@ -1026,6 +1026,22 @@ void MapViewer::scale_by(int direction, double sx, double sy) {
     m_camera.set_scale(std::clamp(scale + (direction > 0 ? 1 : -1), 1, kMaxPixelScale), sx, sy);
 }
 
+void MapViewer::reset_zoom(double sx, double sy) {
+    // The start's size (viewer_options: the large level at the screen's whole pixel scale).
+    if (m_app_settings.display.free_zoom) {
+        m_zoom_target = static_cast<double>(m_display_pixel_scale);
+        m_zoom_anchor_x = sx;
+        m_zoom_anchor_y = sy;
+        return;
+    }
+    if (auto status = ensure_graphics(render::Zoom::Large); !status) {
+        std::fprintf(stderr, "error: %s\n", status.error().message.c_str());
+        return;
+    }
+    m_camera.set_zoom(render::Zoom::Large, sx, sy);
+    m_camera.set_scale(m_display_pixel_scale, sx, sy);
+}
+
 void MapViewer::show_magnification(double magnification, double sx, double sy) {
     const render::ZoomChoice choice = render::zoom_for_magnification(magnification);
     if (choice.zoom != m_camera.view().zoom) {

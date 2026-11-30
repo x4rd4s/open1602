@@ -25,6 +25,7 @@ enum class KeyAction : std::uint16_t {
     RotateViewRight,
     ZoomIn,
     ZoomOut,
+    ZoomReset,  ///< back to the start's size: the large level at the screen's pixel scale (Open1602)
     JumpToMessage,
     CentreOnSelection,
     NextCity,  ///< the camera to the player's next city (History Edition)
