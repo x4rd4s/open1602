@@ -263,6 +263,7 @@ ui::KeyBindings MapInput::default_keys() {
     general(chord(SDLK_RETURN), KeyAction::Chat);
     general(chord(SDLK_KP_ENTER), KeyAction::Chat);
     general(chord(SDLK_DELETE), KeyAction::DemolishTool);
+    general(chord(SDLK_C), KeyAction::PickBuilding);  // the pipette also opens the build menu
     general(chord(SDLK_C, true), KeyAction::CopyTool);
     general(chord(SDLK_S, true), KeyAction::SaveTemplate);
     general(chord(SDLK_U), KeyAction::BlueprintMode);  // "Umriss"

@@ -81,7 +81,7 @@ information fit in and the controls follow today's real-time strategy games (202
 | R | rotate building |
 | Shift+R | rotate building the other way (History Edition) |
 | hold Shift | keep building after placing |
-| C | pipette: the building under the mouse as the building order (a grown house as the first house) |
+| C | pipette: the building under the mouse as the building order (a grown house as the first house); also outside the build menu, which it opens (Open1602), unless units are selected |
 | Delete | demolish tool |
 | Ctrl+C | copy tool (Open1602): drag over a piece of the own city, or click a building, and it hangs at the mouse to be built again elsewhere; R turns it |
 | Ctrl+S | save the copy tool's piece in hand as a template under a name (Open1602); without one, open the list of templates |
@@ -178,7 +178,7 @@ windows' help lines.
 No unit key is also a general key (2026-10-18: attack moved from A to F, stop from
 S to H, and in exchange hold position on G, formation on C, spread out on Shift+C), so W A S D always
 scroll. Only keys in contexts that never apply at the same time are bound twice: R and Delete (building:
-rotate, demolish; units: route, disband), C (building: pipette; units: formation) and Tab (general: goods
+rotate, demolish; units: route, disband), C (general and building: pipette; units: formation) and Tab (general: goods
 balance; units: the next type in the selection). Tab no longer steps through all buildings while
 building (2026-10-31): that list ignored what the player had unlocked yet.
 
