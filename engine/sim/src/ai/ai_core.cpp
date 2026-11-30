@@ -523,6 +523,13 @@ std::string Engine::bundle_text(const AiPlayer& p, const City& c, std::size_t cl
     // colony_inflow reads it, bought at market_cost; then plus the materials of the rises.
     std::vector<Inflow> extra;
     std::string goods;
+    const std::uint32_t rising =
+        next_stage(m_world.houses(), m_buildings, c, below).full;  // ai-view: eigen: its own houses
+    // Without a ledger rate (a good the class below does not use) the table's: the class's need for
+    // the inhabitants the full houses hold once risen (marked t).
+    const std::uint64_t risen = cls < m_buildings.resident_classes().size()
+                                    ? std::uint64_t{rising} * m_buildings.resident_classes()[cls].max_per_house
+                                    : 0;
     const std::vector<LuxuryCrop> crops = luxury_crops(p);
     if (!with.minutes.empty()) {
         const std::vector<std::uint8_t>& r = with.minutes.back().ratio;
@@ -536,8 +543,13 @@ std::string Engine::bundle_text(const AiPlayer& p, const City& c, std::size_t cl
                 in.per_minute =
                     static_cast<std::int64_t>((t.of(GoodsFlow::Demand) - t.of(GoodsFlow::Residents)) / t.minutes);
             }
+            const bool table = in.per_minute == 0;
+            if (table) {
+                in.per_minute = static_cast<std::int64_t>(Sheet::per_minute(risen * m_sheet.need_amount(cls, w)));
+            }
             const bool crop = std::ranges::any_of(crops, [&](const LuxuryCrop& k) { return k.good == w; });
-            goods += " " + std::to_string(w) + ":" + std::to_string(in.per_minute) + (crop ? "c" : "");
+            goods += " " + std::to_string(w) + ":" + std::to_string(in.per_minute) + (table ? " t" : "") +
+                     (crop ? " c" : "");
             if (in.per_minute > 0) {
                 commit.upkeep += market_cost(p, w, static_cast<std::uint64_t>(in.per_minute));
                 extra.push_back(in);
@@ -557,8 +569,6 @@ std::string Engine::bundle_text(const AiPlayer& p, const City& c, std::size_t cl
     arm("goods");
     const assets::BuildingType* target = m_buildings.first_house(cls);
     if (target != nullptr) {
-        const std::uint32_t rising =
-            next_stage(m_world.houses(), m_buildings, c, below).full;  // ai-view: eigen: its own houses
         for (const auto& [w, amount] : m_buildings.ware_costs(*target)) {
             const std::int64_t total = std::int64_t{amount} * rising;
             if (total <= 0) {
