@@ -146,6 +146,7 @@ void Engine::refresh_city(AiPlayer& p) {
         material_lock(p, *c);
         log_disasters(p, *c);
         doctor_gaps(p, *c, *r);
+        mine_roads(p, *c);
     }
     p.refresh_ms = now_ms();
     // The original's steady money and subsidy (cheats), on every difficulty; improved computers

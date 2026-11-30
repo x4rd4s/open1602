@@ -3170,6 +3170,50 @@ TEST_CASE("ai: an improved computer does not wait for carts at a quarry") {
     CHECK(engine.mine_reached(p, quarry, 25, 30, {}));
 }
 
+TEST_CASE("ai: an improved computer lays the missing road to a mine no road touches (feedback 18)") {
+    // The carts reach a mine over open ground too, only slower; a player lays the last piece of
+    // road, and so does an improved computer. The original's computers leave it.
+    for (const bool original : {true, false}) {
+        Game g;
+        g.buildings = make_buildings(
+            "  @Nummer: 13\n  Id: 22407\n  Kind: 11\n  Gfx: 13\n  Size: 1, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 11\n    Ware: 54\n  EndObj\n");
+        sim::Rules rules;
+        rules.bugs.classic_ai = original;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        found_city(g, s, 300'000);
+        const sim::City* city = computer_city(g);
+        REQUIRE(city != nullptr);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.island = city->island;
+        p.city = city->index;
+        sim::IslandMap& map = g.world.island(city->island).map;
+        const auto road = [&](std::uint32_t x, std::uint32_t y) {
+            const sim::MapCell& c = map.top(x, y);
+            const assets::BuildingType* b = c.empty() ? nullptr : g.buildings.by_sprite(c.sprite);
+            return b != nullptr && b->id >= 20401 && b->id <= 20414;
+        };
+        // The Kontor's road down column 43; a quarry two tiles west of it.
+        REQUIRE(road(43, 20));
+        REQUIRE(!road(42, 20));
+        REQUIRE(!road(41, 20));
+        REQUIRE(map.place(*g.buildings.by_id(22407), 40, 20, 0, 0, kComputer, city->index).ok());
+        sim::Production quarry;
+        quarry.island = city->island;
+        quarry.x = 40;
+        quarry.y = 20;
+        g.world.productions().push_back(quarry);
+        engine.mine_roads(p, *city);
+        // A road beside the quarry's 1 x 2 tiles (40, 20..21) now, for the improved computer only.
+        const bool touched =
+            road(41, 20) || road(41, 21) || road(39, 20) || road(39, 21) || road(40, 19) || road(40, 22);
+        CHECK(touched != original);
+    }
+}
+
 TEST_CASE("ai: an improved computer places a quarry where a stonemason's circle holds it") {
     // The stonemason fetches the stone from the quarry's tiles inside its circle; a quarry beyond it
     // stays full and idle. Without a mason every site counts.

@@ -1121,6 +1121,35 @@ void Engine::join_yard(AiPlayer& p, std::int32_t x, std::int32_t y) {
     }
 }
 
+void Engine::mine_roads(AiPlayer& p, const City& c) {
+    // The carts fetch a mine's goods over open ground too, only slower; a road to it is what a
+    // player lays, and the mine's last piece of road could be refused when it was built.
+    if (!rivals()) {
+        return;
+    }
+    for (const Production& pr : m_world.productions()) {  // ai-view: eigen: the own city's mines
+        if (!pr.used || pr.island != c.island) {
+            continue;
+        }
+        const auto at = building_at(m_world, m_buildings, pr.island, TilePos{pr.x, pr.y});
+        if (!at || at->city != c.index || at->type == nullptr ||
+            !(at->type->id == id::kOreMine || at->type->id == id::kOreMineDeep || at->type->id == id::kGoldMine ||
+              at->type->id == id::kQuarry)) {
+            continue;
+        }
+        std::vector<BuildItem> road;
+        const auto w = static_cast<std::int32_t>(at->width);
+        const auto h = static_cast<std::int32_t>(at->height);
+        if (!join_path(p, at->origin.x, at->origin.y, w, h, road) || road.empty()) {
+            continue;
+        }
+        const std::size_t want = road.size();
+        const std::size_t placed = build(p, std::move(road), false);
+        log(p, "mine at %d,%d without road: %zu of %zu road tiles placed", at->origin.x, at->origin.y, placed, want);
+        return;
+    }
+}
+
 void Engine::task_shipyard(AiPlayer& p) {
     if (!search_shipyard(p)) {
         return;
