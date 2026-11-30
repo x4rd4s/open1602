@@ -1123,7 +1123,8 @@ void Engine::join_yard(AiPlayer& p, std::int32_t x, std::int32_t y) {
 
 void Engine::mine_roads(AiPlayer& p, const City& c) {
     // The carts fetch a mine's goods over open ground too, only slower; a road to it is what a
-    // player lays, and the mine's last piece of road could be refused when it was built.
+    // player lays, and the mine's last piece of road could be refused when it was built. Not a
+    // quarry: the stonemason fetches its stone, no cart comes for it.
     if (!rivals()) {
         return;
     }
@@ -1133,8 +1134,7 @@ void Engine::mine_roads(AiPlayer& p, const City& c) {
         }
         const auto at = building_at(m_world, m_buildings, pr.island, TilePos{pr.x, pr.y});
         if (!at || at->city != c.index || at->type == nullptr ||
-            !(at->type->id == id::kOreMine || at->type->id == id::kOreMineDeep || at->type->id == id::kGoldMine ||
-              at->type->id == id::kQuarry)) {
+            !(at->type->id == id::kOreMine || at->type->id == id::kOreMineDeep || at->type->id == id::kGoldMine)) {
             continue;
         }
         std::vector<BuildItem> road;

@@ -3172,12 +3172,15 @@ TEST_CASE("ai: an improved computer does not wait for carts at a quarry") {
 
 TEST_CASE("ai: an improved computer lays the missing road to a mine no road touches (feedback 18)") {
     // The carts reach a mine over open ground too, only slower; a player lays the last piece of
-    // road, and so does an improved computer. The original's computers leave it.
-    for (const bool original : {true, false}) {
+    // road, and so does an improved computer. The original's computers leave it, and a quarry stays
+    // without one: its stonemason fetches the stone, no cart.
+    for (const auto& run : {std::pair{true, 22401U}, std::pair{false, 22401U}, std::pair{false, 22407U}}) {
+        const bool original = run.first;
+        const std::uint32_t id = run.second;
         Game g;
-        g.buildings = make_buildings(
-            "  @Nummer: 13\n  Id: 22407\n  Kind: 11\n  Gfx: 13\n  Size: 1, 2\n"
-            "  Objekt: HAUS_PRODTYP\n    Kind: 11\n    Ware: 54\n  EndObj\n");
+        g.buildings = make_buildings("  @Nummer: 13\n  Id: " + std::to_string(id) +
+                                     "\n  Kind: 11\n  Gfx: 13\n  Size: 1, 2\n"
+                                     "  Objekt: HAUS_PRODTYP\n    Kind: 11\n    Ware: 54\n  EndObj\n");
         sim::Rules rules;
         rules.bugs.classic_ai = original;
         sim::Simulation s(g.world, g.buildings, g.figures, rules);
@@ -3196,21 +3199,21 @@ TEST_CASE("ai: an improved computer lays the missing road to a mine no road touc
             const assets::BuildingType* b = c.empty() ? nullptr : g.buildings.by_sprite(c.sprite);
             return b != nullptr && b->id >= 20401 && b->id <= 20414;
         };
-        // The Kontor's road down column 43; a quarry two tiles west of it.
+        // The Kontor's road down column 43; the mine or quarry two tiles west of it.
         REQUIRE(road(43, 20));
         REQUIRE(!road(42, 20));
         REQUIRE(!road(41, 20));
-        REQUIRE(map.place(*g.buildings.by_id(22407), 40, 20, 0, 0, kComputer, city->index).ok());
-        sim::Production quarry;
-        quarry.island = city->island;
-        quarry.x = 40;
-        quarry.y = 20;
-        g.world.productions().push_back(quarry);
+        REQUIRE(map.place(*g.buildings.by_id(id), 40, 20, 0, 0, kComputer, city->index).ok());
+        sim::Production mine;
+        mine.island = city->island;
+        mine.x = 40;
+        mine.y = 20;
+        g.world.productions().push_back(mine);
         engine.mine_roads(p, *city);
-        // A road beside the quarry's 1 x 2 tiles (40, 20..21) now, for the improved computer only.
+        // A road beside the mine's 1 x 2 tiles (40, 20..21) now, for the improved computer's mine only.
         const bool touched =
             road(41, 20) || road(41, 21) || road(39, 20) || road(39, 21) || road(40, 19) || road(40, 22);
-        CHECK(touched != original);
+        CHECK(touched == (!original && id == 22401U));
     }
 }
 

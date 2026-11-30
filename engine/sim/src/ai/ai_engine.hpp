@@ -474,7 +474,7 @@ public:
     [[nodiscard]] bool guard_takes(const Soldier& s, const Target& post) const;
 
     // ai_build.cpp
-    /// Open1602 (feedback 18, K6): a mine or quarry of the city that no road touches gets join_roads'
+    /// Open1602 (feedback 18, K6): a mine of the city (not a quarry) that no road touches gets join_roads'
     /// road, one a call, as a player lays the missing piece (not with the original's computers).
     void mine_roads(AiPlayer& p, const City& c);
     /// Whether a Kontor's or market's carts of `p`'s city reach a mine `mine` placed at one of
