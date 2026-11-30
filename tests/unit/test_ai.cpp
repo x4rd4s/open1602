@@ -4335,6 +4335,25 @@ TEST_CASE("ai: a city's projection adds each ware's inflow of the ledger, minute
         CHECK(f.minutes[m - 1].stock[kWood] == std::min<std::uint32_t>(10 * 32 + 50 * m, 100 * 32));
     }
     CHECK(world.city(0, 0)->goods[kTools] == 0);  // the game's city is left as it was
+    // What both arms of a value keep of each ware (P3.3): the ships' 50 a minute, no buying.
+    REQUIRE(f.ships.size() > kWood);
+    CHECK(f.ships[kWood] == 50);
+    CHECK(f.ships[kTools] == 0);
+    CHECK(f.bought[kWood] == 0);
+    // P3.3: the stock one arm holds beyond the other at the end, at what it costs to replace: the
+    // tools the city made at their chain's cost (none in this table), the wood it neither made nor bought at the
+    // Kontor's starting price; and against it where it holds less.
+    const sim::ai::CityProjection g = engine.project_city(p, *world.city(0, 0), 2);
+    const sim::ai::CityProjection h = engine.project_city(p, *world.city(0, 0), 1);
+    CHECK(engine.stock_value(p, g, h) ==
+          std::int64_t{sim::base_price(kWood)} * 50 / 32 + static_cast<std::int64_t>(engine.chain_cost(kTools) * 40));
+    CHECK(engine.stock_value(p, h, g) == -engine.stock_value(p, g, h));
+    // At market_cost, what neither was bought nor sold is at the Kontor's starting price.
+    CHECK(engine.stock_value(p, g, h, true) ==
+          std::int64_t{sim::base_price(kWood)} * 50 / 32 + std::int64_t{sim::base_price(kTools)} * 40 / 32);
+    // The last minute's gold of one arm beyond the other, less the upkeep: none between equal arms.
+    CHECK(engine.last_rate(p, g, g, 0) == 0);
+    CHECK(engine.last_rate(p, g, g, 5) == -5);
 }
 
 TEST_CASE("ai: a city's projection trades at the ledger's rates as far as stock and room go (P2.6)") {
@@ -4398,6 +4417,8 @@ TEST_CASE("ai: a city's projection trades at the ledger's rates as far as stock 
         const std::int64_t bought = 20;
         CHECK(pm.trade == 3 * sold - 2 * bought);
     }
+    CHECK(f.bought[kBought] == 20);  // kept by both arms of a value (P3.3)
+    CHECK(f.bought[kSold] == 0);
 }
 
 TEST_CASE("ai: an action's value is the city's gold with it less without it, less its cost and running costs (P2.7)") {

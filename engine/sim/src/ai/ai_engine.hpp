@@ -27,6 +27,7 @@
 #include "ai_chains.hpp"
 #include "ai_overview.hpp"
 #include "ai_sheet.hpp"
+#include "ai_stage.hpp"
 #include "ai_state.hpp"
 
 #include "o1602/assets/building_table.hpp"
@@ -215,6 +216,12 @@ struct ProjectedMinute {
 struct CityProjection {
     std::vector<ProjectedMinute> minutes;  ///< minute 1, 2, ... after now
     std::int32_t running_cost = 0;         ///< gold a minute, as now
+    /// P3.3: per ware, the own ships' net inflow and the Kontor's buying a minute (1/32 t) that both
+    /// arms of a value keep from the ledger (only the log reads them).
+    std::vector<std::int64_t> ships;
+    std::vector<std::int64_t> bought;
+    /// P3.3: the copy's next stage at its last minute (only the log reads it).
+    NextStage stage;
 };
 
 /// Open1602 (P2.4): adds a city's projected taxes less its running costs, with its trade (P2.5), summed up to each
@@ -523,6 +530,10 @@ public:
     [[nodiscard]] RawColonyValue raw_colony_value(const AiPlayer& p, const City& home, std::uint8_t crop,
                                                   std::uint16_t island, const CityPlan& r,
                                                   std::vector<std::uint32_t> stock) const;
+    /// P2.9: raw_colony_value on plan `r` with the founding ship's full load of materials as the
+    /// stock (colony_full_load).
+    [[nodiscard]] RawColonyValue loaded_colony_value(const AiPlayer& p, const City& home, std::uint8_t crop,
+                                                     const CityPlan& r) const;
     /// P2.9: the island colony_rank values a colony of `crop` on: the nearest it knows to grow the
     /// crop (any it knows for none), allowed, without a city of its own; none without.
     [[nodiscard]] std::optional<std::uint16_t> colony_island(const AiPlayer& p, const City& home, std::uint8_t crop);
@@ -544,7 +555,31 @@ public:
     [[nodiscard]] CityProjection project_city(const AiPlayer& p, const City& c, std::uint32_t minutes,
                                               std::span<const Inflow> extra = {},
                                               std::span<const Sheet::Producer* const> planned = {},
-                                              std::span<const ServiceGrant> grants = {}) const;
+                                              std::span<const ServiceGrant> grants = {}, bool own_taxes = true,
+                                              std::optional<std::uint8_t> stage_from = std::nullopt) const;
+    /// P3.3: what `amount` (1/32 t) of ware `w` costs to replace: the player's cities' buying and
+    /// making over the horizon, each at its own price (price_paid for what was bought, chain_cost
+    /// for what was made), weighted by their amounts; base_price when they did neither.
+    [[nodiscard]] std::int64_t replacement_cost(const AiPlayer& p, std::uint8_t w, std::uint64_t amount) const;
+    /// P3.3: what `amount` of ware `w` is worth where the city gets it elsewhere: at the price its
+    /// cities paid where they bought it, at the price they got where they sold it, else base_price.
+    [[nodiscard]] std::int64_t market_cost(const AiPlayer& p, std::uint8_t w, std::uint64_t amount) const;
+    /// P3.3: gold a 1/32 t of ware `w` costs to make at full rate: the cheapest producer's running
+    /// cost and its raw materials' own chain cost, over its output; 0 for a ware nothing makes.
+    [[nodiscard]] double chain_cost(std::uint8_t w) const;
+    /// P3.3: for the log, the gold a minute `with` makes beyond `without` at its last minute (taxes,
+    /// running costs and trade), less `upkeep`, with the change of each ware's stock in that minute
+    /// beyond the other arm's at what it costs to replace (what the action's goods add or eat).
+    /// `stock` (if given) gets the stock-change part alone. With `back`, the mean a minute over the
+    /// last `back` minutes.
+    [[nodiscard]] std::int64_t last_rate(const AiPlayer& p, const CityProjection& with, const CityProjection& without,
+                                         std::int64_t upkeep, std::int64_t* stock = nullptr,
+                                         std::size_t back = 1) const;
+    /// P3.3: the goods `with` holds at its last minute beyond `without`, at what they cost to replace
+    /// (replacement_cost); a ware it holds less of counts against it. Only the log.
+    /// With `market`, at market_cost instead.
+    [[nodiscard]] std::int64_t stock_value(const AiPlayer& p, const CityProjection& with, const CityProjection& without,
+                                           bool market = false) const;
     /// Open1602: the place of the island with the most unclaimed land fields of `field` could take
     /// about it, near the city's markets (kFieldLandTiles at least); false without one. A crop's
     /// field counts only where it bears (tile_fertile_at), so dry ground claims no market (K3).
@@ -821,6 +856,35 @@ private:
     /// worth to the city tended (`c`), placed at its town zone's middle: action_value at the budget's
     /// horizon and the colony patience rule's verdict on it. Only the log.
     void log_rise_value(AiPlayer& p, const City& c, const assets::BuildingType& b, std::uint8_t slot, std::size_t cls);
+    /// P3.3: the "without" arm of a value as the log shows it: inhabitants per class and taxes now
+    /// and at its last minute.
+    [[nodiscard]] std::string without_path(const City& c, const CityProjection& without) const;
+    /// P3.3: a projection's next stage at its end for the log: " stage class K full F/H food X
+    /// satisfaction Y services S lock L materials M short" and each ware below full supply as w:ratio.
+    /// With `wares`, "short" lists only those.
+    [[nodiscard]] static std::string stage_text(const CityProjection& f, std::span<const std::uint8_t> wares = {});
+    /// P3.3: for the log, a grant at the town zone's middle for each need of class `cls` that the
+    /// city's full houses of the class below lack (next_stage), one public building of the table
+    /// each, with their gold and running costs added to `commit`.
+    [[nodiscard]] std::vector<ServiceGrant> class_grants(const AiPlayer& p, const City& c, std::size_t cls,
+                                                         Commitment& commit);
+    /// P3.3: for the log, " bundle N gold X stock S rate R of stock RS" and the stage of class
+    /// cls - 1 at the end of the arm with class_grants, "short" the class's own goods.
+    /// P3.4, the computer log only: " colony G/C" for a raw-material colony of `crop` for `home`
+    /// (gold at the horizon, cost), " colony none" without an island, " colony settlement" where
+    /// the island would make a settlement.
+    [[nodiscard]] std::string colony_text(const AiPlayer& p, const City& home, std::uint8_t crop);
+    [[nodiscard]] std::string bundle_text(const AiPlayer& p, const City& c, std::size_t cls, std::uint32_t horizon,
+                                          const CityProjection& without);
+    /// P3.3: for the log, " stock S fixed tax gold G stock S2 without tax T rate R of stock RS left L": the stock both
+    /// arms hold at the end (stock_value, with `source`'s loss `taken`), then the same value with the taxes kept as now
+    /// in every arm (project_city's own_taxes off), and that "without" arm's taxes. R is last_rate (the source's too),
+    /// L the game's minutes left where the scenario ends (0: never).
+    [[nodiscard]] std::string priced_value(const AiPlayer& p, const City& c, std::span<const Inflow> extra,
+                                           std::span<const Sheet::Producer* const> planned,
+                                           std::span<const ServiceGrant> grants, const Commitment& commit,
+                                           const CityProjection& with, const CityProjection& without,
+                                           const City* source = nullptr, std::span<const Inflow> taken = {}) const;
     void log_value(const AiPlayer& p, const char* kind, const City& c, std::span<const Inflow> extra,
                    const Commitment& commit, const City* source = nullptr, std::span<const Inflow> taken = {},
                    std::span<const Sheet::Producer* const> planned = {}, const ColonyUpkeep* derived = nullptr) const;

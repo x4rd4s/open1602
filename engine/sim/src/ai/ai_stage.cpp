@@ -18,7 +18,8 @@ std::uint32_t NextStage::missing() const noexcept {
            (materials ? 0U : 1U);
 }
 
-NextStage next_stage(std::span<const House> houses, const assets::BuildingTable& buildings, const City& city) {
+NextStage next_stage(std::span<const House> houses, const assets::BuildingTable& buildings, const City& city,
+                     std::optional<std::uint8_t> from) {
     NextStage s;
     const auto& classes = buildings.resident_classes();
     for (std::size_t k = city.inhabitants.size(); k-- > 0;) {
@@ -26,6 +27,9 @@ NextStage next_stage(std::span<const House> houses, const assets::BuildingTable&
             s.cls = static_cast<std::uint8_t>(k);
             break;
         }
+    }
+    if (from && *from < classes.size()) {
+        s.cls = *from;
     }
     const auto next = static_cast<std::uint8_t>(s.cls + 1);
     s.top = next >= classes.size();

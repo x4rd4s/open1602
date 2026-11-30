@@ -400,7 +400,11 @@ void Engine::log_rise_value(AiPlayer& p, const City& c, const assets::BuildingTy
     Commitment commit;
     commit.cost = b.build_cost.money;
     commit.upkeep = b.running_cost;
-    const ActionValue v = action_value(project_city(p, c, horizon, {}, {}, grant), project_city(p, c, horizon), commit);
+    const CityProjection without = project_city(p, c, horizon);
+    // The stage of the class below the one the building lets rise into (P3.3).
+    const CityProjection with =
+        project_city(p, c, horizon, {}, {}, grant, true, static_cast<std::uint8_t>(cls == 0 ? 0 : cls - 1));
+    const ActionValue v = action_value(with, without, commit);
     const std::int64_t gold = v.gold.empty() ? 0 : v.gold[std::min<std::size_t>(horizon, v.gold.size() - 1)];
     const HomeBuildValue best = best_home_build(p);
     std::string people;
@@ -409,11 +413,347 @@ void Engine::log_rise_value(AiPlayer& p, const City& c, const assets::BuildingTy
     }
     log(p,
         "rise value city %u/%u public %u for class %zu gold %lld cost %lld upkeep %lld home %lld/%lld verdict %s "
-        "people%s",
+        "people%s%s%s",
         unsigned{c.island}, unsigned{c.index}, unsigned{slot}, cls, static_cast<long long>(gold),
         static_cast<long long>(commit.cost), static_cast<long long>(commit.upkeep), static_cast<long long>(best.gold),
         static_cast<long long>(best.cost), patience_name(patience(gold, commit.cost, best.gold, best.cost)),
-        people.c_str());
+        people.c_str(), without_path(c, without).c_str(),
+        (priced_value(p, c, {}, {}, grant, commit, with, without) + stage_text(with) +
+         bundle_text(p, c, cls, horizon, without))
+            .c_str());
+}
+
+std::int64_t Engine::stock_value(const AiPlayer& p, const CityProjection& with, const CityProjection& without,
+                                 bool market) const {
+    if (with.minutes.empty() || without.minutes.empty()) {
+        return 0;
+    }
+    const std::vector<std::uint32_t>& a = with.minutes.back().stock;
+    const std::vector<std::uint32_t>& b = without.minutes.back().stock;
+    std::int64_t sum = 0;
+    for (std::size_t w = 0; w < std::max(a.size(), b.size()); ++w) {
+        const std::int64_t d = std::int64_t{w < a.size() ? a[w] : 0} - std::int64_t{w < b.size() ? b[w] : 0};
+        const auto ware = static_cast<std::uint8_t>(w);
+        const auto price = [&](std::uint64_t amount) {
+            return market ? market_cost(p, ware, amount) : replacement_cost(p, ware, amount);
+        };
+        sum += d < 0 ? -price(static_cast<std::uint64_t>(-d)) : price(static_cast<std::uint64_t>(d));
+    }
+    return sum;
+}
+
+std::int64_t Engine::market_cost(const AiPlayer& p, std::uint8_t w, std::uint64_t amount) const {
+    const FlowTotals t =
+        goods_totals(m_world, GoodsScope{p.player, std::nullopt}, w, m_world.balance().ai_budget_horizon_minutes);
+    if (t.of(GoodsFlow::Bought) != 0) {
+        return price_paid(p, w, amount);
+    }
+    if (const std::uint64_t sold = t.of(GoodsFlow::Sold); sold != 0) {
+        return static_cast<std::int64_t>(amount * t.of(GoodsFlow::SoldValue) / sold);
+    }
+    return static_cast<std::int64_t>(amount * base_price(w) / kTon);
+}
+
+std::string Engine::stage_text(const CityProjection& f, std::span<const std::uint8_t> wares) {
+    const NextStage& s = f.stage;
+    std::string out = " stage class " + std::to_string(s.cls) + " full " + std::to_string(s.full) + "/" +
+                      std::to_string(s.houses) + " food " + std::to_string(s.food) + " satisfaction " +
+                      std::to_string(s.satisfaction) + " services " + std::to_string(s.services ? 1 : 0) + " lock " +
+                      std::to_string(s.lock ? 1 : 0) + " materials " + std::to_string(s.materials ? 1 : 0) + " short";
+    if (!f.minutes.empty()) {
+        const std::vector<std::uint8_t>& r = f.minutes.back().ratio;
+        for (std::size_t w = 0; w < r.size(); ++w) {
+            const bool asked = wares.empty() || std::ranges::find(wares, static_cast<std::uint8_t>(w)) != wares.end();
+            if (asked && r[w] < assets::kFullSupply) {
+                out += " " + std::to_string(w) + ":" + std::to_string(r[w]);
+            }
+        }
+    }
+    return out;
+}
+
+std::vector<ServiceGrant> Engine::class_grants(const AiPlayer& p, const City& c, std::size_t cls, Commitment& commit) {
+    std::vector<ServiceGrant> out;
+    const TownZone& z = land_use(p).zone;
+    if (!z.valid || cls == 0) {
+        return out;
+    }
+    const auto below = static_cast<std::uint8_t>(cls - 1);
+    const NextStage now = next_stage(m_world.houses(), m_buildings, c, below);  // ai-view: eigen: its own houses
+    for (const assets::ServiceBits any : class_needs(m_buildings, static_cast<std::uint8_t>(cls))) {
+        if (any == 0 || (now.lacks & any) == 0) {
+            continue;
+        }
+        for (const assets::BuildingType& b : m_buildings.types()) {
+            if ((service_of(b) & any) == 0) {
+                continue;
+            }
+            std::uint32_t w = 1;
+            std::uint32_t h = 1;
+            rotated_size(b, 0, w, h);
+            out.push_back({service_of(b), z.cx, z.cy, w, h, b.radius});
+            commit.cost += b.build_cost.money;
+            commit.upkeep += b.running_cost;
+            break;
+        }
+    }
+    return out;
+}
+
+std::string Engine::bundle_text(const AiPlayer& p, const City& c, std::size_t cls, std::uint32_t horizon,
+                                const CityProjection& without) {
+    Commitment commit;
+    const std::vector<ServiceGrant> grants = class_grants(p, c, cls, commit);
+    const auto below = static_cast<std::uint8_t>(cls == 0 ? 0 : cls - 1);
+    const CityProjection with = project_city(p, c, horizon, {}, {}, grants, true, below);
+    const ActionValue v = action_value(with, without, commit);
+    std::int64_t eaten = 0;
+    const std::int64_t rate = last_rate(p, with, without, commit.upkeep, &eaten);
+    std::vector<std::uint8_t> wares;
+    if (cls < m_buildings.resident_classes().size()) {
+        for (const auto& n : m_buildings.resident_classes()[cls].needs) {
+            wares.push_back(n.ware);
+        }
+    }
+    std::string out = " bundle " + std::to_string(grants.size()) + " cost " + std::to_string(commit.cost) + " upkeep " +
+                      std::to_string(commit.upkeep) + " gold " + std::to_string(v.gold.empty() ? 0 : v.gold.back()) +
+                      " stock " + std::to_string(stock_value(p, with, without)) + " rate " + std::to_string(rate) +
+                      " of stock " + std::to_string(eaten) + stage_text(with, wares);
+    // P3.4 (log only): the bundle plus the class's short goods at the city's own demand rate, as
+    // colony_inflow reads it, bought at market_cost; then plus the materials of the rises.
+    std::vector<Inflow> extra;
+    std::string goods;
+    const std::uint32_t rising =
+        next_stage(m_world.houses(), m_buildings, c, below).full;  // ai-view: eigen: its own houses
+    // Without a ledger rate (a good the class below does not use) the table's: the class's need for
+    // the inhabitants the full houses hold once risen (marked t).
+    const std::uint64_t risen = cls < m_buildings.resident_classes().size()
+                                    ? std::uint64_t{rising} * m_buildings.resident_classes()[cls].max_per_house
+                                    : 0;
+    const std::vector<LuxuryCrop> crops = luxury_crops(p);
+    if (!with.minutes.empty()) {
+        const std::vector<std::uint8_t>& r = with.minutes.back().ratio;
+        for (const std::uint8_t w : wares) {
+            if (w >= r.size() || r[w] >= assets::kFullSupply) {
+                continue;
+            }
+            const FlowTotals t = c.ledger.totals(w, horizon);
+            Inflow in{w, 0, 1, horizon};
+            if (t.minutes != 0 && t.of(GoodsFlow::Demand) > t.of(GoodsFlow::Residents)) {
+                in.per_minute =
+                    static_cast<std::int64_t>((t.of(GoodsFlow::Demand) - t.of(GoodsFlow::Residents)) / t.minutes);
+            }
+            const bool table = in.per_minute == 0;
+            if (table) {
+                in.per_minute = static_cast<std::int64_t>(Sheet::per_minute(risen * m_sheet.need_amount(cls, w)));
+            }
+            const auto crop = std::ranges::find_if(crops, [&](const LuxuryCrop& k) { return k.good == w; });
+            goods += " " + std::to_string(w) + ":" + std::to_string(in.per_minute) + (table ? " t" : "");
+            if (crop != crops.end()) {
+                goods += " c" + colony_text(p, c, crop->field);
+            }
+            if (in.per_minute <= 0) {
+                continue;
+            }
+            // At the own chain's cost where the player's chain makes more than it uses by this much
+            // (marked o); else bought, since a new chain's buildings would belong in the bundle too.
+            const FlowTotals own = goods_totals(m_world, GoodsScope{p.player, std::nullopt}, w, horizon);
+            const std::uint64_t made = own.of(GoodsFlow::Produced) + own.of(GoodsFlow::Withheld);
+            const std::uint64_t used = own.of(GoodsFlow::Residents) + own.of(GoodsFlow::Workshops) +
+                                       own.of(GoodsFlow::Construction) + own.of(GoodsFlow::Military);
+            const auto amount = static_cast<std::uint64_t>(in.per_minute);
+            if (own.minutes != 0 && made > used && (made - used) / own.minutes >= amount) {
+                commit.upkeep += static_cast<std::int64_t>(chain_cost(w) * static_cast<double>(amount));
+                goods += " o";
+            } else {
+                commit.upkeep += market_cost(p, w, amount);
+            }
+            extra.push_back(in);
+        }
+    }
+    const auto arm = [&](const char* name) {
+        const CityProjection more = project_city(p, c, horizon, extra, {}, grants, true, below);
+        const ActionValue mv = action_value(more, without, commit);
+        std::int64_t used = 0;
+        const std::int64_t mr = last_rate(p, more, without, commit.upkeep, &used);
+        out += std::string(" ") + name + goods + " cost " + std::to_string(commit.cost) + " upkeep " +
+               std::to_string(commit.upkeep) + " gold " + std::to_string(mv.gold.empty() ? 0 : mv.gold.back()) +
+               " stock " + std::to_string(stock_value(p, more, without)) + " rate " + std::to_string(mr) +
+               " of stock " + std::to_string(used) + stage_text(more, wares);
+    };
+    arm("goods");
+    const assets::BuildingType* target = m_buildings.first_house(cls);
+    if (target != nullptr) {
+        for (const auto& [w, amount] : m_buildings.ware_costs(*target)) {
+            const std::int64_t total = std::int64_t{amount} * rising;
+            if (total <= 0) {
+                continue;
+            }
+            extra.push_back({w, std::max<std::int64_t>(amount, total / horizon), 1, horizon});
+            commit.cost += market_cost(p, w, static_cast<std::uint64_t>(total));
+        }
+        arm("materials");
+    }
+    return out;
+}
+
+std::string Engine::colony_text(const AiPlayer& p, const City& home, std::uint8_t crop) {
+    // A raw-material colony of the crop for this city, as log_colony_rates values one: its gold at
+    // the horizon and its cost.
+    const std::optional<std::uint16_t> island = colony_island(p, home, crop);
+    if (!island) {
+        return " colony none";
+    }
+    CityPlan r;
+    r.island = *island;
+    r.land = free_land(*island, MapCell::kNoCity, &r.land_percent);
+    if (!becomes_colony(p, nullptr, r.land, 0)) {
+        return " colony settlement";
+    }
+    const RawColonyValue v = loaded_colony_value(p, home, crop, r);
+    const std::uint32_t horizon = m_world.balance().ai_budget_horizon_minutes;
+    const std::int64_t gold =
+        v.value.gold.empty() ? 0 : v.value.gold[std::min<std::size_t>(horizon, v.value.gold.size() - 1)];
+    return " colony " + std::to_string(gold) + "/" + std::to_string(v.cost);
+}
+
+double Engine::chain_cost(std::uint8_t w) const {
+    // A chain of the table, cheapest producer first at each step; a raw material on the way back
+    // to `w` (a loop the table does not have) counts as free.
+    std::vector<std::uint8_t> on_way;
+    const auto cost = [&](const auto& self, std::uint8_t ware) -> double {
+        if (std::ranges::find(on_way, ware) != on_way.end()) {
+            return 0;
+        }
+        on_way.push_back(ware);
+        double best = 0;
+        bool found = false;
+        for (const Sheet::Producer& r : m_sheet.producers()) {
+            if (r.ware != ware || r.output == 0) {
+                continue;
+            }
+            double gold = r.running_cost;
+            if (r.raw != 0) {
+                gold += self(self, r.raw) * static_cast<double>(r.raw_use);
+            }
+            if (r.raw2 != 0) {
+                gold += self(self, r.raw2) * static_cast<double>(r.raw2_use);
+            }
+            const double unit = gold / static_cast<double>(r.output);
+            if (!found || unit < best) {
+                best = unit;
+                found = true;
+            }
+        }
+        on_way.pop_back();
+        return best;
+    };
+    return cost(cost, w);
+}
+
+std::int64_t Engine::replacement_cost(const AiPlayer& p, std::uint8_t w, std::uint64_t amount) const {
+    const FlowTotals t =
+        goods_totals(m_world, GoodsScope{p.player, std::nullopt}, w, m_world.balance().ai_budget_horizon_minutes);
+    const std::uint64_t bought = t.of(GoodsFlow::Bought);
+    const std::uint64_t made = t.of(GoodsFlow::Produced);
+    if (bought + made == 0) {
+        return static_cast<std::int64_t>(amount * base_price(w) / kTon);
+    }
+    const double paid = static_cast<double>(t.of(GoodsFlow::BoughtValue));
+    const double unit = (paid + chain_cost(w) * static_cast<double>(made)) / static_cast<double>(bought + made);
+    return static_cast<std::int64_t>(unit * static_cast<double>(amount));
+}
+
+std::int64_t Engine::last_rate(const AiPlayer& p, const CityProjection& with, const CityProjection& without,
+                               std::int64_t upkeep, std::int64_t* stock, std::size_t back) const {
+    // The mean a minute over the projection's last `back` minutes.
+    const std::size_t n = std::min(with.minutes.size(), without.minutes.size());
+    if (back == 0 || n <= back) {
+        return 0;
+    }
+    const std::size_t last = n - 1;
+    const std::size_t before = last - back;
+    const auto gold = [&](const CityProjection& f, std::size_t m) {
+        return f.minutes[m].taxes - f.running_cost + f.minutes[m].trade;
+    };
+    std::int64_t earned = 0;
+    for (std::size_t m = before + 1; m <= last; ++m) {
+        earned += gold(with, m) - gold(without, m) - upkeep;
+    }
+    std::int64_t rate = 0;
+    const auto at = [](const CityProjection& f, std::size_t m, std::size_t w) {
+        const std::vector<std::uint32_t>& s = f.minutes[m].stock;
+        return std::int64_t{w < s.size() ? s[w] : 0};
+    };
+    const std::size_t wares = std::max(with.minutes[last].stock.size(), without.minutes[last].stock.size());
+    for (std::size_t w = 0; w < wares; ++w) {
+        const std::int64_t d =
+            (at(with, last, w) - at(with, before, w)) - (at(without, last, w) - at(without, before, w));
+        const auto ware = static_cast<std::uint8_t>(w);
+        rate += d < 0 ? -replacement_cost(p, ware, static_cast<std::uint64_t>(-d))
+                      : replacement_cost(p, ware, static_cast<std::uint64_t>(d));
+    }
+    const auto minutes = static_cast<std::int64_t>(back);
+    if (stock != nullptr) {
+        *stock += rate / minutes;
+    }
+    return (earned + rate) / minutes;
+}
+
+std::string Engine::priced_value(const AiPlayer& p, const City& c, std::span<const Inflow> extra,
+                                 std::span<const Sheet::Producer* const> planned, std::span<const ServiceGrant> grants,
+                                 const Commitment& commit, const CityProjection& with, const CityProjection& without,
+                                 const City* source, std::span<const Inflow> taken) const {
+    const std::uint32_t horizon = m_world.balance().ai_budget_horizon_minutes;
+    std::int64_t stock = stock_value(p, with, without);
+    std::int64_t market = stock_value(p, with, without, true);
+    std::int64_t eaten = 0;
+    std::int64_t rate = last_rate(p, with, without, commit.upkeep, &eaten);
+    std::int64_t eaten_mean = 0;
+    std::int64_t mean = last_rate(p, with, without, commit.upkeep, &eaten_mean, kTrackMinutes);
+    // The game's minutes left where the scenario ends (0: it does not).
+    const std::uint32_t limit = m_sim.rules().victory.time_limit_minutes;
+    const auto played = static_cast<std::uint32_t>(now_ms() / kGoodsMinuteMs);
+    const std::uint32_t left = limit == 0 ? 0 : std::max(limit, played) - played;
+    const CityProjection with_kept = project_city(p, c, horizon, extra, planned, grants, false);
+    const CityProjection without_kept = project_city(p, c, horizon, {}, {}, {}, false);
+    ActionValue kept = action_value(with_kept, without_kept, commit);
+    std::int64_t stock_kept = stock_value(p, with_kept, without_kept);
+    if (source != nullptr) {
+        const CityProjection gave = project_city(p, *source, horizon, taken);
+        const CityProjection kept_all = project_city(p, *source, horizon);
+        stock += stock_value(p, gave, kept_all);
+        market += stock_value(p, gave, kept_all, true);
+        rate += last_rate(p, gave, kept_all, 0, &eaten);
+        mean += last_rate(p, gave, kept_all, 0, &eaten_mean, kTrackMinutes);
+        const CityProjection from = project_city(p, *source, horizon, taken, {}, {}, false);
+        const CityProjection from_without = project_city(p, *source, horizon, {}, {}, {}, false);
+        kept = add_value(std::move(kept), action_value(from, from_without, Commitment{}));
+        stock_kept += stock_value(p, from, from_without);
+    }
+    return " stock " + std::to_string(stock) + " fixed tax gold " +
+           std::to_string(kept.gold.empty() ? 0 : kept.gold.back()) + " stock " + std::to_string(stock_kept) +
+           " without tax " + std::to_string(without_kept.minutes.empty() ? 0 : without_kept.minutes.back().taxes) +
+           " rate " + std::to_string(rate) + " of stock " + std::to_string(eaten) + " mean " + std::to_string(mean) +
+           " of stock " + std::to_string(eaten_mean) + " left " + std::to_string(left) + " market " +
+           std::to_string(market);
+}
+
+std::string Engine::without_path(const City& c, const CityProjection& without) const {
+    std::string out = " without now";
+    for (const std::uint32_t n : c.inhabitants) {
+        out += " " + std::to_string(n);
+    }
+    out += " tax " + std::to_string(tax_income(c, m_buildings));
+    if (!without.minutes.empty()) {
+        const ProjectedMinute& last = without.minutes.back();
+        out += " +" + std::to_string(without.minutes.size());
+        for (const std::uint32_t n : last.inhabitants) {
+            out += " " + std::to_string(n);
+        }
+        out += " tax " + std::to_string(last.taxes);
+    }
+    return out;
 }
 
 void Engine::log_value(const AiPlayer& p, const char* kind, const City& c, std::span<const Inflow> extra,
@@ -491,10 +831,18 @@ void Engine::log_value(const AiPlayer& p, const char* kind, const City& c, std::
         }
         own += " payback " + std::to_string(d.payback) + " beyond " + beyond_of(d);
     }
+    // P3.3: what both arms keep of the ware from the ledger (ships, Kontor buying) beside the action's
+    // own rate a minute, and the "without" arm now and at its end.
+    const auto kept = [&](const std::vector<std::int64_t>& r) { return ware < r.size() ? r[ware] : 0; };
+    const std::string base = " base ships " + std::to_string(kept(without.ships)) + " bought " +
+                             std::to_string(kept(without.bought)) + " run " +
+                             std::to_string(extra.empty() ? 0 : extra.front().per_minute) + without_path(c, without) +
+                             priced_value(p, c, extra, planned, {}, commit, with, without, source, taken);
     log(p,
-        "value %s city %u/%u gold%s payback %u people%s ware %u ratio%s path%s us %lld beyond validated horizon %s%s",
+        "value %s city %u/%u gold%s payback %u people%s ware %u ratio%s path%s us %lld beyond validated horizon "
+        "%s%s%s",
         kind, unsigned{c.island}, unsigned{c.index}, gold.c_str(), v.payback, people.c_str(), unsigned{ware},
-        ratio.c_str(), path.c_str(), static_cast<long long>(us), beyond.c_str(), own.c_str());
+        ratio.c_str(), path.c_str(), static_cast<long long>(us), beyond.c_str(), own.c_str(), base.c_str());
 }
 
 Commitment Engine::logged_commitment(const AiPlayer& p, std::uint8_t crop) const {

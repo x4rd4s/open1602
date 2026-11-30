@@ -23,7 +23,8 @@ namespace o1602::sim::ai {
 
 CityProjection Engine::project_city(const AiPlayer& p, const City& c, std::uint32_t minutes,
                                     std::span<const Inflow> extra, std::span<const Sheet::Producer* const> planned,
-                                    std::span<const ServiceGrant> grants) const {
+                                    std::span<const ServiceGrant> grants, bool own_taxes,
+                                    std::optional<std::uint8_t> stage_from) const {
     CityProjection out;
     // ai-view: eigen: the copy keeps only the own city's houses and runs only the own city; nothing
     // of another player's is read from it. Its steps raise no events (nullptr). Their only draws pick
@@ -172,7 +173,8 @@ CityProjection Engine::project_city(const AiPlayer& p, const City& c, std::uint3
     // shortcut: only the city tended now, at today's net income; upgrade when the projection carries
     // which city is tended and the player's gold.
     const City* tended = current_city(p);
-    const bool sets_taxes = rivals() && player(p).role == PlayerRole::Computer && tended != nullptr &&
+    // P3.3: own_taxes off keeps the rates as now (only the log compares the two).
+    const bool sets_taxes = own_taxes && rivals() && player(p).role == PlayerRole::Computer && tended != nullptr &&
                             tended->island == c.island && tended->index == c.index;
     const std::int64_t net = sets_taxes ? std::int64_t{net_income(p)} : 0;
     std::int64_t money = player(p).money;
@@ -192,6 +194,12 @@ CityProjection Engine::project_city(const AiPlayer& p, const City& c, std::uint3
             }
         }
     };
+    out.ships.resize(rate.size());
+    out.bought.resize(rate.size());
+    for (std::size_t w = 0; w < rate.size(); ++w) {
+        out.ships[w] = rate[w][kShips];
+        out.bought[w] = rate[w][kBought];
+    }
     std::uint32_t city_ms = m_sim.m_city_ms;
     out.minutes.reserve(minutes);
     for (std::uint32_t m = 0; m < minutes; ++m) {
@@ -278,6 +286,7 @@ CityProjection Engine::project_city(const AiPlayer& p, const City& c, std::uint3
         pm.trade += pm.sold;
         out.minutes.push_back(std::move(pm));
     }
+    out.stage = next_stage(copy.houses(), m_buildings, *city, stage_from);
     return out;
 }
 

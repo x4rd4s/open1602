@@ -1322,6 +1322,18 @@ Engine::RawColonyValue Engine::raw_colony_value(const AiPlayer& p, const City& h
     return out;
 }
 
+Engine::RawColonyValue Engine::loaded_colony_value(const AiPlayer& p, const City& home, std::uint8_t crop,
+                                                   const CityPlan& r) const {
+    const auto& m = m_buildings.materials();
+    std::vector<std::uint32_t> stock(
+        std::max<std::size_t>({std::size_t{m.wood}, std::size_t{m.tools}, std::size_t{m.bricks}}) + 1, 0);
+    const std::uint32_t load = colony_full_load();
+    stock[m.wood] = load;
+    stock[m.tools] = load;
+    stock[m.bricks] = load;
+    return raw_colony_value(p, home, crop, r.island, r, std::move(stock));
+}
+
 Engine::HomeBuildValue Engine::best_home_build(const AiPlayer& p) const {
     const std::uint32_t horizon = m_world.balance().ai_budget_horizon_minutes;
     const std::uint64_t now = now_ms();
@@ -1354,7 +1366,6 @@ void Engine::log_colony_rates(const AiPlayer& p, std::span<const std::uint8_t> c
     const std::uint32_t horizon = m_world.balance().ai_budget_horizon_minutes;
     const HomeBuildValue best = best_home_build(p);
     const std::vector<LuxuryCrop> luxuries = luxury_crops(p);
-    const auto& m = m_buildings.materials();
     for (const std::uint8_t crop : crops) {
         const std::uint8_t c = crop == kAnyCrop ? std::uint8_t{0} : crop;
         const bool need = std::ranges::any_of(luxuries, [&](const LuxuryCrop& l) { return l.field == c; });
@@ -1371,13 +1382,7 @@ void Engine::log_colony_rates(const AiPlayer& p, std::span<const std::uint8_t> c
                 unsigned{*island}, r.land);
             continue;
         }
-        std::vector<std::uint32_t> stock(
-            std::max<std::size_t>({std::size_t{m.wood}, std::size_t{m.tools}, std::size_t{m.bricks}}) + 1, 0);
-        const std::uint32_t load = colony_full_load();
-        stock[m.wood] = load;
-        stock[m.tools] = load;
-        stock[m.bricks] = load;
-        const RawColonyValue v = raw_colony_value(p, *home, c, *island, r, std::move(stock));
+        const RawColonyValue v = loaded_colony_value(p, *home, c, r);
         const std::int64_t gold =
             v.value.gold.empty() ? 0 : v.value.gold[std::min<std::size_t>(horizon, v.value.gold.size() - 1)];
         const char* verdict = patience_name(patience(gold, v.cost, best.gold, best.cost));

@@ -668,6 +668,15 @@ TEST_CASE("houses: the computer's next stage misses nothing exactly when rises()
             CHECK(s.cls == cls);
             CHECK(!s.top);
             CHECK(s.full == 1);
+            // P3.3: asked for a class explicitly, the stage of that class's houses: none of a class
+            // the city has no houses of.
+            CHECK(sim::ai::next_stage(town.world.houses(), town.buildings, city, cls).full == 1);
+            if (cls != 0) {
+                const auto under = static_cast<std::uint8_t>(cls - 1);
+                const sim::ai::NextStage u = sim::ai::next_stage(town.world.houses(), town.buildings, city, under);
+                CHECK(u.cls == under);
+                CHECK(u.houses == 0);
+            }
             const bool rises =
                 sim::rises(sim::AscentInputs{room + 1, room, true, city.food_ratio, city.satisfaction[next],
                                              sim::has_services(h, town.buildings, next), lock, materials});
