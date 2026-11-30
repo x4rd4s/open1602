@@ -556,9 +556,11 @@ public:
     /// P3.3: for the log, the gold a minute `with` makes beyond `without` at its last minute (taxes,
     /// running costs and trade), less `upkeep`, with the change of each ware's stock in that minute
     /// beyond the other arm's at what it costs to replace (what the action's goods add or eat).
-    /// `stock` (if given) gets the stock-change part alone.
+    /// `stock` (if given) gets the stock-change part alone. With `back`, the mean a minute over the
+    /// last `back` minutes.
     [[nodiscard]] std::int64_t last_rate(const AiPlayer& p, const CityProjection& with, const CityProjection& without,
-                                         std::int64_t upkeep, std::int64_t* stock = nullptr) const;
+                                         std::int64_t upkeep, std::int64_t* stock = nullptr,
+                                         std::size_t back = 1) const;
     /// P3.3: the goods `with` holds at its last minute beyond `without`, at what they cost to replace
     /// (replacement_cost); a ware it holds less of counts against it. Only the log.
     [[nodiscard]] std::int64_t stock_value(const AiPlayer& p, const CityProjection& with,
