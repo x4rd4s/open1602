@@ -483,7 +483,7 @@ std::int64_t Engine::replacement_cost(const AiPlayer& p, std::uint8_t w, std::ui
 }
 
 std::int64_t Engine::last_rate(const AiPlayer& p, const CityProjection& with, const CityProjection& without,
-                               std::int64_t upkeep) const {
+                               std::int64_t upkeep, std::int64_t* stock) const {
     // The last minute and the one before it.
     const std::size_t n = std::min(with.minutes.size(), without.minutes.size());
     if (n <= 1) {
@@ -495,7 +495,8 @@ std::int64_t Engine::last_rate(const AiPlayer& p, const CityProjection& with, co
         const ProjectedMinute& m = f.minutes[last];
         return m.taxes - f.running_cost + m.trade;
     };
-    std::int64_t rate = gold(with) - gold(without) - upkeep;
+    const std::int64_t earned = gold(with) - gold(without) - upkeep;
+    std::int64_t rate = 0;
     const auto at = [](const CityProjection& f, std::size_t m, std::size_t w) {
         const std::vector<std::uint32_t>& s = f.minutes[m].stock;
         return std::int64_t{w < s.size() ? s[w] : 0};
@@ -508,7 +509,10 @@ std::int64_t Engine::last_rate(const AiPlayer& p, const CityProjection& with, co
         rate += d < 0 ? -replacement_cost(p, ware, static_cast<std::uint64_t>(-d))
                       : replacement_cost(p, ware, static_cast<std::uint64_t>(d));
     }
-    return rate;
+    if (stock != nullptr) {
+        *stock += rate;
+    }
+    return earned + rate;
 }
 
 std::string Engine::priced_value(const AiPlayer& p, const City& c, std::span<const Inflow> extra,
@@ -517,7 +521,8 @@ std::string Engine::priced_value(const AiPlayer& p, const City& c, std::span<con
                                  const City* source, std::span<const Inflow> taken) const {
     const std::uint32_t horizon = m_world.balance().ai_budget_horizon_minutes;
     std::int64_t stock = stock_value(p, with, without);
-    std::int64_t rate = last_rate(p, with, without, commit.upkeep);
+    std::int64_t eaten = 0;
+    std::int64_t rate = last_rate(p, with, without, commit.upkeep, &eaten);
     // The game's minutes left where the scenario ends (0: it does not).
     const std::uint32_t limit = m_sim.rules().victory.time_limit_minutes;
     const auto played = static_cast<std::uint32_t>(now_ms() / kGoodsMinuteMs);
@@ -530,7 +535,7 @@ std::string Engine::priced_value(const AiPlayer& p, const City& c, std::span<con
         const CityProjection gave = project_city(p, *source, horizon, taken);
         const CityProjection kept_all = project_city(p, *source, horizon);
         stock += stock_value(p, gave, kept_all);
-        rate += last_rate(p, gave, kept_all, 0);
+        rate += last_rate(p, gave, kept_all, 0, &eaten);
         const CityProjection from = project_city(p, *source, horizon, taken, {}, {}, false);
         const CityProjection from_without = project_city(p, *source, horizon, {}, {}, {}, false);
         kept = add_value(std::move(kept), action_value(from, from_without, Commitment{}));
@@ -539,7 +544,7 @@ std::string Engine::priced_value(const AiPlayer& p, const City& c, std::span<con
     return " stock " + std::to_string(stock) + " fixed tax gold " +
            std::to_string(kept.gold.empty() ? 0 : kept.gold.back()) + " stock " + std::to_string(stock_kept) +
            " without tax " + std::to_string(without_kept.minutes.empty() ? 0 : without_kept.minutes.back().taxes) +
-           " rate " + std::to_string(rate) + " left " + std::to_string(left);
+           " rate " + std::to_string(rate) + " of stock " + std::to_string(eaten) + " left " + std::to_string(left);
 }
 
 std::string Engine::without_path(const City& c, const CityProjection& without) const {

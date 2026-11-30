@@ -556,8 +556,9 @@ public:
     /// P3.3: for the log, the gold a minute `with` makes beyond `without` at its last minute (taxes,
     /// running costs and trade), less `upkeep`, with the change of each ware's stock in that minute
     /// beyond the other arm's at what it costs to replace (what the action's goods add or eat).
+    /// `stock` (if given) gets the stock-change part alone.
     [[nodiscard]] std::int64_t last_rate(const AiPlayer& p, const CityProjection& with, const CityProjection& without,
-                                         std::int64_t upkeep) const;
+                                         std::int64_t upkeep, std::int64_t* stock = nullptr) const;
     /// P3.3: the goods `with` holds at its last minute beyond `without`, at what they cost to replace
     /// (replacement_cost); a ware it holds less of counts against it. Only the log.
     [[nodiscard]] std::int64_t stock_value(const AiPlayer& p, const CityProjection& with,
@@ -834,10 +835,10 @@ private:
     /// P3.3: the "without" arm of a value as the log shows it: inhabitants per class and taxes now
     /// and at its last minute.
     [[nodiscard]] std::string without_path(const City& c, const CityProjection& without) const;
-    /// P3.3: for the log, " stock S fixed tax gold G stock S2 without tax T rate R left L": the stock both arms
-    /// hold at the end (stock_value, with `source`'s loss `taken`), then the same value with the
-    /// taxes kept as now in every arm (project_city's own_taxes off), and that "without" arm's taxes.
-    /// R is last_rate (the source's too), L the game's minutes left where the scenario ends (0: never).
+    /// P3.3: for the log, " stock S fixed tax gold G stock S2 without tax T rate R of stock RS left L": the stock both
+    /// arms hold at the end (stock_value, with `source`'s loss `taken`), then the same value with the taxes kept as now
+    /// in every arm (project_city's own_taxes off), and that "without" arm's taxes. R is last_rate (the source's too),
+    /// L the game's minutes left where the scenario ends (0: never).
     [[nodiscard]] std::string priced_value(const AiPlayer& p, const City& c, std::span<const Inflow> extra,
                                            std::span<const Sheet::Producer* const> planned,
                                            std::span<const ServiceGrant> grants, const Commitment& commit,
