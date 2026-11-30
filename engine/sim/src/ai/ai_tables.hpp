@@ -180,6 +180,10 @@ inline constexpr std::int32_t kClaimPath = 40;
 /// The slots of the farms and plantations, whose fields want open land.
 inline constexpr std::array<std::uint8_t, 9> kFieldSlots{kSlotGrain,  kSlotCotton,  kSlotWine,  kSlotSpices, kSlotCocoa,
                                                          kSlotCattle, kSlotTobacco, kSlotSheep, kSlotSugar};
+/// Open1602: the minutes the computer log tracks a city's flows over, and the window a projection's
+/// end rate is the mean of. Ten minutes: the shortest of P0.3's horizons (30, 60, 120 min) is three
+/// of them, and the ledger keeps the last hour minute by minute (GoodsLedger::kMinutes).
+inline constexpr std::uint32_t kTrackMinutes = 10;
 /// Open1602: gold from which a public building counts as costly (a church, a bath, a college): an
 /// improved computer builds it only while its people have their goods (Engine::goods_lacking).
 inline constexpr std::int64_t kCostlyPublic = 1000;

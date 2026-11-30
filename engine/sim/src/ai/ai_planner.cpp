@@ -3296,10 +3296,10 @@ void Engine::rise_reserve(AiPlayer& p, const City& c, const assets::BuildingType
     // shortcut: the bar is zero, not the best home build's rate (patience): that list is kept only
     // with the log and not saved; upgrade with P2.9's home bar when it drives play.
     // P3.6 (Merlin, 30.11.): a rise that falls short at the horizon still pays when the rate it
-    // earns at the horizon's end repays the shortfall within as long as the city has stood: an old
+    // earns over the horizon's last kTrackMinutes repays the shortfall within as long as the city has stood: an old
     // city looks further ahead than a young one.
     const std::int64_t value = gold + stock;
-    const std::int64_t rate = last_rate(p, with, without, commit.upkeep);
+    const std::int64_t rate = last_rate(p, with, without, commit.upkeep, nullptr, kTrackMinutes);
     const auto age = static_cast<std::int64_t>(c.ledger.minutes_closed());
     if (value <= 0 && (rate <= 0 || -value > rate * age)) {
         drop_rise(p, c, slot, "value");
