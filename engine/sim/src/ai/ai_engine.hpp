@@ -546,8 +546,20 @@ public:
                                               std::span<const Inflow> extra = {},
                                               std::span<const Sheet::Producer* const> planned = {},
                                               std::span<const ServiceGrant> grants = {}, bool own_taxes = true) const;
-    /// P3.3: the goods `with` holds at its last minute beyond `without`, at what they cost bought
-    /// (price_paid); a ware it holds less of counts against it. Only the log.
+    /// P3.3: what `amount` (1/32 t) of ware `w` costs to replace: the player's cities' buying and
+    /// making over the horizon, each at its own price (price_paid for what was bought, chain_cost
+    /// for what was made), weighted by their amounts; base_price when they did neither.
+    [[nodiscard]] std::int64_t replacement_cost(const AiPlayer& p, std::uint8_t w, std::uint64_t amount) const;
+    /// P3.3: gold a 1/32 t of ware `w` costs to make at full rate: the cheapest producer's running
+    /// cost and its raw materials' own chain cost, over its output; 0 for a ware nothing makes.
+    [[nodiscard]] double chain_cost(std::uint8_t w) const;
+    /// P3.3: for the log, the gold a minute `with` makes beyond `without` at its last minute (taxes,
+    /// running costs and trade), less `upkeep`, with the change of each ware's stock in that minute
+    /// beyond the other arm's at what it costs to replace (what the action's goods add or eat).
+    [[nodiscard]] std::int64_t last_rate(const AiPlayer& p, const CityProjection& with, const CityProjection& without,
+                                         std::int64_t upkeep) const;
+    /// P3.3: the goods `with` holds at its last minute beyond `without`, at what they cost to replace
+    /// (replacement_cost); a ware it holds less of counts against it. Only the log.
     [[nodiscard]] std::int64_t stock_value(const AiPlayer& p, const CityProjection& with,
                                            const CityProjection& without) const;
     /// Open1602: the place of the island with the most unclaimed land fields of `field` could take
@@ -822,9 +834,10 @@ private:
     /// P3.3: the "without" arm of a value as the log shows it: inhabitants per class and taxes now
     /// and at its last minute.
     [[nodiscard]] std::string without_path(const City& c, const CityProjection& without) const;
-    /// P3.3: for the log, " stock S fixed tax gold G stock S2 without tax T": the stock both arms
+    /// P3.3: for the log, " stock S fixed tax gold G stock S2 without tax T rate R left L": the stock both arms
     /// hold at the end (stock_value, with `source`'s loss `taken`), then the same value with the
     /// taxes kept as now in every arm (project_city's own_taxes off), and that "without" arm's taxes.
+    /// R is last_rate (the source's too), L the game's minutes left where the scenario ends (0: never).
     [[nodiscard]] std::string priced_value(const AiPlayer& p, const City& c, std::span<const Inflow> extra,
                                            std::span<const Sheet::Producer* const> planned,
                                            std::span<const ServiceGrant> grants, const Commitment& commit,
