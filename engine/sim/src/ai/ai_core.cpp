@@ -401,7 +401,9 @@ void Engine::log_rise_value(AiPlayer& p, const City& c, const assets::BuildingTy
     commit.cost = b.build_cost.money;
     commit.upkeep = b.running_cost;
     const CityProjection without = project_city(p, c, horizon);
-    const CityProjection with = project_city(p, c, horizon, {}, {}, grant);
+    // The stage of the class below the one the building lets rise into (P3.3).
+    const CityProjection with =
+        project_city(p, c, horizon, {}, {}, grant, true, static_cast<std::uint8_t>(cls == 0 ? 0 : cls - 1));
     const ActionValue v = action_value(with, without, commit);
     const std::int64_t gold = v.gold.empty() ? 0 : v.gold[std::min<std::size_t>(horizon, v.gold.size() - 1)];
     const HomeBuildValue best = best_home_build(p);
@@ -416,7 +418,9 @@ void Engine::log_rise_value(AiPlayer& p, const City& c, const assets::BuildingTy
         static_cast<long long>(commit.cost), static_cast<long long>(commit.upkeep), static_cast<long long>(best.gold),
         static_cast<long long>(best.cost), patience_name(patience(gold, commit.cost, best.gold, best.cost)),
         people.c_str(), without_path(c, without).c_str(),
-        (priced_value(p, c, {}, {}, grant, commit, with, without) + stage_text(with)).c_str());
+        (priced_value(p, c, {}, {}, grant, commit, with, without) + stage_text(with) +
+         bundle_text(p, c, cls, horizon, without))
+            .c_str());
 }
 
 std::int64_t Engine::stock_value(const AiPlayer& p, const CityProjection& with, const CityProjection& without,
@@ -450,7 +454,7 @@ std::int64_t Engine::market_cost(const AiPlayer& p, std::uint8_t w, std::uint64_
     return static_cast<std::int64_t>(amount * base_price(w) / kTon);
 }
 
-std::string Engine::stage_text(const CityProjection& f) {
+std::string Engine::stage_text(const CityProjection& f, std::span<const std::uint8_t> wares) {
     const NextStage& s = f.stage;
     std::string out = " stage class " + std::to_string(s.cls) + " full " + std::to_string(s.full) + "/" +
                       std::to_string(s.houses) + " food " + std::to_string(s.food) + " satisfaction " +
@@ -459,12 +463,62 @@ std::string Engine::stage_text(const CityProjection& f) {
     if (!f.minutes.empty()) {
         const std::vector<std::uint8_t>& r = f.minutes.back().ratio;
         for (std::size_t w = 0; w < r.size(); ++w) {
-            if (r[w] < assets::kFullSupply) {
+            const bool asked = wares.empty() || std::ranges::find(wares, static_cast<std::uint8_t>(w)) != wares.end();
+            if (asked && r[w] < assets::kFullSupply) {
                 out += " " + std::to_string(w) + ":" + std::to_string(r[w]);
             }
         }
     }
     return out;
+}
+
+std::vector<ServiceGrant> Engine::class_grants(const AiPlayer& p, const City& c, std::size_t cls, Commitment& commit) {
+    std::vector<ServiceGrant> out;
+    const TownZone& z = land_use(p).zone;
+    if (!z.valid || cls == 0) {
+        return out;
+    }
+    const auto below = static_cast<std::uint8_t>(cls - 1);
+    const NextStage now = next_stage(m_world.houses(), m_buildings, c, below);  // ai-view: eigen: its own houses
+    for (const assets::ServiceBits any : class_needs(m_buildings, static_cast<std::uint8_t>(cls))) {
+        if (any == 0 || (now.lacks & any) == 0) {
+            continue;
+        }
+        for (const assets::BuildingType& b : m_buildings.types()) {
+            if ((service_of(b) & any) == 0) {
+                continue;
+            }
+            std::uint32_t w = 1;
+            std::uint32_t h = 1;
+            rotated_size(b, 0, w, h);
+            out.push_back({service_of(b), z.cx, z.cy, w, h, b.radius});
+            commit.cost += b.build_cost.money;
+            commit.upkeep += b.running_cost;
+            break;
+        }
+    }
+    return out;
+}
+
+std::string Engine::bundle_text(const AiPlayer& p, const City& c, std::size_t cls, std::uint32_t horizon,
+                                const CityProjection& without) {
+    Commitment commit;
+    const std::vector<ServiceGrant> grants = class_grants(p, c, cls, commit);
+    const auto below = static_cast<std::uint8_t>(cls == 0 ? 0 : cls - 1);
+    const CityProjection with = project_city(p, c, horizon, {}, {}, grants, true, below);
+    const ActionValue v = action_value(with, without, commit);
+    std::int64_t eaten = 0;
+    const std::int64_t rate = last_rate(p, with, without, commit.upkeep, &eaten);
+    std::vector<std::uint8_t> wares;
+    if (cls < m_buildings.resident_classes().size()) {
+        for (const auto& n : m_buildings.resident_classes()[cls].needs) {
+            wares.push_back(n.ware);
+        }
+    }
+    return " bundle " + std::to_string(grants.size()) + " cost " + std::to_string(commit.cost) + " upkeep " +
+           std::to_string(commit.upkeep) + " gold " + std::to_string(v.gold.empty() ? 0 : v.gold.back()) + " stock " +
+           std::to_string(stock_value(p, with, without)) + " rate " + std::to_string(rate) + " of stock " +
+           std::to_string(eaten) + stage_text(with, wares);
 }
 
 double Engine::chain_cost(std::uint8_t w) const {

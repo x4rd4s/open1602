@@ -8,6 +8,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -39,7 +40,8 @@ struct NextStage {
 
 /// The next stage of `city`, of `houses` those of this city (the world's, which the caller reads as
 /// the computer's own).
+/// P3.3: with `from`, the stage of that class's houses instead of the highest class's.
 [[nodiscard]] NextStage next_stage(std::span<const House> houses, const assets::BuildingTable& buildings,
-                                   const City& city);
+                                   const City& city, std::optional<std::uint8_t> from = std::nullopt);
 
 }  // namespace o1602::sim::ai

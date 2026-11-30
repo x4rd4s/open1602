@@ -548,7 +548,8 @@ public:
     [[nodiscard]] CityProjection project_city(const AiPlayer& p, const City& c, std::uint32_t minutes,
                                               std::span<const Inflow> extra = {},
                                               std::span<const Sheet::Producer* const> planned = {},
-                                              std::span<const ServiceGrant> grants = {}, bool own_taxes = true) const;
+                                              std::span<const ServiceGrant> grants = {}, bool own_taxes = true,
+                                              std::optional<std::uint8_t> stage_from = std::nullopt) const;
     /// P3.3: what `amount` (1/32 t) of ware `w` costs to replace: the player's cities' buying and
     /// making over the horizon, each at its own price (price_paid for what was bought, chain_cost
     /// for what was made), weighted by their amounts; base_price when they did neither.
@@ -846,7 +847,17 @@ private:
     [[nodiscard]] std::string without_path(const City& c, const CityProjection& without) const;
     /// P3.3: a projection's next stage at its end for the log: " stage class K full F/H food X
     /// satisfaction Y services S lock L materials M short" and each ware below full supply as w:ratio.
-    [[nodiscard]] static std::string stage_text(const CityProjection& f);
+    /// With `wares`, "short" lists only those.
+    [[nodiscard]] static std::string stage_text(const CityProjection& f, std::span<const std::uint8_t> wares = {});
+    /// P3.3: for the log, a grant at the town zone's middle for each need of class `cls` that the
+    /// city's full houses of the class below lack (next_stage), one public building of the table
+    /// each, with their gold and running costs added to `commit`.
+    [[nodiscard]] std::vector<ServiceGrant> class_grants(const AiPlayer& p, const City& c, std::size_t cls,
+                                                         Commitment& commit);
+    /// P3.3: for the log, " bundle N gold X stock S rate R of stock RS" and the stage of class
+    /// cls - 1 at the end of the arm with class_grants, "short" the class's own goods.
+    [[nodiscard]] std::string bundle_text(const AiPlayer& p, const City& c, std::size_t cls, std::uint32_t horizon,
+                                          const CityProjection& without);
     /// P3.3: for the log, " stock S fixed tax gold G stock S2 without tax T rate R of stock RS left L": the stock both
     /// arms hold at the end (stock_value, with `source`'s loss `taken`), then the same value with the taxes kept as now
     /// in every arm (project_city's own_taxes off), and that "without" arm's taxes. R is last_rate (the source's too),

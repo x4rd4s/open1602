@@ -23,7 +23,8 @@ namespace o1602::sim::ai {
 
 CityProjection Engine::project_city(const AiPlayer& p, const City& c, std::uint32_t minutes,
                                     std::span<const Inflow> extra, std::span<const Sheet::Producer* const> planned,
-                                    std::span<const ServiceGrant> grants, bool own_taxes) const {
+                                    std::span<const ServiceGrant> grants, bool own_taxes,
+                                    std::optional<std::uint8_t> stage_from) const {
     CityProjection out;
     // ai-view: eigen: the copy keeps only the own city's houses and runs only the own city; nothing
     // of another player's is read from it. Its steps raise no events (nullptr). Their only draws pick
@@ -285,7 +286,7 @@ CityProjection Engine::project_city(const AiPlayer& p, const City& c, std::uint3
         pm.trade += pm.sold;
         out.minutes.push_back(std::move(pm));
     }
-    out.stage = next_stage(copy.houses(), m_buildings, *city);
+    out.stage = next_stage(copy.houses(), m_buildings, *city, stage_from);
     return out;
 }
 
