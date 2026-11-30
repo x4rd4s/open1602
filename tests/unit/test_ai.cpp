@@ -549,6 +549,18 @@ TEST_CASE("ai: a computer founds its city at the open sea, not at a lake its shi
     CHECK(*city->warehouse_x >= 40);  // at the beach of column 46, not at the lake (column 25)
 }
 
+TEST_CASE("ai: a computer founds its city behind a spit whose water joins the open sea") {
+    // Feedback 18, V1: land ahead of the beach inside the island's rectangle (here a spit along
+    // column 48) shut every site off, though the channel between joins the sea at both ends.
+    Game g;
+    sim::IslandMap& map = g.world.island(1).map;
+    for (std::int32_t y = 0; y < 50; ++y) {
+        REQUIRE(map.place(*g.buildings.by_id(kGround), 48, y, 0, 0).ok());
+    }
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    CHECK(run_until(s, 600'000, [&] { return g.cities_of(kComputer) != 0; }));
+}
+
 TEST_CASE("ai: a person who takes a seat over finds its ships standing") {
     Game g;
     sim::Simulation s(g.world, g.buildings, g.figures);
@@ -3364,6 +3376,51 @@ TEST_CASE("ai: an improved computer moves its ship to where the soldiers at the 
             CHECK(boards);
         }
     }
+}
+
+TEST_CASE("ai: soldiers behind a computer's walled coast board from behind the wall") {
+    // Feedback 18, K3: the whole coast walled, the quay below the Kontor closed off; the soldiers
+    // above the Kontor reach no beach. The ship moves to water off the wall they can walk up to.
+    Game g;
+    g.buildings = make_buildings(kWallRecords);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    found_city(g, s);
+    const sim::City* city = computer_city(g);
+    REQUIRE(city != nullptr);
+    REQUIRE(city->warehouse_x.has_value());
+    REQUIRE(city->warehouse_y.has_value());
+    sim::IslandMap& map = g.world.island(city->island).map;
+    const std::int32_t kx = *city->warehouse_x;
+    const std::int32_t ky = *city->warehouse_y;
+    const std::int32_t quay = ky + 3;
+    for (std::int32_t y = 0; y < 50; ++y) {
+        if (y < ky || y > ky + 2) {
+            (void)map.place(*g.buildings.by_id(22501), 46, y, 0, 0, kComputer, city->index);
+        }
+    }
+    for (const auto& [x, y] :
+         {std::pair{kx - 1, quay}, std::pair{kx - 1, quay + 2}, std::pair{kx, quay + 2}, std::pair{kx + 1, quay + 2}}) {
+        (void)map.place(*g.buildings.by_id(22501), x, y, 0, 0, kComputer, city->index);
+    }
+    const sim::WorldIsland& isl = g.world.islands()[city->island];
+    sim::Soldier soldier;  // above the Kontor
+    soldier.place_cell(2 * (static_cast<std::int32_t>(isl.x) + kx), 2 * (static_cast<std::int32_t>(isl.y) + ky - 3));
+    soldier.owner = kComputer;
+    soldier.island = city->island;
+    g.world.add_soldier(soldier);
+    const std::vector<std::uint32_t> soldiers{g.world.soldiers().back().id};
+    sim::Ship& ship = g.world.ships().front();
+    ship.x = static_cast<std::uint16_t>(static_cast<std::int32_t>(isl.x) + kx + 3);
+    ship.y = static_cast<std::uint16_t>(static_cast<std::int32_t>(isl.y) + quay + 4);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p;
+    p.player = kComputer;
+    const auto water = engine.boarding_water(p, ship, *city, soldiers);
+    REQUIRE(water.has_value());
+    // Off the wall, east of column 46, not at the closed quay below the Kontor.
+    CHECK(static_cast<std::int32_t>(water->x) - static_cast<std::int32_t>(isl.x) > 46);
+    CHECK(static_cast<std::int32_t>(water->y) - static_cast<std::int32_t>(isl.y) < quay);
 }
 
 TEST_CASE("ai: a soldier's way on board ends within 7 cells of the ship, so the computer counts no farther") {

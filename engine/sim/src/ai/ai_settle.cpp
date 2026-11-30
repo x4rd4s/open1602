@@ -22,6 +22,7 @@ namespace o1602::sim::ai {
 namespace {
 
 constexpr std::uint64_t kColonyCooldownMs = 60'000;      // 60 s between settlement events
+constexpr std::uint64_t kSearchFailedMs = 15 * 60'000;   // improved computers: after a search found no island
 constexpr std::uint64_t kColonySpacingMs = 20 * 60'000;  // improved computers: between two foundings
 constexpr std::int32_t kNeedStep = 50;
 constexpr std::uint64_t kLeftIslandMs = 2'700'000;  // improved computers: 45 min before they settle a left island again
@@ -283,7 +284,9 @@ void Engine::pick_island(AiPlayer& p) {
         }
         // Open1602 (gate f32): an improved computer picks no island whose cities would make its ship
         // turn back at landing (blocker); it came back to the same one after every pause.
-        if (rivals() && blocker(p, i, true) != kNoPlayer) {
+        // Feedback 18, K10: with the free land the landing tests (room_beside); with room taken as
+        // given, the ship sailed to an island whose landing then turned it back.
+        if (rivals() && blocker(p, i, room_beside(free_land(i, MapCell::kNoCity, nullptr))) != kNoPlayer) {
             continue;
         }
         // A colony for the goal's ore takes a small vein too (as crop_available counts it), if it is
@@ -1016,14 +1019,78 @@ bool Engine::open_sea_ahead(std::uint16_t island, std::int32_t x, std::int32_t y
                                  : y + static_cast<std::int32_t>(height) / 2;
     bool water = false;
     std::int32_t shore = 0;
+    std::int32_t fx = 0;  // the first water ahead
+    std::int32_t fy = 0;
     for (; tx >= 0 && ty >= 0 && tx < w && ty < h; tx += d[0], ty += d[1]) {
         if (sea.sailable(static_cast<std::int32_t>(isl.x) + tx, static_cast<std::int32_t>(isl.y) + ty)) {
+            if (!water) {
+                fx = tx;
+                fy = ty;
+            }
             water = true;
-        } else if (water || ++shore > kShore) {
+        } else if (water) {
+            // Open1602 (feedback 18, V1): land ahead in the island's rectangle (a ring of islets, a
+            // lagoon, a bay behind a spit) does not shut the site off where its water still joins
+            // the open sea; an improved computer never settled the island inside such a ring.
+            return !classic() && open_sea_joined(island)[static_cast<std::size_t>(fy) * static_cast<std::size_t>(w) +
+                                                         static_cast<std::size_t>(fx)] != 0;
+        } else if (++shore > kShore) {
             return false;
         }
     }
     return water;
+}
+
+const std::vector<std::uint8_t>& Engine::open_sea_joined(std::uint16_t island) const {
+    // The water tiles of the island's rectangle a ship reaches from outside it, by tile index:
+    // flooded over the sailable tiles from those along the rectangle's edge that border the water
+    // beyond it. Kept while the island's tiles stay the same.
+    const std::uint64_t revision = island_revision(island);
+    if (m_open_sea.island == island && m_open_sea.revision == revision && !m_open_sea.tiles.empty()) {
+        return m_open_sea.tiles;
+    }
+    const WorldIsland& isl = island_of(island);
+    const SeaMap& sea = m_sim.fleet().sea();
+    const auto w = static_cast<std::int32_t>(isl.map.width());
+    const auto h = static_cast<std::int32_t>(isl.map.height());
+    const auto ox = static_cast<std::int32_t>(isl.x);
+    const auto oy = static_cast<std::int32_t>(isl.y);
+    std::vector<std::uint8_t>& out = m_open_sea.tiles;
+    out.assign(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0);
+    const auto at = [w](std::int32_t x, std::int32_t y) {
+        return static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
+    };
+    std::vector<std::pair<std::int32_t, std::int32_t>> open;
+    const auto seed = [&](std::int32_t x, std::int32_t y, std::int32_t bx, std::int32_t by) {
+        if (sea.sailable(ox + x, oy + y) && sea.sailable(ox + bx, oy + by) && out[at(x, y)] == 0) {
+            out[at(x, y)] = 1;
+            open.emplace_back(x, y);
+        }
+    };
+    for (std::int32_t x = 0; x < w; ++x) {
+        seed(x, 0, x, -1);
+        seed(x, h - 1, x, h);
+    }
+    for (std::int32_t y = 0; y < h; ++y) {
+        seed(0, y, -1, y);
+        seed(w - 1, y, w, y);
+    }
+    constexpr std::array<std::array<std::int32_t, 2>, 4> kSteps{{{1, 0}, {0, 1}, {-1, 0}, {0, -1}}};
+    while (!open.empty()) {
+        const auto [x, y] = open.back();
+        open.pop_back();
+        for (const auto& [dx, dy] : kSteps) {
+            const std::int32_t nx = x + dx;
+            const std::int32_t ny = y + dy;
+            if (nx >= 0 && ny >= 0 && nx < w && ny < h && out[at(nx, ny)] == 0 && sea.sailable(ox + nx, oy + ny)) {
+                out[at(nx, ny)] = 1;
+                open.emplace_back(nx, ny);
+            }
+        }
+    }
+    m_open_sea.island = island;
+    m_open_sea.revision = revision;
+    return out;
 }
 
 Target Engine::water_near(std::uint16_t island, std::int32_t x, std::int32_t y) const {
@@ -1333,10 +1400,38 @@ void Engine::site_unreachable(AiPlayer& p) {
     }
     Settlement& s = p.settle;
     log(p, "the ship cannot reach the site on island %d, the search goes on", s.island);
+    // Feedback 18, K10: passed over like an island it turned back from (left_lately); the next
+    // round of the search sent the ship to the same site again.
+    if (s.island >= 0) {
+        p.left_islands.emplace_back(static_cast<std::uint16_t>(s.island), std::max<std::uint64_t>(now_ms(), 1));
+    }
     s.retries = 0;
     s.sailing = false;
     s.regions.clear();
     s.island = -1;
+}
+
+std::uint64_t Engine::search_pause(bool improved) noexcept {
+    // Open1602 (feedback 18, K1): on a full map an improved computer's search failed, loaded its
+    // ship again a minute later and failed again: the ship lay loaded at the Kontor for good.
+    return improved ? kSearchFailedMs : kColonyCooldownMs;
+}
+
+void Engine::return_colony_cargo(AiPlayer& p) {
+    // Open1602 (feedback 18, K1): the founding load of a search that found no island goes back
+    // into the home city's warehouse, and the ship back to work.
+    Ship* ship = settle_ship(p);
+    City* home = home_city(p);
+    if (ship == nullptr || home == nullptr || ship_moving(*ship)) {
+        return;
+    }
+    if (ship_at_city(*ship, *home)) {
+        unload_at(*home, *ship, false, false);
+        log(p, "no island for a colony: ship %u unloads its founding goods at home", ship->id);
+    } else {
+        send_to_city(p, *ship, *home);
+        log(p, "no island for a colony: ship %u takes its founding goods home", ship->id);
+    }
 }
 
 void Engine::end_settlement(AiPlayer& p) {
@@ -2011,7 +2106,7 @@ bool Engine::want_colony(AiPlayer& p, std::uint8_t mode, bool force, bool food) 
     if (player(p).scenario.has(scenario_flag::kNoColonies)) {
         return false;
     }
-    if (now_ms() - p.settle.last_ms < kColonyCooldownMs) {
+    if (now_ms() - p.settle.last_ms < (rivals() && p.settle.failed ? search_pause(true) : kColonyCooldownMs)) {
         return false;
     }
     // Open1602: an improved computer founds a colony only with the gold to build it up; founded
@@ -2155,7 +2250,7 @@ bool Engine::prepare_colony_ship(AiPlayer& p, std::uint8_t crop, bool food) {
         return true;
     }
     if (s.failed) {
-        if (now_ms() - s.last_ms < kColonyCooldownMs) {
+        if (now_ms() - s.last_ms < search_pause(rivals())) {
             return false;
         }
         s.failed = false;

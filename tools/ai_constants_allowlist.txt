@@ -58,3 +58,8 @@ kAttackTries | engine/sim/src/ai/ai_military.cpp | derived from: kWarFails (thre
 kAttackTriesMs | engine/sim/src/ai/ai_military.cpp | derived from: kLeftIslandMs (45 min before an improved computer settles an island it turned back from again), the time it leaves a city it could not land at
 2'700'000 | engine/sim/src/ai/ai_military.cpp | derived from: kAttackTriesMs, kLeftIslandMs = 2'700'000 (45 min)
 60 | engine/sim/src/ai/ai_logistics.cpp | derived from: seconds per minute, the minute a supply run's load lands in value's log line (only the log)
+kSearchFailedMs | engine/sim/src/ai/ai_settle.cpp | derived from: a quarter hour (15 minutes of 60'000 ms) before an improved computer searches again after a search found no island, the pause the player's feedback asked for instead of one search a minute
+15 | engine/sim/src/ai/ai_settle.cpp | derived from: the 15 minutes of a quarter hour in kSearchFailedMs
+60'000 | engine/sim/src/ai/ai_settle.cpp | derived from: the milliseconds of a minute, in kSearchFailedMs as in kColonySpacingMs
+kSteps | engine/sim/src/ai/ai_settle.cpp | derived from: the four neighbours of a tile, the same table as walk_flood's, for open_sea_joined's flood of the water within an island's rectangle
+4 | engine/sim/src/ai/ai_settle.cpp | derived from: the four neighbours of a tile (kSteps), as in walk_flood

@@ -160,6 +160,27 @@ TEST_CASE("ai ships: a ship under the white flag takes no order while a pirate i
     CHECK(!Engine::flag_keeps(false, true, true));  // the original's computers: as before
 }
 
+TEST_CASE("ai ships: a pirate lying at its nest keeps no white flag up") {
+    CHECK(Engine::pirate_threat(false, 24));   // near
+    CHECK(!Engine::pirate_threat(false, 25));  // gone
+    // A ship held near a nest kept its flag for good.
+    CHECK(!Engine::pirate_threat(true, 3));
+}
+
+TEST_CASE("ai settle: after a search found no island an improved computer waits a quarter hour") {
+    // Feedback 18, K1: on a full map the ship was loaded again a minute after every failed search.
+    CHECK(Engine::search_pause(true) == 15U * 60'000U);
+    CHECK(Engine::search_pause(false) == 60'000U);  // the original's computers: as before
+}
+
+TEST_CASE("ai pirates: a raid on the nest only with a quarter more soldiers than its towers take") {
+    CHECK(Engine::raid_strong(5, 4));
+    CHECK(!Engine::raid_strong(4, 4));
+    CHECK(Engine::raid_strong(1, 0));           // no tower over the way
+    CHECK(!Engine::raid_strong(0, 0));          // nobody to send
+    CHECK(!Engine::raid_strong(40, SIZE_MAX));  // the party does the towers no harm
+}
+
 TEST_CASE("ai settle: an island chosen as contested is landed on by the same rule") {
     // The original: beside a city of a player with two cities or more that has no people yet.
     CHECK(Engine::leaves_room(false, false, false, true, false));

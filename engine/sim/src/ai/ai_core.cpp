@@ -909,6 +909,9 @@ void Engine::root(AiPlayer& p) {
                 return;  // an island to look at
             }
             if (p.settle.failed) {
+                if (rivals()) {
+                    return_colony_cargo(p);
+                }
                 p.settle.ship = 0;
                 p.settle.previous_crop = p.settle.crop;
                 p.settle.crop = 0;
