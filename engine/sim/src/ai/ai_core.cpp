@@ -484,12 +484,15 @@ std::int64_t Engine::replacement_cost(const AiPlayer& p, std::uint8_t w, std::ui
 
 std::int64_t Engine::last_rate(const AiPlayer& p, const CityProjection& with, const CityProjection& without,
                                std::int64_t upkeep) const {
+    // The last minute and the one before it.
     const std::size_t n = std::min(with.minutes.size(), without.minutes.size());
-    if (n < 2) {
+    if (n <= 1) {
         return 0;
     }
+    const std::size_t last = n - 1;
+    const std::size_t before = last - 1;
     const auto gold = [&](const CityProjection& f) {
-        const ProjectedMinute& m = f.minutes[n - 1];
+        const ProjectedMinute& m = f.minutes[last];
         return m.taxes - f.running_cost + m.trade;
     };
     std::int64_t rate = gold(with) - gold(without) - upkeep;
@@ -497,10 +500,10 @@ std::int64_t Engine::last_rate(const AiPlayer& p, const CityProjection& with, co
         const std::vector<std::uint32_t>& s = f.minutes[m].stock;
         return std::int64_t{w < s.size() ? s[w] : 0};
     };
-    const std::size_t wares = std::max(with.minutes[n - 1].stock.size(), without.minutes[n - 1].stock.size());
+    const std::size_t wares = std::max(with.minutes[last].stock.size(), without.minutes[last].stock.size());
     for (std::size_t w = 0; w < wares; ++w) {
         const std::int64_t d =
-            (at(with, n - 1, w) - at(with, n - 2, w)) - (at(without, n - 1, w) - at(without, n - 2, w));
+            (at(with, last, w) - at(with, before, w)) - (at(without, last, w) - at(without, before, w));
         const auto ware = static_cast<std::uint8_t>(w);
         rate += d < 0 ? -replacement_cost(p, ware, static_cast<std::uint64_t>(-d))
                       : replacement_cost(p, ware, static_cast<std::uint64_t>(d));
