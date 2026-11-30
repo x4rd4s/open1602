@@ -1151,9 +1151,13 @@ void Engine::mine_roads(AiPlayer& p, const City& c) {
             return;
         }
         const std::size_t want = road.size();
-        const TownZone& zone = land_use(p).zone;
-        const auto in_town =
-            std::ranges::count_if(road, [&](const BuildItem& t) { return zone.valid && in_zone(zone, t.x, t.y); });
+        // For the log only: how much of the road runs through the town zone.
+        std::ptrdiff_t in_town = 0;
+        if (logging()) {
+            const TownZone& zone = land_use(p).zone;
+            in_town =
+                std::ranges::count_if(road, [&](const BuildItem& t) { return zone.valid && in_zone(zone, t.x, t.y); });
+        }
         const std::size_t placed = build(p, std::move(road), false);
         log(p, "mine at %d,%d without road: %zu of %zu road tiles placed, %td in the town zone", at->origin.x,
             at->origin.y, placed, want, in_town);
