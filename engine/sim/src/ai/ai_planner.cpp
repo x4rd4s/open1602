@@ -3295,7 +3295,13 @@ void Engine::rise_reserve(AiPlayer& p, const City& c, const assets::BuildingType
     const std::int64_t stock = stock_value(p, with, without, true);
     // shortcut: the bar is zero, not the best home build's rate (patience): that list is kept only
     // with the log and not saved; upgrade with P2.9's home bar when it drives play.
-    if (gold + stock <= 0) {
+    // P3.6 (Merlin, 30.11.): a rise that falls short at the horizon still pays when the rate it
+    // earns at the horizon's end repays the shortfall within as long as the city has stood: an old
+    // city looks further ahead than a young one.
+    const std::int64_t value = gold + stock;
+    const std::int64_t rate = last_rate(p, with, without, commit.upkeep);
+    const auto age = static_cast<std::int64_t>(c.ledger.minutes_closed());
+    if (value <= 0 && (rate <= 0 || -value > rate * age)) {
         drop_rise(p, c, slot, "value");
         return;
     }
@@ -3306,10 +3312,12 @@ void Engine::rise_reserve(AiPlayer& p, const City& c, const assets::BuildingType
     p.rise.slot = slot;
     if (fresh) {
         log(p,
-            "city %u/%u: rise keeps %lld for public %u class %zu bundle %zu cost %lld upkeep %lld gold %lld stock %lld",
+            "city %u/%u: rise keeps %lld for public %u class %zu bundle %zu cost %lld upkeep %lld gold %lld stock %lld "
+            "rate %lld age %lld",
             unsigned{c.island}, unsigned{c.index}, static_cast<long long>(p.rise.gold), unsigned{slot}, cls,
             grants.size(), static_cast<long long>(commit.cost), static_cast<long long>(commit.upkeep),
-            static_cast<long long>(gold), static_cast<long long>(stock));
+            static_cast<long long>(gold), static_cast<long long>(stock), static_cast<long long>(rate),
+            static_cast<long long>(age));
     }
 }
 
