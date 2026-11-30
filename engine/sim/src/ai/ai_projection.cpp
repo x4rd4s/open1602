@@ -285,6 +285,7 @@ CityProjection Engine::project_city(const AiPlayer& p, const City& c, std::uint3
         pm.trade += pm.sold;
         out.minutes.push_back(std::move(pm));
     }
+    out.stage = next_stage(copy.houses(), m_buildings, *city);
     return out;
 }
 

@@ -416,10 +416,11 @@ void Engine::log_rise_value(AiPlayer& p, const City& c, const assets::BuildingTy
         static_cast<long long>(commit.cost), static_cast<long long>(commit.upkeep), static_cast<long long>(best.gold),
         static_cast<long long>(best.cost), patience_name(patience(gold, commit.cost, best.gold, best.cost)),
         people.c_str(), without_path(c, without).c_str(),
-        priced_value(p, c, {}, {}, grant, commit, with, without).c_str());
+        (priced_value(p, c, {}, {}, grant, commit, with, without) + stage_text(with)).c_str());
 }
 
-std::int64_t Engine::stock_value(const AiPlayer& p, const CityProjection& with, const CityProjection& without) const {
+std::int64_t Engine::stock_value(const AiPlayer& p, const CityProjection& with, const CityProjection& without,
+                                 bool market) const {
     if (with.minutes.empty() || without.minutes.empty()) {
         return 0;
     }
@@ -429,10 +430,41 @@ std::int64_t Engine::stock_value(const AiPlayer& p, const CityProjection& with, 
     for (std::size_t w = 0; w < std::max(a.size(), b.size()); ++w) {
         const std::int64_t d = std::int64_t{w < a.size() ? a[w] : 0} - std::int64_t{w < b.size() ? b[w] : 0};
         const auto ware = static_cast<std::uint8_t>(w);
-        sum += d < 0 ? -replacement_cost(p, ware, static_cast<std::uint64_t>(-d))
-                     : replacement_cost(p, ware, static_cast<std::uint64_t>(d));
+        const auto price = [&](std::uint64_t a) {
+            return market ? market_cost(p, ware, a) : replacement_cost(p, ware, a);
+        };
+        sum += d < 0 ? -price(static_cast<std::uint64_t>(-d)) : price(static_cast<std::uint64_t>(d));
     }
     return sum;
+}
+
+std::int64_t Engine::market_cost(const AiPlayer& p, std::uint8_t w, std::uint64_t amount) const {
+    const FlowTotals t =
+        goods_totals(m_world, GoodsScope{p.player, std::nullopt}, w, m_world.balance().ai_budget_horizon_minutes);
+    if (t.of(GoodsFlow::Bought) != 0) {
+        return price_paid(p, w, amount);
+    }
+    if (const std::uint64_t sold = t.of(GoodsFlow::Sold); sold != 0) {
+        return static_cast<std::int64_t>(amount * t.of(GoodsFlow::SoldValue) / sold);
+    }
+    return static_cast<std::int64_t>(amount * base_price(w) / kTon);
+}
+
+std::string Engine::stage_text(const CityProjection& f) {
+    const NextStage& s = f.stage;
+    std::string out = " stage class " + std::to_string(s.cls) + " full " + std::to_string(s.full) + "/" +
+                      std::to_string(s.houses) + " food " + std::to_string(s.food) + " satisfaction " +
+                      std::to_string(s.satisfaction) + " services " + std::to_string(s.services ? 1 : 0) + " lock " +
+                      std::to_string(s.lock ? 1 : 0) + " materials " + std::to_string(s.materials ? 1 : 0) + " short";
+    if (!f.minutes.empty()) {
+        const std::vector<std::uint8_t>& r = f.minutes.back().ratio;
+        for (std::size_t w = 0; w < r.size(); ++w) {
+            if (r[w] < assets::kFullSupply) {
+                out += " " + std::to_string(w) + ":" + std::to_string(r[w]);
+            }
+        }
+    }
+    return out;
 }
 
 double Engine::chain_cost(std::uint8_t w) const {
@@ -524,6 +556,7 @@ std::string Engine::priced_value(const AiPlayer& p, const City& c, std::span<con
                                  const City* source, std::span<const Inflow> taken) const {
     const std::uint32_t horizon = m_world.balance().ai_budget_horizon_minutes;
     std::int64_t stock = stock_value(p, with, without);
+    std::int64_t market = stock_value(p, with, without, true);
     std::int64_t eaten = 0;
     std::int64_t rate = last_rate(p, with, without, commit.upkeep, &eaten);
     std::int64_t eaten_mean = 0;
@@ -540,6 +573,7 @@ std::string Engine::priced_value(const AiPlayer& p, const City& c, std::span<con
         const CityProjection gave = project_city(p, *source, horizon, taken);
         const CityProjection kept_all = project_city(p, *source, horizon);
         stock += stock_value(p, gave, kept_all);
+        market += stock_value(p, gave, kept_all, true);
         rate += last_rate(p, gave, kept_all, 0, &eaten);
         mean += last_rate(p, gave, kept_all, 0, &eaten_mean, kTrackMinutes);
         const CityProjection from = project_city(p, *source, horizon, taken, {}, {}, false);
@@ -551,7 +585,8 @@ std::string Engine::priced_value(const AiPlayer& p, const City& c, std::span<con
            std::to_string(kept.gold.empty() ? 0 : kept.gold.back()) + " stock " + std::to_string(stock_kept) +
            " without tax " + std::to_string(without_kept.minutes.empty() ? 0 : without_kept.minutes.back().taxes) +
            " rate " + std::to_string(rate) + " of stock " + std::to_string(eaten) + " mean " + std::to_string(mean) +
-           " of stock " + std::to_string(eaten_mean) + " left " + std::to_string(left);
+           " of stock " + std::to_string(eaten_mean) + " left " + std::to_string(left) + " market " +
+           std::to_string(market);
 }
 
 std::string Engine::without_path(const City& c, const CityProjection& without) const {

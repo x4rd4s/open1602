@@ -27,6 +27,7 @@
 #include "ai_chains.hpp"
 #include "ai_overview.hpp"
 #include "ai_sheet.hpp"
+#include "ai_stage.hpp"
 #include "ai_state.hpp"
 
 #include "o1602/assets/building_table.hpp"
@@ -219,6 +220,8 @@ struct CityProjection {
     /// arms of a value keep from the ledger (only the log reads them).
     std::vector<std::int64_t> ships;
     std::vector<std::int64_t> bought;
+    /// P3.3: the copy's next stage at its last minute (only the log reads it).
+    NextStage stage;
 };
 
 /// Open1602 (P2.4): adds a city's projected taxes less its running costs, with its trade (P2.5), summed up to each
@@ -550,6 +553,9 @@ public:
     /// making over the horizon, each at its own price (price_paid for what was bought, chain_cost
     /// for what was made), weighted by their amounts; base_price when they did neither.
     [[nodiscard]] std::int64_t replacement_cost(const AiPlayer& p, std::uint8_t w, std::uint64_t amount) const;
+    /// P3.3: what `amount` of ware `w` is worth where the city gets it elsewhere: at the price its
+    /// cities paid where they bought it, at the price they got where they sold it, else base_price.
+    [[nodiscard]] std::int64_t market_cost(const AiPlayer& p, std::uint8_t w, std::uint64_t amount) const;
     /// P3.3: gold a 1/32 t of ware `w` costs to make at full rate: the cheapest producer's running
     /// cost and its raw materials' own chain cost, over its output; 0 for a ware nothing makes.
     [[nodiscard]] double chain_cost(std::uint8_t w) const;
@@ -563,8 +569,9 @@ public:
                                          std::size_t back = 1) const;
     /// P3.3: the goods `with` holds at its last minute beyond `without`, at what they cost to replace
     /// (replacement_cost); a ware it holds less of counts against it. Only the log.
-    [[nodiscard]] std::int64_t stock_value(const AiPlayer& p, const CityProjection& with,
-                                           const CityProjection& without) const;
+    /// With `market`, at market_cost instead.
+    [[nodiscard]] std::int64_t stock_value(const AiPlayer& p, const CityProjection& with, const CityProjection& without,
+                                           bool market = false) const;
     /// Open1602: the place of the island with the most unclaimed land fields of `field` could take
     /// about it, near the city's markets (kFieldLandTiles at least); false without one. A crop's
     /// field counts only where it bears (tile_fertile_at), so dry ground claims no market (K3).
@@ -837,6 +844,9 @@ private:
     /// P3.3: the "without" arm of a value as the log shows it: inhabitants per class and taxes now
     /// and at its last minute.
     [[nodiscard]] std::string without_path(const City& c, const CityProjection& without) const;
+    /// P3.3: a projection's next stage at its end for the log: " stage class K full F/H food X
+    /// satisfaction Y services S lock L materials M short" and each ware below full supply as w:ratio.
+    [[nodiscard]] static std::string stage_text(const CityProjection& f);
     /// P3.3: for the log, " stock S fixed tax gold G stock S2 without tax T rate R of stock RS left L": the stock both
     /// arms hold at the end (stock_value, with `source`'s loss `taken`), then the same value with the taxes kept as now
     /// in every arm (project_city's own_taxes off), and that "without" arm's taxes. R is last_rate (the source's too),

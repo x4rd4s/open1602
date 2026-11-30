@@ -4242,6 +4242,9 @@ TEST_CASE("ai: a city's projection adds each ware's inflow of the ledger, minute
     CHECK(engine.stock_value(p, g, h) ==
           std::int64_t{sim::base_price(kWood)} * 50 / 32 + static_cast<std::int64_t>(engine.chain_cost(kTools) * 40));
     CHECK(engine.stock_value(p, h, g) == -engine.stock_value(p, g, h));
+    // At market_cost, what neither was bought nor sold is at the Kontor's starting price.
+    CHECK(engine.stock_value(p, g, h, true) ==
+          std::int64_t{sim::base_price(kWood)} * 50 / 32 + std::int64_t{sim::base_price(kTools)} * 40 / 32);
     // The last minute's gold of one arm beyond the other, less the upkeep: none between equal arms.
     CHECK(engine.last_rate(p, g, g, 0) == 0);
     CHECK(engine.last_rate(p, g, g, 5) == -5);
