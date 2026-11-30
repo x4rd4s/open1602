@@ -3293,6 +3293,8 @@ void Engine::rise_reserve(AiPlayer& p, const City& c, const assets::BuildingType
     const ActionValue v = action_value(with, without, commit);
     const std::int64_t gold = v.gold.empty() ? 0 : v.gold[std::min<std::size_t>(horizon, v.gold.size() - 1)];
     const std::int64_t stock = stock_value(p, with, without, true);
+    // shortcut: the bar is zero, not the best home build's rate (patience): that list is kept only
+    // with the log and not saved; upgrade with P2.9's home bar when it drives play.
     if (gold + stock <= 0) {
         drop_rise(p, c, slot, "value");
         return;
