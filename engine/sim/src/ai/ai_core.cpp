@@ -434,8 +434,8 @@ std::int64_t Engine::stock_value(const AiPlayer& p, const CityProjection& with, 
     for (std::size_t w = 0; w < std::max(a.size(), b.size()); ++w) {
         const std::int64_t d = std::int64_t{w < a.size() ? a[w] : 0} - std::int64_t{w < b.size() ? b[w] : 0};
         const auto ware = static_cast<std::uint8_t>(w);
-        const auto price = [&](std::uint64_t a) {
-            return market ? market_cost(p, ware, a) : replacement_cost(p, ware, a);
+        const auto price = [&](std::uint64_t amount) {
+            return market ? market_cost(p, ware, amount) : replacement_cost(p, ware, amount);
         };
         sum += d < 0 ? -price(static_cast<std::uint64_t>(-d)) : price(static_cast<std::uint64_t>(d));
     }
@@ -515,10 +515,61 @@ std::string Engine::bundle_text(const AiPlayer& p, const City& c, std::size_t cl
             wares.push_back(n.ware);
         }
     }
-    return " bundle " + std::to_string(grants.size()) + " cost " + std::to_string(commit.cost) + " upkeep " +
-           std::to_string(commit.upkeep) + " gold " + std::to_string(v.gold.empty() ? 0 : v.gold.back()) + " stock " +
-           std::to_string(stock_value(p, with, without)) + " rate " + std::to_string(rate) + " of stock " +
-           std::to_string(eaten) + stage_text(with, wares);
+    std::string out = " bundle " + std::to_string(grants.size()) + " cost " + std::to_string(commit.cost) + " upkeep " +
+                      std::to_string(commit.upkeep) + " gold " + std::to_string(v.gold.empty() ? 0 : v.gold.back()) +
+                      " stock " + std::to_string(stock_value(p, with, without)) + " rate " + std::to_string(rate) +
+                      " of stock " + std::to_string(eaten) + stage_text(with, wares);
+    // P3.4 (log only): the bundle plus the class's short goods at the city's own demand rate, as
+    // colony_inflow reads it, bought at market_cost; then plus the materials of the rises.
+    std::vector<Inflow> extra;
+    std::string goods;
+    const std::vector<LuxuryCrop> crops = luxury_crops(p);
+    if (!with.minutes.empty()) {
+        const std::vector<std::uint8_t>& r = with.minutes.back().ratio;
+        for (const std::uint8_t w : wares) {
+            if (w >= r.size() || r[w] >= assets::kFullSupply) {
+                continue;
+            }
+            const FlowTotals t = c.ledger.totals(w, horizon);
+            Inflow in{w, 0, 1, horizon};
+            if (t.minutes != 0 && t.of(GoodsFlow::Demand) > t.of(GoodsFlow::Residents)) {
+                in.per_minute =
+                    static_cast<std::int64_t>((t.of(GoodsFlow::Demand) - t.of(GoodsFlow::Residents)) / t.minutes);
+            }
+            const bool crop = std::ranges::any_of(crops, [&](const LuxuryCrop& k) { return k.good == w; });
+            goods += " " + std::to_string(w) + ":" + std::to_string(in.per_minute) + (crop ? "c" : "");
+            if (in.per_minute > 0) {
+                commit.upkeep += market_cost(p, w, static_cast<std::uint64_t>(in.per_minute));
+                extra.push_back(in);
+            }
+        }
+    }
+    const auto arm = [&](const char* name) {
+        const CityProjection more = project_city(p, c, horizon, extra, {}, grants, true, below);
+        const ActionValue mv = action_value(more, without, commit);
+        std::int64_t used = 0;
+        const std::int64_t mr = last_rate(p, more, without, commit.upkeep, &used);
+        out += std::string(" ") + name + goods + " cost " + std::to_string(commit.cost) + " upkeep " +
+               std::to_string(commit.upkeep) + " gold " + std::to_string(mv.gold.empty() ? 0 : mv.gold.back()) +
+               " stock " + std::to_string(stock_value(p, more, without)) + " rate " + std::to_string(mr) +
+               " of stock " + std::to_string(used) + stage_text(more, wares);
+    };
+    arm("goods");
+    const assets::BuildingType* target = m_buildings.first_house(cls);
+    if (target != nullptr) {
+        const std::uint32_t rising =
+            next_stage(m_world.houses(), m_buildings, c, below).full;  // ai-view: eigen: its own houses
+        for (const auto& [w, amount] : m_buildings.ware_costs(*target)) {
+            const std::int64_t total = std::int64_t{amount} * rising;
+            if (total <= 0) {
+                continue;
+            }
+            extra.push_back({w, std::max<std::int64_t>(amount, total / horizon), 1, horizon});
+            commit.cost += market_cost(p, w, static_cast<std::uint64_t>(total));
+        }
+        arm("materials");
+    }
+    return out;
 }
 
 double Engine::chain_cost(std::uint8_t w) const {
