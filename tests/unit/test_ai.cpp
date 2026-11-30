@@ -882,6 +882,57 @@ TEST_CASE("ai: a computer's attacks without a landing survive saving (version 18
     CHECK(older.state_version() < sim::ai::kStateWithAttackTries);
 }
 
+TEST_CASE("ai: the gold a computer keeps for a rise survives saving (version 19), a stale one is let go") {
+    Game g;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    found_city(g, s);
+    sim::ai::State state;
+    {
+        const std::vector<std::uint8_t> now = saved(s.computers());
+        annokit::core::ByteReader in(now);
+        sim::StateIn reader(in);
+        sim::ai::Loader loader(reader, s.computers().state_version());
+        loader(state);
+        REQUIRE(reader.ok());
+    }
+    REQUIRE(!state.players.empty());
+    REQUIRE(!g.world.cities().empty());
+    const sim::City& own = g.world.cities().front();
+    std::size_t at = 0;
+    while (at < state.players.size() && state.players[at].player != own.owner) {
+        ++at;
+    }
+    REQUIRE(at < state.players.size());
+    // Without a rise weighed the state keeps its earlier version, so a version 18 reader reads it.
+    CHECK(s.computers().state_version() < sim::ai::kStateWithRiseReserve);
+    state.players[at].rise = {1'500, own.island, own.index, 3, 9'000};
+    const auto load = [&](sim::ai::State& from, sim::ai::State& to) {
+        annokit::core::ByteWriter out;
+        sim::ai::Saver saver(out, sim::ai::kStateWithRiseReserve);
+        saver(from);
+        const std::vector<std::uint8_t> bytes = out.take();
+        annokit::core::ByteReader in(bytes);
+        sim::ComputerPlayers computers(s);
+        REQUIRE(computers.load(in, sim::ai::kStateWithRiseReserve));
+        CHECK(computers.state_version() == sim::ai::kStateWithRiseReserve);
+        const std::vector<std::uint8_t> again = saved(computers);
+        annokit::core::ByteReader back(again);
+        sim::StateIn reader(back);
+        sim::ai::Loader loader(reader, computers.state_version());
+        loader(to);
+        REQUIRE(reader.ok());
+    };
+    sim::ai::State kept;
+    load(state, kept);
+    CHECK(kept.players[at].rise == state.players[at].rise);
+    // Kept for a city that is not there: let go on loading.
+    state.players[at].rise.island = 0xFFFF;
+    sim::ai::State stale;
+    load(state, stale);
+    CHECK(stale.players[at].rise.gold == 0);
+    CHECK(stale.players[at].rise.ms == 9'000);
+}
+
 TEST_CASE("ai: land freed on its island lets a computer's city search its sites anew, not the original's") {
     for (const bool classic : {false, true}) {
         Game g;

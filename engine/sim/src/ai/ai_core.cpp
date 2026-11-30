@@ -904,6 +904,15 @@ void Engine::adopt_new_computers() {
     }
 }
 
+void Engine::drop_stale_rises(State& state) const {
+    for (AiPlayer& p : state.players) {
+        const City* c = p.rise.gold != 0 ? city(p.rise.island, p.rise.city) : nullptr;
+        if (c == nullptr || c->owner != p.player || computer_slot(slots(), p.rise.slot) == nullptr) {
+            p.rise.gold = 0;
+        }
+    }
+}
+
 bool Engine::accepts(const State& state) const {
     // A save or snapshot is input like any other: a crafted one must not make a step index outside
     // a list (a negative road segment crashed the first step) or make a computer act twice a tick.
@@ -1778,6 +1787,11 @@ std::uint16_t ComputerPlayers::state_version() const noexcept {
     // a game writes the bytes it wrote before.
     constexpr std::uint64_t kNarrow = 0xFFFFFFFFU;
     for (const ai::AiPlayer& p : m_state->players) {
+        if (p.rise.ms != 0) {
+            return static_cast<std::uint16_t>(ai::kStateWithRiseReserve);
+        }
+    }
+    for (const ai::AiPlayer& p : m_state->players) {
         if (!p.strategy.attack_tries.empty()) {
             return static_cast<std::uint16_t>(ai::kStateWithAttackTries);
         }
@@ -1870,6 +1884,7 @@ annokit::core::Status ComputerPlayers::load(annokit::core::ByteReader& in, std::
         return annokit::core::make_error(annokit::core::ErrorCode::InvalidFormat,
                                          "AIST: the computers' state does not fit the world");
     }
+    m_engine->drop_stale_rises(state);
     *m_state = std::move(state);
     return annokit::core::Ok{};
 }

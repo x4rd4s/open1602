@@ -153,8 +153,15 @@ std::int64_t Engine::reserved(const AiPlayer& p) const {
     if (!rivals() || p.pirates) {
         return 0;
     }
-    // G4b: and from when the colony is planned (colony_plan).
-    return p.settle.active || p.settle.ship != 0 || p.settle.plan_crop != 0 ? std::int64_t{colony_money(p)} : 0;
+    // G4b: and from when the colony is planned (colony_plan); P3.5: and what a rise keeps.
+    const std::int64_t colony =
+        p.settle.active || p.settle.ship != 0 || p.settle.plan_crop != 0 ? std::int64_t{colony_money(p)} : 0;
+    return colony + p.rise.gold;
+}
+
+std::int64_t Engine::rise_own(const AiPlayer& p, const City& c, std::uint8_t slot) noexcept {
+    return p.rise.gold != 0 && p.rise.island == c.island && p.rise.city == c.index && p.rise.slot == slot ? p.rise.gold
+                                                                                                          : 0;
 }
 
 std::int64_t Engine::planned_colony_gold(const AiPlayer& p) const {

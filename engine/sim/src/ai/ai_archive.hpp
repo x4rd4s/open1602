@@ -437,6 +437,13 @@ void io(A& a, AiPlayer& p) {
     if (a.version() >= kStateWithAttackTries) {
         a(p.strategy.attack_tries);
     }
+    if (a.version() >= kStateWithRiseReserve) {
+        a(p.rise.gold);
+        a(p.rise.island);
+        a(p.rise.city);
+        a(p.rise.slot);
+        a(p.rise.ms);
+    }
 }
 
 template <class A>

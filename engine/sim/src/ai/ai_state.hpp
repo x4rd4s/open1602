@@ -23,7 +23,7 @@ namespace o1602::sim::ai {
 /// attack plans and the islands' state byte. 3 added the deferred yard request (GB-2). 4 added the
 /// target of a search (Search::target_x/target_y, task kClaimLand). 5 added the slots of the
 /// packages' producers (kSlots and up, ai_chains.hpp). Every version from kFirstStateVersion on loads.
-inline constexpr std::uint32_t kStateVersion = 18;
+inline constexpr std::uint32_t kStateVersion = 19;
 inline constexpr std::uint32_t kStateWithPackageSlots = 5;
 /// Version 6: a city record's flags and a search's service as 64 bits, for the public buildings of a
 /// kind of their own above the second. The computers write it only when one of those needs it.
@@ -64,6 +64,9 @@ inline constexpr std::uint32_t kStateWithWarParty = 17;
 /// Version 18: the attacks an improved computer started on a city without landing there since
 /// (Strategy::attack_tries). Written only while it has some.
 inline constexpr std::uint32_t kStateWithAttackTries = 18;
+/// Version 19: the gold an improved computer keeps for a public building whose class's rise pays
+/// (AiPlayer::rise). Written only once a computer weighed one.
+inline constexpr std::uint32_t kStateWithRiseReserve = 19;
 inline constexpr std::uint32_t kFirstStateVersion = 1;
 
 /// Task ids of the computer players, numbered as in the original.
@@ -500,6 +503,17 @@ struct Strategy {
     std::vector<std::pair<std::uint32_t, std::uint64_t>> attack_tries;
 };
 
+/// Open1602 (P3.5), improved computers: the gold a city keeps for a public building that lets its
+/// houses rise into a class, while the class's whole bundle of public buildings pays (rise_reserve).
+struct RiseReserve {
+    std::int64_t gold = 0;  ///< kept; 0: none
+    std::uint16_t island = 0;
+    std::uint8_t city = 0;
+    std::uint8_t slot = 0;
+    std::uint64_t ms = 0;  ///< game time it was last weighed (0: never)
+    friend bool operator==(const RiseReserve&, const RiseReserve&) = default;
+};
+
 struct AiPlayer {
     PlayerId player = kNoPlayer;
     bool pirates = false;
@@ -573,6 +587,8 @@ struct AiPlayer {
     std::vector<std::pair<std::uint16_t, std::uint64_t>> left_islands;
     /// Open1602, improved computers: the strategy planner's choices (state 10).
     Strategy strategy;
+    /// Open1602, improved computers: the gold kept for a rise (state 19).
+    RiseReserve rise;
 };
 
 /// Everything of all computer players.

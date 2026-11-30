@@ -437,6 +437,9 @@ public:
     /// Whether a state read from a save or a host's snapshot can be run on this world: every
     /// value a step uses as an index or a count is in range (HI-1).
     [[nodiscard]] bool accepts(const State& state) const;
+    /// P3.5: lets go of gold kept for a rise (AiPlayer::rise) whose city or slot is gone or not
+    /// the player's own.
+    void drop_stale_rises(State& state) const;
     /// The producers of the packages' goods the computers build (ai_chains.hpp).
     [[nodiscard]] const std::vector<PackageNeed>& package_needs() const noexcept { return m_package_needs; }
     /// The economy's figures from the building table (ai_sheet.hpp).
@@ -952,7 +955,8 @@ private:
     [[nodiscard]] std::uint32_t civ_level(const AiPlayer& p) const;
     [[nodiscard]] bool unlocked(const AiPlayer& p, const assets::BuildingType& b) const;
     /// Money and goods of the current city cover the building.
-    [[nodiscard]] bool affordable(const AiPlayer& p, const City& c, const assets::BuildingType& b) const;
+    [[nodiscard]] bool affordable(const AiPlayer& p, const City& c, const assets::BuildingType& b,
+                                  std::int64_t own = 0) const;
     /// First producer of `ware` from `raw`: the table the original builds at AI_Init.
     [[nodiscard]] const assets::BuildingType* producer(std::uint8_t ware, std::uint8_t raw) const;
     [[nodiscard]] const assets::BuildingType* by_id(std::uint32_t id) const { return m_buildings.by_id(id); }
@@ -1527,6 +1531,16 @@ private:
     /// The gold a plan under way keeps: a founding's while its ship loads or sails; 0 for the
     /// original's computers and the pirates.
     [[nodiscard]] std::int64_t reserved(const AiPlayer& p) const;
+    /// P3.5: the gold AiPlayer::rise keeps for public slot `slot` of city `c` (0: none or another).
+    [[nodiscard]] static std::int64_t rise_own(const AiPlayer& p, const City& c, std::uint8_t slot) noexcept;
+    /// P3.5, improved computers: weighs the bundle of public buildings that lets `c`'s houses rise
+    /// into class `cls` (class_grants) while the budget refuses its building `b` of slot `slot`:
+    /// gold and stock at market price at the horizon with it less without it. Above zero, the
+    /// city keeps the building's gold (AiPlayer::rise), so other plans see it gone; else it lets
+    /// go of it. At most once a goods minute, one rise at a time.
+    void rise_reserve(AiPlayer& p, const City& c, const assets::BuildingType& b, std::uint8_t slot, std::size_t cls);
+    /// P3.5: lets go of the gold kept for slot `slot` of `c`, logged with `why`.
+    void drop_rise(AiPlayer& p, const City& c, std::uint8_t slot, const char* why);
     /// Whether the budget allows the plan (Budget::allows); a refusal is logged as `what`. `own` is
     /// gold that reserved() keeps for this very plan, not counted twice.
     [[nodiscard]] bool can_commit(const AiPlayer& p, const Commitment& c, Spend what, std::int64_t own = 0) const;

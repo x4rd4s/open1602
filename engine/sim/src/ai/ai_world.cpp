@@ -279,7 +279,7 @@ bool Engine::unlocked(const AiPlayer& p, const assets::BuildingType& b) const {
     return player(p).unlocked(b.infra);
 }
 
-bool Engine::affordable(const AiPlayer& p, const City& c, const assets::BuildingType& b) const {
+bool Engine::affordable(const AiPlayer& p, const City& c, const assets::BuildingType& b, std::int64_t own) const {
     // The original compares the gold unsigned, so a debt passes (S-096); Open1602 does not.
     const auto& m = m_buildings.materials();
     const auto& cost = b.build_cost;
@@ -299,12 +299,12 @@ bool Engine::affordable(const AiPlayer& p, const City& c, const assets::Building
         // sees only the yard's upkeep, not what its ships bring, and small towns that lost a few coins
         // a minute never built one.
         if (b.id == id::kShipyardSmall && !p.yard_valid) {
-            return goods && std::int64_t{player(p).money} - reserved(p) >= cost.money;
+            return goods && std::int64_t{player(p).money} - reserved(p) + own >= cost.money;
         }
         Commitment plan;
         plan.cost = cost.money;
         plan.upkeep = b.running_cost;
-        return goods && can_commit(p, plan, Spend::Building);
+        return goods && can_commit(p, plan, Spend::Building, own);
     }
     return goods && std::int64_t{player(p).money} >= cost.money;
 }

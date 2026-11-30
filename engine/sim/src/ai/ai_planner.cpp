@@ -3207,9 +3207,11 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
         return true;
     };
     if (!(s.count < n || (r->flags & def->flag) == 0)) {
+        drop_rise(p, *c, which, "standing");
         return false;
     }
     if (s.attempts >= 2) {
+        drop_rise(p, *c, which, "attempts");
         held("attempts", 0);
         return false;
     }
@@ -3218,10 +3220,15 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
         return false;
     }
     if (!unlocked(p, *b)) {
+        drop_rise(p, *c, which, "locked");
         held("locked", 0);
         return false;
     }
-    if (!affordable(p, *c, *b)) {
+    if (!affordable(p, *c, *b, rise_own(p, *c, which))) {
+        // P3.5: while the class's bundle pays, the city keeps the building's gold.
+        if (const std::size_t rise = rivals() ? gate_class(*def) : 0; rise != 0) {
+            rise_reserve(p, *c, *b, which, rise);
+        }
         if (held("cost", 0)) {
             log_rise_value(p, *c, *b, which, gate);
         }
@@ -3231,6 +3238,7 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
     // living in the city run out of one of their goods: the gold goes to the goods first, and a
     // building that lifts houses to a class whose goods are missing only makes them fall back.
     if (rivals() && b->build_cost.money >= kCostlyPublic && goods_lacking(*c)) {
+        drop_rise(p, *c, which, "lacking");
         held("lacking", lacking_ware(*c, false));
         return false;
     }
@@ -3244,6 +3252,7 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
             // its citizens would want never made, and fifty thousand gold in hand.
             // A good it can work from what it has in store gets its workshop first (workshop_for).
             const std::uint8_t w = source_missing(p, *c, g);
+            drop_rise(p, *c, which, "ascent");
             held("ascent", w);
             return w != 0 && (workshop_for(p, *c, w) ||
                               want_colony(p, static_cast<std::uint8_t>(std::min<std::size_t>(g, 4)), true, false));
@@ -3251,9 +3260,64 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
     }
     held("free", 0);
     if (plan_building(p, def->task, *b, which, false)) {
+        // The site search takes the building's gold (reserve): what the rise kept goes with it.
+        drop_rise(p, *c, which, "placed");
         reserve(p, *b);
     }
     return true;
+}
+
+void Engine::rise_reserve(AiPlayer& p, const City& c, const assets::BuildingType& b, std::uint8_t slot,
+                          std::size_t cls) {
+    if (p.pirates || (p.rise.gold != 0 && rise_own(p, c, slot) == 0)) {
+        return;  // one rise at a time
+    }
+    if (p.rise.ms != 0 && now_ms() - p.rise.ms < kGoodsMinuteMs) {
+        return;
+    }
+    p.rise.ms = std::max<std::uint64_t>(now_ms(), 1);
+    // Not while a later hold of need_public would stop the building anyway: the gold would only lie.
+    if ((b.build_cost.money >= kCostlyPublic && goods_lacking(c)) || !ascent_ready(p, c, cls)) {
+        drop_rise(p, c, slot, "held");
+        return;
+    }
+    const std::uint32_t horizon = m_world.balance().ai_budget_horizon_minutes;
+    Commitment commit;
+    const std::vector<ServiceGrant> grants = class_grants(p, c, cls, commit);
+    if (grants.empty()) {
+        drop_rise(p, c, slot, "no bundle");
+        return;
+    }
+    const CityProjection without = project_city(p, c, horizon);
+    const CityProjection with = project_city(p, c, horizon, {}, {}, grants, true, static_cast<std::uint8_t>(cls - 1));
+    const ActionValue v = action_value(with, without, commit);
+    const std::int64_t gold = v.gold.empty() ? 0 : v.gold[std::min<std::size_t>(horizon, v.gold.size() - 1)];
+    const std::int64_t stock = stock_value(p, with, without, true);
+    if (gold + stock <= 0) {
+        drop_rise(p, c, slot, "value");
+        return;
+    }
+    const bool fresh = p.rise.gold == 0;
+    p.rise.gold = b.build_cost.money;
+    p.rise.island = c.island;
+    p.rise.city = c.index;
+    p.rise.slot = slot;
+    if (fresh) {
+        log(p,
+            "city %u/%u: rise keeps %lld for public %u class %zu bundle %zu cost %lld upkeep %lld gold %lld stock %lld",
+            unsigned{c.island}, unsigned{c.index}, static_cast<long long>(p.rise.gold), unsigned{slot}, cls,
+            grants.size(), static_cast<long long>(commit.cost), static_cast<long long>(commit.upkeep),
+            static_cast<long long>(gold), static_cast<long long>(stock));
+    }
+}
+
+void Engine::drop_rise(AiPlayer& p, const City& c, std::uint8_t slot, const char* why) {
+    if (rise_own(p, c, slot) == 0) {
+        return;
+    }
+    log(p, "city %u/%u: rise lets go of %lld for public %u (%s)", unsigned{c.island}, unsigned{c.index},
+        static_cast<long long>(p.rise.gold), unsigned{slot}, why);
+    p.rise.gold = 0;
 }
 
 bool Engine::processing(AiPlayer& p) {
