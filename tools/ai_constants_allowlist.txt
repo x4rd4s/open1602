@@ -63,3 +63,5 @@ kSearchFailedMs | engine/sim/src/ai/ai_settle.cpp | derived from: a quarter hour
 60'000 | engine/sim/src/ai/ai_settle.cpp | derived from: the milliseconds of a minute, in kSearchFailedMs as in kColonySpacingMs
 kSteps | engine/sim/src/ai/ai_settle.cpp | derived from: the four neighbours of a tile, the same table as walk_flood's, for open_sea_joined's flood of the water within an island's rectangle
 4 | engine/sim/src/ai/ai_settle.cpp | derived from: the four neighbours of a tile (kSteps), as in walk_flood
+19 | engine/sim/src/ai/ai_state.hpp | derived from: the next version number of the saved computer state (AIST), one after kStateWithAttackTries = 18
+kStateWithTrack | engine/sim/src/ai/ai_state.hpp | derived from: the name of AIST version 19, which saves Strategy::track, rising and rising_only

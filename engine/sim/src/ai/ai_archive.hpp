@@ -437,6 +437,11 @@ void io(A& a, AiPlayer& p) {
     if (a.version() >= kStateWithAttackTries) {
         a(p.strategy.attack_tries);
     }
+    if (a.version() >= kStateWithTrack) {
+        a(p.strategy.track);
+        a(p.strategy.rising);
+        a(p.strategy.rising_only);
+    }
 }
 
 template <class A>

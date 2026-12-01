@@ -633,8 +633,9 @@ TEST_CASE("ai: a computer's first minutes give the same state on every platform"
     // Up to 16 cities on an island by default (only the rules' bytes); improved computers without
     // the original's gifts, setting their own taxes, seeing only what their ships saw; the
     // computers' state version 9 (fleet target hold, left islands). Improved computers' cities
-    // keep the figures of the statistics windows (their overview).
-    constexpr std::uint64_t kExpected = 0xe5bb67b33e28d788ULL;
+    // keep the figures of the statistics windows (their overview). The computers' state version 19
+    // (the track of the rivals' seen strength).
+    constexpr std::uint64_t kExpected = 0x5adf4042aa3e269eULL;
     if (hash != kExpected) {
         std::printf("  state hash after 90 s: 0x%016llx\n", static_cast<unsigned long long>(hash));
     }

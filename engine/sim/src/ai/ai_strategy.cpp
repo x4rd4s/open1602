@@ -14,6 +14,7 @@
 #include "ai_view.hpp"
 
 #include "o1602/sim/consumption.hpp"
+#include "o1602/sim/goods_statistics.hpp"
 #include "o1602/sim/mission.hpp"
 
 namespace o1602::sim::ai {
@@ -146,7 +147,7 @@ bool Engine::outmatched(const AiPlayer& p) {
             return true;
         }
     }
-    return false;
+    return rivals() && p.strategy.rising != kNoPlayer;  // P4: a rising rival at peace too
 }
 
 bool Engine::outmatched_by(bool near, bool peace, std::uint32_t theirs, std::uint32_t own) noexcept {
@@ -270,6 +271,17 @@ void Engine::plan_strategy(AiPlayer& p) {
     press = std::max<std::uint32_t>(100, press - std::min<std::uint32_t>(press - 100, 10U * difficulty()));
     bool threat = false;
     bool pressing = false;
+    // Open1602 (P4): the strength it sees of each rival at each look, kept over the budget's horizon,
+    // the AI's planning window; a near rival whose seen army is war-sized and rose past its own over
+    // it is a threat even at peace: of 19 seats taken in wars, the victims had watched the attacker's
+    // army grow for 20 to 30 minutes on their peace budget (r4w).
+    const std::uint64_t window_ms = std::uint64_t{bal.ai_budget_horizon_minutes} * kGoodsMinuteMs;
+    const std::uint32_t war_sized = bal.ai_war_units * unit_weights()[0];
+    PlayerId rising = kNoPlayer;
+    std::uint32_t rising_strength = 0;
+    if (rivals()) {
+        st.track.resize(players);
+    }
     for (std::size_t bi = 0; bi < players; ++bi) {
         const auto b = static_cast<PlayerId>(bi);
         const Player& pl = m_world.players()[bi];
@@ -322,12 +334,37 @@ void Engine::plan_strategy(AiPlayer& p) {
             }
         }
         st.stances[bi] = s;
+        if (rivals()) {
+            auto& seen_track = st.track[bi];
+            std::erase_if(seen_track, [&](const auto& e) { return e.first + window_ms < now_ms(); });
+            seen_track.emplace_back(now_ms(), theirs);
+            const bool rose = seen_track.size() > 1 && seen_track.front().second < theirs;
+            log(p, "seen strength player %u: %u against %u (%u at the window's start, near %d)", b, theirs, own,
+                seen_track.front().second, near ? 1 : 0);
+            if (near && !in.allied && rose && theirs > own && view(p).seen_army(b) >= war_sized &&
+                theirs > rising_strength) {
+                rising = b;
+                rising_strength = theirs;
+            }
+        }
         // An angry rival, or one at war with it, that is stronger and near is a threat; a peace
         // can end, but arming against every stronger neighbour at peace would set off a race.
         threat = threat || ((s == stance::kHostile || rel.peace == Treaty::None) && near && theirs > own);
         pressing = pressing || s == stance::kPressure;
     }
 
+    if (rivals()) {
+        // While only a rising rival arms it, it arms up to that rival's seen strength and starts no
+        // war of its own (army_target, war_plan): a defender, so its arming does not turn it into an
+        // attacker (K7, g88L).
+        st.rising_only = rising != kNoPlayer && !threat && st.war_target == kNoPlayer && !st.war_arming;
+        if (rising != st.rising) {
+            log(p, "rising rival: player %u (strength %u against %u, alone %d)", rising, rising_strength, own,
+                st.rising_only ? 1 : 0);
+        }
+        st.rising = rising;
+        threat = threat || rising != kNoPlayer;
+    }
     if (logging() && !sees_all()) {
         // The measurement of the information contract: the cannons and the army target the whole
         // census would give.
@@ -625,6 +662,9 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
     // First it arms (the goal military), from its main city on; the war comes once the army and
     // the gold are there.
     st.war_arming = false;
+    if (rivals() && st.rising_only) {
+        return;  // P4: armed only against a rising rival, it defends
+    }
     const bool willing =
         st.character == character::kConqueror || (st.character == character::kSettler && level >= 2) || level >= 3;
     if (!willing || broke || p.max_stage < stage::kMain || !war_supplied(p) ||

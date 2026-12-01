@@ -285,6 +285,11 @@ std::uint32_t Engine::army_target(const AiPlayer& p, bool whole) const {
     if (const std::uint32_t lacking = war_party_lacking(p); lacking != 0) {
         best = std::max(best, weighted_army(p.player) + lacking * unit_weights()[0]);
     }
+    // P4: armed only against a rising rival, never beyond what it sees of that rival.
+    const Strategy& st = p.strategy;
+    if (st.rising_only && st.rising != kNoPlayer) {
+        best = std::min(best, whole ? strength(st.rising, st.rising) : view(p).strength(st.rising));
+    }
     return best;
 }
 
