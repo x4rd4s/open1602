@@ -1211,6 +1211,9 @@ private:
     bool reachable_deposit(AiPlayer& p, const assets::IslandHeader::Deposit& d, std::int32_t& free_x,
                            std::int32_t& free_y);
     bool claim_land(AiPlayer& p, std::uint8_t slot, std::int32_t x, std::int32_t y);
+    /// Open1602 (PB.7c): whether at least the slot's min_houses of the city's houses lack its
+    /// service while their class or the next one needs it.
+    [[nodiscard]] bool service_gap(const City& c, const ComputerSlot& def) const;
     bool need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool cov);
     bool processing(AiPlayer& p);
     bool iron_tools(AiPlayer& p);
