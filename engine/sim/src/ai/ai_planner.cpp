@@ -3170,7 +3170,7 @@ void Engine::doctor_gaps(AiPlayer& p, const City& c, CityPlan& r) {
 }
 
 bool Engine::gap_reopens(bool gap, std::uint16_t fail_level) noexcept {
-    return gap && fail_level < 2;
+    return gap && fail_level < kNoSiteLevel;
 }
 
 bool Engine::service_gap(const City& c, const ComputerSlot& def) const {

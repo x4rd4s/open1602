@@ -89,14 +89,14 @@ std::uint16_t Engine::slot_fail(AiPlayer& p, std::uint8_t slot) {
     }
     SlotState& s = r->slots[slot];
     ++s.attempts;
-    if (s.attempts >= 2 && s.fail_level < 2) {
+    if (s.attempts >= 2 && s.fail_level < kNoSiteLevel) {
         ++s.fail_level;
         s.attempts = 0;
-        if (s.fail_level >= 2) {
+        if (s.fail_level >= kNoSiteLevel) {
             log(p, "city %u/%u: no site for slot %u after repeated tries", r->island, r->city, unsigned{slot});
         }
     }
-    return s.fail_level >= 2 ? s.fail_level : 0;
+    return s.fail_level >= kNoSiteLevel ? s.fail_level : 0;
 }
 
 std::int32_t Engine::slot_present(const AiPlayer& p, std::uint8_t slot) const {
