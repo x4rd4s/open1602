@@ -3115,6 +3115,24 @@ bool Engine::need_castle(AiPlayer& p) {
     // on more than 17,000 gold).
     const DefenceDue due = castles == 0 && rivals() && !p.pirates ? defence_due(p) : DefenceDue{};
     const bool first_castle = rivals() && !p.pirates && castles == 0 && (outmatched(p) || static_cast<bool>(due));
+    // K7 (probe k7a): idle gold alone builds it only with the gold to spare that a grown city's castle
+    // asks, and still above the budget's cushion after it: at 883 gold the castle and its soldiers
+    // ran a computer into a debt it never left.
+    const bool gold_only = first_castle && !outmatched(p) && !due.war && !due.landed && !due.sign;
+    if (gold_only) {
+        // The castle with the soldiers it then recruits up to the army target, their upkeep over the
+        // budget's horizon as any plan's (can_commit).
+        const std::uint32_t army = weighted_army(p.player);
+        const std::uint32_t target = army_target(p);
+        const std::uint32_t units = target > army && unit_weights()[0] != 0 ? (target - army) / unit_weights()[0] : 0;
+        Commitment plan;
+        plan.cost = b->build_cost.money;
+        plan.upkeep = std::int64_t{b->running_cost} + std::int64_t{units} * unit_upkeep_estimate(p);
+        if (player(p).money < std::int64_t{b->build_cost.money} + std::int64_t{bal.ai_castle_reserve} ||
+            !can_commit(p, plan, Spend::Army)) {
+            return false;
+        }
+    }
     if (!first_castle) {
         if (grown) {
             // Gold to spare after the castle, as a player keeps some for running costs.
