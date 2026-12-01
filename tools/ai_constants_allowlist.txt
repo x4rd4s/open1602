@@ -66,3 +66,4 @@ kSteps | engine/sim/src/ai/ai_settle.cpp | derived from: the four neighbours of 
 kNoSiteLevel | engine/sim/src/ai/ai_tables.hpp | derived from: the existing 2 of slot_fail (the fail level at which it logs "no site for slot after repeated tries"), named so gap_reopens reads the same level
 kColonyNeed | engine/sim/src/ai/ai_tables.hpp | derived from: the existing 1800 tiles of free land the colony search starts at (init_player, task_root, the crop drop, the loaded ship), named
 kColonyFloor | engine/sim/src/ai/ai_tables.hpp | derived from: the existing 300 tiles the colony search lowers its need to (Settlement::floor), named
+2 | engine/sim/src/ai/ai_tables.hpp | derived from: the existing 2 of slot_fail, in kNoSiteLevel
