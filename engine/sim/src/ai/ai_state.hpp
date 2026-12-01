@@ -507,6 +507,8 @@ struct Strategy {
     std::vector<std::vector<std::pair<std::uint64_t, std::uint32_t>>> track;
     PlayerId rising = kNoPlayer;
     bool rising_only = false;
+    /// By player, since when (game ms) that rival has met the rising test without a break; 0 none.
+    std::vector<std::uint64_t> rising_since;
 };
 
 struct AiPlayer {

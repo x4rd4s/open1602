@@ -115,14 +115,6 @@ void Engine::log_decision(const AiPlayer& p, const char* kind, std::uint32_t can
         to != nullptr ? int{to->index} : city);
 }
 
-namespace {
-
-// Ten minutes: the shortest of P0.3's horizons (30, 60, 120 min) is three of them, and the ledger
-// keeps the last hour minute by minute (GoodsLedger::kMinutes).
-constexpr std::uint32_t kTrackMinutes = 10;
-
-}  // namespace
-
 Engine::CityVisits& Engine::visits_of(const AiPlayer& p, const City& c) const {
     if (m_idle.size() <= p.player) {
         m_idle.resize(std::size_t{p.player} + 1);

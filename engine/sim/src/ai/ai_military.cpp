@@ -285,10 +285,14 @@ std::uint32_t Engine::army_target(const AiPlayer& p, bool whole) const {
     if (const std::uint32_t lacking = war_party_lacking(p); lacking != 0) {
         best = std::max(best, weighted_army(p.player) + lacking * unit_weights()[0]);
     }
-    // P4: armed only against a rising rival, never beyond what it sees of that rival.
+    // P4c: armed only against a rising rival, only so far that no computer on this level could
+    // press it any longer (the rising test's own margin): deterring the war is enough, parity is not
+    // needed (p4b: parity armies cost l2 2.6 SE of inhabitants).
     const Strategy& st = p.strategy;
     if (st.rising_only && st.rising != kNoPlayer) {
-        best = std::min(best, whole ? strength(st.rising, st.rising) : view(p).strength(st.rising));
+        const std::uint32_t theirs = whole ? strength(st.rising, st.rising) : view(p).strength(st.rising);
+        best = std::min(
+            best, static_cast<std::uint32_t>(std::uint64_t{theirs} * 100U / press_percent(character::kConqueror)));
     }
     return best;
 }

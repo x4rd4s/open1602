@@ -138,6 +138,9 @@ inline std::optional<PublicTask> public_task(std::span<const ComputerSlot> slots
 inline constexpr std::uint32_t kGrowFrom = 2000;
 inline constexpr std::uint32_t kGrowLand = 1000;
 inline constexpr std::uint32_t kGrowMax = 8;
+/// Ten minutes: the shortest of P0.3's horizons (30, 60, 120 min) is three of them, and the ledger
+/// keeps the last hour minute by minute (GoodsLedger::kMinutes). The span the computers smooth over.
+inline constexpr std::uint32_t kTrackMinutes = 10;
 /// A city at the aristocrats' last stage grows from kGrowLand tiles of free land (the original's
 /// large islands) while the computer earns at least this much gold a minute more than it pays.
 inline constexpr std::int32_t kGrowIncome = 50;

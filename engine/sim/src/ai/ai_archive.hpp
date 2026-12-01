@@ -441,6 +441,7 @@ void io(A& a, AiPlayer& p) {
         a(p.strategy.track);
         a(p.strategy.rising);
         a(p.strategy.rising_only);
+        a(p.strategy.rising_since);
     }
 }
 

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "ai_engine.hpp"
+#include "ai_tables.hpp"
 #include "ai_view.hpp"
 
 #include "o1602/sim/consumption.hpp"
@@ -306,7 +307,11 @@ void Engine::plan_strategy(AiPlayer& p) {
     std::uint32_t rising_strength = 0;
     if (rivals()) {
         st.track.resize(players);
+        st.rising_since.resize(players, 0);
     }
+    // P4c: the rise must hold over the span the computers smooth over before it acts, so that a
+    // strength wobbling about the margin does not arm and disarm it look by look (p4b: l2 flapped).
+    const std::uint64_t hold_ms = std::uint64_t{kTrackMinutes} * kGoodsMinuteMs;
     for (std::size_t bi = 0; bi < players; ++bi) {
         const auto b = static_cast<PlayerId>(bi);
         const Player& pl = m_world.players()[bi];
@@ -368,9 +373,12 @@ void Engine::plan_strategy(AiPlayer& p) {
                 seen_track.front().second, near ? 1 : 0);
             // P4b: near to any of its cities, not only the home city: a rival attacks the colonies
             // near its own home (p4r, l3 g8-101-p2 P3).
-            if ((near || near_any(p, b)) && !in.allied && rose &&
-                std::uint64_t{theirs} * 100U >= std::uint64_t{own} * pressable && theirs > own &&
-                view(p).seen_army(b) >= war_sized && theirs > rising_strength) {
+            const bool rises = (near || near_any(p, b)) && !in.allied && rose &&
+                               std::uint64_t{theirs} * 100U >= std::uint64_t{own} * pressable && theirs > own &&
+                               view(p).seen_army(b) >= war_sized;
+            std::uint64_t& since = st.rising_since[bi];
+            since = !rises ? 0 : since != 0 ? since : now_ms();
+            if (rises && now_ms() - since >= hold_ms && theirs > rising_strength) {
                 rising = b;
                 rising_strength = theirs;
             }
