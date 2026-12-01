@@ -1164,8 +1164,11 @@ private:
     [[nodiscard]] std::uint32_t demand_ahead(const City& c, std::uint8_t w) const;
     /// goods_short with demand_ahead: what the owner's cities will use beyond what they make.
     [[nodiscard]] std::uint32_t goods_ahead(PlayerId owner, std::uint8_t w) const;
-    /// Whether the goods of class `k` are made and in store for the houses to rise into it.
+    /// Whether the city's houses, with class `k`'s public buildings (class_grants), rise into class k
+    /// within the budget's horizon and stay there (project_city).
     [[nodiscard]] bool ascent_ready(AiPlayer& p, const City& c, std::size_t k);
+    /// P3.2: a grant at the town zone's middle for each public building class `k` needs.
+    [[nodiscard]] std::vector<ServiceGrant> class_grants(const AiPlayer& p, std::size_t k);
     /// A good of class `k` without an own source: none made and little in store (0 for none).
     [[nodiscard]] std::uint8_t source_missing(AiPlayer& p, const City& c, std::size_t k);
     /// Improved computers: a workshop for `w` in the current city where it has the workshop's raw
@@ -1173,7 +1176,6 @@ private:
     bool workshop_for(AiPlayer& p, const City& c, std::uint8_t w);
     /// The lowest class that needs the public building of slot `def` (0: none from the citizens on).
     [[nodiscard]] std::size_t gate_class(const ComputerSlot& def) const;
-    static constexpr std::uint32_t kAscentStockMinutes = 5;
     /// Open1602: what one producer of `b` makes in a city, 1/32 t a minute (made_per_minute).
     [[nodiscard]] std::uint32_t made_per_minute(const City& c, const assets::BuildingType& b) const;
     /// Whether producer `pr` has run a minute of its statistics window.

@@ -2113,56 +2113,59 @@ std::uint32_t Engine::goods_ahead(PlayerId owner, std::uint8_t w) const {
 }
 
 bool Engine::ascent_ready(AiPlayer& p, const City& c, std::size_t k) {
-    // Open1602: an improved rival lets its houses rise into class k only once that class's goods
-    // are ready: its cities make at least kAscentMadeShare of what they will use after the rise
-    // (demand_ahead), or a partner sells the good, and the city has kAscentStockMinutes of its use
-    // after the rise in store (at least 10 t, at most a quarter of its Kontor); from the merchants
-    // on a bought good twice that. Its food is not short. Risen without their goods, five hundred
-    // citizens left again within the hour, and their taxes with them; asked for a quarter of an
-    // hour in store of every good and food beyond its use, most home cities waited at the settlers
-    // for the whole game.
+    // Open1602 (P3.2): an improved rival lets its houses rise into class k only where its own
+    // projection says they rise and stay: with the class's public buildings granted (class_grants),
+    // the city a horizon ahead has people of class k, and from their first minute on the class's
+    // satisfaction (its table share at the tax rate, satisfaction_of) stays at the level from which
+    // houses keep their class (kContentSatisfaction) and the food full. Risen without their goods,
+    // five hundred citizens left again within the hour; asked for fixed stores of every good
+    // instead, most home cities waited at the settlers for the whole game.
     const auto& classes = m_buildings.resident_classes();
     if (k >= classes.size()) {
         return true;
     }
-    const std::uint8_t food = m_buildings.food_ware();
     if (food_short(c)) {
         return false;
     }
-    for (const assets::ResidentClass::Need& n : classes[k].needs) {
-        const std::uint8_t w = n.ware;
-        if (w == food) {
+    const std::vector<ServiceGrant> grants = class_grants(p, k);
+    const CityProjection f = project_city(p, c, m_world.balance().ai_budget_horizon_minutes, {}, {}, grants);
+    const std::uint8_t food = m_buildings.food_ware();
+    bool risen = false;
+    for (const ProjectedMinute& m : f.minutes) {
+        risen = risen || (k < m.inhabitants.size() && m.inhabitants[k] != 0);
+        if (!risen) {
             continue;
         }
-        const std::uint64_t use = std::uint64_t{demand(c, w)} + ascent_extra(c, k, w);
-        if (use == 0) {
-            continue;
-        }
-        const std::uint64_t cap = c.capacity / 4;
-        const std::uint64_t store =
-            std::min<std::uint64_t>(std::max<std::uint64_t>(10 * kTon, kAscentStockMinutes * use), cap);
-        if (c.stock(w) < store) {
+        const std::uint8_t fed = food < m.ratio.size() ? m.ratio[food] : 0;
+        const std::uint8_t content = k < m.satisfaction.size() ? m.satisfaction[k] : 0;
+        if (fed < assets::kFullSupply || content < kContentSatisfaction) {
             return false;
         }
-        std::uint64_t used = 0;
-        std::uint64_t made = 0;
-        for (const City& o : m_world.cities()) {
-            if (o.owner == p.player) {
-                used += demand_ahead(o, w);
-                made += supply(o, w);
+    }
+    return risen && k < f.minutes.back().inhabitants.size() && f.minutes.back().inhabitants[k] != 0;
+}
+
+std::vector<ServiceGrant> Engine::class_grants(const AiPlayer& p, std::size_t k) {
+    // A grant at the town zone's middle for each public building class k needs (class_needs, the
+    // table's first building of each choice): one it has already only serves its houses again.
+    std::vector<ServiceGrant> out;
+    const TownZone& z = land_use(p).zone;
+    if (!z.valid) {
+        return out;
+    }
+    for (const assets::ServiceBits any : class_needs(m_buildings, static_cast<std::uint8_t>(k))) {
+        for (const assets::BuildingType& b : m_buildings.types()) {
+            if (any == 0 || (service_of(b) & any) == 0) {
+                continue;
             }
-        }
-        if (4 * made < 3 * used) {
-            std::uint16_t price = 0;
-            // A good it makes none of needs twice the store (partners stopped selling, and their
-            // runs came back empty) and is asked of a colony too (source_missing).
-            if (!supply_source(p, c.island, w, &price, &c) ||
-                ((k > kLockFromClass || made == 0) && c.stock(w) < std::min<std::uint64_t>(2 * store, cap))) {
-                return false;
-            }
+            std::uint32_t w = 1;
+            std::uint32_t h = 1;
+            rotated_size(b, 0, w, h);
+            out.push_back({service_of(b), z.cx, z.cy, w, h, b.radius});
+            break;
         }
     }
-    return true;
+    return out;
 }
 
 std::uint8_t Engine::source_missing(AiPlayer& p, const City& c, std::size_t k) {
