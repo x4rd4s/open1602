@@ -969,8 +969,8 @@ void Engine::root(AiPlayer& p) {
             // Colonise: the island cursor starts at a random island of the first sixteen (the
             // original takes the clock, GetTickCount() & 15, S-095).
             p.settle.cursor = static_cast<std::uint16_t>(rng().below(16));
-            p.settle.need = p.pirates ? 150 : 1800;
-            p.settle.floor = 300;
+            p.settle.need = p.pirates ? 150 : kColonyNeed;
+            p.settle.floor = kColonyFloor;
             p.settle.crop = p.pirates ? 0 : first_crop(m_world.balance().computer_orders, p.player);
             p.settle.active = true;
             if (const auto first = first_island_choice(p)) {
@@ -1036,8 +1036,8 @@ void Engine::init_player(AiPlayer& p) {
     p.ships = std::move(jobs);
     forget_ships(p);
     take_original_jobs(p);
-    p.settle.need = pirates ? 150 : 1800;
-    p.settle.floor = 300;
+    p.settle.need = pirates ? 150 : kColonyNeed;
+    p.settle.floor = kColonyFloor;
     // The 6-s, 10-s and 30-s work of the computers spread over their periods by slot, so that
     // they do not all recruit, fetch and talk in one tick (TB-14).
     const auto slots = static_cast<std::int64_t>(std::max<std::size_t>(1, m_world.players().size()));
