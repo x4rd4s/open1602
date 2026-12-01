@@ -672,9 +672,10 @@ TEST_CASE("ai arena: an hour of two computers develops the same on every platfor
         // computers without the original's gifts, setting their own taxes, moving on with less gold, seeing only what
         // their ships saw; saving for a colony whose crop none of their islands grows. Their
         // cities keep the figures of the statistics windows (their overview). One colony decision a
-        // step, among the original's motives, with the ship kept for it. A rising rival's army is a threat at peace too
+        // step, among the original's motives, with the ship kept for it; a crop only while the
+        // island search can found a colony (D2). A rising rival's army is a threat at peace too
         // (state version 19).
-        test::check_golden("arena after an hour", s.state_hash(), 0x920018239ba58699ULL);
+        test::check_golden("arena after an hour", s.state_hash(), 0xc0344fd157e2ea47ULL);
     }
 }
 

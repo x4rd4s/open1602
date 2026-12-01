@@ -931,6 +931,10 @@ private:
 
     // ---- ai_settle.cpp ----
     void pick_island(AiPlayer& p);
+    /// Whether pick_island takes `island` for a colony growing `crop` (0: any) with `need` tiles of
+    /// free land.
+    [[nodiscard]] bool colony_island(AiPlayer& p, std::uint16_t island, std::uint8_t crop, std::int32_t need,
+                                     bool for_goal);
     /// The island the scenario chose for the first city of `p` (Player::first_island), if it may
     /// still have one there; a random choice is drawn now. Nothing: the search as always.
     [[nodiscard]] std::optional<std::uint16_t> first_island_choice(AiPlayer& p);
@@ -948,6 +952,11 @@ private:
     [[nodiscard]] Ship* explorer(AiPlayer& p);
     [[nodiscard]] bool exploring(AiPlayer& p);
     bool explore_next(AiPlayer& p);
+    /// Open1602 (D2): whether pick_island's search can found a colony for `crop` (0: any), on an
+    /// island it takes or one it still explores.
+    [[nodiscard]] bool colony_reachable(AiPlayer& p, std::uint8_t crop);
+    /// Whether explore_next would sail to `island` while the search looks for `crop` (0: any).
+    [[nodiscard]] bool explore_candidate(const AiPlayer& p, std::uint16_t island, std::uint8_t crop) const;
     /// The open water on the rim of the island's rectangle nearest to the ship, if nearer than
     /// `best` (squared tiles, < 0: any); updates `best`.
     bool rim_goal(const Ship& ship, std::uint16_t island, std::int64_t& best, Target& goal) const;
