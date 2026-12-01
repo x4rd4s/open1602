@@ -672,8 +672,9 @@ TEST_CASE("ai arena: an hour of two computers develops the same on every platfor
         // computers without the original's gifts, setting their own taxes, moving on with less gold, seeing only what
         // their ships saw; saving for a colony whose crop none of their islands grows. Their
         // cities keep the figures of the statistics windows (their overview). One colony decision a
-        // step, among the original's motives, with the ship kept for it.
-        test::check_golden("arena after an hour", s.state_hash(), 0xb9d4cc8543abec16ULL);
+        // step, among the original's motives, with the ship kept for it; a crop only while the
+        // island search can found a colony (D2).
+        test::check_golden("arena after an hour", s.state_hash(), 0x817168c665b44589ULL);
     }
 }
 

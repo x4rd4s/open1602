@@ -948,6 +948,9 @@ private:
     [[nodiscard]] Ship* explorer(AiPlayer& p);
     [[nodiscard]] bool exploring(AiPlayer& p);
     bool explore_next(AiPlayer& p);
+    /// Open1602 (D2): whether pick_island's search can found a colony for `crop` (0: any), on an
+    /// island it takes or one it still explores.
+    [[nodiscard]] bool colony_reachable(AiPlayer& p, std::uint8_t crop);
     /// Whether explore_next would sail to `island` while the search looks for `crop` (0: any).
     [[nodiscard]] bool explore_candidate(const AiPlayer& p, std::uint16_t island, std::uint8_t crop) const;
     /// The open water on the rim of the island's rectangle nearest to the ship, if nearer than

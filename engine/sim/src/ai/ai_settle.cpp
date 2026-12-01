@@ -520,6 +520,22 @@ bool Engine::exploring(AiPlayer& p) {
     return false;
 }
 
+bool Engine::colony_reachable(AiPlayer& p, std::uint8_t crop) {
+    // Open1602 (D2): whether pick_island's search can end in a colony for `crop`: an island it takes
+    // at the least free land it asks for, or one explore_next still sails to. On main the plan
+    // picked a crop the search then found no island for, and the ship was called home, loaded and
+    // unloaded every 15 minutes (0.27 times a player-hour, 52% of x3's loads).
+    const bool for_goal = crop != 0 && crop == goal_crop(p);
+    const std::size_t n = m_world.islands().size();  // ai-view: Regel: the islands on the map
+    for (std::size_t k = 0; k < n; ++k) {
+        const auto i = static_cast<std::uint16_t>(k);
+        if (colony_island(p, i, crop, kColonyFloor, for_goal) || (rivals() && explore_candidate(p, i, crop))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool Engine::explore_candidate(const AiPlayer& p, std::uint16_t island, std::uint8_t crop) const {
     // explore_next's test of one island, also asked by the colony plan (colony_reachable).
     const bool unknown = !knows_island(p, island) || (crop != 0 && !knows_crops(p, island));
@@ -1820,9 +1836,10 @@ void Engine::colony_plan(AiPlayer& p, bool asked) {
     if (s.active || s.ship != 0) {
         return;
     }
+    bool unreachable_drop = false;
     const auto clear = [&] {
         if (s.plan_crop != 0) {
-            log(p, "colony plan dropped (crop %u)", unsigned{s.plan_crop});
+            log(p, "colony plan dropped (crop %u)%s", unsigned{s.plan_crop}, unreachable_drop ? ": no island" : "");
         }
         s.plan_crop = 0;
         s.plan_ms = 0;
@@ -1840,10 +1857,18 @@ void Engine::colony_plan(AiPlayer& p, bool asked) {
     }
     std::vector<ColonyCandidate> weighed;
     bool plan_holds = false;
+    // D2: a crop only while the search can found a colony for it, or without it (the search drops
+    // the crop when no island grows it).
+    const bool any_island = colony_reachable(p, 0);
+    bool unreachable = false;
     for (const std::uint8_t crop : crops) {
         ColonyCandidate c;
         c.crop = crop;
         c.passes = b.refusal(colony_commitment(p, crop == kAnyCrop ? std::uint8_t{0} : crop)) == Refusal::None;
+        if (c.passes && !any_island && (crop == kAnyCrop || !colony_reachable(p, crop))) {
+            c.passes = false;
+            unreachable = true;
+        }
         c.rank = c.passes ? colony_rank(p, crop) : 0;
         plan_holds = plan_holds || (c.passes && crop == s.plan_crop);
         weighed.push_back(c);
@@ -1852,6 +1877,7 @@ void Engine::colony_plan(AiPlayer& p, bool asked) {
     const std::optional<std::uint8_t> best = pick ? std::optional<std::uint8_t>{weighed[*pick].crop} : std::nullopt;
     const std::int64_t best_rank = pick ? weighed[*pick].rank : 0;
     if (!best || (!asked && !plan_holds)) {
+        unreachable_drop = unreachable;
         clear();
         return;
     }

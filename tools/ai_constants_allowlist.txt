@@ -63,3 +63,5 @@ kSearchFailedMs | engine/sim/src/ai/ai_settle.cpp | derived from: a quarter hour
 60'000 | engine/sim/src/ai/ai_settle.cpp | derived from: the milliseconds of a minute, in kSearchFailedMs as in kColonySpacingMs
 kSteps | engine/sim/src/ai/ai_settle.cpp | derived from: the four neighbours of a tile, the same table as walk_flood's, for open_sea_joined's flood of the water within an island's rectangle
 4 | engine/sim/src/ai/ai_settle.cpp | derived from: the four neighbours of a tile (kSteps), as in walk_flood
+kColonyNeed | engine/sim/src/ai/ai_tables.hpp | derived from: the existing 1800 tiles of free land the colony search starts at (init_player, task_root, the crop drop, the loaded ship), named
+kColonyFloor | engine/sim/src/ai/ai_tables.hpp | derived from: the existing 300 tiles the colony search lowers its need to (Settlement::floor), named
