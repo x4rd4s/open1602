@@ -1030,6 +1030,11 @@ void Engine::init_player(AiPlayer& p) {
     if (!classic()) {
         kept = std::move(p.plans);
     }
+    // Open1602 (D2b): an improved computer's colony under way stays, as its plans do. Wiped, the
+    // ship went on to other jobs with the founding goods aboard and the next order loaded another
+    // (t2b: every search still running at the hour, unexplored islands left for its crop).
+    const bool keep_settle = rivals() && !pirates;
+    Settlement settle = std::move(p.settle);
     p = AiPlayer{};
     p.player = id;
     p.pirates = pirates;
@@ -1038,6 +1043,9 @@ void Engine::init_player(AiPlayer& p) {
     take_original_jobs(p);
     p.settle.need = pirates ? 150 : kColonyNeed;
     p.settle.floor = kColonyFloor;
+    if (keep_settle) {
+        p.settle = std::move(settle);
+    }
     // The 6-s, 10-s and 30-s work of the computers spread over their periods by slot, so that
     // they do not all recruit, fetch and talk in one tick (TB-14).
     const auto slots = static_cast<std::int64_t>(std::max<std::size_t>(1, m_world.players().size()));
