@@ -458,6 +458,8 @@ public:
     [[nodiscard]] bool rival_near(const AiPlayer& p, PlayerId b, bool* unseen = nullptr);
     /// Open1602 (P4b): a known city of b near any of p's cities (rival_near: the home city only).
     [[nodiscard]] bool near_any(const AiPlayer& p, PlayerId b);
+    /// How many times as strong a computer of `character` must be to press a rival, on this level.
+    [[nodiscard]] std::uint32_t press_percent(std::uint8_t character) const;
     /// What a war on `target` has left to take, as `p` sees it: the inhabitants of its known cities
     /// and fifty for each of them.
     [[nodiscard]] std::uint32_t war_measure(const AiPlayer& p, PlayerId target) const;

@@ -185,6 +185,17 @@ std::uint32_t Engine::army_percent(const AiPlayer& p) const {
     return pct;
 }
 
+std::uint32_t Engine::press_percent(std::uint8_t who) const {
+    // A conqueror presses earlier, a trader later; harder levels press earlier too.
+    std::uint32_t press = m_world.balance().ai_pressure_percent;
+    if (who == character::kConqueror) {
+        press = std::max<std::uint32_t>(100, press - 25);
+    } else if (who == character::kTrader) {
+        press += 50;
+    }
+    return std::max<std::uint32_t>(100, press - std::min<std::uint32_t>(press - 100, 10U * difficulty()));
+}
+
 bool Engine::near_any(const AiPlayer& p, PlayerId b) {
     // Open1602 (P4b): a known city of b on the island of one of its cities or within kNearSeconds at
     // sea of one, as a player sees both on the map.
@@ -278,14 +289,11 @@ void Engine::plan_strategy(AiPlayer& p) {
     st.stances.resize(players, stance::kNeutral);
     const Diplomacy& d = m_world.diplomacy();
     const std::uint32_t own = view(p).strength(p.player);
-    // A conqueror presses earlier, a trader later; harder levels press earlier too.
-    std::uint32_t press = bal.ai_pressure_percent;
-    if (st.character == character::kConqueror) {
-        press = std::max<std::uint32_t>(100, press - 25);
-    } else if (st.character == character::kTrader) {
-        press += 50;
-    }
-    press = std::max<std::uint32_t>(100, press - std::min<std::uint32_t>(press - 100, 10U * difficulty()));
+    const std::uint32_t press = press_percent(st.character);
+    // P4b: a rival rises against it only once it is as much stronger as the most eager computer on
+    // this level (a conqueror) needs to press it: within that band the seen strengths wobble about
+    // each other, and l2's risen towns armed on every wobble (p4r: a tenth started one point ahead).
+    const std::uint32_t pressable = press_percent(character::kConqueror);
     bool threat = false;
     bool pressing = false;
     // Open1602 (P4): the strength it sees of each rival at each look, kept over the budget's horizon,
@@ -360,8 +368,9 @@ void Engine::plan_strategy(AiPlayer& p) {
                 seen_track.front().second, near ? 1 : 0);
             // P4b: near to any of its cities, not only the home city: a rival attacks the colonies
             // near its own home (p4r, l3 g8-101-p2 P3).
-            if ((near || near_any(p, b)) && !in.allied && rose && theirs > own && view(p).seen_army(b) >= war_sized &&
-                theirs > rising_strength) {
+            if ((near || near_any(p, b)) && !in.allied && rose &&
+                std::uint64_t{theirs} * 100U >= std::uint64_t{own} * pressable && theirs > own &&
+                view(p).seen_army(b) >= war_sized && theirs > rising_strength) {
                 rising = b;
                 rising_strength = theirs;
             }
