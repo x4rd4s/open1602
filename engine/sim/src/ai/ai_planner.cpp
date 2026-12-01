@@ -3169,6 +3169,10 @@ void Engine::doctor_gaps(AiPlayer& p, const City& c, CityPlan& r) {
     }
 }
 
+bool Engine::gap_reopens(bool gap, std::uint16_t fail_level) noexcept {
+    return gap && fail_level < 2;
+}
+
 bool Engine::service_gap(const City& c, const ComputerSlot& def) const {
     const assets::BuildingType* b = by_id(def.building);
     const assets::ServiceBits bit = b != nullptr ? service_of(*b) : 0;
@@ -3207,7 +3211,7 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
     // Open1602 (PB.7c): an improved computer builds another of a service while as many of its
     // houses lack it as a site must newly reach (min_houses), counting only houses whose class or
     // next class needs it: the count follows the coverage, not the list's number.
-    if (rivals() && service_gap(*c, *def)) {
+    if (rivals() && gap_reopens(service_gap(*c, *def), r->slots[which].fail_level)) {
         cov = true;
         r->flags &= ~def->flag;
     }

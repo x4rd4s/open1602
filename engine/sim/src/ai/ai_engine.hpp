@@ -692,6 +692,11 @@ public:
     [[nodiscard]] static bool lacks_doctor(const House& h, const City& c) noexcept;
     /// Whether `lacking` such houses open the doctor again: as many as its site must newly cover.
     [[nodiscard]] static bool doctor_gap(std::int32_t lacking, std::int32_t min_houses) noexcept;
+    /// Open1602 (PB.7c): whether a coverage gap opens the slot again: not once its site search found
+    /// no site that reaches the slot's houses through all its tries (fail_level 2; t7c: the gap is
+    /// counted over the whole city, a site must reach min_houses of it, and the search was planned
+    /// again every few seconds for an hour).
+    [[nodiscard]] static bool gap_reopens(bool gap, std::uint16_t fail_level) noexcept;
     /// Whether a doctor in a house's place pays: it reaches `houses` without one, at least the
     /// `min_houses` of its site, whose people (`covered`) outnumber the house's (`lost`).
     [[nodiscard]] static bool swap_pays(std::int32_t houses, std::uint64_t covered, std::uint32_t lost,

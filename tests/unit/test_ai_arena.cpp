@@ -674,7 +674,7 @@ TEST_CASE("ai arena: an hour of two computers develops the same on every platfor
         // cities keep the figures of the statistics windows (their overview). One colony decision a
         // step, among the original's motives, with the ship kept for it. Another tavern, school or church while houses
         // that need it lack it.
-        test::check_golden("arena after an hour", s.state_hash(), 0x3c7d64fba92b139dULL);
+        test::check_golden("arena after an hour", s.state_hash(), 0xa3f2c93307ac898eULL);
     }
 }
 
