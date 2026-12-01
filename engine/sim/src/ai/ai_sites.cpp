@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "ai_engine.hpp"
+#include "ai_stage.hpp"
 #include "ai_tables.hpp"
 
 #include "o1602/sim/growth.hpp"
@@ -629,6 +630,45 @@ std::int32_t parity_penalty(std::int32_t score, std::int32_t parity, std::int32_
 
 }  // namespace
 
+namespace {
+
+/// The original's score for a public building in ring d about a house site.
+std::int32_t service_ramp(std::int32_t kind, std::int32_t d) {
+    switch (kind) {
+        case prod::kWirt:
+            return d < 9 ? (8 - d) * 4 : 0;
+        case prod::kKapelle:
+        case prod::kKirche:
+            return d < 8 ? (7 - d) * 8 : 0;
+        case prod::kBadehaus:
+        case prod::kTheater:
+        case prod::kHochschule:
+            return d < 13 ? (12 - d) * 8 : 0;
+        case prod::kKlinik:
+        case prod::kSchule:
+            return d < 13 ? (12 - d) * 4 : 0;
+        case prod::kGalgen:
+            return d < 14 ? (7 - d) * 8 : 0;
+        case prod::kBrunnen:
+            return d < 12 ? (7 - d) * 8 : 0;
+        default:
+            return 0;
+    }
+}
+
+/// Open1602 (PB.7b): a building of the city that gives a service, as the houses' own check sees it.
+struct ServiceSource {
+    std::int32_t x = 0;
+    std::int32_t y = 0;
+    std::uint32_t w = 1;
+    std::uint32_t h = 1;
+    std::uint8_t radius = 0;
+    assets::ServiceBits bit = 0;
+    std::int32_t peak = 0;  ///< the original's ramp next to it
+};
+
+}  // namespace
+
 bool Engine::search_houses(AiPlayer& p) {
     const assets::BuildingType* b = by_id(p.search.building);
     Search& s = p.search;
@@ -638,6 +678,35 @@ bool Engine::search_houses(AiPlayer& p) {
     const TownZone* zone = classic() ? nullptr : &town_zone(p);
     if (zone != nullptr && !zone->valid) {
         zone = nullptr;
+    }
+    // Open1602 (PB.7b): an improved computer puts a house where the services its city's next class
+    // needs reach it, by the rule the house itself is judged by (houses.hpp reaches()).
+    std::span<const assets::ServiceBits> needs;
+    assets::ServiceBits wanted = 0;
+    std::vector<ServiceSource> sources;
+    const City* here = classic() ? nullptr : current_city(p);
+    if (here != nullptr) {
+        const NextStage st = next_stage(m_world.houses(), m_buildings, *here);  // ai-view: eigen: its own city's houses
+        if (!st.top) {
+            needs = class_needs(m_buildings, static_cast<std::uint8_t>(st.cls + 1));
+        }
+        for (const assets::ServiceBits n : needs) {
+            wanted |= n;
+        }
+        const IslandMap& map = island_of(p.island).map;
+        for (const Production& pr : m_world.productions()) {  // ai-view: eigen: its own buildings
+            if (wanted == 0 || !pr.used || pr.island != p.island || !map.contains(pr.x, pr.y)) {
+                continue;
+            }
+            const MapCell& cell = map.top(pr.x, pr.y);
+            const assets::BuildingType* t = cell.empty() ? nullptr : m_buildings.by_sprite(cell.sprite);
+            if (cell.city != p.city || t == nullptr || t->destroyed || (service_of(*t) & wanted) == 0) {
+                continue;
+            }
+            ServiceSource src{pr.x, pr.y, 1, 1, t->radius, service_of(*t), service_ramp(t->prod_kind, 0)};
+            rotated_size(*t, cell.rotation, src.w, src.h);
+            sources.push_back(src);
+        }
     }
     for (std::int32_t visited = 1;; ++visited) {
         if (s.segment >= static_cast<std::int32_t>(p.segments.size())) {
@@ -664,48 +733,13 @@ bool Engine::search_houses(AiPlayer& p) {
                           acc.score -= 1000;
                       }
                       if (t.origin) {
-                          switch (t.prod) {
-                              case prod::kHouse:
-                                  if (d < 5) {
-                                      acc.score += (4 - d) * 8;
-                                  }
-                                  break;
-                              case prod::kWirt:
-                                  if (d < 9) {
-                                      acc.score += (8 - d) * 4;
-                                  }
-                                  break;
-                              case prod::kKapelle:
-                              case prod::kKirche:
-                                  if (d < 8) {
-                                      acc.score += (7 - d) * 8;
-                                  }
-                                  break;
-                              case prod::kBadehaus:
-                              case prod::kTheater:
-                              case prod::kHochschule:
-                                  if (d < 13) {
-                                      acc.score += (12 - d) * 8;
-                                  }
-                                  break;
-                              case prod::kKlinik:
-                              case prod::kSchule:
-                                  if (d < 13) {
-                                      acc.score += (12 - d) * 4;
-                                  }
-                                  break;
-                              case prod::kGalgen:
-                                  if (d < 14) {
-                                      acc.score += (7 - d) * 8;
-                                  }
-                                  break;
-                              case prod::kBrunnen:
-                                  if (d < 12) {
-                                      acc.score += (7 - d) * 8;
-                                  }
-                                  break;
-                              default:
-                                  break;
+                          if (t.prod == prod::kHouse && d < 5) {
+                              acc.score += (4 - d) * 8;
+                          }
+                          // Open1602 (PB.7b): an improved computer counts the services its next class
+                          // needs by their reach below, not by these ramps.
+                          if (t.type == nullptr || (service_of(*t.type) & wanted) == 0) {
+                              acc.score += service_ramp(t.prod, d);
                           }
                           if (t.ware == ware::kAll && t.kind == kind::kBuilding && d < 13) {
                               acc.market = true;  // a market place, the Kontor does not count
@@ -719,6 +753,17 @@ bool Engine::search_houses(AiPlayer& p) {
                           acc.score -= 64;
                       }
                   });
+            for (const assets::ServiceBits n : needs) {
+                std::int32_t best = 0;
+                for (const ServiceSource& src : sources) {
+                    if ((src.bit & n) != 0 && src.peak > best &&
+                        reaches(src.x, src.y, src.w, src.h, src.radius, c.x0, c.y0, static_cast<std::uint32_t>(c.w()),
+                                static_cast<std::uint32_t>(c.h()))) {
+                        best = src.peak;
+                    }
+                }
+                acc.score += best;
+            }
             const std::int32_t parity = std::abs(s.x - s.ref_x) + std::abs(s.y - s.ref_y);
             std::int32_t score = parity_penalty(acc.score, parity, 8);
             if (zone != nullptr && score > 0) {
