@@ -456,6 +456,8 @@ public:
     /// Whether rival `b` has a city near `p`'s home: on its island or within four minutes at sea,
     /// only among the cities `p` knows of; `unseen` is set when an unknown one would have counted.
     [[nodiscard]] bool rival_near(const AiPlayer& p, PlayerId b, bool* unseen = nullptr);
+    /// Open1602 (P4b): a known city of b near any of p's cities (rival_near: the home city only).
+    [[nodiscard]] bool near_any(const AiPlayer& p, PlayerId b);
     /// What a war on `target` has left to take, as `p` sees it: the inhabitants of its known cities
     /// and fifty for each of them.
     [[nodiscard]] std::uint32_t war_measure(const AiPlayer& p, PlayerId target) const;

@@ -185,6 +185,23 @@ std::uint32_t Engine::army_percent(const AiPlayer& p) const {
     return pct;
 }
 
+bool Engine::near_any(const AiPlayer& p, PlayerId b) {
+    // Open1602 (P4b): a known city of b on the island of one of its cities or within kNearSeconds at
+    // sea of one, as a player sees both on the map.
+    const std::vector<const City*> own = view(p).own_cities();
+    for (const City& c : m_world.cities()) {  // ai-view: gesehen: only cities it knows (city_known)
+        if (c.owner != b || !city_known(p, c)) {
+            continue;
+        }
+        for (const City* o : own) {
+            if (o->island == c.island || sail_seconds(p, city_point(*o), city_point(c)) <= kNearSeconds) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 bool Engine::rival_near(const AiPlayer& p, PlayerId b, bool* unseen) {
     // A rival is near with a city on the home island or within four minutes at sea of the home
     // city. Open1602 (B5): only by the cities the computer knows of, as a player sees them on the
@@ -341,7 +358,9 @@ void Engine::plan_strategy(AiPlayer& p) {
             const bool rose = seen_track.size() > 1 && seen_track.front().second < theirs;
             log(p, "seen strength player %u: %u against %u (%u at the window's start, near %d)", b, theirs, own,
                 seen_track.front().second, near ? 1 : 0);
-            if (near && !in.allied && rose && theirs > own && view(p).seen_army(b) >= war_sized &&
+            // P4b: near to any of its cities, not only the home city: a rival attacks the colonies
+            // near its own home (p4r, l3 g8-101-p2 P3).
+            if ((near || near_any(p, b)) && !in.allied && rose && theirs > own && view(p).seen_army(b) >= war_sized &&
                 theirs > rising_strength) {
                 rising = b;
                 rising_strength = theirs;
@@ -363,7 +382,9 @@ void Engine::plan_strategy(AiPlayer& p) {
                 st.rising_only ? 1 : 0);
         }
         st.rising = rising;
-        threat = threat || rising != kNoPlayer;
+        // P4b: a rising rival alone keeps the goal; it only opens the threat budget (army_budget)
+        // and the first castle (outmatched): the goal military raised everything else it steers.
+        threat = threat || (rising != kNoPlayer && !st.rising_only);
     }
     if (logging() && !sees_all()) {
         // The measurement of the information contract: the cannons and the army target the whole
@@ -529,7 +550,8 @@ std::int32_t Engine::army_budget(const AiPlayer& p) const {
         return arming_budget(p);
     }
     const std::int64_t earned = std::max<std::int64_t>(0, std::int64_t{civil_income(p)} + trade_balance(player(p)));
-    if (st.war_target == kNoPlayer && st.goal != goal::kMilitary) {
+    // P4b: a rising rival opens the threat budget without the goal.
+    if (st.war_target == kNoPlayer && st.goal != goal::kMilitary && !(rivals() && st.rising_only)) {
         const std::int64_t saved = std::max<std::int64_t>(0, player(p).money - kWarReserve) / kPeaceRunwayMinutes;
         return static_cast<std::int32_t>(
             std::min<std::int64_t>(earned * kArmyPeaceShare / 100 + saved, std::numeric_limits<std::int32_t>::max()));
