@@ -882,7 +882,7 @@ TEST_CASE("ai: a computer's attacks without a landing survive saving (version 18
     CHECK(older.state_version() < sim::ai::kStateWithAttackTries);
 }
 
-TEST_CASE("ai: a computer's last ascent verdict survives saving (version 19)") {
+TEST_CASE("ai: a computer's ascent verdicts survive saving (version 19)") {
     Game g;
     sim::Simulation s(g.world, g.buildings, g.figures);
     run(s, 8'000);
@@ -897,7 +897,7 @@ TEST_CASE("ai: a computer's last ascent verdict survives saving (version 19)") {
     }
     REQUIRE(!state.players.empty());
     CHECK(s.computers().state_version() < sim::ai::kStateWithAscentVerdict);
-    state.players[0].ascent = {0x0101, 1, 2, true, 7'000};
+    state.players[0].ascents = {{0x0101, 1, 2, true, 7'000}, {0x0101, 1, 3, false, 7'500}};
     annokit::core::ByteWriter out;
     sim::ai::Saver saver(out, sim::ai::kStateWithAscentVerdict);
     saver(state);
@@ -914,7 +914,7 @@ TEST_CASE("ai: a computer's last ascent verdict survives saving (version 19)") {
     sim::ai::Loader loader(reader, computers.state_version());
     loader(loaded);
     REQUIRE(reader.ok());
-    CHECK(loaded.players[0].ascent == state.players[0].ascent);
+    CHECK(loaded.players[0].ascents == state.players[0].ascents);
 }
 
 TEST_CASE("ai: land freed on its island lets a computer's city search its sites anew, not the original's") {

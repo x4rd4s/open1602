@@ -349,6 +349,15 @@ void io(A& a, IslandWatch& w) {
 }
 
 template <class A>
+void io(A& a, AscentVerdict& v) {
+    a(v.island);
+    a(v.city);
+    a(v.cls);
+    a(v.ready);
+    a(v.ms);
+}
+
+template <class A>
 void io(A& a, AiPlayer& p) {
     a(p.player);
     a(p.pirates);
@@ -438,11 +447,7 @@ void io(A& a, AiPlayer& p) {
         a(p.strategy.attack_tries);
     }
     if (a.version() >= kStateWithAscentVerdict) {
-        a(p.ascent.island);
-        a(p.ascent.city);
-        a(p.ascent.cls);
-        a(p.ascent.ready);
-        a(p.ascent.ms);
+        a(p.ascents);
     }
 }
 

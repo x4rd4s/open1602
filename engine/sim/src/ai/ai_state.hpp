@@ -65,7 +65,7 @@ inline constexpr std::uint32_t kStateWithWarParty = 17;
 /// (Strategy::attack_tries). Written only while it has some.
 inline constexpr std::uint32_t kStateWithAttackTries = 18;
 /// Version 19: an improved computer's last verdict whether a city's houses rise into a class and
-/// stay (AiPlayer::ascent). Written only once a computer judged one.
+/// stay (AiPlayer::ascents). Written only while a computer keeps one.
 inline constexpr std::uint32_t kStateWithAscentVerdict = 19;
 inline constexpr std::uint32_t kFirstStateVersion = 1;
 
@@ -503,8 +503,8 @@ struct Strategy {
     std::vector<std::pair<std::uint32_t, std::uint64_t>> attack_tries;
 };
 
-/// Open1602 (P3.2), improved computers: the last ascent_ready verdict, kept for a goods minute (a
-/// projection of the city each time cost the game half its speed).
+/// Open1602 (P3.2), improved computers: an ascent_ready verdict for a city and class, kept for a goods
+/// minute (a projection of the city each time cost the game half its speed).
 struct AscentVerdict {
     std::uint16_t island = 0;
     std::uint8_t city = 0;
@@ -587,8 +587,8 @@ struct AiPlayer {
     std::vector<std::pair<std::uint16_t, std::uint64_t>> left_islands;
     /// Open1602, improved computers: the strategy planner's choices (state 10).
     Strategy strategy;
-    /// Open1602, improved computers: the last ascent verdict (state 19).
-    AscentVerdict ascent;
+    /// Open1602, improved computers: the ascent verdicts of the last goods minute (state 19).
+    std::vector<AscentVerdict> ascents;
 };
 
 /// Everything of all computer players.

@@ -2127,11 +2127,15 @@ bool Engine::ascent_ready(AiPlayer& p, const City& c, std::size_t k) {
     if (food_short(c)) {
         return false;
     }
-    AscentVerdict& v = p.ascent;
-    if (v.ms != 0 && v.island == c.island && v.city == c.index && v.cls == k && now_ms() - v.ms < kGoodsMinuteMs) {
-        return v.ready;
+    const std::uint64_t now = now_ms();
+    std::erase_if(p.ascents, [&](const AscentVerdict& v) { return now - v.ms >= kGoodsMinuteMs; });
+    for (const AscentVerdict& v : p.ascents) {
+        if (v.island == c.island && v.city == c.index && v.cls == k) {
+            return v.ready;
+        }
     }
-    v = {c.island, c.index, static_cast<std::uint8_t>(k), false, std::max<std::uint64_t>(now_ms(), 1)};
+    AscentVerdict& v =
+        p.ascents.emplace_back(AscentVerdict{c.island, c.index, static_cast<std::uint8_t>(k), false, now});
     const std::vector<ServiceGrant> grants = class_grants(p, k);
     const CityProjection f = project_city(p, c, m_world.balance().ai_budget_horizon_minutes, {}, {}, grants);
     const std::uint8_t food = m_buildings.food_ware();
