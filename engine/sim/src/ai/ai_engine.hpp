@@ -918,13 +918,12 @@ private:
     /// Open1602 (K7): why an improved computer arms its home now, from what a player sees: a war, an
     /// attack or hostile soldiers on one of its islands, or a near settling rival with the stronger
     /// army that shows a hostile sign (its own hostile stance, the rival's ships near or a hostile
-    /// gesture still remembered) or while its own gold lies idle (above the budget's cushion).
+    /// gesture still remembered). Not idle gold alone (g88L: it armed an attacker).
     struct DefenceDue {
         bool war = false;
         bool landed = false;
         bool sign = false;
-        bool gold = false;
-        explicit operator bool() const noexcept { return war || landed || sign || gold; }
+        explicit operator bool() const noexcept { return war || landed || sign; }
     };
     [[nodiscard]] DefenceDue defence_due(const AiPlayer& p);
     /// A scenario keeps the computer from building while it is at peace with every human;

@@ -3111,29 +3111,10 @@ bool Engine::need_castle(AiPlayer& p, bool due_only) {
     // shows the stronger army, without the reserve, as the behind() one: in a game without humans
     // behind() never held, and pressed computers were landed on with no soldier.
     // K7: also while defence_due holds: a war, an attack or landing, or a stronger near rival with a
-    // hostile sign or while the gold lies idle (g88E: 21 of 30 seats taken had no castle, six of them
-    // on more than 17,000 gold).
+    // hostile sign (g88E: 21 of 30 seats taken had no castle). Not for idle gold alone: g88L, such a
+    // castle read as a pressing neighbour and armed an attacker.
     const DefenceDue due = castles == 0 && rivals() && !p.pirates ? defence_due(p) : DefenceDue{};
-    bool first_castle = rivals() && !p.pirates && castles == 0 && (outmatched(p) || static_cast<bool>(due));
-    // K7 (probe k7a): idle gold alone builds it only with the gold to spare that a grown city's castle
-    // asks, and still above the budget's cushion after it: at 883 gold the castle and its soldiers
-    // ran a computer into a debt it never left. Short of that it falls back to the grown/behind
-    // rule below, as before K7 (g88K: returning here delayed those castles by 10 to 90 minutes).
-    const bool gold_only = first_castle && !outmatched(p) && !due.war && !due.landed && !due.sign;
-    if (gold_only) {
-        // The castle with the soldiers it then recruits up to the army target, their upkeep over the
-        // budget's horizon as any plan's (can_commit).
-        const std::uint32_t army = weighted_army(p.player);
-        const std::uint32_t target = army_target(p);
-        const std::uint32_t units = target > army && unit_weights()[0] != 0 ? (target - army) / unit_weights()[0] : 0;
-        Commitment plan;
-        plan.cost = b->build_cost.money;
-        plan.upkeep = std::int64_t{b->running_cost} + std::int64_t{units} * unit_upkeep_estimate(p);
-        if (player(p).money < std::int64_t{b->build_cost.money} + std::int64_t{bal.ai_castle_reserve} ||
-            !can_commit(p, plan, Spend::Army)) {
-            first_castle = false;
-        }
-    }
+    const bool first_castle = rivals() && !p.pirates && castles == 0 && (outmatched(p) || static_cast<bool>(due));
     if (!first_castle) {
         // defend_first moves only K7's own castle ahead of the stage order; the grown/behind one
         // stays where the stage asks for it.
@@ -3157,10 +3138,8 @@ bool Engine::need_castle(AiPlayer& p, bool due_only) {
     }
     if (plan_building(p, kCastle, *b, kSlotCastle, false)) {
         if (first_castle) {
-            log(p,
-                "plans its first castle: a near rival shows the stronger army (gold %d, war %d landed %d sign %d gold "
-                "%d)",
-                player(p).money, due.war ? 1 : 0, due.landed ? 1 : 0, due.sign ? 1 : 0, due.gold ? 1 : 0);
+            log(p, "plans its first castle: a near rival shows the stronger army (gold %d, war %d landed %d sign %d)",
+                player(p).money, due.war ? 1 : 0, due.landed ? 1 : 0, due.sign ? 1 : 0);
         }
         reserve(p, *b);
         p.reserved.bricks += remove_goods(*c, m.bricks, ring);

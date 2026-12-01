@@ -444,7 +444,6 @@ Engine::DefenceDue Engine::defence_due(const AiPlayer& p) {
         }
     }
     const std::uint32_t own = view(p).strength(p.player);
-    bool stronger_near = false;
     for (std::size_t bi = 0; bi < m_world.players().size(); ++bi) {  // ai-view: Regel: the players and their roles
         const auto b = static_cast<PlayerId>(bi);
         const Player& pl = m_world.players()[bi];  // ai-view: Regel: the players and their roles
@@ -454,7 +453,6 @@ Engine::DefenceDue Engine::defence_due(const AiPlayer& p) {
             !rival_near(p, b, nullptr)) {
             continue;
         }
-        stronger_near = true;
         bool sign = stance_of(p, b) == stance::kHostile;
         for (const DiplomacyEvent& e : d.events(p.player)) {
             if (e.partner == b &&
@@ -464,10 +462,6 @@ Engine::DefenceDue Engine::defence_due(const AiPlayer& p) {
             }
         }
         due.sign = due.sign || sign;
-    }
-    if (stronger_near) {
-        const Budget g = gold_budget(p);
-        due.gold = g.cash - g.reserved > g.cushion();
     }
     return due;
 }
