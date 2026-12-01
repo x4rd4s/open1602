@@ -1357,6 +1357,9 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
     std::vector<ComputerList> asked;
     const auto needs = [&](ComputerList list) {
         asked.push_back(list);
+        if (logging()) {
+            m_asked[{p.player, std::uint32_t{r.island} << 8 | r.city}] = asked;  // P3.7: only the log
+        }
         return first_need(p, c, r, money, order_of(m_world.balance().computer_orders, list)) || package_chains(p, c, r);
     };
     // A city that stopped growing is given up after a while.
@@ -2163,6 +2166,51 @@ bool Engine::ascent_ready(AiPlayer& p, const City& c, std::size_t k) {
         }
     }
     return true;
+}
+
+std::vector<PlannedStep> Engine::planned_path(const AiPlayer& p, const City& c) const {
+    // P3.7 (log only): what the city's orders still lack of the producers and public buildings they
+    // name, in the order first_need goes through them; the planner builds them one by one, as its
+    // gold and materials let it.
+    std::vector<PlannedStep> out;
+    const auto asked = m_asked.find({p.player, std::uint32_t{c.island} << 8 | c.index});
+    const auto plan =
+        std::ranges::find_if(p.plans, [&](const CityPlan& r) { return r.island == c.island && r.city == c.index; });
+    if (asked == m_asked.end() || plan == p.plans.end()) {
+        return out;
+    }
+    // The town zone as the planner last drew it (only read: the log draws nothing).
+    const auto scans = std::ranges::find_if(
+        m_city_scans, [&](const CityScans& s) { return s.island == c.island && s.city == c.index; });
+    const TownZone z = scans != m_city_scans.end() ? scans->zone : TownZone{};
+    const std::vector<ComputerProducer>& changes = m_world.balance().computer_producers;
+    for (const ComputerList list : asked->second) {
+        for (const ComputerNeed& n : order_of(m_world.balance().computer_orders, list)) {
+            const ComputerSlot* k = computer_slot(slots(), n.slot);
+            if (k == nullptr || n.slot >= plan->slots.size() || plan->slots[n.slot].count >= n.n) {
+                continue;
+            }
+            const std::uint32_t lacking = n.n - plan->slots[n.slot].count;
+            if (n.kind == ComputerNeed::Kind::Building) {
+                const auto d = need_def(slots(), n.slot, changes);
+                const assets::BuildingType* b = d ? by_id(d->fixed) : nullptr;
+                const Sheet::Producer* r = b != nullptr ? m_sheet.producer(*b) : nullptr;
+                for (std::uint32_t i = 0; r != nullptr && i < lacking; ++i) {
+                    out.push_back({b, r, {}});
+                }
+            } else if (n.kind == ComputerNeed::Kind::Public && k->kind == ComputerSlot::Kind::Public && z.valid) {
+                const assets::BuildingType* b = by_id(k->building);
+                if (b == nullptr) {
+                    continue;
+                }
+                std::uint32_t w = 1;
+                std::uint32_t h = 1;
+                rotated_size(*b, 0, w, h);
+                out.push_back({b, nullptr, {service_of(*b), z.cx, z.cy, w, h, b->radius}});
+            }
+        }
+    }
+    return out;
 }
 
 std::uint8_t Engine::source_missing(AiPlayer& p, const City& c, std::size_t k) {

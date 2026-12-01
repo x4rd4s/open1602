@@ -23,7 +23,7 @@ namespace o1602::sim::ai {
 
 CityProjection Engine::project_city(const AiPlayer& p, const City& c, std::uint32_t minutes,
                                     std::span<const Inflow> extra, std::span<const Sheet::Producer* const> planned,
-                                    std::span<const ServiceGrant> grants) const {
+                                    std::span<const ServiceGrant> grants, std::span<const PlannedStep> path) const {
     CityProjection out;
     // ai-view: eigen: the copy keeps only the own city's houses and runs only the own city; nothing
     // of another player's is read from it. Its steps raise no events (nullptr). Their only draws pick
@@ -48,7 +48,7 @@ CityProjection Engine::project_city(const AiPlayer& p, const City& c, std::uint3
     // P3.2: a planned public building serves the houses in its reach from the first minute, as
     // update_services would give them its bit once it stands; the copy's own steps do the rest.
     const IslandMap& tiles = island_of(c.island).map;
-    for (const ServiceGrant& g : grants) {
+    const auto grant = [&](const ServiceGrant& g) {
         for (House& h : copy.houses()) {
             // The house's own size, as update_services takes it from its tile.
             std::uint32_t hw = 1;
@@ -66,6 +66,16 @@ CityProjection Engine::project_city(const AiPlayer& p, const City& c, std::uint3
                 h.services |= g.bit;
             }
             h.services_complete = has_services(h, m_buildings, h.resident_class);
+        }
+    };
+    for (const ServiceGrant& g : grants) {
+        grant(g);
+    }
+    // P3.7: the wares of the planned path's producers have their place in the copy's goods.
+    for (const PlannedStep& step : path) {
+        if (step.producer != nullptr) {
+            city->ensure_ware(step.producer->ware);
+            city->ensure_ware(step.producer->raw);
         }
     }
     for (const Inflow& in : extra) {
@@ -115,6 +125,7 @@ CityProjection Engine::project_city(const AiPlayer& p, const City& c, std::uint3
         std::uint64_t output = 0;
         std::int64_t spare = 0;  // raw material a minute the workshops could take on
         std::int64_t carried = 0;
+        bool stock = false;  // P3.7: a planned path's workshop, working from the city's stock
     };
     std::vector<Shop> chains;
     // `idle` of producer `r`'s output a minute still free to take on the action's raw material.
@@ -192,10 +203,44 @@ CityProjection Engine::project_city(const AiPlayer& p, const City& c, std::uint3
             }
         }
     };
+    // P3.7: the planned path is built in its order, each step once the gold left after the steps
+    // before covers its cost and the city holds its materials, as the planner builds.
+    // shortcut: a producer works at its full table rate from the minute it is paid, a farm without
+    // its fields' growth and any of them without its workers; upgrade when the log shows it matters.
+    std::size_t next = 0;
+    std::int64_t spent = 0;
+    const auto build = [&](std::int64_t gold) {
+        for (; next < path.size(); ++next) {
+            const PlannedStep& step = path[next];
+            if (step.type == nullptr || gold - spent < step.type->build_cost.money ||
+                !materials_available(*city, m_buildings, *step.type)) {
+                return;
+            }
+            spent += step.type->build_cost.money;
+            for (const auto& [ware, amount] : m_buildings.ware_costs(*step.type)) {
+                if (ware < city->goods.size()) {
+                    city->goods[ware] -= std::min(city->goods[ware], amount);
+                }
+            }
+            const Sheet::Producer* r = step.producer;
+            if (r == nullptr) {
+                grant(step.grant);
+            } else if (r->raw == 0 && r->ware < rate.size()) {
+                rate[r->ware][kSteady] += static_cast<std::int64_t>(r->output);
+            } else if (r->raw2 == 0 && r->raw < city->goods.size() && r->ware < city->goods.size() && r->output != 0) {
+                chains.push_back(
+                    Shop{r->raw, r->ware, r->raw_use, r->output, static_cast<std::int64_t>(r->raw_use), 0, true});
+            }
+        }
+    };
     std::uint32_t city_ms = m_sim.m_city_ms;
     out.minutes.reserve(minutes);
     for (std::uint32_t m = 0; m < minutes; ++m) {
         money = player(p).money + net * static_cast<std::int64_t>(m);
+        if (!path.empty()) {
+            build(money);
+            money -= spent;
+        }
         broke = money < 0 && net < 0;  // tax_broke's rule at this minute's gold
         struct Traded {
             std::int64_t sold = 0;
@@ -238,15 +283,18 @@ CityProjection Engine::project_city(const AiPlayer& p, const City& c, std::uint3
                     k.carried += k.spare;
                     const std::int64_t can = k.carried / kCityTicksPerMinute;
                     k.carried -= can * kCityTicksPerMinute;
-                    const std::int64_t used = std::min({can, pool[k.raw], std::int64_t{city->goods[k.raw]}});
+                    const std::int64_t used =
+                        std::min({can, k.stock ? can : pool[k.raw], std::int64_t{city->goods[k.raw]}});
                     const std::int64_t made =
                         used * static_cast<std::int64_t>(k.output) / static_cast<std::int64_t>(k.raw_use);
                     const std::int64_t room = std::max(city->capacity, city->goods[k.ware]);
                     const std::int64_t added = std::min(made, room - std::int64_t{city->goods[k.ware]});
                     city->goods[k.raw] -= static_cast<std::uint32_t>(used);
-                    pool[k.raw] -= used;
                     city->goods[k.ware] += static_cast<std::uint32_t>(std::max<std::int64_t>(0, added));
-                    pool[k.ware] += std::max<std::int64_t>(0, added);
+                    if (!k.stock) {
+                        pool[k.raw] -= used;
+                        pool[k.ware] += std::max<std::int64_t>(0, added);
+                    }
                 }
                 if (sets_taxes) {
                     retax();

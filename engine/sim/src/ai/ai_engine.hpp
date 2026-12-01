@@ -198,6 +198,13 @@ struct ServiceGrant {
     std::uint32_t h = 1;
     std::uint8_t radius = 0;
 };
+/// Open1602 (P3.7): one step of a city's planned build path (planned_path): a producer, or a public
+/// building's grant, built in the projection once its gold and materials are there.
+struct PlannedStep {
+    const assets::BuildingType* type = nullptr;
+    const Sheet::Producer* producer = nullptr;  ///< null: a public building, `grant`
+    ServiceGrant grant;
+};
 /// Open1602 (P2.4): a computer city a minute ahead, as Engine::project_city runs it.
 struct ProjectedMinute {
     std::vector<std::uint32_t> stock;        ///< per ware of the city (City::goods), 1/32 t
@@ -544,7 +551,11 @@ public:
     [[nodiscard]] CityProjection project_city(const AiPlayer& p, const City& c, std::uint32_t minutes,
                                               std::span<const Inflow> extra = {},
                                               std::span<const Sheet::Producer* const> planned = {},
-                                              std::span<const ServiceGrant> grants = {}) const;
+                                              std::span<const ServiceGrant> grants = {},
+                                              std::span<const PlannedStep> path = {}) const;
+    /// P3.7 (log only): the producers and public buildings of the city's stage orders it asked last
+    /// (run_stage) that it lacks, in their order.
+    [[nodiscard]] std::vector<PlannedStep> planned_path(const AiPlayer& p, const City& c) const;
     /// Open1602: the place of the island with the most unclaimed land fields of `field` could take
     /// about it, near the city's markets (kFieldLandTiles at least); false without one. A crop's
     /// field counts only where it bears (tile_fertile_at), so dry ground claims no market (K3).
@@ -808,6 +819,10 @@ private:
     void log_flows(const AiPlayer& p, const City& c, std::uint32_t minutes) const;
     /// P3.1: the city's next stage (ai_stage.hpp) with its next class's goods now and at the horizon. Logging only.
     void log_next_stage(const AiPlayer& p, const City& c, const CityProjection& f) const;
+    /// P3.7: for the log, the city's planned path and the city projected with it (arm p) and without
+    /// (arm n, `without`), every `every` minutes up to `horizon`.
+    void log_path(const AiPlayer& p, const City& c, const CityProjection& without, std::uint32_t horizon,
+                  std::uint32_t every) const;
     /// Open1602 (P2.4): logs project_city of each own city at every `every` minutes of the budget's horizon.
     /// `kontors` is the own cities' share of the trade balance now (P2.6).
     void log_projection(const AiPlayer& p, std::uint32_t every, std::int64_t kontors) const;
@@ -1985,6 +2000,8 @@ private:
     std::vector<std::uint32_t> m_supply_logged;
     /// Free land from which `grown` grows a stage's orders, during the grow pass of `run_stage`.
     std::uint32_t m_grow_from = 0;  ///< 0: kGrowFrom
+    /// P3.7 (only the log): per player and city (island << 8 | city), the orders run_stage asked last.
+    std::map<std::pair<PlayerId, std::uint32_t>, std::vector<ComputerList>> m_asked;
     /// The order and plan of can_place(), reused so that a site test allocates nothing.
     mutable BuildOrder m_place_order;
     mutable BuildPlan m_place_plan;

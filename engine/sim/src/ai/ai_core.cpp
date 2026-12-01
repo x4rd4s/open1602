@@ -298,6 +298,7 @@ void Engine::log_projection(const AiPlayer& p, std::uint32_t every, std::int64_t
             log(p, "project city %u/%u +%u people %llu tax %d goods%s (%lld us)", unsigned{c.island}, unsigned{c.index},
                 m, static_cast<unsigned long long>(people), pm.taxes, goods.c_str(), static_cast<long long>(us));
         }
+        log_path(p, c, f, horizon, every);
     }
     // Only the Kontors' share of the trade balance is projected; the ships' share stays in the line
     // as it is now.
@@ -311,6 +312,52 @@ void Engine::log_projection(const AiPlayer& p, std::uint32_t every, std::int64_t
             static_cast<long long>(gold[m] - trade[m]), static_cast<long long>(trade[m]),
             static_cast<long long>(sold[m]), static_cast<long long>(sold[m] - trade[m]));
     }
+}
+
+void Engine::log_path(const AiPlayer& p, const City& c, const CityProjection& without, std::uint32_t horizon,
+                      std::uint32_t every) const {
+    // P3.7 (log only): the city with its planned build path (planned_path) beside the city as it is,
+    // to be checked against the track lines that come: the inhabitants of each class, the food and
+    // the stock of every class's goods, arm "n" without the path, arm "p" with it.
+    const std::vector<PlannedStep> path = planned_path(p, c);
+    std::string steps;
+    for (const PlannedStep& s : path) {
+        steps += " " + std::to_string(s.type != nullptr ? s.type->id : 0);
+    }
+    // The goods that grow from luxury crops (marked so in the report: the path holds no colony yet).
+    std::string crops;
+    for (const LuxuryCrop& k : luxury_crops(p)) {
+        crops += " " + std::to_string(k.good);
+    }
+    log(p, "path city %u/%u steps %zu:%s crops%s", unsigned{c.island}, unsigned{c.index}, path.size(), steps.c_str(),
+        crops.c_str());
+    const CityProjection with = path.empty() ? without : project_city(p, c, horizon, {}, {}, {}, path);
+    const std::uint8_t food = m_buildings.food_ware();
+    std::vector<std::uint8_t> wares;  // every class's goods, once each
+    for (const Sheet::Class& k : m_sheet.classes()) {
+        for (const assets::ResidentClass::Need& n : k.needs) {
+            if (std::ranges::find(wares, n.ware) == wares.end()) {
+                wares.push_back(n.ware);
+            }
+        }
+    }
+    const auto line = [&](char arm, const CityProjection& f) {
+        for (std::uint32_t m = every; m <= f.minutes.size(); m += every) {
+            const ProjectedMinute& pm = f.minutes[m - 1];
+            std::string classes;
+            for (const std::uint32_t n : pm.inhabitants) {
+                classes += (classes.empty() ? "" : "/") + std::to_string(n);
+            }
+            std::string goods;
+            for (const std::uint8_t w : wares) {
+                goods += " " + std::to_string(w) + ":" + std::to_string(w < pm.stock.size() ? pm.stock[w] : 0U);
+            }
+            log(p, "path arm %c city %u/%u +%u classes %s food %u goods%s", arm, unsigned{c.island}, unsigned{c.index},
+                m, classes.c_str(), unsigned{food < pm.ratio.size() ? pm.ratio[food] : 0U}, goods.c_str());
+        }
+    };
+    line('n', without);
+    line('p', with);
 }
 
 void Engine::log_next_stage(const AiPlayer& p, const City& c, const CityProjection& f) const {
