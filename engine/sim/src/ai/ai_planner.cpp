@@ -3114,10 +3114,11 @@ bool Engine::need_castle(AiPlayer& p) {
     // hostile sign or while the gold lies idle (g88E: 21 of 30 seats taken had no castle, six of them
     // on more than 17,000 gold).
     const DefenceDue due = castles == 0 && rivals() && !p.pirates ? defence_due(p) : DefenceDue{};
-    const bool first_castle = rivals() && !p.pirates && castles == 0 && (outmatched(p) || static_cast<bool>(due));
+    bool first_castle = rivals() && !p.pirates && castles == 0 && (outmatched(p) || static_cast<bool>(due));
     // K7 (probe k7a): idle gold alone builds it only with the gold to spare that a grown city's castle
     // asks, and still above the budget's cushion after it: at 883 gold the castle and its soldiers
-    // ran a computer into a debt it never left.
+    // ran a computer into a debt it never left. Short of that it falls back to the grown/behind
+    // rule below, as before K7 (g88K: returning here delayed those castles by 10 to 90 minutes).
     const bool gold_only = first_castle && !outmatched(p) && !due.war && !due.landed && !due.sign;
     if (gold_only) {
         // The castle with the soldiers it then recruits up to the army target, their upkeep over the
@@ -3130,7 +3131,7 @@ bool Engine::need_castle(AiPlayer& p) {
         plan.upkeep = std::int64_t{b->running_cost} + std::int64_t{units} * unit_upkeep_estimate(p);
         if (player(p).money < std::int64_t{b->build_cost.money} + std::int64_t{bal.ai_castle_reserve} ||
             !can_commit(p, plan, Spend::Army)) {
-            return false;
+            first_castle = false;
         }
     }
     if (!first_castle) {
