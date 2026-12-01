@@ -2000,8 +2000,8 @@ private:
     std::vector<std::uint32_t> m_supply_logged;
     /// Free land from which `grown` grows a stage's orders, during the grow pass of `run_stage`.
     std::uint32_t m_grow_from = 0;  ///< 0: kGrowFrom
-    /// P3.7 (only the log): per player and city (island << 8 | city), the orders run_stage asked last.
-    std::map<std::pair<PlayerId, std::uint32_t>, std::vector<ComputerList>> m_asked;
+    /// P3.7 (only the log): per player, island and city, the orders run_stage asked last.
+    std::map<std::tuple<PlayerId, std::uint16_t, std::uint8_t>, std::vector<ComputerList>> m_asked;
     /// The order and plan of can_place(), reused so that a site test allocates nothing.
     mutable BuildOrder m_place_order;
     mutable BuildPlan m_place_plan;

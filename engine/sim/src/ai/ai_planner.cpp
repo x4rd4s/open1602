@@ -1358,7 +1358,7 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
     const auto needs = [&](ComputerList list) {
         asked.push_back(list);
         if (logging()) {
-            m_asked[{p.player, std::uint32_t{r.island} << 8 | r.city}] = asked;  // P3.7: only the log
+            m_asked[{p.player, r.island, r.city}] = asked;  // P3.7: only the log
         }
         return first_need(p, c, r, money, order_of(m_world.balance().computer_orders, list)) || package_chains(p, c, r);
     };
@@ -2173,7 +2173,7 @@ std::vector<PlannedStep> Engine::planned_path(const AiPlayer& p, const City& c) 
     // name, in the order first_need goes through them; the planner builds them one by one, as its
     // gold and materials let it.
     std::vector<PlannedStep> out;
-    const auto asked = m_asked.find({p.player, std::uint32_t{c.island} << 8 | c.index});
+    const auto asked = m_asked.find({p.player, c.island, c.index});
     const auto plan =
         std::ranges::find_if(p.plans, [&](const CityPlan& r) { return r.island == c.island && r.city == c.index; });
     if (asked == m_asked.end() || plan == p.plans.end()) {
