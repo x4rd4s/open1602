@@ -483,6 +483,9 @@ const TownZone& Engine::plan_zone(const AiPlayer& p, AiPlayer* draw) {
     std::int64_t room = 0;
     std::int32_t r = kZoneMinRadius;
     std::vector<std::int64_t> by_ring(static_cast<std::size_t>(kZoneMaxRadius) + 1, 0);
+    // Open1602: an improved computer's zone does not count the free land its producers work as room
+    // for houses; it grows onto land nobody works instead (houses there blocked the foresters).
+    const std::vector<Catchment> worked = classic() ? std::vector<Catchment>{} : work_circles(p);
     for (std::int32_t y = std::max(0, my - kZoneMaxRadius); y <= std::min(h - 1, my + kZoneMaxRadius); ++y) {
         for (std::int32_t x = std::max(0, mx - kZoneMaxRadius); x <= std::min(w - 1, mx + kZoneMaxRadius); ++x) {
             const std::int32_t d = isqrt32(std::int64_t{x - mx} * (x - mx) + std::int64_t{y - my} * (y - my));
@@ -499,7 +502,9 @@ const TownZone& Engine::plan_zone(const AiPlayer& p, AiPlayer* draw) {
                 t.kind == kind::kSquare ||
                 (t.kind == kind::kBuilding && (t.prod == prod::kHouse || t.prod == prod::kMarket ||
                                                (t.prod >= prod::kPublicFirst && t.prod <= prod::kPublicLast)));
-            if (land) {
+            const bool open = t.kind == kind::kGround || t.kind == kind::kForest || t.kind == kind::kRuin;
+            if (land &&
+                !(open && std::ranges::any_of(worked, [&](const Catchment& k) { return in_circle(k, x, y); }))) {
                 ++by_ring[static_cast<std::size_t>(d)];
             }
         }
