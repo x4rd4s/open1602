@@ -3062,7 +3062,7 @@ bool Engine::citizens_rise(bool citizens, bool gold, bool earning) noexcept {
     return citizens && (gold || earning);
 }
 
-bool Engine::need_castle(AiPlayer& p) {
+bool Engine::need_castle(AiPlayer& p, bool due_only) {
     // A castle in the home city while the computer trails the leading human. Open1602 (rivals): also
     // as the home city grows, a castle for every so many inhabitants while the army is short of its
     // target (Balance's [computer_military]).
@@ -3135,6 +3135,11 @@ bool Engine::need_castle(AiPlayer& p) {
         }
     }
     if (!first_castle) {
+        // defend_first moves only K7's own castle ahead of the stage order; the grown/behind one
+        // stays where the stage asks for it.
+        if (due_only) {
+            return false;
+        }
         if (grown) {
             // Gold to spare after the castle, as a player keeps some for running costs.
             if (player(p).money < std::int64_t{b->build_cost.money} + std::int64_t{bal.ai_castle_reserve}) {
@@ -3171,7 +3176,7 @@ bool Engine::defend_first(AiPlayer& p) {
         return false;
     }
     if (p.castles.empty()) {
-        return defence_due(p) && need_castle(p);
+        return defence_due(p) && need_castle(p, true);
     }
     return weighted_army(p.player) < army_target(p) && defence_due(p) && weapons(p);
 }

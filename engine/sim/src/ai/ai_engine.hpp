@@ -1215,7 +1215,8 @@ private:
     bool need_shipyard(AiPlayer& p);
     bool need_tower(AiPlayer& p, std::uint8_t type, std::uint32_t n);
     bool need_denkmal(AiPlayer& p);
-    bool need_castle(AiPlayer& p);
+    // due_only: only the castle a defence_due trigger asks for (defend_first), not the grown/behind one.
+    bool need_castle(AiPlayer& p, bool due_only = false);
     /// Open1602 (K7): the first castle, then the weapon workshops, while defence_due holds.
     bool defend_first(AiPlayer& p);
     bool need_iron_mine(AiPlayer& p, std::uint32_t n);
