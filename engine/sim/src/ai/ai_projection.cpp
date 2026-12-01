@@ -14,6 +14,7 @@
 #include "ai_engine.hpp"
 
 #include "o1602/sim/consumption.hpp"
+#include "o1602/sim/goods_statistics.hpp"
 #include "o1602/sim/houses.hpp"
 #include "o1602/sim/mission.hpp"
 #include "o1602/sim/random.hpp"
@@ -209,7 +210,8 @@ CityProjection Engine::project_city(const AiPlayer& p, const City& c, std::uint3
     // its fields' growth and any of them without its workers; upgrade when the log shows it matters.
     std::size_t next = 0;
     std::int64_t spent = 0;
-    const auto build = [&](std::int64_t gold) {
+    std::vector<std::pair<std::uint64_t, const Sheet::Producer*>> ripening;  // game ms from now its first harvest
+    const auto build = [&](std::int64_t gold, std::uint32_t minute) {
         for (; next < path.size(); ++next) {
             const PlannedStep& step = path[next];
             if (step.type == nullptr || gold - spent < step.type->build_cost.money ||
@@ -226,7 +228,7 @@ CityProjection Engine::project_city(const AiPlayer& p, const City& c, std::uint3
             if (r == nullptr) {
                 grant(step.grant);
             } else if (r->raw == 0 && r->ware < rate.size()) {
-                rate[r->ware][kSteady] += static_cast<std::int64_t>(r->output);
+                ripening.emplace_back(std::uint64_t{minute} * kGoodsMinuteMs + step.ripen_ms, r);
             } else if (r->raw2 == 0 && r->raw < city->goods.size() && r->ware < city->goods.size() && r->output != 0) {
                 chains.push_back(
                     Shop{r->raw, r->ware, r->raw_use, r->output, static_cast<std::int64_t>(r->raw_use), 0, true});
@@ -238,8 +240,15 @@ CityProjection Engine::project_city(const AiPlayer& p, const City& c, std::uint3
     for (std::uint32_t m = 0; m < minutes; ++m) {
         money = player(p).money + net * static_cast<std::int64_t>(m);
         if (!path.empty()) {
-            build(money);
+            build(money, m);
             money -= spent;
+            std::erase_if(ripening, [&](const auto& k) {
+                if (k.first > std::uint64_t{m} * kGoodsMinuteMs) {
+                    return false;
+                }
+                rate[k.second->ware][kSteady] += static_cast<std::int64_t>(k.second->output);
+                return true;
+            });
         }
         broke = money < 0 && net < 0;  // tax_broke's rule at this minute's gold
         struct Traded {

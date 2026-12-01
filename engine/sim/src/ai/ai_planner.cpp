@@ -16,6 +16,7 @@
 #include "o1602/sim/consumption.hpp"
 #include "o1602/sim/disasters.hpp"
 #include "o1602/sim/goods_statistics.hpp"
+#include "o1602/sim/growth.hpp"
 #include "o1602/sim/houses.hpp"
 #include "o1602/sim/mission.hpp"
 
@@ -2195,12 +2196,24 @@ std::vector<PlannedStep> Engine::planned_path(const AiPlayer& p, const City& c) 
                 const auto d = need_def(slots(), n.slot, changes);
                 const assets::BuildingType* b = d ? by_id(d->fixed) : nullptr;
                 const Sheet::Producer* r = b != nullptr ? m_sheet.producer(*b) : nullptr;
+                // A farm's fields grow through their growing record's stages before the first harvest.
+                std::uint64_t ripen = 0;
+                for (const assets::BuildingType& t : m_buildings.types()) {
+                    if (b != nullptr && b->raw_ware != 0 && t.prod_kind == prod::kGrowing && !t.withered &&
+                        crop_ware(m_buildings, t) == b->raw_ware) {
+                        ripen = std::uint64_t{t.anim_count} * growth_period_ms(t.growth_class);
+                        break;
+                    }
+                }
                 for (std::uint32_t i = 0; r != nullptr && i < lacking; ++i) {
-                    out.push_back({b, r, {}});
+                    out.push_back({b, r, {}, ripen});
                 }
             } else if (n.kind == ComputerNeed::Kind::Public && k->kind == ComputerSlot::Kind::Public && z.valid) {
                 const assets::BuildingType* b = by_id(k->building);
-                if (b == nullptr) {
+                // One need_public holds whatever its gold (its last held line) waits.
+                const auto held = m_held_logged.find({c.island, c.index, n.slot});
+                if (b == nullptr || (held != m_held_logged.end() && std::string_view(held->second.first) != "free" &&
+                                     std::string_view(held->second.first) != "cost")) {
                     continue;
                 }
                 std::uint32_t w = 1;

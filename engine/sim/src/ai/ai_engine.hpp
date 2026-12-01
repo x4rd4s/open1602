@@ -204,6 +204,8 @@ struct PlannedStep {
     const assets::BuildingType* type = nullptr;
     const Sheet::Producer* producer = nullptr;  ///< null: a public building, `grant`
     ServiceGrant grant;
+    /// P3.7: game ms its new fields grow before the first harvest (their growing record's stages).
+    std::uint64_t ripen_ms = 0;
 };
 /// Open1602 (P2.4): a computer city a minute ahead, as Engine::project_city runs it.
 struct ProjectedMinute {
