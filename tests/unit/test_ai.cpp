@@ -882,6 +882,41 @@ TEST_CASE("ai: a computer's attacks without a landing survive saving (version 18
     CHECK(older.state_version() < sim::ai::kStateWithAttackTries);
 }
 
+TEST_CASE("ai: a computer's last ascent verdict survives saving (version 19)") {
+    Game g;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    run(s, 8'000);
+    sim::ai::State state;
+    {
+        const std::vector<std::uint8_t> now = saved(s.computers());
+        annokit::core::ByteReader in(now);
+        sim::StateIn reader(in);
+        sim::ai::Loader loader(reader, s.computers().state_version());
+        loader(state);
+        REQUIRE(reader.ok());
+    }
+    REQUIRE(!state.players.empty());
+    CHECK(s.computers().state_version() < sim::ai::kStateWithAscentVerdict);
+    state.players[0].ascent = {0x0101, 1, 2, true, 7'000};
+    annokit::core::ByteWriter out;
+    sim::ai::Saver saver(out, sim::ai::kStateWithAscentVerdict);
+    saver(state);
+    const std::vector<std::uint8_t> bytes = out.take();
+    annokit::core::ByteReader in(bytes);
+    sim::ComputerPlayers computers(s);
+    REQUIRE(computers.load(in, sim::ai::kStateWithAscentVerdict));
+    CHECK(computers.state_version() == sim::ai::kStateWithAscentVerdict);
+    const std::vector<std::uint8_t> again = saved(computers);
+    CHECK(again == bytes);
+    annokit::core::ByteReader back(again);
+    sim::StateIn reader(back);
+    sim::ai::State loaded;
+    sim::ai::Loader loader(reader, computers.state_version());
+    loader(loaded);
+    REQUIRE(reader.ok());
+    CHECK(loaded.players[0].ascent == state.players[0].ascent);
+}
+
 TEST_CASE("ai: land freed on its island lets a computer's city search its sites anew, not the original's") {
     for (const bool classic : {false, true}) {
         Game g;

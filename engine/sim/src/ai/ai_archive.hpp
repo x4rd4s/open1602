@@ -437,6 +437,13 @@ void io(A& a, AiPlayer& p) {
     if (a.version() >= kStateWithAttackTries) {
         a(p.strategy.attack_tries);
     }
+    if (a.version() >= kStateWithAscentVerdict) {
+        a(p.ascent.island);
+        a(p.ascent.city);
+        a(p.ascent.cls);
+        a(p.ascent.ready);
+        a(p.ascent.ms);
+    }
 }
 
 template <class A>

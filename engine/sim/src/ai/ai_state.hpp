@@ -23,7 +23,7 @@ namespace o1602::sim::ai {
 /// attack plans and the islands' state byte. 3 added the deferred yard request (GB-2). 4 added the
 /// target of a search (Search::target_x/target_y, task kClaimLand). 5 added the slots of the
 /// packages' producers (kSlots and up, ai_chains.hpp). Every version from kFirstStateVersion on loads.
-inline constexpr std::uint32_t kStateVersion = 18;
+inline constexpr std::uint32_t kStateVersion = 19;
 inline constexpr std::uint32_t kStateWithPackageSlots = 5;
 /// Version 6: a city record's flags and a search's service as 64 bits, for the public buildings of a
 /// kind of their own above the second. The computers write it only when one of those needs it.
@@ -64,6 +64,9 @@ inline constexpr std::uint32_t kStateWithWarParty = 17;
 /// Version 18: the attacks an improved computer started on a city without landing there since
 /// (Strategy::attack_tries). Written only while it has some.
 inline constexpr std::uint32_t kStateWithAttackTries = 18;
+/// Version 19: an improved computer's last verdict whether a city's houses rise into a class and
+/// stay (AiPlayer::ascent). Written only once a computer judged one.
+inline constexpr std::uint32_t kStateWithAscentVerdict = 19;
 inline constexpr std::uint32_t kFirstStateVersion = 1;
 
 /// Task ids of the computer players, numbered as in the original.
@@ -500,6 +503,17 @@ struct Strategy {
     std::vector<std::pair<std::uint32_t, std::uint64_t>> attack_tries;
 };
 
+/// Open1602 (P3.2), improved computers: the last ascent_ready verdict, kept for a goods minute (a
+/// projection of the city each time cost the game half its speed).
+struct AscentVerdict {
+    std::uint16_t island = 0;
+    std::uint8_t city = 0;
+    std::uint8_t cls = 0;
+    bool ready = false;
+    std::uint64_t ms = 0;  ///< game time it was judged (0: never)
+    friend bool operator==(const AscentVerdict&, const AscentVerdict&) = default;
+};
+
 struct AiPlayer {
     PlayerId player = kNoPlayer;
     bool pirates = false;
@@ -573,6 +587,8 @@ struct AiPlayer {
     std::vector<std::pair<std::uint16_t, std::uint64_t>> left_islands;
     /// Open1602, improved computers: the strategy planner's choices (state 10).
     Strategy strategy;
+    /// Open1602, improved computers: the last ascent verdict (state 19).
+    AscentVerdict ascent;
 };
 
 /// Everything of all computer players.
