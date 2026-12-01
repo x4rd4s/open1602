@@ -65,3 +65,4 @@ kSteps | engine/sim/src/ai/ai_settle.cpp | derived from: the four neighbours of 
 4 | engine/sim/src/ai/ai_settle.cpp | derived from: the four neighbours of a tile (kSteps), as in walk_flood
 19 | engine/sim/src/ai/ai_state.hpp | derived from: the next version number of the saved computer state (AIST), one after kStateWithAttackTries = 18
 kStateWithTrack | engine/sim/src/ai/ai_state.hpp | derived from: the name of AIST version 19, which saves Strategy::track, rising and rising_only
+100 | engine/sim/src/ai/ai_strategy.cpp | derived from: the percent scale of the pressing rule (Balance::ai_pressure_percent), as presses_at compares own * 100 >= theirs * press; rising_rival compares theirs * 100 >= own * press_percent(conqueror) the same way
