@@ -915,6 +915,18 @@ private:
     [[nodiscard]] bool behind(const AiPlayer& p) const;
     [[nodiscard]] bool outmatched(const AiPlayer& p);
     [[nodiscard]] bool threatened(const AiPlayer& p) const;
+    /// Open1602 (K7): why an improved computer arms its home now, from what a player sees: a war, an
+    /// attack or hostile soldiers on one of its islands, or a near settling rival with the stronger
+    /// army that shows a hostile sign (its own hostile stance, the rival's ships near or a hostile
+    /// gesture still remembered) or while its own gold lies idle (above the budget's cushion).
+    struct DefenceDue {
+        bool war = false;
+        bool landed = false;
+        bool sign = false;
+        bool gold = false;
+        explicit operator bool() const noexcept { return war || landed || sign || gold; }
+    };
+    [[nodiscard]] DefenceDue defence_due(const AiPlayer& p);
     /// A scenario keeps the computer from building while it is at peace with every human;
     /// ends the switch when it is not.
     bool peaceful(AiPlayer& p);
@@ -1204,6 +1216,8 @@ private:
     bool need_tower(AiPlayer& p, std::uint8_t type, std::uint32_t n);
     bool need_denkmal(AiPlayer& p);
     bool need_castle(AiPlayer& p);
+    /// Open1602 (K7): the first castle, then the weapon workshops, while defence_due holds.
+    bool defend_first(AiPlayer& p);
     bool need_iron_mine(AiPlayer& p, std::uint32_t n);
     bool need_gold_mine(AiPlayer& p);
     /// Whether the current city can mine deposit `d` from its land; one it could claim first
@@ -1807,6 +1821,8 @@ private:
     bool relocate_farm(AiPlayer& p, const City& c, CityPlan& r);
     /// Some human still in the game has no peace treaty with the computer.
     [[nodiscard]] bool at_war_with_a_human(const AiPlayer& p) const;
+    /// Open1602 (K7): at war with a playing human or computer that is no pirate (no signed peace).
+    [[nodiscard]] bool at_war(const AiPlayer& p) const;
     /// The wall or gate the sweep puts on tile (x, y) of the current city, if any. At war: walls
     /// on the border away from other cities and on the coast. At peace: walls on the border
     /// towards other cities and on the coast, gates where a wall crosses a road. A road under a

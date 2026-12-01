@@ -398,6 +398,13 @@ bool Engine::behind(const AiPlayer& p) const {
     return view(p).own_population() < threshold || army_strength(p.player) < best_army;
 }
 
+namespace {
+// Whether city `c` was attacked within the last 30 s (the original's threat window).
+bool attacked_lately(const City& c, std::uint64_t now_ms) noexcept {
+    return c.last_attacked_ms != 0 && now_ms - c.last_attacked_ms < 30'000;
+}
+}  // namespace
+
 bool Engine::threatened(const AiPlayer& p) const {
     // The current city was attacked within 30 s, or a human not at peace has soldiers
     // on its island (the original looks only at the first such human, S-102).
@@ -405,7 +412,7 @@ bool Engine::threatened(const AiPlayer& p) const {
     if (c == nullptr) {
         return false;
     }
-    if (c->last_attacked_ms != 0 && now_ms() - c->last_attacked_ms < 30'000) {
+    if (attacked_lately(*c, now_ms())) {
         return true;
     }
     for (const Soldier& s : m_world.soldiers()) {
@@ -418,6 +425,51 @@ bool Engine::threatened(const AiPlayer& p) const {
         }
     }
     return false;
+}
+
+Engine::DefenceDue Engine::defence_due(const AiPlayer& p) {
+    DefenceDue due;
+    if (!rivals() || p.pirates) {
+        return due;
+    }
+    due.war = at_war(p);
+    const Diplomacy& d = m_world.diplomacy();
+    for (const City* c : view(p).own_cities()) {
+        due.landed = due.landed || attacked_lately(*c, now_ms());
+        for (const Soldier& s : m_world.soldiers()) {  // ai-view: gesehen: soldiers on its own islands
+            if (!due.landed && s.island == c->island && s.owner != p.player && !s.dying() &&
+                d.hostile(p.player, s.owner)) {
+                due.landed = true;
+            }
+        }
+    }
+    const std::uint32_t own = view(p).strength(p.player);
+    bool stronger_near = false;
+    for (std::size_t bi = 0; bi < m_world.players().size(); ++bi) {  // ai-view: Regel: the players and their roles
+        const auto b = static_cast<PlayerId>(bi);
+        const Player& pl = m_world.players()[bi];  // ai-view: Regel: the players and their roles
+        if (b == p.player || pl.status != PlayerStatus::Playing ||
+            (pl.role != PlayerRole::Human && pl.role != PlayerRole::Computer) ||
+            m_world.behaviour(pl) != FactionBehaviour::Settlers || d.allied(p.player, b) || view(p).threat(b) <= own ||
+            !rival_near(p, b, nullptr)) {
+            continue;
+        }
+        stronger_near = true;
+        bool sign = stance_of(p, b) == stance::kHostile;
+        for (const DiplomacyEvent& e : d.events(p.player)) {
+            if (e.partner == b &&
+                (e.type == DiplomacyEventType::ShipsNearby || e.type == DiplomacyEventType::HostileGesture) &&
+                diplomacy_event_value(e.type, now_ms() >= e.time_ms ? now_ms() - e.time_ms : 0) != 0) {
+                sign = true;
+            }
+        }
+        due.sign = due.sign || sign;
+    }
+    if (stronger_near) {
+        const Budget g = gold_budget(p);
+        due.gold = g.cash - g.reserved > g.cushion();
+    }
+    return due;
 }
 
 }  // namespace o1602::sim::ai

@@ -492,7 +492,8 @@ std::int32_t Engine::army_budget(const AiPlayer& p) const {
         return arming_budget(p);
     }
     const std::int64_t earned = std::max<std::int64_t>(0, std::int64_t{civil_income(p)} + trade_balance(player(p)));
-    if (st.war_target == kNoPlayer && st.goal != goal::kMilitary) {
+    // K7: a war another player declared on it counts as the threat.
+    if (st.war_target == kNoPlayer && st.goal != goal::kMilitary && !(rivals() && at_war(p))) {
         const std::int64_t saved = std::max<std::int64_t>(0, player(p).money - kWarReserve) / kPeaceRunwayMinutes;
         return static_cast<std::int32_t>(
             std::min<std::int64_t>(earned * kArmyPeaceShare / 100 + saved, std::numeric_limits<std::int32_t>::max()));

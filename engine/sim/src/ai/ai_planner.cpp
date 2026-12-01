@@ -1357,6 +1357,9 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
     std::vector<ComputerList> asked;
     const auto needs = [&](ComputerList list) {
         asked.push_back(list);
+        if (defend_first(p)) {
+            return true;
+        }
         return first_need(p, c, r, money, order_of(m_world.balance().computer_orders, list)) || package_chains(p, c, r);
     };
     // A city that stopped growing is given up after a while.
@@ -3107,7 +3110,11 @@ bool Engine::need_castle(AiPlayer& p) {
     // Open1602 (t64): an improved computer's first castle also while a near rival not at peace
     // shows the stronger army, without the reserve, as the behind() one: in a game without humans
     // behind() never held, and pressed computers were landed on with no soldier.
-    const bool first_castle = rivals() && !p.pirates && castles == 0 && outmatched(p);
+    // K7: also while defence_due holds: a war, an attack or landing, or a stronger near rival with a
+    // hostile sign or while the gold lies idle (g88E: 21 of 30 seats taken had no castle, six of them
+    // on more than 17,000 gold).
+    const DefenceDue due = castles == 0 && rivals() && !p.pirates ? defence_due(p) : DefenceDue{};
+    const bool first_castle = rivals() && !p.pirates && castles == 0 && (outmatched(p) || static_cast<bool>(due));
     if (!first_castle) {
         if (grown) {
             // Gold to spare after the castle, as a player keeps some for running costs.
@@ -3126,12 +3133,28 @@ bool Engine::need_castle(AiPlayer& p) {
     }
     if (plan_building(p, kCastle, *b, kSlotCastle, false)) {
         if (first_castle) {
-            log(p, "plans its first castle: a near rival shows the stronger army (gold %d)", player(p).money);
+            log(p,
+                "plans its first castle: a near rival shows the stronger army (gold %d, war %d landed %d sign %d gold "
+                "%d)",
+                player(p).money, due.war ? 1 : 0, due.landed ? 1 : 0, due.sign ? 1 : 0, due.gold ? 1 : 0);
         }
         reserve(p, *b);
         p.reserved.bricks += remove_goods(*c, m.bricks, ring);
     }
     return true;
+}
+
+bool Engine::defend_first(AiPlayer& p) {
+    // Open1602 (K7): while defence_due holds, an improved computer's home city builds its first
+    // castle, and then its weapon workshops while its army is short of its target, before its
+    // stage's order: there the castle came late in the list, behind what the city never finished.
+    if (!rivals() || p.pirates || !(p.home_valid && p.home_island == p.island && p.home_city == p.city)) {
+        return false;
+    }
+    if (p.castles.empty()) {
+        return defence_due(p) && need_castle(p);
+    }
+    return weighted_army(p.player) < army_target(p) && defence_due(p) && weapons(p);
 }
 
 bool Engine::checks_coverage(bool improved, std::uint8_t which, bool cov) noexcept {
