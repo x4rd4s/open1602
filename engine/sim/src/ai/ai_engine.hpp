@@ -1936,6 +1936,10 @@ private:
         std::vector<std::uint8_t> tiles;
     };
     mutable OpenSea m_open_sea;
+    /// D2b trace: each player's last logged settlement state (only the log).
+    std::map<PlayerId, std::string> m_settle_logged;
+    /// D2b trace: logs the settlement's state when it changes (only the log).
+    void log_settle_state(AiPlayer& p);
     /// need_public's last held line by island, city and slot: the gate and its ware (only the log).
     mutable std::map<std::tuple<std::uint16_t, std::uint8_t, std::uint8_t>, std::pair<const char*, unsigned>>
         m_held_logged;

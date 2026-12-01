@@ -888,7 +888,47 @@ bool Engine::gifts() const {
 // ---------------------------------------------------------------------------------------------
 // Root task
 
+void Engine::log_settle_state(AiPlayer& p) {
+    // D2b trace: the settlement's state on each change, while one is under way; and how many islands
+    // the search could still explore for its crop (explore_candidate), the stopping rule's basis.
+    if (!logging() || !rivals() || p.pirates) {
+        return;
+    }
+    const Settlement& s = p.settle;
+    std::string line;
+    if (s.active || s.ship != 0) {
+        const Ship* ship = s.ship != 0 ? m_world.ship(s.ship) : nullptr;  // ai-view: eigen: its own ship
+        std::uint32_t left = 0;
+        std::uint32_t left_any = 0;
+        const std::size_t n = m_world.islands().size();  // ai-view: Regel: the islands on the map
+        for (std::size_t k = 0; k < n; ++k) {
+            const auto i = static_cast<std::uint16_t>(k);
+            left += explore_candidate(p, i, s.crop) ? 1U : 0U;
+            left_any += explore_candidate(p, i, 0) ? 1U : 0U;
+        }
+        const auto num = [](auto v) { return std::to_string(v); };
+        line = "settle state: active " + num(int{s.active}) + " sailing " + num(int{s.sailing}) + " failed " +
+               num(int{s.failed}) + " ship " + num(s.ship) + " moving " +
+               num(int{ship != nullptr && ship_moving(*ship)}) + " explore " +
+               num(ship != nullptr ? unsigned{ship->explore_steps} : 0U) + " wood " +
+               num(ship != nullptr ? ship->load(m_buildings.materials().wood) / kTon : 0U) + " task " +
+               num(unsigned{top(p)}) + " island " + num(s.island) + " need " + num(s.need) + " crop " +
+               num(unsigned{s.crop}) + " plan " + num(unsigned{s.plan_crop}) + " unexplored " + num(left) + "/" +
+               num(left_any);
+    }
+    std::string& last = m_settle_logged[p.player];
+    if (line != last) {
+        if (!line.empty()) {
+            log(p, "%s", line.c_str());
+        } else {
+            log(p, "settle state: idle");
+        }
+        last = std::move(line);
+    }
+}
+
 void Engine::root(AiPlayer& p) {
+    log_settle_state(p);
     if (p.settle.active) {
         if (p.settle.sailing) {
             // The ship is on its way. The original keeps task 4 on the stack meanwhile, so all its
