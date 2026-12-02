@@ -635,7 +635,7 @@ TEST_CASE("ai: a computer's first minutes give the same state on every platform"
     // computers' state version 9 (fleet target hold, left islands). Improved computers' cities
     // keep the figures of the statistics windows (their overview). The computers' state version 19
     // (the track of the rivals' seen strength).
-    constexpr std::uint64_t kExpected = 0xda3e53ad548a1086ULL;
+    constexpr std::uint64_t kExpected = 0xd5aacd943b624055ULL;
     if (hash != kExpected) {
         std::printf("  state hash after 90 s: 0x%016llx\n", static_cast<unsigned long long>(hash));
     }

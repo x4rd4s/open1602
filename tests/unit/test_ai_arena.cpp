@@ -673,9 +673,9 @@ TEST_CASE("ai arena: an hour of two computers develops the same on every platfor
         // their ships saw; saving for a colony whose crop none of their islands grows. Their
         // cities keep the figures of the statistics windows (their overview). One colony decision a
         // step, among the original's motives, with the ship kept for it; a crop only while the
-        // island search can found a colony (D2). A rising rival's army is a threat at peace too
+        // island search can found a colony (D2). A rising rival brings the first castle forward
         // (state version 19).
-        test::check_golden("arena after an hour", s.state_hash(), 0xc0344fd157e2ea47ULL);
+        test::check_golden("arena after an hour", s.state_hash(), 0x718454fe9ee6ea21ULL);
     }
 }
 

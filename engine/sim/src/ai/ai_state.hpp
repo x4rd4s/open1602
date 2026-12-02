@@ -65,7 +65,7 @@ inline constexpr std::uint32_t kStateWithWarParty = 17;
 /// (Strategy::attack_tries). Written only while it has some.
 inline constexpr std::uint32_t kStateWithAttackTries = 18;
 /// Version 19: an improved computer's track of each rival's seen strength (Strategy::track) and the
-/// rising rival it arms against (P4). Written only once it tracked one.
+/// rising rival it builds its first castle against (P4). Written only once it tracked one.
 inline constexpr std::uint32_t kStateWithTrack = 19;
 inline constexpr std::uint32_t kFirstStateVersion = 1;
 
@@ -502,11 +502,10 @@ struct Strategy {
     /// within kAttackTriesMs be (attack_ok), as a ship turned home some 50 times from one (state 18).
     std::vector<std::pair<std::uint32_t, std::uint64_t>> attack_tries;
     /// Open1602 (P4): by player, the strength it saw of each rival at its looks (game ms, strength)
-    /// within the budget's horizon; the near rival whose seen army rose past its own over it, and
-    /// whether that alone makes it arm (state 19).
+    /// within the budget's horizon; the near rival whose seen army rose past its own over it,
+    /// for which it builds its first castle (state 19).
     std::vector<std::vector<std::pair<std::uint64_t, std::uint32_t>>> track;
     PlayerId rising = kNoPlayer;
-    bool rising_only = false;
     /// By player, since when (game ms) that rival has met the rising test without a break; 0 none.
     std::vector<std::uint64_t> rising_since;
 };

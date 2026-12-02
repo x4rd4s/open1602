@@ -64,10 +64,9 @@ kSearchFailedMs | engine/sim/src/ai/ai_settle.cpp | derived from: a quarter hour
 kSteps | engine/sim/src/ai/ai_settle.cpp | derived from: the four neighbours of a tile, the same table as walk_flood's, for open_sea_joined's flood of the water within an island's rectangle
 4 | engine/sim/src/ai/ai_settle.cpp | derived from: the four neighbours of a tile (kSteps), as in walk_flood
 19 | engine/sim/src/ai/ai_state.hpp | derived from: the next version number of the saved computer state (AIST), one after kStateWithAttackTries = 18
-kStateWithTrack | engine/sim/src/ai/ai_state.hpp | derived from: the name of AIST version 19, which saves Strategy::track, rising and rising_only
+kStateWithTrack | engine/sim/src/ai/ai_state.hpp | derived from: the name of AIST version 19, which saves Strategy::track, rising and rising_since
 100 | engine/sim/src/ai/ai_strategy.cpp | derived from: the percent scale of the pressing rule (Balance::ai_pressure_percent), as presses_at compares own * 100 >= theirs * press; rising_rival compares theirs * 100 >= own * press_percent(conqueror) the same way
 kColonyNeed | engine/sim/src/ai/ai_tables.hpp | derived from: the existing 1800 tiles of free land the colony search starts at (init_player, task_root, the crop drop, the loaded ship), named
 kColonyFloor | engine/sim/src/ai/ai_tables.hpp | derived from: the existing 300 tiles the colony search lowers its need to (Settlement::floor), named
 10 | engine/sim/src/ai/ai_tables.hpp | derived from: the existing ten minutes of kTrackMinutes (formerly in ai_core.cpp), moved to ai_tables.hpp to be shared
 10 | engine/sim/src/ai/ai_strategy.cpp | derived from: the existing ten points per level of the pressing rule, moved unchanged into press_percent
-100 | engine/sim/src/ai/ai_military.cpp | derived from: the percent scale of the pressing rule, as in the rising test: the deterrence cap theirs * 100 / press_percent(conqueror)

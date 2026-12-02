@@ -390,18 +390,13 @@ void Engine::plan_strategy(AiPlayer& p) {
     }
 
     if (rivals()) {
-        // While only a rising rival arms it, it arms up to that rival's seen strength and starts no
-        // war of its own (army_target, war_plan): a defender, so its arming does not turn it into an
-        // attacker (K7, g88L).
-        st.rising_only = rising != kNoPlayer && !threat && st.war_target == kNoPlayer && !st.war_arming;
+        // A rising rival only brings the first castle forward (outmatched); its units stay on the
+        // peace rule: deterrence-sized armies cost more than they saved while the economy could not
+        // carry them (p4b, p4c: l2 bankrupted a seat arming to 101 against 94).
         if (rising != st.rising) {
-            log(p, "rising rival: player %u (strength %u against %u, alone %d)", rising, rising_strength, own,
-                st.rising_only ? 1 : 0);
+            log(p, "rising rival: player %u (strength %u against %u)", rising, rising_strength, own);
         }
         st.rising = rising;
-        // P4b: a rising rival alone keeps the goal; it only opens the threat budget (army_budget)
-        // and the first castle (outmatched): the goal military raised everything else it steers.
-        threat = threat || (rising != kNoPlayer && !st.rising_only);
     }
     if (logging() && !sees_all()) {
         // The measurement of the information contract: the cannons and the army target the whole
@@ -567,8 +562,7 @@ std::int32_t Engine::army_budget(const AiPlayer& p) const {
         return arming_budget(p);
     }
     const std::int64_t earned = std::max<std::int64_t>(0, std::int64_t{civil_income(p)} + trade_balance(player(p)));
-    // P4b: a rising rival opens the threat budget without the goal.
-    if (st.war_target == kNoPlayer && st.goal != goal::kMilitary && !(rivals() && st.rising_only)) {
+    if (st.war_target == kNoPlayer && st.goal != goal::kMilitary) {
         const std::int64_t saved = std::max<std::int64_t>(0, player(p).money - kWarReserve) / kPeaceRunwayMinutes;
         return static_cast<std::int32_t>(
             std::min<std::int64_t>(earned * kArmyPeaceShare / 100 + saved, std::numeric_limits<std::int32_t>::max()));
@@ -701,9 +695,6 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
     // First it arms (the goal military), from its main city on; the war comes once the army and
     // the gold are there.
     st.war_arming = false;
-    if (rivals() && st.rising_only) {
-        return;  // P4: armed only against a rising rival, it defends
-    }
     const bool willing =
         st.character == character::kConqueror || (st.character == character::kSettler && level >= 2) || level >= 3;
     if (!willing || broke || p.max_stage < stage::kMain || !war_supplied(p) ||

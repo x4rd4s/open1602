@@ -440,7 +440,6 @@ void io(A& a, AiPlayer& p) {
     if (a.version() >= kStateWithTrack) {
         a(p.strategy.track);
         a(p.strategy.rising);
-        a(p.strategy.rising_only);
         a(p.strategy.rising_since);
     }
 }
