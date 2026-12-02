@@ -358,6 +358,11 @@ void Engine::log_path(const AiPlayer& p, const City& c, const CityProjection& wi
     };
     line('n', without);
     line('p', with);
+    // P3.8 (log only): the home city with its committed colony's crop dated in, arm "c" (no path),
+    // beside arm "n"; only where a colony is committed.
+    if (const std::vector<Inflow> colony = colony_path_inflows(p, c, horizon); !colony.empty()) {
+        line('c', project_city(p, c, horizon, colony));
+    }
 }
 
 void Engine::log_next_stage(const AiPlayer& p, const City& c, const CityProjection& f) const {

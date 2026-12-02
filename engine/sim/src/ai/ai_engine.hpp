@@ -558,6 +558,12 @@ public:
     /// P3.7 (log only): the producers and public buildings of the city's stage orders it asked last
     /// (run_stage) that it lacks, in their order.
     [[nodiscard]] std::vector<PlannedStep> planned_path(const AiPlayer& p, const City& c) const;
+    /// P3.7: game ms a farm's new fields grow before the first harvest (0: no fields).
+    [[nodiscard]] std::uint64_t ripen_ms(const assets::BuildingType& b) const;
+    /// P3.8 (log only): what a committed colony (one sailing to its site, or founded and its crop
+    /// not yet shipped home) brings home city `home`, one dated inflow per planned farm.
+    [[nodiscard]] std::vector<Inflow> colony_path_inflows(const AiPlayer& p, const City& home,
+                                                          std::uint32_t horizon) const;
     /// Open1602: the place of the island with the most unclaimed land fields of `field` could take
     /// about it, near the city's markets (kFieldLandTiles at least); false without one. A crop's
     /// field counts only where it bears (tile_fertile_at), so dry ground claims no market (K3).
@@ -1563,6 +1569,9 @@ private:
     /// estimate from the distance and the speed of its first ship.
     [[nodiscard]] std::uint32_t sail_seconds(const AiPlayer& p, std::pair<std::int32_t, std::int32_t> from,
                                              std::pair<std::int32_t, std::int32_t> to);
+    /// The same for a ship of speed `milli` (Fleet::speed_milli; 0: a ship of 500).
+    [[nodiscard]] static std::uint32_t sail_seconds_at(std::uint32_t milli, std::pair<std::int32_t, std::int32_t> from,
+                                                       std::pair<std::int32_t, std::int32_t> to) noexcept;
     /// Improved computers: the stock a city keeps of a ware that a ship brings `seconds` away: the
     /// further, the more, so that it lasts until the ship is back.
     [[nodiscard]] static std::uint32_t supply_buffer(std::uint32_t target, std::uint32_t seconds);

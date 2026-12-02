@@ -1643,20 +1643,23 @@ std::pair<std::int32_t, std::int32_t> Engine::island_point(const WorldIsland& is
 
 std::uint32_t Engine::sail_seconds(const AiPlayer& p, std::pair<std::int32_t, std::int32_t> from,
                                    std::pair<std::int32_t, std::int32_t> to) {
+    const std::vector<Ship*> ships = own_ships(p);
+    return sail_seconds_at(ships.empty() ? 0 : m_sim.fleet().speed_milli(*ships.front()), from, to);
+}
+
+std::uint32_t Engine::sail_seconds_at(std::uint32_t milli, std::pair<std::int32_t, std::int32_t> from,
+                                      std::pair<std::int32_t, std::int32_t> to) noexcept {
     const auto dx = static_cast<std::uint64_t>(std::abs(from.first - to.first));
     const auto dy = static_cast<std::uint64_t>(std::abs(from.second - to.second));
     const std::uint64_t diagonal = std::min(dx, dy);
     const std::uint64_t straight = std::max(dx, dy) - diagonal;
     // A ship of 500 sails a straight tile in 0.4 s (Fleet::speed_milli); the way round the coasts
-    // is taken as a quarter longer.
+    // is taken as a quarter longer. Speed 0: a ship of 500.
     std::uint64_t us_straight = 400'000;
     std::uint64_t us_diagonal = 565'685;
-    const std::vector<Ship*> ships = own_ships(p);
-    if (!ships.empty()) {
-        if (const std::uint32_t milli = m_sim.fleet().speed_milli(*ships.front()); milli != 0) {
-            us_straight = 1'000'000'000ULL / milli;
-            us_diagonal = us_straight * 1414 / 1000;
-        }
+    if (milli != 0) {
+        us_straight = 1'000'000'000ULL / milli;
+        us_diagonal = us_straight * 1414 / 1000;
     }
     const std::uint64_t us = (straight * us_straight + diagonal * us_diagonal) * 5 / 4;
     return static_cast<std::uint32_t>(std::min<std::uint64_t>(us / 1'000'000, 1'000'000));

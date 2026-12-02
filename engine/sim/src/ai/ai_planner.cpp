@@ -2169,6 +2169,17 @@ bool Engine::ascent_ready(AiPlayer& p, const City& c, std::size_t k) {
     return true;
 }
 
+std::uint64_t Engine::ripen_ms(const assets::BuildingType& b) const {
+    // A farm's fields grow through their growing record's stages before the first harvest.
+    for (const assets::BuildingType& t : m_buildings.types()) {
+        if (b.raw_ware != 0 && t.prod_kind == prod::kGrowing && !t.withered &&
+            crop_ware(m_buildings, t) == b.raw_ware) {
+            return std::uint64_t{t.anim_count} * growth_period_ms(t.growth_class);
+        }
+    }
+    return 0;
+}
+
 std::vector<PlannedStep> Engine::planned_path(const AiPlayer& p, const City& c) const {
     // P3.7 (log only): what the city's orders still lack of the producers and public buildings they
     // name, in the order first_need goes through them; the planner builds them one by one, as its
@@ -2196,15 +2207,7 @@ std::vector<PlannedStep> Engine::planned_path(const AiPlayer& p, const City& c) 
                 const auto d = need_def(slots(), n.slot, changes);
                 const assets::BuildingType* b = d ? by_id(d->fixed) : nullptr;
                 const Sheet::Producer* r = b != nullptr ? m_sheet.producer(*b) : nullptr;
-                // A farm's fields grow through their growing record's stages before the first harvest.
-                std::uint64_t ripen = 0;
-                for (const assets::BuildingType& t : m_buildings.types()) {
-                    if (b != nullptr && b->raw_ware != 0 && t.prod_kind == prod::kGrowing && !t.withered &&
-                        crop_ware(m_buildings, t) == b->raw_ware) {
-                        ripen = std::uint64_t{t.anim_count} * growth_period_ms(t.growth_class);
-                        break;
-                    }
-                }
+                const std::uint64_t ripen = b != nullptr ? ripen_ms(*b) : 0;
                 for (std::uint32_t i = 0; r != nullptr && i < lacking; ++i) {
                     out.push_back({b, r, {}, ripen});
                 }
@@ -2254,6 +2257,142 @@ std::vector<PlannedStep> Engine::planned_path(const AiPlayer& p, const City& c) 
                 out.push_back({b, nullptr, {bit, cx, cy, w, h, b->radius}});
             }
         }
+    }
+    return out;
+}
+
+std::vector<Inflow> Engine::colony_path_inflows(const AiPlayer& p, const City& home, std::uint32_t horizon) const {
+    // P3.8 (log only): a colony the computer has committed to, dated farm by farm into its home
+    // city: one sailing to its chosen site (a), or one founded whose crop has not yet come home (b).
+    // A planned colony alone (Settlement::plan_crop) is hoped for and counts for nothing. Nothing is
+    // stored: a search that ends, a site it cannot reach or a lost ship clears `sailing`, and the
+    // inflow is gone at the next look. Every planned farm counts, the standing ones too: until its
+    // crop is shipped home, the home city's ledger shows none of it.
+    std::vector<Inflow> out;
+    if (classic() || !p.home_valid || home.island != p.home_island || home.index != p.home_city) {
+        return out;
+    }
+    const std::vector<LuxuryCrop> crops = luxury_crops(p);
+    const std::vector<ComputerProducer>& changes = m_world.balance().computer_producers;
+    const auto minutes = [](std::uint64_t ms) {
+        return static_cast<std::uint32_t>((ms + kGoodsMinuteMs - 1) / kGoodsMinuteMs);
+    };
+    const auto home_at = city_point(home);
+    // A crop shipped home lately is in the ledger's ship rate (kShips) already.
+    const auto shipped = [&](std::uint8_t w) {
+        return home.ledger.used(w) && home.ledger.totals(w, GoodsLedger::kMinutes).of(GoodsFlow::ShippedIn) != 0;
+    };
+    // The supply ships' room a minute between the colony and home: all holds, there and back.
+    // shortcut: every ship on a supply run counts for this route; upgrade when runs are planned per
+    // route. None on a run: uncapped, and the line says so.
+    const auto cap = [&](std::pair<std::int32_t, std::int32_t> at) -> std::optional<std::int64_t> {
+        std::optional<std::int64_t> room;
+        for (const ShipNote& n : p.ships) {
+            const Ship* s = n.supply ? m_world.ship(n.id) : nullptr;  // ai-view: eigen: its own ships
+            if (s == nullptr || s->owner != p.player || s->sinking) {
+                continue;
+            }
+            const std::uint64_t trip = 2ULL * sail_seconds_at(m_sim.fleet().speed_milli(*s), at, home_at);
+            const std::uint64_t load = std::uint64_t{hold_capacity(*s)} * s->cargo.size();
+            room = room.value_or(0) +
+                   static_cast<std::int64_t>(load * (kGoodsMinuteMs / 1000) / std::max<std::uint64_t>(trip, 1));
+        }
+        return room;
+    };
+    // One source's farms: `builds` its planned build-out, `standing` the farms it has, each dated
+    // from `start` (game ms until it builds) on, its crop sailing home on a ship of speed `milli`.
+    const auto add = [&](char kind, std::uint16_t island, std::pair<std::int32_t, std::int32_t> at, std::uint64_t start,
+                         std::uint32_t milli, const std::vector<ColonyBuild>& builds,
+                         const std::array<std::uint32_t, kAllSlots>& standing) {
+        const std::uint64_t home_ms = std::uint64_t{sail_seconds_at(milli, at, home_at)} * 1000;
+        std::vector<Inflow> farms;
+        std::string list;
+        const auto farm = [&](const assets::BuildingType& b, std::uint64_t built_ms) {
+            const Sheet::Producer* r = m_sheet.producer(b);
+            if (r == nullptr || r->output == 0 || shipped(r->ware) ||
+                std::ranges::none_of(crops, [&](const LuxuryCrop& l) { return l.field == r->raw; })) {
+                return;
+            }
+            Inflow in;
+            in.ware = r->ware;
+            in.per_minute = static_cast<std::int64_t>(r->output);
+            in.from = minutes(built_ms + ripen_ms(b) + home_ms) + 1;
+            in.until = horizon;
+            list += " " + std::to_string(in.ware) + "@" + std::to_string(in.from);
+            farms.push_back(in);
+        };
+        for (const LuxuryCrop& l : crops) {
+            const auto d = need_def(slots(), l.slot, changes);
+            const assets::BuildingType* b = d ? by_id(d->fixed) : nullptr;
+            for (std::uint32_t i = 0; b != nullptr && i < standing[l.slot]; ++i) {
+                // shortcut: a standing farm as one built now; upgrade when its fields' age is read.
+                farm(*b, start);
+            }
+        }
+        for (const ColonyBuild& b : builds) {
+            farm(*b.type, start + std::uint64_t{b.minute} * kGoodsMinuteMs);
+        }
+        std::ranges::stable_sort(farms, {}, &Inflow::from);
+        std::int64_t total = 0;
+        for (const Inflow& in : farms) {
+            total += in.per_minute;
+        }
+        const std::optional<std::int64_t> room = cap(at);
+        // What the ships cannot carry is cut from the last farms.
+        std::int64_t left = room.value_or(total);
+        for (Inflow& in : farms) {
+            in.per_minute = std::min(in.per_minute, left);
+            left -= in.per_minute;
+        }
+        log(p, "colony inflow %c island %u farms %zu start +%u home %u s total %lld cap %s:%s", kind, unsigned{island},
+            farms.size(), minutes(start), static_cast<unsigned>(home_ms / 1000), static_cast<long long>(total),
+            room ? std::to_string(*room).c_str() : "none", list.c_str());
+        std::erase_if(farms, [](const Inflow& in) { return in.per_minute == 0; });
+        out.insert(out.end(), farms.begin(), farms.end());
+    };
+    // (a) The ship sails to a site it has chosen, with the founding load.
+    const Settlement& s = p.settle;
+    if (s.active && s.sailing && s.island >= 0 && static_cast<std::size_t>(s.island) < m_world.islands().size()) {
+        const auto island = static_cast<std::uint16_t>(s.island);
+        const WorldIsland& isl = island_of(island);
+        const std::pair<std::int32_t, std::int32_t> site{static_cast<std::int32_t>(isl.x) + s.site_x,
+                                                         static_cast<std::int32_t>(isl.y) + s.site_y};
+        CityPlan r;
+        r.island = island;
+        r.land = free_land(island, MapCell::kNoCity, &r.land_percent);
+        const Ship* ship = m_world.ship(s.ship);  // ai-view: eigen: its own settling ship
+        if (ship != nullptr && ship->owner == p.player && becomes_colony(p, nullptr, r.land, 0)) {
+            std::vector<std::uint32_t> stock;
+            for (const CargoSlot& h : ship->cargo) {
+                if (h.ware != 0) {
+                    stock.resize(std::max<std::size_t>(stock.size(), std::size_t{h.ware} + 1), 0);
+                    stock[h.ware] += h.amount;
+                }
+            }
+            const std::uint32_t milli = m_sim.fleet().speed_milli(*ship);
+            const std::uint64_t sail = std::uint64_t{sail_seconds_at(milli, {ship->x, ship->y}, site)} * 1000;
+            add('a', island, site, sail, milli, colony_buildout(p, island, r, std::move(stock), horizon), {});
+        }
+    }
+    // (b) A founded colony; its crop sails home on the first supply ship (a ship of 500 without).
+    std::uint32_t milli = 0;
+    for (const ShipNote& n : p.ships) {
+        // ai-view: eigen: its own ships
+        if (const Ship* own = n.supply ? m_world.ship(n.id) : nullptr; own != nullptr && own->owner == p.player) {
+            milli = m_sim.fleet().speed_milli(*own);
+            break;
+        }
+    }
+    for (const CityPlan& r : p.plans) {
+        const City* c = r.stage == stage::kColony ? city(r.island, r.city) : nullptr;
+        if (c == nullptr || c->owner != p.player) {
+            continue;
+        }
+        std::array<std::uint32_t, kAllSlots> standing{};
+        for (std::size_t k = 0; k < kAllSlots; ++k) {
+            standing[k] = r.slots[k].count;
+        }
+        add('b', r.island, city_point(*c), 0, milli, colony_buildout(p, r.island, r, c->goods, horizon), standing);
     }
     return out;
 }
