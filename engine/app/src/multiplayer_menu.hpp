@@ -96,6 +96,9 @@ struct ChatLine {
     /// Counts up with each line added (add_chat_line), so a chat scrolled back holds still while
     /// new lines come in; 0 when not counted.
     std::uint64_t serial = 0;
+    /// The writer's banner, shown as a swatch before the line in the game's chat; none for a
+    /// notice or a spectator.
+    std::optional<sim::BannerId> banner{};
 };
 
 /// What goes before a line's text: "Anna: ", "Anna (an Euch): "; nothing for a notice.

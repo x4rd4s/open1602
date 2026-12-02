@@ -23,7 +23,7 @@ namespace o1602::sim::ai {
 /// attack plans and the islands' state byte. 3 added the deferred yard request (GB-2). 4 added the
 /// target of a search (Search::target_x/target_y, task kClaimLand). 5 added the slots of the
 /// packages' producers (kSlots and up, ai_chains.hpp). Every version from kFirstStateVersion on loads.
-inline constexpr std::uint32_t kStateVersion = 18;
+inline constexpr std::uint32_t kStateVersion = 19;
 inline constexpr std::uint32_t kStateWithPackageSlots = 5;
 /// Version 6: a city record's flags and a search's service as 64 bits, for the public buildings of a
 /// kind of their own above the second. The computers write it only when one of those needs it.
@@ -64,6 +64,11 @@ inline constexpr std::uint32_t kStateWithWarParty = 17;
 /// Version 18: the attacks an improved computer started on a city without landing there since
 /// (Strategy::attack_tries). Written only while it has some.
 inline constexpr std::uint32_t kStateWithAttackTries = 18;
+/// Version 19: the asks for help an improved computer got from its allies (Strategy::help_asks).
+/// Written only while it has some.
+inline constexpr std::uint32_t kStateWithHelpAsks = 19;
+/// A help ask's key: the ally times this plus the enemy, one byte each (PlayerId).
+inline constexpr std::uint32_t kHelpKey = 256;
 inline constexpr std::uint32_t kFirstStateVersion = 1;
 
 /// Task ids of the computer players, numbered as in the original.
@@ -498,6 +503,9 @@ struct Strategy {
     /// landed no soldier against the city's owner since; it leaves a city with kAttackTries of them
     /// within kAttackTriesMs be (attack_ok), as a ship turned home some 50 times from one (state 18).
     std::vector<std::pair<std::uint32_t, std::uint64_t>> attack_tries;
+    /// Open1602 (P1.8): the asks for help it got, by ally * kHelpKey + enemy and game time; it joins a
+    /// war on an ally only when asked, as a player learns of it only from the ally's message (state 19).
+    std::vector<std::pair<std::uint32_t, std::uint64_t>> help_asks;
 };
 
 struct AiPlayer {

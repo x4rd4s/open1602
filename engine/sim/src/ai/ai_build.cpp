@@ -89,14 +89,14 @@ std::uint16_t Engine::slot_fail(AiPlayer& p, std::uint8_t slot) {
     }
     SlotState& s = r->slots[slot];
     ++s.attempts;
-    if (s.attempts >= 2 && s.fail_level < 2) {
+    if (s.attempts >= 2 && s.fail_level < kNoSiteLevel) {
         ++s.fail_level;
         s.attempts = 0;
-        if (s.fail_level >= 2) {
+        if (s.fail_level >= kNoSiteLevel) {
             log(p, "city %u/%u: no site for slot %u after repeated tries", r->island, r->city, unsigned{slot});
         }
     }
-    return s.fail_level >= 2 ? s.fail_level : 0;
+    return s.fail_level >= kNoSiteLevel ? s.fail_level : 0;
 }
 
 std::int32_t Engine::slot_present(const AiPlayer& p, std::uint8_t slot) const {
@@ -1118,6 +1118,49 @@ void Engine::join_yard(AiPlayer& p, std::int32_t x, std::int32_t y) {
     if (yard && yard->city == p.city) {
         (void)join_roads(p, yard->origin.x, yard->origin.y, static_cast<std::int32_t>(yard->width),
                          static_cast<std::int32_t>(yard->height));
+    }
+}
+
+void Engine::mine_roads(AiPlayer& p, const City& c) {
+    // The carts fetch a mine's goods over open ground too, only slower; a road to it is what a
+    // player lays, and the mine's last piece of road could be refused when it was built. Not a
+    // quarry: the stonemason fetches its stone, no cart comes for it.
+    if (!rivals()) {
+        return;
+    }
+    for (const Production& pr : m_world.productions()) {  // ai-view: eigen: the own city's mines
+        if (!pr.used || pr.island != c.island) {
+            continue;
+        }
+        const auto at = building_at(m_world, m_buildings, pr.island, TilePos{pr.x, pr.y});
+        if (!at || at->city != c.index || at->type == nullptr || at->type->prod_kind != prod::kMine) {
+            continue;
+        }
+        std::vector<BuildItem> road;
+        const auto w = static_cast<std::int32_t>(at->width);
+        const auto h = static_cast<std::int32_t>(at->height);
+        if (!join_path(p, at->origin.x, at->origin.y, w, h, road) || road.empty()) {
+            continue;
+        }
+        // From the budget, as any build: the road's gold now, nothing a minute.
+        const assets::BuildingType* dirt = by_id(id::kRoadDirt);
+        Commitment plan;
+        plan.cost = dirt != nullptr ? std::int64_t{dirt->build_cost.money} * static_cast<std::int64_t>(road.size()) : 0;
+        if (!can_commit(p, plan, Spend::Building)) {
+            return;
+        }
+        const std::size_t want = road.size();
+        // For the log only: how much of the road runs through the town zone.
+        std::ptrdiff_t in_town = 0;
+        if (logging()) {
+            const TownZone& zone = land_use(p).zone;
+            in_town =
+                std::ranges::count_if(road, [&](const BuildItem& t) { return zone.valid && in_zone(zone, t.x, t.y); });
+        }
+        const std::size_t placed = build(p, std::move(road), false);
+        log(p, "mine at %d,%d without road: %zu of %zu road tiles placed, %td in the town zone", at->origin.x,
+            at->origin.y, placed, want, in_town);
+        return;
     }
 }
 

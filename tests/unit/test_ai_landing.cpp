@@ -24,6 +24,7 @@ namespace {
 
 constexpr std::uint32_t kGround = 20101;
 constexpr std::uint32_t kBeach = 20501;
+constexpr std::uint32_t kWater = 21201;
 constexpr std::uint32_t kKontor = 22101;
 constexpr std::uint32_t kMarket = 20809;
 constexpr std::uint32_t kHouse = 20605;
@@ -102,22 +103,23 @@ struct Coast {
     assets::FigureTable figures = make_figures();
     sim::World world{100, 50};
 
-    /// `human_beach`: the column of the human's beach, -1 for none.
-    explicit Coast(std::int32_t human_beach = 0) {
+    /// `human_beach`: the column of the human's beach, -1 for none; `human_river`: a column of
+    /// water across the human's island, -1 for none.
+    explicit Coast(std::int32_t human_beach = 0, std::int32_t human_river = -1) {
         std::vector<sim::Player> players(2);
         players[kHuman].role = sim::PlayerRole::Human;
         players[kComputer].role = sim::PlayerRole::Computer;
         players[kComputer].money = 20000;
         world.set_players(players);
         add_island(10, 10, 29);
-        add_island(60, 10, human_beach);
+        add_island(60, 10, human_beach, human_river);
     }
 
-    void add_island(std::uint32_t at_x, std::uint32_t at_y, std::int32_t beach) {
+    void add_island(std::uint32_t at_x, std::uint32_t at_y, std::int32_t beach, std::int32_t river = -1) {
         sim::IslandMap map(30, 30);
         for (std::int32_t y = 0; y < 30; ++y) {
             for (std::int32_t x = 0; x < 30; ++x) {
-                const std::uint32_t id = x == beach ? kBeach : kGround;
+                const std::uint32_t id = x == beach ? kBeach : x == river ? kWater : kGround;
                 REQUIRE(map.place(*buildings.by_id(id), x, y, 0, 0).ok());
             }
         }
@@ -977,6 +979,23 @@ TEST_CASE("ai landing: an improved computer sends no badly damaged ship to an at
     };
     CHECK(landed(true) == 0);
     CHECK(landed(false) > 0);
+}
+
+TEST_CASE("ai landing: an improved computer lands only where the soldiers can walk to the target") {
+    // Feedback 18, K8: the beach lay across a river from the city; the soldiers stood there for good.
+    for (const bool river : {false, true}) {
+        Coast a(0, river ? 10 : -1);
+        a.build(kKontor, 20, 14, kHuman, 1);
+        a.build(kMarket, 20, 6, kHuman, 1);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        const sim::City* city = a.world.city(1, 1);
+        REQUIRE(city != nullptr);
+        CHECK(engine.landing_beach(p, *city).has_value() == !river);
+    }
 }
 
 TEST_CASE("ai landing: an improved computer lands soldiers on the target's island, not an islet in front") {

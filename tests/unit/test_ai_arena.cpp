@@ -672,8 +672,10 @@ TEST_CASE("ai arena: an hour of two computers develops the same on every platfor
         // computers without the original's gifts, setting their own taxes, moving on with less gold, seeing only what
         // their ships saw; saving for a colony whose crop none of their islands grows. Their
         // cities keep the figures of the statistics windows (their overview). One colony decision a
-        // step, among the original's motives, with the ship kept for it.
-        test::check_golden("arena after an hour", s.state_hash(), 0xa3237c28516976e5ULL);
+        // step, among the original's motives, with the ship kept for it; a crop only while the
+        // island search can found a colony (D2). Another tavern, school or church while houses that
+        // need it lack it, until its search found no site (PB.7c).
+        test::check_golden("arena after an hour", s.state_hash(), 0x68df13ab1f801badULL);
     }
 }
 
@@ -727,6 +729,29 @@ TEST_CASE("ai arena: improved computers that like each other become allies, the 
             allied = a.world.diplomacy().allied(kFirst, kSecond);
         }
         CHECK(allied == !classic);
+    }
+}
+
+TEST_CASE("ai arena: an improved computer remembers an ally's ask for help through a save, the original's none") {
+    // P1.8: the ask is how it learns of its ally's war (Strategy::help_asks, state 19).
+    for (const bool classic : {false, true}) {
+        Arena a;
+        sim::Rules rules;
+        rules.bugs.classic_ai = classic;
+        sim::Simulation s(a.world, a.buildings, a.figures, rules);
+        run(s, 60'000);
+        const std::uint16_t before = s.computers().state_version();
+        s.computers().help_asked(kSecond, kFirst, kSecond);
+        CHECK((s.computers().state_version() == 19) == !classic);
+        if (!classic) {
+            const std::vector<std::uint8_t> bytes = saved(s.computers());
+            annokit::core::ByteReader in(bytes);
+            sim::ComputerPlayers computers(s);
+            REQUIRE(computers.load(in, 19).ok());
+            CHECK(computers.state_version() == 19);
+        } else {
+            CHECK(s.computers().state_version() == before);
+        }
     }
 }
 

@@ -938,6 +938,14 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
         }
         return false;
     };
+    // Open1602 (P1.8): whether ally a asked it for help against x within kHelpMs; it knows of its
+    // ally's war only from that message, not from the ally's own list of events, nor whether that
+    // war still goes on (the diplomacy screen shows a player only its own treaties).
+    std::erase_if(st.help_asks, [&](const auto& h) { return h.second + kHelpMs <= now; });
+    const auto asked = [&](PlayerId a, PlayerId x) {
+        return std::ranges::any_of(st.help_asks,
+                                   [&](const auto& h) { return h.first == std::uint32_t{a} * kHelpKey + x; });
+    };
     const bool resting = st.war_ended_ms != 0 && now - st.war_ended_ms < kWarRestMs;
     const std::size_t players = m_world.players().size();
     std::uint32_t allies = 0;
@@ -999,7 +1007,7 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
             // Its ally was attacked within the last half hour: it joins that war, unless it rests
             // after a war of its own (as before a war plan).
             if (st.war_target == kNoPlayer && !broke && !resting && !d.allied(p.player, x) &&
-                d.relation(p.player, x).peace != Treaty::None && declared_on(a, x, kHelpMs) && war_supplied(p)) {
+                d.relation(p.player, x).peace != Treaty::None && asked(a, x) && war_supplied(p)) {
                 log(p, "joins its ally %u in the war on player %u", a, x);
                 start_war(p, x);
             }

@@ -481,6 +481,9 @@ public:
     [[nodiscard]] bool guard_takes(const Soldier& s, const Target& post) const;
 
     // ai_build.cpp
+    /// Open1602 (feedback 18, K6): a mine of the city (not a quarry) that no road touches gets join_roads'
+    /// road, one a call, as a player lays the missing piece (not with the original's computers).
+    void mine_roads(AiPlayer& p, const City& c);
     /// Whether a Kontor's or market's carts of `p`'s city reach a mine `mine` placed at one of
     /// task_mine's placements around slope tile (x, y), with the planned `road` laid. Always for a
     /// quarry, whose stone the stonemason fetches.
@@ -724,6 +727,11 @@ public:
     [[nodiscard]] static bool lacks_doctor(const House& h, const City& c) noexcept;
     /// Whether `lacking` such houses open the doctor again: as many as its site must newly cover.
     [[nodiscard]] static bool doctor_gap(std::int32_t lacking, std::int32_t min_houses) noexcept;
+    /// Open1602 (PB.7c): whether a coverage gap opens the slot again: not once its site search found
+    /// no site that reaches the slot's houses through all its tries (fail_level 2; t7c: the gap is
+    /// counted over the whole city, a site must reach min_houses of it, and the search was planned
+    /// again every few seconds for an hour).
+    [[nodiscard]] static bool gap_reopens(bool gap, std::uint16_t fail_level) noexcept;
     /// Whether a doctor in a house's place pays: it reaches `houses` without one, at least the
     /// `min_houses` of its site, whose people (`covered`) outnumber the house's (`lost`).
     [[nodiscard]] static bool swap_pays(std::int32_t houses, std::uint64_t covered, std::uint32_t lost,
@@ -744,6 +752,13 @@ public:
     [[nodiscard]] static bool outmatched_by(bool near, bool peace, std::uint32_t theirs, std::uint32_t own) noexcept;
     /// Improved computers: a ship under the white flag takes no order while a pirate is near.
     [[nodiscard]] static bool flag_keeps(bool improved, bool held, bool pirate_near) noexcept;
+    /// The pause after a search that found no island before the next colony ship is loaded.
+    [[nodiscard]] static std::uint64_t search_pause(bool improved) noexcept;
+    /// Whether a party of `party` storms towers that take `needs` (storm_needs) with a quarter to spare.
+    [[nodiscard]] static bool raid_strong(std::size_t party, std::size_t needs) noexcept;
+    /// Improved computers: whether a pirate ship `distance` tiles off keeps a held ship waiting:
+    /// within 24 tiles, unless it lies at its own nest.
+    [[nodiscard]] static bool pirate_threat(bool at_nest, std::int32_t distance) noexcept;
     /// The ships' missions of `p`, once (missions()); for tests.
     void run_missions(AiPlayer& p) { missions(p); }
     /// The orders of `a`'s soldiers on `island` against `enemies`, once (attack_orders); for tests.
@@ -981,6 +996,10 @@ private:
 
     // ---- ai_settle.cpp ----
     void pick_island(AiPlayer& p);
+    /// Whether pick_island takes `island` for a colony growing `crop` (0: any) with `need` tiles of
+    /// free land.
+    [[nodiscard]] bool colony_island(AiPlayer& p, std::uint16_t island, std::uint8_t crop, std::int32_t need,
+                                     bool for_goal);
     /// The island the scenario chose for the first city of `p` (Player::first_island), if it may
     /// still have one there; a random choice is drawn now. Nothing: the search as always.
     [[nodiscard]] std::optional<std::uint16_t> first_island_choice(AiPlayer& p);
@@ -998,6 +1017,11 @@ private:
     [[nodiscard]] Ship* explorer(AiPlayer& p);
     [[nodiscard]] bool exploring(AiPlayer& p);
     bool explore_next(AiPlayer& p);
+    /// Open1602 (D2): whether pick_island's search can found a colony for `crop` (0: any), on an
+    /// island it takes or one it still explores.
+    [[nodiscard]] bool colony_reachable(AiPlayer& p, std::uint8_t crop);
+    /// Whether explore_next would sail to `island` while the search looks for `crop` (0: any).
+    [[nodiscard]] bool explore_candidate(const AiPlayer& p, std::uint16_t island, std::uint8_t crop) const;
     /// The open water on the rim of the island's rectangle nearest to the ship, if nearer than
     /// `best` (squared tiles, < 0: any); updates `best`.
     bool rim_goal(const Ship& ship, std::uint16_t island, std::int64_t& best, Target& goal) const;
@@ -1018,8 +1042,12 @@ private:
     void task_settle_area(AiPlayer& p);
     void task_settle_site(AiPlayer& p);
     void task_settle_land(AiPlayer& p);
+    /// Improved computers: a failed search's ship takes its founding load home and unloads it.
+    void return_colony_cargo(AiPlayer& p);
     void end_settlement(AiPlayer& p);
     [[nodiscard]] Target water_near(std::uint16_t island, std::int32_t x, std::int32_t y) const;
+    /// The water tiles of `island`'s rectangle a ship reaches from outside it (by tile index).
+    [[nodiscard]] const std::vector<std::uint8_t>& open_sea_joined(std::uint16_t island) const;
     [[nodiscard]] bool open_sea_ahead(std::uint16_t island, std::int32_t x, std::int32_t y, std::uint32_t width,
                                       std::uint32_t height, std::uint8_t rotation) const;
     void site_unreachable(AiPlayer& p);
@@ -1261,6 +1289,9 @@ private:
     bool reachable_deposit(AiPlayer& p, const assets::IslandHeader::Deposit& d, std::int32_t& free_x,
                            std::int32_t& free_y);
     bool claim_land(AiPlayer& p, std::uint8_t slot, std::int32_t x, std::int32_t y);
+    /// Open1602 (PB.7c): whether at least the slot's min_houses of the city's houses lack its
+    /// service while their class or the next one needs it.
+    [[nodiscard]] bool service_gap(const City& c, const ComputerSlot& def) const;
     bool need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool cov);
     bool processing(AiPlayer& p);
     bool iron_tools(AiPlayer& p);
@@ -1747,6 +1778,15 @@ private:
     bool attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<PlayerId>& enemies);
     /// Open1602: the island tiles the soldiers can walk to from where they stand (closed gates of
     /// others count as walls), one flag per tile of the island map.
+    /// The tiles of `island` joined over ground (not water, river or rock) to the tiles `from`, by
+    /// tile index; buildings, walls and trees count as ground.
+    /// Open1602 (feedback 18, D1): whether `a` storms the nest of `pirates` on `island`: it has a
+    /// city there, the pirates harmed it lately, and its soldiers there suffice (raid_strong).
+    [[nodiscard]] bool pirate_raid_pays(const AiPlayer& a, std::uint16_t island, PlayerId pirates) const;
+    [[nodiscard]] std::vector<std::uint8_t> ground_reach(
+        std::uint16_t island, const std::vector<std::pair<std::int32_t, std::int32_t>>& from) const;
+    /// Whether soldiers cross a tile of this kind on their way, if need be by breaking through it.
+    [[nodiscard]] static bool ground_kind(std::int32_t k) noexcept;
     [[nodiscard]] std::vector<std::uint8_t> land_reach(PlayerId owner, std::uint16_t island,
                                                        const std::vector<std::uint32_t>& soldiers) const;
     /// Open1602: marks in `reach` the tiles `owner`'s soldiers can walk to from the tiles in `open`.
@@ -1810,6 +1850,7 @@ public:
     void city_founded(std::uint16_t island, std::uint8_t city);
     void land_freed(std::uint16_t island);
     void founding_query(PlayerId asker, std::uint16_t island);
+    void help_asked(PlayerId asker, PlayerId ally, PlayerId enemy);
 
 private:
     // ---- ai_build.cpp ----
@@ -1964,6 +2005,13 @@ private:
     mutable std::vector<YardWait> m_yard_logged;
     /// Player and city whose sealed beaches were logged (only the log).
     mutable std::vector<std::pair<PlayerId, std::uint32_t>> m_sealed_logged;
+    /// open_sea_joined's last island.
+    struct OpenSea {
+        std::uint16_t island = 0;
+        std::uint64_t revision = 0;
+        std::vector<std::uint8_t> tiles;
+    };
+    mutable OpenSea m_open_sea;
     /// need_public's last held line by island, city and slot: the gate and its ware (only the log).
     mutable std::map<std::tuple<std::uint16_t, std::uint8_t, std::uint8_t>, std::pair<const char*, unsigned>>
         m_held_logged;

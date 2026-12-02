@@ -2326,6 +2326,9 @@ std::optional<std::pair<std::int32_t, std::int32_t>> Engine::landing_beach(const
     if (targets.empty()) {
         return std::nullopt;
     }
+    // Open1602 (feedback 18, K8): only a beach from which the soldiers can walk to a target; across
+    // a river with no bridge they stood on the far bank for good.
+    const std::vector<std::uint8_t> afoot = rivals() ? ground_reach(island, targets) : std::vector<std::uint8_t>{};
     // The danger, gathered once (TB-10): hostile soldiers on the island and hostile towers on it
     // (tile positions), hostile ships near it (world positions); a ship farther than 16 tiles
     // from the island's rectangle reaches no beach tile.
@@ -2410,6 +2413,9 @@ std::optional<std::pair<std::int32_t, std::int32_t>> Engine::landing_beach(const
                 } else if (wall ? !(beach_wall(island, x, y) && m_world.diplomacy().hostile(p.player, b.owner))
                                 : !(b.kind == kind::kBeach || b.kind == kind::kBeachVariant ||
                                     (rivals() && beach_gap(island, x, y)))) {
+                    continue;
+                }
+                if (!afoot.empty() && afoot[std::size_t{y} * map.width() + x] == 0) {
                     continue;
                 }
                 std::int32_t near = 1000;
@@ -3005,6 +3011,47 @@ void Engine::target_scan(AiPlayer& p) {
 // ---------------------------------------------------------------------------------------------
 // The soldiers on one island per tick
 
+bool Engine::pirate_raid_pays(const AiPlayer& a, std::uint16_t island, PlayerId pirates) const {
+    // Open1602 (feedback 18, D1, Merlin 2026-11-30): an improved computer storms a pirates' nest on
+    // an island where it has a city of its own, once the pirates have done it harm lately (their
+    // damage to it, which decays, Diplomacy::add_damage) and its soldiers there are enough to storm
+    // the nest's towers (storm_needs) with a quarter to spare. It trades nothing with the pirates,
+    // so no trade is lost.
+    const City* nest = nullptr;
+    bool own = false;
+    for (const City& c : m_world.cities()) {  // ai-view: gesehen: cities on an island it has a city on
+        own = own || (c.island == island && c.owner == a.player);
+        nest = c.island == island && c.owner == pirates ? &c : nest;
+    }
+    const bool harmed = m_world.diplomacy().relation(a.player, pirates).damage != 0;
+    if (nest == nullptr || !own || !harmed) {
+        return false;
+    }
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> party;
+    std::int64_t cx = 0;
+    std::int64_t cy = 0;
+    for (const Soldier& u : m_world.soldiers()) {  // ai-view: eigen: its own soldiers
+        if (u.owner == a.player && u.island == island && !u.away()) {
+            party.emplace_back(u.figure, u.health);
+            cx += u.cell_x();
+            cy += u.cell_y();
+        }
+    }
+    if (party.empty()) {
+        return false;
+    }
+    const std::pair<std::int32_t, std::int32_t> from{static_cast<std::int32_t>(cx / std::ssize(party)),
+                                                     static_cast<std::int32_t>(cy / std::ssize(party))};
+    const std::vector<TowerCover> towers = towers_over_way(a, *nest, from.first, from.second);
+    return raid_strong(party.size(), towers.empty() ? 0 : storm_needs(a, *nest, towers, party, from));
+}
+
+bool Engine::raid_strong(std::size_t party, std::size_t needs) noexcept {
+    // Enough to storm the towers with a quarter to spare, as an attack's convoy is sized
+    // (needs + needs / 4); SIZE_MAX: the party does the towers no harm.
+    return needs != SIZE_MAX && party > 0 && party >= needs + needs / 4;
+}
+
 std::vector<PlayerId> Engine::island_enemies(const AiPlayer& a, std::uint16_t island) const {
     // Hostile humans or natives here: soldiers of theirs or a city.
     std::vector<PlayerId> enemies;
@@ -3014,7 +3061,12 @@ std::vector<PlayerId> Engine::island_enemies(const AiPlayer& a, std::uint16_t is
         // Open1602: for improved computers, another computer at war with them too.
         const bool rival_computer = rivals() && pl.role == PlayerRole::Computer && pb != a.player &&
                                     m_world.behaviour(pl) == FactionBehaviour::Settlers;
-        if ((pl.role != PlayerRole::Human && m_world.behaviour(pl) != FactionBehaviour::Natives && !rival_computer) ||
+        // Open1602 (feedback 18, D1): the pirates' nest on an island it shares, where a raid pays.
+        const bool nest = rivals() && !a.pirates && m_world.behaviour(pl) == FactionBehaviour::Pirates &&
+                          m_world.diplomacy().relation(a.player, pb).peace != Treaty::Signed &&
+                          pirate_raid_pays(a, island, pb);
+        if ((pl.role != PlayerRole::Human && m_world.behaviour(pl) != FactionBehaviour::Natives && !rival_computer &&
+             !nest) ||
             m_world.diplomacy().relation(a.player, pb).peace == Treaty::Signed) {
             continue;
         }
@@ -3294,6 +3346,50 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
     return ordered;
 }
 
+std::vector<std::uint8_t> Engine::ground_reach(std::uint16_t island,
+                                               const std::vector<std::pair<std::int32_t, std::int32_t>>& from) const {
+    // The tiles of `island` joined to `from` over ground: everything but water, rivers and rock.
+    // Buildings, walls and trees count as ground, since soldiers break or cut their way through.
+    const IslandMap& map = island_of(island).map;
+    const auto w = static_cast<std::int32_t>(map.width());
+    const auto h = static_cast<std::int32_t>(map.height());
+    std::vector<std::uint8_t> reach(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0);
+    const auto at = [w](std::int32_t x, std::int32_t y) {
+        return static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
+    };
+    const auto ground = [&](std::int32_t x, std::int32_t y) {
+        const Tile t = tile(island, x, y);
+        return t.valid() && ground_kind(t.kind);
+    };
+    std::vector<std::pair<std::int32_t, std::int32_t>> open;
+    for (const auto& [x, y] : from) {
+        if (map.contains(x, y) && reach[at(x, y)] == 0) {
+            reach[at(x, y)] = 1;
+            open.emplace_back(x, y);
+        }
+    }
+    constexpr std::array<std::pair<std::int32_t, std::int32_t>, 4> kSteps = {{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
+    while (!open.empty()) {
+        const auto [x, y] = open.back();
+        open.pop_back();
+        for (const auto& [dx, dy] : kSteps) {
+            const std::int32_t nx = x + dx;
+            const std::int32_t ny = y + dy;
+            if (nx >= 0 && ny >= 0 && nx < w && ny < h && reach[at(nx, ny)] == 0 && ground(nx, ny)) {
+                reach[at(nx, ny)] = 1;
+                open.emplace_back(nx, ny);
+            }
+        }
+    }
+    return reach;
+}
+
+bool Engine::ground_kind(std::int32_t k) noexcept {
+    return k != kind::kRiver && k != kind::kRiverCorner && k != kind::kRiverMouth && k != kind::kSea &&
+           k != kind::kSurf && k != kind::kSurfCorner && k != kind::kRock && k != kind::kSlope &&
+           k != kind::kSlopeCorner && k != kind::kSlopeSpring && k != kind::kMine;
+}
+
 std::vector<std::uint8_t> Engine::land_reach(PlayerId owner, std::uint16_t island,
                                              const std::vector<std::uint32_t>& soldiers) const {
     const WorldIsland& isl = island_of(island);
@@ -3498,11 +3594,15 @@ std::optional<Target> Engine::boarding_water(const AiPlayer& p, const Ship& s, c
     };
     std::vector<std::pair<std::int32_t, std::int32_t>> shores;  // distance to the ship, tile
     constexpr std::array<std::pair<std::int32_t, std::int32_t>, 4> kSteps = {{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
+    // Open1602 (feedback 18, K3): a wall or gate counts as shore too. A computer walls its whole
+    // coast, and soldiers gathered behind it found no beach to board from: the ship stayed at the
+    // Kontor and they walked to and fro. Water not within boarding range is passed over below.
     const auto shore = [&](std::int32_t x, std::int32_t y) {
         return std::ranges::any_of(kSteps, [&](const std::pair<std::int32_t, std::int32_t>& d) {
             const Tile n = tile(c.island, x + d.first, y + d.second);
             return n.valid() && (n.kind == kind::kBeach || n.kind == kind::kBeachOuter || n.kind == kind::kBeachInner ||
-                                 n.kind == kind::kBeachVariant || n.kind == kind::kBeachMouth);
+                                 n.kind == kind::kBeachVariant || n.kind == kind::kBeachMouth ||
+                                 n.kind == kind::kWall || n.kind == kind::kWallBeach || n.kind == kind::kGate);
         });
     };
     for (std::int32_t y = 0; y < h; ++y) {

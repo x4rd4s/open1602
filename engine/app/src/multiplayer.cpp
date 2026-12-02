@@ -154,6 +154,9 @@ std::string MapViewer::seat_names(const std::vector<sim::PlayerId>& seats) const
 void MapViewer::chat_line(const net::SessionEvent& e) {
     ChatLine line{e.name, e.text, e.seat, annokit::platform::ticks_ms(), false, {}};
     const sim::PlayerId me = m_session ? m_session->local_seat() : sim::kNoPlayer;
+    if (m_session && e.seat < m_session->lobby().seats.size()) {
+        line.banner = m_session->lobby().seats[e.seat].banner;
+    }
     if (!e.everyone) {
         line.whisper = true;
         if (e.seat == me) {

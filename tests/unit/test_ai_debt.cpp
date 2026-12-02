@@ -160,6 +160,27 @@ TEST_CASE("ai ships: a ship under the white flag takes no order while a pirate i
     CHECK(!Engine::flag_keeps(false, true, true));  // the original's computers: as before
 }
 
+TEST_CASE("ai ships: a pirate lying at its nest keeps no white flag up") {
+    CHECK(Engine::pirate_threat(false, 24));   // near
+    CHECK(!Engine::pirate_threat(false, 25));  // gone
+    // A ship held near a nest kept its flag for good.
+    CHECK(!Engine::pirate_threat(true, 3));
+}
+
+TEST_CASE("ai settle: after a search found no island an improved computer waits a quarter hour") {
+    // Feedback 18, K1: on a full map the ship was loaded again a minute after every failed search.
+    CHECK(Engine::search_pause(true) == 15U * 60'000U);
+    CHECK(Engine::search_pause(false) == 60'000U);  // the original's computers: as before
+}
+
+TEST_CASE("ai pirates: a raid on the nest only with a quarter more soldiers than its towers take") {
+    CHECK(Engine::raid_strong(5, 4));
+    CHECK(!Engine::raid_strong(4, 4));
+    CHECK(Engine::raid_strong(1, 0));           // no tower over the way
+    CHECK(!Engine::raid_strong(0, 0));          // nobody to send
+    CHECK(!Engine::raid_strong(40, SIZE_MAX));  // the party does the towers no harm
+}
+
 TEST_CASE("ai settle: an island chosen as contested is landed on by the same rule") {
     // The original: beside a city of a player with two cities or more that has no people yet.
     CHECK(Engine::leaves_room(false, false, false, true, false));
@@ -290,6 +311,15 @@ TEST_CASE("ai doctor: the doctor opens again only for as many houses as its site
     CHECK(!Engine::doctor_gap(7, 8));
     CHECK(Engine::doctor_gap(8, 8));
     CHECK(!Engine::doctor_gap(0, 0));
+}
+
+TEST_CASE("ai services: a coverage gap opens the slot again only until its search found no site") {
+    // t7c: the gap is counted over the whole city; once no site reached min_houses of it through all
+    // the tries, re-planning it every few seconds held the city's gold for an hour.
+    CHECK(Engine::gap_reopens(true, 0));
+    CHECK(Engine::gap_reopens(true, 1));
+    CHECK(!Engine::gap_reopens(true, 2));
+    CHECK(!Engine::gap_reopens(false, 0));
 }
 
 TEST_CASE("ai doctor: with no site, a house makes way for a doctor where it reaches the most houses") {

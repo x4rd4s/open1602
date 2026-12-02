@@ -278,7 +278,7 @@ void Engine::logistics(AiPlayer& p) {
             n.supply = false;
         }
         // Open1602: an improved computer's ship on a route that struck its white flag sails on once
-        // no pirate lies within kPirateNear tiles, as a player waits for them to sail off. The flag
+        // no pirate is near (pirate_threat), as a player waits for them to sail off. The flag
         // stays up until the ship gets its next job, and a ship on a route gets none: a supply ship
         // lay at its own Kontor under the white flag for four hours, its route active and its hold
         // empty. Not at once once plundered: beside the pirate it was shot at again (probe p55).
@@ -366,12 +366,23 @@ void Engine::logistics(AiPlayer& p) {
 }
 
 bool Engine::pirate_near(const Ship& s) const {
-    constexpr std::int32_t kPirateNear = 24;  // tiles
     return std::ranges::any_of(m_world.ships(), [&](const Ship& o) {
-        return !o.sinking && m_world.acts_as(o.owner, FactionBehaviour::Pirates) &&
-               std::abs(std::int32_t{o.x} - std::int32_t{s.x}) <= kPirateNear &&
-               std::abs(std::int32_t{o.y} - std::int32_t{s.y}) <= kPirateNear;
+        if (o.sinking || !m_world.acts_as(o.owner, FactionBehaviour::Pirates)) {
+            return false;
+        }
+        const auto nest = [&](const City& c) { return c.owner == o.owner && ship_at_city(o, c); };
+        const auto& cities = m_world.cities();  // ai-view: gesehen: the nest beside a pirate in sight
+        const bool at_nest = !ship_moving(o) && std::ranges::any_of(cities, nest);
+        return pirate_threat(at_nest, std::max(std::abs(std::int32_t{o.x} - std::int32_t{s.x}),
+                                               std::abs(std::int32_t{o.y} - std::int32_t{s.y})));
     });
+}
+
+bool Engine::pirate_threat(bool at_nest, std::int32_t distance) noexcept {
+    // Open1602: a pirate within 24 tiles, unless it lies at its own nest: that one hunts nobody, and
+    // a ship held near the nest kept its white flag for good.
+    constexpr std::int32_t kPirateNear = 24;  // tiles
+    return !at_nest && distance <= kPirateNear;
 }
 
 void Engine::guard_idle_ship(AiPlayer& p, bool healthy) {

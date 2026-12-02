@@ -155,6 +155,13 @@ inline constexpr std::int32_t kRoomMoney = 20'000;
 inline constexpr std::int32_t kRoomIncome = 100;
 inline constexpr std::uint64_t kRoomPauseMs = 600'000;
 
+/// The free land a colony's island must have (tiles): the search starts at kColonyNeed and lowers
+/// it down to kColonyFloor.
+inline constexpr std::int32_t kColonyNeed = 1800;
+inline constexpr std::int32_t kColonyFloor = 300;
+/// The fail level at which a slot's site search gave up (slot_fail: "no site after repeated tries").
+inline constexpr std::uint16_t kNoSiteLevel = 2;
+
 /// Open1602: a city's economy follows what its inhabitants need. Food: with less than kFoodStock
 /// tons in stock, a city whose producers make less than its inhabitants eat and kFoodMargin
 /// sixteenths more (for the next inhabitants) builds food producers first and no new houses.

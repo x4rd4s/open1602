@@ -134,6 +134,7 @@ keys.action.rotate_view_left = Rotate view left
 keys.action.rotate_view_right = Rotate view right
 keys.action.zoom_in = Zoom in
 keys.action.zoom_out = Zoom out
+keys.action.zoom_reset = Zoom to 100%
 keys.action.jump_to_message = To the last message
 keys.action.centre_on_selection = To the selection / the warehouse
 keys.action.next_city = To the next city

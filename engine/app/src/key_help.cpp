@@ -57,6 +57,7 @@ KeyHelpPlace key_help_place(KeyAction action) noexcept {
         case KeyAction::RotateViewRight:
         case KeyAction::ZoomIn:
         case KeyAction::ZoomOut:
+        case KeyAction::ZoomReset:
         case KeyAction::JumpToMessage:
         case KeyAction::CentreOnSelection:
         case KeyAction::NextCity:

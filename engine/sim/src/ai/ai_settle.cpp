@@ -22,6 +22,7 @@ namespace o1602::sim::ai {
 namespace {
 
 constexpr std::uint64_t kColonyCooldownMs = 60'000;      // 60 s between settlement events
+constexpr std::uint64_t kSearchFailedMs = 15 * 60'000;   // improved computers: after a search found no island
 constexpr std::uint64_t kColonySpacingMs = 20 * 60'000;  // improved computers: between two foundings
 constexpr std::int32_t kNeedStep = 50;
 constexpr std::uint64_t kLeftIslandMs = 2'700'000;  // improved computers: 45 min before they settle a left island again
@@ -254,11 +255,11 @@ void Engine::pick_island(AiPlayer& p) {
             }
             if (s.need <= s.floor) {
                 if (s.crop != 0) {
-                    // Drop the crop and search again from 1800 tiles.
+                    // Drop the crop and search again from kColonyNeed tiles.
                     s.previous_crop = s.crop;
                     s.crop = 0;
-                    s.need = 1800;
-                    s.floor = 300;
+                    s.need = kColonyNeed;
+                    s.floor = kColonyFloor;
                     return;
                 }
                 s.failed = true;
@@ -272,43 +273,52 @@ void Engine::pick_island(AiPlayer& p) {
             return;
         }
         const std::uint16_t i = order.empty() ? s.cursor : order[s.cursor];
-        if (!(island_allowed(p, i) || island_contested(p, i)) || !knows_island(p, i) || left_lately(p, i)) {
-            continue;
-        }
-        // Above its city limit, only an island its war freed (Merlin, 2026-11-24).
-        if (rivals() &&
-            !beyond_limit(p.cities < city_room(p), freed_island(p),
-                          std::ranges::find(p.strategy.freed_islands, i) != p.strategy.freed_islands.end())) {
-            continue;
-        }
-        // Open1602 (gate f32): an improved computer picks no island whose cities would make its ship
-        // turn back at landing (blocker); it came back to the same one after every pause.
-        if (rivals() && blocker(p, i, true) != kNoPlayer) {
-            continue;
-        }
-        // A colony for the goal's ore takes a small vein too (as crop_available counts it), if it is
-        // free; the rest grows fully.
-        if (s.crop != 0 && (!knows_crops(p, i) ||
-                            (for_goal && s.crop == ware::kOre ? view(p).fertility(i, s.crop).value_or(0) < 64
-                                                              : view(p).fertility(i, s.crop).value_or(0) != 128))) {
-            continue;
-        }
-        if (for_goal && !view(p).free_deposit(i, s.crop)) {
-            continue;  // every vein lies in someone's land already
-        }
-        const bool islet = gold_islet(p, i);
-        if (island_size(i) < colony_size_class(p.cities) && !islet) {
-            continue;
-        }
-        // The free land task 2 counts never exceeds the island's rectangle (TB-13).
-        const IslandMap& map = island_of(i).map;
-        if (std::int64_t{map.width()} * std::int64_t{map.height()} < std::int64_t{s.need} && !islet) {
+        if (!colony_island(p, i, s.crop, s.need, for_goal)) {
             continue;
         }
         s.island = i;
         push(p, kSettleArea, true);
         return;
     }
+}
+
+bool Engine::colony_island(AiPlayer& p, std::uint16_t i, std::uint8_t crop, std::int32_t need, bool for_goal) {
+    // pick_island's test of one island, also asked by the colony plan (colony_reachable).
+    if (!(island_allowed(p, i) || island_contested(p, i)) || !knows_island(p, i) || left_lately(p, i)) {
+        return false;
+    }
+    // Above its city limit, only an island its war freed (Merlin, 2026-11-24).
+    if (rivals() && !beyond_limit(p.cities < city_room(p), freed_island(p),
+                                  std::ranges::find(p.strategy.freed_islands, i) != p.strategy.freed_islands.end())) {
+        return false;
+    }
+    // Open1602 (gate f32): an improved computer picks no island whose cities would make its ship
+    // turn back at landing (blocker); it came back to the same one after every pause.
+    // Feedback 18, K10: with the free land the landing tests (room_beside); with room taken as
+    // given, the ship sailed to an island whose landing then turned it back.
+    if (rivals() && blocker(p, i, room_beside(free_land(i, MapCell::kNoCity, nullptr))) != kNoPlayer) {
+        return false;
+    }
+    // A colony for the goal's ore takes a small vein too (as crop_available counts it), if it is
+    // free; the rest grows fully.
+    if (crop != 0 &&
+        (!knows_crops(p, i) || (for_goal && crop == ware::kOre ? view(p).fertility(i, crop).value_or(0) < 64
+                                                               : view(p).fertility(i, crop).value_or(0) != 128))) {
+        return false;
+    }
+    if (for_goal && !view(p).free_deposit(i, crop)) {
+        return false;  // every vein lies in someone's land already
+    }
+    const bool islet = gold_islet(p, i);
+    if (island_size(i) < colony_size_class(p.cities) && !islet) {
+        return false;
+    }
+    // The free land task 2 counts never exceeds the island's rectangle (TB-13).
+    const IslandMap& map = island_of(i).map;
+    if (std::int64_t{map.width()} * std::int64_t{map.height()} < std::int64_t{need} && !islet) {
+        return false;
+    }
+    return true;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -510,6 +520,32 @@ bool Engine::exploring(AiPlayer& p) {
     return false;
 }
 
+bool Engine::colony_reachable(AiPlayer& p, std::uint8_t crop) {
+    // Open1602 (D2): whether pick_island's search can end in a colony for `crop`: an island it takes
+    // at the least free land it asks for, or one explore_next still sails to. On main the plan
+    // picked a crop the search then found no island for, and the ship was called home, loaded and
+    // unloaded every 15 minutes (0.27 times a player-hour, 52% of x3's loads).
+    const bool for_goal = crop != 0 && crop == goal_crop(p);
+    const std::size_t n = m_world.islands().size();  // ai-view: Regel: the islands on the map
+    for (std::size_t k = 0; k < n; ++k) {
+        const auto i = static_cast<std::uint16_t>(k);
+        if (colony_island(p, i, crop, kColonyFloor, for_goal) || (rivals() && explore_candidate(p, i, crop))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Engine::explore_candidate(const AiPlayer& p, std::uint16_t island, std::uint8_t crop) const {
+    // explore_next's test of one island, also asked by the colony plan (colony_reachable).
+    const bool unknown = !knows_island(p, island) || (crop != 0 && !knows_crops(p, island));
+    // Its shape is on the map; who lives there only once it is discovered.
+    // A small island only while gold is sought (gold_islet), with a city to found a colony from.
+    const bool small_ok = !classic() && p.cities >= 1 && crop == ware::kGold;
+    return unknown && (island_size(island) >= colony_size_class(p.cities) || small_ok) &&
+           !(knows_island(p, island) && !island_allowed(p, island));
+}
+
 bool Engine::explore_next(AiPlayer& p) {
     // The nearest island the computer does not know (looking for a crop: also one it knows but has
     // not explored) that could take a city: the ship sails into its rectangle, which discovers it.
@@ -522,12 +558,7 @@ bool Engine::explore_next(AiPlayer& p) {
     Target goal;
     for (std::size_t i = 0; i < m_world.islands().size(); ++i) {
         const auto island = static_cast<std::uint16_t>(i);
-        const bool unknown = !knows_island(p, island) || (s.crop != 0 && !knows_crops(p, island));
-        // Its shape is on the map; who lives there only once it is discovered.
-        // A small island only while gold is sought (gold_islet), with a city to found a colony from.
-        const bool small_ok = !classic() && p.cities >= 1 && s.crop == ware::kGold;
-        if (!unknown || (island_size(island) < colony_size_class(p.cities) && !small_ok) ||
-            (knows_island(p, island) && !island_allowed(p, island))) {
+        if (!explore_candidate(p, island, s.crop)) {
             continue;
         }
         rim_goal(*ship, island, best, goal);
@@ -1016,14 +1047,78 @@ bool Engine::open_sea_ahead(std::uint16_t island, std::int32_t x, std::int32_t y
                                  : y + static_cast<std::int32_t>(height) / 2;
     bool water = false;
     std::int32_t shore = 0;
+    std::int32_t fx = 0;  // the first water ahead
+    std::int32_t fy = 0;
     for (; tx >= 0 && ty >= 0 && tx < w && ty < h; tx += d[0], ty += d[1]) {
         if (sea.sailable(static_cast<std::int32_t>(isl.x) + tx, static_cast<std::int32_t>(isl.y) + ty)) {
+            if (!water) {
+                fx = tx;
+                fy = ty;
+            }
             water = true;
-        } else if (water || ++shore > kShore) {
+        } else if (water) {
+            // Open1602 (feedback 18, V1): land ahead in the island's rectangle (a ring of islets, a
+            // lagoon, a bay behind a spit) does not shut the site off where its water still joins
+            // the open sea; an improved computer never settled the island inside such a ring.
+            return !classic() && open_sea_joined(island)[static_cast<std::size_t>(fy) * static_cast<std::size_t>(w) +
+                                                         static_cast<std::size_t>(fx)] != 0;
+        } else if (++shore > kShore) {
             return false;
         }
     }
     return water;
+}
+
+const std::vector<std::uint8_t>& Engine::open_sea_joined(std::uint16_t island) const {
+    // The water tiles of the island's rectangle a ship reaches from outside it, by tile index:
+    // flooded over the sailable tiles from those along the rectangle's edge that border the water
+    // beyond it. Kept while the island's tiles stay the same.
+    const std::uint64_t revision = island_revision(island);
+    if (m_open_sea.island == island && m_open_sea.revision == revision && !m_open_sea.tiles.empty()) {
+        return m_open_sea.tiles;
+    }
+    const WorldIsland& isl = island_of(island);
+    const SeaMap& sea = m_sim.fleet().sea();
+    const auto w = static_cast<std::int32_t>(isl.map.width());
+    const auto h = static_cast<std::int32_t>(isl.map.height());
+    const auto ox = static_cast<std::int32_t>(isl.x);
+    const auto oy = static_cast<std::int32_t>(isl.y);
+    std::vector<std::uint8_t>& out = m_open_sea.tiles;
+    out.assign(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0);
+    const auto at = [w](std::int32_t x, std::int32_t y) {
+        return static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
+    };
+    std::vector<std::pair<std::int32_t, std::int32_t>> open;
+    const auto seed = [&](std::int32_t x, std::int32_t y, std::int32_t bx, std::int32_t by) {
+        if (sea.sailable(ox + x, oy + y) && sea.sailable(ox + bx, oy + by) && out[at(x, y)] == 0) {
+            out[at(x, y)] = 1;
+            open.emplace_back(x, y);
+        }
+    };
+    for (std::int32_t x = 0; x < w; ++x) {
+        seed(x, 0, x, -1);
+        seed(x, h - 1, x, h);
+    }
+    for (std::int32_t y = 0; y < h; ++y) {
+        seed(0, y, -1, y);
+        seed(w - 1, y, w, y);
+    }
+    constexpr std::array<std::array<std::int32_t, 2>, 4> kSteps{{{1, 0}, {0, 1}, {-1, 0}, {0, -1}}};
+    while (!open.empty()) {
+        const auto [x, y] = open.back();
+        open.pop_back();
+        for (const auto& [dx, dy] : kSteps) {
+            const std::int32_t nx = x + dx;
+            const std::int32_t ny = y + dy;
+            if (nx >= 0 && ny >= 0 && nx < w && ny < h && out[at(nx, ny)] == 0 && sea.sailable(ox + nx, oy + ny)) {
+                out[at(nx, ny)] = 1;
+                open.emplace_back(nx, ny);
+            }
+        }
+    }
+    m_open_sea.island = island;
+    m_open_sea.revision = revision;
+    return out;
 }
 
 Target Engine::water_near(std::uint16_t island, std::int32_t x, std::int32_t y) const {
@@ -1338,10 +1433,38 @@ void Engine::site_unreachable(AiPlayer& p) {
     }
     Settlement& s = p.settle;
     log(p, "the ship cannot reach the site on island %d, the search goes on", s.island);
+    // Feedback 18, K10: passed over like an island it turned back from (left_lately); the next
+    // round of the search sent the ship to the same site again.
+    if (s.island >= 0) {
+        p.left_islands.emplace_back(static_cast<std::uint16_t>(s.island), std::max<std::uint64_t>(now_ms(), 1));
+    }
     s.retries = 0;
     s.sailing = false;
     s.regions.clear();
     s.island = -1;
+}
+
+std::uint64_t Engine::search_pause(bool improved) noexcept {
+    // Open1602 (feedback 18, K1): on a full map an improved computer's search failed, loaded its
+    // ship again a minute later and failed again: the ship lay loaded at the Kontor for good.
+    return improved ? kSearchFailedMs : kColonyCooldownMs;
+}
+
+void Engine::return_colony_cargo(AiPlayer& p) {
+    // Open1602 (feedback 18, K1): the founding load of a search that found no island goes back
+    // into the home city's warehouse, and the ship back to work.
+    Ship* ship = settle_ship(p);
+    City* home = home_city(p);
+    if (ship == nullptr || home == nullptr || ship_moving(*ship)) {
+        return;
+    }
+    if (ship_at_city(*ship, *home)) {
+        unload_at(*home, *ship, false, false);
+        log(p, "no island for a colony: ship %u unloads its founding goods at home", ship->id);
+    } else {
+        send_to_city(p, *ship, *home);
+        log(p, "no island for a colony: ship %u takes its founding goods home", ship->id);
+    }
 }
 
 void Engine::end_settlement(AiPlayer& p) {
@@ -1718,9 +1841,10 @@ void Engine::colony_plan(AiPlayer& p, bool asked) {
     if (s.active || s.ship != 0) {
         return;
     }
+    bool unreachable_drop = false;
     const auto clear = [&] {
         if (s.plan_crop != 0) {
-            log(p, "colony plan dropped (crop %u)", unsigned{s.plan_crop});
+            log(p, "colony plan dropped (crop %u)%s", unsigned{s.plan_crop}, unreachable_drop ? ": no island" : "");
         }
         s.plan_crop = 0;
         s.plan_ms = 0;
@@ -1738,10 +1862,18 @@ void Engine::colony_plan(AiPlayer& p, bool asked) {
     }
     std::vector<ColonyCandidate> weighed;
     bool plan_holds = false;
+    // D2: a crop only while the search can found a colony for it, or without it (the search drops
+    // the crop when no island grows it).
+    const bool any_island = colony_reachable(p, 0);
+    bool unreachable = false;
     for (const std::uint8_t crop : crops) {
         ColonyCandidate c;
         c.crop = crop;
         c.passes = b.refusal(colony_commitment(p, crop == kAnyCrop ? std::uint8_t{0} : crop)) == Refusal::None;
+        if (c.passes && !any_island && (crop == kAnyCrop || !colony_reachable(p, crop))) {
+            c.passes = false;
+            unreachable = true;
+        }
         c.rank = c.passes ? colony_rank(p, crop) : 0;
         plan_holds = plan_holds || (c.passes && crop == s.plan_crop);
         weighed.push_back(c);
@@ -1750,6 +1882,7 @@ void Engine::colony_plan(AiPlayer& p, bool asked) {
     const std::optional<std::uint8_t> best = pick ? std::optional<std::uint8_t>{weighed[*pick].crop} : std::nullopt;
     const std::int64_t best_rank = pick ? weighed[*pick].rank : 0;
     if (!best || (!asked && !plan_holds)) {
+        unreachable_drop = unreachable;
         clear();
         return;
     }
@@ -2016,7 +2149,7 @@ bool Engine::want_colony(AiPlayer& p, std::uint8_t mode, bool force, bool food) 
     if (player(p).scenario.has(scenario_flag::kNoColonies)) {
         return false;
     }
-    if (now_ms() - p.settle.last_ms < kColonyCooldownMs) {
+    if (now_ms() - p.settle.last_ms < (rivals() && p.settle.failed ? search_pause(true) : kColonyCooldownMs)) {
         return false;
     }
     // Open1602: an improved computer founds a colony only with the gold to build it up; founded
@@ -2160,7 +2293,7 @@ bool Engine::prepare_colony_ship(AiPlayer& p, std::uint8_t crop, bool food) {
         return true;
     }
     if (s.failed) {
-        if (now_ms() - s.last_ms < kColonyCooldownMs) {
+        if (now_ms() - s.last_ms < search_pause(rivals())) {
             return false;
         }
         s.failed = false;
@@ -2252,8 +2385,8 @@ bool Engine::load_colony_ship(AiPlayer& p, City& c, Ship& ship, bool food, std::
     if (ready) {
         log(p, "colony ship %u loaded: wood %u tools %u bricks %u food %u", ship.id, ship.load(m.wood) / 32,
             ship.load(m.tools) / 32, ship.load(m.bricks) / 32, ship.load(food_ware) / 32);
-        s.need = 1800;
-        s.floor = 300;
+        s.need = kColonyNeed;
+        s.floor = kColonyFloor;
         s.crop = crop;
         s.active = true;
         s.load_ms = 0;

@@ -941,7 +941,10 @@ bool Engine::accepts(const State& state) const {
         const Strategy& st = p.strategy;
         if (st.character > character::kCount || st.goal > goal::kLand || st.stances.size() > seen.size() ||
             std::any_of(st.stances.begin(), st.stances.end(), [](std::uint8_t x) { return x > stance::kHostile; }) ||
-            (st.war_target != kNoPlayer && (st.war_target >= seen.size() || st.war_target == p.player))) {
+            (st.war_target != kNoPlayer && (st.war_target >= seen.size() || st.war_target == p.player)) ||
+            std::ranges::any_of(st.help_asks, [&](const auto& h) {
+                return h.first / kHelpKey >= seen.size() || h.first % kHelpKey >= seen.size();
+            })) {
             return false;
         }
     }
@@ -1257,6 +1260,9 @@ void Engine::root(AiPlayer& p) {
                 return;  // an island to look at
             }
             if (p.settle.failed) {
+                if (rivals()) {
+                    return_colony_cargo(p);
+                }
                 p.settle.ship = 0;
                 p.settle.previous_crop = p.settle.crop;
                 p.settle.crop = 0;
@@ -1314,8 +1320,8 @@ void Engine::root(AiPlayer& p) {
             // Colonise: the island cursor starts at a random island of the first sixteen (the
             // original takes the clock, GetTickCount() & 15, S-095).
             p.settle.cursor = static_cast<std::uint16_t>(rng().below(16));
-            p.settle.need = p.pirates ? 150 : 1800;
-            p.settle.floor = 300;
+            p.settle.need = p.pirates ? 150 : kColonyNeed;
+            p.settle.floor = kColonyFloor;
             p.settle.crop = p.pirates ? 0 : first_crop(m_world.balance().computer_orders, p.player);
             p.settle.active = true;
             if (const auto first = first_island_choice(p)) {
@@ -1381,8 +1387,8 @@ void Engine::init_player(AiPlayer& p) {
     p.ships = std::move(jobs);
     forget_ships(p);
     take_original_jobs(p);
-    p.settle.need = pirates ? 150 : 1800;
-    p.settle.floor = 300;
+    p.settle.need = pirates ? 150 : kColonyNeed;
+    p.settle.floor = kColonyFloor;
     // The 6-s, 10-s and 30-s work of the computers spread over their periods by slot, so that
     // they do not all recruit, fetch and talk in one tick (TB-14).
     const auto slots = static_cast<std::int64_t>(std::max<std::size_t>(1, m_world.players().size()));
@@ -1497,6 +1503,19 @@ void Engine::land_freed(std::uint16_t island) {
             }
             r.flags &= ~city_flag::kMarket;
             log(p, "land freed on island %u: city %u searches its sites anew", island, r.city);
+        }
+    }
+}
+
+void Engine::help_asked(PlayerId asker, PlayerId ally, PlayerId enemy) {
+    // Open1602 (P1.8): the ally's message is how a player learns of its ally's war.
+    if (!rivals()) {
+        return;
+    }
+    for (AiPlayer& p : m_state.players) {
+        if (p.player == ally && !p.pirates) {
+            p.strategy.help_asks.emplace_back(std::uint32_t{asker} * kHelpKey + enemy, now_ms());
+            log(p, "its ally %u asks for help against player %u", asker, enemy);
         }
     }
 }
@@ -1775,6 +1794,11 @@ std::uint16_t ComputerPlayers::state_version() const noexcept {
     // a game writes the bytes it wrote before.
     constexpr std::uint64_t kNarrow = 0xFFFFFFFFU;
     for (const ai::AiPlayer& p : m_state->players) {
+        if (!p.strategy.help_asks.empty()) {
+            return static_cast<std::uint16_t>(ai::kStateWithHelpAsks);
+        }
+    }
+    for (const ai::AiPlayer& p : m_state->players) {
         if (!p.strategy.attack_tries.empty()) {
             return static_cast<std::uint16_t>(ai::kStateWithAttackTries);
         }
@@ -1889,6 +1913,10 @@ void ComputerPlayers::land_freed(std::uint16_t island) {
 
 void ComputerPlayers::founding_query(PlayerId asker, std::uint16_t island) {
     m_engine->founding_query(asker, island);
+}
+
+void ComputerPlayers::help_asked(PlayerId asker, PlayerId ally, PlayerId enemy) {
+    m_engine->help_asked(asker, ally, enemy);
 }
 
 std::vector<ComputerPlayers::LandUseView> ComputerPlayers::land_use() {

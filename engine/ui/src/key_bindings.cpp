@@ -20,6 +20,7 @@ constexpr std::pair<KeyAction, std::string_view> kNames[] = {
     {KeyAction::RotateViewRight, "rotate_view_right"},
     {KeyAction::ZoomIn, "zoom_in"},
     {KeyAction::ZoomOut, "zoom_out"},
+    {KeyAction::ZoomReset, "zoom_reset"},
     {KeyAction::JumpToMessage, "jump_to_message"},
     {KeyAction::CentreOnSelection, "centre_on_selection"},
     {KeyAction::NextCity, "next_city"},
