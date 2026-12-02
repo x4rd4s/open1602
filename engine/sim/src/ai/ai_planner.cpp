@@ -2329,9 +2329,60 @@ std::vector<Inflow> Engine::colony_path_inflows(const AiPlayer& p, const City& h
                 farm(*b, start);
             }
         }
+        // P3.8b: the colony's own workshops (processing(), in its build-out) work its crop up, and
+        // their good sails home instead: each takes the farms' crop as far as its table rate goes,
+        // from when it stands; the rest, and what comes before, sails home raw.
+        // shortcut: one step of the chain (cotton to wool, not on to cloth); upgrade when the logs
+        // show a colony's second workshop.
+        struct Shop {
+            const Sheet::Producer* r = nullptr;
+            std::uint32_t from = 0;
+            std::int64_t spare = 0;  // raw material a minute it still takes
+        };
+        std::vector<Shop> shops;
+        const auto shop = [&](const assets::BuildingType& b, std::uint64_t built_ms) {
+            const Sheet::Producer* r = m_sheet.producer(b);
+            if (r != nullptr && r->raw != 0 && r->raw2 == 0 && r->output != 0 && r->raw_use != 0 &&
+                std::ranges::none_of(crops, [&](const LuxuryCrop& l) { return l.field == r->raw; })) {
+                shops.push_back({r, minutes(built_ms + home_ms) + 1, static_cast<std::int64_t>(r->raw_use)});
+            }
+        };
+        for (const ComputerSlot& k : slots()) {
+            const auto d = k.process_from != kNoProducer ? need_def(slots(), k.number, changes) : std::nullopt;
+            const assets::BuildingType* b = d ? by_id(d->fixed) : nullptr;
+            for (std::uint32_t i = 0; b != nullptr && i < standing[k.number]; ++i) {
+                shop(*b, start);
+            }
+        }
         for (const ColonyBuild& b : builds) {
             farm(*b.type, start + std::uint64_t{b.minute} * kGoodsMinuteMs);
+            shop(*b.type, start + std::uint64_t{b.minute} * kGoodsMinuteMs);
         }
+        std::ranges::stable_sort(farms, {}, &Inflow::from);
+        std::vector<Inflow> made;
+        for (Inflow& in : farms) {
+            for (Shop& k : shops) {
+                if (in.per_minute == 0 || k.r->raw != in.ware || k.spare == 0) {
+                    continue;
+                }
+                const std::int64_t taken = std::min(in.per_minute, k.spare);
+                k.spare -= taken;
+                in.per_minute -= taken;
+                if (in.from < k.from) {
+                    made.push_back({in.ware, taken, in.from, k.from - 1});  // raw until the workshop stands
+                }
+                if (!shipped(k.r->ware)) {
+                    made.push_back(
+                        {k.r->ware,
+                         taken * static_cast<std::int64_t>(k.r->output) / static_cast<std::int64_t>(k.r->raw_use),
+                         std::max(in.from, k.from), horizon});
+                    list += " " + std::to_string(k.r->ware) + "<" + std::to_string(in.ware) + "@" +
+                            std::to_string(std::max(in.from, k.from));
+                }
+            }
+        }
+        std::erase_if(farms, [](const Inflow& in) { return in.per_minute == 0; });
+        farms.insert(farms.end(), made.begin(), made.end());
         std::ranges::stable_sort(farms, {}, &Inflow::from);
         std::int64_t total = 0;
         for (const Inflow& in : farms) {
@@ -2352,7 +2403,8 @@ std::vector<Inflow> Engine::colony_path_inflows(const AiPlayer& p, const City& h
     };
     // (a) The ship sails to a site it has chosen, with the founding load.
     const Settlement& s = p.settle;
-    if (s.active && s.sailing && s.island >= 0 && static_cast<std::size_t>(s.island) < m_world.islands().size()) {
+    const std::size_t islands = m_world.islands().size();  // ai-view: eigen: only the own site's island number
+    if (s.active && s.sailing && s.island >= 0 && static_cast<std::size_t>(s.island) < islands) {
         const auto island = static_cast<std::uint16_t>(s.island);
         const WorldIsland& isl = island_of(island);
         const std::pair<std::int32_t, std::int32_t> site{static_cast<std::int32_t>(isl.x) + s.site_x,
@@ -2377,8 +2429,8 @@ std::vector<Inflow> Engine::colony_path_inflows(const AiPlayer& p, const City& h
     // (b) A founded colony; its crop sails home on the first supply ship (a ship of 500 without).
     std::uint32_t milli = 0;
     for (const ShipNote& n : p.ships) {
-        // ai-view: eigen: its own ships
-        if (const Ship* own = n.supply ? m_world.ship(n.id) : nullptr; own != nullptr && own->owner == p.player) {
+        const Ship* own = n.supply ? m_world.ship(n.id) : nullptr;  // ai-view: eigen: its own ships
+        if (own != nullptr && own->owner == p.player) {
             milli = m_sim.fleet().speed_milli(*own);
             break;
         }

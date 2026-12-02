@@ -69,3 +69,4 @@ kColonyFloor | engine/sim/src/ai/ai_tables.hpp | derived from: the existing 300 
 2 | engine/sim/src/ai/ai_tables.hpp | derived from: the existing 2 of slot_fail, in kNoSiteLevel
 2 | engine/sim/src/ai/ai_planner.cpp | derived from: half the building's width and height, so that the estimated public site's middle stands on a house's tile (P3.7 v2, planned_path)
 2 | engine/sim/src/ai/ai_sites.cpp | derived from: the existing halving of a footprint's span in search_public's gap rule, moved unchanged into public_reach
+1000 | engine/sim/src/ai/ai_planner.cpp | derived from: milliseconds per second, the sail times (sail_seconds_at, in seconds) in game milliseconds and the ships' room a goods minute (kGoodsMinuteMs) per second, for the colony inflow of the path log (P3.8, only the log)
