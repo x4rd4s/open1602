@@ -313,6 +313,15 @@ TEST_CASE("ai doctor: the doctor opens again only for as many houses as its site
     CHECK(!Engine::doctor_gap(0, 0));
 }
 
+TEST_CASE("ai services: a coverage gap opens the slot again only until its search found no site") {
+    // t7c: the gap is counted over the whole city; once no site reached min_houses of it through all
+    // the tries, re-planning it every few seconds held the city's gold for an hour.
+    CHECK(Engine::gap_reopens(true, 0));
+    CHECK(Engine::gap_reopens(true, 1));
+    CHECK(!Engine::gap_reopens(true, 2));
+    CHECK(!Engine::gap_reopens(false, 0));
+}
+
 TEST_CASE("ai doctor: with no site, a house makes way for a doctor where it reaches the most houses") {
     // Merlin, 2026-11-25: the people of the house pulled down are soon made up by the doctor.
     CHECK(Engine::swap_pays(8, 8 * 20 * 64, 40 * 64, 8));

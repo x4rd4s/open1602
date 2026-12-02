@@ -3169,6 +3169,29 @@ void Engine::doctor_gaps(AiPlayer& p, const City& c, CityPlan& r) {
     }
 }
 
+bool Engine::gap_reopens(bool gap, std::uint16_t fail_level) noexcept {
+    return gap && fail_level < kNoSiteLevel;
+}
+
+bool Engine::service_gap(const City& c, const ComputerSlot& def) const {
+    const assets::BuildingType* b = by_id(def.building);
+    const assets::ServiceBits bit = b != nullptr ? service_of(*b) : 0;
+    if (bit == 0) {
+        return false;
+    }
+    const std::size_t classes = m_buildings.resident_classes().size();
+    const auto needs = [&](std::size_t k) {
+        return k < classes && std::ranges::any_of(class_needs(m_buildings, static_cast<std::uint8_t>(k)),
+                                                  [&](const assets::ServiceBits n) { return (n & bit) != 0; });
+    };
+    const auto lacking = static_cast<std::int32_t>(
+        std::ranges::count_if(m_world.houses(), [&](const House& h) {  // ai-view: eigen: its own city's houses
+            return h.island == c.island && h.city == c.index && (h.services & bit) == 0 &&
+                   (needs(h.resident_class) || needs(std::size_t{h.resident_class} + 1));
+        }));
+    return doctor_gap(lacking, def.min_houses);
+}
+
 bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool cov) {
     // A public building while fewer than n stand or houses lack it.
     City* c = current_city(p);
@@ -3185,6 +3208,13 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
     // improved computer builds its doctors where houses lack one too, as it does chapels, whatever
     // its gold: affordable() weighs the cost and the running cost against its budget.
     cov = checks_coverage(rivals(), which, cov);
+    // Open1602 (PB.7c): an improved computer builds another of a service while as many of its
+    // houses lack it as a site must newly reach (min_houses), counting only houses whose class or
+    // next class needs it: the count follows the coverage, not the list's number.
+    if (rivals() && gap_reopens(service_gap(*c, *def), r->slots[which].fail_level)) {
+        cov = true;
+        r->flags &= ~def->flag;
+    }
     if (!cov) {
         r->flags |= def->flag;  // count only
     }

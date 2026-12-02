@@ -159,6 +159,8 @@ inline constexpr std::uint64_t kRoomPauseMs = 600'000;
 /// it down to kColonyFloor.
 inline constexpr std::int32_t kColonyNeed = 1800;
 inline constexpr std::int32_t kColonyFloor = 300;
+/// The fail level at which a slot's site search gave up (slot_fail: "no site after repeated tries").
+inline constexpr std::uint16_t kNoSiteLevel = 2;
 
 /// Open1602: a city's economy follows what its inhabitants need. Food: with less than kFoodStock
 /// tons in stock, a city whose producers make less than its inhabitants eat and kFoodMargin
