@@ -2309,8 +2309,15 @@ std::vector<Inflow> Engine::colony_path_inflows(const AiPlayer& p, const City& h
         std::string list;
         const auto farm = [&](const assets::BuildingType& b, std::uint64_t built_ms) {
             const Sheet::Producer* r = m_sheet.producer(b);
-            if (r == nullptr || r->output == 0 || shipped(r->ware) ||
-                std::ranges::none_of(crops, [&](const LuxuryCrop& l) { return l.field == r->raw; })) {
+            if (r == nullptr || r->output == 0) {
+                return;
+            }
+            // P3.8c: a colony already delivering its crop, raw or worked up, is in the ship rate.
+            const bool delivering =
+                shipped(r->ware) || std::ranges::any_of(m_sheet.producers(), [&](const Sheet::Producer& q) {
+                    return q.raw == r->ware && q.raw2 == 0 && q.output != 0 && shipped(q.ware);
+                });
+            if (delivering || std::ranges::none_of(crops, [&](const LuxuryCrop& l) { return l.field == r->raw; })) {
                 return;
             }
             Inflow in;
