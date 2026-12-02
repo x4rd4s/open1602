@@ -3776,6 +3776,33 @@ TEST_CASE("ai view: a need's supply level as the house panel shows it, the own c
     CHECK(v.own_need_supply(*g.world.city(1, 0), assets::ware::kAlcohol) == 0);
 }
 
+TEST_CASE("ai view: a class's rise open but for its services, the own city's only") {
+    Game g;
+    sim::City own;
+    own.island = 0;
+    own.owner = kComputer;
+    own.satisfaction = {128, 128, 100};
+    g.world.add_city(own);
+    sim::City other = own;
+    other.island = 1;
+    other.owner = kHuman;
+    g.world.add_city(other);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p;
+    p.player = kComputer;
+    const sim::ai::View v = engine.view(p);
+    sim::City& mine = *g.world.city(0, 0);
+    CHECK(v.own_ascent_open(mine, 1));
+    CHECK(!v.own_ascent_open(mine, 2));  // the class's people not content
+    CHECK(!v.own_ascent_open(mine, 3));  // no such class
+    mine.food_ratio = 127;
+    CHECK(!v.own_ascent_open(mine, 1));  // food short
+    // Another player's city is not the viewer's to read.
+    CHECK(!v.own_ascent_open(*g.world.city(1, 0), 1));
+}
+
 TEST_CASE("ai view: an island's crops once explored, its outline always") {
     Game g;
     sim::Simulation s(g.world, g.buildings, g.figures);

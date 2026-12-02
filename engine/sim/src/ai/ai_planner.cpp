@@ -2143,9 +2143,10 @@ bool Engine::ascent_ready(AiPlayer& p, const City& c, std::size_t k) {
             std::min<std::uint64_t>(std::max<std::uint64_t>(10 * kTon, kAscentStockMinutes * use), cap);
         // Open1602 (P3.11): or the city's people already get the ware in full, as its houses' panel
         // shows it (the level rises() asks of the class): its supply came at the rate of its use, so
-        // the stock never piled up, and the houses waited with their need met.
+        // the stock never piled up, and the houses waited with their need met. P3.11b: only while
+        // the houses lack the services alone (food and the class's satisfaction full).
         if (c.stock(w) < store) {
-            if (classic() || view(p).own_need_supply(c, w) < assets::kFullSupply) {
+            if (classic() || view(p).own_need_supply(c, w) < assets::kFullSupply || !view(p).own_ascent_open(c, k)) {
                 return false;
             }
             log_ascent_release(p, c, k, w, store);

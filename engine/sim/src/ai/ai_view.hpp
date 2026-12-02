@@ -36,6 +36,10 @@ public:
     /// panel shows a need's bar: the city's supply level; 0 while nobody uses the ware yet, and for
     /// a city not the viewer's.
     [[nodiscard]] std::uint8_t own_need_supply(const City& city, std::uint8_t ware) const;
+    /// Whether the own city's houses would rise into class `k` but for its services: food and the
+    /// class's satisfaction both full (ascent_open), as the statistics window shows them; false for
+    /// a city not the viewer's.
+    [[nodiscard]] bool own_ascent_open(const City& city, std::size_t k) const;
     [[nodiscard]] const Overview& overview() const;
     [[nodiscard]] WareView ware(std::uint8_t ware, std::uint32_t minutes,
                                 std::optional<std::uint16_t> island = std::nullopt) const;

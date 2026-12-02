@@ -8,6 +8,7 @@
 #include <algorithm>
 
 #include "o1602/sim/growth.hpp"
+#include "o1602/sim/houses.hpp"
 
 namespace o1602::sim::ai {
 
@@ -45,6 +46,13 @@ std::uint8_t View::own_need_supply(const City& city, std::uint8_t ware) const {
         return 0;
     }
     return city.supply[ware].ratio;
+}
+
+bool View::own_ascent_open(const City& city, std::size_t k) const {
+    // The statistics window's satisfaction of the class and the city's food: rises()'s gate before
+    // the services and the building material.
+    return city.owner == m_viewer.player && k < city.satisfaction.size() &&
+           ascent_open(city.food_ratio, city.satisfaction[k]);
 }
 
 const Overview& View::overview() const {
