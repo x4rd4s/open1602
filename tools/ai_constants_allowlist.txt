@@ -67,3 +67,5 @@ kNoSiteLevel | engine/sim/src/ai/ai_tables.hpp | derived from: the existing 2 of
 kColonyNeed | engine/sim/src/ai/ai_tables.hpp | derived from: the existing 1800 tiles of free land the colony search starts at (init_player, task_root, the crop drop, the loaded ship), named
 kColonyFloor | engine/sim/src/ai/ai_tables.hpp | derived from: the existing 300 tiles the colony search lowers its need to (Settlement::floor), named
 2 | engine/sim/src/ai/ai_tables.hpp | derived from: the existing 2 of slot_fail, in kNoSiteLevel
+2 | engine/sim/src/ai/ai_planner.cpp | derived from: half the building's width and height, so that the estimated public site's middle stands on a house's tile (P3.7 v2, planned_path)
+2 | engine/sim/src/ai/ai_sites.cpp | derived from: the existing halving of a footprint's span in search_public's gap rule, moved unchanged into public_reach
