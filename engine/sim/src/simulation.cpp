@@ -616,6 +616,9 @@ CommandResult Simulation::execute(const Command& command) {
         result.accepted = alliance && m_rules.bugs.classic_ai               ? false
                           : dipl->kind == DiplomacyOrder::Kind::AskFounding ? ask_founding(*dipl)
                                                                             : apply_diplomacy(*m_world, *dipl);
+        if (result.accepted && dipl->kind == DiplomacyOrder::Kind::AskHelp) {
+            m_ai.help_asked(dipl->player, dipl->partner, dipl->target);
+        }
     } else if (const auto* soldiers = std::get_if<SoldierOrder>(&command)) {
         result.accepted = m_military.order(*soldiers);
     } else if (const auto* soldier = std::get_if<SoldierCommand>(&command)) {

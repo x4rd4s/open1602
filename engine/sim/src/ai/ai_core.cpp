@@ -593,7 +593,10 @@ bool Engine::accepts(const State& state) const {
         const Strategy& st = p.strategy;
         if (st.character > character::kCount || st.goal > goal::kLand || st.stances.size() > seen.size() ||
             std::any_of(st.stances.begin(), st.stances.end(), [](std::uint8_t x) { return x > stance::kHostile; }) ||
-            (st.war_target != kNoPlayer && (st.war_target >= seen.size() || st.war_target == p.player))) {
+            (st.war_target != kNoPlayer && (st.war_target >= seen.size() || st.war_target == p.player)) ||
+            std::ranges::any_of(st.help_asks, [&](const auto& h) {
+                return h.first / 256U >= seen.size() || h.first % 256U >= seen.size();
+            })) {
             return false;
         }
     }
@@ -1156,6 +1159,19 @@ void Engine::land_freed(std::uint16_t island) {
     }
 }
 
+void Engine::help_asked(PlayerId asker, PlayerId ally, PlayerId enemy) {
+    // Open1602 (P1.8): the ally's message is how a player learns of its ally's war.
+    if (!rivals()) {
+        return;
+    }
+    for (AiPlayer& p : m_state.players) {
+        if (p.player == ally && !p.pirates) {
+            p.strategy.help_asks.emplace_back(std::uint32_t{asker} * 256U + enemy, now_ms());
+            log(p, "its ally %u asks for help against player %u", asker, enemy);
+        }
+    }
+}
+
 void Engine::founding_query(PlayerId asker, std::uint16_t island) {
     // As in the original: the computer of the first city on the island (its city
     // slots in order, player kind 0x0C) answers, at peace with the asker and on any but a large
@@ -1430,6 +1446,11 @@ std::uint16_t ComputerPlayers::state_version() const noexcept {
     // a game writes the bytes it wrote before.
     constexpr std::uint64_t kNarrow = 0xFFFFFFFFU;
     for (const ai::AiPlayer& p : m_state->players) {
+        if (!p.strategy.help_asks.empty()) {
+            return static_cast<std::uint16_t>(ai::kStateWithHelpAsks);
+        }
+    }
+    for (const ai::AiPlayer& p : m_state->players) {
         if (!p.strategy.attack_tries.empty()) {
             return static_cast<std::uint16_t>(ai::kStateWithAttackTries);
         }
@@ -1544,6 +1565,10 @@ void ComputerPlayers::land_freed(std::uint16_t island) {
 
 void ComputerPlayers::founding_query(PlayerId asker, std::uint16_t island) {
     m_engine->founding_query(asker, island);
+}
+
+void ComputerPlayers::help_asked(PlayerId asker, PlayerId ally, PlayerId enemy) {
+    m_engine->help_asked(asker, ally, enemy);
 }
 
 std::vector<ComputerPlayers::LandUseView> ComputerPlayers::land_use() {

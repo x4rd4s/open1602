@@ -437,6 +437,9 @@ void io(A& a, AiPlayer& p) {
     if (a.version() >= kStateWithAttackTries) {
         a(p.strategy.attack_tries);
     }
+    if (a.version() >= kStateWithHelpAsks) {
+        a(p.strategy.help_asks);
+    }
 }
 
 template <class A>

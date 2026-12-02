@@ -731,6 +731,29 @@ TEST_CASE("ai arena: improved computers that like each other become allies, the 
     }
 }
 
+TEST_CASE("ai arena: an improved computer remembers an ally's ask for help through a save, the original's none") {
+    // P1.8: the ask is how it learns of its ally's war (Strategy::help_asks, state 19).
+    for (const bool classic : {false, true}) {
+        Arena a;
+        sim::Rules rules;
+        rules.bugs.classic_ai = classic;
+        sim::Simulation s(a.world, a.buildings, a.figures, rules);
+        run(s, 60'000);
+        const std::uint16_t before = s.computers().state_version();
+        s.computers().help_asked(kSecond, kFirst, kSecond);
+        CHECK((s.computers().state_version() == 19) == !classic);
+        if (!classic) {
+            const std::vector<std::uint8_t> bytes = saved(s.computers());
+            annokit::core::ByteReader in(bytes);
+            sim::ComputerPlayers computers(s);
+            REQUIRE(computers.load(in, 19).ok());
+            CHECK(computers.state_version() == 19);
+        } else {
+            CHECK(s.computers().state_version() == before);
+        }
+    }
+}
+
 TEST_CASE("ai arena: a measurement's delay of the first steps changes only when it is set") {
     // o1602-tool bench --ai-phase (tools/measure): runs of one world that differ by chance alone.
     const auto after = [](std::uint32_t delay) {

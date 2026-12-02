@@ -69,6 +69,9 @@ public:
     /// computer with a city there answers if it is at peace with him and the island is not a large
     /// one (DiplomacyNotice::Kind::FoundingProtest, FoundingRefused, FoundingTolerated).
     void founding_query(PlayerId asker, std::uint16_t island);
+    /// `asker` asked its ally `ally` for help against `enemy` (DiplomacyOrder::Kind::AskHelp): an
+    /// improved computer remembers the ask, the only way it learns of its ally's war (P1.8).
+    void help_asked(PlayerId asker, PlayerId ally, PlayerId enemy);
 
     /// The version save() writes, the section AIST of the running game's state (DS-3): the oldest
     /// that holds the state. load() reads every version from the first to max_state_version().

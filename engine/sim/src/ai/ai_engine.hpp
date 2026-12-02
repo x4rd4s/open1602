@@ -1778,6 +1778,7 @@ public:
     void city_founded(std::uint16_t island, std::uint8_t city);
     void land_freed(std::uint16_t island);
     void founding_query(PlayerId asker, std::uint16_t island);
+    void help_asked(PlayerId asker, PlayerId ally, PlayerId enemy);
 
 private:
     // ---- ai_build.cpp ----
