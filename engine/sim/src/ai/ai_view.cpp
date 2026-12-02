@@ -37,6 +37,16 @@ std::uint32_t View::own_supply(const City& city, std::uint8_t ware) const {
     return city.owner == m_viewer.player ? m_engine.supply(city, ware) : 0U;
 }
 
+std::uint8_t View::own_need_supply(const City& city, std::uint8_t ware) const {
+    // The house panel's need bars (selection_panels.cpp): the city's supply level of a ware its
+    // people use. A ware nobody uses yet counts as not met: the panel shows it full, or empty under
+    // a ton in store, but the level says nothing until the next class asks for it.
+    if (city.owner != m_viewer.player || ware >= city.supply.size() || city.supply[ware].demand == 0) {
+        return 0;
+    }
+    return city.supply[ware].ratio;
+}
+
 const Overview& View::overview() const {
     return m_engine.overview(m_viewer);
 }

@@ -3747,6 +3747,35 @@ TEST_CASE("ai view: own cities, and the others' only on islands the viewer disco
     CHECK(v.own_supply(*g.world.city(0, 0), assets::ware::kCloth) == 0);
 }
 
+TEST_CASE("ai view: a need's supply level as the house panel shows it, the own city's only") {
+    Game g;
+    sim::City own;
+    own.island = 0;
+    own.owner = kComputer;
+    own.supply.resize(assets::ware::kAlcohol + 1U);
+    own.supply[assets::ware::kAlcohol].demand = 100;
+    own.supply[assets::ware::kAlcohol].ratio = 96;
+    g.world.add_city(own);
+    sim::City other = own;
+    other.island = 1;
+    other.owner = kHuman;
+    g.world.add_city(other);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p;
+    p.player = kComputer;
+    const sim::ai::View v = engine.view(p);
+    const sim::City& mine = *g.world.city(0, 0);
+    CHECK(v.own_need_supply(mine, assets::ware::kAlcohol) == 96);
+    // A ware nobody uses yet counts as not met, though its level reads full.
+    CHECK(v.own_need_supply(mine, assets::ware::kTobaccoGoods) == 0);
+    g.world.city(0, 0)->supply[assets::ware::kAlcohol].demand = 0;
+    CHECK(v.own_need_supply(mine, assets::ware::kAlcohol) == 0);
+    // Another player's city is not the viewer's to read.
+    CHECK(v.own_need_supply(*g.world.city(1, 0), assets::ware::kAlcohol) == 0);
+}
+
 TEST_CASE("ai view: an island's crops once explored, its outline always") {
     Game g;
     sim::Simulation s(g.world, g.buildings, g.figures);

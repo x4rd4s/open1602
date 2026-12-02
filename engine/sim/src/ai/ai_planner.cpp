@@ -2141,8 +2141,14 @@ bool Engine::ascent_ready(AiPlayer& p, const City& c, std::size_t k) {
         const std::uint64_t cap = c.capacity / 4;
         const std::uint64_t store =
             std::min<std::uint64_t>(std::max<std::uint64_t>(10 * kTon, kAscentStockMinutes * use), cap);
+        // Open1602 (P3.11): or the city's people already get the ware in full, as its houses' panel
+        // shows it (the level rises() asks of the class): its supply came at the rate of its use, so
+        // the stock never piled up, and the houses waited with their need met.
         if (c.stock(w) < store) {
-            return false;
+            if (classic() || view(p).own_need_supply(c, w) < assets::kFullSupply) {
+                return false;
+            }
+            log_ascent_release(p, c, k, w, store);
         }
         std::uint64_t used = 0;
         std::uint64_t made = 0;
@@ -2163,6 +2169,25 @@ bool Engine::ascent_ready(AiPlayer& p, const City& c, std::size_t k) {
         }
     }
     return true;
+}
+
+void Engine::log_ascent_release(const AiPlayer& p, const City& c, std::size_t k, std::uint8_t w,
+                                std::uint64_t store) const {
+    // P3.11 (the log): a class's good that ascent_ready lets pass at its full supply level below the
+    // store it would ask, once a goods minute a city and ware, so that a fall after the rise traces
+    // back to its ware.
+    if (!logging()) {
+        return;
+    }
+    const std::uint64_t t = now_ms();
+    std::uint64_t& last = m_releases_logged[{p.player, c.island, c.index, w}];
+    if (last != 0 && t - last < kGoodsMinuteMs) {
+        return;
+    }
+    last = std::max<std::uint64_t>(t, 1);
+    log(p, "ascent release city %u/%u class %zu ware %u supply %u stock %u store %llu", unsigned{c.island},
+        unsigned{c.index}, k, unsigned{w}, static_cast<unsigned>(w < c.supply.size() ? c.supply[w].ratio : 0U),
+        c.stock(w), static_cast<unsigned long long>(store));
 }
 
 std::uint8_t Engine::source_missing(AiPlayer& p, const City& c, std::size_t k) {

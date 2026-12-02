@@ -1180,6 +1180,8 @@ private:
     [[nodiscard]] std::uint32_t goods_ahead(PlayerId owner, std::uint8_t w) const;
     /// Whether the goods of class `k` are made and in store for the houses to rise into it.
     [[nodiscard]] bool ascent_ready(AiPlayer& p, const City& c, std::size_t k);
+    /// P3.11, the log only: good `w` of class `k` passed at its full supply level below `store`.
+    void log_ascent_release(const AiPlayer& p, const City& c, std::size_t k, std::uint8_t w, std::uint64_t store) const;
     /// A good of class `k` without an own source: none made and little in store (0 for none).
     [[nodiscard]] std::uint8_t source_missing(AiPlayer& p, const City& c, std::size_t k);
     /// Improved computers: a workshop for `w` in the current city where it has the workshop's raw
@@ -1951,6 +1953,8 @@ private:
     /// need_public's last held line by island, city and slot: the gate and its ware (only the log).
     mutable std::map<std::tuple<std::uint16_t, std::uint8_t, std::uint8_t>, std::pair<const char*, unsigned>>
         m_held_logged;
+    /// P3.11: log_ascent_release's last line by player, island, city and ware (game ms; only the log).
+    mutable std::map<std::tuple<PlayerId, std::uint16_t, std::uint8_t, std::uint8_t>, std::uint64_t> m_releases_logged;
     /// Player and city attack_ok passes over for towers out of the fleet's reach (only the log).
     mutable std::vector<std::pair<PlayerId, std::uint32_t>> m_skips_logged;
     /// log_seen_cities' lines written, as viewer, owner, island, place and counts (only the log): a

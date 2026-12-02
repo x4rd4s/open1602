@@ -32,6 +32,10 @@ public:
     [[nodiscard]] std::uint32_t own_population() const;
     /// What the producers of `ware` make in `city`, 1/32 t a minute; 0 for a city not the viewer's.
     [[nodiscard]] std::uint32_t own_supply(const City& city, std::uint8_t ware) const;
+    /// How well the own city's people get `ware` (0..128, assets::kFullSupply full), as a house's
+    /// panel shows a need's bar: the city's supply level; 0 while nobody uses the ware yet, and for
+    /// a city not the viewer's.
+    [[nodiscard]] std::uint8_t own_need_supply(const City& city, std::uint8_t ware) const;
     [[nodiscard]] const Overview& overview() const;
     [[nodiscard]] WareView ware(std::uint8_t ware, std::uint32_t minutes,
                                 std::optional<std::uint16_t> island = std::nullopt) const;
