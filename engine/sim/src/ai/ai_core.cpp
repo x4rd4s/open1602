@@ -595,7 +595,7 @@ bool Engine::accepts(const State& state) const {
             std::any_of(st.stances.begin(), st.stances.end(), [](std::uint8_t x) { return x > stance::kHostile; }) ||
             (st.war_target != kNoPlayer && (st.war_target >= seen.size() || st.war_target == p.player)) ||
             std::ranges::any_of(st.help_asks, [&](const auto& h) {
-                return h.first / 256U >= seen.size() || h.first % 256U >= seen.size();
+                return h.first / kHelpKey >= seen.size() || h.first % kHelpKey >= seen.size();
             })) {
             return false;
         }
@@ -1166,7 +1166,7 @@ void Engine::help_asked(PlayerId asker, PlayerId ally, PlayerId enemy) {
     }
     for (AiPlayer& p : m_state.players) {
         if (p.player == ally && !p.pirates) {
-            p.strategy.help_asks.emplace_back(std::uint32_t{asker} * 256U + enemy, now_ms());
+            p.strategy.help_asks.emplace_back(std::uint32_t{asker} * kHelpKey + enemy, now_ms());
             log(p, "its ally %u asks for help against player %u", asker, enemy);
         }
     }

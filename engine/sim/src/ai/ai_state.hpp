@@ -67,6 +67,8 @@ inline constexpr std::uint32_t kStateWithAttackTries = 18;
 /// Version 19: the asks for help an improved computer got from its allies (Strategy::help_asks).
 /// Written only while it has some.
 inline constexpr std::uint32_t kStateWithHelpAsks = 19;
+/// A help ask's key: the ally times this plus the enemy, one byte each (PlayerId).
+inline constexpr std::uint32_t kHelpKey = 256;
 inline constexpr std::uint32_t kFirstStateVersion = 1;
 
 /// Task ids of the computer players, numbered as in the original.
@@ -501,7 +503,7 @@ struct Strategy {
     /// landed no soldier against the city's owner since; it leaves a city with kAttackTries of them
     /// within kAttackTriesMs be (attack_ok), as a ship turned home some 50 times from one (state 18).
     std::vector<std::pair<std::uint32_t, std::uint64_t>> attack_tries;
-    /// Open1602 (P1.8): the asks for help it got, by ally * 256 + enemy and game time; it joins a
+    /// Open1602 (P1.8): the asks for help it got, by ally * kHelpKey + enemy and game time; it joins a
     /// war on an ally only when asked, as a player learns of it only from the ally's message (state 19).
     std::vector<std::pair<std::uint32_t, std::uint64_t>> help_asks;
 };

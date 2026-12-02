@@ -942,7 +942,8 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
     // ally's war only from that message, not from the ally's own list of events.
     std::erase_if(st.help_asks, [&](const auto& h) { return h.second + kHelpMs <= now; });
     const auto asked = [&](PlayerId a, PlayerId x) {
-        return std::ranges::any_of(st.help_asks, [&](const auto& h) { return h.first == std::uint32_t{a} * 256U + x; });
+        return std::ranges::any_of(st.help_asks,
+                                   [&](const auto& h) { return h.first == std::uint32_t{a} * kHelpKey + x; });
     };
     const bool resting = st.war_ended_ms != 0 && now - st.war_ended_ms < kWarRestMs;
     const std::size_t players = m_world.players().size();
