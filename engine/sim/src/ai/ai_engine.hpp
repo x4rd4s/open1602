@@ -705,6 +705,11 @@ public:
     [[nodiscard]] static bool lacks_doctor(const House& h, const City& c) noexcept;
     /// Whether `lacking` such houses open the doctor again: as many as its site must newly cover.
     [[nodiscard]] static bool doctor_gap(std::int32_t lacking, std::int32_t min_houses) noexcept;
+    /// Open1602 (PB.7c): whether a coverage gap opens the slot again: not once its site search found
+    /// no site that reaches the slot's houses through all its tries (fail_level 2; t7c: the gap is
+    /// counted over the whole city, a site must reach min_houses of it, and the search was planned
+    /// again every few seconds for an hour).
+    [[nodiscard]] static bool gap_reopens(bool gap, std::uint16_t fail_level) noexcept;
     /// Whether a doctor in a house's place pays: it reaches `houses` without one, at least the
     /// `min_houses` of its site, whose people (`covered`) outnumber the house's (`lost`).
     [[nodiscard]] static bool swap_pays(std::int32_t houses, std::uint64_t covered, std::uint32_t lost,
@@ -944,6 +949,10 @@ private:
 
     // ---- ai_settle.cpp ----
     void pick_island(AiPlayer& p);
+    /// Whether pick_island takes `island` for a colony growing `crop` (0: any) with `need` tiles of
+    /// free land.
+    [[nodiscard]] bool colony_island(AiPlayer& p, std::uint16_t island, std::uint8_t crop, std::int32_t need,
+                                     bool for_goal);
     /// The island the scenario chose for the first city of `p` (Player::first_island), if it may
     /// still have one there; a random choice is drawn now. Nothing: the search as always.
     [[nodiscard]] std::optional<std::uint16_t> first_island_choice(AiPlayer& p);
@@ -961,6 +970,11 @@ private:
     [[nodiscard]] Ship* explorer(AiPlayer& p);
     [[nodiscard]] bool exploring(AiPlayer& p);
     bool explore_next(AiPlayer& p);
+    /// Open1602 (D2): whether pick_island's search can found a colony for `crop` (0: any), on an
+    /// island it takes or one it still explores.
+    [[nodiscard]] bool colony_reachable(AiPlayer& p, std::uint8_t crop);
+    /// Whether explore_next would sail to `island` while the search looks for `crop` (0: any).
+    [[nodiscard]] bool explore_candidate(const AiPlayer& p, std::uint16_t island, std::uint8_t crop) const;
     /// The open water on the rim of the island's rectangle nearest to the ship, if nearer than
     /// `best` (squared tiles, < 0: any); updates `best`.
     bool rim_goal(const Ship& ship, std::uint16_t island, std::int64_t& best, Target& goal) const;
@@ -1228,6 +1242,9 @@ private:
     bool reachable_deposit(AiPlayer& p, const assets::IslandHeader::Deposit& d, std::int32_t& free_x,
                            std::int32_t& free_y);
     bool claim_land(AiPlayer& p, std::uint8_t slot, std::int32_t x, std::int32_t y);
+    /// Open1602 (PB.7c): whether at least the slot's min_houses of the city's houses lack its
+    /// service while their class or the next one needs it.
+    [[nodiscard]] bool service_gap(const City& c, const ComputerSlot& def) const;
     bool need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool cov);
     bool processing(AiPlayer& p);
     bool iron_tools(AiPlayer& p);
