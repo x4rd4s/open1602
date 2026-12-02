@@ -861,6 +861,11 @@ private:
     /// worth to the city tended (`c`), placed at its town zone's middle: action_value at the budget's
     /// horizon and the colony patience rule's verdict on it. Only the log.
     void log_rise_value(AiPlayer& p, const City& c, const assets::BuildingType& b, std::uint8_t slot, std::size_t cls);
+    /// P3.9: need_public's decision `now` on public building `b` of slot `slot` (class `cls`) beside
+    /// the verdict of the class's whole bundle (class_grants), with and without P3.6's age rule, raw
+    /// and as held over kTrackMinutes, and the building alone's. Only the log.
+    void log_rise_bundle(AiPlayer& p, const City& c, const assets::BuildingType& b, std::uint8_t slot, std::size_t cls,
+                         const char* now);
     /// P3.3: the "without" arm of a value as the log shows it: inhabitants per class and taxes now
     /// and at its last minute.
     [[nodiscard]] std::string without_path(const City& c, const CityProjection& without) const;
@@ -2015,6 +2020,18 @@ private:
     /// need_public's last held line by island, city and slot: the gate and its ware (only the log).
     mutable std::map<std::tuple<std::uint16_t, std::uint8_t, std::uint8_t>, std::pair<const char*, unsigned>>
         m_held_logged;
+    /// P3.9: log_rise_bundle's last look and verdicts by player, island, city and slot (only the log).
+    struct RiseWatch {
+        struct Held {
+            const char* raw = nullptr;   ///< the verdict last given
+            std::uint64_t since = 0;     ///< game ms it has been given since
+            const char* held = nullptr;  ///< the last verdict that stood for kTrackMinutes
+        };
+        std::uint64_t ms = 0;
+        Held plain;
+        Held aged;
+    };
+    mutable std::map<std::tuple<PlayerId, std::uint16_t, std::uint8_t, std::uint8_t>, RiseWatch> m_rise_watch;
     /// Player and city attack_ok passes over for towers out of the fleet's reach (only the log).
     mutable std::vector<std::pair<PlayerId, std::uint32_t>> m_skips_logged;
     /// log_seen_cities' lines written, as viewer, owner, island, place and counts (only the log): a

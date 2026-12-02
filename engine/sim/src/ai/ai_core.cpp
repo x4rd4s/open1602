@@ -423,6 +423,79 @@ void Engine::log_rise_value(AiPlayer& p, const City& c, const assets::BuildingTy
             .c_str());
 }
 
+void Engine::log_rise_bundle(AiPlayer& p, const City& c, const assets::BuildingType& b, std::uint8_t slot,
+                             std::size_t cls, const char* now) {
+    // P3.9 (log only): need_public's decision on public building `b` (built, or held and why) beside
+    // the verdict the class's whole bundle of public buildings (class_grants) would give: its gold
+    // and stock at market price at the budget's horizon under the colony patience rule, once
+    // without and once with P3.6's age rule (a shortfall the bundle's last rate repays within the
+    // city's age), and the building alone's. Each verdict also as held: the one that has stood for
+    // kTrackMinutes. At most once a goods minute for each city and slot.
+    if (!logging() || !rivals() || cls == 0) {
+        return;
+    }
+    const std::uint64_t t = now_ms();
+    RiseWatch& watch = m_rise_watch[{p.player, c.island, c.index, slot}];
+    if (watch.ms != 0 && t - watch.ms < kGoodsMinuteMs) {
+        return;
+    }
+    watch.ms = std::max<std::uint64_t>(t, 1);
+    const TownZone& z = land_use(p).zone;
+    if (!z.valid) {
+        return;
+    }
+    const std::uint32_t horizon = m_world.balance().ai_budget_horizon_minutes;
+    const auto below = static_cast<std::uint8_t>(cls - 1);
+    const HomeBuildValue best = best_home_build(p);
+    const CityProjection without = project_city(p, c, horizon);
+    const auto at_horizon = [&](const ActionValue& v) {
+        return v.gold.empty() ? 0 : v.gold[std::min<std::size_t>(horizon, v.gold.size() - 1)];
+    };
+    Commitment commit;
+    const std::vector<ServiceGrant> grants = class_grants(p, c, cls, commit);
+    if (grants.empty()) {
+        return;
+    }
+    const CityProjection with = project_city(p, c, horizon, {}, {}, grants, true, below);
+    const std::int64_t value = at_horizon(action_value(with, without, commit)) + stock_value(p, with, without, true);
+    const Patience verdict = patience(value, commit.cost, best.gold, best.cost);
+    const std::int64_t rate = last_rate(p, with, without, commit.upkeep, nullptr, kTrackMinutes);
+    const auto age = static_cast<std::int64_t>(c.ledger.minutes_closed());
+    const bool repaid = verdict == Patience::NotPositive && rate > 0 && -value <= rate * age;
+    const char* plain = patience_name(verdict);
+    const char* aged = repaid ? "age" : plain;
+    // The building alone, as log_rise_value weighs it, with its stock too.
+    std::uint32_t w = 1;
+    std::uint32_t h = 1;
+    rotated_size(b, 0, w, h);
+    const ServiceGrant one[] = {{service_of(b), z.cx, z.cy, w, h, b.radius}};
+    Commitment single;
+    single.cost = b.build_cost.money;
+    single.upkeep = b.running_cost;
+    const CityProjection alone = project_city(p, c, horizon, {}, {}, one, true, below);
+    const std::int64_t single_value =
+        at_horizon(action_value(alone, without, single)) + stock_value(p, alone, without, true);
+    const auto hold = [&](RiseWatch::Held& k, const char* v) {
+        if (k.raw == nullptr || std::string_view(k.raw) != v) {
+            k.raw = v;
+            k.since = t;
+        }
+        if (t - k.since >= std::uint64_t{kTrackMinutes} * kGoodsMinuteMs) {
+            k.held = v;
+        }
+        return k.held != nullptr ? k.held : "-";
+    };
+    const char* held_plain = hold(watch.plain, plain);
+    const char* held_aged = hold(watch.aged, aged);
+    log(p,
+        "rise bundle city %u/%u public %u class %zu now %s verdict %s age_verdict %s held %s held_age %s value %lld "
+        "cost %lld upkeep %lld rate %lld age %lld bundle %zu single %s %lld",
+        unsigned{c.island}, unsigned{c.index}, unsigned{slot}, cls, now, plain, aged, held_plain, held_aged,
+        static_cast<long long>(value), static_cast<long long>(commit.cost), static_cast<long long>(commit.upkeep),
+        static_cast<long long>(rate), static_cast<long long>(age), grants.size(),
+        patience_name(patience(single_value, single.cost, best.gold, best.cost)), static_cast<long long>(single_value));
+}
+
 std::int64_t Engine::stock_value(const AiPlayer& p, const CityProjection& with, const CityProjection& without,
                                  bool market) const {
     if (with.minutes.empty() || without.minutes.empty()) {
@@ -484,17 +557,26 @@ std::vector<ServiceGrant> Engine::class_grants(const AiPlayer& p, const City& c,
         if (any == 0 || (now.lacks & any) == 0) {
             continue;
         }
+        // P3.9: the cheapest type that gives the need, its gold and running costs over the budget's
+        // horizon, so that a mod's type added earlier in the table changes nothing; of equal ones
+        // the first in the table.
+        const std::int64_t horizon = m_world.balance().ai_budget_horizon_minutes;
+        const assets::BuildingType* best = nullptr;
+        const auto price = [&](const assets::BuildingType& b) {
+            return std::int64_t{b.build_cost.money} + std::int64_t{b.running_cost} * horizon;
+        };
         for (const assets::BuildingType& b : m_buildings.types()) {
-            if ((service_of(b) & any) == 0) {
-                continue;
+            if ((service_of(b) & any) != 0 && (best == nullptr || price(b) < price(*best))) {
+                best = &b;
             }
+        }
+        if (best != nullptr) {
             std::uint32_t w = 1;
             std::uint32_t h = 1;
-            rotated_size(b, 0, w, h);
-            out.push_back({service_of(b), z.cx, z.cy, w, h, b.radius});
-            commit.cost += b.build_cost.money;
-            commit.upkeep += b.running_cost;
-            break;
+            rotated_size(*best, 0, w, h);
+            out.push_back({service_of(*best), z.cx, z.cy, w, h, best->radius});
+            commit.cost += best->build_cost.money;
+            commit.upkeep += best->running_cost;
         }
     }
     return out;

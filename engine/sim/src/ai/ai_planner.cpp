@@ -3255,6 +3255,7 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
         if (held("cost", 0)) {
             log_rise_value(p, *c, *b, which, gate);
         }
+        log_rise_bundle(p, *c, *b, which, gate, "held:cost");
         return false;
     }
     // Open1602: no costly public building (a church, a bath, a college) while the people already
@@ -3262,6 +3263,7 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
     // building that lifts houses to a class whose goods are missing only makes them fall back.
     if (rivals() && b->build_cost.money >= kCostlyPublic && goods_lacking(*c)) {
         held("lacking", lacking_ware(*c, false));
+        log_rise_bundle(p, *c, *b, which, gate, "held:lacking");
         return false;
     }
     // Open1602: nor one that lets houses rise into a class (a tavern, a theatre) before that
@@ -3275,11 +3277,13 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
             // A good it can work from what it has in store gets its workshop first (workshop_for).
             const std::uint8_t w = source_missing(p, *c, g);
             held("ascent", w);
+            log_rise_bundle(p, *c, *b, which, gate, "held:ascent");
             return w != 0 && (workshop_for(p, *c, w) ||
                               want_colony(p, static_cast<std::uint8_t>(std::min<std::size_t>(g, 4)), true, false));
         }
     }
     held("free", 0);
+    log_rise_bundle(p, *c, *b, which, gate, "build");
     if (plan_building(p, def->task, *b, which, false)) {
         reserve(p, *b);
     }
