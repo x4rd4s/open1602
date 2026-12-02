@@ -111,6 +111,7 @@ void Engine::log_disasters(const AiPlayer& p, const City& c) {
             (d.kind == Disaster::Kind::Fire ? fires : plagues) += 1;
         }
     }
+    log_fires(p, c);
     auto it = std::ranges::find_if(m_disaster_logged,
                                    [&](const DisasterLog& d) { return d.island == c.island && d.city == c.index; });
     if (it == m_disaster_logged.end()) {
@@ -131,6 +132,57 @@ void Engine::log_disasters(const AiPlayer& p, const City& c) {
         log(p, "city %u/%u: disasters: %u fires, %u plagues (inhabitants %llu, fire brigades %u, doctors %u)", c.island,
             c.index, fires, plagues, static_cast<unsigned long long>(population(c)), brigades, doctors);
     }
+}
+
+void Engine::log_fires(const AiPlayer& p, const City& c) {
+    // Only the log: what each fire in the city burnt down, and when its site was built on again.
+    const IslandMap& map = island_of(c.island).map;
+    const auto top = [&](std::uint16_t x, std::uint16_t y) {
+        const MapCell& cell = map.top(x, y);
+        return cell.empty() ? nullptr : m_buildings.by_sprite(cell.sprite);
+    };
+    const auto burning = [&](const FireWatch& w) {
+        return std::ranges::any_of(m_world.disasters(), [&](const Disaster& d) {
+            return d.kind == Disaster::Kind::Fire && d.island == w.island && d.x == w.x && d.y == w.y;
+        });
+    };
+    for (const Disaster& d : m_world.disasters()) {
+        if (d.kind != Disaster::Kind::Fire || d.island != c.island || !map.contains(d.x, d.y) ||
+            map.top(d.x, d.y).city != c.index || std::ranges::any_of(m_fire_watch, [&](const FireWatch& w) {
+                return w.island == d.island && w.x == d.x && w.y == d.y;
+            })) {
+            continue;
+        }
+        const assets::BuildingType* b = top(d.x, d.y);
+        m_fire_watch.push_back(FireWatch{d.island, d.x, d.y, c.index, b != nullptr ? b->id : 0U,
+                                         m_world.house(d.island, d.x, d.y) != nullptr, false, 0});
+    }
+    std::erase_if(m_fire_watch, [&](FireWatch& w) {
+        if (w.island != c.island || w.city != c.index) {
+            return false;
+        }
+        const assets::BuildingType* now = top(w.x, w.y);
+        const std::uint32_t id = now != nullptr ? now->id : 0U;
+        if (w.ruin) {
+            if (now != nullptr && now->kind == kind::kRuin) {
+                return false;
+            }
+            log(p, "city %u/%u: burnt site %u,%u (building %u) now building %u after %llu s", c.island, c.index, w.x,
+                w.y, w.building, id, static_cast<unsigned long long>((now_ms() - w.since) / 1000U));
+            return true;
+        }
+        if (burning(w)) {
+            return false;
+        }
+        if (id == w.building) {
+            return true;  // put out
+        }
+        w.ruin = now != nullptr && now->kind == kind::kRuin;
+        w.since = now_ms();
+        log(p, "city %u/%u: fire at %u,%u burnt down building %u (house %d, ruin %d)", c.island, c.index, w.x, w.y,
+            w.building, w.house ? 1 : 0, w.ruin ? 1 : 0);
+        return !w.ruin;
+    });
 }
 
 void Engine::refresh_city(AiPlayer& p) {

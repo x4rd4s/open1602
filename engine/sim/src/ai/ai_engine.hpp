@@ -1054,6 +1054,7 @@ private:
     void refresh_city(AiPlayer& p);
     /// Logs the fires and plagues of the city when they change (only the log).
     void log_disasters(const AiPlayer& p, const City& c);
+    void log_fires(const AiPlayer& p, const City& c);
     /// Open1602 (p48): opens the doctor again while a house the plague can break out in lacks one.
     void doctor_gaps(AiPlayer& p, const City& c, CityPlan& r);
     void buy_settings(AiPlayer& p, City& c, CityPlan& r);
@@ -1981,6 +1982,19 @@ private:
         std::uint32_t plagues = 0;
     };
     std::vector<DisasterLog> m_disaster_logged;
+    /// The fires seen in the computers' cities, by the building's origin: what burnt, and while its
+    /// site lies in ruins, when it burnt (only the log).
+    struct FireWatch {
+        std::uint16_t island = 0;
+        std::uint16_t x = 0;
+        std::uint16_t y = 0;
+        std::uint8_t city = 0;
+        std::uint32_t building = 0;
+        bool house = false;
+        bool ruin = false;
+        std::uint64_t since = 0;
+    };
+    std::vector<FireWatch> m_fire_watch;
     /// Per player, the yard sites of the running search refused because the yard's carriers would
     /// reach no store (only the log).
     std::vector<std::uint32_t> m_yard_unreached;
