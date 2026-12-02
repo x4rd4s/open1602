@@ -1496,21 +1496,17 @@ assets::ServiceBits Engine::house_services(std::uint16_t island, std::int32_t x,
     return h != nullptr ? h->services : 0;
 }
 
-bool Engine::search_public(AiPlayer& p) {
-    // The site that reaches the most houses without the service. Open1602 measures
-    // from the building's centre over its whole reach (the original measures from a corner and
-    // only 16 rings, S-099).
-    const assets::BuildingType* b = by_id(p.search.building);
-    Search& s = p.search;
-    if (b == nullptr) {
-        return true;
-    }
-    const auto& houses = m_world.houses();
-    const std::vector<std::uint8_t>& circle = circle_table(b->radius);
+Engine::PublicReach Engine::public_reach(std::uint16_t island, std::uint8_t city, const assets::BuildingType& b,
+                                         std::int32_t x0, std::int32_t y0, std::int32_t w, std::int32_t h,
+                                         assets::ServiceBits service) const {
+    // The city's houses a public building on the rectangle reaches, and those of them without its
+    // service. Open1602 measures from the building's centre over its whole reach (the original
+    // measures from a corner and only 16 rings, S-099).
+    const std::vector<std::uint8_t>& circle = circle_table(b.radius);
     const auto gap = [](std::int32_t origin, std::int32_t size, std::int32_t house) {
-        const std::int32_t w = size - 1;
-        const std::int32_t first = origin + w / 2;
-        const std::int32_t last = first + (w & 1);
+        const std::int32_t span = size - 1;
+        const std::int32_t first = origin + span / 2;
+        const std::int32_t last = first + (span & 1);
         const std::int32_t house_last = house + 1;
         if (house_last < first) {
             return first - house_last;
@@ -1520,6 +1516,34 @@ bool Engine::search_public(AiPlayer& p) {
         }
         return 0;
     };
+    PublicReach out;
+    for (const House& house : m_world.houses()) {  // ai-view: eigen: its own city's houses
+        if (house.island != island || house.city != city) {
+            continue;
+        }
+        const std::int32_t dx = gap(x0, w, house.x);
+        const std::int32_t dy = gap(y0, h, house.y);
+        if (dy <= b.radius && dx <= circle[static_cast<std::size_t>(dy)]) {
+            ++out.reached;
+            out.count += (house.services & service) == 0 ? 1 : 0;
+        }
+    }
+    return out;
+}
+
+std::int32_t Engine::public_score(PublicReach r, bool improved) noexcept {
+    // The houses without the service count most; of two sites that serve as many, an improved
+    // computer takes the one amid more houses, where the town grows on around it.
+    return 32 * r.count + (improved && r.count != 0 ? 4 * (r.reached - r.count) : 0);
+}
+
+bool Engine::search_public(AiPlayer& p) {
+    // The site that reaches the most houses without the service (public_reach, public_score).
+    const assets::BuildingType* b = by_id(p.search.building);
+    Search& s = p.search;
+    if (b == nullptr) {
+        return true;
+    }
     for (std::int32_t visited = 1;; ++visited) {
         if (s.segment >= static_cast<std::int32_t>(p.segments.size())) {
             return true;
@@ -1533,25 +1557,12 @@ bool Engine::search_public(AiPlayer& p) {
                 continue;
             }
             any = true;
-            std::int32_t count = 0;
-            std::int32_t reached = 0;
-            for (const House& h : houses) {
-                if (h.island != p.island || h.city != p.city) {
-                    continue;
-                }
-                const std::int32_t dx = gap(c.x0, c.w(), h.x);
-                const std::int32_t dy = gap(c.y0, c.h(), h.y);
-                if (dy <= b->radius && dx <= circle[static_cast<std::size_t>(dy)]) {
-                    ++reached;
-                    count += (h.services & s.service) == 0 ? 1 : 0;
-                }
-            }
-            std::int32_t score = 32 * count;
+            const PublicReach r = public_reach(p.island, p.city, *b, c.x0, c.y0, c.w(), c.h(), s.service);
+            const std::int32_t count = r.count;
+            std::int32_t score = public_score(r, !classic());
             if (!classic() && count != 0) {
-                // Open1602: of two sites that serve as many houses, the one amid more of them, where
-                // the town grows on around it; and a little chance, so that not every town looks
-                // alike.
-                score += 4 * (reached - count) + static_cast<std::int32_t>(rng().below(24));
+                // Open1602: a little chance, so that not every town looks alike.
+                score += static_cast<std::int32_t>(rng().below(24));
             }
             if (score > s.best) {
                 s.best = score;

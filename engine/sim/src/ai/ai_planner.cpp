@@ -2219,7 +2219,39 @@ std::vector<PlannedStep> Engine::planned_path(const AiPlayer& p, const City& c) 
                 std::uint32_t w = 1;
                 std::uint32_t h = 1;
                 rotated_size(*b, 0, w, h);
-                out.push_back({b, nullptr, {service_of(*b), z.cx, z.cy, w, h, b->radius}});
+                // P3.7 v2: at the site its search would take, as the planner scores sites
+                // (public_score), and not at all where no site reaches min_houses houses without it.
+                // shortcut: the candidates are the tiles of the houses that lack it, not the free
+                // sites by the roads; upgrade when the log shows the site estimate is off.
+                const assets::ServiceBits bit = service_of(*b);
+                std::int32_t best = -1;
+                PublicReach at;
+                std::int32_t cx = 0;
+                std::int32_t cy = 0;
+                for (const House& hs : m_world.houses()) {  // ai-view: eigen: its own city's houses
+                    if (hs.island != c.island || hs.city != c.index || (hs.services & bit) != 0) {
+                        continue;
+                    }
+                    // The building's origin, so that its middle stands on the house's tile.
+                    const auto x0 = static_cast<std::int32_t>(hs.x) - static_cast<std::int32_t>(w / 2);
+                    const auto y0 = static_cast<std::int32_t>(hs.y) - static_cast<std::int32_t>(h / 2);
+                    const PublicReach r = public_reach(c.island, c.index, *b, x0, y0, static_cast<std::int32_t>(w),
+                                                       static_cast<std::int32_t>(h), bit);
+                    if (const std::int32_t score = public_score(r, true); score > best) {
+                        best = score;
+                        at = r;
+                        cx = x0;
+                        cy = y0;
+                    }
+                }
+                if (best < 0 || at.count < k->min_houses) {
+                    log(p, "city %u/%u: planned path: public %u dropped, best site reaches %d houses without it",
+                        c.island, c.index, unsigned{n.slot}, at.count);
+                    continue;
+                }
+                log(p, "city %u/%u: planned path: public %u at %d,%d reaches %d without it (zone middle %d,%d)",
+                    c.island, c.index, unsigned{n.slot}, cx, cy, at.count, z.cx, z.cy);
+                out.push_back({b, nullptr, {bit, cx, cy, w, h, b->radius}});
             }
         }
     }

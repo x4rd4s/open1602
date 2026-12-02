@@ -1329,6 +1329,14 @@ private:
     [[nodiscard]] DepositAccess deposit_access(const AiPlayer& p, const assets::IslandHeader::Deposit& d,
                                                std::int32_t& free_x, std::int32_t& free_y);
     [[nodiscard]] std::int32_t market_distance(const AiPlayer& p, std::int32_t x, std::int32_t y);
+    struct PublicReach {
+        std::int32_t count = 0;    ///< houses reached without the service
+        std::int32_t reached = 0;  ///< houses reached
+    };
+    [[nodiscard]] PublicReach public_reach(std::uint16_t island, std::uint8_t city, const assets::BuildingType& b,
+                                           std::int32_t x0, std::int32_t y0, std::int32_t w, std::int32_t h,
+                                           assets::ServiceBits service) const;
+    [[nodiscard]] static std::int32_t public_score(PublicReach r, bool improved) noexcept;
     bool search_public(AiPlayer& p);
     bool search_military(AiPlayer& p);
     bool search_denkmal(AiPlayer& p);
