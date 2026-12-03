@@ -1191,6 +1191,7 @@ message.alliance_offered = {1} offers you an alliance
 message.alliance_signed = {1} is now your ally
 message.alliance_ended = {1} ends the alliance with you
 message.help_asked = Your ally {1} asks for help against {2}
+message.tribute_received = {1} gives you {2} gold
 message.ship_bought = {1} has bought your ship {2} for {3} gold
 
 # The game's folder, asked for at the start when none is found (in the system's dialogs, which may

@@ -1128,6 +1128,7 @@ message.alliance_offered = {1} bietet Euch ein Bündnis an
 message.alliance_signed = {1} ist nun Euer Verbündeter
 message.alliance_ended = {1} kündigt das Bündnis mit Euch
 message.help_asked = Euer Verbündeter {1} bittet um Hilfe gegen {2}
+message.tribute_received = {1} schenkt Euch {2} Gold
 message.ship_bought = {1} hat Euer Schiff {2} für {3} Taler gekauft
 
 # The game's folder, asked for at the start when none is found (in the system's dialogs, which may

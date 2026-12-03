@@ -492,18 +492,20 @@ std::vector<Notice> EventPresenter::diplomacy_notices(const sim::World& world, s
     std::vector<Notice> out;
     for (const sim::DiplomacyNotice& n : notices) {
         if (n.to == local && n.kind >= sim::DiplomacyNotice::Kind::AllianceOffered) {
-            // Open1602's alliances: the peace treaty's messages with a text of their own, without voice.
+            // Open1602's alliances and tribute: the peace treaty's messages with a text of their own, without voice.
             const sim::Player* from = world.player(n.from);
             if (from == nullptr) {
                 continue;
             }
             using K = sim::DiplomacyNotice::Kind;
             const sim::Player* against = world.player(n.against);
-            Announcement a = announce(n.kind == K::AllianceEnded    ? 0x4D
-                                      : n.kind == K::AllianceSigned ? 0x4F
-                                                                    : 0x4E,
+            Announcement a = announce(n.kind == K::AllianceEnded                                    ? 0x4D
+                                      : n.kind == K::AllianceSigned || n.kind == K::TributeReceived ? 0x4F
+                                                                                                    : 0x4E,
                                       player_spot(world, n.from), n.from);
-            a.text = n.kind == K::HelpAsked
+            a.text = n.kind == K::TributeReceived
+                         ? ui::tr("message.tribute_received", {player_name(*from), grouped(n.gold)})
+                     : n.kind == K::HelpAsked
                          ? ui::tr("message.help_asked",
                                   {player_name(*from), against != nullptr ? player_name(*against) : std::string()})
                          : ui::tr(n.kind == K::AllianceOffered  ? "message.alliance_offered"

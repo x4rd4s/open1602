@@ -232,6 +232,22 @@ TEST_CASE("event presenter: war and peace between two others go to the status ba
     CHECK(g.presenter.diplomacy_notices(g.world, kMe, {peace}).empty());
 }
 
+TEST_CASE("event presenter: a gift of gold names the giver and the amount, only to the receiver") {
+    Game g;
+    sim::DiplomacyNotice gift;
+    gift.kind = sim::DiplomacyNotice::Kind::TributeReceived;
+    gift.to = kMe;
+    gift.from = kRival;
+    gift.gold = 1500;
+    const auto told = g.presenter.diplomacy_notices(g.world, kMe, {gift});
+    REQUIRE(told.size() == 1);
+    const app::Announcement* a = announcement(told[0]);
+    CHECK(!a->voice);
+    CHECK(a->about == std::optional<sim::PlayerId>(kRival));
+    CHECK(a->text == "Blue player gives you 1,500 gold");
+    CHECK(g.presenter.diplomacy_notices(g.world, kRival, {gift}).empty());
+}
+
 TEST_CASE("event presenter: a rival's new city shows in the rival's colour, an own one says nothing") {
     Game g;
     sim::ConstructionEvent founded;

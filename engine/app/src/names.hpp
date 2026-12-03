@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -36,5 +37,7 @@ void name_more_players(sim::World& world);
 [[nodiscard]] std::string city_name(const sim::City& city);
 /// The name of a ship as the game shows it (Windows-1252): its own, or one by its number.
 [[nodiscard]] std::string ship_name(const sim::Ship& ship);
+/// A number with its thousands marked as the language does ("10,000", "10.000").
+[[nodiscard]] std::string grouped(std::uint32_t v);
 
 }  // namespace o1602::app

@@ -160,6 +160,15 @@ TEST_CASE("diplomacy: the panel's orders") {
     CHECK(world.players()[1].money == 21'700);
     CHECK(world.diplomacy().relation(1, 0).tribute == 3200);
     CHECK(world.diplomacy().mood(world, 1, 0, 0, 0) > 0);
+    // The receiver is told who gave how much.
+    const auto notices = world.diplomacy().take_notices();
+    const auto told = std::find_if(notices.begin(), notices.end(), [](const sim::DiplomacyNotice& n) {
+        return n.kind == sim::DiplomacyNotice::Kind::TributeReceived;
+    });
+    REQUIRE(told != notices.end());
+    CHECK(told->to == 1);
+    CHECK(told->from == 0);
+    CHECK(told->gold == 1700);
     tribute.gold = 30'000;
     CHECK(!sim::apply_diplomacy(world, tribute));
     // Breaking the peace is war.

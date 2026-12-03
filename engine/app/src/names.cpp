@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 
 #include "o1602/ui/localization.hpp"
@@ -78,6 +79,19 @@ std::string ship_name(const sim::Ship& ship) {
         return ship.name;
     }
     return ui::tr(ship.cart() ? "cart.default" : "ship.default", {std::to_string(ship.id)});
+}
+
+std::string grouped(std::uint32_t v) {
+    const std::string digits = std::to_string(v);
+    const std::string mark = ui::tr("setup.thousands");
+    std::string out;
+    for (std::size_t i = 0; i < digits.size(); ++i) {
+        if (i != 0 && (digits.size() - i) % 3 == 0) {
+            out += mark;
+        }
+        out += digits[i];
+    }
+    return out;
 }
 
 }  // namespace o1602::app

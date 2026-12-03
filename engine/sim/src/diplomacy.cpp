@@ -758,6 +758,9 @@ bool apply_diplomacy(World& world, const DiplomacyOrder& order) {
             if (Player* receiver = world.player(order.partner)) {
                 receiver->money = money_plus(receiver->money, std::int64_t{order.gold});
             }
+            DiplomacyNotice n{DiplomacyNotice::Kind::TributeReceived, order.partner, order.player};
+            n.gold = order.gold;
+            d.notify(n);
             return true;
         }
     }

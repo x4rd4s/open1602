@@ -90,6 +90,8 @@ struct DiplomacyNotice {
         AllianceEnded,
         /// An ally asks `to` for help against `against`.
         HelpAsked,
+        /// `from` gave `to` tribute (Open1602; the original says nothing).
+        TributeReceived,
     };
     Kind kind = Kind::PeaceOffered;
     PlayerId to = kNoPlayer;    ///< the player who gets the message
@@ -97,6 +99,7 @@ struct DiplomacyNotice {
     std::uint16_t island = 0;   ///< the founding answers: the computer's city on the island
     std::uint8_t city = 0;
     PlayerId against = kNoPlayer;  ///< HelpAsked: the enemy
+    std::uint32_t gold = 0;        ///< TributeReceived: the amount
 };
 
 class Diplomacy {

@@ -12,6 +12,8 @@
 #include <utility>
 #include <vector>
 
+#include "names.hpp"
+
 #include "o1602/sim/limits.hpp"
 #include "o1602/sim/player.hpp"
 #include "o1602/sim/victory.hpp"
@@ -104,20 +106,6 @@ std::size_t index_of(const std::array<T, N>& values, T v) {
 
 std::string number_text(std::uint32_t v) {
     return v == 0 ? ui::tr("setup.unlimited") : std::to_string(v);
-}
-
-/// A number with its thousands marked as the language does ("10,000", "10.000").
-std::string grouped(std::uint32_t v) {
-    const std::string digits = std::to_string(v);
-    const std::string mark = ui::tr("setup.thousands");
-    std::string out;
-    for (std::size_t i = 0; i < digits.size(); ++i) {
-        if (i != 0 && (digits.size() - i) % 3 == 0) {
-            out += mark;
-        }
-        out += digits[i];
-    }
-    return out;
 }
 
 /// A condition's value: "off" for 0.
