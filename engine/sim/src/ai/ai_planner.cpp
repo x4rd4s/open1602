@@ -2141,15 +2141,6 @@ bool Engine::ascent_ready(AiPlayer& p, const City& c, std::size_t k) {
         const std::uint64_t cap = c.capacity / 4;
         const std::uint64_t store =
             std::min<std::uint64_t>(std::max<std::uint64_t>(10 * kTon, kAscentStockMinutes * use), cap);
-        // Open1602 (P3.11): or the city's people already get the ware in full, as its houses' panel
-        // shows it (the level rises() asks of the class): its supply came at the rate of its use, so
-        // the stock never piled up, and the houses waited with their need met.
-        if (c.stock(w) < store) {
-            if (classic() || view(p).own_need_supply(c, w) < assets::kFullSupply) {
-                return false;
-            }
-            log_ascent_release(p, c, k, w, store);
-        }
         std::uint64_t used = 0;
         std::uint64_t made = 0;
         for (const City& o : m_world.cities()) {
@@ -2158,7 +2149,18 @@ bool Engine::ascent_ready(AiPlayer& p, const City& c, std::size_t k) {
                 made += supply(o, w);
             }
         }
-        if (4 * made < 3 * used) {
+        const bool own_share = 4 * made >= 3 * used;
+        // Open1602 (P3.11): or the city's people already get the ware in full, as its houses' panel
+        // shows it (the level rises() asks of the class): its supply came at the rate of its use, so
+        // the stock never piled up, and the houses waited with their need met. Only a ware the
+        // player makes its share of itself: a bought one stops coming when gold runs short.
+        if (c.stock(w) < store) {
+            if (classic() || !own_share || view(p).own_need_supply(c, w) < assets::kFullSupply) {
+                return false;
+            }
+            log_ascent_release(p, c, k, w, store);
+        }
+        if (!own_share) {
             std::uint16_t price = 0;
             // A good it makes none of needs twice the store (partners stopped selling, and their
             // runs came back empty) and is asked of a colony too (source_missing).
