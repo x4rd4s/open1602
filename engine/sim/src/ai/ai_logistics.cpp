@@ -11,6 +11,8 @@
 #include "ai_engine.hpp"
 #include "ai_view.hpp"
 
+#include "o1602/sim/goods_statistics.hpp"
+
 namespace o1602::sim::ai {
 
 namespace {
@@ -1335,6 +1337,7 @@ City* Engine::supply_destination(AiPlayer& p, City& home) {
     }
     std::uint64_t best_need = supply_need(p, home);
     if (best_need < first) {
+        log_ascent_run(p, *best, best_need);
         return best;
     }
     for (const City* own_c : view(p).own_cities()) {
@@ -1350,7 +1353,51 @@ City* Engine::supply_destination(AiPlayer& p, City& home) {
             }
         }
     }
+    log_ascent_run(p, *best, best_need);
     return best;
+}
+
+void Engine::log_ascent_run(const AiPlayer& p, const City& chosen, std::uint64_t chosen_need) const {
+    // P3.13 (the log): the city and ware a run would serve first if a rise's store counted
+    // (ascent_urgency), against the city and urgency supply_destination chose; once a goods minute
+    // a player, and only where the choice would change. Whether a source has the ware is not asked.
+    if (!logging()) {
+        return;
+    }
+    const City* home = p.home_valid ? city(p.home_island, p.home_city) : nullptr;
+    if (home == nullptr) {
+        return;
+    }
+    std::uint32_t target = 0;
+    const std::vector<std::uint8_t> wares = supply_wares(p, *home, &target);
+    const City* best = nullptr;
+    std::uint8_t best_ware = 0;
+    std::uint64_t best_urgency = chosen_need;
+    for (const City* own_c : view(p).own_cities()) {
+        const City& c = *own_c;
+        if (!c.warehouse_x || population(c) == 0) {
+            continue;
+        }
+        for (const std::uint8_t w : wares) {
+            if (const std::uint64_t u = ascent_urgency(p, c, w); u < best_urgency) {
+                best = &c;
+                best_ware = w;
+                best_urgency = u;
+            }
+        }
+    }
+    if (best == nullptr || best == &chosen) {
+        return;
+    }
+    const std::uint64_t t = now_ms();
+    std::uint64_t& last = m_runs_logged[p.player];
+    if (last != 0 && t - last < kGoodsMinuteMs) {
+        return;
+    }
+    last = t;
+    log(p, "ascent run city %u/%u ware %u urgency %llu stock %u instead of city %u/%u need %llu", best->island,
+        best->index, unsigned{best_ware}, static_cast<unsigned long long>(best_urgency),
+        unsigned{best->stock(best_ware)}, chosen.island, chosen.index, static_cast<unsigned long long>(chosen_need));
 }
 
 bool Engine::food_runs_out(AiPlayer& p) {

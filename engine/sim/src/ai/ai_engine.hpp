@@ -1180,6 +1180,19 @@ private:
     [[nodiscard]] std::uint32_t goods_ahead(PlayerId owner, std::uint8_t w) const;
     /// Whether the goods of class `k` are made and in store for the houses to rise into it.
     [[nodiscard]] bool ascent_ready(AiPlayer& p, const City& c, std::size_t k);
+    /// The most ascent_ready asks of a city in store of a good: a quarter of its Kontor.
+    [[nodiscard]] static std::uint64_t ascent_cap(const City& c) noexcept;
+    /// The store of good `w` that ascent_ready asks of city `c` for a rise into class `k` (1/32 t):
+    /// kAscentStockMinutes of its use after the rise, at least 10 t, at most a quarter of the Kontor.
+    [[nodiscard]] std::uint64_t ascent_store(const City& c, std::size_t k, std::uint8_t w) const;
+    /// P3.13: how soon city `c` runs short of `w` for a rise its people wait for (256 a minute):
+    /// its stock against its use after the rise, where the class below lives, the class asks more
+    /// of the ware, its supply is full and its stock below the store; kNoUrgency otherwise.
+    [[nodiscard]] std::uint64_t ascent_urgency(const AiPlayer& p, const City& c, std::uint8_t w) const;
+    /// P3.13, the log only: where supply_destination would send the run if ascent_urgency counted.
+    void log_ascent_run(const AiPlayer& p, const City& chosen, std::uint64_t chosen_need) const;
+    /// P3.13, the log only: a Kontor offers `w` above `keep` while an own city waits for its store.
+    void log_ascent_sale(const AiPlayer& p, const City& c, std::uint8_t w, std::uint32_t keep) const;
     /// A good of class `k` without an own source: none made and little in store (0 for none).
     [[nodiscard]] std::uint8_t source_missing(AiPlayer& p, const City& c, std::size_t k);
     /// Improved computers: a workshop for `w` in the current city where it has the workshop's raw
@@ -1951,6 +1964,10 @@ private:
     /// need_public's last held line by island, city and slot: the gate and its ware (only the log).
     mutable std::map<std::tuple<std::uint16_t, std::uint8_t, std::uint8_t>, std::pair<const char*, unsigned>>
         m_held_logged;
+    /// P3.13: log_ascent_run's last line by player (game ms; only the log).
+    mutable std::map<PlayerId, std::uint64_t> m_runs_logged;
+    /// P3.13: log_ascent_sale's last line by player, island, city and ware (game ms; only the log).
+    mutable std::map<std::tuple<PlayerId, std::uint16_t, std::uint8_t, std::uint8_t>, std::uint64_t> m_sales_logged;
     /// Player and city attack_ok passes over for towers out of the fleet's reach (only the log).
     mutable std::vector<std::pair<PlayerId, std::uint32_t>> m_skips_logged;
     /// log_seen_cities' lines written, as viewer, owner, island, place and counts (only the log): a

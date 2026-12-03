@@ -399,12 +399,42 @@ void Engine::sell_settings(AiPlayer& p, City& c, CityPlan& r) {
             }
             continue;
         }
+        log_ascent_sale(p, c, w, it->keep);
         if (t == nullptr || !t->sell || t->keep != it->keep) {
             s.mode = TradeSetting::Mode::Sell;
             s.amount = it->keep;
             execute(s);
         }
     }
+}
+
+void Engine::log_ascent_sale(const AiPlayer& p, const City& c, std::uint8_t w, std::uint32_t keep) const {
+    // P3.13 (the log): a city's Kontor offers a ware above `keep` while one of the player's cities
+    // waits with its rise for that ware's store (ascent_urgency): the city, the one waiting, the
+    // stock that sells and the urgency; once a goods minute a city and ware.
+    if (!logging() || c.stock(w) <= keep) {
+        return;
+    }
+    const City* held = nullptr;
+    std::uint64_t urgency = kNoUrgency;
+    for (const City* own_c : view(p).own_cities()) {
+        if (const std::uint64_t u = ascent_urgency(p, *own_c, w); u < urgency) {
+            held = own_c;
+            urgency = u;
+        }
+    }
+    if (held == nullptr) {
+        return;
+    }
+    const std::uint64_t t = now_ms();
+    std::uint64_t& last = m_sales_logged[{p.player, c.island, c.index, w}];
+    if (last != 0 && t - last < kGoodsMinuteMs) {
+        return;
+    }
+    last = t;
+    log(p, "ascent sale city %u/%u ware %u stock %u keep %u held %u/%u urgency %llu held_stock %u", c.island, c.index,
+        unsigned{w}, unsigned{c.stock(w)}, keep, held->island, held->index, static_cast<unsigned long long>(urgency),
+        unsigned{held->stock(w)});
 }
 
 std::int64_t Engine::stage_gold(std::uint32_t gold) const {
@@ -2112,6 +2142,36 @@ std::uint32_t Engine::goods_ahead(PlayerId owner, std::uint8_t w) const {
     return used > made ? static_cast<std::uint32_t>(std::min<std::uint64_t>(used - made, 0xFFFFFFFFU)) : 0;
 }
 
+std::uint64_t Engine::ascent_cap(const City& c) noexcept {
+    return c.capacity / 4;
+}
+
+std::uint64_t Engine::ascent_store(const City& c, std::size_t k, std::uint8_t w) const {
+    const std::uint64_t use = std::uint64_t{demand(c, w)} + ascent_extra(c, k, w);
+    return std::min<std::uint64_t>(std::max<std::uint64_t>(10 * kTon, kAscentStockMinutes * use), ascent_cap(c));
+}
+
+std::uint64_t Engine::ascent_urgency(const AiPlayer& p, const City& c, std::uint8_t w) const {
+    // Open1602 (P3.13): a city whose people get the ware in full yet whose stock never piles up to
+    // the store a rise waits for (ascent_ready) lasts, for the supply runs, as long as its stock
+    // does at its use after the rise: stock_lasts counts it as lasting for good while its own
+    // supply covers its use. Worked out from the city as it is.
+    if (view(p).own_need_supply(c, w) < assets::kFullSupply) {
+        return kNoUrgency;
+    }
+    const std::size_t n = m_buildings.resident_classes().size();
+    std::uint64_t urgency = kNoUrgency;
+    for (std::size_t k = 1; k < n; ++k) {
+        const std::uint32_t extra = ascent_extra(c, k, w);
+        if (extra == 0 || c.stock(w) >= ascent_store(c, k, w)) {
+            continue;
+        }
+        const std::uint64_t use = std::uint64_t{demand(c, w)} + extra;
+        urgency = std::min(urgency, std::uint64_t{c.stock(w)} * 256 / use);
+    }
+    return urgency;
+}
+
 bool Engine::ascent_ready(AiPlayer& p, const City& c, std::size_t k) {
     // Open1602: an improved rival lets its houses rise into class k only once that class's goods
     // are ready: its cities make at least kAscentMadeShare of what they will use after the rise
@@ -2134,13 +2194,11 @@ bool Engine::ascent_ready(AiPlayer& p, const City& c, std::size_t k) {
         if (w == food) {
             continue;
         }
-        const std::uint64_t use = std::uint64_t{demand(c, w)} + ascent_extra(c, k, w);
-        if (use == 0) {
+        if (demand(c, w) == 0 && ascent_extra(c, k, w) == 0) {
             continue;
         }
-        const std::uint64_t cap = c.capacity / 4;
-        const std::uint64_t store =
-            std::min<std::uint64_t>(std::max<std::uint64_t>(10 * kTon, kAscentStockMinutes * use), cap);
+        const std::uint64_t store = ascent_store(c, k, w);
+        const std::uint64_t cap = ascent_cap(c);
         if (c.stock(w) < store) {
             return false;
         }
