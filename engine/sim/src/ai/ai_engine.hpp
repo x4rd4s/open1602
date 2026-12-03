@@ -1189,7 +1189,11 @@ private:
     /// its stock against its use after the rise, where the class below lives, the class asks more
     /// of the ware, its supply is full and its stock below the store; kNoUrgency otherwise.
     [[nodiscard]] std::uint64_t ascent_urgency(const AiPlayer& p, const City& c, std::uint8_t w) const;
-    /// P3.13, the log only: where supply_destination would send the run if ascent_urgency counted.
+    /// P3.13: supply_urgency for the runs of an improved computer, with a rise's store
+    /// (ascent_urgency) where an own city can spare the ware, never before kHomeFirstMinutes.
+    [[nodiscard]] std::uint64_t run_urgency(const AiPlayer& p, const City& c, std::uint8_t w,
+                                            std::uint32_t target) const;
+    /// P3.13, the log only: a run that goes to `chosen` for a rise's store.
     void log_ascent_run(const AiPlayer& p, const City& chosen, std::uint64_t chosen_need) const;
     /// What a source city keeps of `w` for itself beyond its use (supply_source, own_spare's reserve).
     [[nodiscard]] std::uint32_t supply_reserve(std::uint8_t w) const;

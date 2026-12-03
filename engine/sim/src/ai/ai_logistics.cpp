@@ -915,7 +915,7 @@ std::vector<std::uint8_t> Engine::supply_wares(const AiPlayer& p, const City& ho
         const std::uint32_t keep = *target;
         const std::uint8_t food = m_buildings.food_ware();
         std::ranges::stable_sort(wares, {}, [&](std::uint8_t w) {
-            const std::uint64_t urgency = supply_urgency(home, w, keep);
+            const std::uint64_t urgency = run_urgency(p, home, w, keep);
             const bool hungry = w == food && urgency < std::uint64_t{kHomeFirstMinutes} * 256;
             return std::pair{hungry ? 0 : 1, urgency};
         });
@@ -1294,7 +1294,7 @@ std::uint64_t Engine::supply_need(AiPlayer& p, const City& c, std::uint8_t only)
         if (only != 0 && w != only) {
             continue;
         }
-        const std::uint64_t urgency = supply_urgency(c, w, target);
+        const std::uint64_t urgency = run_urgency(p, c, w, target);
         if (urgency == kNoUrgency) {
             break;
         }
@@ -1364,60 +1364,56 @@ City* Engine::supply_destination(AiPlayer& p, City& home) {
 }
 
 void Engine::log_ascent_run(const AiPlayer& p, const City& chosen, std::uint64_t chosen_need) const {
-    // P3.13 (the log): the city and ware a run would serve first if a rise's store counted
-    // (ascent_urgency), against the city and urgency supply_destination chose; once a goods minute
-    // a player, and only where the choice would change. Whether a source has the ware is not asked.
-    if (!logging()) {
-        return;
-    }
-    const City* home = p.home_valid ? city(p.home_island, p.home_city) : nullptr;
-    if (home == nullptr) {
+    // P3.13 (the log): a run that goes where it goes for a rise's store (run_urgency below
+    // supply_urgency for the ware that set the need); once a goods minute a player.
+    if (!logging() || chosen_need == kNoUrgency) {
         return;
     }
     std::uint32_t target = 0;
-    const std::vector<std::uint8_t> wares = supply_wares(p, *home, &target);
-    const City* best = nullptr;
-    std::uint8_t best_ware = 0;
-    std::uint64_t best_urgency = chosen_need;
-    for (const City* own_c : view(p).own_cities()) {
-        const City& c = *own_c;
-        if (!c.warehouse_x || population(c) == 0) {
+    const std::vector<std::uint8_t> wares = supply_wares(p, chosen, &target);
+    for (const std::uint8_t w : wares) {
+        const std::uint64_t base = supply_urgency(chosen, w, target);
+        const std::uint64_t run = run_urgency(p, chosen, w, target);
+        if (run != chosen_need || run >= base) {
             continue;
         }
-        for (const std::uint8_t w : wares) {
-            if (const std::uint64_t u = ascent_urgency(p, c, w); u < best_urgency) {
-                best = &c;
-                best_ware = w;
-                best_urgency = u;
-            }
+        const std::uint64_t t = now_ms();
+        std::uint64_t& last = m_runs_logged[p.player];
+        if (last != 0 && t - last < kGoodsMinuteMs) {
+            return;
         }
-    }
-    if (best == nullptr || best == &chosen) {
+        last = t;
+        log(p, "ascent run city %u/%u ware %u urgency %llu base %llu stock %u", chosen.island, chosen.index,
+            unsigned{w}, static_cast<unsigned long long>(run),
+            static_cast<unsigned long long>(base == kNoUrgency ? 0 : base), unsigned{chosen.stock(w)});
         return;
     }
-    const std::uint64_t t = now_ms();
-    std::uint64_t& last = m_runs_logged[p.player];
-    if (last != 0 && t - last < kGoodsMinuteMs) {
-        return;
+}
+
+std::uint64_t Engine::run_urgency(const AiPlayer& p, const City& c, std::uint8_t w, std::uint32_t target) const {
+    // Open1602 (P3.13): for the supply runs of an improved computer, a city whose stock never piles
+    // up to the store a rise waits for (ascent_urgency) is urgent too, where an own city on another
+    // island has the ware to spare (own_spare), and never before a city that runs short of a ware
+    // within kHomeFirstMinutes: that city keeps the run.
+    const std::uint64_t base = supply_urgency(c, w, target);
+    if (!rivals()) {
+        return base;
     }
-    last = t;
-    // An own city on another island that could give the ware (own_spare, as supply_source asks it).
-    std::uint32_t spare = 0;
-    const City* from = nullptr;
+    const std::uint64_t ascent = ascent_urgency(p, c, w);
+    if (ascent == kNoUrgency) {
+        return base;
+    }
+    bool spare = false;
     for (const City* own_c : view(p).own_cities()) {
-        if (own_c->island == best->island) {
-            continue;
-        }
-        if (const std::uint32_t give = own_spare(*own_c, best_ware, supply_reserve(best_ware), is_home(p, *own_c));
-            give > spare) {
-            spare = give;
-            from = own_c;
+        if (own_c->island != c.island && own_spare(*own_c, w, supply_reserve(w), is_home(p, *own_c)) != 0) {
+            spare = true;
+            break;
         }
     }
-    log(p, "ascent run city %u/%u ware %u urgency %llu stock %u instead of city %u/%u need %llu source %d/%d spare %u",
-        best->island, best->index, unsigned{best_ware}, static_cast<unsigned long long>(best_urgency),
-        unsigned{best->stock(best_ware)}, chosen.island, chosen.index, static_cast<unsigned long long>(chosen_need),
-        from != nullptr ? int{from->island} : -1, from != nullptr ? int{from->index} : -1, spare);
+    if (!spare) {
+        return base;
+    }
+    return std::min(base, std::max(ascent, std::uint64_t{kHomeFirstMinutes} * 256));
 }
 
 bool Engine::food_runs_out(AiPlayer& p) {
@@ -1454,7 +1450,7 @@ bool Engine::home_supply_route(AiPlayer& p, Ship& s, City& home) {
             if (classic() && home.stock(w) >= target) {
                 continue;
             }
-            if (!own_home && supply_urgency(home, w, target) == kNoUrgency) {
+            if (!own_home && run_urgency(p, home, w, target) == kNoUrgency) {
                 break;  // another city gets only what runs out there (the wares come most urgent first)
             }
             std::uint16_t price = 0;

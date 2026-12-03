@@ -72,3 +72,4 @@ kHelpKey | engine/sim/src/ai/ai_state.hpp | derived from: one byte per PlayerId,
 256 | engine/sim/src/ai/ai_state.hpp | derived from: the values of one byte (PlayerId is std::uint8_t), kHelpKey
 2 | engine/sim/src/ai/ai_tables.hpp | derived from: the existing 2 of slot_fail, in kNoSiteLevel
 256 | engine/sim/src/ai/ai_planner.cpp | derived from: the fixed-point scale of supply_urgency and stock_lasts (minutes x 256), which ascent_urgency returns in
+256 | engine/sim/src/ai/ai_logistics.cpp | derived from: the fixed-point scale of supply_urgency and stock_lasts (minutes x 256), as supply_destination compares kHomeFirstMinutes * 256; run_urgency keeps that floor
