@@ -1180,9 +1180,13 @@ private:
     [[nodiscard]] std::uint32_t goods_ahead(PlayerId owner, std::uint8_t w) const;
     /// Whether the goods of class `k` are made and in store for the houses to rise into it.
     [[nodiscard]] bool ascent_ready(AiPlayer& p, const City& c, std::size_t k);
-    /// P3.12: what the owner's cities would make of `w` beyond their use to fill the store a held
-    /// rise asks (ascent_ready, at full supply), spread over the budget's horizon (1/32 t a minute).
-    [[nodiscard]] std::uint32_t goods_fill(PlayerId owner, std::uint8_t w) const;
+    /// The store of good `w` that ascent_ready asks of city `c` for a rise into class `k` (1/32 t):
+    /// kAscentStockMinutes of its use after the rise, at least 10 t, at most a quarter of the Kontor.
+    [[nodiscard]] std::uint64_t ascent_store(const City& c, std::size_t k, std::uint8_t w) const;
+    /// P3.12: what the player's cities would make of `w` beyond their use to fill the store a rise
+    /// asks where the ware's supply is full but its stock below the store, spread over the budget's
+    /// horizon (1/32 t a minute); worked out from the cities as they are.
+    [[nodiscard]] std::uint32_t goods_fill(const AiPlayer& p, std::uint8_t w) const;
     /// P3.12, the log only: the fields luxury() would plant for `good` with goods_fill.
     void log_ascent_fill(const AiPlayer& p, const City& c, const CityPlan& r, std::uint8_t slot, std::uint8_t good,
                          std::uint32_t want, std::uint32_t with_fill, std::uint32_t per, std::int64_t upkeep) const;
@@ -1957,10 +1961,6 @@ private:
     /// need_public's last held line by island, city and slot: the gate and its ware (only the log).
     mutable std::map<std::tuple<std::uint16_t, std::uint8_t, std::uint8_t>, std::pair<const char*, unsigned>>
         m_held_logged;
-    /// P3.12: rises held on store at full supply, by player, island, city and ware: the gap to the
-    /// store and the game ms of the last hold (goods_fill reads those of the last goods minute).
-    std::map<std::tuple<PlayerId, std::uint16_t, std::uint8_t, std::uint8_t>, std::pair<std::uint64_t, std::uint64_t>>
-        m_ascent_holds;
     /// P3.12: log_ascent_fill's last line by player, island, city and good (game ms; only the log).
     mutable std::map<std::tuple<PlayerId, std::uint16_t, std::uint8_t, std::uint8_t>, std::uint64_t> m_fills_logged;
     /// Player and city attack_ok passes over for towers out of the fleet's reach (only the log).
