@@ -1139,8 +1139,22 @@ bool Engine::first_need(AiPlayer& p, const City& c, const CityPlan& r, std::int3
         }
         return false;
     };
-    for (const StageNeed& n : needs) {
+    // P3.2 (the log): a public building that lets houses rise into a class, never asked by
+    // need_public in this pass: its stage need waits for gold (`when`), or an earlier need of the
+    // order found something to do first (later).
+    const auto unasked = [&](const StageNeed& n, const char* why) {
+        if (!logging() || !rivals() || n.kind != StageNeed::Kind::Public) {
+            return;
+        }
+        if (const ComputerSlot* def = computer_slot(slots(), n.slot);
+            def != nullptr && def->kind == ComputerSlot::Kind::Public) {
+            log_public_held(p, c, n.slot, gate_class(*def), why, 0);
+        }
+    };
+    for (auto it = needs.begin(); it != needs.end(); ++it) {
+        const StageNeed& n = *it;
         if (!holds(n.when)) {
+            unasked(n, "when");
             continue;
         }
         bool found = false;
@@ -1228,6 +1242,9 @@ bool Engine::first_need(AiPlayer& p, const City& c, const CityPlan& r, std::int3
                 CityVisits& v = visits_of(p, c);
                 v.hold_kind = static_cast<std::uint8_t>(static_cast<std::uint8_t>(n.kind) + 1);
                 v.hold_slot = n.slot;
+            }
+            for (auto later = it + 1; later != needs.end(); ++later) {
+                unasked(*later, "later");
             }
             return true;
         }
@@ -3192,6 +3209,20 @@ bool Engine::service_gap(const City& c, const ComputerSlot& def) const {
     return doctor_gap(lacking, def.min_houses);
 }
 
+bool Engine::log_public_held(const AiPlayer& p, const City& c, std::uint8_t which, std::size_t gate, const char* why,
+                             unsigned ware) const {
+    if (gate == 0) {
+        return false;
+    }
+    auto [it, fresh] = m_held_logged.try_emplace(std::tuple{c.island, c.index, which}, why, ware);
+    if (!fresh && std::string_view(it->second.first) == why && it->second.second == ware) {
+        return false;
+    }
+    it->second = {why, ware};
+    log(p, "city %u/%u: public %u for class %zu held %s ware %u", c.island, c.index, unsigned{which}, gate, why, ware);
+    return true;
+}
+
 bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool cov) {
     // A public building while fewer than n stand or houses lack it.
     City* c = current_city(p);
@@ -3222,21 +3253,9 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
     // P3.2: why a public building that lets houses rise into a class (gate_class) is not placed,
     // each time the gate changes; "free" once it passes them all. Only the log.
     const std::size_t gate = logging() ? gate_class(*def) : 0;
-    const auto key = std::tuple{c->island, c->index, which};
-    const auto held = [&](const char* why, unsigned ware) {
-        if (gate == 0) {
-            return false;
-        }
-        auto [it, fresh] = m_held_logged.try_emplace(key, why, ware);
-        if (!fresh && std::string_view(it->second.first) == why && it->second.second == ware) {
-            return false;
-        }
-        it->second = {why, ware};
-        log(p, "city %u/%u: public %u for class %zu held %s ware %u", c->island, c->index, unsigned{which}, gate, why,
-            ware);
-        return true;
-    };
+    const auto held = [&](const char* why, unsigned ware) { return log_public_held(p, *c, which, gate, why, ware); };
     if (!(s.count < n || (r->flags & def->flag) == 0)) {
+        held("counted", 0);
         return false;
     }
     if (s.attempts >= 2) {

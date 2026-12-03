@@ -1098,6 +1098,10 @@ private:
     /// `grow`: with the numbers `grown` by the city's land (houses: `houses_wanted`).
     bool first_need(AiPlayer& p, const City& c, const CityPlan& r, std::int32_t money, std::span<const StageNeed> needs,
                     bool grow = false);
+    /// need_public's held line (only the log): why the public building of slot `which` that lets
+    /// houses rise into class `gate` is not placed, each time the reason changes; false if unchanged.
+    bool log_public_held(const AiPlayer& p, const City& c, std::uint8_t which, std::size_t gate, const char* why,
+                         unsigned ware) const;
     void unload_ship(AiPlayer& p, City& c);
     bool colony_luxury(AiPlayer& p, const City& c, const CityPlan& r, std::uint32_t tiles_per_field);
     /// The luxury fields a colony plants by the highest stage the player reached (colony_luxury,
