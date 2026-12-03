@@ -2098,10 +2098,13 @@ std::uint32_t Engine::demand_ahead(const City& c, std::uint8_t w) const {
     return static_cast<std::uint32_t>(std::min<std::uint64_t>(sum, 0xFFFFFFFFU));
 }
 
+std::uint64_t Engine::ascent_cap(const City& c) noexcept {
+    return c.capacity / 4;
+}
+
 std::uint64_t Engine::ascent_store(const City& c, std::size_t k, std::uint8_t w) const {
     const std::uint64_t use = std::uint64_t{demand(c, w)} + ascent_extra(c, k, w);
-    const std::uint64_t cap = c.capacity / 4;
-    return std::min<std::uint64_t>(std::max<std::uint64_t>(10 * kTon, kAscentStockMinutes * use), cap);
+    return std::min<std::uint64_t>(std::max<std::uint64_t>(10 * kTon, kAscentStockMinutes * use), ascent_cap(c));
 }
 
 std::uint32_t Engine::goods_fill(const AiPlayer& p, std::uint8_t w) const {
@@ -2205,7 +2208,7 @@ bool Engine::ascent_ready(AiPlayer& p, const City& c, std::size_t k) {
             continue;
         }
         const std::uint64_t store = ascent_store(c, k, w);
-        const std::uint64_t cap = c.capacity / 4;
+        const std::uint64_t cap = ascent_cap(c);
         if (c.stock(w) < store) {
             return false;
         }

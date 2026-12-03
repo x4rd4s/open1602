@@ -1182,6 +1182,8 @@ private:
     [[nodiscard]] bool ascent_ready(AiPlayer& p, const City& c, std::size_t k);
     /// The store of good `w` that ascent_ready asks of city `c` for a rise into class `k` (1/32 t):
     /// kAscentStockMinutes of its use after the rise, at least 10 t, at most a quarter of the Kontor.
+    /// The most ascent_ready asks of a city in store of a good: a quarter of its Kontor.
+    [[nodiscard]] static std::uint64_t ascent_cap(const City& c) noexcept;
     [[nodiscard]] std::uint64_t ascent_store(const City& c, std::size_t k, std::uint8_t w) const;
     /// P3.12: what the player's cities would make of `w` beyond their use to fill the store a rise
     /// asks where the ware's supply is full but its stock below the store, spread over the budget's
