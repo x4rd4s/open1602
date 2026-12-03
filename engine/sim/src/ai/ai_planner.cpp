@@ -2105,12 +2105,14 @@ std::uint32_t Engine::goods_fill(PlayerId owner, std::uint8_t w) const {
     const std::uint64_t t = now_ms();
     std::uint64_t gap = 0;
     for (const auto& [key, hold] : m_ascent_holds) {
-        if (std::get<0>(key) == owner && std::get<3>(key) == w && t - hold.second < kGoodsMinuteMs) {
+        const auto& [who, island, index, ware] = key;
+        if (who == owner && ware == w && t - hold.second < kGoodsMinuteMs) {
             gap = std::max(gap, hold.first);
         }
     }
     const std::uint64_t h = std::max<std::uint64_t>(m_world.balance().ai_budget_horizon_minutes, 1);
-    return static_cast<std::uint32_t>(std::min<std::uint64_t>((gap + h - 1) / h, 0xFFFFFFFFU));
+    return static_cast<std::uint32_t>(
+        std::min<std::uint64_t>((gap + h - 1) / h, std::numeric_limits<std::uint32_t>::max()));
 }
 
 void Engine::log_ascent_fill(const AiPlayer& p, const City& c, const CityPlan& r, std::uint8_t slot, std::uint8_t good,
@@ -3676,13 +3678,14 @@ bool Engine::luxury(AiPlayer& p, std::uint32_t n, bool exclusive) {
         }
         // At most two beyond the order in a city, so that the fields do not take its houses' land.
         std::uint32_t want = n;
+        const std::uint32_t most = n + 2;
         // What its cities will lack once their houses rise (goods_ahead): the goods are made before.
         const std::uint32_t lacking = rivals() ? goods_ahead(p.player, crop.good) : 0;
         if (lacking != 0) {
             const assets::BuildingType* b = producer(crop.good, crop.field);
             const std::uint32_t per = b != nullptr ? std::max<std::uint32_t>(made_per_minute(*c, *b), 1) : 0;
             if (per != 0) {
-                want = std::max(want, std::min(r->slots[crop.slot].count + (lacking + per - 1) / per, n + 2));
+                want = std::max(want, std::min(r->slots[crop.slot].count + (lacking + per - 1) / per, most));
             }
         }
         // P3.12, the log only for now: the fields a surplus to fill a held rise's store would add.
@@ -3691,7 +3694,7 @@ bool Engine::luxury(AiPlayer& p, std::uint32_t n, bool exclusive) {
             const std::uint32_t per = b != nullptr ? std::max<std::uint32_t>(made_per_minute(*c, *b), 1) : 0;
             if (per != 0) {
                 const std::uint32_t with_fill =
-                    std::max(want, std::min(r->slots[crop.slot].count + (lacking + fill + per - 1) / per, n + 2));
+                    std::max(want, std::min(r->slots[crop.slot].count + (lacking + fill + per - 1) / per, most));
                 if (with_fill > want) {
                     log_ascent_fill(p, *c, *r, crop.slot, crop.good, want, with_fill, per, crop.upkeep);
                 }
