@@ -2166,6 +2166,50 @@ void Engine::log_ascent_fill(const AiPlayer& p, const City& c, const CityPlan& r
         static_cast<long long>(b.net),
         static_cast<long long>(
             upkeep * (std::int64_t{with_fill} - std::int64_t{std::max<std::uint32_t>(want, r.slots[slot].count)}) * h));
+    // Where the good goes: its workshops' state now (working, short of raw, switched off; raw and
+    // goods inside) and the city's flows of the good and its raw over the horizon.
+    const IslandMap& map = island_of(c.island).map;
+    std::uint8_t raw = 0;
+    unsigned shops_now = 0;
+    unsigned working = 0;
+    unsigned starved = 0;
+    unsigned off = 0;
+    unsigned raw_in = 0;
+    unsigned goods_in = 0;
+    for (const Production& pr : m_world.productions()) {
+        if (!pr.used || pr.island != c.island || !map.contains(pr.x, pr.y)) {
+            continue;
+        }
+        const MapCell& cell = map.top(pr.x, pr.y);
+        const assets::BuildingType* shop =
+            cell.city == c.index && !cell.empty() ? m_buildings.by_sprite(cell.sprite) : nullptr;
+        if (shop == nullptr || shop->ware != good || shop->raw_ware == 0) {
+            continue;
+        }
+        raw = shop->raw_ware;
+        ++shops_now;
+        working += pr.working() ? 1U : 0U;
+        starved += pr.idle_cycles != 0 ? 1U : 0U;
+        off += pr.enabled ? 0U : 1U;
+        raw_in += pr.raw;
+        goods_in += pr.stock;
+    }
+    const auto hm = static_cast<std::uint32_t>(h);
+    const FlowTotals g = c.ledger.totals(good, hm);
+    const FlowTotals rw = c.ledger.totals(raw, hm);
+    const auto f = [](const FlowTotals& sums, GoodsFlow k) { return static_cast<unsigned long long>(sums.of(k)); };
+    log(p,
+        "ascent flow city %u/%u good %u minutes %u produced %llu bought %llu shipped_in %llu residents %llu "
+        "shipped_out %llu sold %llu lost %llu construction %llu stock %u cap %llu raw %u raw_produced %llu "
+        "raw_shipped_in %llu raw_bought %llu raw_to_shops %llu raw_shipped_out %llu raw_sold %llu raw_stock %u "
+        "shops %u working %u starved %u off %u raw_inside %u goods_inside %u",
+        c.island, c.index, unsigned{good}, g.minutes, f(g, GoodsFlow::Produced), f(g, GoodsFlow::Bought),
+        f(g, GoodsFlow::ShippedIn), f(g, GoodsFlow::Residents), f(g, GoodsFlow::ShippedOut), f(g, GoodsFlow::Sold),
+        f(g, GoodsFlow::Lost), f(g, GoodsFlow::Construction), unsigned{c.stock(good)},
+        static_cast<unsigned long long>(ascent_cap(c)), unsigned{raw}, f(rw, GoodsFlow::Produced),
+        f(rw, GoodsFlow::ShippedIn), f(rw, GoodsFlow::Bought), f(rw, GoodsFlow::Workshops),
+        f(rw, GoodsFlow::ShippedOut), f(rw, GoodsFlow::Sold), unsigned{c.stock(raw)}, shops_now, working, starved, off,
+        raw_in, goods_in);
 }
 
 std::uint32_t Engine::goods_ahead(PlayerId owner, std::uint8_t w) const {
