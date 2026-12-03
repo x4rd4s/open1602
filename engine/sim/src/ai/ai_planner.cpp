@@ -2098,6 +2098,54 @@ std::uint32_t Engine::demand_ahead(const City& c, std::uint8_t w) const {
     return static_cast<std::uint32_t>(std::min<std::uint64_t>(sum, 0xFFFFFFFFU));
 }
 
+std::uint32_t Engine::goods_fill(PlayerId owner, std::uint8_t w) const {
+    // Open1602 (P3.12): the largest gap to the store of a rise held at full supply in the last goods
+    // minute, spread over the budget's horizon: a surplus that fills it within the span the budget
+    // weighs a build's pay back, not a doubled output for good.
+    const std::uint64_t t = now_ms();
+    std::uint64_t gap = 0;
+    for (const auto& [key, hold] : m_ascent_holds) {
+        if (std::get<0>(key) == owner && std::get<3>(key) == w && t - hold.second < kGoodsMinuteMs) {
+            gap = std::max(gap, hold.first);
+        }
+    }
+    const std::uint64_t h = std::max<std::uint64_t>(m_world.balance().ai_budget_horizon_minutes, 1);
+    return static_cast<std::uint32_t>(std::min<std::uint64_t>((gap + h - 1) / h, 0xFFFFFFFFU));
+}
+
+void Engine::log_ascent_fill(const AiPlayer& p, const City& c, const CityPlan& r, std::uint8_t slot, std::uint8_t good,
+                             std::uint32_t want, std::uint32_t with_fill, std::uint32_t per,
+                             std::int64_t upkeep) const {
+    // P3.12 (the log): the fields goods_fill would add, the workshops for the good in the plan, the
+    // player's net a minute and what the extra fields cost over the horizon; once a goods minute a
+    // city and good.
+    if (!logging()) {
+        return;
+    }
+    const std::uint64_t t = now_ms();
+    std::uint64_t& last = m_fills_logged[{p.player, c.island, c.index, good}];
+    if (last != 0 && t - last < kGoodsMinuteMs) {
+        return;
+    }
+    last = t;
+    std::uint32_t shops = 0;
+    for (const ComputerSlot& k : slots()) {
+        if (k.kind == ComputerSlot::Kind::Producer && k.ware == good && k.raw != 0) {
+            shops += r.slots[k.number].count;
+        }
+    }
+    const Budget b = gold_budget(p);
+    const std::int64_t h = m_world.balance().ai_budget_horizon_minutes;
+    log(p,
+        "ascent fill city %u/%u good %u fill %u ahead %u per %u fields %u want %u with_fill %u shops %u made %u "
+        "used %u gold %lld net %lld extra_upkeep_h %lld",
+        c.island, c.index, unsigned{good}, goods_fill(p.player, good), goods_ahead(p.player, good), per,
+        r.slots[slot].count, want, with_fill, shops, supply(c, good), demand(c, good),
+        static_cast<long long>(player(p).money), static_cast<long long>(b.net),
+        static_cast<long long>(
+            upkeep * (std::int64_t{with_fill} - std::int64_t{std::max<std::uint32_t>(want, r.slots[slot].count)}) * h));
+}
+
 std::uint32_t Engine::goods_ahead(PlayerId owner, std::uint8_t w) const {
     // Open1602: goods_short with the rise of the classes to come (demand_ahead): an improved
     // rival makes its goods before its houses rise, not once its new citizens go without.
@@ -2142,6 +2190,11 @@ bool Engine::ascent_ready(AiPlayer& p, const City& c, std::size_t k) {
         const std::uint64_t store =
             std::min<std::uint64_t>(std::max<std::uint64_t>(10 * kTon, kAscentStockMinutes * use), cap);
         if (c.stock(w) < store) {
+            // Open1602 (P3.12): held while its people get the ware in full: the supply comes at the
+            // rate of its use and the stock never piles up; noted for goods_fill.
+            if (rivals() && view(p).own_need_supply(c, w) >= assets::kFullSupply) {
+                m_ascent_holds[{p.player, c.island, c.index, w}] = {store - c.stock(w), now_ms()};
+            }
             return false;
         }
         std::uint64_t used = 0;
@@ -3630,6 +3683,18 @@ bool Engine::luxury(AiPlayer& p, std::uint32_t n, bool exclusive) {
             const std::uint32_t per = b != nullptr ? std::max<std::uint32_t>(made_per_minute(*c, *b), 1) : 0;
             if (per != 0) {
                 want = std::max(want, std::min(r->slots[crop.slot].count + (lacking + per - 1) / per, n + 2));
+            }
+        }
+        // P3.12, the log only for now: the fields a surplus to fill a held rise's store would add.
+        if (const std::uint32_t fill = rivals() ? goods_fill(p.player, crop.good) : 0; fill != 0) {
+            const assets::BuildingType* b = producer(crop.good, crop.field);
+            const std::uint32_t per = b != nullptr ? std::max<std::uint32_t>(made_per_minute(*c, *b), 1) : 0;
+            if (per != 0) {
+                const std::uint32_t with_fill =
+                    std::max(want, std::min(r->slots[crop.slot].count + (lacking + fill + per - 1) / per, n + 2));
+                if (with_fill > want) {
+                    log_ascent_fill(p, *c, *r, crop.slot, crop.good, want, with_fill, per, crop.upkeep);
+                }
             }
         }
         if (r->slots[crop.slot].count >= want || home->stock(crop.good) >= cap || crop.upkeep >= budget) {
