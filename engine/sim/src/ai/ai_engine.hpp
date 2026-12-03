@@ -1191,6 +1191,8 @@ private:
     [[nodiscard]] std::uint64_t ascent_urgency(const AiPlayer& p, const City& c, std::uint8_t w) const;
     /// P3.13, the log only: where supply_destination would send the run if ascent_urgency counted.
     void log_ascent_run(const AiPlayer& p, const City& chosen, std::uint64_t chosen_need) const;
+    /// What a source city keeps of `w` for itself beyond its use (supply_source, own_spare's reserve).
+    [[nodiscard]] std::uint32_t supply_reserve(std::uint8_t w) const;
     /// P3.13, the log only: a Kontor offers `w` above `keep` while an own city waits for its store.
     void log_ascent_sale(const AiPlayer& p, const City& c, std::uint8_t w, std::uint32_t keep) const;
     /// A good of class `k` without an own source: none made and little in store (0 for none).

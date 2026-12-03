@@ -787,12 +787,18 @@ bool Engine::kontor_known(const AiPlayer& p, const City& c) const {
     return city_known(p, c);
 }
 
+std::uint32_t Engine::supply_reserve(std::uint8_t w) const {
+    // What a source city keeps of a ware for itself beyond its use: building materials 28 t, the
+    // rest 5 t.
+    const auto& m = m_buildings.materials();
+    return (w == m.tools || w == m.bricks || w == m.wood) ? 28 * kTon : 5 * kTon;
+}
+
 std::optional<std::size_t> Engine::supply_source(AiPlayer& p, std::uint16_t home_island, std::uint8_t w,
                                                  std::uint16_t* price, const City* to) {
     // An own city on another island with goods to spare, else the cheapest Kontor
     // of a partner with a trade treaty.
-    const auto& m = m_buildings.materials();
-    const std::uint32_t reserve = (w == m.tools || w == m.bricks || w == m.wood) ? 28 * kTon : 5 * kTon;
+    const std::uint32_t reserve = supply_reserve(w);
     const auto& cities = m_world.cities();
     if (rivals()) {
         // Open1602: an improved computer weighs the way. Its nearest own city with goods to spare,
@@ -1395,9 +1401,23 @@ void Engine::log_ascent_run(const AiPlayer& p, const City& chosen, std::uint64_t
         return;
     }
     last = t;
-    log(p, "ascent run city %u/%u ware %u urgency %llu stock %u instead of city %u/%u need %llu", best->island,
-        best->index, unsigned{best_ware}, static_cast<unsigned long long>(best_urgency),
-        unsigned{best->stock(best_ware)}, chosen.island, chosen.index, static_cast<unsigned long long>(chosen_need));
+    // An own city on another island that could give the ware (own_spare, as supply_source asks it).
+    std::uint32_t spare = 0;
+    const City* from = nullptr;
+    for (const City* own_c : view(p).own_cities()) {
+        if (own_c->island == best->island) {
+            continue;
+        }
+        if (const std::uint32_t give = own_spare(*own_c, best_ware, supply_reserve(best_ware), is_home(p, *own_c));
+            give > spare) {
+            spare = give;
+            from = own_c;
+        }
+    }
+    log(p, "ascent run city %u/%u ware %u urgency %llu stock %u instead of city %u/%u need %llu source %d/%d spare %u",
+        best->island, best->index, unsigned{best_ware}, static_cast<unsigned long long>(best_urgency),
+        unsigned{best->stock(best_ware)}, chosen.island, chosen.index, static_cast<unsigned long long>(chosen_need),
+        from != nullptr ? int{from->island} : -1, from != nullptr ? int{from->index} : -1, spare);
 }
 
 bool Engine::food_runs_out(AiPlayer& p) {
@@ -1471,8 +1491,7 @@ bool Engine::home_supply_route(AiPlayer& p, Ship& s, City& home) {
                     amount = std::min(amount, partner_spare(p, m_world.cities()[*src], w));
                 } else {
                     // no more than the city can spare (own_spare), so that it does not run dry
-                    const auto& m = m_buildings.materials();
-                    const std::uint32_t reserve = (w == m.tools || w == m.bricks || w == m.wood) ? 28 * kTon : 5 * kTon;
+                    const std::uint32_t reserve = supply_reserve(w);
                     const City& from = m_world.cities()[*src];
                     amount = std::min(amount, own_spare(from, w, reserve, is_home(p, from)));
                 }
