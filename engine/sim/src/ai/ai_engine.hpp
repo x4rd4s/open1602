@@ -1195,6 +1195,9 @@ private:
                                             std::uint32_t target) const;
     /// P3.13, the log only: a run that goes to `chosen` for a rise's store.
     void log_ascent_run(const AiPlayer& p, const City& chosen, std::uint64_t chosen_need) const;
+    /// P3.13 (the log): while an own ship lies idle, the city that holds a rise most urgently and
+    /// the first step that keeps a run from it.
+    void log_ascent_idle(AiPlayer& p, std::uint32_t idle);
     /// What a source city keeps of `w` for itself beyond its use (supply_source, own_spare's reserve).
     [[nodiscard]] std::uint32_t supply_reserve(std::uint8_t w) const;
     /// P3.13, the log only: a Kontor offers `w` above `keep` while an own city waits for its store.
@@ -1972,6 +1975,8 @@ private:
         m_held_logged;
     /// P3.13: log_ascent_run's last line by player (game ms; only the log).
     mutable std::map<PlayerId, std::uint64_t> m_runs_logged;
+    /// P3.13: log_ascent_idle's last line by player (game ms; only the log).
+    std::map<PlayerId, std::uint64_t> m_idle_logged;
     /// P3.13: log_ascent_sale's last line by player, island, city and ware (game ms; only the log).
     mutable std::map<std::tuple<PlayerId, std::uint16_t, std::uint8_t, std::uint8_t>, std::uint64_t> m_sales_logged;
     /// Player and city attack_ok passes over for towers out of the fleet's reach (only the log).

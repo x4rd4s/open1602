@@ -337,6 +337,10 @@ void Engine::logistics(AiPlayer& p) {
         const bool spare = rivals() && std::ranges::any_of(own_ships(p), [&](const Ship* s) {
                                return ship_idle(p, *s) && !s->for_sale;
                            });
+        if (spare && logging()) {
+            log_ascent_idle(p, static_cast<std::uint32_t>(std::ranges::count_if(
+                                   own_ships(p), [&](const Ship* s) { return ship_idle(p, *s) && !s->for_sale; })));
+        }
         const bool enough = static_cast<std::int32_t>(own_ships(p).size()) >= p.fleet_target;
         const bool bought = !enough && !spare && buy_ship(p);
         if ((!p.yard_valid && (enough || bought)) || (!enough && spare)) {
@@ -1388,6 +1392,72 @@ void Engine::log_ascent_run(const AiPlayer& p, const City& chosen, std::uint64_t
             static_cast<unsigned long long>(base == kNoUrgency ? 0 : base), unsigned{chosen.stock(w)});
         return;
     }
+}
+
+void Engine::log_ascent_idle(AiPlayer& p, std::uint32_t idle) {
+    // P3.13 (the log): while an own ship lies idle, the city and ware that hold a rise most urgently
+    // (ascent_urgency), the store's gap, and the first step that keeps a run from it; once a goods
+    // minute a player.
+    const std::uint64_t t = now_ms();
+    std::uint64_t& last = m_idle_logged[p.player];
+    if (last != 0 && t - last < kGoodsMinuteMs) {
+        return;
+    }
+    const City* held = nullptr;
+    std::uint8_t ware = 0;
+    std::uint64_t urgency = kNoUrgency;
+    for (const City* own_c : view(p).own_cities()) {
+        for (std::size_t w = 1; w < own_c->goods.size(); ++w) {
+            const auto ww = static_cast<std::uint8_t>(w);
+            if (const std::uint64_t u = ascent_urgency(p, *own_c, ww); u < urgency) {
+                held = own_c;
+                ware = ww;
+                urgency = u;
+            }
+        }
+    }
+    if (held == nullptr) {
+        return;
+    }
+    last = t;
+    const City& c = *held;
+    std::uint64_t gap = 0;
+    for (std::size_t k = 1; k < m_buildings.resident_classes().size(); ++k) {
+        if (ascent_extra(c, k, ware) != 0 && c.stock(ware) < ascent_store(c, k, ware)) {
+            gap = std::max(gap, ascent_store(c, k, ware) - c.stock(ware));
+        }
+    }
+    std::uint32_t target = 0;
+    const std::vector<std::uint8_t> wares = supply_wares(p, c, &target);
+    bool other = false;
+    bool same = false;
+    bool producer = false;
+    for (const City* own_c : view(p).own_cities()) {
+        if (own_c == &c) {
+            continue;
+        }
+        producer = producer || supply(*own_c, ware) != 0;
+        if (own_spare(*own_c, ware, supply_reserve(ware), is_home(p, *own_c)) != 0) {
+            (own_c->island == c.island ? same : other) = true;
+        }
+    }
+    const char* reason = "open";
+    if (std::ranges::count(wares, ware) == 0) {
+        reason = "not_in_list";
+    } else if (!other) {
+        reason = same ? "spare_same_island" : producer ? "producer_below_reserve" : "no_own_producer";
+    } else if (std::uint16_t price = 0; const auto src = supply_source(p, c.island, ware, &price, &c)) {
+        const City& from = m_world.cities()[*src];  // ai-view: gesehen: supply_source's city, own or a known Kontor
+        if (std::ranges::count(routed_wares(p, 0, c), ware) >=
+            supply_ships_for(p, c, ware, *src, sail_seconds(p, city_point(c), city_point(from)))) {
+            reason = "ships_cap";
+        }
+    } else {
+        reason = "source_refused";
+    }
+    log(p, "ascent idle city %u/%u ware %u urgency %llu gap %llu t stock %u reason %s ships %u", c.island, c.index,
+        unsigned{ware}, static_cast<unsigned long long>(urgency), static_cast<unsigned long long>(gap / kTon),
+        unsigned{c.stock(ware)}, reason, idle);
 }
 
 std::uint64_t Engine::run_urgency(const AiPlayer& p, const City& c, std::uint8_t w, std::uint32_t target) const {
