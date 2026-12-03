@@ -2176,7 +2176,7 @@ void Engine::log_ascent_fill(const AiPlayer& p, const City& c, const CityPlan& r
     unsigned off = 0;
     unsigned raw_in = 0;
     unsigned goods_in = 0;
-    for (const Production& pr : m_world.productions()) {
+    for (const Production& pr : m_world.productions()) {  // ai-view: eigen: the own city's workshops (log only)
         if (!pr.used || pr.island != c.island || !map.contains(pr.x, pr.y)) {
             continue;
         }
