@@ -113,8 +113,9 @@ struct WorldSettings {
     std::uint8_t difficulty = 0;        ///< 0..3: ore, crops and treasures as the original's levels
     Starts starts = Starts::Spread;
     /// Islands with a gold vein. 0: as the original's plans for the level, scaled with the islands
-    /// and players, plus one within reach of every start that has none. Otherwise exactly this many,
-    /// one vein each, as far as the islands have free mountains; the starts get theirs first.
+    /// and players, at least one per player, plus one within reach of every start that has none.
+    /// Otherwise exactly this many, one vein each, as far as the islands have free mountains; the
+    /// starts get theirs first.
     std::uint8_t gold_islands = 0;
     Shapes shapes = Shapes::Templates;
     Landscape landscape;

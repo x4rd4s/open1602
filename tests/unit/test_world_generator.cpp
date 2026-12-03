@@ -1464,6 +1464,35 @@ TEST_CASE("world generator: a fixed number of gold islands, the starts' first") 
     CHECK(std::count_if(w->islands.begin(), w->islands.end(), has_gold) == 5);
 }
 
+TEST_CASE("world generator: an own world with gold as planned has a gold island per player, also all at one place") {
+    const auto& fake = full_game();
+    const auto templates = sim::island_templates(fake.game, buildings());
+    REQUIRE(!templates.empty());
+    // Few veins in the plan: the passes alone give far fewer gold islands than players.
+    for (const auto starts : {sim::WorldSettings::Starts::Together, sim::WorldSettings::Starts::Spread}) {
+        for (std::uint64_t seed = 1; seed <= 3; ++seed) {
+            sim::WorldSettings settings;
+            settings.seed = seed;
+            settings.players = 10;
+            settings.width = 1000;
+            settings.height = 700;
+            settings.starts = starts;
+            settings.shapes = sim::WorldSettings::Shapes::Own;
+            settings.landscape.veins = 10;
+            auto plan = sim::plan_world(settings, templates);
+            REQUIRE(plan.ok());
+            std::vector<std::string> warnings;
+            auto w = sim::generate_islands(scenario(standard_plan()), *plan, fake.game, buildings(), {}, &warnings);
+            REQUIRE(w.ok());
+            CHECK(warnings.empty());
+            const auto gold_islands = std::count_if(w->islands.begin(), w->islands.end(), [](const auto& g) {
+                return std::any_of(g.deposits.begin(), g.deposits.end(), [](const auto& d) { return d.ware == kGold; });
+            });
+            CHECK(gold_islands >= 10);
+        }
+    }
+}
+
 TEST_CASE("world generator: more gold islands than free mountains are reported, not invented") {
     const auto& fake = full_game();
     const auto templates = sim::island_templates(fake.game, buildings());

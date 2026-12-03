@@ -281,6 +281,12 @@ public:
     void use_climates(std::span<const Climate> climates) { m_climates = climates; }
     /// Gives up between islands with ErrorCode::Cancelled once this is set (WorldStart::stop).
     void use_stop(std::shared_ptr<const std::atomic<bool>> stop) { m_stop = std::move(stop); }
+    /// An own world of `players` players: with gold as planned, at least one gold island each, also
+    /// when all start at one place; and gold goes only to islands with a free mountain.
+    void use_own_world(std::uint32_t players) {
+        m_own_world = true;
+        m_players = players;
+    }
 
 private:
     void warn(std::string text) {
@@ -323,7 +329,8 @@ private:
     void fair_starts();
     bool give_start_gold(const StartArea& start, const std::vector<Slot*>& near);
     void reserve_start_gold();
-    void top_up_gold();
+    /// Gold on islands without it until `wanted` islands have gold.
+    void top_up_gold(std::uint32_t wanted);
     [[nodiscard]] std::uint32_t gold_islands() const;
     [[nodiscard]] std::vector<Slot*> in_reach(const StartArea& start) const;
 
@@ -359,6 +366,8 @@ private:
     std::vector<std::string>* m_warnings;
     std::vector<StartArea> m_starts;  ///< own worlds (world_plan.hpp): the players' start areas
     std::uint8_t m_gold_islands = 0;  ///< own worlds: exactly this many islands with gold (0: as planned)
+    bool m_own_world = false;         ///< use_own_world
+    std::uint32_t m_players = 0;      ///< use_own_world: at least this many gold islands as planned
     WorldSettings::Shapes m_shapes = WorldSettings::Shapes::Templates;  ///< own worlds: island shapes
     std::uint64_t m_shape_seed = 0;
     /// Which islands of a mixed world get their own shape: a stream of its own, so that the
@@ -1189,6 +1198,11 @@ void Generator::place_ores() {
             for (const Try& t : tries) {
                 candidates =
                     ore_candidates(t.ware, t.type, t.mountains, t.min_size, t.max_size, t.max_crops, t.max_same);
+                if (m_own_world && ware == ware::kGold) {
+                    // The test counts mountains, not free ones: in an own world an island whose
+                    // mountains are taken would lose the unit, so the next try looks further.
+                    std::erase_if(candidates, [&](const Slot* s) { return mountains(*s, search, true).empty(); });
+                }
                 if (!candidates.empty()) {
                     break;
                 }
@@ -1579,10 +1593,10 @@ void Generator::reserve_start_gold() {
     }
 }
 
-void Generator::top_up_gold() {
-    // A fixed number of gold islands: units the main passes lost go to islands without gold, the
-    // larger classes first, as the passes would.
-    while (gold_islands() < m_gold_islands) {
+void Generator::top_up_gold(std::uint32_t wanted) {
+    // Units the main passes lost go to islands without gold, the larger classes first, as the
+    // passes would.
+    while (gold_islands() < wanted) {
         std::vector<std::pair<Slot*, Mountain>> spots;
         for (const bool little : {false, true}) {
             for (Slot* s : m_by_number) {
@@ -1598,7 +1612,15 @@ void Generator::top_up_gold() {
             }
         }
         if (spots.empty()) {
-            warn("only " + std::to_string(gold_islands()) + " of " + std::to_string(m_gold_islands) +
+            // The second iron vein of an island without gold makes room (gold is rarer than iron).
+            for (Slot* s : m_by_number) {
+                if (s->deposits.count == 2 && s->deposits.ware(0) == ware::kOre && s->deposits.ware(1) == ware::kOre) {
+                    spots.emplace_back(s, Mountain{s->deposits.x(1), s->deposits.y(1)});
+                }
+            }
+        }
+        if (spots.empty()) {
+            warn("only " + std::to_string(gold_islands()) + " of " + std::to_string(wanted) +
                  " gold islands: no free mountain left");
             return;
         }
@@ -1923,12 +1945,15 @@ annokit::core::Result<GeneratedWorld> Generator::run(const assets::ChunkFile& sc
     }
     hand_out_crops();
     place_ores();
+    if (m_own_world && m_gold_islands == 0) {
+        top_up_gold(m_players);  // before the treasures, which would take the free slots
+    }
     place_treasures();
     if (!m_starts.empty()) {
         fair_starts();
     }
     if (m_gold_islands != 0) {
-        top_up_gold();
+        top_up_gold(m_gold_islands);
     }
     if (guarantee_wanted) {
         guarantee();
@@ -2133,6 +2158,7 @@ annokit::core::Result<GeneratedWorld> generate_islands(const assets::ChunkFile& 
     Generator generator(plan.plan, game, buildings, random, warnings,
                         plan.shared_start ? std::vector<StartArea>{} : plan.starts, plan.gold_islands, plan.shapes,
                         plan.seed, plan.own_islands, plan.landscape);
+    generator.use_own_world(static_cast<std::uint32_t>(plan.starts.size()));
     generator.use_package_islands(start.package_islands);
     generator.use_climates(start.climates);
     generator.use_stop(start.stop);

@@ -143,7 +143,8 @@ struct GeneratedWorld {
 
 /// Makes the islands of an own world plan (world_plan.hpp) with Open1602's generator from
 /// `start.seed`: the original's content passes, then every start area gets the same (iron on the
-/// home island before the passes, all six crops and a gold vein within reach after them). The
+/// home island before the passes, all six crops and a gold vein within reach after them; with gold
+/// as planned at least one gold island per player, also when all start at one place). The
 /// rest of `scenario` (players, ships, timers) is kept; its own plan, if any, is replaced.
 [[nodiscard]] annokit::core::Result<GeneratedWorld> generate_islands(
     const assets::ChunkFile& scenario, const WorldPlan& plan, const assets::GameDirectory& game,
