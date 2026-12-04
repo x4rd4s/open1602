@@ -2093,8 +2093,9 @@ TEST_CASE("ai: a farm leaves the trees of the city's woodcutter standing (S-122)
     // A woodcutter in the wood west of the Kontor and a tobacco plantation next to it, both on the
     // road the computer lays from its Kontor. The original plants the tobacco over the woodcutter's
     // trees; the woodcutter then lacks trees and its fields go round. Pastures do the same with
-    // their grass.
-    const auto fields_in_reach = [] {
+    // their grass. Open1602's improved computer still fells the trees of the plantation's first two
+    // rings, which stand between the farmer and the fields behind them (feedback 19).
+    const auto fields_in_reach = [](bool near) {
         Game g;
         g.buildings = make_buildings(
             // Woodcutter, tobacco plantation, a tobacco field growing and ripe.
@@ -2126,14 +2127,17 @@ TEST_CASE("ai: a farm leaves the trees of the city's woodcutter standing (S-122)
                 const std::int32_t dy = std::max({18 - y, 0, y - 19});
                 const sim::MapCell& c = map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
                 const assets::BuildingType* b = c.empty() ? nullptr : g.buildings.by_sprite(c.sprite);
-                if (dx <= circle[static_cast<std::size_t>(dy)] && b != nullptr && (b->id == 20703 || b->id == 20704)) {
+                const std::int32_t ring = std::max({40 - x, x - 41, 18 - y, y - 19});
+                if (dx <= circle[static_cast<std::size_t>(dy)] && b != nullptr && (b->id == 20703 || b->id == 20704) &&
+                    (ring <= 2) == near) {
                     ++fields;
                 }
             }
         }
         return fields;
     };
-    CHECK(fields_in_reach() == 0);  // the original plants 39 of them at once
+    CHECK(fields_in_reach(false) == 0);  // the original plants 39 of them at once
+    CHECK(fields_in_reach(true) > 0);
 }
 
 TEST_CASE("ai: a farm without room for its fields moves where moving is allowed (Rules::moving)") {
