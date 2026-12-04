@@ -732,6 +732,59 @@ TEST_CASE("ai arena: improved computers that like each other become allies, the 
     }
 }
 
+TEST_CASE("ai arena: an improved computer's alliance offer stands through a dip in the mood, not a fall") {
+    // Withdrawn at half the offer's mood, a mood swinging with trade had it offered again and
+    // again, with a message each time.
+    Arena a;
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    sim::Diplomacy& d = a.world.diplomacy();
+    run(s, 60'000);
+    REQUIRE(d.relation(kFirst, kSecond).peace == sim::Treaty::Signed);
+    // Holds each one's mood for the other at `target` by the damage it remembers.
+    const auto hold = [&](std::int32_t target) {
+        for (const auto& [x, y] : {std::pair{kFirst, kSecond}, std::pair{kSecond, kFirst}}) {
+            sim::Relation& r = d.relation(x, y);
+            const std::int32_t mood = d.mood(a.world, x, y, 0, a.world.time_ms());
+            const std::int64_t damage = std::int64_t{r.damage} + 4 * std::int64_t{mood - target};
+            r.damage = static_cast<std::uint32_t>(std::clamp<std::int64_t>(damage, 0, 400));
+        }
+    };
+    hold(5);
+    REQUIRE(d.set_alliance(a.world, kFirst, kSecond, sim::Treaty::Offered, a.world.time_ms()));
+    for (int step = 0; step < 18; ++step) {
+        hold(5);
+        run(s, 10'000);
+    }
+    CHECK(d.relation(kFirst, kSecond).alliance == sim::Treaty::Offered);
+    for (int step = 0; step < 18; ++step) {
+        hold(-30);
+        run(s, 10'000);
+    }
+    REQUIRE(d.relation(kFirst, kSecond).alliance == sim::Treaty::None);
+    // Withdrawn, it offers that partner no alliance for an hour, even when it likes it again; the
+    // pause outlasts a save.
+    CHECK(s.computers().state_version() == 20);
+    const std::vector<std::uint8_t> bytes = saved(s.computers());
+    annokit::core::ByteReader in(bytes);
+    sim::ComputerPlayers computers(s);
+    REQUIRE(computers.load(in, 20).ok());
+    CHECK(saved(computers) == bytes);
+    const auto offered_within = [&](int minutes) {
+        for (int step = 0; step < minutes * 6; ++step) {
+            hold(5);  // the second offers nothing
+            d.relation(kFirst, kSecond).damage = 0;
+            d.relation(kFirst, kSecond).tribute = 20'000;
+            run(s, 10'000);
+            if (d.relation(kFirst, kSecond).alliance == sim::Treaty::Offered) {
+                return true;
+            }
+        }
+        return false;
+    };
+    CHECK(!offered_within(55));
+    CHECK(offered_within(15));
+}
+
 TEST_CASE("ai arena: an improved computer remembers an ally's ask for help through a save, the original's none") {
     // P1.8: the ask is how it learns of its ally's war (Strategy::help_asks, state 19).
     for (const bool classic : {false, true}) {
