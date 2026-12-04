@@ -65,6 +65,18 @@ const assets::BuildingType* ripe_record(const assets::BuildingTable& buildings,
     return next != nullptr && next->prod_kind == prod::kRipe ? next : nullptr;
 }
 
+const assets::BuildingType* own_grass(const assets::BuildingTable& buildings,
+                                      const assets::BuildingType& ground) noexcept {
+    if (ground.kind != kind::kGround) {
+        return nullptr;
+    }
+    if (ground.prod_kind == prod::kRipe) {
+        return ground.ware == ware::kGrass ? &ground : nullptr;
+    }
+    const assets::BuildingType* grass = ripe_record(buildings, ground);
+    return grass != nullptr && grass->ware == ware::kGrass ? grass : nullptr;
+}
+
 const assets::BuildingType* growing_record(const assets::BuildingTable& buildings,
                                            const assets::BuildingType& ripe) noexcept {
     if (ripe.prod_kind != prod::kRipe || ripe.record == 0) {

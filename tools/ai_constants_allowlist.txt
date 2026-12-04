@@ -72,3 +72,4 @@ kHelpKey | engine/sim/src/ai/ai_state.hpp | derived from: one byte per PlayerId,
 256 | engine/sim/src/ai/ai_state.hpp | derived from: the values of one byte (PlayerId is std::uint8_t), kHelpKey
 2 | engine/sim/src/ai/ai_tables.hpp | derived from: the existing 2 of slot_fail, in kNoSiteLevel
 kFieldsClearRings | engine/sim/src/ai/ai_engine.hpp | derived from: the feedback 19 triage (K3, distance 1 to 2 from the farm), the rings a farm's worker crosses first to the fields behind; a choice, not a table value, measured in pFB19
+32 | engine/sim/src/ai/ai_planner.cpp | derived from: the former floor of chosen_tax, 4 steps of 8 below the normal rate (96), kept when the step became the player's 4

@@ -60,13 +60,15 @@ public:
         c.show_mark(m_panel, kShipHeading.name, NameTarget::of(*ship));
         m_panel.set_no_select(kName, !can_rename(c.world(), c.local, NameTarget::of(*ship)));
         const bool moving = !ship->target.empty() || ship->motion.path_index < ship->motion.path.size();
-        for (const std::int32_t id : {kCannonsDown, kPatrol, kWhiteFlag, kDump}) {
+        for (const std::int32_t id : {kPatrol, kWhiteFlag, kDump}) {
             m_panel.set_visible(id, own);
         }
-        // A spectator reads every ship's health and cannons, as its holds in the ship window.
-        for (const std::int32_t id : {kCannons, kHealthFrame, kHealth, kHealthHover}) {
+        // A spectator reads every ship's health and cannons, as its holds in the ship window; the
+        // cannon button shows the cannons' picture for it but takes no click.
+        for (const std::int32_t id : {kCannonsDown, kCannons, kHealthFrame, kHealth, kHealthHover}) {
             m_panel.set_visible(id, own || spectating(c));
         }
+        m_panel.set_no_select(kCannonsDown, !own);
         m_panel.set_visible(kStop, own && moving);
         m_panel.set_disabled(kCannonsDown, ship->cannons == 0);
         m_panel.set_text(kCannons, std::to_string(ship->cannons));

@@ -1177,3 +1177,26 @@ TEST_CASE("ai war plan: an improved computer ends its war once it could not sett
     CHECK(!war_left(0, false));  // broke for a colony: the war ends
     CHECK(war_left(0, true));    // the original's computers: as before
 }
+
+TEST_CASE("ai landing: enemy soldiers inside an improved computer's city raise the army it arms to") {
+    // Feedback 19 (K7): cavalry burnt a computer's city while it recruited nothing more; the armies
+    // elsewhere set its target, the intruders did not. The same soldier just outside the city, in
+    // sight all the same, against one on the market.
+    const auto target = [](std::int32_t y) {
+        Coast a;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        for (std::int32_t k = 0; k < 4; ++k) {  // its own guard: more than the 1.5 times the human's one soldier
+            a.add(kComputer, 2 * (10 + 26) + k, 2 * (10 + 20), 0);
+        }
+        a.add(kHuman, 2 * (10 + 18), 2 * (10 + y), 0);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        return engine.army_target_for(p);
+    };
+    CHECK(target(14) > target(18));  // on the market (4 x 3), two tiles below it
+}

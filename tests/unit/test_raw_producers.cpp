@@ -187,6 +187,11 @@ TEST_CASE("growth: classes and record chains of crops") {
     CHECK(sim::ripe_record(buildings, *buildings.by_id(kWheatWithered)) == nullptr);
     CHECK(sim::crop_ware(buildings, *buildings.by_id(kWheatGrowing)) == kGrain);
     CHECK(sim::crop_ware(buildings, *buildings.by_id(kGround)) == 0);
+    // A pasture's grass on a ground is that ground's own grown grass (desert stays desert).
+    CHECK(sim::own_grass(buildings, *buildings.by_id(kGrassGrowing)) == buildings.by_id(kGrassRipe));
+    CHECK(sim::own_grass(buildings, *buildings.by_id(kGrassRipe)) == buildings.by_id(kGrassRipe));
+    CHECK(sim::own_grass(buildings, *buildings.by_id(kWheatGrowing)) == nullptr);
+    CHECK(sim::own_grass(buildings, *buildings.by_id(kGround)) == nullptr);
 }
 
 TEST_CASE("growth: a withered field without an entry gets one until it shows its last stage") {

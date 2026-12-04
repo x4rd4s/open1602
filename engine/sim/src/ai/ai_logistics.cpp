@@ -291,6 +291,23 @@ void Engine::logistics(AiPlayer& p) {
             log(p, "ship %u: strikes the white flag and sails on", s->id);
         }
     }
+    // Open1602 (feedback 19, K10): every other ship of an improved computer strikes its white flag
+    // too once no pirate is near, with its order and mission as they were. A ship that surrendered
+    // and was never plundered keeps its order's target, so it looked busy to every picker and lay
+    // under the flag for good; a ship on a mission was skipped by the missions while held.
+    if (rivals()) {
+        for (Ship* s : own_ships(p)) {
+            if (s->held && !s->sinking && !s->route.active && !pirate_near(*s)) {
+                ShipCommand flag;
+                flag.player = p.player;
+                flag.ship = s->id;
+                flag.op = ShipCommand::Op::WhiteFlag;
+                flag.on = false;
+                execute(flag);
+                log(p, "ship %u: strikes the white flag, no pirate near", s->id);
+            }
+        }
+    }
     bool healthy = false;
     City* home = home_city(p);
     if ((home == nullptr || p.cities == 0) && !p.yard_valid) {

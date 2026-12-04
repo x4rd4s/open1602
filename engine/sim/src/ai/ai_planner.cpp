@@ -444,11 +444,13 @@ bool Engine::tax_broke(const AiPlayer& p) const {
 }
 
 std::uint8_t Engine::chosen_tax(const City& c, std::size_t k, bool broke, std::int64_t money) const {
-    // As high as class `k` stays fully content with a step to spare, so growth never stops for it.
+    // As high as class `k` stays fully content, as a player sets it while the face still smiles:
+    // growth goes on, and the next step would stop it. The step is the player's (+/- in the city
+    // window); the rate is looked at again on every plan, so a falling supply lowers it at once.
     // Short of money, a class that is fully supplied pays up to where it is just content enough not
     // to move out; with money to spare, a class short of goods pays less so that it still grows.
     constexpr std::uint8_t kNormal = 128;
-    constexpr std::uint8_t kStep = 8;
+    constexpr std::uint8_t kStep = 4;
     constexpr std::uint8_t kStable = 112;  // above the 107 below which houses lose people
     const assets::ResidentClass& resident_class = m_buildings.resident_classes()[k];
     const auto content = [&](std::uint32_t rate) {
@@ -456,12 +458,12 @@ std::uint8_t Engine::chosen_tax(const City& c, std::size_t k, bool broke, std::i
     };
     std::uint32_t rate = CityOrder::kMinTax;
     for (std::uint32_t r = CityOrder::kMinTax; r <= CityOrder::kMaxTax; r += kStep) {
-        if (content(r + kStep) >= kFullSupply) {
+        if (content(r) >= kFullSupply) {
             rate = r;
         }
     }
     if (rate < kNormal) {
-        rate = money >= 4000 ? std::max<std::uint32_t>(rate, kNormal - 4 * kStep) : kNormal;
+        rate = money >= 4000 ? std::max<std::uint32_t>(rate, kNormal - 32) : kNormal;
     }
     if (broke) {
         for (std::uint32_t r = rate + kStep; r <= CityOrder::kMaxTax; r += kStep) {
@@ -3306,7 +3308,13 @@ bool Engine::processing(AiPlayer& p) {
         const std::uint32_t want =
             k->process_round_up ? (from + k->process_per - 1) / k->process_per : from / k->process_per;
         if (r->slots[k->number].count < want) {
-            return need(p, k->number, want);
+            // Open1602 (feedback 19, K8): an improved computer goes on to the next workshop when this
+            // one waits (no site, its tries spent, its store full); the original stops at the first,
+            // and a workshop that could not be built kept the tobacco works behind it from ever coming.
+            const bool asked = need(p, k->number, want);
+            if (asked || classic()) {
+                return asked;
+            }
         }
     }
     return false;
