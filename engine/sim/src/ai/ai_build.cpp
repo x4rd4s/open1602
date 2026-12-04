@@ -288,6 +288,14 @@ bool Engine::bare_ground_planted(const AiPlayer& p, const Tile& t, std::int32_t 
                                bare && tile_fertile_at(m_world, m_buildings, p.island, field_ware, x, y, 0));
 }
 
+bool Engine::gaps_affordable(const AiPlayer& p, std::uint8_t field_ware, std::int32_t fields) const {
+    // The budget's room for a farm's worth of fields, as any build: their gold now, nothing a minute.
+    const assets::BuildingType* ripe = producer(field_ware, 0);
+    Commitment plan;
+    plan.cost = ripe != nullptr ? std::int64_t{ripe->build_cost.money} * fields : 0;
+    return ripe != nullptr && can_commit(p, plan, Spend::Building);
+}
+
 void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1,
                          std::int32_t rings_n, std::uint8_t field_ware, std::uint8_t radius) {
     // Fields in rings around the farm, inside its reach, on ruins, meadows and trees.
@@ -335,7 +343,9 @@ void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int
                 !bare_ground_planted(p, tl, x, y, field_ware)) {
                 continue;
             }
-            if (tl.ware == ware::kTree && in_wood_reach(woods, x, y)) {
+            // Open1602: the improved computer fells the trees of the first two rings all the same, as
+            // trees amid the fields keep the farmer from the fields behind them (feedback 19).
+            if (tl.ware == ware::kTree && (classic() || r > kFieldsClearRings) && in_wood_reach(woods, x, y)) {
                 continue;
             }
             const std::uint32_t variants = std::max<std::uint32_t>(base->rand_count, 1);
@@ -1123,17 +1133,20 @@ void Engine::join_yard(AiPlayer& p, std::int32_t x, std::int32_t y) {
 
 void Engine::mine_roads(AiPlayer& p, const City& c) {
     // The carts fetch a mine's goods over open ground too, only slower; a road to it is what a
-    // player lays, and the mine's last piece of road could be refused when it was built. Not a
-    // quarry: the stonemason fetches its stone, no cart comes for it.
+    // player lays, and the mine's last piece of road could be refused when it was built. A fisher's
+    // hut likewise: its stub road comes after the hut and fails on gold, and carts do not pass the
+    // woods it often stands in (feedback 19). Not a quarry: the stonemason fetches its stone, no
+    // cart comes for it.
     if (!rivals()) {
         return;
     }
-    for (const Production& pr : m_world.productions()) {  // ai-view: eigen: the own city's mines
+    for (const Production& pr : m_world.productions()) {  // ai-view: eigen: the own city's mines and fishers
         if (!pr.used || pr.island != c.island) {
             continue;
         }
         const auto at = building_at(m_world, m_buildings, pr.island, TilePos{pr.x, pr.y});
-        if (!at || at->city != c.index || at->type == nullptr || at->type->prod_kind != prod::kMine) {
+        if (!at || at->city != c.index || at->type == nullptr ||
+            (at->type->prod_kind != prod::kMine && at->type->prod_kind != prod::kFisher)) {
             continue;
         }
         std::vector<BuildItem> road;
@@ -1158,8 +1171,8 @@ void Engine::mine_roads(AiPlayer& p, const City& c) {
                 std::ranges::count_if(road, [&](const BuildItem& t) { return zone.valid && in_zone(zone, t.x, t.y); });
         }
         const std::size_t placed = build(p, std::move(road), false);
-        log(p, "mine at %d,%d without road: %zu of %zu road tiles placed, %td in the town zone", at->origin.x,
-            at->origin.y, placed, want, in_town);
+        log(p, "%s at %d,%d without road: %zu of %zu road tiles placed, %td in the town zone",
+            at->type->prod_kind == prod::kMine ? "mine" : "fisher", at->origin.x, at->origin.y, placed, want, in_town);
         return;
     }
 }
@@ -2030,6 +2043,11 @@ void Engine::sweep(AiPlayer& p) {
             } else if (fields < need || !road) {
                 demolish_tile(p, x, y);
                 ++cleared;
+            } else if (rivals() && t.raw != ware::kTree && gaps_affordable(p, t.raw, need)) {
+                // Open1602: the improved computer plants the gaps a full farm still has once its
+                // budget allows, not only below 14 fields (feedback 19: fields first planted as far
+                // as the gold went stayed half empty). Not a woodcutter, whose trees take meadow.
+                fill_fields(p, x, y, x1, y1, t.type->radius, t.raw, t.type->radius);
             }
             continue;
         }

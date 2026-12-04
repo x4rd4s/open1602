@@ -134,6 +134,9 @@ inline constexpr std::int32_t kStepMs = 50;
 inline constexpr std::int32_t kPirateStepMs = 10'000;
 /// Rings searched for a woodcutter whose reach covers a tile (no building reaches farther).
 inline constexpr std::int32_t kWoodcutterReach = 16;
+/// Rings around a farm whose trees its fields take even in a woodcutter's reach (improved only):
+/// a tree there stands between the farmer and the fields behind it (feedback 19).
+inline constexpr std::int32_t kFieldsClearRings = 2;
 /// Pushes a city visit allows: with fewer than three cities, and with more.
 inline constexpr std::int32_t kBudgetFew = 16;
 inline constexpr std::int32_t kBudgetMany = 8;
@@ -1842,6 +1845,8 @@ private:
     /// The city's own woodcutters whose reach may cover a tile within `n` rings of the rectangle.
     [[nodiscard]] std::vector<WoodReach> woodcutters_near(AiPlayer& p, std::int32_t x0, std::int32_t y0,
                                                           std::int32_t x1, std::int32_t y1, std::int32_t n);
+    /// Whether the budget allows `fields` fields of `field_ware` (the sweep's refill of a full farm).
+    [[nodiscard]] bool gaps_affordable(const AiPlayer& p, std::uint8_t field_ware, std::int32_t fields) const;
     void fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1,
                      std::int32_t rings_n, std::uint8_t field_ware, std::uint8_t radius);
     void slot_built(AiPlayer& p, std::uint8_t slot);
