@@ -1562,6 +1562,15 @@ private:
     /// Open1602 (feedback 16, K5): the soldiers the war lacks for its next city (Strategy::war_party)
     /// while that city still stands and is the target's; 0 otherwise.
     [[nodiscard]] std::uint32_t war_party_lacking(const AiPlayer& p) const;
+    /// Whether castle `b` on `island` is `owner`'s and holds a trained unit.
+    [[nodiscard]] bool trained_in(const CostBuilding& b, PlayerId owner, std::uint16_t island) const;
+    /// Whether one of `owner`'s castles on `island` holds a trained unit.
+    [[nodiscard]] bool castle_ready(PlayerId owner, std::uint16_t island) const;
+    /// Whether soldier `s` stands on a tile of one of `owner`'s cities.
+    [[nodiscard]] bool in_city_of(PlayerId owner, const Soldier& s) const;
+    /// Open1602 (feedback 19, K7, rivals): the weighted strength of the hostile soldiers that stand in
+    /// p's cities; 0 for the original's computers.
+    [[nodiscard]] std::uint32_t intruder_strength(const AiPlayer& p) const;
     /// Whether p sees b at least as strong as itself: View::strength of both.
     [[nodiscard]] bool stronger(const AiPlayer& p, PlayerId b) const;
     /// The original's computers and an improved one on the hardest level count every unit of

@@ -496,6 +496,35 @@ TEST_CASE("ai: a computer's ship under the white flag gets its next job, which s
     CHECK(!g.world.ship(id)->held);
 }
 
+TEST_CASE("ai: an improved computer's ship that surrendered and was never plundered strikes its flag and sails on") {
+    // Feedback 19 (K10): the surrender stops the ship but keeps its order's target; without a plunder
+    // the ship looked under way to every picker and kept its white flag for good.
+    Game g;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    found_city(g, s, 30'000);
+    sim::City* home = nullptr;
+    for (const sim::City& c : g.world.cities()) {
+        if (c.owner == kComputer) {
+            home = g.world.city(c.island, c.index);
+        }
+    }
+    REQUIRE(home != nullptr);
+    sim::Ship& ship = g.world.ships().front();
+    REQUIRE(ship.owner == kComputer);
+    const sim::WorldIsland& isl = g.world.islands()[home->island];
+    ship.place(isl.x + 48, isl.y + *home->warehouse_y);
+    ship.route = sim::TradeRoute{};
+    ship.target = sim::Target::city_of(home->island, home->index);
+    ship.motion.path.clear();
+    ship.motion.path_index = 0;
+    ship.held = true;
+    const std::uint32_t id = ship.id;
+    CHECK(run_until(s, 60'000, [&] {
+        const sim::Ship* now = g.world.ship(id);
+        return now != nullptr && !now->held;
+    }));
+}
+
 TEST_CASE("ai: the original's computer players (Rules::bugs.classic_ai) found their city too") {
     Game g;
     sim::Rules rules;
@@ -3063,8 +3092,8 @@ TEST_CASE("ai: a computer's growing home city builds a castle, the original's on
 
 TEST_CASE("ai: an improved computer raises the taxes its content inhabitants bear, the original's never") {
     // A class that asks for half of a good the city has plenty of stays content far above the
-    // normal rate: the improved computer raises it as far as the class stays fully content, with
-    // a step to spare; the original's computers keep the normal rate.
+    // normal rate: the improved computer raises it as far as the class stays fully content, as a
+    // player does while the face smiles (no step to spare); the original's computers keep the normal rate.
     const auto rate = [](bool original) {
         Game g;
         assets::ResidentClass settlers;
@@ -3100,6 +3129,11 @@ TEST_CASE("ai: an improved computer raises the taxes its content inhabitants bea
             return false;
         });
         CHECK(city->satisfaction[0] == sim::kFullSupply);
+        // The player's next step (+4) would leave the class less than fully content.
+        if (!original && highest + 4 <= sim::CityOrder::kMaxTax) {
+            CHECK(sim::satisfaction_of(*city, g.buildings.resident_classes()[0],
+                                       static_cast<std::uint8_t>(highest + 4)) < sim::kFullSupply);
+        }
         return highest;
     };
     CHECK(rate(true) == 128);

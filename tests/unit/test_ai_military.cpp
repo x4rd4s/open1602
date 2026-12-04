@@ -804,6 +804,37 @@ TEST_CASE("ai military: soldiers defend their own city before they go for an ene
     CHECK(a.soldiers(kHuman).empty());
 }
 
+TEST_CASE("ai military: trained units leave the castle at once to meet intruders in the city") {
+    // Feedback 19 (K6): with its army at its cap the recruiting kept the trained units inside, and
+    // the defence used only soldiers already out, while enemy cavalry burnt the city.
+    Island a;
+    a.build(kKontor, 10, 8, kComputer, 0);
+    a.claim(0, 0, 30, 19, kComputer, 0);
+    a.build(kCastle, 20, 8, kComputer, 0);
+    a.world.city(0, 0)->inhabitants = {0};  // no room for an army: the recruiting releases nobody
+    for (sim::CostBuilding& c : a.world.cost_buildings()) {
+        for (int k = 0; k < 2; ++k) {
+            sim::CastleSlot slot;
+            slot.figure = kSword;
+            slot.armed = true;
+            slot.health = 20 * 32;
+            c.slots.push_back(slot);
+        }
+    }
+    a.add(kHuman, 2 * (10 + 25), 2 * (10 + 16));
+    a.war();
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    run(s, 10'000);
+    for (const sim::CostBuilding& c : a.world.cost_buildings()) {
+        CHECK(c.slots.empty());
+    }
+    std::size_t hunting = 0;
+    for (const sim::Soldier* soldier : a.soldiers(kComputer)) {
+        hunting += soldier->target.kind == sim::Target::Kind::Soldier ? 1U : 0U;
+    }
+    CHECK(hunting == 2);
+}
+
 TEST_CASE("ai military: a computer keeps an army by its inhabitants with nobody armed, the original's none") {
     // 160 inhabitants: four swordsmen's strength at one per 40 ([computer_military]), room for 10.
     const auto trained = [](bool rivals) {

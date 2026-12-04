@@ -33,6 +33,11 @@ namespace o1602::sim {
 /// The growing record before a ripe one, nullptr if `ripe` is no crop.
 [[nodiscard]] const assets::BuildingType* growing_record(const assets::BuildingTable& buildings,
                                                          const assets::BuildingType& ripe) noexcept;
+/// The grass a pasture's field is on ground tile `ground`: the ripe grass of the ground's own kind
+/// (the grass grown back on that very ground), so that desert stays desert and does not turn into a
+/// green meadow; nullptr where that ground grows no grass of its own.
+[[nodiscard]] const assets::BuildingType* own_grass(const assets::BuildingTable& buildings,
+                                                    const assets::BuildingType& ground) noexcept;
 /// The withered record after a ripe one (fields and plantations; trees, grass and fish have
 /// none), nullptr if there is none.
 [[nodiscard]] const assets::BuildingType* withered_record(const assets::BuildingTable& buildings,

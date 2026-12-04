@@ -915,11 +915,12 @@ private:
                 m_ship.set_slider(kPriceSlider, 0, ship.sale_factor, sim::ShipCommand::kMaxSaleFactor);
             }
         }
-        // A spectator reads every ship's health and cannons too, without the button to take one off.
-        for (const std::int32_t id : {kHealthFrame, kHealth, kHealthHover, kCannons}) {
+        // A spectator reads every ship's health and cannons too; the cannon button shows the cannons'
+        // picture for it but takes no click.
+        for (const std::int32_t id : {kHealthFrame, kHealth, kHealthHover, kCannons, kCannonsDown}) {
             m_ship.set_visible(id, own || spectating(c));
         }
-        m_ship.set_visible(kCannonsDown, own);
+        m_ship.set_no_select(kCannonsDown, !own);
         m_ship.set_slider(kHealth, 0, static_cast<std::int32_t>(std::uint64_t{health} * 1000 / max_health), 1000);
         m_ship.set_text(kCannons, std::to_string(ship.cannons));
         m_ship.set_disabled(kCannonsDown, ship.cannons == 0);
