@@ -476,6 +476,11 @@ inline constexpr std::uint32_t kSheepFarm = 21515;
 inline constexpr std::uint32_t kBigOreMountain = 21108;  ///< IDFELS+7: the mountain a volcano is
 inline constexpr std::uint32_t kRuin = 22601;            ///< IDRUINE: the first ruin record
 inline constexpr std::uint32_t kMeadow = 22722;          ///< IDWEIDE+21: what demolished forest becomes
+/// The swamp marks among the ground (IDBODEN+20..25 and +80..89): ground a player may build on,
+/// without the meadow's grass ware.
+[[nodiscard]] constexpr bool swamp(std::uint32_t building) noexcept {
+    return (building >= 20121 && building <= 20126) || (building >= 20181 && building <= 20190);
+}
 /// A ground record and the Randwachs (percent) Open1602 gives it.
 struct GroundGrowth {
     std::uint32_t id = 0;

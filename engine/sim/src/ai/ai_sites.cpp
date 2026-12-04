@@ -1483,7 +1483,7 @@ bool Engine::farm_room(AiPlayer& p, const assets::BuildingType& b, std::int32_t 
     }
     rings(p, RingFilter::Own, x0, y0, x1, y1, b.radius,
           [&](const Tile& t, std::int32_t x, std::int32_t y, std::int32_t d) {
-              if (t.ware == raw || (t.ware == 0 && t.kind == kind::kRuin) || t.ware == ware::kGrass ||
+              if (t.ware == raw || (t.ware == 0 && t.kind == kind::kRuin) || t.ware == ware::kGrass || swamp_spot(t) ||
                   (t.ware == ware::kTree && ((!classic() && d < kFieldsClearRings) || !in_wood_reach(woods, x, y)))) {
                   ++n;
               }

@@ -288,6 +288,12 @@ bool Engine::bare_ground_planted(const AiPlayer& p, const Tile& t, std::int32_t 
                                bare && tile_fertile_at(m_world, m_buildings, p.island, field_ware, x, y, 0));
 }
 
+bool Engine::swamp_spot(const Tile& t) const {
+    // Open1602: the improved computer plants on swamp as a player may (feedback 19); the original
+    // takes only ruins, meadow and trees.
+    return !classic() && t.kind == kind::kGround && t.ware == 0 && id::swamp(t.type->id);
+}
+
 bool Engine::gaps_affordable(const AiPlayer& p, std::uint8_t field_ware, std::int32_t fields) const {
     // The budget's room for a farm's worth of fields, as any build: their gold now, nothing a minute.
     const assets::BuildingType* ripe = producer(field_ware, 0);
@@ -340,7 +346,7 @@ void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int
                 continue;
             }
             if (!((tl.ware == 0 && tl.kind == kind::kRuin) || tl.ware == ware::kGrass || tl.ware == ware::kTree) &&
-                !bare_ground_planted(p, tl, x, y, field_ware)) {
+                !bare_ground_planted(p, tl, x, y, field_ware) && !swamp_spot(tl)) {
                 continue;
             }
             // Open1602: the improved computer fells the trees of the first two rings all the same, as
