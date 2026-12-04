@@ -71,3 +71,4 @@ kStateWithHelpAsks | engine/sim/src/ai/ai_state.hpp | derived from: the name of 
 kHelpKey | engine/sim/src/ai/ai_state.hpp | derived from: one byte per PlayerId, so ally * 256 + enemy keys a help ask
 256 | engine/sim/src/ai/ai_state.hpp | derived from: the values of one byte (PlayerId is std::uint8_t), kHelpKey
 2 | engine/sim/src/ai/ai_tables.hpp | derived from: the existing 2 of slot_fail, in kNoSiteLevel
+32 | engine/sim/src/ai/ai_planner.cpp | derived from: the former floor of chosen_tax, 4 steps of 8 below the normal rate (96), kept when the step became the player's 4
