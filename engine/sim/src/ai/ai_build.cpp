@@ -329,6 +329,8 @@ void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int
         woods = woodcutters_near(p, x0, y0, x1, y1, rings_n);
     }
     std::vector<BuildItem> items;
+    std::int32_t felled = 0;  // for the log: trees in a woodcutter's reach taken, ground marks
+    std::int32_t marks = 0;
     for (std::int32_t r = 1; r <= rings_n; ++r) {
         const std::int32_t l = x0 - r;
         const std::int32_t rt = x1 + r;
@@ -364,6 +366,10 @@ void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int
                     continue;
                 }
                 --fell;
+                ++felled;
+            }
+            if (tl.kind == kind::kGround && tl.prod == 0 && tl.ware == 0) {
+                ++marks;  // only mark_spot lets such ground through
             }
             // Open1602 (feedback 19, K2): a pasture's grass is the grass of the island's ground there
             // (under ruins and trees too), so that desert stays desert; the meadow record made green
@@ -390,7 +396,12 @@ void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int
             }
         }
     }
-    build(p, std::move(items), false);
+    const std::size_t want = items.size();
+    const std::size_t placed = build(p, std::move(items), false);
+    if (!classic() && want != 0) {
+        log(p, "fields at %d,%d ware %u: %zu of %zu placed, %d trees in a woodcutter's reach, %d on ground marks", x0,
+            y0, unsigned{field_ware}, placed, want, felled, marks);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
