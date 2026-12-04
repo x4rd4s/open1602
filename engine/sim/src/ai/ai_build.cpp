@@ -289,12 +289,17 @@ bool Engine::bare_ground_planted(const AiPlayer& p, const Tile& t, std::int32_t 
 }
 
 bool Engine::mark_spot(const AiPlayer& p, const Tile& t, std::int32_t x, std::int32_t y,
-                       std::uint8_t field_ware) const {
+                       const assets::BuildingType& field, std::uint8_t field_ware) const {
     // Open1602: the improved computer plants on the ground's marks (swamp, desert and landscape
-    // marks: ground without a product kind or ware, which a player may build on) where the crop
-    // grows, as a player may (feedback 19); the original takes only ruins, meadow and trees.
-    return !classic() && t.kind == kind::kGround && t.prod == 0 && t.ware == 0 &&
+    // marks: ground without a product kind or ware) where a player may place the field and the
+    // crop grows (feedback 19); the original takes only ruins, meadow and trees.
+    return !classic() && t.kind == kind::kGround && t.prod == 0 && t.ware == 0 && can_place(p, field, x, y, 1, 1) &&
            tile_fertile_at(m_world, m_buildings, p.island, field_ware, x, y, 0);
+}
+
+std::int32_t Engine::fields_needed(const assets::BuildingType& farm) noexcept {
+    // The fields the maintenance sweep wants a farm to have (S-100), grain farms half.
+    return farm.ware == ware::kGrain ? 7 : 14;
 }
 
 bool Engine::gaps_affordable(const AiPlayer& p, std::uint8_t field_ware, std::int32_t fields) const {
@@ -306,10 +311,12 @@ bool Engine::gaps_affordable(const AiPlayer& p, std::uint8_t field_ware, std::in
 }
 
 void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1,
-                         std::int32_t rings_n, std::uint8_t field_ware, std::uint8_t radius) {
+                         std::int32_t rings_n, std::uint8_t field_ware, std::uint8_t radius, std::int32_t fell) {
     // Fields in rings around the farm, inside its reach, on ruins, meadows and trees.
     // Fix S-122: other crops leave the trees in reach of the city's own woodcutters standing; the
-    // original plants over them, and the woodcutter replants and is torn down in turn.
+    // original plants over them, and the woodcutter replants and is torn down in turn. Open1602: the
+    // improved computer still takes up to `fell` of them, the fields its farm lacks, nearest first:
+    // trees amid the fields keep the farmer from the fields behind them (feedback 19).
     const assets::BuildingType* ripe = producer(field_ware, 0);
     if (ripe == nullptr) {
         return;
@@ -349,13 +356,14 @@ void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int
                 continue;
             }
             if (!((tl.ware == 0 && tl.kind == kind::kRuin) || tl.ware == ware::kGrass || tl.ware == ware::kTree) &&
-                !bare_ground_planted(p, tl, x, y, field_ware) && !mark_spot(p, tl, x, y, field_ware)) {
+                !bare_ground_planted(p, tl, x, y, field_ware) && !mark_spot(p, tl, x, y, *base, field_ware)) {
                 continue;
             }
-            // Open1602: the improved computer fells the trees of the first two rings all the same, as
-            // trees amid the fields keep the farmer from the fields behind them (feedback 19).
-            if (tl.ware == ware::kTree && (classic() || r > kFieldsClearRings) && in_wood_reach(woods, x, y)) {
-                continue;
+            if (tl.ware == ware::kTree && in_wood_reach(woods, x, y)) {
+                if (classic() || fell <= 0) {
+                    continue;
+                }
+                --fell;
             }
             // Open1602 (feedback 19, K2): a pasture's grass is the grass of the island's ground there
             // (under ruins and trees too), so that desert stays desert; the meadow record made green
@@ -464,7 +472,8 @@ void Engine::task_farm(AiPlayer& p, std::uint8_t task) {
                 log(p, "moved farm %u from %d,%d to %d,%d", b->id, s.move_x, s.move_y, s.best_x0, s.best_y0);
                 std::int32_t rings_n = task == kGrainFarm ? 1 : (task == kSheep || task == kWoodcutter) ? 3 : 2;
                 const std::uint8_t field = task == kWoodcutter ? ware::kTree : b->raw_ware;
-                fill_fields(p, s.best_x0, s.best_y0, s.best_x1, s.best_y1, rings_n, field, b->radius);
+                fill_fields(p, s.best_x0, s.best_y0, s.best_x1, s.best_y1, rings_n, field, b->radius,
+                            fields_needed(*b));
                 slot_ok(p, s.slot);
                 return;
             }
@@ -497,7 +506,7 @@ void Engine::task_farm(AiPlayer& p, std::uint8_t task) {
                 rings_n = 3;
             }
             const std::uint8_t field = task == kWoodcutter ? ware::kTree : b->raw_ware;
-            fill_fields(p, s.best_x0, s.best_y0, s.best_x1, s.best_y1, rings_n, field, b->radius);
+            fill_fields(p, s.best_x0, s.best_y0, s.best_x1, s.best_y1, rings_n, field, b->radius, fields_needed(*b));
             slot_built(p, s.slot);
             if (task == kWine || task == kSugar) {
                 p.present[kSlotAlcohol] = true;
@@ -2054,14 +2063,14 @@ void Engine::sweep(AiPlayer& p) {
                           road = true;
                       }
                   });
-            const std::int32_t need = t.ware == ware::kGrain ? 7 : 14;
+            const std::int32_t need = fields_needed(*t.type);
             const std::int32_t x1 = x + static_cast<std::int32_t>(w) - 1;
             const std::int32_t y1 = y + static_cast<std::int32_t>(h) - 1;
             if (road && fields < need && farm_room(p, *t.type, x, y, x1, y1)) {
                 // Fix S-100: plant the missing fields where there is room instead of tearing the
                 // farm down; the original demolishes it and its farm task builds the same farm
                 // there again (a woodcutter whose trees were felled went round every 11 seconds).
-                fill_fields(p, x, y, x1, y1, t.type->radius, t.raw, t.type->radius);
+                fill_fields(p, x, y, x1, y1, t.type->radius, t.raw, t.type->radius, need - fields);
             } else if (road && fields < need && !classic() && move_farm_later(p, *c, *r, t, x, y)) {
                 // Open1602: moved to a site with room when the city plans its next building,
                 // keeping what it has (Rules::moving).
@@ -2072,7 +2081,7 @@ void Engine::sweep(AiPlayer& p) {
                 // Open1602: the improved computer plants the gaps a full farm still has once its
                 // budget allows, not only below 14 fields (feedback 19: fields first planted as far
                 // as the gold went stayed half empty). Not a woodcutter, whose trees take meadow.
-                fill_fields(p, x, y, x1, y1, t.type->radius, t.raw, t.type->radius);
+                fill_fields(p, x, y, x1, y1, t.type->radius, t.raw, t.type->radius, 0);
             }
             continue;
         }

@@ -1474,22 +1474,26 @@ bool Engine::farm_room(AiPlayer& p, const assets::BuildingType& b, std::int32_t 
                        std::int32_t y1) {
     // Room for the fields the maintenance sweep wants to see later (14, grain 7): the original
     // places farms where the sweep tears them down again, and builds them anew (see sweep()).
-    // Trees in reach of the city's own woodcutters are no room for other crops (S-122).
+    // Trees in reach of the city's own woodcutters are no room for other crops (S-122); the
+    // improved computer's fill_fields takes as many of them as the farm lacks fields.
     std::int32_t n = 0;
     const std::uint8_t raw = b.raw_ware;
+    const assets::BuildingType* ripe = producer(raw, 0);
+    const assets::BuildingType* growing = ripe != nullptr ? growing_record(m_buildings, *ripe) : nullptr;
+    const assets::BuildingType* field = growing != nullptr ? growing : ripe;
     std::vector<WoodReach> woods;
     if (raw != ware::kTree) {
         woods = woodcutters_near(p, x0, y0, x1, y1, b.radius);
     }
     rings(p, RingFilter::Own, x0, y0, x1, y1, b.radius,
-          [&](const Tile& t, std::int32_t x, std::int32_t y, std::int32_t d) {
+          [&](const Tile& t, std::int32_t x, std::int32_t y, std::int32_t) {
               if (t.ware == raw || (t.ware == 0 && t.kind == kind::kRuin) || t.ware == ware::kGrass ||
-                  mark_spot(p, t, x, y, raw) ||
-                  (t.ware == ware::kTree && ((!classic() && d < kFieldsClearRings) || !in_wood_reach(woods, x, y)))) {
+                  (field != nullptr && mark_spot(p, t, x, y, *field, raw)) ||
+                  (t.ware == ware::kTree && (!classic() || !in_wood_reach(woods, x, y)))) {
                   ++n;
               }
           });
-    return n >= (b.ware == ware::kGrain ? 7 : 14);
+    return n >= fields_needed(b);
 }
 
 assets::ServiceBits Engine::house_services(std::uint16_t island, std::int32_t x, std::int32_t y) const {
