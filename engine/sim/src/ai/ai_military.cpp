@@ -335,7 +335,8 @@ std::uint32_t Engine::rival_army_target(const AiPlayer& p, bool whole) const {
 }
 
 bool Engine::trained_in(const CostBuilding& b, PlayerId owner, std::uint16_t island) const {
-    return b.kind == CostBuilding::Kind::Castle && b.island == island && island < m_world.islands().size() &&
+    return b.kind == CostBuilding::Kind::Castle && b.island == island &&
+           island < m_world.islands().size() &&  // ai-view: Regel: the map's frame (the number of islands)
            island_of(island).map.top(b.x, b.y).owner == owner &&
            std::ranges::any_of(b.slots, [](const CastleSlot& k) { return k.figure != 0 && !k.training; });
 }
@@ -346,7 +347,7 @@ bool Engine::castle_ready(PlayerId owner, std::uint16_t island) const {
 }
 
 bool Engine::in_city_of(PlayerId owner, const Soldier& s) const {
-    if (s.island >= m_world.islands().size()) {
+    if (s.island >= m_world.islands().size()) {  // ai-view: Regel: the map's frame (the number of islands)
         return false;
     }
     const WorldIsland& isl = island_of(s.island);
@@ -3872,7 +3873,8 @@ bool Engine::defend(AiPlayer& a, std::uint16_t island, const std::vector<PlayerI
         return o.island == island && !o.away() && std::find(enemies.begin(), enemies.end(), o.owner) != enemies.end() &&
                in_city_of(a.player, o);
     };
-    if (std::ranges::none_of(m_world.soldiers(), intruder)) {
+    const auto& near = m_world.soldiers();  // ai-view: gesehen: enemy soldiers inside its own city are in its sight
+    if (std::ranges::none_of(near, intruder)) {
         return false;
     }
     // Open1602 (feedback 19, K6): the trained units in its castles on the island come out at once and
@@ -3966,7 +3968,7 @@ std::optional<std::uint16_t> Engine::next_watched_island() {
             continue;
         }
         const PlayerId owner = island_of(b.island).map.top(b.x, b.y).owner;
-        const Player* pl = m_world.player(owner);
+        const Player* pl = m_world.player(owner);  // ai-view: Regel: a player's role is public
         if (pl != nullptr && pl->role == PlayerRole::Computer && trained_in(b, owner, b.island)) {
             manned[b.island] = 1;
         }
