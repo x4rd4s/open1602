@@ -285,6 +285,11 @@ std::uint32_t Engine::army_target(const AiPlayer& p, bool whole) const {
     if (const std::uint32_t lacking = war_party_lacking(p); lacking != 0) {
         best = std::max(best, weighted_army(p.player) + lacking * unit_weights()[0]);
     }
+    // Open1602 (feedback 19, K7): enemy soldiers inside its cities call up as many again as they
+    // are strong, whatever the armies elsewhere ask for.
+    if (const std::uint32_t intruders = intruder_strength(p); intruders != 0) {
+        best = std::max(best, weighted_army(p.player) + intruders);
+    }
     return best;
 }
 
@@ -327,6 +332,48 @@ std::uint32_t Engine::rival_army_target(const AiPlayer& p, bool whole) const {
     // Never beyond the rival's whole army, so that two computers do not outbid each other.
     rival = std::min(static_cast<std::uint32_t>(std::uint64_t{rival} * pct / 100U), std::max(rival_whole, rival));
     return std::max(own, rival);
+}
+
+bool Engine::trained_in(const CostBuilding& b, PlayerId owner, std::uint16_t island) const {
+    return b.kind == CostBuilding::Kind::Castle && b.island == island &&
+           island < m_world.islands().size() &&  // ai-view: Regel: the map's frame (the number of islands)
+           island_of(island).map.top(b.x, b.y).owner == owner &&
+           std::ranges::any_of(b.slots, [](const CastleSlot& k) { return k.figure != 0 && !k.training; });
+}
+
+bool Engine::castle_ready(PlayerId owner, std::uint16_t island) const {
+    return std::ranges::any_of(m_world.cost_buildings(),
+                               [&](const CostBuilding& b) { return trained_in(b, owner, island); });
+}
+
+bool Engine::in_city_of(PlayerId owner, const Soldier& s) const {
+    if (s.island >= m_world.islands().size()) {  // ai-view: Regel: the map's frame (the number of islands)
+        return false;
+    }
+    const WorldIsland& isl = island_of(s.island);
+    const std::int32_t x = s.cell_x() / 2 - static_cast<std::int32_t>(isl.x);
+    const std::int32_t y = s.cell_y() / 2 - static_cast<std::int32_t>(isl.y);
+    if (!isl.map.contains(x, y)) {
+        return false;
+    }
+    const std::uint8_t c = isl.map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)).city;
+    const City* here = c != MapCell::kNoCity ? city(s.island, c) : nullptr;
+    return here != nullptr && here->owner == owner;
+}
+
+std::uint32_t Engine::intruder_strength(const AiPlayer& p) const {
+    if (!rivals()) {
+        return 0;
+    }
+    const auto w = unit_weights();
+    std::uint32_t sum = 0;
+    for (const Soldier& o : m_world.soldiers()) {  // ai-view: gesehen: soldiers inside its own cities are in its sight
+        if (o.owner != p.player && !o.away() && !o.dying() && m_world.diplomacy().hostile(p.player, o.owner) &&
+            in_city_of(p.player, o)) {
+            sum += w[family_index(m_sim.m_figures, o.figure)];
+        }
+    }
+    return sum;
 }
 
 bool Engine::stronger(const AiPlayer& p, PlayerId b) const {
@@ -906,7 +953,10 @@ void Engine::recruit(AiPlayer& p) {
     // the party was there.
     const std::uint32_t lacking = pays ? war_party_lacking(p) : 0;
     const bool party = lacking != 0 && training < lacking && party_paid(p);
-    const bool can_add = !pays || party ||
+    // Open1602 (feedback 19, K7): with enemy soldiers inside its cities, units as fast as its castles
+    // train them while it has gold, beyond the budget; the army target bounds how many.
+    const bool emergency = pays && player(p).money > 0 && intruder_strength(p) != 0;
+    const bool can_add = !pays || party || emergency ||
                          (training == 0 && may_add_unit(weighted_army(p.player) < core, player(p).money, next,
                                                         civil_income(p), army_budget(p)));
     // A tower beside the market (cannons from the city: 2 t in the home city, 1 t elsewhere).
@@ -3819,26 +3869,37 @@ bool Engine::defend(AiPlayer& a, std::uint16_t island, const std::vector<PlayerI
     // meets only the enemy soldier nearest to the middle of its free soldiers, with a quarter more
     // than the enemy has, and goes for a hostile city on the island first: its soldiers stand by or
     // march off while the enemy burns its own city.
-    const WorldIsland& isl = island_of(island);
-    const auto mine_at = [&](const Soldier& s) {
-        const std::int32_t x = s.cell_x() / 2 - static_cast<std::int32_t>(isl.x);
-        const std::int32_t y = s.cell_y() / 2 - static_cast<std::int32_t>(isl.y);
-        if (!isl.map.contains(x, y)) {
-            return false;
-        }
-        const std::uint8_t c = isl.map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)).city;
-        const City* here = c != MapCell::kNoCity ? m_world.city(island, c) : nullptr;
-        return here != nullptr && here->owner == a.player;
+    const auto intruder = [&](const Soldier& o) {
+        return o.island == island && !o.away() && std::find(enemies.begin(), enemies.end(), o.owner) != enemies.end() &&
+               in_city_of(a.player, o);
     };
-    std::vector<const Soldier*> intruders;
-    for (const Soldier& o : m_world.soldiers()) {
-        if (o.island == island && !o.away() && std::find(enemies.begin(), enemies.end(), o.owner) != enemies.end() &&
-            mine_at(o)) {
-            intruders.push_back(&o);
+    const auto& near = m_world.soldiers();  // ai-view: gesehen: enemy soldiers inside its own city are in its sight
+    if (std::ranges::none_of(near, intruder)) {
+        return false;
+    }
+    // Open1602 (feedback 19, K6): the trained units in its castles on the island come out at once and
+    // join the defence; at the recruiting's pace, one a castle every 6 s and none beyond its army's
+    // cap, they stayed inside while enemy cavalry burnt the city. Before the intruders are listed:
+    // the new soldiers may move the list.
+    for (const CostBuilding& b : m_world.cost_buildings()) {
+        if (!trained_in(b, a.player, island)) {
+            continue;
+        }
+        CastleOrder out;
+        out.player = a.player;
+        out.island = island;
+        out.x = b.x;
+        out.y = b.y;
+        out.op = CastleOrder::Op::ReleaseAll;
+        if (execute(out).accepted) {
+            log(a, "castle at %u,%u sends its units against the intruders", unsigned{b.x}, unsigned{b.y});
         }
     }
-    if (intruders.empty()) {
-        return false;
+    std::vector<const Soldier*> intruders;
+    for (const Soldier& o : m_world.soldiers()) {
+        if (intruder(o)) {
+            intruders.push_back(&o);
+        }
     }
     // Every soldier that is not fighting a unit already or on its way to the doctor: free ones,
     // guards and those attacking enemy buildings come back. Each goes for the intruder nearest to it.
@@ -3901,6 +3962,17 @@ std::optional<std::uint16_t> Engine::next_watched_island() {
             manned[s.island] = 1;
         }
     }
+    // Trained units in a computer's castle can defend the island too (defend releases them).
+    for (const CostBuilding& b : m_world.cost_buildings()) {
+        if (b.kind != CostBuilding::Kind::Castle || b.island >= n) {
+            continue;
+        }
+        const PlayerId owner = island_of(b.island).map.top(b.x, b.y).owner;
+        const Player* pl = m_world.player(owner);  // ai-view: Regel: a player's role is public
+        if (pl != nullptr && pl->role == PlayerRole::Computer && trained_in(b, owner, b.island)) {
+            manned[b.island] = 1;
+        }
+    }
     for (std::uint32_t k = 0; k < n; ++k) {
         m_state.island_cursor = (m_state.island_cursor + 1) % n;
         if (manned[m_state.island_cursor] != 0 && now_ms() >= m_state.islands[m_state.island_cursor].next_ms) {
@@ -3927,7 +3999,8 @@ void Engine::island_controller() {
     bool ordered = false;
     bool conflict = false;
     for (AiPlayer& a : m_state.players) {
-        if (a.pirates || soldiers_on_island(a.player, island) == 0) {
+        if (a.pirates ||
+            (soldiers_on_island(a.player, island) == 0 && (classic() || !castle_ready(a.player, island)))) {
             continue;
         }
         const Player* pa = m_world.player(a.player);

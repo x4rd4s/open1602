@@ -3275,6 +3275,16 @@ std::optional<BuildOrder> plant_fields_order(const World& world, const assets::B
         return v != nullptr ? v->id : field;
     };
     for (const Spot& s : spots) {
+        if (farm->raw_ware == ware::kGrass) {
+            // A pasture's grass is the grass of the island's ground there, so that desert stays
+            // desert instead of turning into green meadow; none where that ground grows none.
+            const MapCell& under = map.ground(static_cast<std::uint32_t>(s.x), static_cast<std::uint32_t>(s.y));
+            const assets::BuildingType* ground = under.empty() ? nullptr : buildings.by_sprite(under.sprite);
+            if (const assets::BuildingType* grass = ground != nullptr ? own_grass(buildings, *ground) : nullptr) {
+                order.items.push_back(BuildItem{grass->id, s.x, s.y, 0, 0});
+            }
+            continue;
+        }
         order.items.push_back(BuildItem{variant(s.x, s.y), s.x, s.y, 0, 0});
     }
     return order;

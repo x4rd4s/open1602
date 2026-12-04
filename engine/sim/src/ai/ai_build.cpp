@@ -338,10 +338,26 @@ void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int
             if (tl.ware == ware::kTree && in_wood_reach(woods, x, y)) {
                 continue;
             }
-            const std::uint32_t variants = std::max<std::uint32_t>(base->rand_count, 1);
-            const std::uint32_t pick = rng().below(variants);
-            const assets::BuildingType* v = m_buildings.by_record(base->record + pick * base->rand_add);
-            items.push_back(BuildItem{(v != nullptr ? v : base)->id, x, y, 0, 0});
+            // Open1602 (feedback 19, K2): a pasture's grass is the grass of the island's ground there
+            // (under ruins and trees too), so that desert stays desert; the meadow record made green
+            // squares in the desert. Where that ground grows no grass of its own, none.
+            const assets::BuildingType* planted = base;
+            if (field_ware == ware::kGrass && !classic()) {
+                const MapCell& under =
+                    island_of(p.island).map.ground(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
+                const assets::BuildingType* ground = under.empty() ? nullptr : m_buildings.by_sprite(under.sprite);
+                planted = ground != nullptr ? own_grass(m_buildings, *ground) : nullptr;
+                if (planted == nullptr) {
+                    continue;
+                }
+            } else {
+                const std::uint32_t variants = std::max<std::uint32_t>(base->rand_count, 1);
+                const std::uint32_t pick = rng().below(variants);
+                if (const assets::BuildingType* v = m_buildings.by_record(base->record + pick * base->rand_add)) {
+                    planted = v;
+                }
+            }
+            items.push_back(BuildItem{planted->id, x, y, 0, 0});
             if (items.size() >= 64) {
                 break;
             }
