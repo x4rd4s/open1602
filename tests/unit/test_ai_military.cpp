@@ -534,6 +534,38 @@ TEST_CASE("ai military: soldiers kept out by a forest cut their way in and take 
     CHECK(map.top(70, 8).empty() || map.top(70, 8).owner != kHuman);  // through the forest, the Kontor has fallen
 }
 
+TEST_CASE("ai military: soldiers kept out by the computer's own forest get a way cut by demolishing it") {
+    // Feedback after 0.9.1: soldiers do not fell their own trees, and a band of them counted as a
+    // wall, so the attack stood. The computer demolishes its own trees in the way, as a player does.
+    Island a;
+    a.build(kKontor, 4, 8, kComputer, 0);
+    a.build(kKontor, 70, 8, kHuman, 1);
+    a.claim(56, 0, 64, 19, kComputer, 0);
+    sim::IslandMap& map = a.world.island(0).map;
+    for (std::int32_t y = 0; y < 20; ++y) {
+        for (std::int32_t x = 60; x <= 62; ++x) {
+            REQUIRE(map.place(*a.buildings.by_id(kTree), x, y, 0, 0, kComputer, 0).ok());
+        }
+    }
+    const std::uint16_t tree = map.top(60, 0).sprite;
+    for (std::int32_t k = 0; k < 6; ++k) {
+        a.add(kComputer, 100, 24 + 2 * k);
+    }
+    a.war();
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    run(s, 20'000);
+    std::size_t felled = 0;
+    for (std::uint32_t y = 0; y < 20; ++y) {
+        for (std::uint32_t x = 60; x <= 62; ++x) {
+            felled += map.top(x, y).sprite != tree ? 1U : 0U;
+        }
+    }
+    CHECK(felled >= 1);
+    REQUIRE(map.top(70, 8).owner == kHuman);
+    run(s, 8 * 60'000);
+    CHECK(map.top(70, 8).empty() || map.top(70, 8).owner != kHuman);  // through the forest, the Kontor has fallen
+}
+
 TEST_CASE("ai military: with an enemy city's markets and Kontor gone, improved soldiers cut their way to its tower") {
     // Feedback 15: a city of a house and a tower behind a forest, its markets and Kontor
     // destroyed. A city with a tower is not defenceless and cannot be taken over. The original's

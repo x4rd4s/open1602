@@ -713,6 +713,27 @@ TEST_CASE("ai arena: improved computers make peace with each other, the original
     }
 }
 
+TEST_CASE("ai arena: improved computers with peace only offered make no trade treaty") {
+    // Feedback after 0.9.1: an offered peace still leaves them hostile (their towers fire), but it
+    // counted as the end of the war, so both signed a trade treaty and a ship bought under fire.
+    Arena a;
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    sim::Diplomacy& d = a.world.diplomacy();
+    d.relation(kFirst, kSecond) = sim::Relation{};
+    d.relation(kSecond, kFirst) = sim::Relation{};
+    d.relation(kFirst, kSecond).peace = sim::Treaty::Offered;
+    d.relation(kSecond, kFirst).peace = sim::Treaty::Received;
+    for (int minute = 0; minute < 5; ++minute) {
+        // Damage keeps them too angry to sign the peace.
+        d.relation(kFirst, kSecond).damage = 1000;
+        d.relation(kSecond, kFirst).damage = 1000;
+        run(s, 60'000);
+        REQUIRE(d.hostile(kFirst, kSecond));
+        CHECK(d.relation(kFirst, kSecond).trade == sim::Treaty::None);
+        CHECK(d.relation(kSecond, kFirst).trade == sim::Treaty::None);
+    }
+}
+
 TEST_CASE("ai arena: improved computers that like each other become allies, the original's never") {
     for (const bool classic : {false, true}) {
         Arena a;

@@ -3332,6 +3332,21 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
         }
         std::size_t next = 0;
         for (std::size_t g = 0; g < goals.size() && next < mine.size(); ++g) {
+            const Tile own = tile(island, goals[g].first, goals[g].second);
+            if (own.valid() && own.kind == kind::kForest && own.owner == a.player) {
+                // Soldiers do not fell their own trees: the computer demolishes the one in the way,
+                // as a player would, and the soldiers go on at the next pass.
+                DemolishOrder cut;
+                cut.player = a.player;
+                cut.island = island;
+                cut.from = TilePos{goals[g].first, goals[g].second};
+                cut.to = cut.from;
+                const std::size_t felled = execute(cut).demolished;
+                log(a, "demolishes its own tree at %d,%d on island %u in the way of its soldiers: %s", goals[g].first,
+                    goals[g].second, island, felled > 0 ? "done" : "refused");
+                ordered = ordered || felled > 0;
+                continue;
+            }
             const std::size_t count = tower ? mine.size() : g == 0 ? 4 : 2;
             SoldierOrder order;
             order.player = a.player;
@@ -3784,7 +3799,7 @@ std::optional<std::pair<std::int32_t, std::int32_t>> Engine::way_in(const AiPlay
                                                                     const std::vector<std::uint8_t>& reach,
                                                                     const std::vector<std::int16_t>& goal_at) const {
     // The cheapest way from where the soldiers stand to a goal, over open land and through what
-    // they can knock down: trees and fields of nobody or of the enemy, and the enemy's buildings,
+    // they can knock down: trees of anyone and fields of nobody or of the enemy, and the enemy's buildings,
     // walls, gates and towers. Each of those costs by its hit points (the sturdy kinds take only
     // 51/128 of a hit without cannons), so a forest is cut through before a wall is broken and a
     // short way round beats both. The answer is the first such obstacle on the way, by its origin.
@@ -3806,7 +3821,9 @@ std::optional<std::pair<std::int32_t, std::int32_t>> Engine::way_in(const AiPlay
         if (!t.valid() || t.type->destroyed) {
             return kBlocked;
         }
-        const bool tree = t.kind == kind::kForest && (t.owner == kNoPlayer || t.owner == hostile.owner);
+        // Trees of anyone: the soldiers fell those not their own, the computer demolishes its own
+        // (attack_orders); its own woods closed the way for good (feedback after 0.9.1).
+        const bool tree = t.kind == kind::kForest;
         const bool building = t.owner == hostile.owner && destroyable(*t.type, false);
         if (!tree && !building) {
             return kBlocked;
@@ -4056,8 +4073,9 @@ void Engine::diplomacy(AiPlayer& p) {
             // Open1602's improved computers offer peace to a computer they do not mind (mood not
             // below 0 and not falling) and sign one unless they are angry (war among computers
             // comes with their war plans).
-            // Improved computers at war trade only once the war is over.
-            const bool at_war = rivals() && rel.peace == Treaty::None;
+            // Improved computers at war trade only once the war is over: with peace signed, not
+            // just offered, since until then their towers and ships still fire on each other.
+            const bool at_war = rivals() && d.hostile(p.player, b);
             if (rel.trade == Treaty::None && !at_war) {
                 order(DiplomacyOrder::Kind::Trade, Treaty::Offered);
             } else if (rel.trade == Treaty::Received && !at_war) {
