@@ -1845,8 +1845,9 @@ private:
     /// The city's own woodcutters whose reach may cover a tile within `n` rings of the rectangle.
     [[nodiscard]] std::vector<WoodReach> woodcutters_near(AiPlayer& p, std::int32_t x0, std::int32_t y0,
                                                           std::int32_t x1, std::int32_t y1, std::int32_t n);
-    /// Whether a tile is swamp the improved computer plants fields on.
-    [[nodiscard]] bool swamp_spot(const Tile& t) const;
+    /// Whether a ground mark (swamp, desert, landscape) is a spot the improved computer plants on.
+    [[nodiscard]] bool mark_spot(const AiPlayer& p, const Tile& t, std::int32_t x, std::int32_t y,
+                                 std::uint8_t field_ware) const;
     /// Whether the budget allows `fields` fields of `field_ware` (the sweep's refill of a full farm).
     [[nodiscard]] bool gaps_affordable(const AiPlayer& p, std::uint8_t field_ware, std::int32_t fields) const;
     void fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1,

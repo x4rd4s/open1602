@@ -71,4 +71,4 @@ kStateWithHelpAsks | engine/sim/src/ai/ai_state.hpp | derived from: the name of 
 kHelpKey | engine/sim/src/ai/ai_state.hpp | derived from: one byte per PlayerId, so ally * 256 + enemy keys a help ask
 256 | engine/sim/src/ai/ai_state.hpp | derived from: the values of one byte (PlayerId is std::uint8_t), kHelpKey
 2 | engine/sim/src/ai/ai_tables.hpp | derived from: the existing 2 of slot_fail, in kNoSiteLevel
-kFieldsClearRings | engine/sim/src/ai/ai_engine.hpp | derived from: feedback 19 (K3): the two rings next to a farm, through which its farmer walks to the fields behind
+kFieldsClearRings | engine/sim/src/ai/ai_engine.hpp | derived from: the feedback 19 triage (K3, distance 1 to 2 from the farm), the rings a farm's worker crosses first to the fields behind; a choice, not a table value, measured in pFB19
