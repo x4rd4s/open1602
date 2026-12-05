@@ -477,6 +477,16 @@ public:
     /// Open1602 (feedback 18, K6): a mine of the city (not a quarry) that no road touches gets join_roads'
     /// road, one a call, as a player lays the missing piece (not with the original's computers).
     void mine_roads(AiPlayer& p, const City& c);
+    /// A ware and an amount of it: what the Kontor buys up to, or keeps when it sells.
+    struct TradeLevel {
+        std::uint8_t ware = 0;
+        std::uint32_t amount = 0;
+    };
+    /// The wares the Kontor of `c` buys and their limits; with `all`, every ware it would buy below
+    /// its target, whatever is in store and however few buying places the Kontor has.
+    [[nodiscard]] std::vector<TradeLevel> buy_wants(AiPlayer& p, const City& c, const CityPlan& r, bool all);
+    /// The wares the Kontor of `c` sells and what it keeps of each.
+    [[nodiscard]] std::vector<TradeLevel> sell_offers(AiPlayer& p, const City& c, const CityPlan& r);
     /// Whether a Kontor's or market's carts of `p`'s city reach a mine `mine` placed at one of
     /// task_mine's placements around slope tile (x, y), with the planned `road` laid. Always for a
     /// quarry, whose stone the stonemason fetches.

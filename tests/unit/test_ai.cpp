@@ -4249,6 +4249,48 @@ void build_hungry_town(sim::World& world, const assets::BuildingTable& buildings
 
 }  // namespace
 
+TEST_CASE("ai: an improved computer's Kontor never sells a ware below what it buys it up to") {
+    // It sold its cloth down to a fixed 17 t and bought it back within the hour, while its houses
+    // waited for a store of cloth that never filled. Every good its people need is kept by their
+    // use, and no ware's keep lies under the buying limit.
+    assets::BuildingTable buildings = hungry_town_table();
+    buildings.by_id(20809)->max_wares = 8;
+    buildings.by_id(20809)->max_wares2 = 8;
+    const assets::FigureTable figures = make_figures();
+    sim::World world{60, 60};
+    build_hungry_town(world, buildings);
+    sim::City& town = *world.city(0, 0);
+    town.warehouse_x = 10;
+    town.warehouse_y = 11;
+    town.capacity = 300 * 32;
+    town.inhabitants = {300, 600};
+    for (std::size_t w = 0; w < town.goods.size(); ++w) {
+        town.goods[w] = 250 * 32;
+    }
+    sim::Simulation s(world, buildings, figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p;
+    p.player = kHuman;
+    const sim::ai::CityPlan plan;
+    const auto bought = engine.buy_wants(p, town, plan, true);
+    const auto sold = engine.sell_offers(p, town, plan);
+    REQUIRE(!sold.empty());
+    bool cloth = false;
+    for (const auto& o : sold) {
+        cloth = cloth || o.ware == 19;
+        for (const auto& b : bought) {
+            if (b.ware == o.ware) {
+                CHECK(o.amount >= b.amount);
+            }
+        }
+    }
+    CHECK(cloth);
+    const auto keep = std::ranges::find_if(sold, [](const auto& o) { return o.ware == 19; });
+    REQUIRE(keep != sold.end());
+    CHECK(keep->amount > 17U * 32U);  // by its use, no longer the fixed 17 t
+}
+
 TEST_CASE("ai: a public building granted to a city's projection keeps its houses' class there (P3.2)") {
     // The hungry town's settler house lacks a chapel, so the game lets it fall back to pioneers. With
     // a chapel granted in its reach the projection's own steps keep it: the settlers stay longer.

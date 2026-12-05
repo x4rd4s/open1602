@@ -204,22 +204,54 @@ void Engine::buy_settings(AiPlayer& p, City& c, CityPlan& r) {
     if (level == 0 || !c.warehouse_x || !c.warehouse_y) {
         return;
     }
+    const std::vector<TradeLevel> wanted = buy_wants(p, c, r, false);
+    for (const std::uint8_t w : m_world.goods().trade_wares()) {
+        const City::Trade* t = c.trade_of(w);
+        const auto it = std::find_if(wanted.begin(), wanted.end(), [&](const TradeLevel& x) { return x.ware == w; });
+        TradeSetting s;
+        s.player = p.player;
+        s.island = c.island;
+        s.city = c.index;
+        s.ware = w;
+        if (it == wanted.end()) {
+            if (t != nullptr && t->buy) {
+                s.mode = TradeSetting::Mode::None;
+                execute(s);
+            }
+            continue;
+        }
+        // The original writes the limit only when it switches buying on (S-101); Open1602 keeps it
+        // up to date. The original lets ships sell beyond the storage room (S-075), Open1602 does
+        // not: a limit above the room would show the ware as wanted to visiting ships although
+        // the full Kontor takes none, so it never asks for more than the room.
+        const std::uint32_t limit = c.capacity != 0 ? std::min(it->amount, c.capacity) : it->amount;
+        if (t == nullptr || !t->buy || t->limit != limit) {
+            s.mode = TradeSetting::Mode::Buy;
+            s.amount = limit;
+            execute(s);
+        }
+    }
+}
+
+std::vector<Engine::TradeLevel> Engine::buy_wants(AiPlayer& p, const City& c, const CityPlan& r, bool all) {
+    // What the Kontor buys and up to how much; with `all`, every ware it would buy below its
+    // target, whatever is in store and however few buying places the Kontor has.
+    std::vector<TradeLevel> wanted;
+    if (!c.warehouse_x || !c.warehouse_y) {
+        return wanted;
+    }
     const Tile k = tile(c.island, *c.warehouse_x, *c.warehouse_y);
-    const std::uint32_t max_entries = k.valid() ? k.type->max_wares2 : 0;
-    struct Want {
-        std::uint8_t ware;
-        std::uint32_t limit;
-    };
-    std::vector<Want> wanted;
+    const std::uint32_t max_entries =
+        all ? std::numeric_limits<std::uint32_t>::max() : (k.valid() ? k.type->max_wares2 : 0);
     std::uint32_t counted = 0;
     const auto want = [&](std::uint8_t w, std::uint32_t target, bool counts = true) {
         if (counts && counted >= max_entries) {
             return;
         }
-        if (std::any_of(wanted.begin(), wanted.end(), [&](const Want& x) { return x.ware == w; })) {
+        if (std::any_of(wanted.begin(), wanted.end(), [&](const TradeLevel& x) { return x.ware == w; })) {
             return;  // already wanted, by an improved computer's need
         }
-        if (c.stock(w) < target) {
+        if (all || c.stock(w) < target) {
             wanted.push_back({w, target + target / 4});
             counted += counts ? 1U : 0U;
         }
@@ -239,7 +271,7 @@ void Engine::buy_settings(AiPlayer& p, City& c, CityPlan& r) {
         want(food, std::max(8 * demand(c, food), std::uint32_t{8 * kTon}));
     }
     want(m.tools, (population(c) >= 2 && r.slots[kSlotToolsmith].count == 0) ? 20U * kTon : 10U * kTon);
-    if (r.slots[kSlotSmelter].count < 2 && c.stock(m.wood) < 20 * kTon && counted < max_entries) {
+    if (r.slots[kSlotSmelter].count < 2 && (all || c.stock(m.wood) < 20 * kTon) && counted < max_entries) {
         wanted.push_back({m.wood, 25 * kTon});
         ++counted;
     }
@@ -286,63 +318,74 @@ void Engine::buy_settings(AiPlayer& p, City& c, CityPlan& r) {
     }
     if (population(c, 3) >= 400) {
         want(ware::kClothes, lux(ware::kClothes, 10));
-        if (c.stock(ware::kGold) < 11 * kTon && counted < max_entries) {
+        if ((all || c.stock(ware::kGold) < 11 * kTon) && counted < max_entries) {
             wanted.push_back({ware::kGold, 13 * kTon + 3 * kTon / 4});
             ++counted;
         }
         want(ware::kJewellery, lux(ware::kJewellery, 4), false);
     }
-    for (const std::uint8_t w : m_world.goods().trade_wares()) {
-        const City::Trade* t = c.trade_of(w);
-        const auto it = std::find_if(wanted.begin(), wanted.end(), [&](const Want& x) { return x.ware == w; });
-        TradeSetting s;
-        s.player = p.player;
-        s.island = c.island;
-        s.city = c.index;
-        s.ware = w;
-        if (it == wanted.end()) {
-            if (t != nullptr && t->buy) {
-                s.mode = TradeSetting::Mode::None;
-                execute(s);
-            }
-            continue;
-        }
-        // The original writes the limit only when it switches buying on (S-101); Open1602 keeps it
-        // up to date. The original lets ships sell beyond the storage room (S-075), Open1602 does
-        // not: a limit above the room would show the ware as wanted to visiting ships although
-        // the full Kontor takes none, so it never asks for more than the room.
-        const std::uint32_t limit = c.capacity != 0 ? std::min(it->limit, c.capacity) : it->limit;
-        if (t == nullptr || !t->buy || t->limit != limit) {
-            s.mode = TradeSetting::Mode::Buy;
-            s.amount = limit;
-            execute(s);
-        }
-    }
+    return wanted;
 }
 
 void Engine::sell_settings(AiPlayer& p, City& c, CityPlan& r) {
-    (void)r;
     if (!player(p).unlocked(infra::kLevel2C)) {
         return;
     }
     if (kontor_level(c) == 0 || !c.warehouse_x || !c.warehouse_y) {
         return;
     }
+    const std::vector<TradeLevel> offers = sell_offers(p, c, r);
+    for (const std::uint8_t w : m_world.goods().trade_wares()) {
+        const City::Trade* t = c.trade_of(w);
+        const auto it = std::find_if(offers.begin(), offers.end(), [&](const TradeLevel& x) { return x.ware == w; });
+        TradeSetting s;
+        s.player = p.player;
+        s.island = c.island;
+        s.city = c.index;
+        s.ware = w;
+        if (it == offers.end()) {
+            if (t != nullptr && t->sell) {
+                s.mode = TradeSetting::Mode::None;
+                execute(s);
+            }
+            continue;
+        }
+        if (t == nullptr || !t->sell || t->keep != it->amount) {
+            s.mode = TradeSetting::Mode::Sell;
+            s.amount = it->amount;
+            execute(s);
+        }
+    }
+}
+
+std::vector<Engine::TradeLevel> Engine::sell_offers(AiPlayer& p, const City& c, const CityPlan& r) {
+    // What the Kontor sells and how much of it it keeps.
+    std::vector<TradeLevel> offers;
+    if (!c.warehouse_x || !c.warehouse_y) {
+        return offers;
+    }
     const Tile k = tile(c.island, *c.warehouse_x, *c.warehouse_y);
     const std::uint32_t max_entries = k.valid() ? k.type->max_wares : 0;
-    struct Offer {
-        std::uint8_t ware;
-        std::uint32_t keep;
-    };
-    std::vector<Offer> offers;
+    // Open1602: an improved computer never sells a ware below what it would buy it up to: it sold
+    // its cloth down to 17 t and bought it back the same hour, and its houses waited for a store
+    // of cloth that never filled.
+    const std::vector<TradeLevel> bought = rivals() ? buy_wants(p, c, r, true) : std::vector<TradeLevel>{};
     std::uint32_t counted = 0;
     const auto offer = [&](std::uint8_t w, std::uint32_t keep, std::uint32_t above, bool counts = true) {
         if (counts && counted >= max_entries) {
             return;
         }
+        if (std::any_of(offers.begin(), offers.end(), [&](const TradeLevel& x) { return x.ware == w; })) {
+            return;
+        }
         const City::Trade* t = c.trade_of(w);
         if (t != nullptr && t->buy) {
             return;  // never sells what it buys
+        }
+        if (const auto b = std::find_if(bought.begin(), bought.end(), [&](const TradeLevel& x) { return x.ware == w; });
+            b != bought.end() && b->amount > keep) {
+            above += b->amount - keep;
+            keep = b->amount;
         }
         if (c.stock(w) > above) {
             offers.push_back({w, keep});
@@ -355,19 +398,33 @@ void Engine::sell_settings(AiPlayer& p, City& c, CityPlan& r) {
         return std::max(15 * (rivals() ? demand_ahead(c, w) : demand(c, w)), std::uint32_t{17 * kTon});
     };
     const std::uint32_t civ = civ_level(p);
-    struct Lux {
-        std::uint8_t ware;
-        std::uint8_t slot;
-    };
-    constexpr std::array<Lux, 5> kLux{{{ware::kTobaccoGoods, kSlotTobaccoGoods},
-                                       {ware::kSpices, kSlotSpices},
-                                       {ware::kAlcohol, kSlotAlcohol},
-                                       {ware::kCocoa, kSlotCocoa},
-                                       {ware::kClothes, kSlotTailor}}};
-    for (const Lux& l : kLux) {
-        if (p.present[l.slot]) {
-            const std::uint32_t keep = by_demand(l.ware);
-            offer(l.ware, keep, keep + 8 * kTon);
+    const std::uint8_t food = m_buildings.food_ware();
+    if (rivals()) {
+        // Every good some class of its people needs, by the tables: the original's list missed
+        // cloth, which it sold down to a fixed 17 t.
+        for (const assets::ResidentClass& rc : m_buildings.resident_classes()) {
+            for (const assets::ResidentClass::Need& n : rc.needs) {
+                if (n.ware != food) {
+                    const std::uint32_t keep = by_demand(n.ware);
+                    offer(n.ware, keep, keep + 8 * kTon);
+                }
+            }
+        }
+    } else {
+        struct Lux {
+            std::uint8_t ware;
+            std::uint8_t slot;
+        };
+        constexpr std::array<Lux, 5> kLux{{{ware::kTobaccoGoods, kSlotTobaccoGoods},
+                                           {ware::kSpices, kSlotSpices},
+                                           {ware::kAlcohol, kSlotAlcohol},
+                                           {ware::kCocoa, kSlotCocoa},
+                                           {ware::kClothes, kSlotTailor}}};
+        for (const Lux& l : kLux) {
+            if (p.present[l.slot]) {
+                const std::uint32_t keep = by_demand(l.ware);
+                offer(l.ware, keep, keep + 8 * kTon);
+            }
         }
     }
     const auto& m = m_buildings.materials();
@@ -382,29 +439,8 @@ void Engine::sell_settings(AiPlayer& p, City& c, CityPlan& r) {
     offer(ware::kCloth, 17 * kTon, 25 * kTon);
     offer(m.bricks, (civ + 1) * 15 * kTon, (civ + 1) * 15 * kTon + 8 * kTon);
     offer(m.wood, (civ + 1) * 15 * kTon, (civ + 1) * 15 * kTon + 8 * kTon);
-    const std::uint8_t food = m_buildings.food_ware();
     offer(food, by_demand(food), by_demand(food) + 8 * kTon, false);
-    for (const std::uint8_t w : m_world.goods().trade_wares()) {
-        const City::Trade* t = c.trade_of(w);
-        const auto it = std::find_if(offers.begin(), offers.end(), [&](const Offer& x) { return x.ware == w; });
-        TradeSetting s;
-        s.player = p.player;
-        s.island = c.island;
-        s.city = c.index;
-        s.ware = w;
-        if (it == offers.end()) {
-            if (t != nullptr && t->sell) {
-                s.mode = TradeSetting::Mode::None;
-                execute(s);
-            }
-            continue;
-        }
-        if (t == nullptr || !t->sell || t->keep != it->keep) {
-            s.mode = TradeSetting::Mode::Sell;
-            s.amount = it->keep;
-            execute(s);
-        }
-    }
+    return offers;
 }
 
 std::int64_t Engine::stage_gold(std::uint32_t gold) const {
