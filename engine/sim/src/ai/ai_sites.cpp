@@ -2478,7 +2478,7 @@ bool Engine::join_path(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t
         return k == kind::kBeach || (k >= kind::kBeachOuter && k <= kind::kBeachVariant) || k == kind::kBeachRuin;
     };
     const auto sea_side = [&](std::int32_t tx, std::int32_t ty) {
-        for (std::uint8_t dir = 0; dir < 4; ++dir) {
+        for (std::uint8_t dir = 0; dir < kStep.size(); ++dir) {
             const Tile o = tile(p.island, tx + kStep[dir][0], ty + kStep[dir][1]);
             if (o.valid() && (o.kind == kind::kSea || o.kind == kind::kSurf || o.kind == kind::kSurfCorner)) {
                 return dir;
