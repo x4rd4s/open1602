@@ -87,6 +87,17 @@ bool View::free_deposit(std::uint16_t island, std::uint8_t ware) const {
     return false;
 }
 
+View::FreeVeins View::free_veins(std::uint8_t ware) const {
+    FreeVeins v;
+    for (std::size_t i = 0; i < m_engine.m_world.islands().size(); ++i) {
+        const auto at = static_cast<std::uint16_t>(i);
+        if (free_deposit(at, ware)) {
+            (grows(at, ware) ? v.growing : v.other) += 1;
+        }
+    }
+    return v;
+}
+
 std::uint32_t View::island_size(std::uint16_t island) const {
     return m_engine.island_size(island);
 }
