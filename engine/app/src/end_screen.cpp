@@ -208,8 +208,8 @@ void EndScreen::update_strip() {
         const bool scrolls = shown && m_order.size() > m_slots;
         p.set_visible(kStripLeft, scrolls);
         p.set_visible(kStripRight, scrolls);
-        p.set_disabled(kStripLeft, m_first == 0);
-        p.set_disabled(kStripRight, m_first + m_slots >= m_order.size());
+        p.set_inactive(kStripLeft, m_first == 0);
+        p.set_inactive(kStripRight, m_first + m_slots >= m_order.size());
     }
 }
 

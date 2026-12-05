@@ -288,11 +288,35 @@ bool Engine::bare_ground_planted(const AiPlayer& p, const Tile& t, std::int32_t 
                                bare && tile_fertile_at(m_world, m_buildings, p.island, field_ware, x, y, 0));
 }
 
+bool Engine::mark_spot(const AiPlayer& p, const Tile& t, std::int32_t x, std::int32_t y,
+                       const assets::BuildingType& field, std::uint8_t field_ware) const {
+    // Open1602: the improved computer plants on the ground's marks (swamp, desert and landscape
+    // marks: ground without a product kind or ware) where a player may place the field and the
+    // crop grows (feedback 19); the original takes only ruins, meadow and trees.
+    return !classic() && t.kind == kind::kGround && t.prod == 0 && t.ware == 0 && can_place(p, field, x, y, 1, 1) &&
+           tile_fertile_at(m_world, m_buildings, p.island, field_ware, x, y, 0);
+}
+
+std::int32_t Engine::fields_needed(const assets::BuildingType& farm) noexcept {
+    // The fields the maintenance sweep wants a farm to have (S-100), grain farms half.
+    return farm.ware == ware::kGrain ? 7 : 14;
+}
+
+bool Engine::gaps_affordable(const AiPlayer& p, std::uint8_t field_ware, std::int32_t fields) const {
+    // The budget's room for a farm's worth of fields, as any build: their gold now, nothing a minute.
+    const assets::BuildingType* ripe = producer(field_ware, 0);
+    Commitment plan;
+    plan.cost = ripe != nullptr ? std::int64_t{ripe->build_cost.money} * fields : 0;
+    return ripe != nullptr && can_commit(p, plan, Spend::Building);
+}
+
 void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1,
-                         std::int32_t rings_n, std::uint8_t field_ware, std::uint8_t radius) {
+                         std::int32_t rings_n, std::uint8_t field_ware, std::uint8_t radius, std::int32_t fell) {
     // Fields in rings around the farm, inside its reach, on ruins, meadows and trees.
     // Fix S-122: other crops leave the trees in reach of the city's own woodcutters standing; the
-    // original plants over them, and the woodcutter replants and is torn down in turn.
+    // original plants over them, and the woodcutter replants and is torn down in turn. Open1602: the
+    // improved computer still takes up to `fell` of them, the fields its farm lacks, nearest first:
+    // trees amid the fields keep the farmer from the fields behind them (feedback 19).
     const assets::BuildingType* ripe = producer(field_ware, 0);
     if (ripe == nullptr) {
         return;
@@ -305,6 +329,8 @@ void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int
         woods = woodcutters_near(p, x0, y0, x1, y1, rings_n);
     }
     std::vector<BuildItem> items;
+    std::int32_t felled = 0;  // for the log: trees in a woodcutter's reach taken, ground marks
+    std::int32_t marks = 0;
     for (std::int32_t r = 1; r <= rings_n; ++r) {
         const std::int32_t l = x0 - r;
         const std::int32_t rt = x1 + r;
@@ -332,11 +358,18 @@ void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int
                 continue;
             }
             if (!((tl.ware == 0 && tl.kind == kind::kRuin) || tl.ware == ware::kGrass || tl.ware == ware::kTree) &&
-                !bare_ground_planted(p, tl, x, y, field_ware)) {
+                !bare_ground_planted(p, tl, x, y, field_ware) && !mark_spot(p, tl, x, y, *base, field_ware)) {
                 continue;
             }
             if (tl.ware == ware::kTree && in_wood_reach(woods, x, y)) {
-                continue;
+                if (classic() || fell <= 0) {
+                    continue;
+                }
+                --fell;
+                ++felled;
+            }
+            if (tl.kind == kind::kGround && tl.prod == 0 && tl.ware == 0) {
+                ++marks;  // only mark_spot lets such ground through
             }
             // Open1602 (feedback 19, K2): a pasture's grass is the grass of the island's ground there
             // (under ruins and trees too), so that desert stays desert; the meadow record made green
@@ -363,7 +396,17 @@ void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int
             }
         }
     }
-    build(p, std::move(items), false);
+    const std::size_t want = items.size();
+    const std::int64_t before = player(p).money;
+    const std::size_t placed = build(p, std::move(items), false);
+    // Only what was placed: the sweep repeats the attempts that place nothing.
+    if (!classic() && placed != 0) {
+        log(p,
+            "fields at %d,%d ware %u: %zu of %zu placed, %d trees in a woodcutter's reach, %d on ground marks, gold "
+            "%lld",
+            x0, y0, unsigned{field_ware}, placed, want, felled, marks,
+            static_cast<long long>(before - player(p).money));
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -445,7 +488,8 @@ void Engine::task_farm(AiPlayer& p, std::uint8_t task) {
                 log(p, "moved farm %u from %d,%d to %d,%d", b->id, s.move_x, s.move_y, s.best_x0, s.best_y0);
                 std::int32_t rings_n = task == kGrainFarm ? 1 : (task == kSheep || task == kWoodcutter) ? 3 : 2;
                 const std::uint8_t field = task == kWoodcutter ? ware::kTree : b->raw_ware;
-                fill_fields(p, s.best_x0, s.best_y0, s.best_x1, s.best_y1, rings_n, field, b->radius);
+                fill_fields(p, s.best_x0, s.best_y0, s.best_x1, s.best_y1, rings_n, field, b->radius,
+                            fields_needed(*b));
                 slot_ok(p, s.slot);
                 return;
             }
@@ -478,7 +522,7 @@ void Engine::task_farm(AiPlayer& p, std::uint8_t task) {
                 rings_n = 3;
             }
             const std::uint8_t field = task == kWoodcutter ? ware::kTree : b->raw_ware;
-            fill_fields(p, s.best_x0, s.best_y0, s.best_x1, s.best_y1, rings_n, field, b->radius);
+            fill_fields(p, s.best_x0, s.best_y0, s.best_x1, s.best_y1, rings_n, field, b->radius, fields_needed(*b));
             slot_built(p, s.slot);
             if (task == kWine || task == kSugar) {
                 p.present[kSlotAlcohol] = true;
@@ -1139,29 +1183,39 @@ void Engine::join_yard(AiPlayer& p, std::int32_t x, std::int32_t y) {
 
 void Engine::mine_roads(AiPlayer& p, const City& c) {
     // The carts fetch a mine's goods over open ground too, only slower; a road to it is what a
-    // player lays, and the mine's last piece of road could be refused when it was built. Not a
-    // quarry: the stonemason fetches its stone, no cart comes for it.
+    // player lays, and the mine's last piece of road could be refused when it was built. A fisher's
+    // hut likewise: its stub road comes after the hut and fails on gold, and carts do not pass the
+    // woods it often stands in (feedback 19); where the coast leaves no other way, the road runs
+    // along the beach as pier, as a player lays it (feedback 19, K11). Not a quarry: the stonemason fetches its stone,
+    // no cart comes for it.
     if (!rivals()) {
         return;
     }
-    for (const Production& pr : m_world.productions()) {  // ai-view: eigen: the own city's mines
+    for (const Production& pr : m_world.productions()) {  // ai-view: eigen: the own city's mines and fishers
         if (!pr.used || pr.island != c.island) {
             continue;
         }
         const auto at = building_at(m_world, m_buildings, pr.island, TilePos{pr.x, pr.y});
-        if (!at || at->city != c.index || at->type == nullptr || at->type->prod_kind != prod::kMine) {
+        if (!at || at->city != c.index || at->type == nullptr ||
+            (at->type->prod_kind != prod::kMine && at->type->prod_kind != prod::kFisher)) {
             continue;
         }
         std::vector<BuildItem> road;
         const auto w = static_cast<std::int32_t>(at->width);
         const auto h = static_cast<std::int32_t>(at->height);
-        if (!join_path(p, at->origin.x, at->origin.y, w, h, road) || road.empty()) {
+        const bool fisher = at->type->prod_kind == prod::kFisher;
+        if (!join_path(p, at->origin.x, at->origin.y, w, h, road, fisher) || road.empty()) {
             continue;
         }
         // From the budget, as any build: the road's gold now, nothing a minute.
-        const assets::BuildingType* dirt = by_id(id::kRoadDirt);
         Commitment plan;
-        plan.cost = dirt != nullptr ? std::int64_t{dirt->build_cost.money} * static_cast<std::int64_t>(road.size()) : 0;
+        std::ptrdiff_t piers = 0;
+        for (const BuildItem& t : road) {
+            if (const assets::BuildingType* b = by_id(t.building)) {
+                plan.cost += b->build_cost.money;
+            }
+            piers += t.building == id::kPier ? 1 : 0;
+        }
         if (!can_commit(p, plan, Spend::Building)) {
             return;
         }
@@ -1173,9 +1227,11 @@ void Engine::mine_roads(AiPlayer& p, const City& c) {
             in_town =
                 std::ranges::count_if(road, [&](const BuildItem& t) { return zone.valid && in_zone(zone, t.x, t.y); });
         }
+        const std::int64_t before = player(p).money;
         const std::size_t placed = build(p, std::move(road), false);
-        log(p, "mine at %d,%d without road: %zu of %zu road tiles placed, %td in the town zone", at->origin.x,
-            at->origin.y, placed, want, in_town);
+        log(p, "%s at %d,%d without road: %zu of %zu road tiles placed, %td in the town zone, %td pier, gold %lld",
+            fisher ? "fisher" : "mine", at->origin.x, at->origin.y, placed, want, in_town, piers,
+            static_cast<long long>(before - player(p).money));
         return;
     }
 }
@@ -1989,8 +2045,11 @@ void Engine::sweep(AiPlayer& p) {
             bool joined = false;
             for (const auto& n : kStep) {
                 const Tile o = tile(p.island, x + n[0], y + n[1]);
-                joined = joined || (o.valid() && (o.kind == kind::kRoad || o.kind == kind::kBridge ||
-                                                  o.kind == kind::kGate || o.prod == prod::kKontor));
+                // Open1602 (K11): an improved computer's road on to a pier is joined too; the carts
+                // drive over it.
+                joined = joined ||
+                         (o.valid() && (o.kind == kind::kRoad || o.kind == kind::kBridge || o.kind == kind::kGate ||
+                                        o.prod == prod::kKontor || (!classic() && o.kind == kind::kPier)));
             }
             if (!joined) {
                 demolish_tile(p, x, y);  // an isolated piece of road
@@ -2032,20 +2091,25 @@ void Engine::sweep(AiPlayer& p) {
                           road = true;
                       }
                   });
-            const std::int32_t need = t.ware == ware::kGrain ? 7 : 14;
+            const std::int32_t need = fields_needed(*t.type);
             const std::int32_t x1 = x + static_cast<std::int32_t>(w) - 1;
             const std::int32_t y1 = y + static_cast<std::int32_t>(h) - 1;
             if (road && fields < need && farm_room(p, *t.type, x, y, x1, y1)) {
                 // Fix S-100: plant the missing fields where there is room instead of tearing the
                 // farm down; the original demolishes it and its farm task builds the same farm
                 // there again (a woodcutter whose trees were felled went round every 11 seconds).
-                fill_fields(p, x, y, x1, y1, t.type->radius, t.raw, t.type->radius);
+                fill_fields(p, x, y, x1, y1, t.type->radius, t.raw, t.type->radius, need - fields);
             } else if (road && fields < need && !classic() && move_farm_later(p, *c, *r, t, x, y)) {
                 // Open1602: moved to a site with room when the city plans its next building,
                 // keeping what it has (Rules::moving).
             } else if (fields < need || !road) {
                 demolish_tile(p, x, y);
                 ++cleared;
+            } else if (rivals() && t.raw != ware::kTree && gaps_affordable(p, t.raw, need)) {
+                // Open1602: the improved computer plants the gaps a full farm still has once its
+                // budget allows, not only below 14 fields (feedback 19: fields first planted as far
+                // as the gold went stayed half empty). Not a woodcutter, whose trees take meadow.
+                fill_fields(p, x, y, x1, y1, t.type->radius, t.raw, t.type->radius, 0);
             }
             continue;
         }

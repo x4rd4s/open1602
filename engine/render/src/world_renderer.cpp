@@ -344,9 +344,10 @@ bool ship_sprites(const sim::Ship& ship, const sim::World& world, const WorldVie
         return false;
     }
     // Below half health the next record (HANDELD1 ..., Gfx + 8) every frame; a ship of a package
-    // with its own image keeps it, as the record after it shows the original's.
+    // with its own image keeps it, as the record after it shows the original's. Health 0 means
+    // unknown (older files), except on a ship sunk by a hit, which goes down damaged.
     const std::uint32_t max_health = fig->ship.max_health;
-    if (ship.health != 0 && max_health != 0 && ship.health * 128U / max_health < 64U &&
+    if ((ship.health != 0 || ship.sinking) && max_health != 0 && ship.health * 128U / max_health < 64U &&
         !assets::draws_package_image(*fig)) {
         const assets::FigureType* damaged = layers.figures->get(ship.figure + 1U);
         if (damaged != nullptr && damaged->sheet == assets::FigureSheet::Ship) {

@@ -901,7 +901,7 @@ private:
         m_ship.set_selected(kSale, ship.for_sale && own);
         // The pirates and the natives (a map's ship for sale) sell only at peace.
         const sim::Player* seller = c.world().player(ship.owner);
-        m_ship.set_disabled(kSale, !own && seller != nullptr && seller->role == sim::PlayerRole::Neutral &&
+        m_ship.set_inactive(kSale, !own && seller != nullptr && seller->role == sim::PlayerRole::Neutral &&
                                        c.world().diplomacy().hostile(c.local, ship.owner));
         for (const std::int32_t id : {kPriceTrack, kPriceSlider, kPriceDown, kPriceUp}) {
             m_ship.set_visible(id, ship.for_sale && own);
@@ -923,7 +923,8 @@ private:
         m_ship.set_no_select(kCannonsDown, !own);
         m_ship.set_slider(kHealth, 0, static_cast<std::int32_t>(std::uint64_t{health} * 1000 / max_health), 1000);
         m_ship.set_text(kCannons, std::to_string(ship.cannons));
-        m_ship.set_disabled(kCannonsDown, ship.cannons == 0);
+        // Without cannons the picture is drawn faded (every second pixel), as in the original.
+        m_ship.set_faded(kCannonsDown, ship.cannons == 0);
         m_ship.set_visible(kRoute, own && !ship.for_sale);  // also without stops
         m_ship.set_visible(kRouteEditor, own && !ship.for_sale);
         m_ship.set_visible(kScuttle, own && !ship.for_sale);
@@ -1667,10 +1668,10 @@ private:
                                 0);
             m_route.set_disabled(w.icon, no_hold);
             m_route.set_visible(w.bar, !off);
-            m_route.set_disabled(w.slider, off);
-            m_route.set_disabled(w.frame, lock);
+            m_route.set_inactive(w.slider, off);
+            m_route.set_inactive(w.frame, lock);
             // The direction is fixed at another's city by what it buys and sells.
-            m_route.set_disabled(w.arrow, off || city->owner != c.local);
+            m_route.set_inactive(w.arrow, off || city->owner != c.local);
             m_route.set_graphic(w.arrow, m_gfx_arrow + (entry.unload ? 2 : 0), 0);
             const auto amount = static_cast<std::int32_t>(std::min(entry.amount, sim::hold_capacity(ship)));
             m_route.set_slider(w.bar, 1, off ? 0 : amount, cap);
@@ -1681,19 +1682,19 @@ private:
         if (m_route_row) {
             if (m_stop_page) {
                 m_route.set_text(kRouteCopy, ui::tr("route.back"));
-                m_route.set_disabled(kRouteCopy, false);
-                m_route.set_disabled(kRouteUp, !neighbour_stop(ship, c, *m_stop_page, -1));
-                m_route.set_disabled(kRouteDown, !neighbour_stop(ship, c, *m_stop_page, 1));
+                m_route.set_inactive(kRouteCopy, false);
+                m_route.set_inactive(kRouteUp, !neighbour_stop(ship, c, *m_stop_page, -1));
+                m_route.set_inactive(kRouteDown, !neighbour_stop(ship, c, *m_stop_page, 1));
                 m_route.set_selected(kRouteCopy, false);
             } else {
                 m_route.set_text(kRouteCopy, ui::tr("route.copy"));
-                m_route.set_disabled(kRouteUp, m_route_page == 0);
-                m_route.set_disabled(kRouteDown, m_route_page + 1 >= route_pages());
+                m_route.set_inactive(kRouteUp, m_route_page == 0);
+                m_route.set_inactive(kRouteDown, m_route_page + 1 >= route_pages());
                 const bool can_copy = has_city_stop(ship);
                 if (!can_copy) {
                     m_pick_copy = false;
                 }
-                m_route.set_disabled(kRouteCopy, !can_copy);
+                m_route.set_inactive(kRouteCopy, !can_copy);
                 m_route.set_selected(kRouteCopy, m_pick_copy);
             }
         }
@@ -2007,8 +2008,8 @@ private:
         const bool scrolls = m_hire && opponents > kPirateChoices;
         m_piratord.set_visible(kPirateLeft, scrolls);
         m_piratord.set_visible(kPirateRight, scrolls);
-        m_piratord.set_disabled(kPirateLeft, m_hire_first == 0);
-        m_piratord.set_disabled(kPirateRight, m_hire_first + kPirateChoices >= opponents);
+        m_piratord.set_inactive(kPirateLeft, m_hire_first == 0);
+        m_piratord.set_inactive(kPirateRight, m_hire_first + kPirateChoices >= opponents);
         m_piratord.set_text(kCostLabel, c.text("GAME", 45));
         m_piratord.set_text(kCost, std::to_string(pirate_cost(c)));
     }

@@ -360,6 +360,7 @@ struct ShipEvent {
         ExploreFinished,   ///< the exploring of `island` has ended (for the progress display)
         OfferedForSale,    ///< 10: `player` offers the ship for `money`
         Sold,              ///< the ship went from `player` to the player in `city` for `money`
+        LaunchBlocked,     ///< a finished ship finds no free water in its shipyard's (x, y) catchment
     };
     Kind kind = Kind::Arrived;
     std::uint32_t ship = 0;

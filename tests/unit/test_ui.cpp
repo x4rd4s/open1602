@@ -289,6 +289,19 @@ TEST_CASE("ui: a panel draws by state and answers the mouse") {
     CHECK(items[0].kind == ui::DrawItem::Kind::Sprite);
     panel.set_faded(500, false);
     CHECK(!panel.draw(fonts)[0].faded);
+    // Inactive: a graphic faded, a text greyed (fading would leave it unchanged).
+    panel.set_inactive(500, true);
+    panel.set_inactive(501, true);
+    items = panel.draw(fonts);
+    CHECK(items[0].faded);
+    CHECK(items[0].kind == ui::DrawItem::Kind::Sprite);
+    CHECK(std::count_if(items.begin(), items.end(),
+                        [](const ui::DrawItem& d) { return d.kind == ui::DrawItem::Kind::Raster; }) == 1);
+    CHECK(std::none_of(items.begin(), items.end(),
+                       [](const ui::DrawItem& d) { return d.kind == ui::DrawItem::Kind::SpriteRaster; }));
+    panel.set_inactive(500, false);
+    panel.set_inactive(501, false);
+    CHECK(panel.draw(fonts).size() == plain);
 }
 
 TEST_CASE("ui: a graphic set by the code also replaces the layout's in its shadow") {

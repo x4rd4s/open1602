@@ -56,16 +56,18 @@ public:
     void reset();
     /// Only this unit.
     void select(const sim::World& world, const UnitRef& ref);
-    /// Shift + click: a selected unit leaves the selection, another of the same owner and kind joins
-    /// it (otherwise it is selected alone).
-    void toggle(const sim::World& world, const UnitRef& ref);
+    /// Shift + click: a selected unit leaves the selection, another own one of the same kind joins
+    /// it (otherwise it is selected alone, as is somebody else's unit).
+    void toggle(const sim::World& world, const UnitRef& ref, sim::PlayerId local);
     /// The rectangle: the player's own units if there are any (else the
     /// foreign one with the largest part inside, alone); of the kind of the one with the largest part
     /// inside. `additive` (Shift) adds them to a selection of the same owner and kind. A trade cart
     /// is taken alone when it has the largest part inside, and never joins ships or soldiers.
     void box(const sim::World& world, std::vector<UnitCandidate> candidates, sim::PlayerId local, bool additive);
-    /// All of `candidates` (the units on screen) of the same owner and type as `like`.
-    void select_alike(const sim::World& world, const std::vector<UnitCandidate>& candidates, const UnitRef& like);
+    /// All of `candidates` (the units on screen) of the same type as `like` when it is the player's
+    /// own; somebody else's unit is selected alone, to look at, as with the rectangle.
+    void select_alike(const sim::World& world, const std::vector<UnitCandidate>& candidates, const UnitRef& like,
+                      sim::PlayerId local);
     void remove(const sim::World& world, const UnitRef& ref);
     /// Drops units that are gone, dying or sinking, or changed hands; true if any.
     bool prune(const sim::World& world);

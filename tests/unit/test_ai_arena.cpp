@@ -79,6 +79,7 @@ assets::BuildingTable make_buildings(bool yard = false, int yard_radius = 10) {
         "EndObj\n"
         "Objekt: HAUS\n"
         "  @Nummer: 0\n  Id: 20101\n  Kind: 11\n  Gfx: 0\n  Size: 1, 1\n  Wegspeed: 145, 120, 170, 100\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 10\n  EndObj\n"  // growing ground, as the game's
         "  @Nummer: +1\n  Id: 21201\n  Kind: 19\n  Gfx: 1\n  Size: 1, 1\n"
         "  @Nummer: +1\n  Id: 20501\n  Kind: 23\n  Gfx: 2\n  Size: 1, 1\n  Destroyflg: 1\n"
         // A tree: growing, then ripe for the woodcutter.
