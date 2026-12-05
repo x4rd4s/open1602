@@ -45,8 +45,9 @@ bool Fleet::command(const ShipCommand& c) {
     if (ship == nullptr || ship->sinking || ship->trader) {
         return false;
     }
-    if (ship->cart() && c.op != ShipCommand::Op::Dump && c.op != ShipCommand::Op::Rename) {
-        return false;  // a cart has no cannons, flag or price (TRADER.GAD)
+    if (ship->cart() && c.op != ShipCommand::Op::Dump && c.op != ShipCommand::Op::Rename &&
+        c.op != ShipCommand::Op::Scuttle) {
+        return false;  // a cart has no cannons, flag or price; Open1602 lets the Del key dismiss it
     }
     const bool own = c.player == kNoPlayer || ship->owner == c.player;
     const assets::FigureType* type = type_of(*ship);

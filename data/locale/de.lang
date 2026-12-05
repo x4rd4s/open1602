@@ -15,6 +15,7 @@ dialog.disband_unit = Einheit auflösen?\nDas kostet {1} Taler.
 dialog.break_peace = Friedensvertrag mit {1} brechen?\nDas bedeutet Krieg.
 dialog.declare_war = Ein Angriff bedeutet Krieg mit {1}.\nKrieg erklären?
 dialog.scuttle_ship = Schiff „{1}” versenken?\nDie Ladung geht verloren.
+dialog.dismiss_cart = Fahrenden Händler „{1}” auflösen?\nDie Ladung geht verloren.
 dialog.demolish_land = Wirklich abreißen?\n{1} Häuser und {2} andere Gebäude verlieren ihr Land\nund verfallen zu Ruinen.
 
 # Notes in the status line

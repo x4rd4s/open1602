@@ -23,6 +23,7 @@ dialog.break_peace = Break the peace treaty with {1}?\nThis means war.
 dialog.declare_war = An attack means war with {1}.\nDeclare war?
 # {1}: the ship's name
 dialog.scuttle_ship = Scuttle the ship “{1}”?\nIts cargo is lost.
+dialog.dismiss_cart = Dismiss the trade cart “{1}”?\nIts cargo is lost.
 # {1}: houses, {2}: other buildings that lose their land
 dialog.demolish_land = Demolish it?\n{1} houses and {2} other buildings lose their land\nand fall to ruins.
 
