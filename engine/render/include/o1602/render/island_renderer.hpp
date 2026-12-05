@@ -109,8 +109,10 @@ struct DrawCommand {
     /// trees.
     std::uint16_t cut_bottom = 0;
     std::uint8_t edges = 0;  ///< edges of an outline (kTopLeft ...)
-    /// Brightness at the sprite's corners (top left, top right, bottom right, bottom left), in
-    /// between it runs smoothly; times the colours of every mode: the soft edge of the map veil.
+    /// Brightness at the middles of the sprite's sides (top, right, bottom, left: the corners of a
+    /// tile's diamond), in between bilinear along the diamond's sides; times the colours of every
+    /// mode: the soft edge of the map veil. Neighbouring tiles share their corners, so it runs on
+    /// without a seam.
     std::array<std::uint8_t, 4> shade{255, 255, 255, 255};
 
     /// Whether this is an untextured overlay, not a sprite.

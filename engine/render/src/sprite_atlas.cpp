@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <thread>
 
 namespace o1602::render {
@@ -277,12 +278,15 @@ void blit_draw_list(const std::vector<DrawCommand>& commands, const SpriteAtlas&
                 }
                 std::array<std::uint8_t, 4> lit{};
                 if (shaded) {
-                    // The veil's shade, bilinear between the corners.
-                    const std::int32_t fx = r.width > 1 ? x * 256 / (r.width - 1) : 0;
-                    const std::int32_t fy = r.height > 1 ? y * 256 / (r.height - 1) : 0;
-                    const std::int32_t upper = c.shade[0] * (256 - fx) + c.shade[1] * fx;
-                    const std::int32_t lower = c.shade[3] * (256 - fx) + c.shade[2] * fx;
-                    const std::int32_t f = (upper * (256 - fy) + lower * fy) >> 16;  // 0..255
+                    // The veil's shade, bilinear on the diamond whose corners are the middles of
+                    // the sides: s from the left corner to the right, t from the bottom to the top.
+                    const double u = r.width > 1 ? static_cast<double>(x) / (r.width - 1) : 0.5;
+                    const double v = r.height > 1 ? static_cast<double>(y) / (r.height - 1) : 0.5;
+                    const double ds = std::clamp(u + v - 0.5, 0.0, 1.0);
+                    const double dt = std::clamp(u - v + 0.5, 0.0, 1.0);
+                    const double fd = c.shade[3] * (1.0 - ds) * (1.0 - dt) + c.shade[0] * (1.0 - ds) * dt +
+                                      c.shade[1] * ds * dt + c.shade[2] * ds * (1.0 - dt);
+                    const auto f = static_cast<std::int32_t>(std::lround(fd));
                     for (std::size_t k = 0; k < 3; ++k) {
                         lit[k] = static_cast<std::uint8_t>(s[k] * f / 255);
                     }

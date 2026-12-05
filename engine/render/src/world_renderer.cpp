@@ -1533,7 +1533,8 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                 commands.insert(commands.end(), drawn.parts.begin(), drawn.parts.begin() + drawn.count);
                 dim();
                 if (layers.veil != nullptr && veil_near(vx, vy)) {
-                    // Darker by the veil, smoothly from corner to corner, over what dimming did.
+                    // Darker by the veil, smoothly from corner to corner of the diamond, over what
+                    // dimming did.
                     for (std::size_t k = first; k < commands.size(); ++k) {
                         DrawCommand& c = commands[k];
                         if (c.overlay()) {
@@ -1542,8 +1543,8 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                         const AtlasRect* r = layers.atlas != nullptr ? &layers.atlas->rect(c.sprite) : nullptr;
                         const std::int32_t w = r != nullptr && !r->empty() ? r->width : tw;
                         const std::int32_t h = r != nullptr && !r->empty() ? r->height : th;
-                        c.shade = {veil_pixel(c.x, c.y - h), veil_pixel(c.x + w, c.y - h), veil_pixel(c.x + w, c.y),
-                                   veil_pixel(c.x, c.y)};
+                        c.shade = {veil_pixel(c.x + w / 2, c.y - h), veil_pixel(c.x + w, c.y - h / 2),
+                                   veil_pixel(c.x + w / 2, c.y), veil_pixel(c.x, c.y - h / 2)};
                     }
                 }
                 if (layers.sprite_checker != nullptr && layers.sprite_checker->contains(wx, wy)) {
