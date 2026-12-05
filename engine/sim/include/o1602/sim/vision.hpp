@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Open1602: how much of the map each human player sees (Rules::map_visibility). Every 500 ms of
-// game time the tiles a player sees now are stamped anew from their ships, units and land, and
+// game time the tiles a player sees now are stamped anew from their ships, units, towers, castles
+// and land (the ranges are values of the balance, [vision] of balance.toml), and
 // added to what they have explored. An island counts as explored as a whole once the player has
 // discovered it (a ship came close, WorldIsland::discovered_by), so only the sea is kept tile by tile.
 //
@@ -26,9 +27,6 @@ class Vision {
 public:
     static constexpr std::uint16_t kStateVersion = 1;
     static constexpr std::uint32_t kPeriodMs = 500;  ///< game time between two updates
-    /// How far a player sees around a ship and a unit, in tiles. Their land is seen as a whole.
-    static constexpr std::int32_t kShipRadius = 10;
-    static constexpr std::int32_t kSoldierRadius = 6;
 
     /// Starts anew for `world` with `mode` and stamps what its human players see now. Players
     /// added later are not tracked: they see the whole map.

@@ -776,3 +776,29 @@ TEST_CASE("balance: the improved computers' budget is [computer_budget], saved i
     REQUIRE(loaded.ok());
     CHECK(loaded->balance() == balance);
 }
+
+TEST_CASE("balance: the sight ranges of the map visibility are [vision], saved in BALA version 10") {
+    sim::Balance balance;
+    CHECK(balance.vision_ship == 10);
+    CHECK(balance.vision_unit == 6);
+    CHECK(balance.vision_tower == 12);
+    CHECK(balance.vision_castle == 14);
+    std::vector<std::string> warnings;
+    sim::apply_balance_file(balance, "scouts", "[vision]\nship = 16\ntower = 20\n", warnings);
+    CHECK(warnings.empty());
+    CHECK(balance.vision_ship == 16);
+    CHECK(balance.vision_tower == 20);
+    CHECK(sim::balance_version(balance) == sim::kBalanceWithVision);
+    sim::apply_balance_file(balance, "far", "[vision]\ncastle = 65\n", warnings);
+    CHECK(!warnings.empty());  // beyond its limit
+    CHECK(balance.vision_castle == 14);
+
+    const auto buildings = make_buildings();
+    sim::World world(60, 40);
+    world.set_balance(balance);
+    auto bytes = sim::write_game(world, buildings);
+    REQUIRE(bytes.ok());
+    auto loaded = sim::read_game(*bytes, buildings);
+    REQUIRE(loaded.ok());
+    CHECK(loaded->balance() == balance);
+}

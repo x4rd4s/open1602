@@ -185,6 +185,12 @@ struct Balance {
     /// and over the horizon.
     std::uint32_t ai_budget_horizon_minutes = 30;  ///< how far ahead a computer reckons its gold
     std::uint32_t ai_budget_cushion_minutes = 5;   ///< minutes of its costs, upkeep and goods bought it keeps
+    /// Open1602: how far a human player sees when the map is not all visible (Rules::map_visibility,
+    /// sim::Vision), in tiles; their land is seen as a whole ([vision], version kBalanceWithVision).
+    std::uint32_t vision_ship = 10;    ///< around a ship
+    std::uint32_t vision_unit = 6;     ///< around a soldier or other unit
+    std::uint32_t vision_tower = 12;   ///< around a cannon tower
+    std::uint32_t vision_castle = 14;  ///< around a castle
     /// Changed values of buildings, sorted by id and field, each at most once.
     std::vector<BuildingValue> buildings;
     /// Changed values of figures, sorted by number and field, each at most once.
@@ -229,9 +235,11 @@ inline constexpr std::uint16_t kBalanceWithStrategy = 7;
 inline constexpr std::uint16_t kBalanceWithWar = 8;
 /// The version of the section BALA with the improved computers' budget.
 inline constexpr std::uint16_t kBalanceWithBudget = 9;
+/// The version of the section BALA with the sight ranges of the map visibility.
+inline constexpr std::uint16_t kBalanceWithVision = 10;
 
 /// Every value, in the order of the section BALA.
-inline constexpr std::array<BalanceField, 82> kBalanceFields = {{
+inline constexpr std::array<BalanceField, 86> kBalanceFields = {{
     {"trader", "max_held", &Balance::trader_max_held, 1, 200},
     {"trader", "max_buy", &Balance::trader_max_buy, 1, 200},
     {"trader", "restock_seconds", &Balance::trader_restock_s, 1, 3600},
@@ -318,6 +326,10 @@ inline constexpr std::array<BalanceField, 82> kBalanceFields = {{
     {"computer_strategy", "war_money", &Balance::ai_war_money, 0, 10'000'000, kBalanceWithWar},
     {"computer_budget", "horizon_minutes", &Balance::ai_budget_horizon_minutes, 1, 1440, kBalanceWithBudget},
     {"computer_budget", "cushion_minutes", &Balance::ai_budget_cushion_minutes, 0, 1440, kBalanceWithBudget},
+    {"vision", "ship", &Balance::vision_ship, 0, 64, kBalanceWithVision},
+    {"vision", "unit", &Balance::vision_unit, 0, 64, kBalanceWithVision},
+    {"vision", "tower", &Balance::vision_tower, 0, 64, kBalanceWithVision},
+    {"vision", "castle", &Balance::vision_castle, 0, 64, kBalanceWithVision},
 }};
 
 /// The version of the section BALA that `balance` needs: the first that holds every value that is

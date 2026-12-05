@@ -11,6 +11,7 @@
 #include "o1602/assets/building_table.hpp"
 #include "o1602/assets/cod.hpp"
 #include "o1602/assets/figure_table.hpp"
+#include "o1602/sim/balance.hpp"
 #include "o1602/sim/save_game.hpp"
 #include "o1602/sim/simulation.hpp"
 #include "o1602/sim/vision.hpp"
@@ -138,6 +139,31 @@ TEST_CASE("vision: with the fog of war only what the ships, units and land see n
     CHECK(v.visible(s.world, 0, 71, 25));
     CHECK(!v.visible(s.world, 0, 72, 25));
     CHECK(v.visible(s.world, 1, 10, 10));  // a computer player sees all
+}
+
+TEST_CASE("vision: towers and castles see around them, the ranges are values of the balance") {
+    Sea s;
+    s.world.island(0).discover(0);
+    sim::Tower tower;
+    tower.island = 0;
+    tower.x = 3;
+    tower.y = 3;
+    tower.owner = 0;
+    s.world.towers().push_back(tower);
+    sim::Vision v;
+    v.reset(s.world, sim::MapVisibility::Fog);
+    CHECK(v.visible(s.world, 0, 63 + 12, 23));
+    CHECK(!v.visible(s.world, 0, 63 + 13, 23));
+    CHECK(v.visible(s.world, 0, 10 + 10, 10));  // the ship's default range
+    sim::Balance balance;
+    balance.vision_ship = 4;
+    balance.vision_tower = 2;
+    s.world.set_balance(balance);
+    v.update(s.world);
+    CHECK(!v.visible(s.world, 0, 63 + 3, 23));
+    CHECK(v.visible(s.world, 0, 63 + 2, 23));
+    CHECK(v.visible(s.world, 0, 14, 10));
+    CHECK(!v.visible(s.world, 0, 15, 10));
 }
 
 TEST_CASE("vision: the state is saved and loaded, a state of another world is refused") {

@@ -5,6 +5,7 @@
 #include <string>
 #include <utility>
 
+#include "o1602/sim/balance.hpp"
 #include "o1602/sim/target.hpp"
 
 namespace o1602::sim {
@@ -110,14 +111,33 @@ void Vision::update(const World& world) {
         }
         const auto player = static_cast<PlayerId>(p);
         std::fill(layer.visible.begin(), layer.visible.end(), 0);
+        const Balance& b = world.balance();
+        const auto range = [](std::uint32_t tiles) { return static_cast<std::int32_t>(tiles); };
         for (const Ship& ship : world.ships()) {
             if (ship.owner == player && !ship.sinking) {
-                stamp_circle(layer.visible, ship.x, ship.y, kShipRadius);
+                stamp_circle(layer.visible, ship.x, ship.y, range(b.vision_ship));
             }
         }
         for (const Soldier& s : world.soldiers()) {
             if (s.owner == player) {
-                stamp_circle(layer.visible, s.pos_x / kPosUnit, s.pos_y / kPosUnit, kSoldierRadius);
+                stamp_circle(layer.visible, s.pos_x / kPosUnit, s.pos_y / kPosUnit, range(b.vision_unit));
+            }
+        }
+        for (const Tower& t : world.towers()) {
+            if (t.owner == player && t.island < world.islands().size()) {
+                const WorldIsland& isl = world.islands()[t.island];
+                stamp_circle(layer.visible, static_cast<std::int32_t>(isl.x + t.x),
+                             static_cast<std::int32_t>(isl.y + t.y), range(b.vision_tower));
+            }
+        }
+        for (const CostBuilding& c : world.cost_buildings()) {
+            if (c.kind != CostBuilding::Kind::Castle || c.island >= world.islands().size()) {
+                continue;
+            }
+            const WorldIsland& isl = world.islands()[c.island];
+            if (c.x < isl.map.width() && c.y < isl.map.height() && isl.map.top(c.x, c.y).owner == player) {
+                stamp_circle(layer.visible, static_cast<std::int32_t>(isl.x + c.x),
+                             static_cast<std::int32_t>(isl.y + c.y), range(b.vision_castle));
             }
         }
         // The player's land, tile by tile, on the islands where they have a city.
