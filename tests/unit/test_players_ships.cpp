@@ -263,6 +263,55 @@ TEST_CASE("world renderer: ship hull, owner flag and row") {
     CHECK(!render::ship_sprites(unknown, world, view, layers, 0, s));
 }
 
+TEST_CASE("world renderer: a ship below half health or sunk by a hit shows its damaged hull") {
+    const auto terrain = make_sheet({{4, 2}});
+    const std::vector<std::pair<std::uint32_t, std::uint32_t>> ship_sizes(16, {20, 10});
+    const auto ships = make_sheet(ship_sizes);
+    const auto palette = make_palette();
+    const assets::SpriteSheet* sheets[] = {&terrain, &ships};
+    auto atlas = render::SpriteAtlas::build(sheets, palette, 256);
+    REQUIRE(atlas.ok());
+    const assets::CodPredefinedSymbol types[] = {{"FIGUR", 1}};
+    const auto doc = assets::cod::parse(
+        "Objekt: FIGUR\n"
+        "  Nummer: 21\n  Gfx: 0\n  Blocknr: 2\n  Rotate: 1\n  Maxenergy: 4\n"
+        "  Nummer: 22\n  Gfx: 8\n  Blocknr: 2\n  Rotate: 1\n"
+        "EndObj\n",
+        types);
+    const auto figures = assets::FigureTable::from_cod(doc);
+    REQUIRE(figures.ok());
+    const std::uint32_t max = figures->get(21)->ship.max_health;
+    REQUIRE(max != 0);
+
+    sim::World world;
+    world.set_players({sim::Player{sim::PlayerRole::Human, 0, 0, ""}});
+    render::WorldLayers layers;
+    layers.figures = &*figures;
+    layers.atlas = &*atlas;
+    layers.ship_base = atlas->sheet_base(1);
+    const render::WorldView view{render::Zoom::Large, 0};
+    render::ShipSprites s;
+
+    sim::Ship ship = sim::make_ship("Patria", 10, 20, 21, 0, 0);
+    ship.health = max;
+    REQUIRE(render::ship_sprites(ship, world, view, layers, 0, s));
+    CHECK(s.hull.sprite == layers.ship_base);
+    ship.health = max / 4;
+    REQUIRE(render::ship_sprites(ship, world, view, layers, 0, s));
+    CHECK(s.hull.sprite == layers.ship_base + 8);
+    // Health 0 is unknown (older files): intact. Sunk by a hit (health 0): damaged.
+    ship.health = 0;
+    REQUIRE(render::ship_sprites(ship, world, view, layers, 0, s));
+    CHECK(s.hull.sprite == layers.ship_base);
+    ship.sinking = true;
+    REQUIRE(render::ship_sprites(ship, world, view, layers, 0, s));
+    CHECK(s.hull.sprite == layers.ship_base + 8);
+    // Scuttled at full health it goes down intact.
+    ship.health = max;
+    REQUIRE(render::ship_sprites(ship, world, view, layers, 0, s));
+    CHECK(s.hull.sprite == layers.ship_base);
+}
+
 TEST_CASE("world renderer: ownership view adds diamonds in the owner's colour") {
     const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
     const auto doc = assets::cod::parse("Objekt: HAUS\n@Nummer: 0\nId: 20100\nGfx: 0\nSize: 1, 1\nEndObj\n", types);
