@@ -783,11 +783,14 @@ private:
             const sim::City& city = w.cities()[*index];
             k.city = std::make_pair(city.island, city.index);
             const sim::Player* owner = w.player(city.owner);
+            const bool pirates = owner != nullptr && w.behaviour(*owner) == sim::FactionBehaviour::Pirates;
             if (!sim::kontor_open(w, c.buildings, city)) {
-                // A destroyed Kontor of the natives, pirates or a defeated player: no buttons.
+                // A destroyed Kontor of the natives, pirates or a defeated player: no trade. The
+                // pirates still take peace money or a bribe there, as in the original.
+                k.pirates = pirates;
             } else if (city.owner == ship.owner) {
                 k.own_kontor = true;
-            } else if (owner != nullptr && w.behaviour(*owner) == sim::FactionBehaviour::Pirates) {
+            } else if (pirates) {
                 // Dealing with the pirates, and with a trade treaty (players start with one) trading
                 // at their Kontor as at any other (both buttons, as in the original).
                 k.pirates = true;
@@ -795,16 +798,16 @@ private:
             } else if (w.diplomacy().may_trade(ship.owner, city.owner)) {  // natives too: by treaty
                 k.foreign_kontor = true;
             }
-            // The destroyed Kontor of a defenceless city of another human or computer player can be
-            // built over with a Kontor of one's own, which takes the city over: the ship offers it.
-            // With a trade treaty the ship trades there instead, as in the original.
+            // The destroyed Kontor of a defenceless city of another human or computer player, or of
+            // the pirates, can be built over with a Kontor of one's own, which takes the city over:
+            // the ship offers it. With a trade treaty the ship trades there instead, as in the original.
             const auto kontor =
                 city.warehouse_x && city.warehouse_y
                     ? sim::building_at(w, c.buildings, city.island, {*city.warehouse_x, *city.warehouse_y})
                     : std::nullopt;
             k.found = !k.foreign_kontor && kontor && kontor->type->destroyed && city.owner != ship.owner &&
                       owner != nullptr &&
-                      (owner->role == sim::PlayerRole::Human || owner->role == sim::PlayerRole::Computer) &&
+                      (owner->role == sim::PlayerRole::Human || owner->role == sim::PlayerRole::Computer || pirates) &&
                       sim::city_defenceless(w, c.buildings, city.island, city.index);
         } else if (const auto site = sim::kontor_site_near(w, c.buildings, ship.x, ship.y)) {
             // Land within 4 tiles of a ship in an island's rectangle where the player has no city

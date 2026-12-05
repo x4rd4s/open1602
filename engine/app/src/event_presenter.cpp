@@ -488,7 +488,10 @@ std::vector<Notice> EventPresenter::construction_events(const sim::World& world,
         }
         if (const sim::City* c = world.city(e.island, e.city)) {
             std::fprintf(stderr, "a new city was founded: %s\n", c->name.c_str());
-            if (c->owner != local && e.island < world.islands().size()) {
+            // Not for the pirates' new nest, as in the original.
+            const sim::Player* founder = world.player(c->owner);
+            const bool pirates = founder != nullptr && world.behaviour(*founder) == sim::FactionBehaviour::Pirates;
+            if (c->owner != local && !pirates && e.island < world.islands().size()) {
                 const sim::WorldIsland& i = world.islands()[e.island];
                 out.emplace_back(
                     announce(0x0E, std::make_pair(i.x + i.map.width() / 2.0, i.y + i.map.height() / 2.0), c->owner));

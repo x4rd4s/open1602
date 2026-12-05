@@ -264,6 +264,18 @@ TEST_CASE("event presenter: a rival's new city shows in the rival's colour, an o
     CHECK((a->tile == std::make_pair(110.0, 55.0)));  // the island's middle
 }
 
+TEST_CASE("event presenter: the pirates' new nest is not announced") {
+    Game g;
+    std::vector<sim::Player> players = g.world.players();
+    sim::make_neutral(players[kRival], sim::faction::kPirates);
+    g.world.set_players(players);
+    sim::ConstructionEvent founded;
+    founded.kind = sim::ConstructionEvent::Kind::CityFounded;
+    founded.island = 0;
+    founded.city = 1;  // the pirates'
+    CHECK(g.presenter.construction_events(g.world, kMe, {founded}).empty());
+}
+
 TEST_CASE("event presenter: an own defeat plays its video directly, the defeat videos alternate") {
     Game g;
     sim::GameEvent defeated;
