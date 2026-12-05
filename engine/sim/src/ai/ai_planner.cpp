@@ -3223,7 +3223,16 @@ bool Engine::log_public_held(const AiPlayer& p, const City& c, std::uint8_t whic
     if (gate == 0) {
         return false;
     }
-    auto [it, fresh] = m_held_logged.try_emplace(std::tuple{c.island, c.index, which}, why, ware);
+    const auto key = std::tuple{c.island, c.index, which};
+    // Several stage needs ask for the same slot with their own number: one finds enough built
+    // while another holds it. "counted" only when no other one held it within a goods minute.
+    const std::uint64_t t = now_ms();
+    if (std::string_view(why) != "counted") {
+        m_held_at[key] = std::max<std::uint64_t>(t, 1);
+    } else if (const auto at = m_held_at.find(key); at != m_held_at.end() && t - at->second < kGoodsMinuteMs) {
+        return false;
+    }
+    auto [it, fresh] = m_held_logged.try_emplace(key, why, ware);
     if (!fresh && std::string_view(it->second.first) == why && it->second.second == ware) {
         return false;
     }

@@ -1989,6 +1989,8 @@ private:
     /// need_public's last held line by island, city and slot: the gate and its ware (only the log).
     mutable std::map<std::tuple<std::uint16_t, std::uint8_t, std::uint8_t>, std::pair<const char*, unsigned>>
         m_held_logged;
+    /// log_public_held's last hold other than "counted" by island, city and slot (game ms; only the log).
+    mutable std::map<std::tuple<std::uint16_t, std::uint8_t, std::uint8_t>, std::uint64_t> m_held_at;
     /// P3.10: log_gates' last look by player, island, city and slot (game ms; only the log).
     mutable std::map<std::tuple<PlayerId, std::uint16_t, std::uint8_t, std::uint8_t>, std::uint64_t> m_gates_logged;
     /// Player and city attack_ok passes over for towers out of the fleet's reach (only the log).
