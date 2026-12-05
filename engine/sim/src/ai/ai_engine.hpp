@@ -530,6 +530,8 @@ public:
     /// with its gold at the budget's horizon per gold of its cost against the best home build's
     /// (home_build_rate), and the verdict the patience rule would give.
     void log_colony_rates(const AiPlayer& p, std::span<const std::uint8_t> crops);
+    /// P3.2, the log only: the gold goal's colony against the budget and the patience rule.
+    void log_gold_goal(AiPlayer& p);
     /// P2.8: what the colony stage (stage::kColony) of a city on `island` with plan `r` (its land,
     /// its slot counts) builds over `minutes` minutes, entry by entry in the handler's order, each at
     /// the first minute the projected gold pays for it. A candidate island takes a plan of its own.
@@ -1219,7 +1221,11 @@ private:
     bool need_denkmal(AiPlayer& p);
     bool need_castle(AiPlayer& p);
     bool need_iron_mine(AiPlayer& p, std::uint32_t n);
-    bool need_gold_mine(AiPlayer& p);
+    /// `why`, for the log only, names the check that stopped the mine (nullptr when one is planned).
+    bool need_gold_mine(AiPlayer& p, const char** why = nullptr);
+    /// P3.2, the log only: why the luxury task planned no gold mine in city `c` (`why`).
+    void log_gold_path(const AiPlayer& p, const City& c, std::uint8_t stage, std::uint32_t vein, std::int64_t budget,
+                       const char* why);
     /// Whether the current city can mine deposit `d` from its land; one it could claim first
     /// leaves its free slope in `free_x`, `free_y` unless an earlier one did.
     bool reachable_deposit(AiPlayer& p, const assets::IslandHeader::Deposit& d, std::int32_t& free_x,
@@ -1934,6 +1940,9 @@ private:
     [[nodiscard]] HomeBuildValue best_home_build(const AiPlayer& p) const;
     /// The game minute of the last refusal logged, per player and kind of plan (only the log).
     mutable std::vector<std::array<std::uint64_t, kSpends>> m_refusals_logged;
+    /// P3.2, the log only: the game minute each player's gold paths were last logged in.
+    std::vector<std::uint64_t> m_gold_logged;
+    std::vector<std::uint64_t> m_gold_goal_logged;
     /// Why need_shipyard() builds no yard: the last reason logged per player (only the log).
     enum class YardWait : std::uint8_t {
         Unlogged,

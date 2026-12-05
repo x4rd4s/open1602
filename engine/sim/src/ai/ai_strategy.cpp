@@ -14,6 +14,7 @@
 #include "ai_view.hpp"
 
 #include "o1602/sim/consumption.hpp"
+#include "o1602/sim/goods_statistics.hpp"
 #include "o1602/sim/mission.hpp"
 
 namespace o1602::sim::ai {
@@ -391,6 +392,32 @@ void Engine::plan_strategy(AiPlayer& p) {
         st.goal_ms = now_ms();
     }
     st.goal = g;
+    log_gold_goal(p);
+}
+
+void Engine::log_gold_goal(AiPlayer& p) {
+    // P3.2, the log only: once a game minute while the goal asks for gold it has none of, whether the
+    // budget carries the goal's colony and the patience rule's verdict on a gold colony.
+    if (!rivals() || !logging() || p.pirates || p.strategy.goal != goal::kGold || crop_available(p, ware::kGold)) {
+        return;
+    }
+    if (m_gold_goal_logged.size() <= p.player) {
+        m_gold_goal_logged.resize(std::size_t{p.player} + 1, 0);
+    }
+    const std::uint64_t minute = now_ms() / kGoodsMinuteMs + 1;
+    if (m_gold_goal_logged[p.player] == minute) {
+        return;
+    }
+    m_gold_goal_logged[p.player] = minute;
+    const Budget b = gold_budget(p);
+    const Commitment c = colony_commitment(p, 0);
+    const bool carries = b.refusal(c) == Refusal::None;
+    log(p, "gold goal: budget %s cash %lld reserved %lld cost %lld upkeep %lld at0 %lld atH %lld",
+        carries ? "carries" : "refuses", static_cast<long long>(b.cash), static_cast<long long>(b.reserved),
+        static_cast<long long>(c.cost), static_cast<long long>(c.upkeep), static_cast<long long>(b.at(c, 0)),
+        static_cast<long long>(b.at(c, b.horizon)));
+    const std::array<std::uint8_t, 1> gold{ware::kGold};
+    log_colony_rates(p, gold);
 }
 
 void Engine::restructure(AiPlayer& p) {

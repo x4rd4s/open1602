@@ -1388,7 +1388,17 @@ void Engine::log_colony_rates(const AiPlayer& p, std::span<const std::uint8_t> c
         const bool need = std::ranges::any_of(luxuries, [&](const LuxuryCrop& l) { return l.field == c; });
         const std::optional<std::uint16_t> island = colony_island(p, *home, crop);
         if (!island) {
-            log(p, "colony rate crop %u need %d no island", unsigned{crop}, need ? 1 : 0);
+            // P3.2: for a crop from veins, the free veins it knows of, by size (small 64, big 128).
+            std::uint32_t small = 0;
+            std::uint32_t big = 0;
+            for (std::size_t i = 0; i < m_world.islands().size(); ++i) {
+                const auto at = static_cast<std::uint16_t>(i);
+                if (crop != kAnyCrop && view(p).free_deposit(at, crop)) {
+                    (view(p).fertility(at, crop).value_or(0) == 128 ? big : small) += 1;
+                }
+            }
+            log(p, "colony rate crop %u need %d no island (free veins known: small %u big %u)", unsigned{crop},
+                need ? 1 : 0, small, big);
             continue;
         }
         CityPlan r;

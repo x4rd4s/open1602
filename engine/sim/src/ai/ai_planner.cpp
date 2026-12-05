@@ -2419,20 +2419,29 @@ bool Engine::need_iron_mine(AiPlayer& p, std::uint32_t n) {
     return true;
 }
 
-bool Engine::need_gold_mine(AiPlayer& p) {
+bool Engine::need_gold_mine(AiPlayer& p, const char** why) {
+    const auto stop = [&](const char* reason) {
+        if (why != nullptr) {
+            *why = reason;
+        }
+        return false;
+    };
     City* c = current_city(p);
     CityPlan* r = current_plan(p);
     if (c == nullptr || r == nullptr) {
-        return false;
+        return stop("no city");
     }
     const std::optional<NeedDef> found = need_def(slots(), kSlotGoldMine, m_world.balance().computer_producers);
     if (!found) {
-        return false;  // a package removed the gold mine
+        return stop("no mine in the table");  // a package removed the gold mine
     }
     const NeedDef& def = *found;
     SlotState& s = r->slots[kSlotGoldMine];
-    if (s.count != 0 || s.attempts >= def.attempts) {
-        return false;
+    if (s.count != 0) {
+        return stop("has one");
+    }
+    if (s.attempts >= def.attempts) {
+        return stop("attempts used");
     }
     bool usable = false;
     std::int32_t free_x = -1;
@@ -2444,22 +2453,41 @@ bool Engine::need_gold_mine(AiPlayer& p) {
     }
     if (!usable && free_x < 0) {
         s.attempts = std::max<std::uint8_t>(2, def.attempts);
-        return false;
+        return stop("no reachable vein");
     }
     const assets::BuildingType* b = by_id(def.fixed);
     if (b == nullptr || !unlocked(p, *b)) {
-        return false;
+        return stop("locked");
     }
     if (!usable) {
         return claim_land(p, kSlotGoldMine, free_x, free_y);
     }
     if (!affordable(p, *c, *b)) {
-        return false;
+        return stop("not affordable");
     }
     if (plan_building(p, kGoldMine, *b, kSlotGoldMine, false, true)) {
         reserve(p, *b);
     }
     return true;
+}
+
+void Engine::log_gold_path(const AiPlayer& p, const City& c, std::uint8_t stage, std::uint32_t vein,
+                           std::int64_t budget, const char* why) {
+    // P3.2, the log only: why the luxury task's gold mine was not planned in a city whose island
+    // holds gold, once a game minute per player.
+    if (!rivals() || !logging() || vein == 0 || why == nullptr) {
+        return;
+    }
+    if (m_gold_logged.size() <= p.player) {
+        m_gold_logged.resize(std::size_t{p.player} + 1, 0);
+    }
+    const std::uint64_t minute = now_ms() / kGoodsMinuteMs + 1;
+    if (m_gold_logged[p.player] == minute) {
+        return;
+    }
+    m_gold_logged[p.player] = minute;
+    log(p, "gold path city %u/%u stage 0x%02x score %u vein %u budget %lld: %s", unsigned{c.island}, unsigned{c.index},
+        unsigned{stage}, unsigned{p.score}, vein, static_cast<long long>(budget), why);
 }
 
 bool Engine::reachable_deposit(AiPlayer& p, const assets::IslandHeader::Deposit& d, std::int32_t& free_x,
@@ -3562,13 +3590,18 @@ bool Engine::luxury(AiPlayer& p, std::uint32_t n, bool exclusive) {
         }
     }
     // 2. Gold
-    if (p.score >= 4 && view(p).fertility(c->island, ware::kGold).value_or(0) >= 64) {
+    const std::uint32_t vein = view(p).fertility(c->island, ware::kGold).value_or(0);
+    const char* gold_why = vein < 64 ? "no vein" : p.score < 4 ? "score" : nullptr;
+    if (gold_why == nullptr) {
         const auto gold = need_def(slots(), kSlotGoldMine, m_world.balance().computer_producers);
         const assets::BuildingType* mine = gold ? by_id(gold->fixed) : nullptr;
-        if (mine != nullptr && mine->running_cost < budget && need_gold_mine(p)) {
+        if (mine == nullptr || mine->running_cost >= budget) {
+            gold_why = mine == nullptr ? "no mine in the table" : "budget";
+        } else if (need_gold_mine(p, &gold_why)) {
             return true;
         }
     }
+    log_gold_path(p, *c, r->stage, vein, budget, gold_why);
     bool wine_island = false;
     using Crop = LuxuryCrop;
     const std::vector<Crop> crops = luxury_crops(p);
