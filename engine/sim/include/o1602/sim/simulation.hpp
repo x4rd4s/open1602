@@ -33,6 +33,7 @@
 #include "o1602/sim/rules.hpp"
 #include "o1602/sim/scripting.hpp"
 #include "o1602/sim/ships.hpp"
+#include "o1602/sim/vision.hpp"
 #include "o1602/sim/volcanoes.hpp"
 #include "o1602/sim/world.hpp"
 
@@ -316,6 +317,8 @@ public:
     /// Soldiers, towers and the hostile lists.
     [[nodiscard]] const Military& military() const noexcept { return m_military; }
     [[nodiscard]] const Combat& combat() const noexcept { return m_combat; }
+    /// What each human player has explored and sees now (Rules::map_visibility).
+    [[nodiscard]] const Vision& vision() const noexcept { return m_vision; }
     /// The computer players.
     [[nodiscard]] const ComputerPlayers& computers() const noexcept { return m_ai; }
     [[nodiscard]] ComputerPlayers& computers() noexcept { return m_ai; }
@@ -415,6 +418,7 @@ private:
     void soldiers_step();
     void logistics_step();
     void blueprints_step();
+    void vision_step();
     void statistics_step();
     /// Sends a carrier with `ware` to the shipyard or castle at (x, y); false if it cannot go.
     bool send_yard_carrier(std::uint16_t island, std::uint16_t x, std::uint16_t y, std::uint8_t ware);
@@ -456,6 +460,7 @@ private:
     Military m_military;
     EventBuffer<MilitaryEvent> m_military_events;
     ComputerPlayers m_ai;
+    Vision m_vision;
     struct Queued {
         std::uint64_t tick;
         std::uint64_t sequence;

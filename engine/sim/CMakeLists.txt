@@ -58,6 +58,7 @@ add_library(o1602_sim
     src/scenario_data.cpp
     src/score.cpp
     src/victory.cpp
+    src/vision.cpp
     src/save_game.cpp
     src/savegame_writer.cpp
     src/island_shapes.cpp

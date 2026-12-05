@@ -145,6 +145,7 @@ constexpr std::array<std::string_view, 3> kOreVeinNames = {"game", "finite", "en
 constexpr std::array<std::string_view, 2> kPirateNestNames = {"one", "per4"};
 constexpr std::array<std::string_view, 2> kTraderReachNames = {"original", "per4"};
 constexpr std::array<std::string_view, 3> kRevealNames = {"none", "original", "all"};
+constexpr std::array<std::string_view, 3> kVisibilityNames = {"all", "explored", "fog"};  // sim::MapVisibility
 constexpr std::array<std::string_view, 4> kAmountNames = {"none", "few", "normal", "many"};
 constexpr std::array<std::string_view, 3> kSizeNames = {"small", "mixed", "large"};
 constexpr std::array<std::string_view, 2> kStartNames = {"spread", "together"};
@@ -410,6 +411,8 @@ std::size_t setup_choices(SetupItem item) noexcept {
             return kPirateNestNames.size();
         case SetupItem::Reveal:
             return kRevealNames.size();
+        case SetupItem::MapVisibility:
+            return kVisibilityNames.size();
         case SetupItem::WorldSize:
             return kSizes.size() + 1;  // first: by the players
         case SetupItem::Players:
@@ -654,6 +657,8 @@ std::size_t setup_choice(const EndlessSetup& setup, SetupItem item) noexcept {
             return std::min<std::size_t>(static_cast<std::size_t>(r.pirate_nests), kPirateNestNames.size() - 1);
         case SetupItem::Reveal:
             return std::min<std::size_t>(static_cast<std::size_t>(r.reveal), kRevealNames.size() - 1);
+        case SetupItem::MapVisibility:
+            return enum_choice(r.map_visibility, kVisibilityNames.size());
         case SetupItem::WinInhabitants:
             return condition(kWinInhabitants, v.inhabitants);
         case SetupItem::WinClass:
@@ -863,6 +868,9 @@ void choose(EndlessSetup& setup, SetupItem item, std::size_t choice) {
             break;
         case SetupItem::RevealResources:
             r.reveal_resources = choice == 1;
+            break;
+        case SetupItem::MapVisibility:
+            r.map_visibility = static_cast<sim::MapVisibility>(choice);
             break;
         case SetupItem::BugFireRisk:
         case SetupItem::BugGallows:
@@ -1283,6 +1291,7 @@ std::string_view setup_label_key(SetupItem item) {
         "setup.climate_crops",
         "setup.big_ore_veins",
         "setup.reveal_resources",
+        "setup.map_visibility",
         "setup.win.inhabitants",
         "setup.win.class",
         "setup.win.class_inhabitants",
@@ -1481,6 +1490,11 @@ std::string setup_value(SetupItem item, std::size_t choice) {
         case SetupItem::PirateNests: {
             static constexpr std::array<std::string_view, 2> kKeys = {"setup.pirate_nests.one",
                                                                       "setup.pirate_nests.per4"};
+            return ui::tr(kKeys[choice]);
+        }
+        case SetupItem::MapVisibility: {
+            static constexpr std::array<std::string_view, 3> kKeys = {
+                "setup.map_visibility.all", "setup.map_visibility.explored", "setup.map_visibility.fog"};
             return ui::tr(kKeys[choice]);
         }
         case SetupItem::Reveal: {
@@ -1792,6 +1806,10 @@ bool read_setup_line(EndlessSetup& setup, std::string_view key, std::string_view
         if (value == "on" || value == "off") {
             r.guarantee_resources = value == "on";
         }
+    } else if (key == "map_visibility") {
+        if (const auto i = name_index(kVisibilityNames, value)) {
+            r.map_visibility = static_cast<sim::MapVisibility>(*i);
+        }
     } else if (key == "reveal_resources") {
         if (value == "all" || value == "original") {
             r.reveal_resources = value == "all";
@@ -1896,6 +1914,7 @@ std::string write_setup(const EndlessSetup& setup, std::string_view prefix) {
     line("fires", kOutbreakNames[enum_choice(r.fires, kOutbreakNames.size())]);
     line("resources", on_off(r.guarantee_resources));
     line("reveal_resources", r.reveal_resources ? "all" : "original");
+    line("map_visibility", kVisibilityNames[enum_choice(r.map_visibility, kVisibilityNames.size())]);
     line("ai", r.bugs.classic_ai ? "classic" : "open1602");
     line("ship_purchases", r.computers_buy_ships ? "on" : "off");
     line("computer_cities", r.computer_cities == sim::ComputerCities::Scaled ? "scaled" : "original");

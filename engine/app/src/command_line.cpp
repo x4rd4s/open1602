@@ -349,6 +349,18 @@ annokit::core::Result<CommandLine> parse_command_line(int argc, const char* cons
             } else {
                 return bad(i);
             }
+        } else if (arg == "--map-visibility" && has_value) {
+            // Game setting: how much of the map a human player sees.
+            const std::string_view mode = argv[++i];
+            if (mode == "all") {
+                options.rules.map_visibility = sim::MapVisibility::All;
+            } else if (mode == "explored") {
+                options.rules.map_visibility = sim::MapVisibility::Explored;
+            } else if (mode == "fog") {
+                options.rules.map_visibility = sim::MapVisibility::Fog;
+            } else {
+                return bad(i);
+            }
         } else if (arg == "--ore-veins" && has_value) {
             // Game setting: large iron veins as the game says, run out, or endless for the deep mine.
             // "original" is the name finite veins had before "game" came.

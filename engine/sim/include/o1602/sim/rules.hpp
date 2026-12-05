@@ -115,6 +115,13 @@ enum class Reveal : std::uint8_t {
                ///< those there from the start
 };
 
+/// Open1602: how much of the map a human player sees. Computer players are not limited by it.
+enum class MapVisibility : std::uint8_t {
+    All,       ///< the whole map, as in the original
+    Explored,  ///< black until explored; explored stays visible (an island counts once discovered)
+    Fog,       ///< as Explored, but only the surroundings of the player's ships, units and land are seen now
+};
+
 /// What the free trader pays for goods.
 enum class TraderPrices : std::uint8_t {
     /// As players know it: about half the base price. The original means to follow the market but
@@ -381,6 +388,10 @@ struct Rules {
     /// Which towns are discovered from the start (players, natives, pirates) or only by ship.
     Reveal reveal = Reveal::Original;
 
+    /// How much of the map a human player sees (sim::Vision). The whole map by default and with
+    /// the original's settings.
+    MapVisibility map_visibility = MapVisibility::All;
+
     /// Open1602: poor ground takes nothing from a field. In the original the ground under a tile
     /// weighs the island's fertility for a crop, so that single tiles stay barren even where the
     /// island grows the crop fully; with this setting every tile has the island's fertility. An
@@ -439,6 +450,7 @@ struct Rules {
         r.wider_hunting = false;
         r.large_ship_holds = false;
         r.reveal = Reveal::Original;
+        r.map_visibility = MapVisibility::All;
         r.fertile_fields = false;
         r.climate_crops = false;
         r.big_ore_veins = false;

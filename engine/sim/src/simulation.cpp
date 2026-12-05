@@ -86,6 +86,8 @@ Simulation::Simulation(World& world, const assets::BuildingTable& buildings, con
     if (m_rules.reveal_resources) {
         world.explore_islands();
     }
+    // What the human players see from the start; a game saved by Open1602 brings its own below.
+    m_vision.reset(world, m_rules.map_visibility);
     if (const std::vector<std::uint8_t> state = world.take_simulation_state(); !state.empty()) {
         // Each part loads whole or not at all, but a later part may fail after an earlier one
         // was taken over: then all go back to how they are now, fresh.
@@ -200,6 +202,8 @@ constexpr std::uint32_t kMilitaryPart = part_tag("MILI");
 /// The computers' plans: optional, as a reader that cannot read them lets the computers look at
 /// the world anew, as after loading an original savegame.
 constexpr std::uint32_t kComputersPart = part_tag("AIST");
+/// What the human players explored and see (Vision): only with a map that is not all visible.
+constexpr std::uint32_t kVisionPart = part_tag("VISN");
 constexpr std::uint16_t kClocksVersion = 1;
 constexpr std::uint16_t kRequiredPart = 1;  ///< flag: a reader that cannot read the part must not load
 
@@ -262,6 +266,9 @@ void Simulation::save_state(annokit::core::ByteWriter& out) const {
     write_part(out, kFleetPart, m_fleet.state_version(), true, [&] { m_fleet.save(out); });
     write_part(out, kMilitaryPart, Military::kStateVersion, true, [&] { m_military.save(out); });
     write_part(out, kComputersPart, m_ai.state_version(), false, [&] { m_ai.save(out); });
+    if (m_vision.active()) {
+        write_part(out, kVisionPart, Vision::kStateVersion, true, [&] { m_vision.save(out); });
+    }
 }
 
 annokit::core::Status Simulation::restore_state(const std::vector<std::uint8_t>& state) {
@@ -282,7 +289,7 @@ annokit::core::Status Simulation::restore_state(const std::vector<std::uint8_t>&
         std::uint16_t version = 0;
         std::span<const std::uint8_t> body;
     };
-    std::optional<Part> clocks, logistics, fleet, military, computers;
+    std::optional<Part> clocks, logistics, fleet, military, computers, vision;
     while (!reader.at_end()) {
         const auto id = reader.u32();
         const auto part_version = reader.u16();
@@ -314,6 +321,10 @@ annokit::core::Status Simulation::restore_state(const std::vector<std::uint8_t>&
             case kComputersPart:
                 slot = &computers;
                 max_version = ComputerPlayers::max_state_version();
+                break;
+            case kVisionPart:
+                slot = &vision;
+                max_version = Vision::kStateVersion;
                 break;
             default:
                 break;
@@ -374,6 +385,14 @@ annokit::core::Status Simulation::restore_state(const std::vector<std::uint8_t>&
         }
     } else {
         m_ai.reset();  // a later version's plans, or none: the computers look at the world anew
+    }
+    if (vision && m_vision.active()) {
+        const auto load_vision = [&](annokit::core::ByteReader& r, std::uint16_t v) {
+            return m_vision.load(r, v, *m_world);
+        };
+        if (auto s = load_part(vision->body, kVisionPart, vision->version, load_vision); !s) {
+            return s;
+        }
     }
     m_production_ms = production;
     m_city_ms = city;
@@ -1034,7 +1053,7 @@ std::span<const Simulation::TickStep> Simulation::tick_steps() noexcept {
     // The original runs its subsystems in this order: growth first, production, then the cities
     // and houses, ..., the computer players after the players' tick and the figures last.
     // Changing the order changes the game.
-    static constexpr std::array<TickStep, 17> kSteps = {{
+    static constexpr std::array<TickStep, 18> kSteps = {{
         {"diplomacy", &Simulation::diplomacy_step},
         {"growth", &Simulation::growth_step},
         {"production", &Simulation::production_step},
@@ -1051,6 +1070,7 @@ std::span<const Simulation::TickStep> Simulation::tick_steps() noexcept {
         {"ships", &Simulation::ships_step},
         {"soldiers", &Simulation::soldiers_step},
         {"logistics", &Simulation::logistics_step},
+        {"vision", &Simulation::vision_step},          // Open1602's own: what the human players see
         {"statistics", &Simulation::statistics_step},  // Open1602's own, last: it only watches
     }};
     return kSteps;
@@ -1139,6 +1159,12 @@ void Simulation::trim_events() {
     m_game_events.trim();
     m_ship_events.trim();
     m_military_events.trim();
+}
+
+void Simulation::vision_step() {
+    if (m_vision.active() && m_time_ms % Vision::kPeriodMs == 0) {
+        m_vision.update(*m_world);
+    }
 }
 
 void Simulation::diplomacy_step() {

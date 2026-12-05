@@ -118,6 +118,7 @@ enum class SetupItem : std::uint8_t {
     ClimateCrops,     ///< Rules::climate_crops
     BigOreVeins,      ///< Rules::big_ore_veins
     RevealResources,  ///< Rules::reveal_resources
+    MapVisibility,    ///< Rules::map_visibility
     // Victory conditions (a page of their own, endless games only; sim::VictoryConditions)
     WinInhabitants,
     WinClass,

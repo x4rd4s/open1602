@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Map visibility: what the human players explored and see (sim::Vision, Rules::map_visibility).
+
+#include <memory>
+
+#include "../test_framework.hpp"
+
+#include "annokit/core/byte_reader.hpp"
+#include "annokit/core/byte_writer.hpp"
+
+#include "o1602/assets/building_table.hpp"
+#include "o1602/assets/cod.hpp"
+#include "o1602/assets/figure_table.hpp"
+#include "o1602/sim/save_game.hpp"
+#include "o1602/sim/simulation.hpp"
+#include "o1602/sim/vision.hpp"
+#include "o1602/sim/world.hpp"
+
+using namespace o1602;
+
+namespace {
+
+assets::BuildingTable make_buildings() {
+    const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
+    const auto doc = assets::cod::parse(
+        "Objekt: HAUS\n"
+        "  @Nummer: 0\n  Id: 20101\n  Kind: 11\n  Gfx: 0\n  Size: 1, 1\n"
+        "EndObj\n",
+        types);
+    auto table = assets::BuildingTable::from_cod(doc);
+    REQUIRE(table.ok());
+    return std::move(table).value();
+}
+
+assets::FigureTable make_figures() {
+    const assets::CodPredefinedSymbol types[] = {{"FIGUR", 1}};
+    const auto doc = assets::cod::parse(
+        "Objekt: FIGUR\n"
+        "  Nummer: 21\n  Gfx: 0\n  Blocknr: 2\n  Rotate: 1\n  Maxware: 4\n  Speed: 500\n  Drehtime: 0.13\n"
+        "  Maxenergy: 50\n"
+        "EndObj\n",
+        types);
+    auto table = assets::FigureTable::from_cod(doc);
+    REQUIRE(table.ok());
+    return std::move(table).value();
+}
+
+/// Open sea of 100 x 60 with a human (0) and a computer (1), an island of 14 x 12 at (60, 20)
+/// and a ship of the human at (10, 10).
+struct Sea {
+    assets::BuildingTable buildings = make_buildings();
+    sim::World world{100, 60};
+
+    Sea() {
+        std::vector<sim::Player> players(2);
+        players[0].role = sim::PlayerRole::Human;
+        players[1].role = sim::PlayerRole::Computer;
+        world.set_players(players);
+        sim::IslandMap map(14, 12);
+        for (std::int32_t y = 2; y < 10; ++y) {
+            for (std::int32_t x = 2; x < 12; ++x) {
+                REQUIRE(map.place(*buildings.by_id(20101), x, y, 0, 0, 1, 0).ok());
+            }
+        }
+        map.capture_ground();
+        assets::IslandHeader header;
+        header.width = 14;
+        header.height = 12;
+        REQUIRE(world.add_island(sim::WorldIsland{header, std::move(map), 60, 20}).ok());
+        sim::Ship ship = sim::make_ship("Ship", 10, 10, 21, 0);
+        ship.cargo.resize(4);
+        world.add_ship(ship);
+    }
+    sim::Ship& ship() { return world.ships().front(); }
+};
+
+}  // namespace
+
+TEST_CASE("vision: the whole map tracks nothing and shows everything") {
+    Sea s;
+    sim::Vision v;
+    v.reset(s.world, sim::MapVisibility::All);
+    CHECK(!v.active());
+    CHECK(!v.tracks(0));
+    CHECK(v.explored(s.world, 0, 90, 50));
+    CHECK(v.visible(s.world, 0, 65, 25));
+    CHECK(sim::Rules::original().map_visibility == sim::MapVisibility::All);
+    CHECK(sim::Rules::open1602().map_visibility == sim::MapVisibility::All);
+}
+
+TEST_CASE("vision: unexplored, the sea around a ship is explored and stays so, an island once discovered") {
+    Sea s;
+    sim::Vision v;
+    v.reset(s.world, sim::MapVisibility::Explored);
+    CHECK(v.tracks(0));
+    CHECK(!v.tracks(1));  // a computer player sees all
+    CHECK(!v.tracks(sim::kNoPlayer));
+    CHECK(v.explored(s.world, 1, 90, 50));
+    // A circle of 10 tiles around the ship, not its corners.
+    CHECK(v.explored(s.world, 0, 10, 10));
+    CHECK(v.explored(s.world, 0, 20, 10));
+    CHECK(v.explored(s.world, 0, 10, 0));
+    CHECK(!v.explored(s.world, 0, 21, 10));
+    CHECK(!v.explored(s.world, 0, 18, 18));
+    CHECK(v.visible(s.world, 0, 15, 15));  // without the fog what is explored is visible
+    // The ship sails on: what it saw stays explored.
+    s.ship().x = 40;
+    v.update(s.world);
+    CHECK(v.explored(s.world, 0, 10, 10));
+    CHECK(v.visible(s.world, 0, 10, 10));
+    CHECK(v.explored(s.world, 0, 45, 10));
+    // An island tile counts with its island, not with the ship's circle.
+    s.ship().x = 58;
+    s.ship().y = 22;
+    v.update(s.world);
+    CHECK(!v.explored(s.world, 0, 61, 22));
+    s.world.island(0).discover(0);
+    CHECK(v.explored(s.world, 0, 73, 31));
+}
+
+TEST_CASE("vision: with the fog of war only what the ships, units and land see now is visible") {
+    Sea s;
+    sim::Vision v;
+    v.reset(s.world, sim::MapVisibility::Fog);
+    CHECK(v.visible(s.world, 0, 10, 10));
+    s.ship().x = 40;
+    v.update(s.world);
+    CHECK(v.explored(s.world, 0, 10, 10));
+    CHECK(!v.visible(s.world, 0, 10, 10));
+    CHECK(v.visible(s.world, 0, 40, 10));
+    // A discovered island is seen only where the player's land or units are.
+    s.world.island(0).discover(0);
+    CHECK(v.explored(s.world, 0, 65, 25));
+    CHECK(!v.visible(s.world, 0, 65, 25));
+    s.world.add_soldier(sim::make_soldier(65, 25, 0, 0, 0));
+    v.update(s.world);
+    CHECK(v.visible(s.world, 0, 65, 25));
+    CHECK(v.visible(s.world, 0, 71, 25));
+    CHECK(!v.visible(s.world, 0, 72, 25));
+    CHECK(v.visible(s.world, 1, 10, 10));  // a computer player sees all
+}
+
+TEST_CASE("vision: the state is saved and loaded, a state of another world is refused") {
+    Sea s;
+    sim::Vision v;
+    v.reset(s.world, sim::MapVisibility::Fog);
+    s.ship().x = 40;
+    v.update(s.world);
+    annokit::core::ByteWriter out;
+    v.save(out);
+
+    sim::Vision back;
+    back.reset(s.world, sim::MapVisibility::Fog);  // the ship now at 40: 10, 10 neither seen nor explored
+    annokit::core::ByteReader in(out.data());
+    REQUIRE(back.load(in, sim::Vision::kStateVersion, s.world).ok());
+    CHECK(in.at_end());
+    for (std::uint32_t y = 0; y < s.world.height(); ++y) {
+        for (std::uint32_t x = 0; x < s.world.width(); ++x) {
+            CHECK(back.explored(s.world, 0, x, y) == v.explored(s.world, 0, x, y));
+            CHECK(back.visible(s.world, 0, x, y) == v.visible(s.world, 0, x, y));
+        }
+    }
+
+    sim::World other(80, 60);
+    other.set_players(s.world.players());
+    annokit::core::ByteReader again(out.data());
+    CHECK(!back.load(again, sim::Vision::kStateVersion, other).ok());
+    const std::vector<std::uint8_t> cut(out.data().begin(), out.data().end() - 3);
+    annokit::core::ByteReader short_in(cut);
+    CHECK(!back.load(short_in, sim::Vision::kStateVersion, s.world).ok());
+    annokit::core::ByteReader later(out.data());
+    CHECK(!back.load(later, sim::Vision::kStateVersion + 1, s.world).ok());
+}
+
+TEST_CASE("vision: a saved game continues with what was explored, the same on every computer") {
+    Sea s;
+    const assets::FigureTable figures = make_figures();
+    sim::Rules rules = sim::Rules::open1602();
+    rules.map_visibility = sim::MapVisibility::Fog;
+    s.world.set_saved_rules(rules);
+    sim::Simulation simulation(s.world, s.buildings, figures, rules);
+    REQUIRE(simulation.vision().tracks(0));
+    s.ship().x = 40;
+    for (int t = 0; t < 10; ++t) {
+        simulation.tick();  // one update at 500 ms
+    }
+    CHECK(simulation.vision().explored(s.world, 0, 10, 10));
+    CHECK(!simulation.vision().visible(s.world, 0, 10, 10));
+
+    auto bytes = sim::write_game(s.world, s.buildings, &simulation, sim::SaveOptions{false});
+    REQUIRE(bytes.ok());
+    auto loaded = sim::read_game(*bytes, s.buildings, nullptr, &figures);
+    REQUIRE(loaded.ok());
+    sim::Simulation continued(*loaded, s.buildings, figures, sim::Rules::open1602());
+    CHECK(!continued.state_damaged());
+    CHECK(continued.rules().map_visibility == sim::MapVisibility::Fog);
+    CHECK(continued.vision().explored(*loaded, 0, 10, 10));
+    CHECK(!continued.vision().visible(*loaded, 0, 10, 10));
+    CHECK(continued.vision().visible(*loaded, 0, 40, 10));
+    CHECK(!continued.vision().explored(*loaded, 0, 90, 50));
+    CHECK(continued.state_hash() == simulation.state_hash());
+}

@@ -112,7 +112,7 @@ constexpr Group kDisasterGroups[] = {
 constexpr Group kIslandGroups[] = {
     {"setup.group.island_shapes", SetupItem::IslandPreset, SetupItem::Outline, kLeft},
     {"setup.group.island_sizes", SetupItem::LandShare, SetupItem::IslandGap, kLeft},
-    {"setup.group.island_nature", SetupItem::Forest, SetupItem::RevealResources, kLeft},
+    {"setup.group.island_nature", SetupItem::Forest, SetupItem::MapVisibility, kLeft},
     {"setup.group.island_terrain", SetupItem::OreMountains, SetupItem::Lakes, kRight},
 };
 

@@ -115,6 +115,25 @@ TEST_CASE("endless setup: the values reach the rules and the world") {
     }
     CHECK(!EndlessSetup::original().rules.reveal_resources);
     CHECK(!app::setup_item_offered(app::SetupScope::Scenario, SetupItem::RevealResources));
+
+    // The map visibility: the whole map by default and with the original's settings.
+    CHECK(s.rules.map_visibility == sim::MapVisibility::All);
+    CHECK(value_of(s, SetupItem::MapVisibility) == ui::tr("setup.map_visibility.all"));
+    app::choose(s, SetupItem::MapVisibility, 2);
+    CHECK(s.rules.map_visibility == sim::MapVisibility::Fog);
+    CHECK(value_of(s, SetupItem::MapVisibility) == ui::tr("setup.map_visibility.fog"));
+    CHECK(app::write_setup(s).find("endless.map_visibility = fog\n") != std::string::npos);
+    {
+        EndlessSetup back;
+        app::read_setup(back, app::write_setup(s));
+        CHECK(back.rules.map_visibility == sim::MapVisibility::Fog);
+        CHECK(app::read_setup_line(back, "map_visibility", "explored"));
+        CHECK(back.rules.map_visibility == sim::MapVisibility::Explored);
+        CHECK(app::read_setup_line(back, "map_visibility", "bogus"));
+        CHECK(back.rules.map_visibility == sim::MapVisibility::Explored);  // unknown values are ignored
+    }
+    CHECK(EndlessSetup::original().rules.map_visibility == sim::MapVisibility::All);
+    CHECK(!app::setup_item_offered(app::SetupScope::Scenario, SetupItem::MapVisibility));
     CHECK(!s.rules.bugs.classic_ai);  // Open1602's computer players by default
     app::choose(s, SetupItem::ClassicAi, 1);
     CHECK(s.rules.bugs.classic_ai);
@@ -1231,7 +1250,7 @@ TEST_CASE("game setup: the islands' page ends above its hint, in English and Ger
                 }
                 if (d.text.size() > 20 && hint.compare(0, 20, d.text, 0, 20) == 0) {
                     hint_y = std::min(hint_y, d.y);
-                } else if (d.text == app::setup_label(SetupItem::RevealResources)) {  // the last row
+                } else if (d.text == app::setup_label(SetupItem::MapVisibility)) {  // the last row
                     rows_y = d.y;
                 }
             }

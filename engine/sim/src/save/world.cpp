@@ -69,6 +69,7 @@ enum RuleKey : std::uint16_t {
     kBugShipShotsThroughWalls = 59,
     kCitiesPerIsland = 60,
     kBugTowersNearEnemies = 61,  // Rules::cities_per_island other than the original's 7 (7 when missing)
+    kMapVisibility = 62,         // Rules::map_visibility other than MapVisibility::All
     // The victory conditions (VictoryConditions).
     kWinInhabitants = 11,
     kWinResidentClass = 12,
@@ -247,6 +248,9 @@ void write_rules(Writer& out, const Rules& r) {
     if (r.reveal_resources) {
         values.emplace_back(kRevealResources, 1U);
     }
+    if (r.map_visibility != MapVisibility::All) {
+        values.emplace_back(kMapVisibility, static_cast<std::uint32_t>(r.map_visibility));
+    }
     if (r.cheats != Cheats::Code) {
         values.emplace_back(kCheats, static_cast<std::uint32_t>(r.cheats));
     }
@@ -423,6 +427,10 @@ Rules read_rules(Reader& in) {
                 break;
             case kRevealResources:
                 r.reveal_resources = v != 0;
+                break;
+            case kMapVisibility:
+                r.map_visibility = v <= static_cast<std::uint32_t>(MapVisibility::Fog) ? static_cast<MapVisibility>(v)
+                                                                                       : MapVisibility::All;
                 break;
             case kCheats:
                 r.cheats = v <= static_cast<std::uint32_t>(Cheats::Off) ? static_cast<Cheats>(v) : Cheats::Code;

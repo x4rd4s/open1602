@@ -492,7 +492,7 @@ TEST_CASE("simulation: the steps of a tick run in the original's order (review p
     const std::vector<std::string_view> expected = {"diplomacy", "growth",     "production", "cities",  "city events",
                                                     "houses",    "upkeep",     "disasters",  "islands", "volcanoes",
                                                     "computers", "blueprints", "combat",     "ships",   "soldiers",
-                                                    "logistics", "statistics"};
+                                                    "logistics", "vision",     "statistics"};
     CHECK(sim::Simulation::tick_step_names() == expected);
 }
 
