@@ -110,6 +110,10 @@ struct CampaignPart {
 };
 /// Nothing for a file outside the campaigns or not in a scenario folder (a savegame).
 [[nodiscard]] std::optional<CampaignPart> campaign_part_of(const std::filesystem::path& file);
+/// The campaign part in `folder` whose file has `game_id` (SZENE_GAMEID), for a game loaded from a
+/// savegame, which keeps the game id but not the file it came from; nothing when no part has it.
+[[nodiscard]] std::optional<CampaignPart> campaign_part_by_game_id(const std::filesystem::path& folder,
+                                                                   std::uint32_t game_id);
 
 /// The settings a scenario of the editor is made for (sim::ScenarioInfo::rules), from the head of
 /// its file; nothing for one without them or another kind of file.

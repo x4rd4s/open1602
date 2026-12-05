@@ -550,6 +550,29 @@ std::optional<CampaignPart> campaign_part_of(const std::filesystem::path& file) 
     return std::nullopt;
 }
 
+std::optional<CampaignPart> campaign_part_by_game_id(const std::filesystem::path& folder, std::uint32_t game_id) {
+    if (game_id == 0) {
+        return std::nullopt;  // a file without SZENE_GAMEID
+    }
+    const std::array<std::string, 4> headings{};
+    for (const MenuScenario& s : scenario_list(folder, headings, nullptr)) {
+        if (s.separator || s.header.campaign == assets::ScenarioHeader::kNone) {
+            continue;
+        }
+        for (const auto& [digit, path] : s.files) {
+            auto bytes = annokit::core::read_file(path);
+            if (!bytes) {
+                continue;
+            }
+            auto file = assets::ChunkFile::from_bytes(std::move(bytes).value());
+            if (file && assets::load_scenario_header(*file).game_id == game_id) {
+                return CampaignPart{s.header.campaign, digit == 0xFF ? 0U : digit};
+            }
+        }
+    }
+    return std::nullopt;
+}
+
 namespace {
 
 /// The head of a scenario of the editor: its META with the description (SCNI); nothing for

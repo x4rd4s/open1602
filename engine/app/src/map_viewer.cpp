@@ -4059,6 +4059,12 @@ void MapViewer::adopt_state(std::unique_ptr<GameState> next, const std::filesyst
     m_session_roles.clear();
     m_state = std::move(next);
     m_campaign_part = source.empty() || m_state->view_only ? std::nullopt : campaign_part_of(source);
+    if (!m_campaign_part && !source.empty() && !m_state->view_only) {
+        // A savegame: the part whose file the game id came from.
+        if (const auto folder = m_game.resolve("Szenes")) {
+            m_campaign_part = campaign_part_by_game_id(*folder, sim::game_identity(m_state->world).game_id);
+        }
+    }
     use_game_packages();
     m_command_sink.set_simulation(&m_state->simulation);
     m_options.scenario = source;
@@ -4825,8 +4831,9 @@ void MapViewer::refresh_rating(std::uint64_t now) {
 
 sim::GameIdentity MapViewer::game_identity() const {
     sim::GameIdentity game = sim::game_identity(m_state->world);
-    // The campaign and part as the menu has them, not the file's header (campaign_part_of).
-    if (m_campaign_part && game.campaign != sim::GameIdentity::kNone) {
+    // The campaign and part as the menu has them, not the file's header (campaign_part_of); a
+    // savegame exported as .gam and loaded again keeps no header, only the game id.
+    if (m_campaign_part) {
         game.campaign = m_campaign_part->campaign;
         game.ranking = m_campaign_part->part;
     }
