@@ -492,6 +492,14 @@ public:
     /// Whether an improved computer's free gold is below its budget's cushion or below what filling
     /// `wanted` in city `c` would cost.
     [[nodiscard]] bool short_of_cash(const AiPlayer& p, const City& c, const std::vector<TradeLevel>& wanted) const;
+    /// What short_of_cash weighs: gold less what plans set aside, the budget's cushion and what
+    /// filling `wanted` in city `c` would cost.
+    struct CashNeed {
+        std::int64_t free = 0;
+        std::int64_t cushion = 0;
+        std::int64_t open = 0;
+    };
+    [[nodiscard]] CashNeed cash_need(const AiPlayer& p, const City& c, const std::vector<TradeLevel>& wanted) const;
     /// Whether some class of residents needs the ware.
     [[nodiscard]] bool needed_ware(std::uint8_t w) const;
     /// Whether a Kontor's or market's carts of `p`'s city reach a mine `mine` placed at one of

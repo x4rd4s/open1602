@@ -350,18 +350,19 @@ bool Engine::short_of_cash(const AiPlayer& p, const City& c, const std::vector<T
     if (!rivals()) {
         return false;
     }
+    const CashNeed n = cash_need(p, c, wanted);
+    return n.free < std::max(n.cushion, n.open);
+}
+
+Engine::CashNeed Engine::cash_need(const AiPlayer& p, const City& c, const std::vector<TradeLevel>& wanted) const {
     const Budget b = gold_budget(p);
-    const std::int64_t free = b.cash - b.reserved;
-    if (free < b.cushion()) {
-        return true;
-    }
-    std::int64_t open = 0;
+    CashNeed n{b.cash - b.reserved, b.cushion(), 0};
     for (const TradeLevel& x : wanted) {
         if (x.amount > c.stock(x.ware)) {
-            open += price_paid(p, x.ware, x.amount - c.stock(x.ware));
+            n.open += price_paid(p, x.ware, x.amount - c.stock(x.ware));
         }
     }
-    return free < open;
+    return n;
 }
 
 bool Engine::needed_ware(std::uint8_t w) const {
@@ -418,7 +419,14 @@ std::vector<Engine::TradeLevel> Engine::sell_offers(AiPlayer& p, const City& c, 
     // its cloth down to 17 t and bought it back the same hour, and its houses waited for a store
     // of cloth that never filled. Short of cash it sells as before: two cities that held their
     // goods so ran into debt and did not get out.
-    const bool keeps = rivals() && !short_of_cash(p, c, buy_list(p, c, r, false));
+    const std::vector<TradeLevel> list = rivals() ? buy_list(p, c, r, false) : std::vector<TradeLevel>{};
+    const bool keeps = rivals() && !short_of_cash(p, c, list);
+    if (rivals() && logging()) {
+        const CashNeed n = cash_need(p, c, list);
+        log(p, "track cash %u/%u free %lld cushion %lld open %lld short %d", unsigned{c.island}, unsigned{c.index},
+            static_cast<long long>(n.free), static_cast<long long>(n.cushion), static_cast<long long>(n.open),
+            keeps ? 0 : 1);
+    }
     const std::vector<TradeLevel> bought = keeps ? buy_wants(p, c, r, true) : std::vector<TradeLevel>{};
     std::uint32_t counted = 0;
     const auto offer = [&](std::uint8_t w, std::uint32_t keep, std::uint32_t above, bool counts = true) {
