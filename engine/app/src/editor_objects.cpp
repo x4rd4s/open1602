@@ -1096,6 +1096,7 @@ std::optional<sim::BuildOrder> MapViewer::editor_object_order(std::int64_t x, st
     order.player = owners[m_editor->objects.owner % owners.size()];
     order.island = c.island;
     order.free = true;
+    order.orient_to_road = false;  // the rotation chosen in the editor, also next to a road
     // The footprint about the mouse, as the build tool lays it.
     const auto item = [&](std::uint8_t rotation, std::int32_t dx, std::int32_t dy) {
         std::uint32_t w = 0;

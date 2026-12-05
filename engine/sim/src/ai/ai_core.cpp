@@ -1446,6 +1446,11 @@ std::uint16_t ComputerPlayers::state_version() const noexcept {
     // a game writes the bytes it wrote before.
     constexpr std::uint64_t kNarrow = 0xFFFFFFFFU;
     for (const ai::AiPlayer& p : m_state->players) {
+        if (!p.strategy.offers_withdrawn.empty()) {
+            return static_cast<std::uint16_t>(ai::kStateWithWithdrawnOffers);
+        }
+    }
+    for (const ai::AiPlayer& p : m_state->players) {
         if (!p.strategy.help_asks.empty()) {
             return static_cast<std::uint16_t>(ai::kStateWithHelpAsks);
         }

@@ -440,6 +440,9 @@ void io(A& a, AiPlayer& p) {
     if (a.version() >= kStateWithHelpAsks) {
         a(p.strategy.help_asks);
     }
+    if (a.version() >= kStateWithWithdrawnOffers) {
+        a(p.strategy.offers_withdrawn);
+    }
 }
 
 template <class A>
