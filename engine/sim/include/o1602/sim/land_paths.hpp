@@ -29,8 +29,8 @@ public:
     enum class Cell : std::uint8_t {
         Off,   ///< sea or outside the world
         Walk,  ///< soldiers walk here
-        Open,  ///< blocked for walking, shots pass (fields, beach, water inside an island)
-        Wall,  ///< blocked, and blocks shots (buildings, walls, trees, rocks: NoShotFlg)
+        Open,  ///< blocked for walking, shots pass (fields, beach, water inside an island, young trees)
+        Wall,  ///< blocked, and blocks shots (buildings, walls, taller trees, rocks: NoShotFlg)
     };
 
     /// The map reads the islands' tiles directly, so it cannot go stale when a tile changes without
