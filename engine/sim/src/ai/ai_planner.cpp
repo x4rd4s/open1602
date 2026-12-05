@@ -3224,10 +3224,11 @@ bool Engine::log_public_held(const AiPlayer& p, const City& c, std::uint8_t whic
         return false;
     }
     const auto key = std::tuple{c.island, c.index, which};
-    // Several stage needs ask for the same slot with their own number: one finds enough built
-    // while another holds it. "counted" only when no other one held it within a goods minute.
+    // Several stage needs ask for the same slot with their own number: one finds enough built, or
+    // an earlier need goes first, while another holds it. "counted" and "later" only when no
+    // other reason held it within a goods minute.
     const std::uint64_t t = now_ms();
-    if (std::string_view(why) != "counted") {
+    if (std::string_view(why) != "counted" && std::string_view(why) != "later") {
         m_held_at[key] = std::max<std::uint64_t>(t, 1);
     } else if (const auto at = m_held_at.find(key); at != m_held_at.end() && t - at->second < kGoodsMinuteMs) {
         return false;
