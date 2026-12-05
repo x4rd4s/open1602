@@ -265,6 +265,7 @@ void blit_draw_list(const std::vector<DrawCommand>& commands, const SpriteAtlas&
         const bool dimmed = c.mode == DrawCommand::Mode::Dimmed;
         const bool tinted = c.mode == DrawCommand::Mode::Tinted;
         const bool checkered = c.mode == DrawCommand::Mode::Checkered;
+        const bool shaded = c.shaded();
         const std::uint32_t alpha = c.tint.a;
         for (std::int32_t y = y0; y < y1; ++y) {
             const std::uint8_t* src = &page[((std::size_t{r.y} + static_cast<std::size_t>(y)) * ps + r.x) * 4];
@@ -273,6 +274,20 @@ void blit_draw_list(const std::vector<DrawCommand>& commands, const SpriteAtlas&
                 const std::uint8_t* s = src + static_cast<std::size_t>(x) * 4;
                 if (s[3] == 0) {
                     continue;
+                }
+                std::array<std::uint8_t, 4> lit{};
+                if (shaded) {
+                    // The veil's shade, bilinear between the corners.
+                    const std::int32_t fx = r.width > 1 ? x * 256 / (r.width - 1) : 0;
+                    const std::int32_t fy = r.height > 1 ? y * 256 / (r.height - 1) : 0;
+                    const std::int32_t upper = c.shade[0] * (256 - fx) + c.shade[1] * fx;
+                    const std::int32_t lower = c.shade[3] * (256 - fx) + c.shade[2] * fx;
+                    const std::int32_t f = (upper * (256 - fy) + lower * fy) >> 16;  // 0..255
+                    for (std::size_t k = 0; k < 3; ++k) {
+                        lit[k] = static_cast<std::uint8_t>(s[k] * f / 255);
+                    }
+                    lit[3] = s[3];
+                    s = lit.data();
                 }
                 std::uint8_t* d = dst + static_cast<std::size_t>(left + x) * 4;
                 if (shadow) {

@@ -267,12 +267,28 @@ std::size_t SdlSpriteRenderer::draw(const std::vector<DrawCommand>& commands, do
         } else if (c.mode == DrawCommand::Mode::Tinted) {
             colour = SDL_FColor{c.tint.r / 255.0F, c.tint.g / 255.0F, c.tint.b / 255.0F, c.tint.a / 255.0F};
         }
+        // The veil's shade per corner; the vertex colours run smoothly in between.
+        const auto shaded = [&](std::size_t corner) {
+            const float f = c.shade[corner] / 255.0F;
+            return SDL_FColor{colour.r * f, colour.g * f, colour.b * f, colour.a};
+        };
         const int base = static_cast<int>(m_vertices.size());
-        m_vertices.push_back(SDL_Vertex{{x0, y0}, colour, {u0, v0}});
-        m_vertices.push_back(SDL_Vertex{{x1, y0}, colour, {u1, v0}});
-        m_vertices.push_back(SDL_Vertex{{x1, y1}, colour, {u1, v1}});
-        m_vertices.push_back(SDL_Vertex{{x0, y1}, colour, {u0, v1}});
-        m_indices.insert(m_indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+        m_vertices.push_back(SDL_Vertex{{x0, y0}, shaded(0), {u0, v0}});
+        m_vertices.push_back(SDL_Vertex{{x1, y0}, shaded(1), {u1, v0}});
+        m_vertices.push_back(SDL_Vertex{{x1, y1}, shaded(2), {u1, v1}});
+        m_vertices.push_back(SDL_Vertex{{x0, y1}, shaded(3), {u0, v1}});
+        if (c.shaded()) {
+            // Four triangles around the middle, which takes the mean of the corners: the shade runs
+            // as bilinear as vertex colours can, without a crease along one diagonal.
+            const float f = static_cast<float>(c.shade[0] + c.shade[1] + c.shade[2] + c.shade[3]) / (4.0F * 255.0F);
+            m_vertices.push_back(SDL_Vertex{{(x0 + x1) / 2.0F, (y0 + y1) / 2.0F},
+                                            SDL_FColor{colour.r * f, colour.g * f, colour.b * f, colour.a},
+                                            {(u0 + u1) / 2.0F, (v0 + v1) / 2.0F}});
+            m_indices.insert(m_indices.end(), {base, base + 1, base + 4, base + 1, base + 2, base + 4, base + 2,
+                                               base + 3, base + 4, base + 3, base, base + 4});
+        } else {
+            m_indices.insert(m_indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+        }
         ++drawn;
         if (c.mode == DrawCommand::Mode::Checkered) {
             flush(current);
