@@ -1424,11 +1424,12 @@ void Fleet::decide(Ship& ship) {
             radius = kFollowRadius;
         }
     } else if (ship_ahead(ship)) {
-        // Another ship ahead: wait a moment (1 in 16) or sail round it.
+        // Another ship ahead: wait a moment (1 in 16) or sail round it. Without a way round, e.g.
+        // when the ship lies at the end of the course, a new plan sees it instead of sailing onto it.
         if ((m_world->random(RandomStream::Ships).next() & 15U) == 0) {
             wait = kAheadWaitMs;
-        } else {
-            local_detour(ship);
+        } else if (!local_detour(ship)) {
+            want_plan = true;
         }
     }
     if (want_plan && m_plans_left == 0) {

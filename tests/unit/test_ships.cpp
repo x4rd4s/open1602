@@ -1672,3 +1672,36 @@ TEST_CASE("ships: on a map whose edge is land but for a bay the trader comes in 
         CHECK(at->first <= 72);
     }
 }
+
+TEST_CASE("ships: a ship arriving at a Kontor does not stop on a tile another ship lies on") {
+    Sea sea(true);
+    // The Kontor's water crowded with ships, all out of sight when the course is planned.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> lying;
+    for (std::uint32_t y = 19; y <= 30; y += 2) {
+        for (std::uint32_t x = 35; x <= 39; x += 2) {
+            lying.emplace_back(x, y);
+        }
+    }
+    for (const auto& [x, y] : lying) {
+        sea.add(x, y);
+    }
+    const std::uint32_t coming = sea.add(5, 25).id;
+    sim::Fleet fleet(sea.world, sea.buildings, sea.figures, sea.rules);
+    REQUIRE(fleet.order(sim::ShipOrder{0, coming, sim::Target::city_of(0, 0)}));
+    run(fleet, sea.world, 60000);
+    const sim::Ship* s = sea.world.ship(coming);
+    for (const auto& [x, y] : lying) {
+        CHECK(!(s->x == x && s->y == y));
+    }
+}
+
+TEST_CASE("ships: a ship sent onto the tile of another one does not stop on top of it") {
+    Sea sea;
+    sea.add(60, 30);
+    const std::uint32_t coming = sea.add(10, 30).id;
+    sim::Fleet fleet(sea.world, sea.buildings, sea.figures, sea.rules);
+    REQUIRE(fleet.order(sim::ShipOrder{0, coming, sim::Target::position(60, 30)}));
+    run(fleet, sea.world, 60000);
+    const sim::Ship* s = sea.world.ship(coming);
+    CHECK(!(s->x == 60 && s->y == 30));
+}
