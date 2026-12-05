@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <algorithm>
 #include <array>
+#include <optional>
 
 #include "../test_framework.hpp"
 
@@ -872,6 +873,52 @@ TEST_CASE("ships: a computer's shipyard that cannot launch its ship 100 times bl
     CHECK(sea.world.cost_buildings()[0].failed_launches == 0);
     CHECK(blamed(sea.world, 1, 0) == 1);
     CHECK(sea.world.ships().size() == 1);  // still no new ship
+}
+
+/// A 40 x 40 island of ground at (40, 10) with a finished order in the human's small shipyard at
+/// (18, 18) (Radius 12, centre 19, 19) and one sea tile at `water` (island tiles).
+sim::Fleet& blocked_yard(Sea& sea, std::pair<std::int32_t, std::int32_t> water, std::optional<sim::Fleet>& fleet) {
+    sim::IslandMap map(40, 40);
+    for (std::int32_t y = 0; y < 40; ++y) {
+        for (std::int32_t x = 0; x < 40; ++x) {
+            const bool sea_tile = x == water.first && y == water.second;
+            REQUIRE(map.place(*sea.buildings.by_id(sea_tile ? 20102 : 20101), x, y, 0, 0).ok());
+        }
+    }
+    REQUIRE(map.place(*sea.buildings.by_id(20104), 18, 18, 0, 0, 0, 0).ok());
+    REQUIRE(sea.world.add_island(sim::WorldIsland{assets::IslandHeader{}, std::move(map), 40, 10}).ok());
+    sim::CostBuilding yard{sim::CostBuilding::Kind::Shipyard, 0, 18, 18, true};
+    yard.order = 0;
+    yard.progress = 25 * kTon - 1;  // one cycle short
+    yard.wood = 10 * kTon;
+    yard.cloth = 10 * kTon;
+    sea.world.add_cost_building(yard);
+    fleet.emplace(sea.world, sea.buildings, sea.figures, sea.rules);
+    return *fleet;
+}
+
+TEST_CASE("ships: a finished ship appears only within its shipyard's catchment circle") {
+    // Inside the square around the centre but outside the circle (row 11 of a radius of 12 is
+    // 5 tiles wide): the ship waits, and its owner is told once.
+    Sea corner;
+    std::optional<sim::Fleet> corner_fleet;
+    sim::Fleet& f = blocked_yard(corner, {19 + 11, 19 + 11}, corner_fleet);
+    const auto events = run(f, corner.world, 60 * 1000);
+    CHECK(count(events, sim::ShipEvent::Kind::ShipLaunched) == 0);
+    CHECK(count(events, sim::ShipEvent::Kind::LaunchBlocked) == 1);
+    CHECK(corner.world.ships().empty());
+    CHECK(corner.world.cost_buildings()[0].order == 0);
+
+    // The same row, within the circle: launched there.
+    Sea inside;
+    std::optional<sim::Fleet> inside_fleet;
+    sim::Fleet& g = blocked_yard(inside, {19 + 5, 19 + 11}, inside_fleet);
+    const auto launched = run(g, inside.world, 60 * 1000);
+    CHECK(count(launched, sim::ShipEvent::Kind::ShipLaunched) == 1);
+    CHECK(count(launched, sim::ShipEvent::Kind::LaunchBlocked) == 0);
+    REQUIRE(inside.world.ships().size() == 1);
+    CHECK(inside.world.ships()[0].x == 40 + 24);
+    CHECK(inside.world.ships()[0].y == 10 + 30);
 }
 
 TEST_CASE("ships: a scenario can keep the free trader away from a player") {

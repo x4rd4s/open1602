@@ -1974,9 +1974,9 @@ void MapInput::map_left_up(double x, double y, std::uint16_t mod, int clicks) {
         if (ctrl || clicks >= 2) {
             // All of this kind on screen.
             const ui::Rect v = m_hud ? m_hud->game_view() : ui::Rect{0, 0, 1 << 15, 1 << 15};
-            m_units.select_alike(world(), without_carts(units_in(v.x, v.y, v.x + v.w, v.y + v.h)), *unit);
+            m_units.select_alike(world(), without_carts(units_in(v.x, v.y, v.x + v.w, v.y + v.h)), *unit, local());
         } else if (shift) {
-            m_units.toggle(world(), *unit);
+            m_units.toggle(world(), *unit, local());
         } else {
             m_units.select(world(), *unit);
         }

@@ -1219,7 +1219,7 @@ TEST_CASE("selection panels: the military windows of one ship and of a fleet giv
 
     // A fleet: the white flag for every ship.
     units.select(t.world, ui::UnitRef{ui::UnitRef::Kind::Ship, own});
-    units.toggle(t.world, ui::UnitRef{ui::UnitRef::Kind::Ship, escort});
+    units.toggle(t.world, ui::UnitRef{ui::UnitRef::Kind::Ship, escort}, kLocal);
     REQUIRE(units.size() == 2);
     SelectionPanel* fleet = panels.military_panel_for(c);
     REQUIRE(fleet != nullptr);
@@ -1309,7 +1309,7 @@ TEST_CASE("selection panels: the military windows of one land unit and of a grou
 
     // A group: "stop all" stops each unit.
     units.select(t.world, ui::UnitRef{ui::UnitRef::Kind::Soldier, own});
-    units.toggle(t.world, ui::UnitRef{ui::UnitRef::Kind::Soldier, second});
+    units.toggle(t.world, ui::UnitRef{ui::UnitRef::Kind::Soldier, second}, kLocal);
     REQUIRE(units.size() == 2);
     SelectionPanel* group = panels.military_panel_for(c);
     REQUIRE(group != nullptr);

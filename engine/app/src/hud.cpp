@@ -938,7 +938,7 @@ void Hud::set_editing(bool on) {
     }
     // The modes' buttons are greyed while the editor runs (clicks on them are ignored there).
     for (const std::int32_t mode : {kModeBuild, kModeMilitary, kModeInfo, kModeOptions}) {
-        m_ctrl.set_disabled(mode, on);
+        m_ctrl.set_inactive(mode, on);
     }
     if (m_editor) {
         m_editor->show_document();

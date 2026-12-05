@@ -491,7 +491,7 @@ private:
         // Open1602: nothing to pay, or not enough money - the button says so instead of doing
         // nothing (U-034).
         const sim::Player* local = c.world().player(c.local);
-        page.set_disabled(kPay,
+        page.set_inactive(kPay,
                           m_amount == 0 || local == nullptr || local->money < static_cast<std::int64_t>(m_amount));
     }
 

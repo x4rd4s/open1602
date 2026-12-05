@@ -377,9 +377,9 @@ void OptionsPanel::refresh_disk(const OptionsModel& model) {
     const bool scrolls = count > m_slot_rows_shown;
     m_disk.set_visible(m_slots_up, scrolls);
     m_disk.set_visible(m_slots_down, scrolls);
-    m_disk.set_disabled(m_slots_up, m_slot_first == 0);
-    m_disk.set_disabled(m_slots_down, m_slot_first + m_slot_rows_shown >= count);
-    m_disk.set_disabled(kSave, m_slot < model.reserved_slots);
+    m_disk.set_inactive(m_slots_up, m_slot_first == 0);
+    m_disk.set_inactive(m_slots_down, m_slot_first + m_slot_rows_shown >= count);
+    m_disk.set_inactive(kSave, m_slot < model.reserved_slots);
     // A client of a game of several players cannot load.
     m_disk.set_visible(kLoad, !model.multiplayer);
 }
@@ -426,14 +426,14 @@ void OptionsPanel::refresh_anno(const OptionsModel& model) {
     for (std::size_t k = 1; k < a.speech.size(); ++k) {
         const auto id = kSpeechBox + static_cast<std::int32_t>(k - 1);
         m_anno.set_selected(id, a.speech[k]);
-        m_anno.set_disabled(id, !a.speech[0]);  // drawn faded while all are off
+        m_anno.set_inactive(id, !a.speech[0]);  // drawn faded while all are off
     }
     m_anno.set_selected(kVideoSwitch, !a.video[0]);
     m_anno.set_selected(kVideoBox, a.video[1] || a.video[2]);
     m_anno.set_selected(kVideoBox + 1, a.video[5]);
     m_anno.set_selected(kVideoBox + 2, a.video[7]);
     for (std::int32_t i = 0; i < 3; ++i) {
-        m_anno.set_disabled(kVideoBox + i, !a.video[0]);
+        m_anno.set_inactive(kVideoBox + i, !a.video[0]);
     }
 }
 

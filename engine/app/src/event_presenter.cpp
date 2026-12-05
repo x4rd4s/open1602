@@ -23,6 +23,7 @@ constexpr std::uint16_t kMessageVeinExhausted = 0x2D;
 constexpr std::uint16_t kMessageTreasure = 0x2E;
 /// „Ein Schiff steht zum Verkauf“ (MELDUNG 0x0A): its icon tells of a sold ship too.
 constexpr std::uint16_t kMessageShipForSale = 0x0A;
+constexpr std::uint16_t kMessageShipLaunched = 0x06;
 
 /// The messages of disasters: plague, fire, drought (MELDUNG 1, 2, 3) and an eruption (0x5E).
 constexpr std::array<MessageId, 4> kDisasterMessages = {0x01, 0x02, 0x03, 0x5E};
@@ -315,6 +316,17 @@ std::vector<Notice> EventPresenter::ship_events(const sim::World& world, sim::Pl
             continue;
         }
         const unsigned number = world.islands()[e.island].header.number;
+        if (e.kind == sim::ShipEvent::Kind::LaunchBlocked) {
+            // Open1602: the finished ship waits for free water in the yard's catchment, without voice.
+            const sim::WorldIsland& isl = world.islands()[e.island];
+            Announcement a = announce(kMessageShipLaunched, std::make_pair(static_cast<double>(isl.x + e.x),
+                                                                           static_cast<double>(isl.y + e.y)));
+            a.text = ui::tr("message.launch_blocked");
+            a.voice = false;
+            out.emplace_back(std::move(a));
+            std::fprintf(stderr, "a shipyard on island %u finds no free water for its new ship\n", number);
+            continue;
+        }
         switch (e.kind) {
             case sim::ShipEvent::Kind::NativesFound:
                 std::fprintf(stderr, "you discovered a native village! (island %u)\n", number);

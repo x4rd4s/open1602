@@ -164,6 +164,9 @@ public:
     /// second pixel only, the background showing through the others; texts unchanged. Still clickable. The original
     /// fades the locked parts of a campaign and the Kontor's trade buttons without a ware.
     void set_faded(std::int32_t id, bool on);
+    /// Open1602's look for a button that does nothing now: a graphic faded, as the original's
+    /// inactive buttons; another kind greyed, since fading would leave a text unchanged.
+    void set_inactive(std::int32_t id, bool on);
     /// Slider value scaled to `range` ((value * range + size / 2) / size) and back.
     [[nodiscard]] std::int32_t slider(std::int32_t id, std::size_t axis, std::int32_t range) const;
     void set_slider(std::int32_t id, std::size_t axis, std::int32_t value, std::int32_t range);
