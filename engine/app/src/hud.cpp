@@ -2022,7 +2022,8 @@ std::array<std::uint8_t, 4> minimap_colour(const sim::World& world, const assets
             return {0, 0, 0, 255};
         }
         if (c.island == sim::World::kSea) {
-            return {0, 0, 0, 1};
+            // Alpha 2: explored sea in the fog of war, a little darker once shrunk.
+            return {0, 0, 0, static_cast<std::uint8_t>(vision->visible(world, local, x, y) ? 1 : 2)};
         }
     }
     if (c.island == sim::World::kSea) {
@@ -2173,6 +2174,9 @@ bool Hud::refresh_minimap_island(const sim::World& world, const assets::Building
     return changed;
 }
 
+/// How dark the explored sea in the fog of war lies on the minimap's parchment.
+constexpr std::uint8_t kMinimapFogAlpha = 96;
+
 void Hud::shrink_minimap(std::int32_t w, std::int32_t h) {
     m_minimap_w = w;
     m_minimap_h = h;
@@ -2190,6 +2194,7 @@ void Hud::shrink_minimap(std::int32_t w, std::int32_t h) {
     const std::uint64_t step_y = (std::uint64_t{static_cast<std::uint32_t>(h)} << kShift) / m_world_h;
     std::vector<std::int32_t> balance(pixels, 0);  // land tiles minus water tiles
     std::vector<std::size_t> colour(pixels, 0);    // the land tile that gives the colour
+    std::vector<std::int32_t> fog(pixels, 0);      // sea tiles in the fog of war minus sea tiles seen
     for (std::uint32_t y = 0; y < m_world_h; ++y) {
         const std::uint64_t y0 = (y * step_y) >> kShift;
         const std::uint64_t y1 = std::max(y0 + 1, ((y + 1) * step_y) >> kShift);
@@ -2209,6 +2214,7 @@ void Hud::shrink_minimap(std::int32_t w, std::int32_t h) {
                         colour[o] = i;
                     } else {
                         --balance[o];
+                        fog[o] += alpha == 2 ? 1 : -1;
                     }
                 }
             }
@@ -2218,6 +2224,8 @@ void Hud::shrink_minimap(std::int32_t w, std::int32_t h) {
         if (balance[o] > 0) {
             std::copy_n(m_minimap.begin() + static_cast<std::ptrdiff_t>(colour[o]), 4,
                         m_minimap_small.begin() + static_cast<std::ptrdiff_t>(o * 4));
+        } else if (fog[o] > 0) {
+            m_minimap_small[o * 4 + 3] = kMinimapFogAlpha;  // black over the parchment: the fog
         }
     }
 }
