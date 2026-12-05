@@ -1799,11 +1799,11 @@ std::vector<ui::UnitCandidate> MapInput::units_in(double x0, double y0, double x
             out.push_back({ref, static_cast<std::int64_t>(w * h)});
         }
     };
-    // Another player's units where the local player has not explored (Rules::map_visibility) are
+    // Another player's units where the local player does not see now (Rules::map_visibility) are
     // not drawn and cannot be picked.
     const sim::Vision& vision = simulation().vision();
     const auto shown = [&](sim::PlayerId owner, std::uint32_t x, std::uint32_t y) {
-        return owner == local() || vision.explored(world(), local(), x, y);
+        return owner == local() || vision.visible(world(), local(), x, y);
     };
     for (const sim::Ship& s : world().ships()) {
         if (!s.sinking && shown(s.owner, s.x, s.y) &&

@@ -2,6 +2,7 @@
 #include "o1602/render/map_veil.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -86,13 +87,28 @@ bool MapVeil::explored(const sim::World& world, std::uint32_t x, std::uint32_t y
     return !active(world) || m_vision->explored(world, m_player, x, y);
 }
 
+bool MapVeil::visible(const sim::World& world, std::uint32_t x, std::uint32_t y) const {
+    return !active(world) || m_vision->visible(world, m_player, x, y);
+}
+
+int MapVeil::level(const sim::World& world, std::uint32_t x, std::uint32_t y) const {
+    if (!m_vision->explored(world, m_player, x, y)) {
+        return 0;
+    }
+    return m_vision->visible(world, m_player, x, y) ? 2 : 1;
+}
+
 std::uint8_t MapVeil::brightness(const sim::World& world, std::uint32_t x, std::uint32_t y) const {
     if (!active(world) || !world.contains(x, y)) {
         return 255;
     }
-    // The neighbours on the map: beyond its edge is neither, so the edge is not lit or darkened.
-    bool border_known = false;
-    bool border_unknown = false;
+    constexpr std::array<int, 3> kLevel{0, kFog, 255};
+    const int own = level(world, x, y);
+    // The neighbours on the map: beyond its edge is neither, so the edge is not lit or darkened. A
+    // tile beside a darker one is a little darker, beside a lighter one a little lighter, so the
+    // border is soft; the darker neighbour wins.
+    int lower = own;
+    int higher = own;
     const std::int64_t ix = x;
     const std::int64_t iy = y;
     for (const auto& [dx, dy] : {std::pair{-1, 0}, std::pair{1, 0}, std::pair{0, -1}, std::pair{0, 1}}) {
@@ -101,18 +117,21 @@ std::uint8_t MapVeil::brightness(const sim::World& world, std::uint32_t x, std::
         if (nx < 0 || ny < 0 || !world.contains(static_cast<std::uint32_t>(nx), static_cast<std::uint32_t>(ny))) {
             continue;
         }
-        (m_vision->explored(world, m_player, static_cast<std::uint32_t>(nx), static_cast<std::uint32_t>(ny))
-             ? border_known
-             : border_unknown) = true;
+        const int n = level(world, static_cast<std::uint32_t>(nx), static_cast<std::uint32_t>(ny));
+        lower = std::min(lower, n);
+        higher = std::max(higher, n);
     }
-    if (!m_vision->explored(world, m_player, x, y)) {
-        return border_known ? kEdgeDark : 0;
+    // kEdgeDark of the way towards the other level: unexplored beside explored gives kEdgeDark,
+    // explored beside unexplored kEdgeLight.
+    const int toward = kLevel[static_cast<std::size_t>(lower < own ? lower : higher)];
+    int b = kLevel[static_cast<std::size_t>(own)];
+    b += (toward - b) * kEdgeDark / 255;
+    if (own > 0) {
+        if (const std::uint16_t island = world.cell(x, y).island; island != sim::World::kSea && !m_waves.empty()) {
+            b = std::min(b, std::max<int>(wave(island, x, y), kEdgeDark));
+        }
     }
-    std::uint8_t b = border_unknown ? kEdgeLight : 255;
-    if (const std::uint16_t island = world.cell(x, y).island; island != sim::World::kSea && !m_waves.empty()) {
-        b = std::min(b, std::max(wave(island, x, y), kEdgeDark));
-    }
-    return b;
+    return static_cast<std::uint8_t>(b);
 }
 
 }  // namespace o1602::render

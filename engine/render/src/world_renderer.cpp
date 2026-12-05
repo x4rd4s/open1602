@@ -147,8 +147,10 @@ bool undiscovered(const sim::World& world, sim::PlayerId player, std::uint16_t i
 }
 
 /// The cell a tile shows to `player`: the top layer, or the ground layer on a hidden island. A tile
-/// without ground keeps its top cell (the original's ground grid has no holes); nullptr at sea.
-const sim::MapCell* shown_cell(const sim::World& world, sim::PlayerId player, const sim::World::Cell& wc) {
+/// without ground keeps its top cell (the original's ground grid has no holes); nullptr at sea. In
+/// the fog of war of `veil` the tile as the player last saw it.
+const sim::MapCell* shown_cell(const sim::World& world, sim::PlayerId player, const sim::World::Cell& wc,
+                               const MapVeil* veil = nullptr) {
     if (wc.island == sim::World::kSea) {
         return nullptr;
     }
@@ -157,6 +159,10 @@ const sim::MapCell* shown_cell(const sim::World& world, sim::PlayerId player, co
         const sim::MapCell& ground = map.ground(wc.local_x, wc.local_y);
         if (!ground.empty()) {
             return &ground;
+        }
+    } else if (veil != nullptr) {
+        if (const sim::MapCell* seen = veil->remembered(world, wc.island, wc.local_x, wc.local_y); seen != nullptr) {
+            return seen;
         }
     }
     return &map.top(wc.local_x, wc.local_y);
@@ -1077,6 +1083,7 @@ struct TileDrawer {
     const AnimationClock& clock;
     const ProductionPhases* phases;
     sim::PlayerId local_player;
+    const MapVeil* veil;
     std::uint8_t rotation;
     std::int32_t tw;
     const assets::BuildingType* sea;
@@ -1090,6 +1097,7 @@ struct TileDrawer {
           clock(c),
           phases(layers.production_phases),
           local_player(layers.local_player),
+          veil(layers.veil),
           rotation(view.rotation),
           tw(tile_width(view.zoom)),
           sea(b.open_sea()),
@@ -1127,7 +1135,7 @@ struct TileDrawer {
 
     /// The cell a tile shows (shown_cell).
     [[nodiscard]] const sim::MapCell* shown(const sim::World::Cell& wc) const {
-        return shown_cell(world, local_player, wc);
+        return shown_cell(world, local_player, wc, veil);
     }
 
     /// What world tile (wx, wy) draws in the flat pass or the Highflg pass of its row; (sx,
@@ -1148,7 +1156,8 @@ struct TileDrawer {
         if ((b != nullptr && b->high) != high_pass) {
             return out;
         }
-        if (top != &map->top(wc.local_x, wc.local_y)) {
+        const bool remembered = top != &map->top(wc.local_x, wc.local_y) && !hidden(wc.island);
+        if (top != &map->top(wc.local_x, wc.local_y) && !remembered) {
             // The ground of a hidden island: one picture, no production state behind it.
             out.parts[out.count++] = cell(*top, sx, row_bottom, sim::World::kSea, map, 0, 0);
             return out;
@@ -1159,7 +1168,9 @@ struct TileDrawer {
                 out.parts[out.count++] = cell(ground, sx, row_bottom, sim::World::kSea, map, 0, 0);
             }
         }
-        out.parts[out.count++] = cell(*top, sx, row_bottom, wc.island, map, wc.local_x, wc.local_y);
+        // A tile remembered in the fog of war: one picture, as last seen, without the state of today.
+        out.parts[out.count++] = remembered ? cell(*top, sx, row_bottom, sim::World::kSea, map, 0, 0)
+                                            : cell(*top, sx, row_bottom, wc.island, map, wc.local_x, wc.local_y);
         return out;
     }
 };
@@ -1237,6 +1248,13 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
         return sx >= left_limit && sx <= right_limit && sy >= top_limit &&
                sy <= bottom_limit + std::max(z, 0.0) * tw / 2.0;
     };
+    // Another player's ships and figures, and whatever moves, only where the local player sees now
+    // (Rules::map_visibility): the darkness and the fog give nothing away.
+    const auto unseen = [&](sim::PlayerId owner, double x, double y) {
+        return layers.veil != nullptr && owner != layers.local_player &&
+               (x < 0.0 || y < 0.0 ||
+                !layers.veil->visible(world, static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)));
+    };
     if (layers.figures != nullptr && layers.atlas != nullptr) {
         for (const sim::Ship& ship : world.ships()) {
             // The trail keeps a ship within a tile of its position.
@@ -1246,9 +1264,8 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
             if (!near_view(px, py, 2.0)) {
                 continue;
             }
-            if (layers.veil != nullptr && ship.owner != layers.local_player &&
-                !layers.veil->explored(world, ship.x, ship.y)) {
-                continue;  // not given away by the darkness
+            if (unseen(ship.owner, ship.x, ship.y)) {
+                continue;
             }
             ShipSprites s;
             if (ship_sprites(ship, world, view, layers, clock.figure_ms(), s)) {
@@ -1276,7 +1293,7 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
         }
         if (layers.building_figures != nullptr) {
             for (const BuildingFigure& bf : *layers.building_figures) {
-                if (!near_view(bf.x, bf.y, bf.z)) {
+                if (!near_view(bf.x, bf.y, bf.z) || unseen(bf.owner, bf.x, bf.y)) {
                     continue;
                 }
                 FigureSprites f;
@@ -1287,7 +1304,7 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
         }
         for (const std::vector<FigureInstance>* set : layers.land_figures) {
             for (const FigureInstance& instance : *set) {
-                if (!near_view(instance.x, instance.y, instance.z)) {
+                if (!near_view(instance.x, instance.y, instance.z) || unseen(instance.owner, instance.x, instance.y)) {
                     continue;
                 }
                 FigureSprites f;
@@ -1298,9 +1315,7 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
         }
         if (layers.effects != nullptr) {
             for (const EffectFigure& e : *layers.effects) {
-                if (!near_view(e.x, e.y, e.z) ||
-                    (layers.veil != nullptr && e.x >= 0.0 && e.y >= 0.0 &&
-                     !layers.veil->explored(world, static_cast<std::uint32_t>(e.x), static_cast<std::uint32_t>(e.y)))) {
+                if (!near_view(e.x, e.y, e.z) || (e.x >= 0.0 && e.y >= 0.0 && unseen(sim::kNoPlayer, e.x, e.y))) {
                     continue;
                 }
                 FigureSprites f;

@@ -173,12 +173,12 @@ TEST_CASE("vision: the state is saved and loaded, a state of another world is re
     s.ship().x = 40;
     v.update(s.world);
     annokit::core::ByteWriter out;
-    v.save(out);
+    v.save(out, s.world, s.buildings);
 
     sim::Vision back;
     back.reset(s.world, sim::MapVisibility::Fog);  // the ship now at 40: 10, 10 neither seen nor explored
     annokit::core::ByteReader in(out.data());
-    REQUIRE(back.load(in, sim::Vision::kStateVersion, s.world).ok());
+    REQUIRE(back.load(in, sim::Vision::kStateVersion, s.world, s.buildings).ok());
     CHECK(in.at_end());
     for (std::uint32_t y = 0; y < s.world.height(); ++y) {
         for (std::uint32_t x = 0; x < s.world.width(); ++x) {
@@ -190,12 +190,50 @@ TEST_CASE("vision: the state is saved and loaded, a state of another world is re
     sim::World other(80, 60);
     other.set_players(s.world.players());
     annokit::core::ByteReader again(out.data());
-    CHECK(!back.load(again, sim::Vision::kStateVersion, other).ok());
+    CHECK(!back.load(again, sim::Vision::kStateVersion, other, s.buildings).ok());
     const std::vector<std::uint8_t> cut(out.data().begin(), out.data().end() - 3);
     annokit::core::ByteReader short_in(cut);
-    CHECK(!back.load(short_in, sim::Vision::kStateVersion, s.world).ok());
+    CHECK(!back.load(short_in, sim::Vision::kStateVersion, s.world, s.buildings).ok());
     annokit::core::ByteReader later(out.data());
-    CHECK(!back.load(later, sim::Vision::kStateVersion + 1, s.world).ok());
+    CHECK(!back.load(later, sim::Vision::kStateVersion + 1, s.world, s.buildings).ok());
+}
+
+TEST_CASE("vision: in the fog an island's tiles are remembered as last seen, and saved") {
+    Sea s;
+    s.world.island(0).discover(0);
+    sim::Vision v;
+    v.reset(s.world, sim::MapVisibility::Explored);
+    CHECK(v.remembered(s.world, 0, 0, 5, 5) == nullptr);  // no fog of war, nothing remembered
+    v.reset(s.world, sim::MapVisibility::Fog);
+    const sim::MapCell* seen = v.remembered(s.world, 0, 0, 5, 5);
+    REQUIRE(seen != nullptr);
+    CHECK(seen->sprite == s.world.islands()[0].map.top(5, 5).sprite);
+    CHECK(v.remembered(s.world, 1, 0, 5, 5) == nullptr);  // a computer player sees all
+    // Torn down in the fog: still remembered as it was.
+    s.world.island(0).map.set_top_cell(5, 5, sim::MapCell{});
+    v.update(s.world);
+    REQUIRE(v.remembered(s.world, 0, 0, 5, 5) != nullptr);
+    CHECK(!v.remembered(s.world, 0, 0, 5, 5)->empty());
+
+    // Saved and loaded: the difference to the island as it is comes back.
+    annokit::core::ByteWriter out;
+    v.save(out, s.world, s.buildings);
+    sim::Vision back;
+    back.reset(s.world, sim::MapVisibility::Fog);
+    CHECK(back.remembered(s.world, 0, 0, 5, 5)->empty());
+    annokit::core::ByteReader in(out.data());
+    REQUIRE(back.load(in, sim::Vision::kStateVersion, s.world, s.buildings).ok());
+    CHECK(in.at_end());
+    CHECK(back.remembered(s.world, 0, 0, 5, 5)->sprite == seen->sprite);
+
+    // A soldier comes by: the tile is seen as it is, and no longer remembered while seen.
+    s.world.add_soldier(sim::make_soldier(65, 25, 0, 0, 0));
+    v.update(s.world);
+    CHECK(v.remembered(s.world, 0, 0, 5, 5) == nullptr);
+    s.world.soldiers().clear();
+    v.update(s.world);
+    REQUIRE(v.remembered(s.world, 0, 0, 5, 5) != nullptr);
+    CHECK(v.remembered(s.world, 0, 0, 5, 5)->empty());
 }
 
 TEST_CASE("vision: a saved game continues with what was explored, the same on every computer") {
