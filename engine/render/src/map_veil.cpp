@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 #include "o1602/sim/ship.hpp"
 
@@ -89,15 +90,21 @@ std::uint8_t MapVeil::brightness(const sim::World& world, std::uint32_t x, std::
     if (!active(world) || !world.contains(x, y)) {
         return 255;
     }
-    const auto known = [&](std::int64_t nx, std::int64_t ny) {
-        // Beyond the map's edge counts as explored, so the edge is not darkened.
-        return nx < 0 || ny < 0 || !world.contains(static_cast<std::uint32_t>(nx), static_cast<std::uint32_t>(ny)) ||
-               m_vision->explored(world, m_player, static_cast<std::uint32_t>(nx), static_cast<std::uint32_t>(ny));
-    };
+    // The neighbours on the map: beyond its edge is neither, so the edge is not lit or darkened.
+    bool border_known = false;
+    bool border_unknown = false;
     const std::int64_t ix = x;
     const std::int64_t iy = y;
-    const bool border_known = known(ix - 1, iy) || known(ix + 1, iy) || known(ix, iy - 1) || known(ix, iy + 1);
-    const bool border_unknown = !known(ix - 1, iy) || !known(ix + 1, iy) || !known(ix, iy - 1) || !known(ix, iy + 1);
+    for (const auto& [dx, dy] : {std::pair{-1, 0}, std::pair{1, 0}, std::pair{0, -1}, std::pair{0, 1}}) {
+        const std::int64_t nx = ix + dx;
+        const std::int64_t ny = iy + dy;
+        if (nx < 0 || ny < 0 || !world.contains(static_cast<std::uint32_t>(nx), static_cast<std::uint32_t>(ny))) {
+            continue;
+        }
+        (m_vision->explored(world, m_player, static_cast<std::uint32_t>(nx), static_cast<std::uint32_t>(ny))
+             ? border_known
+             : border_unknown) = true;
+    }
     if (!m_vision->explored(world, m_player, x, y)) {
         return border_known ? kEdgeDark : 0;
     }
