@@ -670,7 +670,9 @@ private:
     /// Where the world's picture lies: all of minimap_rect() once there is a world.
     [[nodiscard]] ui::Rect minimap_image() const;
     /// m_minimap (a pixel per tile) shrunk to the minimap's w x h pixels into m_minimap_small.
-    void shrink_minimap(std::int32_t w, std::int32_t h);
+    void shrink_minimap(const sim::World& world, std::int32_t w, std::int32_t h);
+    /// The glaze over the minimap (Rules::map_visibility) into m_minimap_glaze, at the minimap's size.
+    void glaze_minimap(const sim::World& world, const sim::Vision& vision);
 
     struct Event {
         MessageId id = 0;
@@ -724,6 +726,7 @@ private:
     std::vector<diplomacy::Offer> m_offers;  ///< the offers the status bar shows, as last drawn
     std::vector<std::uint8_t> m_minimap;
     std::vector<std::uint8_t> m_minimap_small;  ///< as drawn: a pixel per pixel of the minimap
+    std::vector<std::uint8_t> m_minimap_glaze;  ///< over it: the unexplored and the fog, empty without
     std::int32_t m_minimap_w = 0;               ///< size of m_minimap_small
     std::int32_t m_minimap_h = 0;
     std::uint64_t m_minimap_ms = 0;

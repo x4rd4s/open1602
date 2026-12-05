@@ -2016,14 +2016,13 @@ std::array<std::uint8_t, 4> minimap_colour(const sim::World& world, const assets
                                            std::uint32_t y) {
     std::array<std::uint8_t, 4> rgb{0, 0, 0, 0};  // the open sea
     if (vision != nullptr) {
-        // Not explored yet (Rules::map_visibility): black. The explored sea then counts as water
-        // against it when the picture is shrunk, as an island's water does, so it shows.
+        // Not explored yet (Rules::map_visibility): nothing, the parchment under the glaze. The
+        // explored sea counts as water when the picture is shrunk, as an island's water does.
         if (!vision->explored(world, local, x, y)) {
-            return {0, 0, 0, 255};
+            return rgb;  // nothing drawn: the glaze lies over the parchment (glaze_minimap)
         }
         if (c.island == sim::World::kSea) {
-            // Alpha 2: explored sea in the fog of war, a little darker once shrunk.
-            return {0, 0, 0, static_cast<std::uint8_t>(vision->visible(world, local, x, y) ? 1 : 2)};
+            return {0, 0, 0, 1};
         }
     }
     if (c.island == sim::World::kSea) {
@@ -2069,8 +2068,10 @@ std::array<std::uint8_t, 4> minimap_colour(const sim::World& world, const assets
         }
     }
     if (vision != nullptr && !vision->visible(world, local, x, y)) {
+        // In the fog of war as last seen, faded towards the parchment like old ink.
+        constexpr std::array<std::uint32_t, 3> kParchment{0xC8, 0xB0, 0x80};
         for (std::size_t k = 0; k < 3; ++k) {
-            rgb[k] = static_cast<std::uint8_t>(rgb[k] / 2);
+            rgb[k] = static_cast<std::uint8_t>((rgb[k] * 65U + kParchment[k] * 35U) / 100U);
         }
     }
     return rgb;
@@ -2174,10 +2175,64 @@ bool Hud::refresh_minimap_island(const sim::World& world, const assets::Building
     return changed;
 }
 
-/// How dark the explored sea in the fog of war lies on the minimap's parchment.
-constexpr std::uint8_t kMinimapFogAlpha = 96;
+namespace {
 
-void Hud::shrink_minimap(std::int32_t w, std::int32_t h) {
+/// The minimap's glaze (Rules::map_visibility): a translucent brown over the parchment, so its
+/// compass and folds still show. Opacity over the unexplored and over the fog of war.
+constexpr std::array<std::uint8_t, 3> kGlazeColour{0x3C, 0x2A, 0x16};
+constexpr std::uint32_t kGlazeUnexplored = 150;
+constexpr std::uint32_t kGlazeFog = 45;
+
+}  // namespace
+
+void Hud::glaze_minimap(const sim::World& world, const sim::Vision& vision) {
+    const auto w = static_cast<std::size_t>(m_minimap_w);
+    const auto h = static_cast<std::size_t>(m_minimap_h);
+    // Each pixel the mean of four tiles within it: as cheap on a world of 4000 tiles as of 500.
+    std::vector<std::uint32_t> alpha(w * h, 0);
+    for (std::size_t py = 0; py < h; ++py) {
+        for (std::size_t px = 0; px < w; ++px) {
+            std::uint32_t sum = 0;
+            for (const std::size_t sy : {py * 4 + 1, py * 4 + 3}) {
+                for (const std::size_t sx : {px * 4 + 1, px * 4 + 3}) {
+                    const auto x = static_cast<std::uint32_t>(sx * m_world_w / (w * 4));
+                    const auto y = static_cast<std::uint32_t>(sy * m_world_h / (h * 4));
+                    sum += !vision.explored(world, m_local, x, y)  ? kGlazeUnexplored
+                           : !vision.visible(world, m_local, x, y) ? kGlazeFog
+                                                                   : 0;
+                }
+            }
+            alpha[py * w + px] = sum / 4;
+        }
+    }
+    // Twice a 3 x 3 mean: the edge runs out softly over a few pixels.
+    std::vector<std::uint32_t> soft(w * h, 0);
+    for (int pass = 0; pass < 2; ++pass) {
+        for (std::size_t y = 0; y < h; ++y) {
+            for (std::size_t x = 0; x < w; ++x) {
+                std::uint32_t s = 0;
+                std::uint32_t n = 0;
+                for (std::size_t yy = y > 0 ? y - 1 : 0; yy <= std::min(y + 1, h - 1); ++yy) {
+                    for (std::size_t xx = x > 0 ? x - 1 : 0; xx <= std::min(x + 1, w - 1); ++xx) {
+                        s += alpha[yy * w + xx];
+                        ++n;
+                    }
+                }
+                soft[y * w + x] = s / n;
+            }
+        }
+        alpha.swap(soft);
+    }
+    m_minimap_glaze.assign(w * h * 4, 0);
+    for (std::size_t o = 0; o < w * h; ++o) {
+        m_minimap_glaze[o * 4] = kGlazeColour[0];
+        m_minimap_glaze[o * 4 + 1] = kGlazeColour[1];
+        m_minimap_glaze[o * 4 + 2] = kGlazeColour[2];
+        m_minimap_glaze[o * 4 + 3] = static_cast<std::uint8_t>(alpha[o]);
+    }
+}
+
+void Hud::shrink_minimap(const sim::World& world, std::int32_t w, std::int32_t h) {
     m_minimap_w = w;
     m_minimap_h = h;
     const auto pixels = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
@@ -2194,7 +2249,6 @@ void Hud::shrink_minimap(std::int32_t w, std::int32_t h) {
     const std::uint64_t step_y = (std::uint64_t{static_cast<std::uint32_t>(h)} << kShift) / m_world_h;
     std::vector<std::int32_t> balance(pixels, 0);  // land tiles minus water tiles
     std::vector<std::size_t> colour(pixels, 0);    // the land tile that gives the colour
-    std::vector<std::int32_t> fog(pixels, 0);      // sea tiles in the fog of war minus sea tiles seen
     for (std::uint32_t y = 0; y < m_world_h; ++y) {
         const std::uint64_t y0 = (y * step_y) >> kShift;
         const std::uint64_t y1 = std::max(y0 + 1, ((y + 1) * step_y) >> kShift);
@@ -2214,7 +2268,6 @@ void Hud::shrink_minimap(std::int32_t w, std::int32_t h) {
                         colour[o] = i;
                     } else {
                         --balance[o];
-                        fog[o] += alpha == 2 ? 1 : -1;
                     }
                 }
             }
@@ -2224,9 +2277,12 @@ void Hud::shrink_minimap(std::int32_t w, std::int32_t h) {
         if (balance[o] > 0) {
             std::copy_n(m_minimap.begin() + static_cast<std::ptrdiff_t>(colour[o]), 4,
                         m_minimap_small.begin() + static_cast<std::ptrdiff_t>(o * 4));
-        } else if (fog[o] > 0) {
-            m_minimap_small[o * 4 + 3] = kMinimapFogAlpha;  // black over the parchment: the fog
         }
+    }
+    if (const sim::Vision* vision = minimap_vision(); vision != nullptr) {
+        glaze_minimap(world, *vision);
+    } else {
+        m_minimap_glaze.clear();
     }
 }
 
@@ -2380,7 +2436,8 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
                                        ? vision->changed_rows()
                                        : std::pair<std::uint32_t, std::uint32_t>{0, m_world_h - 1};
         m_minimap_vision_revision = vision->revision();
-        m_minimap_changed |= refresh_minimap_rows(world, buildings, banners, first, std::min(last, m_world_h - 1));
+        refresh_minimap_rows(world, buildings, banners, first, std::min(last, m_world_h - 1));
+        m_minimap_changed = true;  // the glaze follows what is seen, even where no colour changed
     } else if (m_minimap_islands > 0) {
         m_minimap_next %= m_minimap_islands;
         m_minimap_changed |= refresh_minimap_island(world, buildings, banners, m_minimap_next++);
@@ -2403,10 +2460,13 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
         // Each pixel of the parchment shows land when more of its tiles are land than sea, the sea
         // not at all.
         if (m_minimap_upload || at.w != m_minimap_w || at.h != m_minimap_h) {
-            shrink_minimap(at.w, at.h);
+            shrink_minimap(world, at.w, at.h);
             m_minimap_upload = true;
         }
         m_renderer->image(1, m_minimap_small, at.w, at.h, at, m_minimap_upload);
+        if (!m_minimap_glaze.empty()) {
+            m_renderer->image(3, m_minimap_glaze, at.w, at.h, at, m_minimap_upload);
+        }
         m_minimap_upload = false;
         const double fx = static_cast<double>(at.w) / m_world_w;
         const double fy = static_cast<double>(at.h) / m_world_h;
