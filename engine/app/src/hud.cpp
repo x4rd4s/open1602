@@ -2015,8 +2015,15 @@ std::array<std::uint8_t, 4> minimap_colour(const sim::World& world, const assets
                                            sim::PlayerId local, const sim::Vision* vision, std::uint32_t x,
                                            std::uint32_t y) {
     std::array<std::uint8_t, 4> rgb{0, 0, 0, 0};  // the open sea
-    if (vision != nullptr && !vision->explored(world, local, x, y)) {
-        return {0, 0, 0, 255};  // not explored yet (Rules::map_visibility): black
+    if (vision != nullptr) {
+        // Not explored yet (Rules::map_visibility): black. The explored sea then counts as water
+        // against it when the picture is shrunk, as an island's water does, so it shows.
+        if (!vision->explored(world, local, x, y)) {
+            return {0, 0, 0, 255};
+        }
+        if (c.island == sim::World::kSea) {
+            return {0, 0, 0, 1};
+        }
     }
     if (c.island == sim::World::kSea) {
         return rgb;
