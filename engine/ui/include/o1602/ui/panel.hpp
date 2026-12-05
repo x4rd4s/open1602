@@ -170,6 +170,9 @@ public:
     /// Slider value scaled to `range` ((value * range + size / 2) / size) and back.
     [[nodiscard]] std::int32_t slider(std::int32_t id, std::size_t axis, std::int32_t range) const;
     void set_slider(std::int32_t id, std::size_t axis, std::int32_t value, std::int32_t range);
+    /// Draws a gadget in `colour` (a palette colour or ui::rgb_ink) in every state instead of the
+    /// layout's Color; nothing: the layout's again (a training unit's bar, orange until it is armed).
+    void set_colour(std::int32_t id, std::optional<std::int32_t> colour);
     /// First line of a flowing text shown (TEXTFL scrolling).
     void set_scroll(std::int32_t id, std::int32_t line);
     /// Last first line that still fills the flowing text's box (0 if the text fits); callers clamp
@@ -227,6 +230,7 @@ private:
         std::optional<std::int32_t> fit_room;
         std::optional<std::pair<std::int32_t, std::int32_t>> graphic;  ///< gfx, press offset
         std::optional<ColourTint> tint;
+        std::optional<std::int32_t> colour;  ///< set_colour(): replaces the layout's Color
         std::int32_t first_row = 0;
         std::int32_t rows = 0;
         std::int32_t first_col = 0;

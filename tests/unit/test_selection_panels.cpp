@@ -117,7 +117,12 @@ struct Game {
         for (std::int32_t id = 40002; id <= 40130; ++id) {
             ids.push_back(id);
         }
-        write(root / "GADDATA" / "MILITAR.GAD", gad(ids));
+        std::string militar = gad(ids);
+        for (std::int32_t id = 40051; id <= 40059; ++id) {  // the units' health bars
+            const std::string kind = "Id: " + std::to_string(id) + "\n  Kind: ";
+            militar.replace(militar.find(kind) + kind.size(), 1, "9");
+        }
+        write(root / "GADDATA" / "MILITAR.GAD", militar);
         ids.clear();
         for (std::int32_t id = 43002; id <= 43030; ++id) {
             ids.push_back(id);
@@ -843,6 +848,7 @@ TEST_CASE("selection panels: the castle window recruits, shows the training and 
     sim::CastleSlot first;
     first.figure = recruit->figure;
     first.progress = 320;
+    first.armed = true;
     sim::CastleSlot second;
     second.figure = recruit->figure;
     second.progress = 160;
@@ -851,6 +857,22 @@ TEST_CASE("selection panels: the castle window recruits, shows the training and 
     shown = texts(*p);
     CHECK(std::find(shown.begin(), shown.end(), "10") != shown.end());
     CHECK(std::find(shown.begin(), shown.end(), "5") != shown.end());
+    // The health bar is orange while the unit waits for its weapons, the layout's colour once armed.
+    const auto bar_colour = [&](std::int32_t id) {
+        const auto at = p->panel().position(id);
+        REQUIRE(at.has_value());
+        for (const ui::DrawItem& d : p->panel().draw(kNoFonts)) {
+            if (d.kind == ui::DrawItem::Kind::Fill && d.x == (*at)[0] && d.w == 20) {
+                return d.colour;
+            }
+        }
+        return -1;
+    };
+    CHECK(bar_colour(40051) == 0);
+    CHECK(bar_colour(40052) == 119);
+    t.world.cost_buildings()[1].slots[1].armed = true;
+    p->refresh(castle, c);
+    CHECK(bar_colour(40052) == 0);
     out.clear();
     p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 40092}, castle, c, out);
     p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 40003}, castle, c, out);

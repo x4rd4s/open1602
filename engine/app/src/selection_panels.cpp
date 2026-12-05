@@ -1498,6 +1498,8 @@ public:
             const std::uint32_t max = f != nullptr ? std::max<std::uint32_t>(f->combat.max_health, 1) : 1;
             m_panel.set_slider(40051 + k, 1, static_cast<std::int32_t>(std::min(slot.health, max)),
                                static_cast<std::int32_t>(max));
+            // As in the original: orange while the unit still waits for its weapons, then the layout's red.
+            m_panel.set_colour(40051 + k, slot.armed ? std::nullopt : std::optional<std::int32_t>(kUnarmedBar));
         }
         for (std::int32_t u = 0; u < 4; ++u) {
             m_panel.set_selected(40021 + u, u == m_unit);
@@ -1701,6 +1703,8 @@ private:
     std::array<bool, 4> m_unit_icon{};         ///< a button shows a package's icon instead
     bool m_picking = false;
     bool m_all = false;  ///< the pick sends every trained unit (Shift on the send-out arrow)
+    /// The bar of a unit without weapons: orange (STADTFLD.COL 119).
+    static constexpr std::int32_t kUnarmedBar = 119;
 };
 
 // ---- A foreign Kontor --------------------------------------------------------------------------

@@ -151,6 +151,12 @@ void Panel::set_slider(std::int32_t id, std::size_t axis, std::int32_t value, st
     m_state[*i].slider[axis] = std::clamp((value * size + range / 2) / range, 0, std::max(0, size));
 }
 
+void Panel::set_colour(std::int32_t id, std::optional<std::int32_t> colour) {
+    if (const auto i = m_layout.index_of(id)) {
+        m_state[*i].colour = colour;
+    }
+}
+
 void Panel::set_graphic(std::int32_t id, std::int32_t gfx, std::int32_t press_offset, std::optional<ColourTint> tint) {
     if (const auto i = m_layout.index_of(id)) {
         m_state[*i].graphic = std::make_pair(gfx, press_offset);
@@ -382,7 +388,7 @@ void Panel::draw_gadget(std::vector<DrawItem>& out, std::size_t index, std::uint
     if (g.slider_y) {
         y += trunc_scaled((g.slider_size[1] - s.slider[1] + g.slider_offset[1]) * k);
     }
-    const std::int32_t colour = g.colour[state];
+    const std::int32_t colour = s.colour.value_or(g.colour[state]);
     // The graphic set by the code (set_graphic) replaces the layout's for every graphic kind: the
     // build menu's preview and its shadow (GraphicFill) show the same building.
     const std::int32_t gfx = s.graphic ? s.graphic->first + s.graphic->second * state : g.gfx + g.press_offset * state;
