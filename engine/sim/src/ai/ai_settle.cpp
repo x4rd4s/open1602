@@ -250,10 +250,27 @@ void Engine::pick_island(AiPlayer& p) {
             s.cursor = std::numeric_limits<std::uint16_t>::max();
             // Nothing among the known islands: a ship sails to the next unknown one first; every
             // trip counts as a pass, so the search still ends.
-            if (sighted && explore_next(p)) {
+            const bool exploring = sighted && explore_next(p);
+            if (exploring) {
                 log(p, "exploring for an island (need %d, crop %u)", s.need, s.crop);
             }
             if (s.need <= s.floor) {
+                if (s.crop != 0 && rivals() && p.cities >= 1 && vein_crop(s.crop)) {
+                    // Open1602 (P3.2): a colony (not the first city) for a vein's ware goes to a vein or nowhere.
+                    // Dropping the crop founded it on any island, which then grew other crops (26 of 31 gold colonies).
+                    // While unknown islands remain it keeps looking; with none left it buys the ware instead.
+                    if (exploring) {
+                        s.need = kColonyNeed;
+                        s.floor = kColonyFloor;
+                        return;
+                    }
+                    log(p, "vein source: buy crop %u (no free vein it knows of, nothing left to explore)",
+                        unsigned{s.crop});
+                    s.failed = true;
+                    s.previous_crop = s.crop;
+                    s.last_ms = now_ms();
+                    return;
+                }
                 if (s.crop != 0) {
                     // Drop the crop and search again from kColonyNeed tiles.
                     s.previous_crop = s.crop;
@@ -299,11 +316,13 @@ bool Engine::colony_island(AiPlayer& p, std::uint16_t i, std::uint8_t crop, std:
     if (rivals() && blocker(p, i, room_beside(free_land(i, MapCell::kNoCity, nullptr))) != kNoPlayer) {
         return false;
     }
-    // A colony for the goal's ore takes a small vein too (as crop_available counts it), if it is
-    // free; the rest grows fully.
-    if (crop != 0 &&
-        (!knows_crops(p, i) || (for_goal && crop == ware::kOre ? view(p).fertility(i, crop).value_or(0) < 64
-                                                               : view(p).fertility(i, crop).value_or(0) != 128))) {
+    // A colony for the goal's ore, and an improved computer's for any vein's ware, takes a small vein
+    // too (as crop_available and the luxury task's mine count it), if it is free; the rest grows
+    // fully. Open1602 (P3.2): the gold veins they knew were all small, and no gold colony was ever
+    // founded on one.
+    if (crop != 0 && (!knows_crops(p, i) || ((for_goal && crop == ware::kOre) || (rivals() && vein_crop(crop))
+                                                 ? !vein_on(p, i, crop)
+                                                 : view(p).fertility(i, crop).value_or(0) != 128))) {
         return false;
     }
     if (for_goal && !view(p).free_deposit(i, crop)) {
@@ -1540,6 +1559,16 @@ bool Engine::fertile_island_free(const AiPlayer& p, std::uint8_t crop) const {
     return false;
 }
 
+bool Engine::vein_crop(std::uint8_t crop) const {
+    // A ware some mine of the computer table is built on (its deposit), not a field's crop.
+    return crop != 0 && std::ranges::any_of(slots(), [&](const ComputerSlot& k) { return k.deposit == crop; });
+}
+
+bool Engine::vein_on(const AiPlayer& p, std::uint16_t island, std::uint8_t crop) const {
+    // A big or a small vein of the ware on an island it explored.
+    return view(p).fertility(island, crop).value_or(0) >= 64;
+}
+
 bool Engine::crop_available(const AiPlayer& p, std::uint8_t crop) const {
     // Some city of any computer player lies on an island that grows the crop fully
     // (ore: a big or small vein; gold: a big one). Shared by all the original's computers; an
@@ -1549,7 +1578,8 @@ bool Engine::crop_available(const AiPlayer& p, std::uint8_t crop) const {
         if (o == nullptr || o->role != PlayerRole::Computer || (rivals() && c.owner != p.player)) {
             continue;
         }
-        if (view(p).grows(c.island, crop) && !(rivals() && crop_blocked(p, c, crop))) {
+        const bool grows = rivals() && vein_crop(crop) ? vein_on(p, c.island, crop) : view(p).grows(c.island, crop);
+        if (grows && !(rivals() && crop_blocked(p, c, crop))) {
             return true;
         }
     }
@@ -1702,7 +1732,8 @@ std::optional<std::uint16_t> Engine::colony_island(const AiPlayer& p, const City
     std::uint32_t nearest = 0;
     for (std::size_t i = 0; i < m_world.islands().size(); ++i) {
         const auto at_island = static_cast<std::uint16_t>(i);
-        if (crop != 0 && crop != kAnyCrop && !view(p).grows(at_island, crop)) {
+        if (crop != 0 && crop != kAnyCrop &&
+            !(rivals() && vein_crop(crop) ? vein_on(p, at_island, crop) : view(p).grows(at_island, crop))) {
             continue;
         }
         if (!knows_crops(p, at_island) || !island_allowed(p, at_island) ||

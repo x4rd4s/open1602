@@ -470,6 +470,10 @@ public:
     /// Whether a city of the computer (of any computer for the original's) lies on an island that
     /// grows `crop` fully (ai_settle.cpp).
     [[nodiscard]] bool crop_available(const AiPlayer& p, std::uint8_t crop) const;
+    /// Whether `crop` is a ware some mine is built on (a deposit of the computer table), not a crop.
+    [[nodiscard]] bool vein_crop(std::uint8_t crop) const;
+    /// Whether an island it explored has a vein of `crop`, big or small.
+    [[nodiscard]] bool vein_on(const AiPlayer& p, std::uint16_t island, std::uint8_t crop) const;
     /// Whether guard() sends soldier `s` near the Kontor to `post` (ai_military.cpp).
     [[nodiscard]] bool guard_takes(const Soldier& s, const Target& post) const;
 

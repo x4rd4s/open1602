@@ -1463,6 +1463,16 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
             if (needs(ComputerList::Colony)) {
                 return;
             }
+            // Open1602 (P3.2): an improved computer's colony on a vein of a ware it has no mine of
+            // mines it first, through the budget as any mine; its gold colonies grew other crops.
+            if (rivals()) {
+                for (const ComputerSlot& k : slots()) {
+                    if (k.deposit != 0 && !p.present[k.number] && vein_on(p, c.island, k.deposit) &&
+                        need(p, k.number, 1)) {
+                        return;
+                    }
+                }
+            }
             if (view(p).full_crops(c.island) == 0) {
                 const std::uint32_t n =
                     std::min(r.land / at.ai_colony_animal_tiles, grown(r, at.ai_colony_animals, true));

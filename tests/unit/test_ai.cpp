@@ -3906,6 +3906,34 @@ TEST_CASE("ai view: what an island grows and its free veins only once its crops 
     CHECK(!v.free_deposit(99, assets::ware::kGold));
 }
 
+TEST_CASE("ai: an improved computer counts a small vein for a colony of the vein's ware, once explored (P3.2)") {
+    // The gold veins the computers knew were all small, and a gold colony took only a big one: none
+    // was ever founded on gold. A vein's ware is one a mine of the table is built on, not a crop.
+    Game g;
+    assets::IslandHeader::Deposit vein;
+    vein.ware = assets::ware::kGold;
+    vein.kind = 1;  // a small vein
+    vein.x = 20;
+    vein.y = 20;
+    vein.amount = 100;
+    g.world.island(1).header.deposits.push_back(vein);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p;
+    p.player = kComputer;
+    CHECK(engine.vein_crop(assets::ware::kGold));
+    CHECK(engine.vein_crop(assets::ware::kOre));
+    CHECK(!engine.vein_crop(assets::ware::kSpiceField));
+    CHECK(!engine.vein_crop(0));
+    g.world.island(1).discover(kComputer);
+    CHECK(!engine.vein_on(p, 1, assets::ware::kGold));  // not explored: the vein is not known
+    g.world.island(1).explore(kComputer);
+    CHECK(engine.vein_on(p, 1, assets::ware::kGold));
+    CHECK(!engine.view(p).grows(1, assets::ware::kGold));  // small: not "growing" for the old rule
+    CHECK(!engine.vein_on(p, 1, assets::ware::kOre));
+}
+
 TEST_CASE("ai view: another player's soldiers count only on an island the viewer discovered") {
     // Below the hardest level a computer sees the soldiers ashore on islands it discovered, not those
     // elsewhere (P1.5); the hardest level and the owner itself see all of them.
