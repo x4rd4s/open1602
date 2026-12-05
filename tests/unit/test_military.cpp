@@ -623,6 +623,26 @@ TEST_CASE("military: soldiers go on board a ship and land elsewhere") {
     CHECK(boat->cargo[0].ware == 0);
 }
 
+TEST_CASE("military: units unloaded together do not stand on one cell") {
+    Field f;
+    f.start();
+    sim::Ship ship = sim::make_ship("Boat", 8, 15, 21, 0);
+    ship.cargo.resize(4);
+    for (sim::CargoSlot& c : ship.cargo) {
+        c = sim::CargoSlot{25, 1600, 0};
+    }
+    f.world.add_ship(ship);
+    REQUIRE(f.military->unload(sim::UnloadOrder{0, f.world.ships().back().id}));
+    REQUIRE(f.world.soldiers().size() == 4);
+    f.run(10'000);
+    std::set<std::pair<std::int32_t, std::int32_t>> cells;
+    for (const sim::Soldier& s : f.world.soldiers()) {
+        CHECK(s.target.empty());
+        cells.emplace(s.cell_x(), s.cell_y());
+    }
+    CHECK(cells.size() == 4);
+}
+
 TEST_CASE("military: soldiers board a ship lying 8 or 9 cells off the coast") {
     // A soldier boards an own ship from up to 9 cells, but its way to the ship ended
     // within 7 cells of it: off a ship that lies farther from the nearest land no way was found,

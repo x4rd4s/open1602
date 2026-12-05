@@ -53,8 +53,11 @@ std::uint32_t production_frame(const assets::BuildingType& building, std::uint32
     }
     std::uint32_t frame = global_frame;  // no state -> the global frame alone
     if (production != nullptr) {
-        frame =
-            phase.value_or(production->anim_phase) + (production->enabled && production->working() ? global_frame : 0);
+        // A switched-off building shows its saved resting phase, not the frame it was switched off
+        // at, so the picture does not change when the game is saved and loaded again.
+        frame = production->enabled
+                    ? phase.value_or(production->anim_phase) + (production->working() ? global_frame : 0)
+                    : production->anim_phase;
     }
     return frame % count;
 }

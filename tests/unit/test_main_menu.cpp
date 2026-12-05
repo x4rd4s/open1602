@@ -310,11 +310,14 @@ TEST_CASE("main menu: a campaign takes the header of its last part, whatever ord
     std::filesystem::remove_all(folder);
     std::filesystem::create_directories(folder);
     const auto scenario = [&](const char* file, std::uint8_t campaign, std::uint8_t part) {
+        const auto game_id = static_cast<std::uint8_t>(0x10 + file[6] - '0');  // Pirata<n>: 0x10 + n
         assets::ChunkWriter w;
         const std::array<std::uint8_t, 4> c = {campaign, 0, 0, 0};
         const std::array<std::uint8_t, 4> r = {part, 0, 0, 0};
+        const std::array<std::uint8_t, 4> id = {game_id, 0, 0, 0};
         w.add("SZENE_KAMPAGNE", c);
         w.add("SZENE_RANKING", r);
+        w.add("SZENE_GAMEID", id);
         const annokit::core::Bytes& b = w.bytes();
         std::ofstream(folder / file, std::ios::binary)
             .write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()));
@@ -336,6 +339,13 @@ TEST_CASE("main menu: a campaign takes the header of its last part, whatever ord
     CHECK(part->campaign == 3);
     CHECK(part->part == 1);
     CHECK(!app::campaign_part_of(folder / "game11.gam").has_value());
+    // A savegame keeps only the game id: it finds the same part.
+    const auto saved = app::campaign_part_by_game_id(folder, 0x11U);
+    REQUIRE(saved.has_value());
+    CHECK(saved->campaign == 3);
+    CHECK(saved->part == 1);
+    CHECK(!app::campaign_part_by_game_id(folder, 0x1234U).has_value());
+    CHECK(!app::campaign_part_by_game_id(folder, 0).has_value());
     std::filesystem::remove_all(folder);
 }
 

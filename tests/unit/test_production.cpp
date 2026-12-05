@@ -107,6 +107,11 @@ TEST_CASE("production: animation frames follow the building's state") {
     p.rate = sim::Production::kFullRate;
     p.enabled = false;
     CHECK(render::production_frame(bakery, 10, &p) == 3);
+    // Switched off mid-cycle: the saved phase, not the presentation's, so a reload shows the same
+    // picture (issue 747).
+    CHECK(render::production_frame(bakery, 10, &p, std::uint8_t{6}) == 3);
+    p.enabled = true;
+    CHECK(render::production_frame(bakery, 10, &p, std::uint8_t{6}) == (6 + 10) % 8);
     // Without state the original uses the global frame alone.
     CHECK(render::production_frame(bakery, 10, nullptr) == 10 % 8);
 
