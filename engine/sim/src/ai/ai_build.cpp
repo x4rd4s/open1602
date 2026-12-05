@@ -1180,8 +1180,9 @@ void Engine::mine_roads(AiPlayer& p, const City& c) {
     // The carts fetch a mine's goods over open ground too, only slower; a road to it is what a
     // player lays, and the mine's last piece of road could be refused when it was built. A fisher's
     // hut likewise: its stub road comes after the hut and fails on gold, and carts do not pass the
-    // woods it often stands in (feedback 19). Not a quarry: the stonemason fetches its stone, no
-    // cart comes for it.
+    // woods it often stands in (feedback 19); where the coast leaves no other way, the road runs
+    // along the beach as pier, as a player lays it (feedback 19, K11). Not a quarry: the stonemason fetches its stone,
+    // no cart comes for it.
     if (!rivals()) {
         return;
     }
@@ -1197,13 +1198,19 @@ void Engine::mine_roads(AiPlayer& p, const City& c) {
         std::vector<BuildItem> road;
         const auto w = static_cast<std::int32_t>(at->width);
         const auto h = static_cast<std::int32_t>(at->height);
-        if (!join_path(p, at->origin.x, at->origin.y, w, h, road) || road.empty()) {
+        const bool fisher = at->type->prod_kind == prod::kFisher;
+        if (!join_path(p, at->origin.x, at->origin.y, w, h, road, fisher) || road.empty()) {
             continue;
         }
         // From the budget, as any build: the road's gold now, nothing a minute.
-        const assets::BuildingType* dirt = by_id(id::kRoadDirt);
         Commitment plan;
-        plan.cost = dirt != nullptr ? std::int64_t{dirt->build_cost.money} * static_cast<std::int64_t>(road.size()) : 0;
+        std::ptrdiff_t piers = 0;
+        for (const BuildItem& t : road) {
+            if (const assets::BuildingType* b = by_id(t.building)) {
+                plan.cost += b->build_cost.money;
+            }
+            piers += t.building == id::kPier ? 1 : 0;
+        }
         if (!can_commit(p, plan, Spend::Building)) {
             return;
         }
@@ -1216,8 +1223,8 @@ void Engine::mine_roads(AiPlayer& p, const City& c) {
                 std::ranges::count_if(road, [&](const BuildItem& t) { return zone.valid && in_zone(zone, t.x, t.y); });
         }
         const std::size_t placed = build(p, std::move(road), false);
-        log(p, "%s at %d,%d without road: %zu of %zu road tiles placed, %td in the town zone",
-            at->type->prod_kind == prod::kMine ? "mine" : "fisher", at->origin.x, at->origin.y, placed, want, in_town);
+        log(p, "%s at %d,%d without road: %zu of %zu road tiles placed, %td in the town zone, %td pier",
+            fisher ? "fisher" : "mine", at->origin.x, at->origin.y, placed, want, in_town, piers);
         return;
     }
 }

@@ -2458,7 +2458,7 @@ bool Engine::mine_path(AiPlayer& p, std::uint8_t w, std::vector<BuildItem>& road
 }
 
 bool Engine::join_path(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t w, std::int32_t h,
-                       std::vector<BuildItem>& road) {
+                       std::vector<BuildItem>& road, bool piers) {
     constexpr std::int32_t kJoinPath = 24;
     road.clear();
     const IslandMap& map = m_world.islands()[p.island].map;
@@ -2469,7 +2469,22 @@ bool Engine::join_path(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t
     }
     const auto own_road = [&](std::int32_t tx, std::int32_t ty) {
         const Tile t = tile(p.island, tx, ty);
-        return t.valid() && t.city == p.city && (t.kind == kind::kRoad || t.kind == kind::kBridge);
+        return t.valid() && t.city == p.city &&
+               (t.kind == kind::kRoad || t.kind == kind::kBridge || (piers && t.kind == kind::kPier));
+    };
+    // The beach a pier may stand on (the build rules' own), and the side of it the sea lies on,
+    // which the pier faces.
+    const auto pier_ground = [](std::int32_t k) {
+        return k == kind::kBeach || (k >= kind::kBeachOuter && k <= kind::kBeachVariant) || k == kind::kBeachRuin;
+    };
+    const auto sea_side = [&](std::int32_t tx, std::int32_t ty) {
+        for (std::uint8_t dir = 0; dir < 4; ++dir) {
+            const Tile o = tile(p.island, tx + kStep[dir][0], ty + kStep[dir][1]);
+            if (o.valid() && (o.kind == kind::kSea || o.kind == kind::kSurf || o.kind == kind::kSurfCorner)) {
+                return dir;
+            }
+        }
+        return std::uint8_t{0};
     };
     // The tiles beside the building (not its corners), where a road reaches its door.
     const auto beside = [&](std::int32_t tx, std::int32_t ty) {
@@ -2512,7 +2527,8 @@ bool Engine::join_path(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t
             const auto n = static_cast<std::size_t>(ny * width + nx);
             const Tile t = tile(p.island, nx, ny);
             if (prev[n] != -2 || !t.valid() || t.city != p.city ||
-                !(t.kind == kind::kGround || t.kind == kind::kForest || t.kind == kind::kRuin)) {
+                !(t.kind == kind::kGround || t.kind == kind::kForest || t.kind == kind::kRuin ||
+                  (piers && pier_ground(t.kind)))) {
                 continue;
             }
             prev[n] = i;
@@ -2520,7 +2536,13 @@ bool Engine::join_path(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t
             if (beside(nx, ny)) {
                 for (auto k = static_cast<std::int32_t>(n); prev[static_cast<std::size_t>(k)] != -1;
                      k = prev[static_cast<std::size_t>(k)]) {
-                    road.push_back(BuildItem{id::kRoadDirt, k % width, k / width, 0, 0});
+                    const std::int32_t kx = k % width;
+                    const std::int32_t ky = k / width;
+                    if (pier_ground(tile(p.island, kx, ky).kind)) {
+                        road.push_back(BuildItem{id::kPier, kx, ky, sea_side(kx, ky), 0});
+                    } else {
+                        road.push_back(BuildItem{id::kRoadDirt, kx, ky, 0, 0});
+                    }
                 }
                 std::reverse(road.begin(), road.end());
                 return true;

@@ -3258,6 +3258,56 @@ TEST_CASE("ai: an improved computer lays the missing road to a mine no road touc
     }
 }
 
+TEST_CASE("ai: an improved computer lays a fisher's missing road along the beach as pier (feedback 19)") {
+    // Rocks across the island south of the Kontor leave the fisher's hut no way over land; a player
+    // lays the last piece as pier along the beach, and so does an improved computer.
+    for (const bool original : {false, true}) {
+        Game g;
+        g.buildings = make_buildings(
+            "  @Nummer: 13\n  Id: 21073\n  Kind: 30\n  Gfx: 60\n  Size: 1, 1\n"
+            "  Objekt: HAUS_BAUKOST\n    Money: 5\n  EndObj\n"
+            "  @Nummer: 14\n  Id: 21101\n  Kind: 15\n  Gfx: 61\n  Size: 1, 1\n"
+            "  @Nummer: 15\n  Id: 21075\n  Kind: 14\n  Gfx: 62\n  Size: 1, 1\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 6\n    Ware: 2\n  EndObj\n");
+        sim::Rules rules;
+        rules.bugs.classic_ai = original;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        found_city(g, s, 300'000);
+        const sim::City* city = computer_city(g);
+        REQUIRE(city != nullptr);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.island = city->island;
+        p.city = city->index;
+        sim::IslandMap& map = g.world.island(city->island).map;
+        const auto kind_at = [&](std::uint32_t x, std::uint32_t y) {
+            const sim::MapCell& c = map.top(x, y);
+            const assets::BuildingType* b = c.empty() ? nullptr : g.buildings.by_sprite(c.sprite);
+            return b != nullptr ? b->kind : -1;
+        };
+        for (std::uint32_t y = 16; y <= 27; ++y) {
+            for (std::uint32_t x = 30; x <= 46; ++x) {
+                map.set_city(x, y, city->index, kComputer);  // the whole way lies in the town
+            }
+        }
+        for (std::uint32_t x = 0; x <= 45; ++x) {
+            if (kind_at(x, 24) != sim::kind::kRoad) {
+                map.set_sprite(x, 24, 61);
+            }
+        }
+        REQUIRE(map.place(*g.buildings.by_id(21075), 45, 26, 0, 0, kComputer, city->index).ok());
+        sim::Production fisher;
+        fisher.island = city->island;
+        fisher.x = 45;
+        fisher.y = 26;
+        g.world.productions().push_back(fisher);
+        engine.mine_roads(p, *city);
+        CHECK((kind_at(46, 24) == sim::kind::kPier) == !original);  // the rocks end at the beach
+    }
+}
+
 TEST_CASE("ai: an improved computer places a quarry where a stonemason's circle holds it") {
     // The stonemason fetches the stone from the quarry's tiles inside its circle; a quarry beyond it
     // stays full and idle. Without a mason every site counts.

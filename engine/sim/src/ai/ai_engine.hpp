@@ -1302,9 +1302,10 @@ private:
     /// Open1602: the road that joins a building of the city at x, y (w x h tiles) to the city's
     /// roads, when none touches it yet: the shortest way over the city's open ground from any of
     /// its roads to a tile beside the building, up to kJoinPath tiles, goes to `road`. False when
-    /// no such way exists; true with `road` empty when a road touches the building already.
+    /// no such way exists; true with `road` empty when a road touches the building already. With
+    /// `piers`, the way may also run along the beach as pier, as a player lays it to a fisher's hut.
     bool join_path(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t w, std::int32_t h,
-                   std::vector<BuildItem>& road);
+                   std::vector<BuildItem>& road, bool piers = false);
     /// Open1602: lays join_path's road for a building of the city; whether a road touches it then.
     bool join_roads(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t w, std::int32_t h);
     /// Open1602: join_roads for the shipyard just built at x, y (not with the original's computers).
