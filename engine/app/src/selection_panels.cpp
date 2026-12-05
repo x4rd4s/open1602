@@ -1276,8 +1276,14 @@ public:
                 39012, 1,
                 static_cast<std::int32_t>(std::min<std::uint64_t>(std::uint64_t{yard->progress} * 1024 / need, 1024)),
                 1024);
+            // As in the original the picture is centred in its box; the large types are wider than it.
             for (const std::int32_t id : {39014, 39015}) {
                 m_werft.set_graphic(id, yard->order, 0);
+                const assets::Gadget* g = m_werft.layout().find(id);
+                const auto size = g != nullptr && c.sprite_size ? c.sprite_size(g->block, yard->order) : std::nullopt;
+                if (size) {
+                    m_werft.set_offset(id, (g->size[0] - size->first) / 2, (g->size[1] - size->second) / 2);
+                }
             }
         }
     }

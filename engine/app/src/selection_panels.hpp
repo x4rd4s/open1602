@@ -75,6 +75,9 @@ struct PanelContext {
     std::span<const assets::OwnShip> own_ships{};
     /// Real time in milliseconds, for what blinks (the diplomacy window's open offers).
     std::uint64_t now_ms = 0;
+    /// Size of sprite `gfx` of sheet `block` (render::SdlUiRenderer::sprite_size); empty: unknown.
+    std::function<std::optional<std::pair<std::int32_t, std::int32_t>>(std::int32_t block, std::int32_t gfx)>
+        sprite_size{};
     [[nodiscard]] const sim::World& world() const noexcept { return simulation.world(); }
     /// The banner of a player, nothing if there is no such player or table.
     [[nodiscard]] const render::Banner* banner(sim::PlayerId p) const {
