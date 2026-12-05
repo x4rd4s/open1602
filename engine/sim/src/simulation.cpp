@@ -267,7 +267,7 @@ void Simulation::save_state(annokit::core::ByteWriter& out) const {
     write_part(out, kMilitaryPart, Military::kStateVersion, true, [&] { m_military.save(out); });
     write_part(out, kComputersPart, m_ai.state_version(), false, [&] { m_ai.save(out); });
     if (m_vision.active()) {
-        write_part(out, kVisionPart, Vision::kStateVersion, true, [&] { m_vision.save(out); });
+        write_part(out, kVisionPart, Vision::kStateVersion, true, [&] { m_vision.save(out, *m_world, *m_buildings); });
     }
 }
 
@@ -388,7 +388,7 @@ annokit::core::Status Simulation::restore_state(const std::vector<std::uint8_t>&
     }
     if (vision && m_vision.active()) {
         const auto load_vision = [&](annokit::core::ByteReader& r, std::uint16_t v) {
-            return m_vision.load(r, v, *m_world);
+            return m_vision.load(r, v, *m_world, *m_buildings);
         };
         if (auto s = load_part(vision->body, kVisionPart, vision->version, load_vision); !s) {
             return s;

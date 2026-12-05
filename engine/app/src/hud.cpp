@@ -2031,7 +2031,12 @@ std::array<std::uint8_t, 4> minimap_colour(const sim::World& world, const assets
     const sim::WorldIsland& island = world.islands()[c.island];
     const bool hidden = local != sim::kNoPlayer && !island.discovered_by(local);
     const sim::MapCell& ground = island.map.ground(c.local_x, c.local_y);
-    const sim::MapCell& top = hidden && !ground.empty() ? ground : island.map.top(c.local_x, c.local_y);
+    // In the fog of war the tile as the player last saw it, darker.
+    const sim::MapCell* seen =
+        vision != nullptr ? vision->remembered(world, local, c.island, c.local_x, c.local_y) : nullptr;
+    const sim::MapCell& top = hidden && !ground.empty() ? ground
+                              : seen != nullptr         ? *seen
+                                                        : island.map.top(c.local_x, c.local_y);
     const assets::BuildingType* b = top.empty() ? nullptr : buildings.by_sprite(top.sprite);
     const std::int32_t kind = b != nullptr ? b->kind : sim::building_kind::kSea;
     namespace bk = sim::building_kind;
@@ -2044,7 +2049,9 @@ std::array<std::uint8_t, 4> minimap_colour(const sim::World& world, const assets
     // Land of nobody in the original's brown (0x966430, which its palette makes 0x896340).
     rgb = {0x89, 0x63, 0x40, 255};
     // The territory is the ground's owner: a native village in a city's land shows the city.
-    const sim::PlayerId owner = ground.owner != sim::kNoPlayer ? ground.owner : top.owner;
+    const sim::PlayerId owner = seen != nullptr                  ? seen->owner
+                                : ground.owner != sim::kNoPlayer ? ground.owner
+                                                                 : top.owner;
     const sim::Player* p = hidden || owner == sim::kNoPlayer ? nullptr : world.player(owner);
     if (p != nullptr && p->role != sim::PlayerRole::Neutral) {
         // The whole territory of a city, forest and meadow too, in the four colours of the original
@@ -2058,6 +2065,11 @@ std::array<std::uint8_t, 4> minimap_colour(const sim::World& world, const assets
             rgb = {o[0], o[1], o[2], 255};
         } else if (banner != nullptr) {
             rgb = {banner->colour.r, banner->colour.g, banner->colour.b, 255};
+        }
+    }
+    if (vision != nullptr && !vision->visible(world, local, x, y)) {
+        for (std::size_t k = 0; k < 3; ++k) {
+            rgb[k] = static_cast<std::uint8_t>(rgb[k] / 2);
         }
     }
     return rgb;

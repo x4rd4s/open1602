@@ -135,3 +135,49 @@ TEST_CASE("map veil: the world renderer draws the unexplored black and keeps its
     CHECK(dark > std::size_t{60} * 40 / 2);  // most of the map
     CHECK(dark < std::size_t{60} * 40);      // not the ship's circle
 }
+
+TEST_CASE("map veil: in the fog of war the explored is half dark, its tiles as last seen") {
+    Map m;
+    m.world.island(0).discover(0);
+    m.vision.reset(m.world, sim::MapVisibility::Fog);
+    render::MapVeil veil;
+    veil.set(&m.vision, 0);
+    veil.update(m.world, 0);
+    CHECK(veil.brightness(m.world, 10, 10) == 255);
+    CHECK(veil.visible(m.world, 10, 10));
+    CHECK(!veil.visible(m.world, 32, 21));
+    CHECK(veil.brightness(m.world, 33, 22) == render::MapVeil::kFog);  // a discovered island not seen now
+    // The ship sails on: its old place lies in the fog, the border to what it sees now soft.
+    m.world.ships().front().x = 15;
+    m.vision.update(m.world);
+    CHECK(veil.brightness(m.world, 3, 10) == render::MapVeil::kFog);
+    CHECK(veil.brightness(m.world, 4, 10) > render::MapVeil::kFog);  // beside what is seen
+    CHECK(veil.brightness(m.world, 5, 10) < 255);                    // beside the fog
+    CHECK(veil.brightness(m.world, 5, 10) > veil.brightness(m.world, 4, 10));
+
+    // A building torn down in the fog is still drawn; another player's ship there is not.
+    const render::AnimationClock clock(m.table);
+    render::WorldView view;
+    view.zoom = render::Zoom::Small;
+    render::Viewport all;
+    render::world_pixel_size(view, all.width, all.height);
+    render::WorldLayers layers;
+    layers.extent = render::SpriteExtent{16, 8};
+    layers.local_player = 0;
+    layers.veil = &veil;
+    m.world.island(0).map.set_top_cell(2, 1, sim::MapCell{});
+    const auto land = [&] {
+        std::vector<render::DrawCommand> commands;
+        render::build_world_draw_list(m.world, m.table, clock, view, all, layers, commands);
+        std::size_t n = 0;
+        for (const auto& c : commands) {
+            n += c.sprite == 100 ? 1 : 0;
+        }
+        return n;
+    };
+    CHECK(land() == 6 * 4);
+    m.world.ships().front().x = 32;  // sails there: sees it as it is
+    m.world.ships().front().y = 21;
+    m.vision.update(m.world);
+    CHECK(land() == 6 * 4 - 1);
+}
