@@ -18,6 +18,12 @@ constexpr std::uint8_t kTarget = 2;  // a cell the search may stop at (A*, F17)
 constexpr std::uint8_t kVisited = 4;
 constexpr std::uint8_t kKnown = 8;  // the cell's tile has been looked at
 constexpr std::uint32_t kInfinite = 0xFFFFFFFFU;
+// Open1602: shots pass over the first growth stages of a tree; only the taller ones stop them.
+constexpr std::uint8_t kSaplingStages = 3;
+
+bool sapling(const assets::BuildingType& b, const MapCell& top) noexcept {
+    return b.prod_kind == assets::prod::kGrowing && !b.withered && b.anim_time == 0 && top.anim_phase < kSaplingStages;
+}
 
 // Neighbour order of the original's wavefront: the diagonals first, then the straight steps.
 constexpr std::uint8_t kOrder[8] = {7, 1, 5, 3, 0, 4, 6, 2};
@@ -146,7 +152,7 @@ LandMap::Cell LandMap::tile(std::int32_t x, std::int32_t y, std::uint8_t speed_t
         }
         return Cell::Walk;
     }
-    return b->blocks_shots ? Cell::Wall : Cell::Open;
+    return b->blocks_shots && !sapling(*b, top) ? Cell::Wall : Cell::Open;
 }
 
 bool LandMap::closed_to(const assets::BuildingType& b, const MapCell& top, PlayerId walker) const noexcept {
