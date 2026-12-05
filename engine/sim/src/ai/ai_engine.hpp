@@ -487,8 +487,11 @@ public:
     [[nodiscard]] std::vector<TradeLevel> buy_wants(AiPlayer& p, const City& c, const CityPlan& r, bool all);
     /// The wares the Kontor of `c` sells and what it keeps of each.
     [[nodiscard]] std::vector<TradeLevel> sell_offers(AiPlayer& p, const City& c, const CityPlan& r);
-    /// Whether an improved computer's free gold is below its budget's cushion.
-    [[nodiscard]] bool short_of_cash(const AiPlayer& p) const;
+    /// buy_wants before an improved computer short of cash drops what its people do not need.
+    [[nodiscard]] std::vector<TradeLevel> buy_list(AiPlayer& p, const City& c, const CityPlan& r, bool all);
+    /// Whether an improved computer's free gold is below its budget's cushion or below what filling
+    /// `wanted` in city `c` would cost.
+    [[nodiscard]] bool short_of_cash(const AiPlayer& p, const City& c, const std::vector<TradeLevel>& wanted) const;
     /// Whether some class of residents needs the ware.
     [[nodiscard]] bool needed_ware(std::uint8_t w) const;
     /// Whether a Kontor's or market's carts of `p`'s city reach a mine `mine` placed at one of

@@ -234,6 +234,22 @@ void Engine::buy_settings(AiPlayer& p, City& c, CityPlan& r) {
 }
 
 std::vector<Engine::TradeLevel> Engine::buy_wants(AiPlayer& p, const City& c, const CityPlan& r, bool all) {
+    std::vector<TradeLevel> wanted = buy_list(p, c, r, all);
+    if (!all && short_of_cash(p, c, wanted)) {
+        // Open1602: an improved computer short of cash buys only what its people need, and building
+        // materials for plans its budget has set gold aside for: one kept buying bricks and tools
+        // while its gold ran into debt.
+        const auto& m = m_buildings.materials();
+        const bool building = reserved(p) > 0;
+        std::erase_if(wanted, [&](const TradeLevel& x) {
+            const bool material = x.ware == m.tools || x.ware == m.wood || x.ware == m.bricks;
+            return !needed_ware(x.ware) && !(building && material);
+        });
+    }
+    return wanted;
+}
+
+std::vector<Engine::TradeLevel> Engine::buy_list(AiPlayer& p, const City& c, const CityPlan& r, bool all) {
     // What the Kontor buys and up to how much; with `all`, every ware it would buy below its
     // target, whatever is in store and however few buying places the Kontor has.
     std::vector<TradeLevel> wanted;
@@ -324,27 +340,28 @@ std::vector<Engine::TradeLevel> Engine::buy_wants(AiPlayer& p, const City& c, co
         }
         want(ware::kJewellery, lux(ware::kJewellery, 4), false);
     }
-    if (!all && short_of_cash(p)) {
-        // Open1602: an improved computer short of cash buys only what its people need, and building
-        // materials for plans its budget has set gold aside for: one kept buying bricks and tools
-        // while its gold ran into debt.
-        const bool building = reserved(p) > 0;
-        std::erase_if(wanted, [&](const TradeLevel& x) {
-            const bool material = x.ware == m.tools || x.ware == m.wood || x.ware == m.bricks;
-            return !needed_ware(x.ware) && !(building && material);
-        });
-    }
     return wanted;
 }
 
-bool Engine::short_of_cash(const AiPlayer& p) const {
+bool Engine::short_of_cash(const AiPlayer& p, const City& c, const std::vector<TradeLevel>& wanted) const {
     // Whether an improved computer's gold, less what plans under way set aside, is below the
-    // cushion its budget keeps (below nothing when the budget keeps none).
+    // cushion its budget keeps or below what the city's Kontor would pay to fill what it buys.
+    // The cushion alone missed a city whose budget kept none while its Kontor drained its gold.
     if (!rivals()) {
         return false;
     }
     const Budget b = gold_budget(p);
-    return b.cash - b.reserved < b.cushion();
+    const std::int64_t free = b.cash - b.reserved;
+    if (free < b.cushion()) {
+        return true;
+    }
+    std::int64_t open = 0;
+    for (const TradeLevel& x : wanted) {
+        if (x.amount > c.stock(x.ware)) {
+            open += price_paid(p, x.ware, x.amount - c.stock(x.ware));
+        }
+    }
+    return free < open;
 }
 
 bool Engine::needed_ware(std::uint8_t w) const {
@@ -401,7 +418,7 @@ std::vector<Engine::TradeLevel> Engine::sell_offers(AiPlayer& p, const City& c, 
     // its cloth down to 17 t and bought it back the same hour, and its houses waited for a store
     // of cloth that never filled. Short of cash it sells as before: two cities that held their
     // goods so ran into debt and did not get out.
-    const bool keeps = rivals() && !short_of_cash(p);
+    const bool keeps = rivals() && !short_of_cash(p, c, buy_list(p, c, r, false));
     const std::vector<TradeLevel> bought = keeps ? buy_wants(p, c, r, true) : std::vector<TradeLevel>{};
     std::uint32_t counted = 0;
     const auto offer = [&](std::uint8_t w, std::uint32_t keep, std::uint32_t above, bool counts = true) {

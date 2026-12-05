@@ -4306,6 +4306,12 @@ TEST_CASE("ai: an improved computer's Kontor never sells a ware below what it bu
     const auto wanted = engine.buy_wants(p, town, plan, false);
     CHECK(std::ranges::none_of(wanted, [](const auto& b) { return b.ware == 23 || b.ware == 24 || b.ware == 22; }));
     CHECK(std::ranges::any_of(wanted, [](const auto& b) { return b.ware == 19; }));
+
+    // Not in debt, but with less gold than filling its Kontor would cost: short of cash all the same.
+    players[kHuman].money = 100;
+    world.set_players(players);
+    const auto low = engine.buy_wants(p, town, plan, false);
+    CHECK(std::ranges::none_of(low, [](const auto& b) { return b.ware == 23 || b.ware == 24 || b.ware == 22; }));
 }
 
 TEST_CASE("ai: a public building granted to a city's projection keeps its houses' class there (P3.2)") {
