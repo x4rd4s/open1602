@@ -164,8 +164,9 @@ void for_each_outline_step(const DrawCommand& c, F&& f) {
 /// the stock and progress as 0 and the phase as the global frame):
 /// - LagAniFlg: the frame shows how full the store is, (AnimAnz - 1) * stock / Maxlager, rounded.
 /// - Market: the frame follows the progress of the current cycle, (AnimAnz - 1) * progress / 512.
-/// - otherwise: a working building runs, (phase + global frame) % AnimAnz; an idle or disabled one
-///   stands still at its phase.
+/// - otherwise: a working building runs, (phase + global frame) % AnimAnz; an idle one stands still
+///   at its phase, a switched-off one at its saved phase (Open1602: the original freezes it at the
+///   frame it had, which a reload then lost).
 /// `phase` replaces the saved phase of the building (the presentation's own, see
 /// ProductionPhases); without it the phase stored with the building is taken.
 [[nodiscard]] std::uint32_t production_frame(const assets::BuildingType& building, std::uint32_t global_frame,
