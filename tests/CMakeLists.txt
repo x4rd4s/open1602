@@ -37,6 +37,7 @@ add_executable(o1602_tests
     unit/test_pirates.cpp
     unit/test_explore.cpp
     unit/test_vision.cpp
+    unit/test_map_veil.cpp
     unit/test_world_plan.cpp
     unit/test_figures.cpp
     unit/test_production.cpp

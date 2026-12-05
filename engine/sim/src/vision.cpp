@@ -2,6 +2,7 @@
 #include "o1602/sim/vision.hpp"
 
 #include <algorithm>
+#include <climits>
 #include <string>
 #include <utility>
 
@@ -104,6 +105,8 @@ void Vision::update(const World& world) {
     if (!active() || world.width() != m_width || world.height() != m_height) {
         return;
     }
+    std::uint32_t first = UINT32_MAX;
+    std::uint32_t last = 0;
     for (std::size_t p = 0; p < m_layers.size(); ++p) {
         Layer& layer = m_layers[p];
         if (layer.explored.empty()) {
@@ -161,8 +164,20 @@ void Vision::update(const World& world) {
             }
         }
         for (std::size_t k = 0; k < layer.visible.size(); ++k) {
+            if ((layer.visible[k] & ~layer.explored[k]) == 0) {
+                continue;
+            }
             layer.explored[k] |= layer.visible[k];
+            const auto row_first = static_cast<std::uint32_t>(k * 64 / m_width);
+            const auto row_last = static_cast<std::uint32_t>(
+                std::min<std::size_t>(k * 64 + 63, std::size_t{m_width} * m_height - 1) / m_width);
+            first = std::min(first, row_first);
+            last = std::max(last, row_last);
         }
+    }
+    if (first <= last) {
+        ++m_revision;
+        m_changed_rows = {first, last};
     }
 }
 

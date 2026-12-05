@@ -174,6 +174,7 @@ public:
         m_buildings = &buildings;
         m_figure_table = &figures;
         m_local = local;
+        m_minimap_rebuild = true;  // with what this player has explored
     }
     /// How players are shown: coats of arms and message icons in their colours. Kept, not copied.
     void set_banners(const render::BannerTable* banners) noexcept {
@@ -655,6 +656,14 @@ private:
     [[nodiscard]] static std::vector<std::array<std::uint32_t, 4>> minimap_plan(const sim::World& world);
     bool refresh_minimap_island(const sim::World& world, const assets::BuildingTable& buildings,
                                 const render::BannerTable& banners, std::size_t island);
+    /// Rows `first` to `last` of the minimap anew (the sea the local player explored).
+    bool refresh_minimap_rows(const sim::World& world, const assets::BuildingTable& buildings,
+                              const render::BannerTable& banners, std::uint32_t first, std::uint32_t last);
+    /// What the local player has explored, when the map is not all visible to them; else nullptr.
+    [[nodiscard]] const sim::Vision* minimap_vision() const noexcept {
+        return m_simulation != nullptr && m_simulation->vision().tracks(m_local) && !m_editing ? &m_simulation->vision()
+                                                                                               : nullptr;
+    }
     [[nodiscard]] ui::Rect minimap_rect() const;
     /// The editor's panel's room in the side panel (design units): below the head, to the bottom.
     void place_editor_panel();
@@ -722,6 +731,7 @@ private:
     bool m_minimap_upload = true;    ///< the texture must be uploaded again
     bool m_minimap_changed = false;  ///< pixels changed since the last upload
     std::size_t m_minimap_islands = 0;
+    std::uint64_t m_minimap_vision_revision = 0;  ///< Vision::revision() the minimap shows
     /// The editor's placeholders on the minimap (x, y, width, height), as drawn last.
     std::vector<std::array<std::uint32_t, 4>> m_minimap_plan;
     std::size_t m_minimap_next = 0;  ///< the island refreshed next

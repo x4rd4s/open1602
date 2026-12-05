@@ -2012,8 +2012,12 @@ namespace {
 /// there, as in the original.
 std::array<std::uint8_t, 4> minimap_colour(const sim::World& world, const assets::BuildingTable& buildings,
                                            const render::BannerTable& banners, const sim::World::Cell& c,
-                                           sim::PlayerId local) {
+                                           sim::PlayerId local, const sim::Vision* vision, std::uint32_t x,
+                                           std::uint32_t y) {
     std::array<std::uint8_t, 4> rgb{0, 0, 0, 0};  // the open sea
+    if (vision != nullptr && !vision->explored(world, local, x, y)) {
+        return {0, 0, 0, 255};  // not explored yet (Rules::map_visibility): black
+    }
     if (c.island == sim::World::kSea) {
         return rgb;
     }
@@ -2060,11 +2064,12 @@ void Hud::build_minimap(const sim::World& world, const assets::BuildingTable& bu
     m_world_h = world.height();
     m_minimap_islands = world.islands().size();
     m_minimap_next = 0;
+    m_minimap_vision_revision = minimap_vision() != nullptr ? minimap_vision()->revision() : 0;
     m_minimap.assign(std::size_t{m_world_w} * m_world_h * 4, 0);
     for (std::uint32_t y = 0; y < m_world_h; ++y) {
         for (std::uint32_t x = 0; x < m_world_w; ++x) {
             const std::array<std::uint8_t, 4> rgb =
-                minimap_colour(world, buildings, banners, world.cell(x, y), m_local);
+                minimap_colour(world, buildings, banners, world.cell(x, y), m_local, minimap_vision(), x, y);
             const std::size_t i = (std::size_t{y} * m_world_w + x) * 4;
             m_minimap[i] = rgb[0];
             m_minimap[i + 1] = rgb[1];
@@ -2103,6 +2108,23 @@ std::vector<std::array<std::uint32_t, 4>> Hud::minimap_plan(const sim::World& wo
     return out;
 }
 
+bool Hud::refresh_minimap_rows(const sim::World& world, const assets::BuildingTable& buildings,
+                               const render::BannerTable& banners, std::uint32_t first, std::uint32_t last) {
+    bool changed = false;
+    for (std::uint32_t y = first; y <= last && y < m_world_h; ++y) {
+        for (std::uint32_t x = 0; x < m_world_w; ++x) {
+            const std::array<std::uint8_t, 4> rgb =
+                minimap_colour(world, buildings, banners, world.cell(x, y), m_local, minimap_vision(), x, y);
+            const std::size_t i = (std::size_t{y} * m_world_w + x) * 4;
+            if (!std::equal(rgb.begin(), rgb.end(), m_minimap.begin() + static_cast<std::ptrdiff_t>(i))) {
+                std::copy(rgb.begin(), rgb.end(), m_minimap.begin() + static_cast<std::ptrdiff_t>(i));
+                changed = true;
+            }
+        }
+    }
+    return changed;
+}
+
 bool Hud::refresh_minimap_island(const sim::World& world, const assets::BuildingTable& buildings,
                                  const render::BannerTable& banners, std::size_t island) {
     // Only islands change on the map: the sea between them stays as the full build drew it.
@@ -2116,7 +2138,8 @@ bool Hud::refresh_minimap_island(const sim::World& world, const assets::Building
             if (c.island != island) {
                 continue;
             }
-            const std::array<std::uint8_t, 4> rgb = minimap_colour(world, buildings, banners, c, m_local);
+            const std::array<std::uint8_t, 4> rgb =
+                minimap_colour(world, buildings, banners, c, m_local, minimap_vision(), x, y);
             const std::size_t i = (std::size_t{y} * m_world_w + x) * 4;
             if (m_minimap[i] != rgb[0] || m_minimap[i + 1] != rgb[1] || m_minimap[i + 2] != rgb[2] ||
                 m_minimap[i + 3] != rgb[3]) {
@@ -2323,6 +2346,14 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
         m_minimap_rebuild = false;
         m_minimap_upload = true;
         m_minimap_changed = false;
+    } else if (const sim::Vision* vision = minimap_vision();
+               vision != nullptr && vision->revision() != m_minimap_vision_revision) {
+        // The sea explored since: the rows of the last update, all of them when one was missed.
+        const auto [first, last] = vision->revision() == m_minimap_vision_revision + 1
+                                       ? vision->changed_rows()
+                                       : std::pair<std::uint32_t, std::uint32_t>{0, m_world_h - 1};
+        m_minimap_vision_revision = vision->revision();
+        m_minimap_changed |= refresh_minimap_rows(world, buildings, banners, first, std::min(last, m_world_h - 1));
     } else if (m_minimap_islands > 0) {
         m_minimap_next %= m_minimap_islands;
         m_minimap_changed |= refresh_minimap_island(world, buildings, banners, m_minimap_next++);

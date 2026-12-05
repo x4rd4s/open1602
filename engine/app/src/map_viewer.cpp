@@ -1551,6 +1551,9 @@ void MapViewer::render() {
         add_fertility_marks();
         m_lighting = tile_lighting();
         layers.lighting = &m_lighting;
+        m_veil.follow(&m_state->simulation.vision(), m_local_player);
+        m_veil.update(m_state->world, m_clock.elapsed_ms());
+        layers.veil = &m_veil;
         if (m_tool.places()) {
             if (const auto spot = m_input->spot_at_mouse()) {
                 if (const auto order = m_tool.build_order(m_state->world, m_local_player, *spot)) {
@@ -4079,6 +4082,7 @@ void MapViewer::adopt_state(std::unique_ptr<GameState> next, const std::filesyst
     m_local_player = m_state->view_only ? sim::kNoPlayer
                      : m_session        ? m_session->local_seat()
                                         : sim::first_human_player(m_state->world);
+    m_veil.set(&m_state->simulation.vision(), m_local_player);  // the islands known now show at once
     if (m_local_player < m_state->world.unit_groups().size()) {
         m_input->restore_groups(m_state->world.unit_groups()[m_local_player]);
     }

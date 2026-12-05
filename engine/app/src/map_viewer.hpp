@@ -1090,6 +1090,7 @@ private:
     render::SpriteTints m_sprite_tints;          ///< the blueprints and the blueprint preview, this frame
     render::SpriteTints m_sprite_checker;        ///< buildings being placed or moved, this frame
     render::TileLighting m_lighting;             ///< tiles drawn darker this frame
+    render::MapVeil m_veil;                      ///< the darkness over the unexplored map
     /// The circles of the clicked building (catchment_circles), kept while the selection and the
     /// buildings stay the same: for a type without production entries (towers) they come from a
     /// search of the whole island.

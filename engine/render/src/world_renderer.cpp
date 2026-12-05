@@ -1246,6 +1246,10 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
             if (!near_view(px, py, 2.0)) {
                 continue;
             }
+            if (layers.veil != nullptr && ship.owner != layers.local_player &&
+                !layers.veil->explored(world, ship.x, ship.y)) {
+                continue;  // not given away by the darkness
+            }
             ShipSprites s;
             if (ship_sprites(ship, world, view, layers, clock.figure_ms(), s)) {
                 FigureSprites f;
@@ -1294,7 +1298,9 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
         }
         if (layers.effects != nullptr) {
             for (const EffectFigure& e : *layers.effects) {
-                if (!near_view(e.x, e.y, e.z)) {
+                if (!near_view(e.x, e.y, e.z) ||
+                    (layers.veil != nullptr && e.x >= 0.0 && e.y >= 0.0 &&
+                     !layers.veil->explored(world, static_cast<std::uint32_t>(e.x), static_cast<std::uint32_t>(e.y)))) {
                     continue;
                 }
                 FigureSprites f;
@@ -1424,13 +1430,14 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                 // What the tile shows: on an island the local player has not discovered, its ground.
                 const sim::MapCell* cell = drawer.shown(wc);
                 const bool hidden = cell != nullptr && drawer.hidden(wc.island);
+                const std::uint8_t veiled = layers.veil != nullptr ? layers.veil->brightness(world, wx, wy) : 255;
                 if (wc.island != sim::World::kSea) {
                     map = &world.islands()[wc.island].map;
                 }
                 if (!high_pass && circle) {
                     add_outline(vx, vy, wx, wy, sx, row_bottom, cell);
                 }
-                if (!high_pass && borders && !hidden) {
+                if (!high_pass && borders && !hidden && veiled == 255) {
                     add_border(vx, vy, sx, row_bottom, wc, cell);
                 }
                 const std::size_t first = commands.size();
@@ -1465,7 +1472,7 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                         }
                     }
                 };
-                if (!high_pass && cell != nullptr && !cell->empty()) {
+                if (!high_pass && cell != nullptr && !cell->empty() && veiled != 0) {
                     add_overlay(*cell, sx, row_bottom, wc.island, wc.local_x, wc.local_y, hidden);
                 }
                 const TileSprites drawn = drawer.tile(wx, wy, wc, sx, row_bottom, high_pass);
@@ -1474,6 +1481,19 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                 }
                 commands.insert(commands.end(), drawn.parts.begin(), drawn.parts.begin() + drawn.count);
                 dim();
+                if (veiled != 255) {
+                    // Darker by the veil, over what dimming did already.
+                    for (std::size_t k = first; k < commands.size(); ++k) {
+                        DrawCommand& c = commands[k];
+                        const auto scale = [&](std::uint8_t v) { return static_cast<std::uint8_t>(v * veiled / 255); };
+                        if (c.mode == DrawCommand::Mode::Normal) {
+                            c.mode = DrawCommand::Mode::Dimmed;
+                            c.tint = assets::Rgba{veiled, veiled, veiled, 255};
+                        } else if (c.mode == DrawCommand::Mode::Dimmed || c.mode == DrawCommand::Mode::Tinted) {
+                            c.tint = assets::Rgba{scale(c.tint.r), scale(c.tint.g), scale(c.tint.b), c.tint.a};
+                        }
+                    }
+                }
                 if (layers.sprite_checker != nullptr && layers.sprite_checker->contains(wx, wy)) {
                     for (std::size_t k = first; k < commands.size(); ++k) {
                         DrawCommand& c = commands[k];

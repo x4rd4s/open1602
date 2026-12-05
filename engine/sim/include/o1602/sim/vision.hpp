@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "annokit/core/byte_reader.hpp"
@@ -47,6 +48,11 @@ public:
     /// what their ships, units and land see.
     [[nodiscard]] bool visible(const World& world, PlayerId player, std::uint32_t x, std::uint32_t y) const;
 
+    /// Counts the updates that explored new tiles for anyone; changed_rows() gives the rows of the
+    /// last one (first, last), for a picture of the map that follows it (the minimap).
+    [[nodiscard]] std::uint64_t revision() const noexcept { return m_revision; }
+    [[nodiscard]] std::pair<std::uint32_t, std::uint32_t> changed_rows() const noexcept { return m_changed_rows; }
+
     void save(annokit::core::ByteWriter& out) const;
     /// Takes the state save() wrote for `world`; unchanged and an error if it does not fit it.
     annokit::core::Status load(annokit::core::ByteReader& in, std::uint16_t version, const World& world);
@@ -68,7 +74,9 @@ private:
     MapVisibility m_mode = MapVisibility::All;
     std::uint32_t m_width = 0;
     std::uint32_t m_height = 0;
-    std::vector<Layer> m_layers;  ///< by player
+    std::vector<Layer> m_layers;   ///< by player
+    std::uint64_t m_revision = 0;  ///< not saved: a picture made after loading starts anew
+    std::pair<std::uint32_t, std::uint32_t> m_changed_rows{0, 0};
 };
 
 }  // namespace o1602::sim

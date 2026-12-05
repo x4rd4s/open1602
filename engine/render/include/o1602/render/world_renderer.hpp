@@ -22,6 +22,7 @@
 #include "o1602/render/banner.hpp"
 #include "o1602/render/dither.hpp"
 #include "o1602/render/island_renderer.hpp"
+#include "o1602/render/map_veil.hpp"
 #include "o1602/render/ship_trail.hpp"
 #include "o1602/render/sprite_atlas.hpp"
 #include "o1602/render/sprite_hit_mask.hpp"
@@ -396,6 +397,9 @@ struct WorldLayers {
     const std::vector<TileMark>* tile_marks = nullptr;
     /// Tiles drawn darker (while building, or around a clicked building).
     const TileLighting* lighting = nullptr;
+    /// The darkness over what the local player has not explored (Rules::map_visibility): unexplored
+    /// tiles black, other players' ships and the effects there not drawn. Without it all is shown.
+    const MapVeil* veil = nullptr;
     /// Tiles whose buildings are drawn tinted (blueprints).
     const SpriteTints* sprite_tints = nullptr;
     /// Tiles whose buildings are drawn checkered in `colour` (DrawCommand::Mode::Checkered): a
