@@ -397,10 +397,15 @@ void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int
         }
     }
     const std::size_t want = items.size();
+    const std::int64_t before = player(p).money;
     const std::size_t placed = build(p, std::move(items), false);
-    if (!classic() && want != 0) {
-        log(p, "fields at %d,%d ware %u: %zu of %zu placed, %d trees in a woodcutter's reach, %d on ground marks", x0,
-            y0, unsigned{field_ware}, placed, want, felled, marks);
+    // Only what was placed: the sweep repeats the attempts that place nothing.
+    if (!classic() && placed != 0) {
+        log(p,
+            "fields at %d,%d ware %u: %zu of %zu placed, %d trees in a woodcutter's reach, %d on ground marks, gold "
+            "%lld",
+            x0, y0, unsigned{field_ware}, placed, want, felled, marks,
+            static_cast<long long>(before - player(p).money));
     }
 }
 
@@ -1222,9 +1227,11 @@ void Engine::mine_roads(AiPlayer& p, const City& c) {
             in_town =
                 std::ranges::count_if(road, [&](const BuildItem& t) { return zone.valid && in_zone(zone, t.x, t.y); });
         }
+        const std::int64_t before = player(p).money;
         const std::size_t placed = build(p, std::move(road), false);
-        log(p, "%s at %d,%d without road: %zu of %zu road tiles placed, %td in the town zone, %td pier",
-            fisher ? "fisher" : "mine", at->origin.x, at->origin.y, placed, want, in_town, piers);
+        log(p, "%s at %d,%d without road: %zu of %zu road tiles placed, %td in the town zone, %td pier, gold %lld",
+            fisher ? "fisher" : "mine", at->origin.x, at->origin.y, placed, want, in_town, piers,
+            static_cast<long long>(before - player(p).money));
         return;
     }
 }
