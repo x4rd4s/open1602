@@ -60,7 +60,8 @@ std::optional<std::string> order_question(const sim::World& world, const assets:
         c != nullptr && c->op == sim::ShipCommand::Op::Scuttle) {
         const sim::Ship* s = world.ship(c->ship);
         // Windows-1252, as the fonts of the game have it.
-        return ui::tr("dialog.scuttle_ship", {s != nullptr ? ship_name(*s) : std::string()});
+        return ui::tr(s != nullptr && s->cart() ? "dialog.dismiss_cart" : "dialog.scuttle_ship",
+                      {s != nullptr ? ship_name(*s) : std::string()});
     }
     if (const auto* c = std::get_if<sim::SoldierCommand>(&command);
         c != nullptr && c->op == sim::SoldierCommand::Op::Disband) {

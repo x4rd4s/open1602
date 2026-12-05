@@ -6,6 +6,7 @@
 #include <algorithm>
 
 #include "o1602/sim/game_data.hpp"
+#include "o1602/sim/pathfinding.hpp"
 #include "o1602/sim/ships.hpp"
 
 namespace o1602::sim {
@@ -198,6 +199,7 @@ void Fleet::yard_cycle(CostBuilding& yard) {
     const bool burning = std::any_of(m_world->disasters().begin(), m_world->disasters().end(), [&](const Disaster& d) {
         return d.kind == Disaster::Kind::Fire && d.island == yard.island && d.x == yard.x && d.y == yard.y;
     });
+    const bool cycle_ran = yard.rate != 0;  // a launch after it is the finished ship's first
     // 1. The running cycle ends. In a burning yard it yields nothing and uses no material, as
     // observed in the original.
     if (yard.rate != 0 && !burning) {
@@ -247,14 +249,22 @@ void Fleet::yard_cycle(CostBuilding& yard) {
                 yard.order_figure = 0;
                 yard.progress = 0;
                 yard.enabled = false;
-            } else if (++yard.failed_launches >= kLaunchesToComplain) {
-                // After 100 tries (about 18 minutes) a computer owner looks for the
-                // ships in the way. The original measures from the shipyard
-                // its computer has noted, Open1602 from this one; a computer builds only one.
-                yard.failed_launches = 0;
-                const WorldIsland& home = m_world->islands()[yard.island];
-                complain_of_ships(home.map.top(yard.x, yard.y).owner, static_cast<std::int32_t>(home.x + yard.x),
-                                  static_cast<std::int32_t>(home.y + yard.y), kYardComplaint);
+            } else {
+                if (cycle_ran) {
+                    // Open1602: the owner is told once per ship (the original tells nobody).
+                    ShipEvent e{ShipEvent::Kind::LaunchBlocked, 0, cell.owner, yard.island};
+                    e.x = yard.x;
+                    e.y = yard.y;
+                    m_events.push_back(e);
+                }
+                if (++yard.failed_launches >= kLaunchesToComplain) {
+                    // After 100 tries (about 18 minutes) a computer owner looks for the
+                    // ships in the way. The original measures from the shipyard
+                    // its computer has noted, Open1602 from this one; a computer builds only one.
+                    yard.failed_launches = 0;
+                    complain_of_ships(cell.owner, static_cast<std::int32_t>(isl.x + yard.x),
+                                      static_cast<std::int32_t>(isl.y + yard.y), kYardComplaint);
+                }
             }
             yard.countdown = kIdleSeconds;
             return;
@@ -328,7 +338,8 @@ std::optional<std::uint32_t> Fleet::add_ship(PlayerId owner, std::uint32_t figur
 }
 
 bool Fleet::launch(CostBuilding& yard) {
-    // The nearest free sea tile within the yard's Radius.
+    // The nearest free sea tile within the yard's catchment circle, as shown (an even size
+    // doubles the centre row/column); the original searches no further.
     const WorldIsland& isl = m_world->islands()[yard.island];
     const MapCell& cell = isl.map.top(yard.x, yard.y);
     const assets::BuildingType* b = m_buildings->by_sprite(cell.sprite);
@@ -336,36 +347,35 @@ bool Fleet::launch(CostBuilding& yard) {
     if (b == nullptr || type == nullptr) {
         return false;
     }
-    std::uint32_t w = 1;
-    std::uint32_t h = 1;
-    rotated_size(*b, cell.rotation, w, h);
-    const auto cx = static_cast<std::int32_t>(isl.x + yard.x + (w - 1) / 2);
-    const auto cy = static_cast<std::int32_t>(isl.y + yard.y + (h - 1) / 2);
-    const std::int32_t radius = std::max<std::int32_t>(1, b->radius);
-    SeaPlan r;
-    r.start_x = cx;
-    r.start_y = cy;
-    r.radius = radius;
-    r.aim_x = cx;
-    r.aim_y = cy;
+    Catchment area =
+        catchment_of(*b, cell.rotation, {static_cast<std::int32_t>(yard.x), static_cast<std::int32_t>(yard.y)});
+    area.radius = std::max<std::uint8_t>(1, area.radius);
+    const std::int32_t cx = static_cast<std::int32_t>(isl.x) + area.centre.x;
+    const std::int32_t cy = static_cast<std::int32_t>(isl.y) + area.centre.y;
+    const std::int32_t radius = area.radius;
+    const std::vector<std::uint8_t>& half = circle_table(area.radius);
+    std::vector<std::pair<std::int32_t, std::int32_t>> ships;
     for (const Ship& o : m_world->ships()) {
-        if (!o.cart() && std::abs(o.x - cx) <= radius + 1 && std::abs(o.y - cy) <= radius + 1) {
-            r.ships.push_back(SeaPlan::Obstacle{o.x, o.y, false});
+        if (!o.cart() && std::abs(o.x - cx) <= radius + 2 && std::abs(o.y - cy) <= radius + 2) {
+            ships.emplace_back(o.x, o.y);
         }
     }
-    // Search from the yard over land and water alike: the first free water tile wins.
     std::optional<std::pair<std::int32_t, std::int32_t>> spot;
     std::int32_t best = 0x7FFFFFFF;
-    for (std::int32_t dy = -radius; dy <= radius; ++dy) {
-        for (std::int32_t dx = -radius; dx <= radius; ++dx) {
+    for (std::int32_t dy = -radius; dy <= radius + area.parity_y; ++dy) {
+        const std::int32_t row = std::abs(dy > 0 ? dy - area.parity_y : dy);
+        for (std::int32_t dx = -radius; dx <= radius + area.parity_x; ++dx) {
+            if (std::abs(dx > 0 ? dx - area.parity_x : dx) > half[static_cast<std::size_t>(row)]) {
+                continue;
+            }
             const std::int32_t x = cx + dx;
             const std::int32_t y = cy + dy;
             if (!m_sea.sailable(x, y)) {
                 continue;
             }
             bool taken = false;
-            for (const SeaPlan::Obstacle& o : r.ships) {
-                taken = taken || (std::abs(o.x - x) <= 1 && std::abs(o.y - y) <= 1);
+            for (const auto& [ox, oy] : ships) {
+                taken = taken || (std::abs(ox - x) <= 1 && std::abs(oy - y) <= 1);
             }
             const std::int32_t d = sea_distance(dx, dy);
             if (!taken && d < best) {

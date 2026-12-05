@@ -393,13 +393,11 @@ TEST_CASE("side panel build menu: the move tool is the fourth tool, offered wher
     CHECK(!b.panel.copy());
     b.refresh();
     CHECK(shows(b.panel.panel(), "Move buildings"));
-    // Off in the game's settings: the icon picks nothing.
+    // Off in the game's settings: the icon picks nothing, demolish stays in hand.
     b.panel.set_moving(false);
     (void)b.press(kDemolishButton);
-    REQUIRE(b.release_on(1).has_value());  // the copy tool
-    (void)b.press(kDemolishButton);
     CHECK(!b.release_on(3).has_value());
-    CHECK(b.panel.copy());
+    CHECK(b.panel.demolish());
 }
 
 TEST_CASE("side panel build menu: the templates are the fifth tool and take the copy tool") {
@@ -427,8 +425,8 @@ TEST_CASE("side panel build menu: the templates are the fifth tool and take the 
 
 TEST_CASE("side panel build menu: demolish, rotate and orient to the road") {
     Build b;
-    // The demolish button opens the tools' pop-up (Open1602): demolish and copy. The tool
-    // remembered there (demolish) is in hand at once.
+    // The demolish button opens the tools' pop-up (Open1602): demolish and copy. Demolish is in
+    // hand at once.
     auto a = b.press(kDemolishButton);
     REQUIRE(a.has_value());
     CHECK(a->kind == BuildPanel::Action::Kind::Demolish);
@@ -438,7 +436,11 @@ TEST_CASE("side panel build menu: demolish, rotate and orient to the road") {
     CHECK(a->kind == BuildPanel::Action::Kind::Copy);
     CHECK(b.panel.copy());
     CHECK(!b.panel.demolish());
-    (void)b.press(kDemolishButton);
+    // Pressed again, the button is the demolish button again, not the tool picked last.
+    a = b.press(kDemolishButton);
+    REQUIRE(a.has_value());
+    CHECK(a->kind == BuildPanel::Action::Kind::Demolish);
+    CHECK(b.panel.demolish());
     a = b.release_on(0);
     REQUIRE(a.has_value());
     CHECK(a->kind == BuildPanel::Action::Kind::Demolish);

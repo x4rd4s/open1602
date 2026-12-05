@@ -28,11 +28,15 @@ constexpr std::uint64_t kWarCheckMs = 600'000;   // a war plan is looked at ever
 constexpr std::uint8_t kWarFails = 3;            // ... and given up after three looks without progress
 constexpr std::uint64_t kWarRestMs = 1'800'000;  // half an hour of peace before the next war
 // Alliances: offered from this mood on (accepted from half of it), ended below kAllianceEndMood;
-// two allies at most; an ally joins a war declared on its partner within half an hour.
+// two allies at most; an ally joins a war declared on its partner within half an hour. An offer
+// stands until the mood falls as low as would end an alliance: withdrawn at half the offer's mood,
+// a mood swinging with trade had it offered again and again, a message each time. Withdrawn, it
+// is offered to that partner again after an hour at the earliest.
 constexpr std::int32_t kAllianceMood = 40;
 constexpr std::int32_t kAllianceEndMood = -10;
 constexpr std::uint32_t kMaxAllies = 2;
 constexpr std::uint64_t kHelpMs = 1'800'000;
+constexpr std::uint64_t kOfferPauseMs = 3'600'000;
 constexpr std::uint64_t kGoalHoldMs = 600'000;  // a goal holds ten minutes, unless debt or a threat end it
 // Deeper in debt than kRestructureMoney, a city that saves kRestructureSaving a minute or more is
 // given up, a quarter of an hour after the last.
@@ -946,6 +950,10 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
         return std::ranges::any_of(st.help_asks,
                                    [&](const auto& h) { return h.first == std::uint32_t{a} * kHelpKey + x; });
     };
+    std::erase_if(st.offers_withdrawn, [&](const auto& w) { return w.second + kOfferPauseMs <= now; });
+    const auto withdrawn = [&](PlayerId b) {
+        return std::ranges::any_of(st.offers_withdrawn, [&](const auto& w) { return w.first == b; });
+    };
     const bool resting = st.war_ended_ms != 0 && now - st.war_ended_ms < kWarRestMs;
     const std::size_t players = m_world.players().size();
     std::uint32_t allies = 0;
@@ -969,8 +977,10 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
                 }
                 break;
             case Treaty::Offered:
-                if (mood < kAllianceMood / 2) {
-                    order(b, DiplomacyOrder::Kind::Alliance, Treaty::None, kNoPlayer);  // withdrawn
+                if (mood < kAllianceEndMood || st.war_target == b) {
+                    log(p, "withdraws its alliance offer to player %u (mood %d)", b, mood);
+                    order(b, DiplomacyOrder::Kind::Alliance, Treaty::None, kNoPlayer);
+                    st.offers_withdrawn.emplace_back(b, now);
                 }
                 break;
             case Treaty::Received:
@@ -982,7 +992,7 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
                 break;
             case Treaty::None:
                 if (allies < kMaxAllies && stance_of(p, b) == stance::kPartner && mood >= kAllianceMood &&
-                    rel.peace == Treaty::Signed && st.war_target != b) {
+                    rel.peace == Treaty::Signed && st.war_target != b && !withdrawn(b)) {
                     log(p, "offers an alliance to player %u (mood %d)", b, mood);
                     order(b, DiplomacyOrder::Kind::Alliance, Treaty::Offered, kNoPlayer);
                 }

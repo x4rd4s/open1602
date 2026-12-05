@@ -72,3 +72,7 @@ kHelpKey | engine/sim/src/ai/ai_state.hpp | derived from: one byte per PlayerId,
 256 | engine/sim/src/ai/ai_state.hpp | derived from: the values of one byte (PlayerId is std::uint8_t), kHelpKey
 2 | engine/sim/src/ai/ai_tables.hpp | derived from: the existing 2 of slot_fail, in kNoSiteLevel
 32 | engine/sim/src/ai/ai_planner.cpp | derived from: the former floor of chosen_tax, 4 steps of 8 below the normal rate (96), kept when the step became the player's 4
+20 | engine/sim/src/ai/ai_state.hpp | derived from: the next version number of the saved computer state (AIST), one after kStateWithHelpAsks = 19
+kStateWithWithdrawnOffers | engine/sim/src/ai/ai_state.hpp | derived from: the name of AIST version 20, which saves Strategy::offers_withdrawn
+kOfferPauseMs | engine/sim/src/ai/ai_strategy.cpp | derived from: Merlin's choice (feedback 19): after withdrawing an alliance offer a computer offers that partner none again for an hour
+3'600'000 | engine/sim/src/ai/ai_strategy.cpp | derived from: one hour of game time in milliseconds, kOfferPauseMs

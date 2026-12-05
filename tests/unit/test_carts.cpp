@@ -211,6 +211,26 @@ TEST_CASE("ships: a trader's ship a map put there gets a name at the start, as t
     CHECK(land.world.ships().back().name == "Altair");
 }
 
+TEST_CASE("carts: its owner dismisses a cart with its cargo; the island may ask for a new one (Open1602)") {
+    Land land;
+    sim::Fleet fleet(land.world, land.buildings, land.figures, land.rules);
+    const std::uint32_t id = fleet.request_cart(sim::CartRequest{0, 0, 0, 20, 18});
+    REQUIRE(id != 0);
+    sim::ShipCommand scuttle;
+    scuttle.ship = id;
+    scuttle.op = sim::ShipCommand::Op::Scuttle;
+    scuttle.player = 1;
+    CHECK(!fleet.command(scuttle));  // not someone else's
+    scuttle.player = 0;
+    CHECK(fleet.command(scuttle));
+    const auto events = run(fleet, land.world, 10000);
+    CHECK(count(events, sim::ShipEvent::Kind::Sunk) == 1);
+    CHECK(land.world.ship(id) == nullptr);
+    CHECK(land.world.players()[0].ships_lost == 0);  // no ship of the score
+    CHECK(fleet.cart_of(0, 0) == nullptr);
+    CHECK(fleet.request_cart(sim::CartRequest{0, 0, 0, 20, 18}) != 0);
+}
+
 TEST_CASE("carts: asked for in a market's window, the cart comes out of that market") {
     // The market at island (12, 4), world (22, 14): its middle is world (23, 15).
     Land land;

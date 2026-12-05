@@ -843,8 +843,12 @@ std::optional<std::size_t> Engine::supply_source(AiPlayer& p, std::uint16_t home
                 }
                 continue;
             }
+            // Not to a Kontor whose towers fire on the ship: no partner without peace but the
+            // pirates, with whom everyone trades at war as in the original.
             if (m_world.player(c.owner) == nullptr ||
-                m_world.diplomacy().relation(p.player, c.owner).trade != Treaty::Signed || !kontor_known(p, c)) {
+                m_world.diplomacy().relation(p.player, c.owner).trade != Treaty::Signed || !kontor_known(p, c) ||
+                (m_world.diplomacy().hostile(p.player, c.owner) &&
+                 !m_world.acts_as(c.owner, FactionBehaviour::Pirates))) {
                 continue;
             }
             const City::Trade* t = c.trade_of(w);

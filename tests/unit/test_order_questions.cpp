@@ -86,6 +86,12 @@ TEST_CASE("order questions: scuttling and disbanding ask, other unit commands do
         return c;
     };
     CHECK(mentions(g.ask(ship_command(sim::ShipCommand::Op::Scuttle)), "Mine"));
+    const std::string scuttle = *g.ask(ship_command(sim::ShipCommand::Op::Scuttle));
+    Game carts;
+    carts.world.ship(carts.my_ship)->figure = assets::figure::kTradeCart;
+    const auto dismiss = carts.ask(ship_command(sim::ShipCommand::Op::Scuttle));
+    CHECK(mentions(dismiss, "Mine"));
+    CHECK(*dismiss != scuttle);  // a trade cart is not asked about as a ship
     CHECK(!g.ask(ship_command(sim::ShipCommand::Op::Hold)).has_value());
     CHECK(mentions(g.ask(sim::SoldierCommand{kMe, g.my_soldier, sim::SoldierCommand::Op::Disband, 0, {}}), "0"));
     CHECK(

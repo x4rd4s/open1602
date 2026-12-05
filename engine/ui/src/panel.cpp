@@ -125,6 +125,14 @@ void Panel::set_faded(std::int32_t id, bool on) {
     }
 }
 
+void Panel::set_inactive(std::int32_t id, bool on) {
+    if (const auto i = m_layout.index_of(id)) {
+        const bool graphic = m_layout.gadgets[*i].kind == GadgetKind::Graphic;
+        m_state[*i].faded = graphic && on;
+        m_state[*i].disabled = !graphic && on;
+    }
+}
+
 std::int32_t Panel::slider(std::int32_t id, std::size_t axis, std::int32_t range) const {
     const auto i = m_layout.index_of(id);
     if (!i || axis > 1) {

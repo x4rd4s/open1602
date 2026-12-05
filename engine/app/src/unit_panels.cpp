@@ -70,7 +70,8 @@ public:
         }
         m_panel.set_no_select(kCannonsDown, !own);
         m_panel.set_visible(kStop, own && moving);
-        m_panel.set_disabled(kCannonsDown, ship->cannons == 0);
+        // Without cannons the picture is drawn faded (every second pixel), as in the original.
+        m_panel.set_faded(kCannonsDown, ship->cannons == 0);
         m_panel.set_text(kCannons, std::to_string(ship->cannons));
         const double health = ui::unit_health(c.world(), c.figures, c.units->units().front()).value_or(1.0);
         m_panel.set_slider(kHealth, 0, static_cast<std::int32_t>(health * 1000.0), 1000);
