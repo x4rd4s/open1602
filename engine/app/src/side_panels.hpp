@@ -70,8 +70,8 @@ public:
     /// The tools' category is open with the copy tool picked (Open1602).
     [[nodiscard]] bool copy() const noexcept;
 
-    /// The tools under the demolish button (Open1602): its pop-up offers them instead of starting
-    /// the demolish tool at once, as later Anno games do. Blueprint is a switch, not a tool: picked,
+    /// The tools under the demolish button (Open1602): pressed, it puts the demolish tool in hand
+    /// and opens a pop-up with the others, as later Anno games do. Blueprint is a switch, not a tool: picked,
     /// it turns blueprint mode on or off (Action::Kind::Blueprint) and the menu goes back to the
     /// building (or the copy tool) in hand.
     /// Move is offered only where the game's settings allow it (set_moving). Templates picks the
@@ -124,6 +124,7 @@ private:
     bool m_moving = true;
     std::map<std::int32_t, std::size_t> m_picked;  ///< remembered position per category
     Tool m_tool = Tool::Demolish;                  ///< the tool picked last in the tools' pop-up
+    bool m_copy_before_tools = false;              ///< the copy tool was in hand when the tools opened
     ui::BuildCategory m_tools;                     ///< that pop-up's icons
     std::optional<ui::Panel> m_popup;
     std::int32_t m_popup_category = 0;

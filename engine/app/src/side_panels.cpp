@@ -258,7 +258,9 @@ std::optional<BuildPanel::Action> BuildPanel::mouse(std::int32_t x, std::int32_t
                         // A switch: the menu goes back to what is in hand, the copy tool or the
                         // building shown last.
                         action = Action{Action::Kind::Blueprint, 0, 0};
-                        if (m_tool != Tool::Copy) {
+                        if (m_copy_before_tools) {
+                            m_tool = Tool::Copy;
+                        } else {
                             // No building shown yet in this game: the menu's first category.
                             if (m_menu->category(m_building_category) == nullptr) {
                                 for (const ui::BuildCategory& other : m_menu->categories) {
@@ -305,12 +307,18 @@ std::optional<BuildPanel::Action> BuildPanel::mouse(std::int32_t x, std::int32_t
         if (e.kind == ui::PanelEvent::Kind::Pressed && e.id >= 31001 && e.id <= 31008) {
             // The categories answer the press (Menuflg): demolish at once, the others open their icons.
             const bool other = e.id != m_category;
+            const bool copy_in_hand = copy();
             m_bau.set_selected(m_category, false);
             m_category = e.id;
             m_bau.set_selected(m_category, true);
             if (const ui::BuildCategory* c = m_menu->category(e.id)) {
                 if (c->demolish) {
-                    // Open1602: the tools in a pop-up like the buildings' (demolish, copy).
+                    // Open1602: the tools in a pop-up like the buildings' (demolish, copy). The
+                    // button stays the demolish button: demolish is in hand at once, whatever tool
+                    // was picked last. The blueprint switch still goes back to a copy tool in hand.
+                    m_copy_before_tools = copy_in_hand;
+                    m_tool = Tool::Demolish;
+                    action = Action{Action::Kind::Demolish, 0, 0};
                     m_tools = tools_category(c->button);
                     open_popup(
                         m_tools, [this](std::uint32_t id) { return static_cast<Tool>(id) != Tool::Move || m_moving; },
@@ -318,12 +326,12 @@ std::optional<BuildPanel::Action> BuildPanel::mouse(std::int32_t x, std::int32_t
                 } else {
                     m_building_category = e.id;
                     open_popup(*c, available, x, y);
-                }
-                if (other) {
-                    // What the panel shows is what the map builds: the category's remembered
-                    // building (or tool) is in hand at once, also when the pop-up closes without
-                    // a pick or the map is clicked while it is open.
-                    action = shown_action(available);
+                    if (other) {
+                        // What the panel shows is what the map builds: the category's remembered
+                        // building is in hand at once, also when the pop-up closes without a pick
+                        // or the map is clicked while it is open.
+                        action = shown_action(available);
+                    }
                 }
             }
         } else if (e.kind == ui::PanelEvent::Kind::Clicked && (e.id == kRotateLeft || e.id == kRotateRight)) {
