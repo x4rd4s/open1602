@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Open1602: the darkness over the map that the local player has not explored (Rules::map_visibility,
-// sim::Vision). An unexplored tile is drawn black, the tiles on the border between explored and
-// unexplored half dark, so the edge is soft. An island the player discovers is not shown at once:
-// the darkness withdraws over it as a wave from the ship that found it, within about two seconds.
-// With the fog of war an explored tile the player does not see now is drawn half dark.
+// sim::Vision). An unexplored tile is drawn black; between the tiles the brightness runs smoothly
+// (the world renderer shades each tile's corners), so the edge is soft. An island the player discovers is not shown at
+// once: the darkness withdraws over it as a wave from the ship that found it, within about two seconds. With the fog of
+// war an explored tile the player does not see now is drawn half dark.
 #pragma once
 
 #include <cstdint>
@@ -17,11 +17,10 @@ namespace o1602::render {
 
 class MapVeil {
 public:
-    static constexpr std::uint32_t kWaveMs = 1500;               ///< from the first tile of an island to the last
-    static constexpr std::uint32_t kFadeMs = 600;                ///< a tile from black to full brightness
-    static constexpr std::uint8_t kEdgeDark = 72;                ///< an unexplored tile beside an explored one
-    static constexpr std::uint8_t kEdgeLight = 255 - kEdgeDark;  ///< an explored tile beside an unexplored one
-    static constexpr std::uint8_t kFog = 128;                    ///< an explored tile in the fog of war
+    static constexpr std::uint32_t kWaveMs = 1500;  ///< from the first tile of an island to the last
+    static constexpr std::uint32_t kFadeMs = 600;   ///< a tile from black to full brightness
+    static constexpr std::uint8_t kWaveDark = 72;   ///< an island's tile when the wave starts
+    static constexpr std::uint8_t kFog = 128;       ///< an explored tile in the fog of war
 
     /// Follows `vision` for `player`. Without a vision, or for a player it does not track (a
     /// computer, a spectator, the whole map visible), nothing is veiled. Forgets the waves.
@@ -48,7 +47,7 @@ public:
                                                  std::uint32_t ly) const {
         return active(world) ? m_vision->remembered(world, m_player, island, lx, ly) : nullptr;
     }
-    /// How bright world tile (x, y) is drawn, 0 (black) to 255 (as it is).
+    /// How bright the middle of world tile (x, y) is drawn, 0 (black) to 255 (as it is).
     [[nodiscard]] std::uint8_t brightness(const sim::World& world, std::uint32_t x, std::uint32_t y) const;
 
 private:

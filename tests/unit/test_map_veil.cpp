@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The darkness over the unexplored map (render::MapVeil, Rules::map_visibility).
 
+#include <algorithm>
+
 #include "../test_framework.hpp"
 
 #include "o1602/assets/building_table.hpp"
@@ -59,7 +61,7 @@ struct Map {
 
 }  // namespace
 
-TEST_CASE("map veil: unexplored black, explored as it is, the border between them soft") {
+TEST_CASE("map veil: unexplored black, explored as it is") {
     Map m;
     render::MapVeil veil;
     CHECK(veil.brightness(m.world, 50, 30) == 255);  // follows nothing: nothing veiled
@@ -69,9 +71,9 @@ TEST_CASE("map veil: unexplored black, explored as it is, the border between the
     CHECK(veil.brightness(m.world, 10, 10) == 255);
     CHECK(veil.brightness(m.world, 50, 30) == 0);
     CHECK(!veil.explored(m.world, 50, 30));
-    CHECK(veil.brightness(m.world, 20, 10) == render::MapVeil::kEdgeLight);  // the circle's last tile
-    CHECK(veil.brightness(m.world, 21, 10) == render::MapVeil::kEdgeDark);   // the first beyond it
-    CHECK(veil.brightness(m.world, 32, 21) == 0);                            // an island not discovered
+    CHECK(veil.brightness(m.world, 20, 10) == 255);  // the circle's last tile
+    CHECK(veil.brightness(m.world, 21, 10) == 0);    // the first beyond it
+    CHECK(veil.brightness(m.world, 32, 21) == 0);    // an island not discovered
     // A computer player and a spectator see all.
     veil.set(&m.vision, 1);
     CHECK(!veil.active(m.world));
@@ -90,8 +92,8 @@ TEST_CASE("map veil: a discovered island is revealed by a wave from the ship, th
     m.world.island(0).discover(0);
     veil.update(m.world, 2000);
     CHECK(veil.explored(m.world, 32, 21));
-    // At first only the edge's half darkness, the side near the ship before the far side.
-    CHECK(veil.brightness(m.world, 31, 21) == render::MapVeil::kEdgeDark);
+    // At first only a faint light, the side near the ship before the far side.
+    CHECK(veil.brightness(m.world, 31, 21) == render::MapVeil::kWaveDark);
     veil.update(m.world, 3000);
     const std::uint8_t near = veil.brightness(m.world, 31, 21);
     const std::uint8_t far = veil.brightness(m.world, 34, 22);
@@ -107,7 +109,7 @@ TEST_CASE("map veil: a discovered island is revealed by a wave from the ship, th
     CHECK(fresh.brightness(m.world, 32, 21) == 255);
 }
 
-TEST_CASE("map veil: the world renderer draws the unexplored black and keeps its owners hidden") {
+TEST_CASE("map veil: the world renderer draws the unexplored black, the edge shaded softly") {
     Map m;
     render::MapVeil veil;
     veil.set(&m.vision, 0);
@@ -120,20 +122,26 @@ TEST_CASE("map veil: the world renderer draws the unexplored black and keeps its
     render::WorldLayers layers;
     layers.extent = render::SpriteExtent{16, 8};
     layers.local_player = 0;
+    std::size_t soft = 0;
     const auto black = [&](const render::MapVeil* v) {
         layers.veil = v;
         std::vector<render::DrawCommand> commands;
         render::build_world_draw_list(m.world, m.table, clock, view, all, layers, commands);
         std::size_t n = 0;
+        soft = 0;
         for (const auto& c : commands) {
-            n += c.mode == render::DrawCommand::Mode::Dimmed && c.tint.r == 0 ? 1 : 0;
+            const auto [lo, hi] = std::minmax_element(c.shade.begin(), c.shade.end());
+            n += *hi == 0 ? 1 : 0;
+            soft += *hi > *lo ? 1 : 0;  // a corner lighter than another: the soft edge
         }
         return n;
     };
     CHECK(black(nullptr) == 0);
+    CHECK(soft == 0);
     const std::size_t dark = black(&veil);
     CHECK(dark > std::size_t{60} * 40 / 2);  // most of the map
     CHECK(dark < std::size_t{60} * 40);      // not the ship's circle
+    CHECK(soft > 20);                        // the circle's edge, all round
 }
 
 TEST_CASE("map veil: in the fog of war the explored is half dark, its tiles as last seen") {
@@ -147,13 +155,11 @@ TEST_CASE("map veil: in the fog of war the explored is half dark, its tiles as l
     CHECK(veil.visible(m.world, 10, 10));
     CHECK(!veil.visible(m.world, 32, 21));
     CHECK(veil.brightness(m.world, 33, 22) == render::MapVeil::kFog);  // a discovered island not seen now
-    // The ship sails on: its old place lies in the fog, the border to what it sees now soft.
+    // The ship sails on: its old place lies in the fog.
     m.world.ships().front().x = 15;
     m.vision.update(m.world);
-    CHECK(veil.brightness(m.world, 3, 10) == render::MapVeil::kFog);
-    CHECK(veil.brightness(m.world, 4, 10) > render::MapVeil::kFog);  // beside what is seen
-    CHECK(veil.brightness(m.world, 5, 10) < 255);                    // beside the fog
-    CHECK(veil.brightness(m.world, 5, 10) > veil.brightness(m.world, 4, 10));
+    CHECK(veil.brightness(m.world, 4, 10) == render::MapVeil::kFog);
+    CHECK(veil.brightness(m.world, 5, 10) == 255);
 
     // A building torn down in the fog is still drawn; another player's ship there is not.
     const render::AnimationClock clock(m.table);

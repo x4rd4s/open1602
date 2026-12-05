@@ -102,36 +102,14 @@ std::uint8_t MapVeil::brightness(const sim::World& world, std::uint32_t x, std::
     if (!active(world) || !world.contains(x, y)) {
         return 255;
     }
-    constexpr std::array<int, 3> kLevel{0, kFog, 255};
+    constexpr std::array<std::uint8_t, 3> kLevel{0, kFog, 255};
     const int own = level(world, x, y);
-    // The neighbours on the map: beyond its edge is neither, so the edge is not lit or darkened. A
-    // tile beside a darker one is a little darker, beside a lighter one a little lighter, so the
-    // border is soft; the darker neighbour wins.
-    int lower = own;
-    int higher = own;
-    const std::int64_t ix = x;
-    const std::int64_t iy = y;
-    for (const auto& [dx, dy] : {std::pair{-1, 0}, std::pair{1, 0}, std::pair{0, -1}, std::pair{0, 1}}) {
-        const std::int64_t nx = ix + dx;
-        const std::int64_t ny = iy + dy;
-        if (nx < 0 || ny < 0 || !world.contains(static_cast<std::uint32_t>(nx), static_cast<std::uint32_t>(ny))) {
-            continue;
-        }
-        const int n = level(world, static_cast<std::uint32_t>(nx), static_cast<std::uint32_t>(ny));
-        lower = std::min(lower, n);
-        higher = std::max(higher, n);
+    std::uint8_t b = kLevel[static_cast<std::size_t>(own)];
+    if (const std::uint16_t island = world.cell(x, y).island;
+        own > 0 && island != sim::World::kSea && !m_waves.empty()) {
+        b = std::min(b, std::max(wave(island, x, y), kWaveDark));
     }
-    // kEdgeDark of the way towards the other level: unexplored beside explored gives kEdgeDark,
-    // explored beside unexplored kEdgeLight.
-    const int toward = kLevel[static_cast<std::size_t>(lower < own ? lower : higher)];
-    int b = kLevel[static_cast<std::size_t>(own)];
-    b += (toward - b) * kEdgeDark / 255;
-    if (own > 0) {
-        if (const std::uint16_t island = world.cell(x, y).island; island != sim::World::kSea && !m_waves.empty()) {
-            b = std::min(b, std::max<int>(wave(island, x, y), kEdgeDark));
-        }
-    }
-    return static_cast<std::uint8_t>(b);
+    return b;
 }
 
 }  // namespace o1602::render

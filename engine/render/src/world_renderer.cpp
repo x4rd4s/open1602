@@ -1424,6 +1424,42 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
             return o != nullptr && o->owner == cell->owner && o->city == cell->city;
         });
     };
+    // The map veil's brightness (MapVeil::brightness) runs bilinear between the tiles' middles; beyond
+    // the map's edge the nearest tile on it counts, so the edge is neither lit nor darkened.
+    const auto veil_tile = [&](std::int32_t vx, std::int32_t vy) -> std::int32_t {
+        std::uint32_t x = 0;
+        std::uint32_t y = 0;
+        rw.to_world(static_cast<std::uint32_t>(std::clamp(vx, 0, view_w - 1)),
+                    static_cast<std::uint32_t>(std::clamp(vy, 0, view_h - 1)), x, y);
+        return layers.veil->brightness(world, x, y);
+    };
+    // At a world pixel: the view tile it lies on, in fractions of tiles (a tile's middle whole).
+    const auto veil_pixel = [&](std::int32_t px, std::int32_t py) -> std::uint8_t {
+        const double a = static_cast<double>(px - half_w) / half_w - (view_h - 1);  // vx - vy
+        const double b = static_cast<double>(py - half_h) / half_h;                 // vx + vy
+        const double fx = (a + b) / 2.0;
+        const double fy = (b - a) / 2.0;
+        const double ix = std::floor(fx);
+        const double iy = std::floor(fy);
+        const double tx = fx - ix;
+        const double ty = fy - iy;
+        const auto x0 = static_cast<std::int32_t>(ix);
+        const auto y0 = static_cast<std::int32_t>(iy);
+        const double v = (veil_tile(x0, y0) * (1.0 - tx) + veil_tile(x0 + 1, y0) * tx) * (1.0 - ty) +
+                         (veil_tile(x0, y0 + 1) * (1.0 - tx) + veil_tile(x0 + 1, y0 + 1) * tx) * ty;
+        return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0, 255.0)));
+    };
+    // Whether the veil darkens view tile (vx, vy) or its neighbours: else nothing to shade.
+    const auto veil_near = [&](std::int32_t vx, std::int32_t vy) {
+        for (std::int32_t dy = -1; dy <= 1; ++dy) {
+            for (std::int32_t dx = -1; dx <= 1; ++dx) {
+                if (veil_tile(vx + dx, vy + dy) != 255) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
     for (std::int32_t d = d_begin; d <= d_end; ++d) {
         const std::int32_t row_bottom = d * half_h + th - 1;
         // Left edge of tile vx in this row: X = (2 * vx - d + view_h - 1) * half_w.
@@ -1496,17 +1532,19 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                 }
                 commands.insert(commands.end(), drawn.parts.begin(), drawn.parts.begin() + drawn.count);
                 dim();
-                if (veiled != 255) {
-                    // Darker by the veil, over what dimming did already.
+                if (layers.veil != nullptr && veil_near(vx, vy)) {
+                    // Darker by the veil, smoothly from corner to corner of the diamond, over what
+                    // dimming did.
                     for (std::size_t k = first; k < commands.size(); ++k) {
                         DrawCommand& c = commands[k];
-                        const auto scale = [&](std::uint8_t v) { return static_cast<std::uint8_t>(v * veiled / 255); };
-                        if (c.mode == DrawCommand::Mode::Normal) {
-                            c.mode = DrawCommand::Mode::Dimmed;
-                            c.tint = assets::Rgba{veiled, veiled, veiled, 255};
-                        } else if (c.mode == DrawCommand::Mode::Dimmed || c.mode == DrawCommand::Mode::Tinted) {
-                            c.tint = assets::Rgba{scale(c.tint.r), scale(c.tint.g), scale(c.tint.b), c.tint.a};
+                        if (c.overlay()) {
+                            continue;
                         }
+                        const AtlasRect* r = layers.atlas != nullptr ? &layers.atlas->rect(c.sprite) : nullptr;
+                        const std::int32_t w = r != nullptr && !r->empty() ? r->width : tw;
+                        const std::int32_t h = r != nullptr && !r->empty() ? r->height : th;
+                        c.shade = {veil_pixel(c.x + w / 2, c.y - h), veil_pixel(c.x + w, c.y - h / 2),
+                                   veil_pixel(c.x + w / 2, c.y), veil_pixel(c.x, c.y - h / 2)};
                     }
                 }
                 if (layers.sprite_checker != nullptr && layers.sprite_checker->contains(wx, wy)) {

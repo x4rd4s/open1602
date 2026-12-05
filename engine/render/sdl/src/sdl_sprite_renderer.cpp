@@ -268,11 +268,40 @@ std::size_t SdlSpriteRenderer::draw(const std::vector<DrawCommand>& commands, do
             colour = SDL_FColor{c.tint.r / 255.0F, c.tint.g / 255.0F, c.tint.b / 255.0F, c.tint.a / 255.0F};
         }
         const int base = static_cast<int>(m_vertices.size());
-        m_vertices.push_back(SDL_Vertex{{x0, y0}, colour, {u0, v0}});
-        m_vertices.push_back(SDL_Vertex{{x1, y0}, colour, {u1, v0}});
-        m_vertices.push_back(SDL_Vertex{{x1, y1}, colour, {u1, v1}});
-        m_vertices.push_back(SDL_Vertex{{x0, y1}, colour, {u0, v1}});
-        m_indices.insert(m_indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+        if (c.shaded()) {
+            // The veil's shade: the diamond's corners in the middles of the sides, its middle the
+            // mean, four triangles inside and one outside each of its sides, so the colours run
+            // linear along the sides, as on the neighbouring tiles.
+            const auto lit = [&](float f) { return SDL_FColor{colour.r * f, colour.g * f, colour.b * f, colour.a}; };
+            const auto side = [&](std::size_t k) { return static_cast<float>(c.shade[k]) / 255.0F; };
+            const float xm = (x0 + x1) / 2.0F;
+            const float ym = (y0 + y1) / 2.0F;
+            const float um = (u0 + u1) / 2.0F;
+            const float vm = (v0 + v1) / 2.0F;
+            const float top = side(0);
+            const float right = side(1);
+            const float bottom = side(2);
+            const float left = side(3);
+            m_vertices.push_back(SDL_Vertex{{xm, y0}, lit(top), {um, v0}});                                   // 0
+            m_vertices.push_back(SDL_Vertex{{x1, ym}, lit(right), {u1, vm}});                                 // 1
+            m_vertices.push_back(SDL_Vertex{{xm, y1}, lit(bottom), {um, v1}});                                // 2
+            m_vertices.push_back(SDL_Vertex{{x0, ym}, lit(left), {u0, vm}});                                  // 3
+            m_vertices.push_back(SDL_Vertex{{xm, ym}, lit((top + right + bottom + left) / 4.0F), {um, vm}});  // 4
+            m_vertices.push_back(SDL_Vertex{{x0, y0}, lit((left + top) / 2.0F), {u0, v0}});                   // 5
+            m_vertices.push_back(SDL_Vertex{{x1, y0}, lit((top + right) / 2.0F), {u1, v0}});                  // 6
+            m_vertices.push_back(SDL_Vertex{{x1, y1}, lit((right + bottom) / 2.0F), {u1, v1}});               // 7
+            m_vertices.push_back(SDL_Vertex{{x0, y1}, lit((bottom + left) / 2.0F), {u0, v1}});                // 8
+            m_indices.insert(m_indices.end(),
+                             {base + 3, base + 0, base + 4, base + 0, base + 1, base + 4, base + 1, base + 2,
+                              base + 4, base + 2, base + 3, base + 4, base + 5, base + 0, base + 3, base + 6,
+                              base + 1, base + 0, base + 7, base + 2, base + 1, base + 8, base + 3, base + 2});
+        } else {
+            m_vertices.push_back(SDL_Vertex{{x0, y0}, colour, {u0, v0}});
+            m_vertices.push_back(SDL_Vertex{{x1, y0}, colour, {u1, v0}});
+            m_vertices.push_back(SDL_Vertex{{x1, y1}, colour, {u1, v1}});
+            m_vertices.push_back(SDL_Vertex{{x0, y1}, colour, {u0, v1}});
+            m_indices.insert(m_indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+        }
         ++drawn;
         if (c.mode == DrawCommand::Mode::Checkered) {
             flush(current);

@@ -8,6 +8,7 @@
 //   2. rasterize():       blit the sprites into an RGBA image
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -108,9 +109,16 @@ struct DrawCommand {
     /// trees.
     std::uint16_t cut_bottom = 0;
     std::uint8_t edges = 0;  ///< edges of an outline (kTopLeft ...)
+    /// Brightness at the middles of the sprite's sides (top, right, bottom, left: the corners of a
+    /// tile's diamond), in between bilinear along the diamond's sides; times the colours of every
+    /// mode: the soft edge of the map veil. Neighbouring tiles share their corners, so it runs on
+    /// without a seam.
+    std::array<std::uint8_t, 4> shade{255, 255, 255, 255};
 
     /// Whether this is an untextured overlay, not a sprite.
     [[nodiscard]] bool overlay() const noexcept { return sprite >= kOverlayHatch; }
+    /// Whether `shade` darkens the sprite anywhere.
+    [[nodiscard]] bool shaded() const noexcept { return (shade[0] & shade[1] & shade[2] & shade[3]) != 255; }
 };
 
 /// The pixels of an outline command: calls `f(x, y)` for the left pixel of each lit two-pixel

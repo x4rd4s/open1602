@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <thread>
 
 namespace o1602::render {
@@ -265,6 +266,7 @@ void blit_draw_list(const std::vector<DrawCommand>& commands, const SpriteAtlas&
         const bool dimmed = c.mode == DrawCommand::Mode::Dimmed;
         const bool tinted = c.mode == DrawCommand::Mode::Tinted;
         const bool checkered = c.mode == DrawCommand::Mode::Checkered;
+        const bool shaded = c.shaded();
         const std::uint32_t alpha = c.tint.a;
         for (std::int32_t y = y0; y < y1; ++y) {
             const std::uint8_t* src = &page[((std::size_t{r.y} + static_cast<std::size_t>(y)) * ps + r.x) * 4];
@@ -273,6 +275,23 @@ void blit_draw_list(const std::vector<DrawCommand>& commands, const SpriteAtlas&
                 const std::uint8_t* s = src + static_cast<std::size_t>(x) * 4;
                 if (s[3] == 0) {
                     continue;
+                }
+                std::array<std::uint8_t, 4> lit{};
+                if (shaded) {
+                    // The veil's shade, bilinear on the diamond whose corners are the middles of
+                    // the sides: s from the left corner to the right, t from the bottom to the top.
+                    const double u = r.width > 1 ? static_cast<double>(x) / (r.width - 1) : 0.5;
+                    const double v = r.height > 1 ? static_cast<double>(y) / (r.height - 1) : 0.5;
+                    const double ds = std::clamp(u + v - 0.5, 0.0, 1.0);
+                    const double dt = std::clamp(u - v + 0.5, 0.0, 1.0);
+                    const double fd = c.shade[3] * (1.0 - ds) * (1.0 - dt) + c.shade[0] * (1.0 - ds) * dt +
+                                      c.shade[1] * ds * dt + c.shade[2] * ds * (1.0 - dt);
+                    const auto f = static_cast<std::int32_t>(std::lround(fd));
+                    for (std::size_t k = 0; k < 3; ++k) {
+                        lit[k] = static_cast<std::uint8_t>(s[k] * f / 255);
+                    }
+                    lit[3] = s[3];
+                    s = lit.data();
                 }
                 std::uint8_t* d = dst + static_cast<std::size_t>(left + x) * 4;
                 if (shadow) {
