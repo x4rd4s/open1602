@@ -107,7 +107,7 @@ struct Game {
         for (std::int32_t id = 39002; id <= 39042; ++id) {
             ids.push_back(id);
         }
-        write(root / "GADDATA" / "WERFT.GAD", gad(ids));
+        write(root / "GADDATA" / "WERFT.GAD", gad(ids, 39015));  // 39015: the ship being built
         ids.clear();
         for (std::int32_t id = 60002; id <= 60052; ++id) {
             ids.push_back(id);
@@ -759,6 +759,33 @@ TEST_CASE("selection panels: the shipyard window orders a ship of the types a sm
     CHECK(p->panel().selected(39018));
     shown = texts(*p);
     CHECK(std::find(shown.begin(), shown.end(), "12") != shown.end());  // running cost at rest
+}
+
+TEST_CASE("selection panels: the shipyard centres the ship being built in its box, as the original") {
+    Game g("o1602-test-selection-werft-centre");
+    Town t;
+    add_city(t.world, 3, kLocal, "Haven");
+    t.world.cost_buildings()[0].order = 3;  // the large warship, wider and higher than the box
+    sim::Simulation simulation(t.world, t.buildings, t.figures);
+    SelectionPanels panels(*g.dir);
+    PanelContext c{simulation, t.buildings, t.figures, &g.texts, kLocal};
+    c.sprite_size = [](std::int32_t, std::int32_t gfx) {
+        return gfx == 3 ? std::optional(std::make_pair(224, 163)) : std::nullopt;
+    };
+    const Selection yard = building(1, 5);
+    SelectionPanel* p = panels.panel_for(yard, c);
+    REQUIRE(p != nullptr);
+    p->refresh(yard, c);
+    const auto pos = p->panel().position(39015);
+    REQUIRE(pos.has_value());
+    const auto items = p->panel().draw(kNoFonts);
+    const auto ship = std::find_if(items.begin(), items.end(), [](const ui::DrawItem& i) {
+        return i.kind == ui::DrawItem::Kind::Sprite && i.gfx == 3;
+    });
+    REQUIRE(ship != items.end());
+    // Box 20 x 10: (20 - 224) / 2 and (10 - 163) / 2, rounded towards zero.
+    CHECK(ship->x == (*pos)[0] - 102);
+    CHECK(ship->y == (*pos)[1] - 76);
 }
 
 TEST_CASE("selection panels: a second click on a ship type picks a ship of a package of that type") {

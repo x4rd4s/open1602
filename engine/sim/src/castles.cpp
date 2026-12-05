@@ -542,6 +542,13 @@ bool Military::unload(const UnloadOrder& o) {
         }
         Soldier s;
         s.place_cell(landing->first, landing->second);
+        // Units never stand on one cell (History Edition): every unit after the first walks on to
+        // the nearest free cell. The original sets them all down on one cell.
+        const auto [fx, fy] = free_cell(landing->first, landing->second, landing->first, landing->second,
+                                        occupied_cells(0, landing->first, landing->second));
+        if (fx != landing->first || fy != landing->second) {
+            s.target = Target::spot(static_cast<std::uint32_t>(fx), static_cast<std::uint32_t>(fy));
+        }
         s.figure = figure;
         s.owner = ship->owner;
         s.island = island;
