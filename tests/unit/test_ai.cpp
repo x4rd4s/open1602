@@ -4249,6 +4249,32 @@ void build_hungry_town(sim::World& world, const assets::BuildingTable& buildings
 
 }  // namespace
 
+TEST_CASE("ai: an improved computer's Kontor keeps every good its people need by its use") {
+    // It sold its cloth down to a fixed 17 t and bought it back within the hour, while its houses
+    // waited for a store of cloth that never filled. The goods kept by their use are those of the
+    // residents' needs, food aside, whatever the table holds.
+    const assets::BuildingTable buildings = hungry_town_table();
+    const assets::FigureTable figures = make_figures();
+    sim::World world{60, 60};
+    build_hungry_town(world, buildings);
+    sim::Simulation s(world, buildings, figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p;
+    p.player = kHuman;
+    std::vector<std::uint8_t> needs;
+    for (const auto& rc : buildings.resident_classes()) {
+        for (const auto& n : rc.needs) {
+            if (n.ware != buildings.food_ware() && std::ranges::find(needs, n.ware) == needs.end()) {
+                needs.push_back(n.ware);
+            }
+        }
+    }
+    const std::vector<std::uint8_t> kept = engine.kept_by_demand(p);
+    CHECK(std::ranges::is_permutation(kept, needs));
+    CHECK(std::ranges::find(kept, std::uint8_t{19}) != kept.end());
+}
+
 TEST_CASE("ai: a public building granted to a city's projection keeps its houses' class there (P3.2)") {
     // The hungry town's settler house lacks a chapel, so the game lets it fall back to pioneers. With
     // a chapel granted in its reach the projection's own steps keep it: the settlers stay longer.

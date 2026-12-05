@@ -320,6 +320,39 @@ void Engine::buy_settings(AiPlayer& p, City& c, CityPlan& r) {
     }
 }
 
+std::vector<std::uint8_t> Engine::kept_by_demand(const AiPlayer& p) const {
+    // The goods a Kontor keeps by their use before it sells. Improved computers keep every good some
+    // class of their people needs, food aside, by the tables: the original's list missed cloth,
+    // which it sold down to a fixed 17 t, and its houses waited for a store of cloth that never filled.
+    std::vector<std::uint8_t> kept;
+    if (rivals()) {
+        const std::uint8_t food = m_buildings.food_ware();
+        for (const assets::ResidentClass& rc : m_buildings.resident_classes()) {
+            for (const assets::ResidentClass::Need& n : rc.needs) {
+                if (n.ware != food && std::ranges::find(kept, n.ware) == kept.end()) {
+                    kept.push_back(n.ware);
+                }
+            }
+        }
+        return kept;
+    }
+    struct Lux {
+        std::uint8_t ware;
+        std::uint8_t slot;
+    };
+    constexpr std::array<Lux, 5> kLux{{{ware::kTobaccoGoods, kSlotTobaccoGoods},
+                                       {ware::kSpices, kSlotSpices},
+                                       {ware::kAlcohol, kSlotAlcohol},
+                                       {ware::kCocoa, kSlotCocoa},
+                                       {ware::kClothes, kSlotTailor}}};
+    for (const Lux& l : kLux) {
+        if (p.present[l.slot]) {
+            kept.push_back(l.ware);
+        }
+    }
+    return kept;
+}
+
 void Engine::sell_settings(AiPlayer& p, City& c, CityPlan& r) {
     (void)r;
     if (!player(p).unlocked(infra::kLevel2C)) {
@@ -340,6 +373,9 @@ void Engine::sell_settings(AiPlayer& p, City& c, CityPlan& r) {
         if (counts && counted >= max_entries) {
             return;
         }
+        if (std::any_of(offers.begin(), offers.end(), [&](const Offer& x) { return x.ware == w; })) {
+            return;
+        }
         const City::Trade* t = c.trade_of(w);
         if (t != nullptr && t->buy) {
             return;  // never sells what it buys
@@ -355,20 +391,10 @@ void Engine::sell_settings(AiPlayer& p, City& c, CityPlan& r) {
         return std::max(15 * (rivals() ? demand_ahead(c, w) : demand(c, w)), std::uint32_t{17 * kTon});
     };
     const std::uint32_t civ = civ_level(p);
-    struct Lux {
-        std::uint8_t ware;
-        std::uint8_t slot;
-    };
-    constexpr std::array<Lux, 5> kLux{{{ware::kTobaccoGoods, kSlotTobaccoGoods},
-                                       {ware::kSpices, kSlotSpices},
-                                       {ware::kAlcohol, kSlotAlcohol},
-                                       {ware::kCocoa, kSlotCocoa},
-                                       {ware::kClothes, kSlotTailor}}};
-    for (const Lux& l : kLux) {
-        if (p.present[l.slot]) {
-            const std::uint32_t keep = by_demand(l.ware);
-            offer(l.ware, keep, keep + 8 * kTon);
-        }
+    const std::uint8_t food = m_buildings.food_ware();
+    for (const std::uint8_t w : kept_by_demand(p)) {
+        const std::uint32_t keep = by_demand(w);
+        offer(w, keep, keep + 8 * kTon);
     }
     const auto& m = m_buildings.materials();
     if (p.present[kSlotToolsmith]) {
@@ -382,7 +408,6 @@ void Engine::sell_settings(AiPlayer& p, City& c, CityPlan& r) {
     offer(ware::kCloth, 17 * kTon, 25 * kTon);
     offer(m.bricks, (civ + 1) * 15 * kTon, (civ + 1) * 15 * kTon + 8 * kTon);
     offer(m.wood, (civ + 1) * 15 * kTon, (civ + 1) * 15 * kTon + 8 * kTon);
-    const std::uint8_t food = m_buildings.food_ware();
     offer(food, by_demand(food), by_demand(food) + 8 * kTon, false);
     for (const std::uint8_t w : m_world.goods().trade_wares()) {
         const City::Trade* t = c.trade_of(w);
