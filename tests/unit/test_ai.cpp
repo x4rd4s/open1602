@@ -4289,6 +4289,23 @@ TEST_CASE("ai: an improved computer's Kontor never sells a ware below what it bu
     const auto keep = std::ranges::find_if(sold, [](const auto& o) { return o.ware == 19; });
     REQUIRE(keep != sold.end());
     CHECK(keep->amount > 17U * 32U);  // by its use, no longer the fixed 17 t
+
+    // In debt it sells as before and buys only what its people need: two cities that held their
+    // goods and kept buying bricks and tools ran into debt and did not get out.
+    std::vector<sim::Player> players = world.players();
+    REQUIRE(players.size() > kHuman);
+    players[kHuman].money = -1000;
+    world.set_players(players);
+    const auto broke = engine.sell_offers(p, town, plan);
+    const auto old_cloth = std::ranges::find_if(broke, [](const auto& o) { return o.ware == 19; });
+    REQUIRE(old_cloth != broke.end());
+    CHECK(old_cloth->amount == 17U * 32U);
+    for (std::size_t w = 0; w < town.goods.size(); ++w) {
+        town.goods[w] = 0;
+    }
+    const auto wanted = engine.buy_wants(p, town, plan, false);
+    CHECK(std::ranges::none_of(wanted, [](const auto& b) { return b.ware == 23 || b.ware == 24 || b.ware == 22; }));
+    CHECK(std::ranges::any_of(wanted, [](const auto& b) { return b.ware == 19; }));
 }
 
 TEST_CASE("ai: a public building granted to a city's projection keeps its houses' class there (P3.2)") {

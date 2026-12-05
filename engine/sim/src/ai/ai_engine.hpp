@@ -487,6 +487,10 @@ public:
     [[nodiscard]] std::vector<TradeLevel> buy_wants(AiPlayer& p, const City& c, const CityPlan& r, bool all);
     /// The wares the Kontor of `c` sells and what it keeps of each.
     [[nodiscard]] std::vector<TradeLevel> sell_offers(AiPlayer& p, const City& c, const CityPlan& r);
+    /// Whether an improved computer's free gold is below its budget's cushion.
+    [[nodiscard]] bool short_of_cash(const AiPlayer& p) const;
+    /// Whether some class of residents needs the ware.
+    [[nodiscard]] bool needed_ware(std::uint8_t w) const;
     /// Whether a Kontor's or market's carts of `p`'s city reach a mine `mine` placed at one of
     /// task_mine's placements around slope tile (x, y), with the planned `road` laid. Always for a
     /// quarry, whose stone the stonemason fetches.

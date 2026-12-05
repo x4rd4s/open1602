@@ -324,7 +324,38 @@ std::vector<Engine::TradeLevel> Engine::buy_wants(AiPlayer& p, const City& c, co
         }
         want(ware::kJewellery, lux(ware::kJewellery, 4), false);
     }
+    if (!all && short_of_cash(p)) {
+        // Open1602: an improved computer short of cash buys only what its people need, and building
+        // materials for plans its budget has set gold aside for: one kept buying bricks and tools
+        // while its gold ran into debt.
+        const bool building = reserved(p) > 0;
+        std::erase_if(wanted, [&](const TradeLevel& x) {
+            const bool material = x.ware == m.tools || x.ware == m.wood || x.ware == m.bricks;
+            return !needed_ware(x.ware) && !(building && material);
+        });
+    }
     return wanted;
+}
+
+bool Engine::short_of_cash(const AiPlayer& p) const {
+    // Whether an improved computer's gold, less what plans under way set aside, is below the
+    // cushion its budget keeps (below nothing when the budget keeps none).
+    if (!rivals()) {
+        return false;
+    }
+    const Budget b = gold_budget(p);
+    return b.cash - b.reserved < b.cushion();
+}
+
+bool Engine::needed_ware(std::uint8_t w) const {
+    for (const assets::ResidentClass& rc : m_buildings.resident_classes()) {
+        for (const assets::ResidentClass::Need& n : rc.needs) {
+            if (n.ware == w) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 void Engine::sell_settings(AiPlayer& p, City& c, CityPlan& r) {
@@ -368,8 +399,10 @@ std::vector<Engine::TradeLevel> Engine::sell_offers(AiPlayer& p, const City& c, 
     const std::uint32_t max_entries = k.valid() ? k.type->max_wares : 0;
     // Open1602: an improved computer never sells a ware below what it would buy it up to: it sold
     // its cloth down to 17 t and bought it back the same hour, and its houses waited for a store
-    // of cloth that never filled.
-    const std::vector<TradeLevel> bought = rivals() ? buy_wants(p, c, r, true) : std::vector<TradeLevel>{};
+    // of cloth that never filled. Short of cash it sells as before: two cities that held their
+    // goods so ran into debt and did not get out.
+    const bool keeps = rivals() && !short_of_cash(p);
+    const std::vector<TradeLevel> bought = keeps ? buy_wants(p, c, r, true) : std::vector<TradeLevel>{};
     std::uint32_t counted = 0;
     const auto offer = [&](std::uint8_t w, std::uint32_t keep, std::uint32_t above, bool counts = true) {
         if (counts && counted >= max_entries) {
@@ -397,16 +430,19 @@ std::vector<Engine::TradeLevel> Engine::sell_offers(AiPlayer& p, const City& c, 
     const auto by_demand = [&](std::uint8_t w) {
         return std::max(15 * (rivals() ? demand_ahead(c, w) : demand(c, w)), std::uint32_t{17 * kTon});
     };
+    const auto offer_used = [&](std::uint8_t w) {
+        const std::uint32_t keep = by_demand(w);
+        offer(w, keep, keep + 8 * kTon);
+    };
     const std::uint32_t civ = civ_level(p);
     const std::uint8_t food = m_buildings.food_ware();
-    if (rivals()) {
+    if (keeps) {
         // Every good some class of its people needs, by the tables: the original's list missed
         // cloth, which it sold down to a fixed 17 t.
         for (const assets::ResidentClass& rc : m_buildings.resident_classes()) {
             for (const assets::ResidentClass::Need& n : rc.needs) {
                 if (n.ware != food) {
-                    const std::uint32_t keep = by_demand(n.ware);
-                    offer(n.ware, keep, keep + 8 * kTon);
+                    offer_used(n.ware);
                 }
             }
         }
@@ -422,8 +458,7 @@ std::vector<Engine::TradeLevel> Engine::sell_offers(AiPlayer& p, const City& c, 
                                            {ware::kClothes, kSlotTailor}}};
         for (const Lux& l : kLux) {
             if (p.present[l.slot]) {
-                const std::uint32_t keep = by_demand(l.ware);
-                offer(l.ware, keep, keep + 8 * kTon);
+                offer_used(l.ware);
             }
         }
     }
