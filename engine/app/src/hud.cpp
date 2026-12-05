@@ -2376,11 +2376,12 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
     } else if (m_minimap_islands > 0) {
         m_minimap_next %= m_minimap_islands;
         m_minimap_changed |= refresh_minimap_island(world, buildings, banners, m_minimap_next++);
-        if (m_minimap_changed && now_ms >= m_minimap_ms + kMinimapMs) {
-            m_minimap_ms = now_ms;
-            m_minimap_upload = true;
-            m_minimap_changed = false;
-        }
+    }
+    // After either kind of refresh: the explored sea too, which may change with every update.
+    if (m_minimap_changed && now_ms >= m_minimap_ms + kMinimapMs) {
+        m_minimap_ms = now_ms;
+        m_minimap_upload = true;
+        m_minimap_changed = false;
     }
     const ui::Rect map = minimap_rect();
     if (map.w > 0) {
