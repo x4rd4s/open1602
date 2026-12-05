@@ -11,7 +11,9 @@
 #include <functional>
 #include <limits>
 #include <optional>
+#include <queue>
 #include <span>
+#include <tuple>
 #include <vector>
 
 #include "ai_engine.hpp"
@@ -2472,10 +2474,11 @@ bool Engine::join_path(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t
         return t.valid() && t.city == p.city &&
                (t.kind == kind::kRoad || t.kind == kind::kBridge || (piers && t.kind == kind::kPier));
     };
-    // The beach a pier may stand on (the build rules' own), and the side of it the sea lies on,
-    // which the pier faces.
-    const auto pier_ground = [](std::int32_t k) {
-        return k == kind::kBeach || (k >= kind::kBeachOuter && k <= kind::kBeachVariant) || k == kind::kBeachRuin;
+    // A pier goes where the build rules place one; it faces the side the sea lies on.
+    const assets::BuildingType* pier = piers ? by_id(id::kPier) : nullptr;
+    const assets::BuildingType* dirt = by_id(id::kRoadDirt);
+    const auto pier_fits = [&](std::int32_t tx, std::int32_t ty) {
+        return pier != nullptr && can_place(p, *pier, tx, ty, 1, 1);
     };
     const auto sea_side = [&](std::int32_t tx, std::int32_t ty) {
         for (std::uint8_t dir = 0; dir < kStep.size(); ++dir) {
@@ -2502,52 +2505,80 @@ bool Engine::join_path(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t
             return true;
         }
     }
-    std::vector<std::int32_t> prev(static_cast<std::size_t>(width) * static_cast<std::size_t>(height), -2);
-    std::vector<std::int32_t> dist(prev.size(), 0);
-    std::vector<std::int32_t> queue;
+    // The cheapest way by the build costs of road and pier, the shorter one of two as cheap; with
+    // road alone (all tiles cost the same) this is the breadth-first search, ties in its order.
+    const std::int64_t road_cost = dirt != nullptr ? dirt->build_cost.money : 0;
+    const std::int64_t pier_cost = pier != nullptr ? pier->build_cost.money : 0;
+    struct Step {
+        std::int64_t cost;
+        std::int32_t tiles;
+        std::int64_t seq;
+        std::int32_t at;
+        bool operator>(const Step& o) const { return std::tie(cost, tiles, seq) > std::tie(o.cost, o.tiles, o.seq); }
+    };
+    const std::size_t cells = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+    std::vector<std::int32_t> prev(cells, -2);
+    std::vector<std::int64_t> cost(cells, 0);
+    std::vector<std::int32_t> dist(cells, 0);
+    std::vector<std::uint8_t> on_pier(cells, 0);
+    std::vector<std::uint8_t> done(cells, 0);
+    std::priority_queue<Step, std::vector<Step>, std::greater<>> queue;
+    std::int64_t seq = 0;
     for (std::int32_t ty = 0; ty < height; ++ty) {
         for (std::int32_t tx = 0; tx < width; ++tx) {
             if (own_road(tx, ty)) {
                 prev[static_cast<std::size_t>(ty * width + tx)] = -1;
-                queue.push_back(ty * width + tx);
+                queue.push(Step{0, 0, seq++, ty * width + tx});
             }
         }
     }
-    for (std::size_t head = 0; head < queue.size(); ++head) {
-        const std::int32_t i = queue[head];
-        if (dist[static_cast<std::size_t>(i)] >= kJoinPath) {
+    while (!queue.empty()) {
+        const Step at = queue.top();
+        queue.pop();
+        const auto i = static_cast<std::size_t>(at.at);
+        if (done[i] != 0) {
             continue;
         }
-        for (std::uint8_t dir = 0; dir < 4; ++dir) {
-            const std::int32_t nx = i % width + kStep[dir][0];
-            const std::int32_t ny = i / width + kStep[dir][1];
+        done[i] = 1;
+        if (prev[i] != -1 && beside(at.at % width, at.at / width)) {
+            for (auto k = at.at; prev[static_cast<std::size_t>(k)] != -1; k = prev[static_cast<std::size_t>(k)]) {
+                const std::int32_t kx = k % width;
+                const std::int32_t ky = k / width;
+                road.push_back(on_pier[static_cast<std::size_t>(k)] != 0
+                                   ? BuildItem{id::kPier, kx, ky, sea_side(kx, ky), 0}
+                                   : BuildItem{id::kRoadDirt, kx, ky, 0, 0});
+            }
+            std::reverse(road.begin(), road.end());
+            return true;
+        }
+        if (at.tiles >= kJoinPath) {
+            continue;
+        }
+        for (std::uint8_t dir = 0; dir < kStep.size(); ++dir) {
+            const std::int32_t nx = at.at % width + kStep[dir][0];
+            const std::int32_t ny = at.at / width + kStep[dir][1];
             if (nx < 0 || ny < 0 || nx >= width || ny >= height) {
                 continue;
             }
             const auto n = static_cast<std::size_t>(ny * width + nx);
             const Tile t = tile(p.island, nx, ny);
-            if (prev[n] != -2 || !t.valid() || t.city != p.city ||
-                !(t.kind == kind::kGround || t.kind == kind::kForest || t.kind == kind::kRuin ||
-                  (piers && pier_ground(t.kind)))) {
+            if (prev[n] == -1 || done[n] != 0 || !t.valid() || t.city != p.city) {
                 continue;
             }
-            prev[n] = i;
-            dist[n] = dist[static_cast<std::size_t>(i)] + 1;
-            if (beside(nx, ny)) {
-                for (auto k = static_cast<std::int32_t>(n); prev[static_cast<std::size_t>(k)] != -1;
-                     k = prev[static_cast<std::size_t>(k)]) {
-                    const std::int32_t kx = k % width;
-                    const std::int32_t ky = k / width;
-                    if (pier_ground(tile(p.island, kx, ky).kind)) {
-                        road.push_back(BuildItem{id::kPier, kx, ky, sea_side(kx, ky), 0});
-                    } else {
-                        road.push_back(BuildItem{id::kRoadDirt, kx, ky, 0, 0});
-                    }
-                }
-                std::reverse(road.begin(), road.end());
-                return true;
+            const bool land = t.kind == kind::kGround || t.kind == kind::kForest || t.kind == kind::kRuin;
+            if (!land && !(piers && pier_fits(nx, ny))) {
+                continue;
             }
-            queue.push_back(ny * width + nx);
+            const std::int64_t c = at.cost + (land ? road_cost : pier_cost);
+            const std::int32_t tiles = at.tiles + 1;
+            if (prev[n] != -2 && std::tie(c, tiles) >= std::tie(cost[n], dist[n])) {
+                continue;
+            }
+            prev[n] = at.at;
+            cost[n] = c;
+            dist[n] = tiles;
+            on_pier[n] = land ? 0 : 1;
+            queue.push(Step{c, tiles, seq++, ny * width + nx});
         }
     }
     return false;

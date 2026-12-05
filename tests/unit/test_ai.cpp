@@ -95,13 +95,15 @@ assets::BuildingTable make_buildings(const std::string& extra = {}, const std::s
     return std::move(table).value();
 }
 
-assets::FigureTable make_figures() {
+/// The computer's ship, and `extra` figures.
+assets::FigureTable make_figures(const std::string& extra = {}) {
     const assets::CodPredefinedSymbol types[] = {{"FIGUR", 1}};
     const auto doc = assets::cod::parse(
-        "Objekt: FIGUR\n"
-        "  Nummer: 21\n  Gfx: 0\n  Blocknr: 2\n  Rotate: 1\n  Maxware: 4\n  Maxkanon: 6\n  Speed: 500\n"
-        "  Drehtime: 0.13\n  Maxenergy: 50\n  Hitpoint: 2.0\n  Preis: 1000\n  Rohstoff: 23\n  Rohmenge: 25\n"
-        "EndObj\n",
+        std::string(
+            "Objekt: FIGUR\n"
+            "  Nummer: 21\n  Gfx: 0\n  Blocknr: 2\n  Rotate: 1\n  Maxware: 4\n  Maxkanon: 6\n  Speed: 500\n"
+            "  Drehtime: 0.13\n  Maxenergy: 50\n  Hitpoint: 2.0\n  Preis: 1000\n  Rohstoff: 23\n  Rohmenge: 25\n") +
+            extra + "EndObj\n",
         types);
     auto table = assets::FigureTable::from_cod(doc);
     REQUIRE(table.ok());
@@ -3268,7 +3270,11 @@ TEST_CASE("ai: an improved computer lays a fisher's missing road along the beach
             "  Objekt: HAUS_BAUKOST\n    Money: 5\n  EndObj\n"
             "  @Nummer: 14\n  Id: 21101\n  Kind: 15\n  Gfx: 61\n  Size: 1, 1\n"
             "  @Nummer: 15\n  Id: 21075\n  Kind: 14\n  Gfx: 62\n  Size: 1, 1\n"
-            "  Objekt: HAUS_PRODTYP\n    Kind: 6\n    Ware: 2\n  EndObj\n");
+            "  Objekt: HAUS_PRODTYP\n    Kind: 6\n    Ware: 57\n    Maxlager: 8\n  EndObj\n",
+            "    Ware: 1\n    Rohstoff: 1\n    Rohmenge: 1\n    Maxlager: 30\n    Figurnr: 82\n    Figuranz: 1\n");
+        g.buildings.by_id(kKontor)->radius = 14;  // the hut in its circle
+        g.figures = make_figures(
+            "  Nummer: 82\n  Blocknr: 3\n  Speed: 300\n  Speedtyp: 2\n  Rotate: 8\n  Gfx: 496\n  Maxtrag: 6\n");
         sim::Rules rules;
         rules.bugs.classic_ai = original;
         sim::Simulation s(g.world, g.buildings, g.figures, rules);
@@ -3293,18 +3299,31 @@ TEST_CASE("ai: an improved computer lays a fisher's missing road along the beach
             }
         }
         for (std::uint32_t x = 0; x <= 45; ++x) {
-            if (kind_at(x, 24) != sim::kind::kRoad) {
-                map.set_sprite(x, 24, 61);
-            }
+            map.set_sprite(x, 24, 61);
         }
         REQUIRE(map.place(*g.buildings.by_id(21075), 45, 26, 0, 0, kComputer, city->index).ok());
         sim::Production fisher;
         fisher.island = city->island;
         fisher.x = 45;
         fisher.y = 26;
-        g.world.productions().push_back(fisher);
+        g.world.set_production(fisher);
         engine.mine_roads(p, *city);
         CHECK((kind_at(46, 24) == sim::kind::kPier) == !original);  // the rocks end at the beach
+        // Road where road goes: piers only from the tile north of the rocks to the one south.
+        std::int32_t piers = 0;
+        for (std::uint32_t y = 19; y <= 27; ++y) {
+            piers += kind_at(46, y) == sim::kind::kPier ? 1 : 0;
+        }
+        CHECK(piers == (original ? 0 : 3));
+        // The Kontor's cart fetches the full hut's catch over the pier.
+        const auto full = static_cast<std::uint16_t>(g.buildings.by_id(21075)->max_stock);
+        const std::uint32_t hut = g.world.production_index(city->island, 45, 26).value();
+        g.world.productions()[hut].stock = full;
+        run(s, 120'000);
+        CHECK((g.world.productions()[hut].stock < full) == !original);
+        // The road between pier and hut stays: the sweep sees it joined (it pulled it down and
+        // laid it again every few seconds).
+        CHECK((kind_at(45, 25) == sim::kind::kRoad) == !original);
     }
 }
 
