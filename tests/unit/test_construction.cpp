@@ -52,6 +52,8 @@ constexpr std::uint32_t kForester = 20598;
 constexpr std::uint32_t kSapling2 = 20213;
 constexpr std::uint32_t kRiver = 21401;
 constexpr std::uint32_t kWaterMill = 20509;
+constexpr std::uint32_t kPasture = 20597;
+constexpr std::uint32_t kMeadow = 22722;
 
 assets::BuildingTable make_buildings() {
     const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
@@ -158,6 +160,10 @@ assets::BuildingTable make_buildings() {
         "  @Nummer: 40\n  Id: 21401\n  Kind: 16\n  Gfx: 162\n  Size: 1, 1\n"
         "  @Nummer: 41\n  Id: 20509\n  Kind: 37\n  Gfx: 163\n  Size: 2, 2\n  Rotate: 4\n"
         "  Objekt: HAUS_BAUKOST\n    Money: 100\n  EndObj\n"
+        // A pasture whose animals graze the grass (ware 52) within 3 tiles.
+        "  @Nummer: 42\n  Id: 20597\n  Kind: 14\n  Gfx: 167\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 4\n    Ware: 9\n    Rohstoff: 52\n    Radius: 3\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Money: 20\n  EndObj\n"
         "EndObj\n",
         types);
     auto table = assets::BuildingTable::from_cod(doc);
@@ -1309,6 +1315,35 @@ TEST_CASE("construction: \"plant all farm fields\" at a forester leaves the stan
     for (const sim::BuildItem& item : order->items) {
         CHECK(!(item.x == 8 && item.y == 11));
     }
+}
+
+TEST_CASE("construction: \"plant all farm fields\" at a pasture clears the trees, young ones too") {
+    Island island;
+    island.found();
+    REQUIRE(island.build({{kPasture, 9, 12, 0, 0}}).placed == 1);
+    sim::IslandMap& map = island.world.island(0).map;
+    const auto gfx = [&](std::uint32_t id) { return static_cast<std::uint16_t>(island.buildings.by_id(id)->gfx); };
+    map.set_sprite(8, 11, gfx(kTree));
+    map.set_sprite(11, 14, gfx(kSapling));
+    // Under this tree the island grows grass; under the other only bare ground.
+    sim::MapCell meadow = map.ground(8, 11);
+    meadow.sprite = gfx(kMeadow);
+    map.set_ground_cell(8, 11, meadow);
+    map.set_sprite(12, 12, gfx(kMeadow));
+    const auto order = sim::plant_fields_order(island.world, island.buildings, 0, 0, {9, 12}, kMeadow);
+    REQUIRE(order);
+    // Only the two trees: open ground and meadow are left to grow by themselves.
+    REQUIRE(order->items.size() == 2);
+    for (const sim::BuildItem& item : order->items) {
+        CHECK(item.building == (item.x == 8 && item.y == 11 ? kMeadow : kGround));
+        CHECK(((item.x == 8 && item.y == 11) || (item.x == 11 && item.y == 14)));
+    }
+    sim::BuildOrder o = *order;
+    CHECK(sim::execute_build(island.world, island.buildings, o, island.names, nullptr).placed == 2);
+    CHECK(island.at(8, 11)->id == kMeadow);
+    CHECK(island.at(11, 14)->id == kGround);
+    // Outside the catchment the wood stands.
+    CHECK(island.at(20, 5)->id == kTree);
 }
 
 TEST_CASE("construction: scripts build, demolish and destroy as the game would, and steer ships") {

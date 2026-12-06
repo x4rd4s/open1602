@@ -3250,6 +3250,11 @@ std::optional<BuildOrder> plant_fields_order(const World& world, const assets::B
             if (b == nullptr || (b->kind != kind::kGround && (!forest || !clears_forest))) {
                 continue;
             }
+            // A pasture only clears the trees: its meadow grows back by itself, so new grass on
+            // open ground would just feed the animals for free.
+            if (farm->raw_ware == ware::kGrass && !forest) {
+                continue;
+            }
             spots.push_back(Spot{dx * dx + dy * dy, x, y});
         }
     }
@@ -3276,11 +3281,15 @@ std::optional<BuildOrder> plant_fields_order(const World& world, const assets::B
     };
     for (const Spot& s : spots) {
         if (farm->raw_ware == ware::kGrass) {
-            // A pasture's grass is the grass of the island's ground there, so that desert stays
-            // desert instead of turning into green meadow; none where that ground grows none.
+            // The tree gives way to the grass of the island's ground there, so that desert stays
+            // desert instead of turning into green meadow; to the bare ground where it grows none.
             const MapCell& under = map.ground(static_cast<std::uint32_t>(s.x), static_cast<std::uint32_t>(s.y));
             const assets::BuildingType* ground = under.empty() ? nullptr : buildings.by_sprite(under.sprite);
-            if (const assets::BuildingType* grass = ground != nullptr ? own_grass(buildings, *ground) : nullptr) {
+            const assets::BuildingType* grass = ground != nullptr ? own_grass(buildings, *ground) : nullptr;
+            if (grass == nullptr && ground != nullptr && ground->kind == kind::kGround) {
+                grass = ground;
+            }
+            if (grass != nullptr) {
                 order.items.push_back(BuildItem{grass->id, s.x, s.y, 0, 0});
             }
             continue;
