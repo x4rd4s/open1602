@@ -309,6 +309,41 @@ bool Engine::affordable(const AiPlayer& p, const City& c, const assets::Building
     return goods && std::int64_t{player(p).money} >= cost.money;
 }
 
+const char* Engine::cost_part(const AiPlayer& p, const City& c, const assets::BuildingType& b,
+                              std::uint8_t& ware) const {
+    // P3.10 (the log): the first part of affordable() that fails, in its order; null when it passes.
+    const auto& m = m_buildings.materials();
+    const auto& cost = b.build_cost;
+    for (const auto& [w, n] : {std::pair{m.wood, cost.wood}, std::pair{m.bricks, cost.bricks},
+                               std::pair{m.tools, cost.tools}, std::pair{m.cannons, cost.cannons}}) {
+        if (c.stock(w) < n) {
+            ware = w;
+            return "materials";
+        }
+    }
+    const bool exempt =
+        b.ware != 0 || b.prod_kind == prod::kHouse || b.prod_kind == prod::kMarket || b.prod_kind == prod::kKontor;
+    if (rivals() && !p.pirates && !exempt) {
+        if (b.id == id::kShipyardSmall && !p.yard_valid) {
+            return std::int64_t{player(p).money} - reserved(p) >= cost.money ? nullptr : "gold";
+        }
+        Commitment plan;
+        plan.cost = cost.money;
+        plan.upkeep = b.running_cost;
+        switch (gold_budget(p).refusal(plan)) {
+            case Refusal::None:
+                return nullptr;
+            case Refusal::Now:
+                return "now";
+            case Refusal::Delivery:
+                return "delivery";
+            case Refusal::Horizon:
+                return "horizon";
+        }
+    }
+    return std::int64_t{player(p).money} >= cost.money ? nullptr : "gold";
+}
+
 const assets::BuildingType* Engine::producer(std::uint8_t w, std::uint8_t raw) const {
     if (w >= m_producers.size()) {
         return nullptr;
