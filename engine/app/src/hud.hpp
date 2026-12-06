@@ -111,9 +111,11 @@ public:
 
     /// A message for the local player (MessageTable index) at a world tile, in the colour of
     /// `banner`; `text` (Windows-1252) replaces the message's own text, and that the original's
-    /// MELDUNG text, in the status bar.
+    /// MELDUNG text, in the status bar. A repeat (`renewed`) moves the icon of the message at `was`
+    /// to `tile` and keeps it longer, or adds one if it is gone.
     void message(MessageId id, sim::BannerId banner, std::optional<std::pair<double, double>> tile,
-                 std::uint64_t now_ms, std::string_view text = {});
+                 std::uint64_t now_ms, std::string_view text = {}, bool renewed = false,
+                 std::optional<std::pair<double, double>> was = std::nullopt);
     /// The messages' icons and texts (the mods' among them); without: the original's. Outlives this.
     void set_messages(const MessageTable* messages) noexcept {
         m_messages = messages != nullptr ? messages : &MessageTable::original();

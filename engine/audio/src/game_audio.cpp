@@ -390,6 +390,42 @@ std::size_t Voices::waiting() const noexcept {
         std::count_if(m_queue.begin(), m_queue.end(), [](const Slot& s) { return !s.free(); }));
 }
 
+MessageLog::Post MessageLog::post(std::uint32_t id, std::uint16_t flags, const Target& target, std::uint64_t now_ms) {
+    // shortcut: a kept message goes 12 s after its last post, as in the original once its voice has
+    // played; the original also drops it at once when its target is gone. Upgrade if that shows.
+    constexpr std::uint64_t kKeepMs = 12'000;
+    constexpr std::size_t kKept = 3;
+    constexpr double kNear = 10.0;  // tiles
+    while (!m_kept.empty() && (now_ms < m_kept.front().time_ms || now_ms - m_kept.front().time_ms > kKeepMs)) {
+        m_kept.erase(m_kept.begin());  // older than kKeepMs, or from before a game was loaded
+    }
+    bool near = false;
+    for (Kept& k : m_kept) {
+        if (k.id != id) {
+            continue;
+        }
+        if (k.target == target) {
+            Post post{false, k.target};
+            k.target = target;
+            k.time_ms = now_ms;
+            post.voice =
+                (flags & kMessageRepeatVoice) != 0 || ((flags & kMessageRepeatQuarter) != 0 && (m_random() & 3U) == 0);
+            return post;
+        }
+        if (k.target.tile && target.tile) {
+            // The original's distance: the longer side and a quarter of the shorter.
+            const double dx = std::abs(k.target.tile->first - target.tile->first);
+            const double dy = std::abs(k.target.tile->second - target.tile->second);
+            near = near || std::max(dx, dy) + std::min(dx, dy) / 4.0 <= kNear;
+        }
+    }
+    if (m_kept.size() >= kKept) {
+        m_kept.erase(m_kept.begin());
+    }
+    m_kept.push_back(Kept{id, target, now_ms});
+    return Post{!near, std::nullopt};
+}
+
 // ---- Music ---------------------------------------------------------------------------------------
 
 Music::Music(annokit::audio::Mixer& mixer, SoundBank& bank, std::vector<std::string> tracks,

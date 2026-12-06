@@ -275,6 +275,45 @@ private:
     annokit::audio::Mixer::VoiceId m_voice = annokit::audio::Mixer::kNoVoice;
 };
 
+inline constexpr std::uint16_t kMessageRepeatVoice = 0x10;    ///< a repeat speaks again
+inline constexpr std::uint16_t kMessageRepeatQuarter = 0x40;  ///< a repeat speaks again at a quarter of the times
+
+/// The three newest messages, as the original keeps them, so that a message repeated over and over
+/// (every cannon ball on the same ship) speaks and slows the game once:
+/// - the same message about the same target only renews it; it speaks again only with
+///   kMessageRepeatVoice (or kMessageRepeatQuarter, one in four);
+/// - the same message within 10 tiles of a kept one is kept as well, without its voice;
+/// - a fourth pushes out the oldest. The oldest goes 12 s of game time after it was last posted.
+class MessageLog {
+public:
+    /// What a message is about: a ship (it moves), else its tile; neither: the player as a whole.
+    struct Target {
+        std::optional<std::uint32_t> ship;
+        std::optional<std::pair<double, double>> tile;
+        /// The same ship wherever it is now, else the same tile.
+        friend bool operator==(const Target& a, const Target& b) noexcept {
+            return a.ship || b.ship ? a.ship == b.ship : a.tile == b.tile;
+        }
+    };
+    struct Post {
+        bool voice = true;             ///< speaks (and may slow the game down)
+        std::optional<Target> renews;  ///< the kept message it renewed, as it was
+    };
+    explicit MessageLog(std::uint32_t seed = 1602) : m_random(seed) {}
+    /// A message `id` with its `flags` about `target` at game time `now_ms`.
+    Post post(std::uint32_t id, std::uint16_t flags, const Target& target, std::uint64_t now_ms);
+    void clear() noexcept { m_kept.clear(); }
+
+private:
+    struct Kept {
+        std::uint32_t id = 0;
+        Target target;
+        std::uint64_t time_ms = 0;
+    };
+    std::vector<Kept> m_kept;  ///< oldest first
+    std::mt19937 m_random;     ///< the interface's own, not the game's (S-112)
+};
+
 // ---- Music ---------------------------------------------------------------------------------------
 
 /// The music: the tracks of MUSIC8 except Fight1..3, at random (not

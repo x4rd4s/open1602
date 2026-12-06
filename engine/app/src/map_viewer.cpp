@@ -496,7 +496,8 @@ annokit::core::Result<std::unique_ptr<MapViewer>> MapViewer::create(const assets
     }
     viewer->m_sound->set_listener([self = viewer.get()](MessageId message, std::uint16_t flags,
                                                         std::optional<std::pair<double, double>> tile,
-                                                        std::optional<sim::PlayerId> about, std::string_view text) {
+                                                        std::optional<sim::PlayerId> about, std::string_view text,
+                                                        bool renewed, std::optional<std::pair<double, double>> was) {
         if ((flags & audio::kMessageNormalSpeed) != 0 && self->m_state->simulation.speed() > 1 &&
             (!self->m_session || self->host_session() != nullptr) &&
             slows_down(self->m_app_settings.display.event_speed, message)) {
@@ -509,7 +510,8 @@ annokit::core::Result<std::unique_ptr<MapViewer>> MapViewer::create(const assets
         if (self->m_hud) {
             // The icon in the colour of the player the message is about (a rival's new city).
             const sim::Player* p = self->m_state->world.player(about.value_or(self->m_local_player));
-            self->m_hud->message(message, p != nullptr ? p->banner : 0, tile, annokit::platform::ticks_ms(), text);
+            self->m_hud->message(message, p != nullptr ? p->banner : 0, tile, annokit::platform::ticks_ms(), text,
+                                 renewed, was);
         }
     });
     viewer->m_input->load_key_settings(data_folder() / "keys.cfg");

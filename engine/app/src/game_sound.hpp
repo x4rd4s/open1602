@@ -74,19 +74,21 @@ public:
     void test_effects();
     /// A message for the local player at a world tile (nothing: no place), about another player
     /// (a rival's new city or ship; nothing: the local player), with a text of its own for the
-    /// status bar (empty: the original's) and without its voice if `voice` is off. Returns its flags.
+    /// status bar (empty: the original's) and without its voice if `voice` is off; about a `ship`
+    /// it follows. A repeat speaks and slows the game only as audio::MessageLog says. Returns its flags.
     std::uint16_t message(MessageId message, std::optional<std::pair<double, double>> tile = std::nullopt,
                           std::optional<sim::PlayerId> about = std::nullopt, std::string_view text = {},
-                          bool voice = true);
+                          bool voice = true, std::optional<std::uint32_t> ship = std::nullopt);
     /// One of `count` voices from `base` (every second file), without a message (the menu).
     void speak(std::uint16_t base, std::uint8_t count);
     /// Stops the voice speaking and those waiting (closing the tutorial, _MaxstreamStop).
     void stop_voices();
     /// Hears every message with its flags (the status bar's icons in the colour of `about`, its own
-    /// text, normal speed).
+    /// text, normal speed). A repeat (`renewed`) moves the icon it renews from the tile `was`.
     using Listener =
         std::function<void(MessageId message, std::uint16_t flags, std::optional<std::pair<double, double>> tile,
-                           std::optional<sim::PlayerId> about, std::string_view text)>;
+                           std::optional<sim::PlayerId> about, std::string_view text, bool renewed,
+                           std::optional<std::pair<double, double>> was)>;
     void set_listener(Listener listener) { m_listener = std::move(listener); }
     /// What the messages play (the mods' messages among them); without: the original's. Outlives this.
     void set_messages(const MessageTable* messages) noexcept {
@@ -144,6 +146,8 @@ private:
     audio::SoundBank m_bank;
     audio::Effects m_effects;
     audio::Voices m_voices;
+    audio::MessageLog m_log;
+    std::uint64_t m_game_ms = 0;  ///< the game time of the last frame, for m_log
     std::unique_ptr<audio::Music> m_music;
     std::vector<audio::MusicTrack> m_package_music;
     std::vector<assets::PackageSound> m_package_sounds;

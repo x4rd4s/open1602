@@ -265,26 +265,31 @@ void GameSound::click() {
 }
 
 std::uint16_t GameSound::message(MessageId message, std::optional<std::pair<double, double>> tile,
-                                 std::optional<sim::PlayerId> about, std::string_view text, bool voice) {
+                                 std::optional<sim::PlayerId> about, std::string_view text, bool voice,
+                                 std::optional<std::uint32_t> ship) {
     const MessageDefinition* m = m_messages->get(message);
     if (m != nullptr && audio::message_muted(m_settings, m->playback.kind)) {
         return 0;  // switched off on the options page: no sound and no icon
     }
-    if (m_output == nullptr || !voice || m == nullptr) {
-        const std::uint16_t flags = m != nullptr ? m->playback.flags : 0;
-        if (m_listener) {
-            m_listener(message, flags, tile, about, text);
+    const audio::MessageLog::Post post =
+        m_log.post(message, m != nullptr ? m->playback.flags : 0, {ship, tile}, m_game_ms);
+    const bool renewed = post.renews.has_value();
+    const auto was = renewed ? post.renews->tile : std::nullopt;
+    std::uint16_t flags = m != nullptr ? m->playback.flags : 0;
+    if (!post.voice) {
+        // As in the original only a message that speaks slows the game down.
+        flags = static_cast<std::uint16_t>(flags & ~audio::kMessageNormalSpeed);
+    }
+    if (m_output != nullptr && voice && post.voice && m != nullptr) {
+        bool visible = false;
+        if (tile && m_locate) {
+            const auto [x, y] = m_locate(tile->first, tile->second);
+            visible = std::abs(x) < 1.0F && std::abs(y) < 1.0F;
         }
-        return flags;
+        flags = m_voices.message(m->playback, visible);
     }
-    bool visible = false;
-    if (tile && m_locate) {
-        const auto [x, y] = m_locate(tile->first, tile->second);
-        visible = std::abs(x) < 1.0F && std::abs(y) < 1.0F;
-    }
-    const std::uint16_t flags = m_voices.message(m->playback, visible);
     if (m_listener) {
-        m_listener(message, flags, tile, about, text);
+        m_listener(message, flags, tile, about, text, renewed, was);
     }
     return flags;
 }
@@ -387,6 +392,10 @@ void GameSound::ships(const sim::World& world, const assets::FigureTable& figure
         const auto ship_tile = ship != nullptr ? std::optional<std::pair<double, double>>(
                                                      std::make_pair(ship->pos_x / kPosUnit, ship->pos_y / kPosUnit))
                                                : std::nullopt;
+        // A message about the ship follows it: repeats renew it wherever it sails (MessageLog).
+        const auto about_ship = [&](MessageId id, std::optional<sim::PlayerId> about = std::nullopt) {
+            message(id, ship_tile, about, {}, true, e.ship);
+        };
         const auto island_tile = [&]() -> std::optional<std::pair<double, double>> {
             if (e.island >= world.islands().size()) {
                 return std::nullopt;
@@ -408,14 +417,14 @@ void GameSound::ships(const sim::World& world, const assets::FigureTable& figure
                 break;
             case sim::ShipEvent::Kind::ShipLaunched:
                 if (e.player == local) {
-                    message(kMsgShipLaunched, ship_tile);
+                    about_ship(kMsgShipLaunched);
                 } else {
-                    message(kMsgRivalShip, ship_tile, e.player);  // the icon in the rival's colour
+                    about_ship(kMsgRivalShip, e.player);  // the icon in the rival's colour
                 }
                 break;
             case sim::ShipEvent::Kind::ShipRepaired:
                 if (e.player == local) {
-                    message(kMsgShipRepaired, ship_tile);
+                    about_ship(kMsgShipRepaired);
                 }
                 break;
             case sim::ShipEvent::Kind::FleetFull:
@@ -426,22 +435,22 @@ void GameSound::ships(const sim::World& world, const assets::FigureTable& figure
             case sim::ShipEvent::Kind::Attacked:
                 if (e.player == local) {
                     // The icon in the attacker's colour, the pirates' for pirates.
-                    message(e.amount == 1 ? kMsgPiratesAttack : kMsgShipAttacked, ship_tile, attacker(e.city));
+                    about_ship(e.amount == 1 ? kMsgPiratesAttack : kMsgShipAttacked, attacker(e.city));
                 }
                 break;
             case sim::ShipEvent::Kind::Sunk:
                 if (e.player == local) {
-                    message(kMsgShipSunk, ship_tile);
+                    about_ship(kMsgShipSunk);
                 }
                 break;
             case sim::ShipEvent::Kind::RouteWarning:
                 if (e.player == local) {
-                    message(kMsgRoutes, ship_tile);
+                    about_ship(kMsgRoutes);
                 }
                 break;
             case sim::ShipEvent::Kind::OfferedForSale:
                 if (e.player != local) {
-                    message(kMsgShipForSale, ship_tile, e.player);  // the seller's colour
+                    about_ship(kMsgShipForSale, e.player);  // the seller's colour
                 }
                 break;
             case sim::ShipEvent::Kind::CropsExplored:
@@ -581,6 +590,7 @@ void GameSound::stop_video() {
 }
 
 void GameSound::frame(std::uint64_t game_ms, std::uint32_t real_ms) {
+    m_game_ms = game_ms;
     if (m_output == nullptr) {
         return;
     }

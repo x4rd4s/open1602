@@ -345,6 +345,33 @@ TEST_CASE("audio: voice messages wait in four slots and speak one at a time") {
     CHECK(!audio::message_muted(s, audio::kSpeechRoutes));
 }
 
+TEST_CASE("audio: a message repeated about the same target speaks once, as in the original") {
+    audio::MessageLog log;
+    const std::uint16_t attacked = audio::message_audio(8)->flags;  // a ship attacked: no repeat flag
+    using Target = audio::MessageLog::Target;
+    using Tile = std::pair<double, double>;
+    // Every hit on the same ship, wherever it sails: the first speaks, the rest renew it.
+    CHECK(log.post(8, attacked, Target{7, Tile{10, 10}}, 1'000).voice);
+    const auto again = log.post(8, attacked, Target{7, Tile{14, 10}}, 3'000);
+    CHECK(!again.voice);
+    REQUIRE(again.renews.has_value());
+    CHECK(again.renews->tile == std::optional<Tile>(Tile{10, 10}));
+    CHECK(!log.post(8, attacked, Target{7, Tile{18, 10}}, 14'000).voice);  // 11 s after the last: kept
+    // Another ship within 10 tiles: a new message without voice; farther away it speaks.
+    const auto near = log.post(8, attacked, Target{9, Tile{26, 12}}, 14'500);
+    CHECK(!near.voice);
+    CHECK(!near.renews);
+    CHECK(log.post(8, attacked, Target{11, Tile{60, 60}}, 15'000).voice);
+    // 12 s without a hit and the oldest goes: the first ship's next attack speaks again.
+    CHECK(log.post(8, attacked, Target{7, Tile{18, 40}}, 26'500).voice);
+    // Flag 0x10 (the fleet is full, 0x46): every repeat speaks.
+    const std::uint16_t full = audio::message_audio(0x46)->flags;
+    CHECK(log.post(0x46, full, Target{}, 27'000).voice);
+    CHECK(log.post(0x46, full, Target{}, 28'000).voice);
+    // A game loaded with an earlier time starts afresh.
+    CHECK(log.post(8, attacked, Target{7, Tile{20, 10}}, 500).voice);
+}
+
 TEST_CASE("audio: messages with a video play it instead of their voice") {
     FakeGame fake;
     auto game = assets::GameDirectory::open(fake.root);
