@@ -900,6 +900,13 @@ private:
     [[nodiscard]] bool unlocked(const AiPlayer& p, const assets::BuildingType& b) const;
     /// Money and goods of the current city cover the building.
     [[nodiscard]] bool affordable(const AiPlayer& p, const City& c, const assets::BuildingType& b) const;
+    /// P3.10, the log only: the first part of affordable() that fails ("materials" with its ware,
+    /// "gold", or the budget's "now", "delivery", "horizon"); null when it passes.
+    [[nodiscard]] const char* cost_part(const AiPlayer& p, const City& c, const assets::BuildingType& b,
+                                        std::uint8_t& ware) const;
+    /// P3.10, the log only: both gates of need_public on public building `b` of slot `slot` (class
+    /// `cls`), each evaluated whatever the other says, at most once a goods minute a city and slot.
+    void log_gates(AiPlayer& p, const City& c, const assets::BuildingType& b, std::uint8_t slot, std::size_t cls);
     /// First producer of `ware` from `raw`: the table the original builds at AI_Init.
     [[nodiscard]] const assets::BuildingType* producer(std::uint8_t ware, std::uint8_t raw) const;
     [[nodiscard]] const assets::BuildingType* by_id(std::uint32_t id) const { return m_buildings.by_id(id); }
@@ -1104,6 +1111,10 @@ private:
     /// `grow`: with the numbers `grown` by the city's land (houses: `houses_wanted`).
     bool first_need(AiPlayer& p, const City& c, const CityPlan& r, std::int32_t money, std::span<const StageNeed> needs,
                     bool grow = false);
+    /// need_public's held line (only the log): why the public building of slot `which` that lets
+    /// houses rise into class `gate` is not placed, each time the reason changes; false if unchanged.
+    bool log_public_held(const AiPlayer& p, const City& c, std::uint8_t which, std::size_t gate, const char* why,
+                         unsigned ware) const;
     void unload_ship(AiPlayer& p, City& c);
     bool colony_luxury(AiPlayer& p, const City& c, const CityPlan& r, std::uint32_t tiles_per_field);
     /// The luxury fields a colony plants by the highest stage the player reached (colony_luxury,
@@ -1184,6 +1195,16 @@ private:
     [[nodiscard]] std::uint32_t demand_ahead(const City& c, std::uint8_t w) const;
     /// goods_short with demand_ahead: what the owner's cities will use beyond what they make.
     [[nodiscard]] std::uint32_t goods_ahead(PlayerId owner, std::uint8_t w) const;
+    /// P3.10: the first part of ascent_ready that fails: "food", "store" (ware, stock, store asked),
+    /// "share" (ware, made, used: too little made and no source), "bought" (ware, stock, twice the
+    /// store); null part: ready.
+    struct AscentCheck {
+        const char* part = nullptr;
+        std::uint8_t ware = 0;
+        std::uint64_t have = 0;
+        std::uint64_t need = 0;
+    };
+    [[nodiscard]] AscentCheck ascent_check(AiPlayer& p, const City& c, std::size_t k);
     /// Whether the goods of class `k` are made and in store for the houses to rise into it.
     [[nodiscard]] bool ascent_ready(AiPlayer& p, const City& c, std::size_t k);
     /// A good of class `k` without an own source: none made and little in store (0 for none).
@@ -1981,6 +2002,10 @@ private:
     /// need_public's last held line by island, city and slot: the gate and its ware (only the log).
     mutable std::map<std::tuple<std::uint16_t, std::uint8_t, std::uint8_t>, std::pair<const char*, unsigned>>
         m_held_logged;
+    /// log_public_held's last hold other than "counted" or "later" by island, city and slot (game ms; only the log).
+    mutable std::map<std::tuple<std::uint16_t, std::uint8_t, std::uint8_t>, std::uint64_t> m_held_at;
+    /// P3.10: log_gates' last look by player, island, city and slot (game ms; only the log).
+    mutable std::map<std::tuple<PlayerId, std::uint16_t, std::uint8_t, std::uint8_t>, std::uint64_t> m_gates_logged;
     /// Player and city attack_ok passes over for towers out of the fleet's reach (only the log).
     mutable std::vector<std::pair<PlayerId, std::uint32_t>> m_skips_logged;
     /// log_seen_cities' lines written, as viewer, owner, island, place and counts (only the log): a

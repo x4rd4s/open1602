@@ -1141,8 +1141,22 @@ bool Engine::first_need(AiPlayer& p, const City& c, const CityPlan& r, std::int3
         }
         return false;
     };
-    for (const StageNeed& n : needs) {
+    // P3.2 (the log): a public building that lets houses rise into a class, never asked by
+    // need_public in this pass: its stage need waits for gold (`when`), or an earlier need of the
+    // order found something to do first (later).
+    const auto unasked = [&](const StageNeed& n, const char* why) {
+        if (!logging() || !rivals() || n.kind != StageNeed::Kind::Public) {
+            return;
+        }
+        if (const ComputerSlot* def = computer_slot(slots(), n.slot);
+            def != nullptr && def->kind == ComputerSlot::Kind::Public) {
+            log_public_held(p, c, n.slot, gate_class(*def), why, 0);
+        }
+    };
+    for (auto it = needs.begin(); it != needs.end(); ++it) {
+        const StageNeed& n = *it;
         if (!holds(n.when)) {
+            unasked(n, "when");
             continue;
         }
         bool found = false;
@@ -1230,6 +1244,9 @@ bool Engine::first_need(AiPlayer& p, const City& c, const CityPlan& r, std::int3
                 CityVisits& v = visits_of(p, c);
                 v.hold_kind = static_cast<std::uint8_t>(static_cast<std::uint8_t>(n.kind) + 1);
                 v.hold_slot = n.slot;
+            }
+            for (auto later = it + 1; later != needs.end(); ++later) {
+                unasked(*later, "later");
             }
             return true;
         }
@@ -2124,7 +2141,7 @@ std::uint32_t Engine::goods_ahead(PlayerId owner, std::uint8_t w) const {
     return used > made ? static_cast<std::uint32_t>(std::min<std::uint64_t>(used - made, 0xFFFFFFFFU)) : 0;
 }
 
-bool Engine::ascent_ready(AiPlayer& p, const City& c, std::size_t k) {
+Engine::AscentCheck Engine::ascent_check(AiPlayer& p, const City& c, std::size_t k) {
     // Open1602: an improved rival lets its houses rise into class k only once that class's goods
     // are ready: its cities make at least kAscentMadeShare of what they will use after the rise
     // (demand_ahead), or a partner sells the good, and the city has kAscentStockMinutes of its use
@@ -2135,11 +2152,11 @@ bool Engine::ascent_ready(AiPlayer& p, const City& c, std::size_t k) {
     // for the whole game.
     const auto& classes = m_buildings.resident_classes();
     if (k >= classes.size()) {
-        return true;
+        return {};
     }
     const std::uint8_t food = m_buildings.food_ware();
     if (food_short(c)) {
-        return false;
+        return {"food", food, 0, 0};
     }
     for (const assets::ResidentClass::Need& n : classes[k].needs) {
         const std::uint8_t w = n.ware;
@@ -2154,7 +2171,7 @@ bool Engine::ascent_ready(AiPlayer& p, const City& c, std::size_t k) {
         const std::uint64_t store =
             std::min<std::uint64_t>(std::max<std::uint64_t>(10 * kTon, kAscentStockMinutes * use), cap);
         if (c.stock(w) < store) {
-            return false;
+            return {"store", w, c.stock(w), store};
         }
         std::uint64_t used = 0;
         std::uint64_t made = 0;
@@ -2168,13 +2185,20 @@ bool Engine::ascent_ready(AiPlayer& p, const City& c, std::size_t k) {
             std::uint16_t price = 0;
             // A good it makes none of needs twice the store (partners stopped selling, and their
             // runs came back empty) and is asked of a colony too (source_missing).
-            if (!supply_source(p, c.island, w, &price, &c) ||
-                ((k > kLockFromClass || made == 0) && c.stock(w) < std::min<std::uint64_t>(2 * store, cap))) {
-                return false;
+            if (!supply_source(p, c.island, w, &price, &c)) {
+                return {"share", w, made, used};
+            }
+            const std::uint64_t twice = std::min<std::uint64_t>(2 * store, cap);
+            if ((k > kLockFromClass || made == 0) && c.stock(w) < twice) {
+                return {"bought", w, c.stock(w), twice};
             }
         }
     }
-    return true;
+    return {};
+}
+
+bool Engine::ascent_ready(AiPlayer& p, const City& c, std::size_t k) {
+    return ascent_check(p, c, k).part == nullptr;
 }
 
 std::uint8_t Engine::source_missing(AiPlayer& p, const City& c, std::size_t k) {
@@ -3232,6 +3256,30 @@ bool Engine::service_gap(const City& c, const ComputerSlot& def) const {
     return doctor_gap(lacking, def.min_houses);
 }
 
+bool Engine::log_public_held(const AiPlayer& p, const City& c, std::uint8_t which, std::size_t gate, const char* why,
+                             unsigned ware) const {
+    if (gate == 0) {
+        return false;
+    }
+    const auto key = std::tuple{c.island, c.index, which};
+    // Several stage needs ask for the same slot with their own number: one finds enough built, or
+    // an earlier need goes first, while another holds it. "counted" and "later" only when no
+    // other reason held it within a goods minute.
+    const std::uint64_t t = now_ms();
+    if (std::string_view(why) != "counted" && std::string_view(why) != "later") {
+        m_held_at[key] = std::max<std::uint64_t>(t, 1);
+    } else if (const auto at = m_held_at.find(key); at != m_held_at.end() && t - at->second < kGoodsMinuteMs) {
+        return false;
+    }
+    auto [it, fresh] = m_held_logged.try_emplace(key, why, ware);
+    if (!fresh && std::string_view(it->second.first) == why && it->second.second == ware) {
+        return false;
+    }
+    it->second = {why, ware};
+    log(p, "city %u/%u: public %u for class %zu held %s ware %u", c.island, c.index, unsigned{which}, gate, why, ware);
+    return true;
+}
+
 bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool cov) {
     // A public building while fewer than n stand or houses lack it.
     City* c = current_city(p);
@@ -3262,21 +3310,9 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
     // P3.2: why a public building that lets houses rise into a class (gate_class) is not placed,
     // each time the gate changes; "free" once it passes them all. Only the log.
     const std::size_t gate = logging() ? gate_class(*def) : 0;
-    const auto key = std::tuple{c->island, c->index, which};
-    const auto held = [&](const char* why, unsigned ware) {
-        if (gate == 0) {
-            return false;
-        }
-        auto [it, fresh] = m_held_logged.try_emplace(key, why, ware);
-        if (!fresh && std::string_view(it->second.first) == why && it->second.second == ware) {
-            return false;
-        }
-        it->second = {why, ware};
-        log(p, "city %u/%u: public %u for class %zu held %s ware %u", c->island, c->index, unsigned{which}, gate, why,
-            ware);
-        return true;
-    };
+    const auto held = [&](const char* why, unsigned ware) { return log_public_held(p, *c, which, gate, why, ware); };
     if (!(s.count < n || (r->flags & def->flag) == 0)) {
+        held("counted", 0);
         return false;
     }
     if (s.attempts >= 2) {
@@ -3291,6 +3327,7 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
         held("locked", 0);
         return false;
     }
+    log_gates(p, *c, *b, which, gate);
     if (!affordable(p, *c, *b)) {
         if (held("cost", 0)) {
             log_rise_value(p, *c, *b, which, gate);
@@ -3324,6 +3361,29 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
         reserve(p, *b);
     }
     return true;
+}
+
+void Engine::log_gates(AiPlayer& p, const City& c, const assets::BuildingType& b, std::uint8_t slot, std::size_t cls) {
+    // P3.10 (log only): need_public's gates on a public building of the next class, each whatever
+    // the other says: the cost (affordable), the lacking goods of a costly one and the class's goods
+    // (ascent_ready); "ok" where one passes. Only read: ascent_check's searches change nothing.
+    if (!logging() || !rivals() || cls == 0) {
+        return;
+    }
+    const std::uint64_t t = now_ms();
+    std::uint64_t& last = m_gates_logged[{p.player, c.island, c.index, slot}];
+    if (last != 0 && t - last < kGoodsMinuteMs) {
+        return;
+    }
+    last = std::max<std::uint64_t>(t, 1);
+    std::uint8_t ware = 0;
+    const char* cost = cost_part(p, c, b, ware);
+    const bool lacking = b.build_cost.money >= kCostlyPublic && goods_lacking(c);
+    const AscentCheck a = ascent_check(p, c, cls);
+    log(p, "gates city %u/%u public %u class %zu cost %s %u lacking %d ascent %s %u %llu/%llu gold %d",
+        unsigned{c.island}, unsigned{c.index}, unsigned{slot}, cls, cost != nullptr ? cost : "ok", unsigned{ware},
+        lacking ? 1 : 0, a.part != nullptr ? a.part : "ok", unsigned{a.ware}, static_cast<unsigned long long>(a.have),
+        static_cast<unsigned long long>(a.need), player(p).money);
 }
 
 bool Engine::processing(AiPlayer& p) {
