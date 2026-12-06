@@ -2,9 +2,10 @@
 //
 // Open1602: the darkness over the map that the local player has not explored (Rules::map_visibility,
 // sim::Vision). An unexplored tile is drawn black; between the tiles the brightness runs smoothly
-// (the world renderer shades each tile's corners), so the edge is soft. An island the player discovers is not shown at
-// once: the darkness withdraws over it as a wave from the ship that found it, within about two seconds. With the fog of
-// war an explored tile the player does not see now is drawn half dark.
+// (the world renderer shades each tile's corners), so the edge is soft. Of an island the player sees what their ships
+// and units saw; once they know it as a whole (explored it, sim::Vision::knows), the darkness withdraws over the rest
+// as a wave from their nearest ship, within about two seconds. With the fog of war an explored tile the player does not
+// see now is drawn half dark.
 #pragma once
 
 #include <cstdint>
@@ -32,7 +33,7 @@ public:
         }
     }
     /// Once per frame, `now_ms` of a clock that runs while the game is shown: starts a wave for each
-    /// island the player discovered since the last call. The islands known at the first call after
+    /// island the player came to know as a whole since the last call. The islands known at the first call after
     /// set() show at once.
     void update(const sim::World& world, std::uint64_t now_ms);
 
@@ -65,7 +66,7 @@ private:
 
     const sim::Vision* m_vision = nullptr;
     sim::PlayerId m_player = sim::kNoPlayer;
-    std::vector<bool> m_known;  ///< islands discovered at the last update
+    std::vector<bool> m_known;  ///< islands known as a whole at the last update
     bool m_started = false;
     std::vector<Wave> m_waves;
     std::uint64_t m_now_ms = 0;

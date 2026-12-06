@@ -3,8 +3,10 @@
 // Open1602: how much of the map each human player sees (Rules::map_visibility). Every 500 ms of
 // game time the tiles a player sees now are stamped anew from their ships, units, towers, castles
 // and land (the ranges are values of the balance, [vision] of balance.toml), and
-// added to what they have explored. An island counts as explored as a whole once the player has
-// discovered it (a ship came close, WorldIsland::discovered_by), so only the sea is kept tile by tile.
+// added to what they have explored. Of an island a player sees only what their ships and units saw,
+// until they know it as a whole: once they explored it with a ship (WorldIsland::explored_by), have
+// a city there, or the settings show it to them (Rules::reveal; with Rules::reveal_resources, once
+// discovered).
 // With the fog of war each player also remembers the islands' tiles as they last saw them, and sees
 // another player's buildings in the fog as they were then.
 //
@@ -30,14 +32,18 @@ namespace o1602::sim {
 
 class Vision {
 public:
-    static constexpr std::uint16_t kStateVersion = 2;  ///< 2: the tiles remembered in the fog
+    static constexpr std::uint16_t kStateVersion = 3;  ///< 2: the tiles remembered in the fog; 3: islands known
     static constexpr std::uint32_t kPeriodMs = 500;    ///< game time between two updates
 
     /// Starts anew for `world` with `mode` and stamps what its human players see now. Players
-    /// added later are not tracked: they see the whole map.
-    void reset(const World& world, MapVisibility mode);
+    /// added later are not tracked: they see the whole map. The islands they discovered already
+    /// count as known as a whole. With `crops_known` (Rules::reveal_resources) there is nothing to
+    /// explore: an island is known as a whole once discovered.
+    void reset(const World& world, MapVisibility mode, bool crops_known = false);
     /// Stamps what each tracked player sees now and adds it to what they have explored.
     void update(const World& world);
+    /// The settings showed `island` to every player who discovered it (Rules::reveal): known as a whole.
+    void reveal(const World& world, std::uint16_t island);
 
     [[nodiscard]] bool active() const noexcept { return m_mode != MapVisibility::All; }
     [[nodiscard]] MapVisibility mode() const noexcept { return m_mode; }
@@ -48,6 +54,15 @@ public:
     /// Whether `player` has explored world tile (x, y). True for a player who is not tracked (a
     /// computer, a spectator, the whole map visible).
     [[nodiscard]] bool explored(const World& world, PlayerId player, std::uint32_t x, std::uint32_t y) const;
+    /// Whether `player` knows `island` as a whole; true for a player who is not tracked.
+    [[nodiscard]] bool knows(PlayerId player, std::uint16_t island) const noexcept {
+        return !tracks(player) || (island < m_layers[player].known.size() && m_layers[player].known[island]);
+    }
+    /// Whether `player`'s ships, units or land have seen world tile (x, y); false for a player who
+    /// is not tracked.
+    [[nodiscard]] bool sighted(PlayerId player, std::uint32_t x, std::uint32_t y) const noexcept {
+        return tracks(player) && bit(m_layers[player].explored, x, y);
+    }
     /// Whether `player` sees world tile (x, y) now: what they explored, and with the fog of war only
     /// what their ships, units and land see.
     [[nodiscard]] bool visible(const World& world, PlayerId player, std::uint32_t x, std::uint32_t y) const;
@@ -77,9 +92,12 @@ private:
         /// With the fog of war, by island: its tiles as last seen, row by row; empty until the
         /// player discovered it.
         std::vector<std::vector<MapCell>> seen;
+        std::vector<bool> known;  ///< by island: known as a whole
     };
-    /// Remembers what `player` sees now of the islands they discovered.
-    void remember(const World& world, Layer& layer, PlayerId player) const;
+    /// Marks the islands `player` now knows as a whole, and the rows they cover as changed.
+    void learn(const World& world, Layer& layer, PlayerId player, std::uint32_t& first, std::uint32_t& last) const;
+    /// Remembers what the layer's player sees now of the islands, and what they never saw as it is.
+    void remember(const World& world, Layer& layer) const;
 
     [[nodiscard]] bool bit(const Bits& bits, std::uint32_t x, std::uint32_t y) const noexcept {
         const std::size_t i = std::size_t{y} * m_width + x;
@@ -88,6 +106,7 @@ private:
     void stamp_circle(Bits& bits, std::int32_t cx, std::int32_t cy, std::int32_t radius) const;
 
     MapVisibility m_mode = MapVisibility::All;
+    bool m_crops_known = false;
     std::uint32_t m_width = 0;
     std::uint32_t m_height = 0;
     std::vector<Layer> m_layers;   ///< by player

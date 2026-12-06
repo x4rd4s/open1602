@@ -110,13 +110,63 @@ TEST_CASE("vision: unexplored, the sea around a ship is explored and stays so, a
     CHECK(v.explored(s.world, 0, 10, 10));
     CHECK(v.visible(s.world, 0, 10, 10));
     CHECK(v.explored(s.world, 0, 45, 10));
-    // An island tile counts with its island, not with the ship's circle.
+    // Of an island sailed past only what the ship saw, until the player explored it.
     s.ship().x = 58;
     s.ship().y = 22;
+    s.world.island(0).discover(0);  // as a ship coming close does
     v.update(s.world);
-    CHECK(!v.explored(s.world, 0, 61, 22));
-    s.world.island(0).discover(0);
+    CHECK(v.explored(s.world, 0, 61, 22));
+    CHECK(!v.explored(s.world, 0, 73, 31));
+    CHECK(!v.knows(0, 0));
+    const std::uint64_t before = v.revision();
+    s.world.island(0).explore(0);
+    v.update(s.world);
+    CHECK(v.knows(0, 0));
     CHECK(v.explored(s.world, 0, 73, 31));
+    CHECK(v.revision() == before + 1);  // the minimap draws the island anew
+    CHECK(v.changed_rows().first <= 20);
+    CHECK(v.changed_rows().second >= 31);
+}
+
+TEST_CASE(
+    "vision: an island is known as a whole with a city there, when the settings show it, or with its crops known") {
+    Sea s;
+    sim::Vision v;
+    v.reset(s.world, sim::MapVisibility::Explored);
+    s.world.island(0).discover(0);
+    v.update(s.world);
+    CHECK(!v.knows(0, 0));
+    CHECK(v.knows(1, 0));  // a computer player sees all
+    sim::City c;
+    c.island = 0;
+    c.owner = 0;
+    s.world.add_city(c);
+    v.update(s.world);
+    CHECK(v.knows(0, 0));
+
+    // Discovered when the game began (shown by the settings, or saved before): known.
+    sim::Vision shown;
+    shown.reset(s.world, sim::MapVisibility::Explored);
+    CHECK(shown.knows(0, 0));
+    // The settings show a founded city's island to those who discovered it.
+    Sea t;
+    shown.reset(t.world, sim::MapVisibility::Explored);
+    shown.reveal(t.world, 0);
+    CHECK(!shown.knows(0, 0));  // not discovered: not shown
+    t.world.island(0).discover(0);
+    shown.reveal(t.world, 0);
+    CHECK(shown.knows(0, 0));
+
+    // With the crops known from the start there is nothing to explore: discovered is known.
+    Sea u;
+    sim::Vision crops;
+    crops.reset(u.world, sim::MapVisibility::Explored, true);
+    u.world.island(0).explore(0);
+    crops.update(u.world);
+    CHECK(!crops.knows(0, 0));
+    u.world.island(0).discover(0);
+    crops.update(u.world);
+    CHECK(crops.knows(0, 0));
 }
 
 TEST_CASE("vision: with the fog of war only what the ships, units and land see now is visible") {
@@ -129,8 +179,10 @@ TEST_CASE("vision: with the fog of war only what the ships, units and land see n
     CHECK(v.explored(s.world, 0, 10, 10));
     CHECK(!v.visible(s.world, 0, 10, 10));
     CHECK(v.visible(s.world, 0, 40, 10));
-    // A discovered island is seen only where the player's land or units are.
+    // An explored island is seen only where the player's land or units are.
     s.world.island(0).discover(0);
+    s.world.island(0).explore(0);
+    v.update(s.world);
     CHECK(v.explored(s.world, 0, 65, 25));
     CHECK(!v.visible(s.world, 0, 65, 25));
     s.world.add_soldier(sim::make_soldier(65, 25, 0, 0, 0));
@@ -172,14 +224,19 @@ TEST_CASE("vision: the state is saved and loaded, a state of another world is re
     v.reset(s.world, sim::MapVisibility::Fog);
     s.ship().x = 40;
     v.update(s.world);
+    s.ship().x = 55;
+    s.ship().y = 22;
+    s.world.island(0).discover(0);  // sailed past, not explored: not known after loading either
+    v.update(s.world);
     annokit::core::ByteWriter out;
     v.save(out, s.world, s.buildings);
 
     sim::Vision back;
-    back.reset(s.world, sim::MapVisibility::Fog);  // the ship now at 40: 10, 10 neither seen nor explored
+    back.reset(s.world, sim::MapVisibility::Fog);  // the ship now at 55, 22: 10, 10 neither seen nor explored
     annokit::core::ByteReader in(out.data());
     REQUIRE(back.load(in, sim::Vision::kStateVersion, s.world, s.buildings).ok());
     CHECK(in.at_end());
+    CHECK(!back.knows(0, 0));
     for (std::uint32_t y = 0; y < s.world.height(); ++y) {
         for (std::uint32_t x = 0; x < s.world.width(); ++x) {
             CHECK(back.explored(s.world, 0, x, y) == v.explored(s.world, 0, x, y));
@@ -234,6 +291,28 @@ TEST_CASE("vision: in the fog an island's tiles are remembered as last seen, and
     v.update(s.world);
     REQUIRE(v.remembered(s.world, 0, 0, 5, 5) != nullptr);
     CHECK(v.remembered(s.world, 0, 0, 5, 5)->empty());
+}
+
+TEST_CASE("vision: in the fog what was never seen of an island shows as it is once the island is known") {
+    Sea s;
+    sim::Vision v;
+    v.reset(s.world, sim::MapVisibility::Fog);
+    s.ship().x = 55;
+    s.ship().y = 22;
+    s.world.island(0).discover(0);
+    v.update(s.world);
+    CHECK(v.explored(s.world, 0, 61, 22));
+    CHECK(!v.explored(s.world, 0, 71, 29));
+    s.ship().x = 10;
+    s.ship().y = 10;
+    s.world.island(0).map.set_top_cell(11, 9, sim::MapCell{});  // torn down where no one saw it
+    s.world.island(0).map.set_top_cell(2, 2, sim::MapCell{});   // and where the ship saw it
+    s.world.island(0).explore(0);
+    v.update(s.world);
+    REQUIRE(v.remembered(s.world, 0, 0, 11, 9) != nullptr);
+    CHECK(v.remembered(s.world, 0, 0, 11, 9)->empty());
+    REQUIRE(v.remembered(s.world, 0, 0, 2, 2) != nullptr);
+    CHECK(!v.remembered(s.world, 0, 0, 2, 2)->empty());  // as last seen
 }
 
 TEST_CASE("vision: a saved game continues with what was explored, the same on every computer") {

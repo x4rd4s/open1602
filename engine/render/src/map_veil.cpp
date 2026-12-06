@@ -33,7 +33,7 @@ void MapVeil::update(const sim::World& world, std::uint64_t now_ms) {
     m_known.resize(n, false);
     for (std::size_t i = 0; i < n; ++i) {
         const sim::WorldIsland& isl = world.islands()[i];
-        if (m_known[i] || !isl.discovered_by(m_player)) {
+        if (m_known[i] || !m_vision->knows(m_player, static_cast<std::uint16_t>(i))) {
             continue;
         }
         m_known[i] = true;
@@ -106,7 +106,7 @@ std::uint8_t MapVeil::brightness(const sim::World& world, std::uint32_t x, std::
     const int own = level(world, x, y);
     std::uint8_t b = kLevel[static_cast<std::size_t>(own)];
     if (const std::uint16_t island = world.cell(x, y).island;
-        own > 0 && island != sim::World::kSea && !m_waves.empty()) {
+        own > 0 && island != sim::World::kSea && !m_waves.empty() && !m_vision->sighted(m_player, x, y)) {
         b = std::min(b, std::max(wave(island, x, y), kWaveDark));
     }
     return b;

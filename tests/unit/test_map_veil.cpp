@@ -82,31 +82,49 @@ TEST_CASE("map veil: unexplored black, explored as it is") {
     CHECK(veil.explored(m.world, 50, 30));
 }
 
-TEST_CASE("map veil: a discovered island is revealed by a wave from the ship, the islands known at the start at once") {
+TEST_CASE("map veil: an explored island is revealed by a wave from the ship, the islands known at the start at once") {
     Map m;
     render::MapVeil veil;
     veil.set(&m.vision, 0);
     veil.update(m.world, 1000);
-    m.world.ships().front().x = 28;
-    m.world.ships().front().y = 21;
-    m.world.island(0).discover(0);
+    m.world.island(0).explore(0);
+    m.vision.update(m.world);
     veil.update(m.world, 2000);
     CHECK(veil.explored(m.world, 32, 21));
     // At first only a faint light, the side near the ship before the far side.
-    CHECK(veil.brightness(m.world, 31, 21) == render::MapVeil::kWaveDark);
-    veil.update(m.world, 3000);
-    const std::uint8_t near = veil.brightness(m.world, 31, 21);
-    const std::uint8_t far = veil.brightness(m.world, 34, 22);
+    CHECK(veil.brightness(m.world, 30, 20) == render::MapVeil::kWaveDark);
+    veil.update(m.world, 3500);  // the ship lies far off: the wave reaches the island late
+    const std::uint8_t near = veil.brightness(m.world, 30, 20);
+    const std::uint8_t far = veil.brightness(m.world, 35, 23);
     CHECK(near > far);
     veil.update(m.world, 2000 + render::MapVeil::kWaveMs + render::MapVeil::kFadeMs);
-    CHECK(veil.brightness(m.world, 31, 21) == 255);
-    CHECK(veil.brightness(m.world, 34, 22) == 255);
+    CHECK(veil.brightness(m.world, 30, 20) == 255);
+    CHECK(veil.brightness(m.world, 35, 23) == 255);
 
     // A game shown anew: what is discovered then shows at once.
     render::MapVeil fresh;
     fresh.set(&m.vision, 0);
     fresh.update(m.world, 0);
     CHECK(fresh.brightness(m.world, 32, 21) == 255);
+}
+
+TEST_CASE("map veil: of an island sailed past only what the ship saw shows, the wave leaves it bright") {
+    Map m;
+    render::MapVeil veil;
+    veil.set(&m.vision, 0);
+    veil.update(m.world, 1000);
+    m.world.ships().front().x = 25;
+    m.world.ships().front().y = 21;
+    m.world.island(0).discover(0);  // as a ship coming close does
+    m.vision.update(m.world);
+    veil.update(m.world, 2000);
+    CHECK(veil.brightness(m.world, 31, 21) == 255);
+    CHECK(veil.brightness(m.world, 35, 23) == 0);
+    m.world.island(0).explore(0);
+    m.vision.update(m.world);
+    veil.update(m.world, 3000);
+    CHECK(veil.brightness(m.world, 31, 21) == 255);  // seen before: no flicker
+    CHECK(veil.brightness(m.world, 35, 23) == render::MapVeil::kWaveDark);
 }
 
 TEST_CASE("map veil: the world renderer draws the unexplored black, the edge shaded softly") {

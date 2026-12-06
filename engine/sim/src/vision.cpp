@@ -117,8 +117,9 @@ std::vector<MapCell> top_cells(const IslandMap& map) {
 
 }  // namespace
 
-void Vision::reset(const World& world, MapVisibility mode) {
+void Vision::reset(const World& world, MapVisibility mode, bool crops_known) {
     m_mode = mode;
+    m_crops_known = crops_known;
     m_width = world.width();
     m_height = world.height();
     m_layers.clear();
@@ -131,9 +132,54 @@ void Vision::reset(const World& world, MapVisibility mode) {
         if (world.players()[p].role == PlayerRole::Human) {
             m_layers[p].explored.assign(words, 0);
             m_layers[p].visible.assign(words, 0);
+            m_layers[p].known.resize(world.islands().size());
+            for (std::size_t i = 0; i < world.islands().size(); ++i) {
+                m_layers[p].known[i] = world.islands()[i].discovered_by(static_cast<PlayerId>(p));
+            }
         }
     }
     update(world);
+}
+
+void Vision::learn(const World& world, Layer& layer, PlayerId player, std::uint32_t& first, std::uint32_t& last) const {
+    const std::size_t n = world.islands().size();
+    layer.known.resize(n);
+    std::vector<bool> settled(n, false);
+    for (const City& c : world.cities()) {
+        if (c.owner == player && c.island < n) {
+            settled[c.island] = true;
+        }
+    }
+    for (std::size_t i = 0; i < n; ++i) {
+        const WorldIsland& isl = world.islands()[i];
+        if (layer.known[i] || !(settled[i] || (m_crops_known ? isl.discovered_by(player) : isl.explored_by(player)))) {
+            continue;
+        }
+        layer.known[i] = true;
+        first = std::min(first, isl.y);
+        last = std::max(last, std::min(isl.y + isl.map.height(), m_height) - 1);
+    }
+}
+
+void Vision::reveal(const World& world, std::uint16_t island) {
+    if (!active() || island >= world.islands().size()) {
+        return;
+    }
+    const WorldIsland& isl = world.islands()[island];
+    bool changed = false;
+    for (std::size_t p = 0; p < m_layers.size(); ++p) {
+        Layer& layer = m_layers[p];
+        if (layer.explored.empty() || !isl.discovered_by(static_cast<PlayerId>(p))) {
+            continue;
+        }
+        layer.known.resize(world.islands().size());
+        changed |= !layer.known[island];
+        layer.known[island] = true;
+    }
+    if (changed) {
+        ++m_revision;
+        m_changed_rows = {isl.y, std::min(isl.y + isl.map.height(), m_height) - 1};
+    }
 }
 
 void Vision::stamp_circle(Bits& bits, std::int32_t cx, std::int32_t cy, std::int32_t radius) const {
@@ -236,8 +282,9 @@ void Vision::update(const World& world) {
             last = std::max(last, row_last);
         }
         if (fog) {
-            remember(world, layer, player);
+            remember(world, layer);
         }
+        learn(world, layer, player, first, last);
     }
     if (first <= last) {
         ++m_revision;
@@ -245,21 +292,22 @@ void Vision::update(const World& world) {
     }
 }
 
-void Vision::remember(const World& world, Layer& layer, PlayerId player) const {
+void Vision::remember(const World& world, Layer& layer) const {
     layer.seen.resize(world.islands().size());
     for (std::size_t i = 0; i < world.islands().size(); ++i) {
         const WorldIsland& isl = world.islands()[i];
-        if (!isl.discovered_by(player)) {
-            continue;
-        }
         std::vector<MapCell>& seen = layer.seen[i];
         if (seen.empty()) {
-            seen = top_cells(isl.map);  // discovered: the island shows as a whole, as it is now
+            seen = top_cells(isl.map);
             continue;
         }
+        // What the player never saw of an island they do not know yet stays as it is: so it
+        // shows as it is once they come to know the island.
+        const bool known = i < layer.known.size() && layer.known[i];
         for (std::uint32_t ly = 0; ly < isl.map.height(); ++ly) {
             for (std::uint32_t lx = 0; lx < isl.map.width(); ++lx) {
-                if (bit(layer.visible, isl.x + lx, isl.y + ly)) {
+                if (bit(layer.visible, isl.x + lx, isl.y + ly) ||
+                    (!known && !bit(layer.explored, isl.x + lx, isl.y + ly))) {
                     seen[std::size_t{ly} * isl.map.width() + lx] = isl.map.top(lx, ly);
                 }
             }
@@ -288,10 +336,7 @@ bool Vision::explored(const World& world, PlayerId player, std::uint32_t x, std:
         return true;
     }
     const std::uint16_t island = world.cell(x, y).island;
-    if (island != World::kSea) {
-        return world.islands()[island].discovered_by(player);
-    }
-    return bit(m_layers[player].explored, x, y);
+    return (island != World::kSea && knows(player, island)) || bit(m_layers[player].explored, x, y);
 }
 
 bool Vision::visible(const World& world, PlayerId player, std::uint32_t x, std::uint32_t y) const {
@@ -333,13 +378,17 @@ void Vision::save(annokit::core::ByteWriter& out, const World& world, const asse
                     write_cell(out, seen[k], buildings);
                 }
             }
+            out.u32(static_cast<std::uint32_t>(layer.known.size()));
+            for (const bool k : layer.known) {
+                out.boolean(k);
+            }
         }
     }
 }
 
 annokit::core::Status Vision::load(annokit::core::ByteReader& in, std::uint16_t version, const World& world,
                                    const assets::BuildingTable& buildings) {
-    if (version != 1 && version != kStateVersion) {
+    if (version < 1 || version > kStateVersion) {
         return damaged("version " + std::to_string(version));
     }
     const auto width = in.u32();
@@ -389,6 +438,27 @@ annokit::core::Status Vision::load(annokit::core::ByteReader& in, std::uint16_t 
                 }
             }
         }
+        if (version >= 3) {
+            const auto known = in.u32();
+            if (!known || (*known != 0 && *known != world.islands().size())) {
+                return damaged("known islands do not fit the world");
+            }
+            layer.known.resize(*known);
+            for (std::size_t i = 0; i < layer.known.size(); ++i) {
+                const auto k = in.u8();
+                if (!k || *k > 1) {
+                    return damaged("cut off");
+                }
+                layer.known[i] = *k != 0;
+            }
+        } else {
+            // Saved before: every discovered island was known as a whole.
+            const auto player = static_cast<PlayerId>(&layer - layers.data());
+            layer.known.resize(world.islands().size());
+            for (std::size_t i = 0; i < layer.known.size(); ++i) {
+                layer.known[i] = world.islands()[i].discovered_by(player);
+            }
+        }
     }
     m_width = *width;
     m_height = *height;
@@ -397,7 +467,7 @@ annokit::core::Status Vision::load(annokit::core::ByteReader& in, std::uint16_t 
         // A savegame without remembered tiles (version 1): the discovered islands as they are.
         for (std::size_t p = 0; p < m_layers.size(); ++p) {
             if (!m_layers[p].explored.empty()) {
-                remember(world, m_layers[p], static_cast<PlayerId>(p));
+                remember(world, m_layers[p]);
             }
         }
     }
