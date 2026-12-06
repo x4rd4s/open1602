@@ -1481,11 +1481,12 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
                 return;
             }
             // Open1602 (P3.2): an improved computer's colony on a vein of a ware it has no mine of
-            // mines it first, through the budget as any mine; its gold colonies grew other crops.
+            // mines it first, through the budget as any mine; its gold colonies grew other crops. Not
+            // a mine with no site left, which asked again only spends the stage's turns searching.
             if (rivals()) {
                 for (const ComputerSlot& k : slots()) {
-                    if (k.deposit != 0 && !p.present[k.number] && vein_on(p, c.island, k.deposit) &&
-                        need(p, k.number, 1)) {
+                    if (k.deposit != 0 && !p.present[k.number] && r.slots[k.number].fail_level < kNoSiteLevel &&
+                        vein_on(p, c.island, k.deposit) && need(p, k.number, 1)) {
                         return;
                     }
                 }
