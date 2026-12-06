@@ -461,8 +461,10 @@ void advance_volcanoes(World& world, const assets::BuildingTable& buildings, std
 LavaPoint lava_position(const LavaLump& p, std::uint64_t now_us) noexcept {
     double f = 0.0;
     if (p.leg_end_us > p.leg_start_us && now_us > p.leg_start_us) {
-        f = std::min(1.0,
-                     static_cast<double>(now_us - p.leg_start_us) / static_cast<double>(p.leg_end_us - p.leg_start_us));
+        f = static_cast<double>(now_us - p.leg_start_us) / static_cast<double>(p.leg_end_us - p.leg_start_us);
+        // A leg ending on the ground stops there; one in the air goes on a little (drawn between
+        // ticks), as its next leg starts where it ends.
+        f = std::min(f, p.grounded ? 1.0 : kMaxLegAhead);
     }
     constexpr double kScale = 1.0 / kOne;
     return LavaPoint{(static_cast<double>(p.x) + f * static_cast<double>(p.dx)) * kScale,
