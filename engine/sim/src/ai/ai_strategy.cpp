@@ -393,6 +393,7 @@ void Engine::plan_strategy(AiPlayer& p) {
     }
     st.goal = g;
     log_gold_goal(p);
+    log_gold_chain(p);
 }
 
 void Engine::log_gold_goal(AiPlayer& p) {
@@ -418,6 +419,40 @@ void Engine::log_gold_goal(AiPlayer& p) {
         static_cast<long long>(b.at(c, b.horizon)));
     const std::array<std::uint8_t, 1> gold{ware::kGold};
     log_colony_rates(p, gold);
+}
+
+void Engine::log_gold_chain(const AiPlayer& p) {
+    // P3.2, the log only: gold colonies were founded, yet the jewellery of the upper classes did not
+    // follow. Per city: its gold mines and what they make, gold brought in and shipped off by its
+    // own ships, its goldsmiths, and the jewellery made, asked for and eaten (per minute, 1/32 t).
+    if (!rivals() || !logging() || p.pirates) {
+        return;
+    }
+    if (m_gold_chain_logged.size() <= p.player) {
+        m_gold_chain_logged.resize(std::size_t{p.player} + 1, 0);
+    }
+    const std::uint64_t minute = now_ms() / kGoodsMinuteMs + 1;
+    if (m_gold_chain_logged[p.player] == minute) {
+        return;
+    }
+    m_gold_chain_logged[p.player] = minute;
+    for (const CityPlan& r : p.plans) {
+        const WareView gold = ware_view(p, ware::kGold, 1, r.island);
+        const WareView jewel = ware_view(p, ware::kJewellery, 1, r.island);
+        if (gold.producers == 0 && gold.stock == 0 && jewel.producers == 0 && jewel.stock == 0 && jewel.wanted == 0) {
+            continue;
+        }
+        const FlowTotals moved = goods_totals(m_world, GoodsScope{p.player, r.island}, ware::kGold, 1);
+        log(p,
+            "gold chain city %u/%u: gold mines %u working %u stock %llu made %llu shipped in %llu out %llu; "
+            "smiths %u working %u short %u jewellery stock %llu made %llu wanted %llu eaten %llu",
+            r.island, r.city, gold.producers, gold.working, static_cast<unsigned long long>(gold.stock),
+            static_cast<unsigned long long>(gold.made), static_cast<unsigned long long>(moved.of(GoodsFlow::ShippedIn)),
+            static_cast<unsigned long long>(moved.of(GoodsFlow::ShippedOut)), jewel.producers, jewel.working,
+            jewel.short_of_raw, static_cast<unsigned long long>(jewel.stock),
+            static_cast<unsigned long long>(jewel.made), static_cast<unsigned long long>(jewel.wanted),
+            static_cast<unsigned long long>(jewel.eaten));
+    }
 }
 
 void Engine::restructure(AiPlayer& p) {

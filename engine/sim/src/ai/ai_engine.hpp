@@ -536,6 +536,9 @@ public:
     void log_colony_rates(const AiPlayer& p, std::span<const std::uint8_t> crops);
     /// P3.2, the log only: the gold goal's colony against the budget and the patience rule.
     void log_gold_goal(AiPlayer& p);
+    /// P3.2, the log only: once a game minute, per city of an improved computer that mines,
+    /// stores, works or asks for gold or jewellery, the chain from the vein to the inhabitants.
+    void log_gold_chain(const AiPlayer& p);
     /// P2.8: what the colony stage (stage::kColony) of a city on `island` with plan `r` (its land,
     /// its slot counts) builds over `minutes` minutes, entry by entry in the handler's order, each at
     /// the first minute the projected gold pays for it. A candidate island takes a plan of its own.
@@ -1968,6 +1971,7 @@ private:
     /// P3.2, the log only: the game minute each player's gold paths were last logged in.
     std::vector<std::uint64_t> m_gold_logged;
     std::vector<std::uint64_t> m_gold_goal_logged;
+    std::vector<std::uint64_t> m_gold_chain_logged;
     /// Why need_shipyard() builds no yard: the last reason logged per player (only the log).
     enum class YardWait : std::uint8_t {
         Unlogged,
