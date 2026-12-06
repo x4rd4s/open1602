@@ -672,7 +672,7 @@ MissionCheck check_mission(const World& world, const assets::BuildingTable& buil
     }
     check.achieved = a;
     check.won = (required & ~a) == 0;
-    // Loss conditions (rt + 0x04).
+    // Loss conditions.
     if ((m->losses & loss::kProtectedCity) != 0) {
         bool kept = false;
         for (std::size_t i = 0; i < world.cities().size() && !kept; ++i) {

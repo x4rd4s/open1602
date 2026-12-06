@@ -43,7 +43,7 @@ bool asks_for_main_raw(const assets::BuildingType& b, const Production& p) noexc
         case prod::kPasture:
         case prod::kMarket:
         case prod::kKontor:
-        case prod::kKlinik:  // (kinds 0x16, 0x1A: only if the city has money, +0x1FE - checked by the logistics)
+        case prod::kKlinik:  // (kinds 0x16, 0x1A: only if the city has money - checked by the logistics)
         case prod::kBrunnen:
         case prod::kHaupt:
             return true;

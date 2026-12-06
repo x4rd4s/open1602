@@ -998,7 +998,7 @@ void MainMenu::refresh_mission() {
         }
         p.set_text(kChoiceLabel + k, label);
         p.set_selected(kChoice + k, digits[i] == m_variant);
-        // Locked parts are faded (gadget +0x19 bit 4), not greyed; clicks on them are ignored below.
+        // Locked parts are faded, not greyed; clicks on them are ignored below.
         p.set_faded(kChoice + k, i > campaign_parts_open(s));
     }
     p.set_text(kBriefing, m_briefing);

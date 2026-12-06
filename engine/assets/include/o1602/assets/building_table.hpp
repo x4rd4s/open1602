@@ -38,30 +38,30 @@ struct BuildingType {
     std::int32_t anim_time = 0;    ///< AnimTime: frame duration (TIMENEVER = 0 = static)
     std::uint32_t anim_frame = 0;  ///< AnimFrame: initial global frame
     std::int32_t posoffs = 0;      ///< Posoffs: elevation in pixels at full zoom (land 20, sea 0)
-    /// Einhoffs (record +0x18, float): height of the building in half tile widths. Status icons and
+    /// Einhoffs (float): height of the building in half tile widths. Status icons and
     /// other symbols hover at this height above the building's centre.
     double icon_height = 0.0;
     bool high = false;         ///< Highflg: drawn in the second (high) pass of a row
     bool draw_ground = false;  ///< Grundflg: draw the ground tile below first
-    /// Tuerflg (record +0x6A bit 0): the door is the middle tile of one edge instead of the centre
+    /// Tuerflg: the door is the middle tile of one edge instead of the centre
     /// tile; figures leave and enter there.
     bool door_on_edge = false;
-    /// Wegspeed (record +0x58): how fast figures walk on this tile, per figure speed type (FIGUR
+    /// Wegspeed: how fast figures walk on this tile, per figure speed type (FIGUR
     /// Speedtyp: 0 carriers, 1 soldiers, 2 carts and riders, 3 other). Stored like the original as
     /// value * 32 / 100 (32 = 100 % = full speed, larger is slower), at most 126.
     std::array<std::uint8_t, 4> walk_speed{32, 32, 32, 32};
-    /// PlaceFlg (record +0x6A bit 2): may stand outside every city (the Kontor that founds one;
+    /// PlaceFlg: may stand outside every city (the Kontor that founds one;
     /// terrain such as meadows).
     bool place_outside = false;
-    /// Strandflg (record +0x6A bit 5): stands at the coast with its long side to the beach (Kontor).
+    /// Strandflg: stands at the coast with its long side to the beach (Kontor).
     bool coastal = false;
-    /// Ausbauflg (record +0x6A bit 6): replaces a building of the same KreuzBase family in place
+    /// Ausbauflg: replaces a building of the same KreuzBase family in place
     /// (Kontor I to IV, deep mine, Weberei, stone walls).
     bool upgrade = false;
-    /// Destroyflg (record +0x6A bit 7): a destroyed building (destroyed Kontor or market), also
+    /// Destroyflg: a destroyed building (destroyed Kontor or market), also
     /// set on beach terrain and beach ruins (their rotation is taken from the ground layer).
     bool destroyed = false;
-    /// Strandoff, Mundoff (record +0x67, +0x68): records to the beach variant and, on a river
+    /// Strandoff, Mundoff: records to the beach variant and, on a river
     /// mouth, further on to its variant (walls and towers on the beach).
     std::uint8_t beach_offset = 0;
     std::uint8_t mouth_offset = 0;
@@ -69,68 +69,67 @@ struct BuildingType {
     /// (its costs are paid), kNoRecord for everything else.
     static constexpr std::uint32_t kNoRecord = 0xFFFFFFFFU;
     std::uint32_t land_record = kNoRecord;
-    /// Randwachs (record +0x40, value * 128 / 100): how well crops grow on this ground, 128 =
+    /// Randwachs (value * 128 / 100): how well crops grow on this ground, 128 =
     /// the island's full fertility; the default 100 gives 128.
     std::uint8_t edge_growth = 128;
     std::uint32_t build_gfx = 0;   ///< Baugfx: icon in the build menu
     std::int32_t kreuz_base = 0;   ///< KreuzBase: related base record (e.g. road crossings)
     std::uint16_t rand_count = 0;  ///< RandAnz: number of random variants
     std::uint16_t rand_add = 0;    ///< RandAdd: sprite distance between variants
-    /// HAUS_PRODTYP/Rauchfignr: figures shown on the building (record +0x41): smoke of workshops,
+    /// HAUS_PRODTYP/Rauchfignr: figures shown on the building: smoke of workshops,
     /// flags of warehouses (KONTOR) and markets (MARKT), the market jugglers. 0 = none.
     std::array<std::uint16_t, 2> attached_figures{};
     /// HAUS_PRODTYP/Maxlager: goods the building holds until a carrier collects them, in 1/32 t
-    /// (the original multiplies the cod value by 32 when loading, record +0x30).
+    /// (the original multiplies the cod value by 32 when loading).
     std::uint32_t max_stock = 0;
     /// HAUS_PRODTYP/Ware, Rohstoff, Workstoff: goods produced and consumed (ware numbers of
-    /// haeuser.cod, record +0x21..+0x23; 0 = none).
+    /// haeuser.cod; 0 = none).
     std::uint8_t ware = 0;
     std::uint8_t raw_ware = 0;
     std::uint8_t raw2_ware = 0;
-    /// HAUS_PRODTYP/Prodmenge, Rohmenge, Workmenge: goods per cycle in 1/32 t (record +0x24,
-    /// +0x26, +0x28; the original multiplies by 32 when loading).
+    /// HAUS_PRODTYP/Prodmenge, Rohmenge, Workmenge: goods per cycle in 1/32 t (the
+    /// original multiplies by 32 when loading).
     std::uint32_t produce_amount = 0;
     std::uint32_t raw_amount = 0;
     std::uint32_t raw2_amount = 0;
-    /// HAUS_PRODTYP/Interval: game seconds per cycle at full rate (record +0x3A).
+    /// HAUS_PRODTYP/Interval: game seconds per cycle at full rate.
     std::uint32_t interval = 0;
-    /// HAUS_PRODTYP/Figurnr, Figuranz: carriers or workers of the building (record +0x3C, +0x3E).
+    /// HAUS_PRODTYP/Figurnr, Figuranz: carriers or workers of the building.
     std::uint16_t worker_figure = 0;
     std::uint8_t worker_count = 0;
-    /// HAUS_PRODTYP/Radius (record +0x20): catchment radius in tiles. Carriers, carts and workers
+    /// HAUS_PRODTYP/Radius: catchment radius in tiles. Carriers, carts and workers
     /// never leave this circle around the building.
     std::uint8_t radius = 0;
-    /// HAUS_PRODTYP/Maxnorohst: cycles without raw material before the building reports a shortage
-    /// (record +0x36).
+    /// HAUS_PRODTYP/Maxnorohst: cycles without raw material before the building reports a shortage.
     std::uint32_t max_idle_cycles = 0;
-    /// HAUS_PRODTYP/LagAniFlg (record +0x47 bit 2): the animation frame shows how full the
+    /// HAUS_PRODTYP/LagAniFlg: the animation frame shows how full the
     /// building's store is instead of running (forester, stonemason).
     bool stock_animation = false;
-    /// HAUS_PRODTYP/Anicontflg (record +0x47 bit 0): when the building stops, its animation stays
+    /// HAUS_PRODTYP/Anicontflg: when the building stops, its animation stays
     /// at the current frame instead of jumping back to the first (grain mill).
     bool continuous_animation = false;
-    /// HAUS_PRODTYP/Doerrflg (record +0x47 bit 3): the withered state of a field or plantation.
+    /// HAUS_PRODTYP/Doerrflg: the withered state of a field or plantation.
     bool withered = false;
-    /// HAUS_PRODTYP/Erzbergnr (record +0x3F): 0 deep mine (ERZBERG_GROSS), 1 small mine
+    /// HAUS_PRODTYP/Erzbergnr: 0 deep mine (ERZBERG_GROSS), 1 small mine
     /// (ERZBERG_KLEIN). Only mines with 0 dig on in a big vein below 120 t.
     std::uint8_t ore_mountain = 0;
-    /// Nativflg (HAUS_PRODTYP, record +0x47 bit 4): a building of the natives; a city whose centre
+    /// Nativflg (HAUS_PRODTYP): a building of the natives; a city whose centre
     /// stands on one belongs to the natives.
     bool native = false;
-    /// HAUS_PRODTYP/BGruppe (record +0x2E): class of inhabitants of a house (WOHNUNG), index into
+    /// HAUS_PRODTYP/BGruppe: class of inhabitants of a house (WOHNUNG), index into
     /// BuildingTable::resident_classes().
     std::uint8_t resident_class = 0;
-    /// HAUS_PRODTYP/Bauinfra (record +0x2F): unlock level a player needs to build it (INFRA_*
+    /// HAUS_PRODTYP/Bauinfra: unlock level a player needs to build it (INFRA_*
     /// number, BuildingTable::infra_levels()); 0 = always.
     std::uint8_t infra = 0;
-    /// HAUS_PRODTYP/Arbeiter (record +0x34): workers (city statistics).
+    /// HAUS_PRODTYP/Arbeiter: workers (city statistics).
     std::uint16_t workers = 0;
-    /// Bausample (record +0x5E): WAV_* number of the sound when it is built, 0 = none.
+    /// Bausample: WAV_* number of the sound when it is built, 0 = none.
     std::uint16_t build_sound = 0;
     /// Open1602's own (own_buildings.toml `service`): the service of a public building of a kind of
     /// its own that houses in its reach get (public_building::own), 0 for that of its kind.
     ServiceBits own_service = 0;
-    /// HAUS_BAUKOST: what building costs (goods in 1/32 t, record +0x4C..+0x54).
+    /// HAUS_BAUKOST: what building costs (goods in 1/32 t).
     struct BuildCost {
         std::uint32_t tools = 0;    ///< Werkzeug
         std::uint32_t wood = 0;     ///< Holz
@@ -139,21 +138,21 @@ struct BuildingType {
         std::int32_t money = 0;     ///< Money
     };
     BuildCost build_cost;
-    /// HAUS_PRODTYP/Kosten: running costs in gold per minute while switched on (first value,
-    /// record +0x2C) and switched off (second value, +0x2A).
+    /// HAUS_PRODTYP/Kosten: running costs in gold per minute while switched on (first value)
+    /// and switched off (second value).
     std::uint32_t running_cost = 0;
     std::uint32_t idle_cost = 0;
-    /// Maxenergy (record +0x64, value * 32): hit points against combat damage (1/32 HP); without
+    /// Maxenergy (value * 32): hit points against combat damage (1/32 HP); without
     /// it the first hit destroys the building.
     std::uint32_t max_health = 0;
-    /// NoShotFlg (record +0x6A bit 4): blocks shots and the line of sight of soldiers.
+    /// NoShotFlg: blocks shots and the line of sight of soldiers.
     bool blocks_shots = false;
-    /// HAUS_PRODTYP/Maxware (record +0x45): training places of a castle, wares a pirate Kontor sells.
+    /// HAUS_PRODTYP/Maxware: training places of a castle, wares a pirate Kontor sells.
     std::uint8_t max_wares = 0;
-    /// Second Maxware value (record +0x46): wares a Kontor of a computer player buys at most (the
+    /// Second Maxware value: wares a Kontor of a computer player buys at most (the
     /// first is what it sells at most).
     std::uint8_t max_wares2 = 0;
-    /// Ruinenr (record +0x66): what remains when the building is destroyed (RUINE_*, 0xFF = nothing).
+    /// Ruinenr: what remains when the building is destroyed (RUINE_*, 0xFF = nothing).
     std::uint8_t ruin = 0xFF;
     /// Growing records (HAUS_PRODTYP Kind ROHSTWACHS): growth class 0..31. One growth stage lasts
     /// 40 s + 7 s * class; the original converts Interval / AnimAnz into the class after loading.

@@ -157,10 +157,10 @@ public:
     /// Hidden and not clickable, or both undone: what the original's windows do with gadgets that
     /// do not apply (hidden ones would still answer the mouse).
     void set_visible(std::int32_t id, bool on);
-    /// Greyed (gadget +0x19 bit 3): drawn as usual with black over every second pixel,
+    /// Greyed: drawn as usual with black over every second pixel,
     /// of the picture's shape for a graphic, of the rectangle for the others. Still clickable.
     void set_disabled(std::int32_t id, bool on);
-    /// Faded (+0x19 bit 4): a graphic, fill or bar drawn in its own colours on every
+    /// Faded: a graphic, fill or bar drawn in its own colours on every
     /// second pixel only, the background showing through the others; texts unchanged. Still clickable. The original
     /// fades the locked parts of a campaign and the Kontor's trade buttons without a ware.
     void set_faded(std::int32_t id, bool on);

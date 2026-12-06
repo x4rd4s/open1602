@@ -54,7 +54,7 @@ enum class AnimKind : std::uint8_t {
     JumpTo = 3,   ///< continue with next[0]
 };
 
-/// One ANIM object of a figure (0x1E bytes per animation in the original, figure record + 0x60).
+/// One ANIM object of a figure (0x1E bytes per animation in the original).
 struct FigureAnim {
     AnimKind kind = AnimKind::None;
     std::uint32_t offset = 0;        ///< AnimOffs: first sprite relative to the figure's Gfx
@@ -87,36 +87,36 @@ struct FigureType {
     std::uint32_t gfx = 0;  ///< first sprite in its sheet
     FigureSheet sheet = FigureSheet::Stadtfld;
     std::uint32_t rotate = 0;               ///< sprite distance per direction step
-    std::array<std::int32_t, 2> posoffs{};  ///< [0]: vertical offset in pixels at full zoom (record +0x0C)
+    std::array<std::int32_t, 2> posoffs{};  ///< [0]: vertical offset in pixels at full zoom
     /// Fahnoffs: flag position on ships/buildings. [1] distance along the ship axis and [2] height,
     /// both in tile units (height in half tile widths). Presentation only, so floating point.
     std::array<double, 3> fahnoffs{};
     std::uint32_t shadow = 0;    ///< Schatten: figure number of the shadow, 0 = none
     std::uint32_t bow_wave = 0;  ///< Bugfignr (ships, the same slot +0x44): bow wave figure, 0 = none
-    FigureSound shot_sound;      ///< Shotsample (+0x4C, +0x2F): when it fires
-    FigureSound hit_sound;       ///< Hitsample (+0x42, +0x2E): where its shot or blow lands
-    /// Speed (record +0x10, the original stores Speed * 0.0001): walking speed. On a tile with
+    FigureSound shot_sound;      ///< Shotsample: when it fires
+    FigureSound hit_sound;       ///< Hitsample: where its shot or blow lands
+    /// Speed (the original stores Speed * 0.0001): walking speed. On a tile with
     /// Wegspeed w (32 = road) a figure covers 0.16 * speed / w tiles per second.
     std::uint32_t speed = 0;
-    /// Speedtyp (record +0x2C): which of the four Wegspeed values of a tile applies.
+    /// Speedtyp: which of the four Wegspeed values of a tile applies.
     std::uint8_t speed_type = 0;
-    /// Maxtrag (record +0x36): goods the figure carries, in 1/32 t.
+    /// Maxtrag: goods the figure carries, in 1/32 t.
     std::uint32_t max_carry = 0;
-    /// Worktime (record +0x14): game milliseconds of one work step (harvesting a field, ...).
+    /// Worktime: game milliseconds of one work step (harvesting a field, ...).
     std::uint32_t work_time_ms = 0;
     /// Ship data, zero for other figures.
     struct ShipData {
-        std::uint8_t cargo_slots = 0;    ///< Maxware (+0x38): holds of 50 t each
-        std::uint8_t max_cannons = 0;    ///< Maxkanon (+0x3A)
-        std::uint32_t max_health = 0;    ///< Maxenergy (+0x3C), in 1/32
-        std::uint32_t hit = 0;           ///< Hitpoint (+0x3E): damage of one shot, in 1/32
-        std::uint32_t shot_radius = 0;   ///< Shotradius (+0x4A): range in tiles
-        std::uint32_t shot_ms = 0;       ///< Shottime (+0x50): time between two shots
-        std::uint32_t turn_ms = 0;       ///< Drehtime (+0x18): one 45 degree step
-        std::uint32_t sink_ms = 0;       ///< Stirbtime (+0x1C): sinking
-        std::uint32_t price = 0;         ///< Preis (+0x54): value of the ship (computer players, sales)
-        std::uint8_t build_ware = 0;     ///< Rohstoff (+0x31): material a shipyard builds it from
-        std::uint32_t build_amount = 0;  ///< Rohmenge (+0x32): that material in 1/32 t
+        std::uint8_t cargo_slots = 0;    ///< Maxware: holds of 50 t each
+        std::uint8_t max_cannons = 0;    ///< Maxkanon
+        std::uint32_t max_health = 0;    ///< Maxenergy, in 1/32
+        std::uint32_t hit = 0;           ///< Hitpoint: damage of one shot, in 1/32
+        std::uint32_t shot_radius = 0;   ///< Shotradius: range in tiles
+        std::uint32_t shot_ms = 0;       ///< Shottime: time between two shots
+        std::uint32_t turn_ms = 0;       ///< Drehtime: one 45 degree step
+        std::uint32_t sink_ms = 0;       ///< Stirbtime: sinking
+        std::uint32_t price = 0;         ///< Preis: value of the ship (computer players, sales)
+        std::uint8_t build_ware = 0;     ///< Rohstoff: material a shipyard builds it from
+        std::uint32_t build_amount = 0;  ///< Rohmenge: that material in 1/32 t
         /// Open1602: how much a full load slows the ship, in percent of the original's slowdown
         /// (figures.toml `load_slowdown`).
         std::uint8_t load_slowdown = 100;
@@ -124,14 +124,14 @@ struct FigureType {
     ShipData ship;
     /// Fighting values of soldiers, towers and ships.
     struct Combat {
-        std::uint32_t max_health = 0;     ///< Maxenergy (+0x3C), 1/32 HP
-        std::uint32_t hit = 0;            ///< Hitpoint (+0x3E): damage at full health, 1/32 HP (truncated)
-        std::uint32_t range8 = 0;         ///< Shotradius (+0x4A) in 1/8 tile
-        std::uint32_t hit_delay_ms = 0;   ///< Shottime (+0x50): from the shot to the hit
-        std::uint32_t die_ms = 2500;      ///< Stirbtime (+0x1C): death animation or sinking
-        std::uint8_t max_step = 1;        ///< Maxstepcnt (+0x2D): cells per run
-        std::uint8_t weapon_ware = 0;     ///< Rohstoff (+0x31): weapons a castle needs for the unit
-        std::uint32_t weapon_amount = 0;  ///< Rohmenge (+0x32), 1/32 t
+        std::uint32_t max_health = 0;     ///< Maxenergy, 1/32 HP
+        std::uint32_t hit = 0;            ///< Hitpoint: damage at full health, 1/32 HP (truncated)
+        std::uint32_t range8 = 0;         ///< Shotradius in 1/8 tile
+        std::uint32_t hit_delay_ms = 0;   ///< Shottime: from the shot to the hit
+        std::uint32_t die_ms = 2500;      ///< Stirbtime: death animation or sinking
+        std::uint8_t max_step = 1;        ///< Maxstepcnt: cells per run
+        std::uint8_t weapon_ware = 0;     ///< Rohstoff: weapons a castle needs for the unit
+        std::uint32_t weapon_amount = 0;  ///< Rohmenge, 1/32 t
         std::uint16_t hit_figure = 0;     ///< Hitfignr: effect at the target
         std::uint16_t shot_figure = 0;    ///< Shotfignr: smoke at the shooter
     };

@@ -62,7 +62,7 @@ struct Relation {
     /// Open1602: an alliance (only with improved computers, not Rules::bugs.classic_ai). Allies are
     /// at peace; breaking the peace ends it.
     Treaty alliance = Treaty::None;
-    /// The original's +0xF4: when war was last declared on a. As in the original, only a's own
+    /// When war was last declared on a. As in the original, only a's own
     /// entry relation(a, a) is written; the pair entries keep what a savegame brought. Nothing
     /// reads it; it is kept for the savegame round trip.
     std::uint64_t war_time_ms = 0;
@@ -174,7 +174,7 @@ private:
     std::vector<Relation> m_pairs;  ///< a * count + b
     Relation m_scratch;             ///< what relation() gives for a pair that does not exist
     std::vector<std::array<DiplomacyEvent, kEvents>> m_events;
-    std::vector<PlayerId> m_blamed;  ///< the original's +0x81: last player who destroyed a's Kontor/market
+    std::vector<PlayerId> m_blamed;  ///< last player who destroyed a's Kontor/market
     EventBuffer<DiplomacyNotice> m_notices;
 };
 

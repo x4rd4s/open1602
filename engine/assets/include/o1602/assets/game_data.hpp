@@ -248,7 +248,7 @@ inline constexpr std::uint32_t kMonumentMinInhabitants = 200;
 inline constexpr std::size_t kMonumentFirstClass = 2;
 }  // namespace scoring
 
-/// HAUS Kind values (record +0x04).
+/// HAUS Kind values.
 namespace kind {
 inline constexpr std::int32_t kRoad = 1;
 inline constexpr std::int32_t kGate = 3;

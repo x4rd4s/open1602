@@ -495,7 +495,7 @@ void Logistics::begin_step(Walker& w) {
     const bool diagonal = next.x != w.tile.x && next.y != w.tile.y;
     w.length = diagonal ? kDiagonalUnits : kTileUnits;
     w.progress = 0;
-    // The pace is set by the tile the step starts on (sets +0x0F at every run).
+    // The pace is set by the tile the step starts on (set again at every run).
     const assets::FigureType* fig = m_figures->get(w.figure);
     std::uint8_t ws = 32;
     const IslandMap& map = m_world->islands()[w.island].map;
@@ -1019,7 +1019,7 @@ void Logistics::deliver(Walker& w) {
         city->goods[w.ware] += added;
         city->book(w.ware, GoodsFlow::Lost, w.load - added);
         if (hb->type->prod_kind == static_cast<std::int32_t>(ProductionKind::Markt)) {
-            // The market counts deliveries for its stalls (-> +0x10).
+            // The market counts deliveries for its stalls.
             home.produced = clamp_u16(home.produced + added);
         }
         m_stats.goods_collected += added;

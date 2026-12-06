@@ -381,7 +381,7 @@ void Panel::draw_gadget(std::vector<DrawItem>& out, std::size_t index, std::uint
     // Draw position: trunc((Pos + Posoffs + 0.5) * scale) plus the slider's offset.
     std::int32_t x = to_pixels(g.pos[0] + g.offset[0], k);
     std::int32_t y = to_pixels(g.pos[1] + g.offset[1], k);
-    // Only along the slider's own axes (Slidhorflg 0x40, Slidverflg 0x80 at +0x19).
+    // Only along the slider's own axes (Slidhorflg, Slidverflg).
     if (g.slider_x) {
         x += trunc_scaled((s.slider[0] + g.slider_offset[0]) * k);
     }

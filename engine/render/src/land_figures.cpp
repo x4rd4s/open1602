@@ -140,7 +140,7 @@ std::uint16_t crop_cut(const sim::World& world, const assets::BuildingTable& bui
     constexpr std::int32_t kGrowing = assets::prod::kGrowing;
     constexpr std::int32_t kQuarry = assets::prod::kQuarry;
     if (b->prod_kind == kGrowing) {
-        // The crop is the ware of the ripe record that follows the growing one (HAUS + 0xA9).
+        // The crop is the ware of the ripe record that follows the growing one.
         const assets::BuildingType* ripe = buildings.by_record(b->record + 1);
         return growing_cut(ripe != nullptr ? ripe->ware : 0, cell.anim_phase);
     }

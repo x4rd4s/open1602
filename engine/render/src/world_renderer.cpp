@@ -390,7 +390,7 @@ bool ship_sprites(const sim::Ship& ship, const sim::World& world, const WorldVie
     out.row = floor_div(depth - 1, static_cast<std::int32_t>(hh));
 
     // Hull: sprite = Gfx + ((direction + 2 * view rotation) & 7) * Rotate, centred,
-    // bottom at Y + Posoffs[0] * w/64 (field +0x0C of the figure record).
+    // bottom at Y + Posoffs[0] * w/64.
     const std::uint32_t dir = (ship.direction + 2U * rw.rotation) & 7U;
     // From SHIP.BSH, or from the terrain sheet for a ship drawn with a package's image (figure_looks.hpp).
     const std::uint32_t hull_base =

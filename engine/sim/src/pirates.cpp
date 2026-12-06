@@ -293,7 +293,7 @@ void Fleet::pirate_choose(Ship& ship) {
     ship.held = false;
     ship.repairing = false;
     // Prey are ships (no carts) that have not surrendered: a ship under the white flag is left
-    // alone, and so is a player who has no other (kinds 1-3 without flag +0x11 bit 4).
+    // alone, and so is a player who has no other (kinds 1-3 without that player flag).
     const auto is_prey = [](const Ship& s) { return !s.sinking && !s.cart() && !s.held; };
     if ((random.next() & 3U) == 0) {
         // A player the pirates do not like, with a ship.

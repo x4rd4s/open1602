@@ -105,7 +105,7 @@ struct IslandHeader {
     std::uint8_t climate = 0;                     ///< 0 Nord, 1 Sued (2, 3 name Nord and Sued again)
     bool stored_complete = false;                 ///< all tiles are stored, no template needed
 
-    /// Ore and gold deposits (INSEL5 +0x1C, 8 bytes each, count at +0x1A; island record +0x20).
+    /// Ore and gold deposits (INSEL5 +0x1C, 8 bytes each, count at +0x1A).
     struct Deposit {
         std::uint8_t ware = 0;  ///< 2 iron ore, 3 gold
         std::uint16_t x = 0;    ///< origin tile of the mountain it lies in (one byte in the original's)
@@ -135,7 +135,7 @@ struct IslandHeader {
     std::uint32_t discovered = 0;
     bool curse_pending = false;
     /// Volcano craters: INSEL5 +0x17 count (at most 2), entries of 8 bytes
-    /// at +0x3C (island record +0x30): [1] x, [2] y = origin of the volcano mountain, [6..7] lava
+    /// at +0x3C: [1] x, [2] y = origin of the volcano mountain, [6..7] lava
     /// throws left of a running eruption. +0x03 bit 2: a volcano of the island has erupted.
     struct Crater {
         std::uint8_t x = 0;

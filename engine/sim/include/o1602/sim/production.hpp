@@ -55,7 +55,7 @@ struct Production {
     /// the productivity the building window shows. Both are halved when the window exceeds 239 s.
     std::uint16_t produced = 0;
     std::uint16_t elapsed = 0;  ///< length of the statistics window
-    /// Part of `stock` promised to carriers and carts on their way (entry +0x06, not saved: 0
+    /// Part of `stock` promised to carriers and carts on their way (not saved: 0
     /// after loading).
     std::uint16_t reserved = 0;
 

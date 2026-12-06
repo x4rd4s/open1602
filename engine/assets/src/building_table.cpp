@@ -119,7 +119,7 @@ annokit::core::Result<BuildingTable> BuildingTable::from_cod(const cod::Document
         b.build_sound = static_cast<std::uint16_t>(std::clamp(r.integer("Bausample"), 0, 0xFFFF));
         b.beach_offset = static_cast<std::uint8_t>(std::clamp(r.integer("Strandoff"), 0, 255));
         b.mouth_offset = static_cast<std::uint8_t>(std::clamp(r.integer("Mundoff"), 0, 255));
-        // Stored as value * 128 / 100 (record +0x40).
+        // Stored as value * 128 / 100.
         b.edge_growth = static_cast<std::uint8_t>(
             std::clamp(std::clamp(r.integer("Randwachs", 0, 100), 0, 200) * 128 / 100, 0, 255));
         if (r.field("Randwachs") == nullptr && b.kind == kind::kGround) {
