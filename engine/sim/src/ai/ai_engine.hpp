@@ -1265,6 +1265,9 @@ private:
     [[nodiscard]] bool service_gap(const City& c, const ComputerSlot& def) const;
     bool need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool cov);
     bool processing(AiPlayer& p);
+    /// Improved computers: the maker of a good of the next class the city has none of while its
+    /// cities will lack the good once the houses rise (goods_ahead), unless another order plans it.
+    bool next_class_makers(AiPlayer& p);
     bool iron_tools(AiPlayer& p);
     bool weapons(AiPlayer& p);
     bool luxury(AiPlayer& p, std::uint32_t n, bool exclusive);

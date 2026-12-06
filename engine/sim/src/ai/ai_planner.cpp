@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "ai_engine.hpp"
+#include "ai_stage.hpp"
 #include "ai_tables.hpp"
 #include "ai_view.hpp"
 
@@ -3419,6 +3420,45 @@ bool Engine::processing(AiPlayer& p) {
             const bool asked = need(p, k->number, want);
             if (asked || classic()) {
                 return asked;
+            }
+        }
+    }
+    return rivals() && next_class_makers(p);
+}
+
+bool Engine::next_class_makers(AiPlayer& p) {
+    // Open1602 (P3.2): the maker of a good the next class asks for, while the city has none and its
+    // cities will use more of the good than they make once the houses rise (goods_ahead). The
+    // stage orders name some makers only in the stage of that class (the original's goldsmith and
+    // tailor come with the aristocrats), so the merchants that had to rise for them went without
+    // the goods they rise by, and a city too small for that stage never had them at all. Not the
+    // producers another order plans already: workshops (processing), fields (luxury), mines.
+    const City* c = current_city(p);
+    const CityPlan* r = current_plan(p);
+    if (c == nullptr || r == nullptr) {
+        return false;
+    }
+    const NextStage s = next_stage(m_world.houses(), m_buildings, *c);  // ai-view: eigen: its own city's houses
+    const auto n = static_cast<std::size_t>(s.cls) + 1;
+    const auto& classes = m_buildings.resident_classes();
+    if (s.top || n >= classes.size()) {
+        return false;
+    }
+    for (const assets::ResidentClass::Need& need_of : classes[n].needs) {
+        const std::uint8_t w = need_of.ware;
+        if (w == m_buildings.food_ware() || goods_ahead(p.player, w) == 0) {
+            continue;
+        }
+        for (const ComputerSlot& k : slots()) {
+            if (k.kind != ComputerSlot::Kind::Producer || k.ware != w || k.process_rank != 0 || k.field != 0 ||
+                k.deposit != 0 || r->slots[k.number].count != 0) {
+                continue;
+            }
+            if (need(p, k.number, 1)) {
+                log(p, "city %u/%u: maker of ware %u for class %zu (slot %u, raw %u in stock %llu)",
+                    unsigned{c->island}, unsigned{c->index}, unsigned{w}, n, unsigned{k.number}, unsigned{k.raw},
+                    static_cast<unsigned long long>(k.raw != 0 ? c->stock(k.raw) : 0));
+                return true;
             }
         }
     }
