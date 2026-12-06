@@ -871,6 +871,12 @@ void choose(EndlessSetup& setup, SetupItem item, std::size_t choice) {
             break;
         case SetupItem::MapVisibility:
             r.map_visibility = static_cast<sim::MapVisibility>(choice);
+            // A black map hides the islands other players settle: towns are then found by ship.
+            if (r.map_visibility == sim::MapVisibility::All && r.reveal == sim::Reveal::None) {
+                r.reveal = sim::Reveal::Original;
+            } else if (r.map_visibility != sim::MapVisibility::All && r.reveal == sim::Reveal::Original) {
+                r.reveal = sim::Reveal::None;
+            }
             break;
         case SetupItem::BugFireRisk:
         case SetupItem::BugGallows:

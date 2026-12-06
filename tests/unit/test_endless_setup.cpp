@@ -134,6 +134,16 @@ TEST_CASE("endless setup: the values reach the rules and the world") {
     }
     CHECK(EndlessSetup::original().rules.map_visibility == sim::MapVisibility::All);
     CHECK(!app::setup_item_offered(app::SetupScope::Scenario, SetupItem::MapVisibility));
+    // A black map leaves the islands of new towns to be found by ship; the whole map shows them again.
+    CHECK(s.rules.reveal == sim::Reveal::None);
+    app::choose(s, SetupItem::MapVisibility, 0);
+    CHECK(s.rules.reveal == sim::Reveal::Original);
+    app::choose(s, SetupItem::MapVisibility, 1);
+    CHECK(s.rules.reveal == sim::Reveal::None);
+    app::choose(s, SetupItem::Reveal, 2);
+    app::choose(s, SetupItem::MapVisibility, 0);
+    CHECK(s.rules.reveal == sim::Reveal::All);  // a choice other than the default stays
+    app::choose(s, SetupItem::Reveal, 1);
     CHECK(!s.rules.bugs.classic_ai);  // Open1602's computer players by default
     app::choose(s, SetupItem::ClassicAi, 1);
     CHECK(s.rules.bugs.classic_ai);
