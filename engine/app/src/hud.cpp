@@ -2071,7 +2071,7 @@ std::array<std::uint8_t, 4> minimap_colour(const sim::World& world, const assets
         // In the fog of war as last seen, faded towards the parchment like old ink.
         constexpr std::array<std::uint32_t, 3> kParchment{0xC8, 0xB0, 0x80};
         for (std::size_t k = 0; k < 3; ++k) {
-            rgb[k] = static_cast<std::uint8_t>((rgb[k] + kParchment[k]) / 2U);
+            rgb[k] = static_cast<std::uint8_t>((rgb[k] * 30U + kParchment[k] * 70U) / 100U);
         }
     }
     return rgb;
