@@ -352,6 +352,50 @@ void Engine::log_next_stage(const AiPlayer& p, const City& c, const CityProjecti
         goods.c_str());
 }
 
+void Engine::log_ascent_all(AiPlayer& p) {
+    // P3.2 (c4bind): the gates line names the first part of ascent_check that fails, in the order
+    // of the class's needs, so a good late in that order never shows even where the inhabitants
+    // go without it. Here every part, and beside them what the engine gives the houses.
+    if (!rivals() || !logging() || p.pirates) {
+        return;
+    }
+    if (m_ascent_all_logged.size() <= p.player) {
+        m_ascent_all_logged.resize(std::size_t{p.player} + 1, 0);
+    }
+    const std::uint64_t minute = now_ms() / kGoodsMinuteMs + 1;
+    if (m_ascent_all_logged[p.player] == minute) {
+        return;
+    }
+    m_ascent_all_logged[p.player] = minute;
+    for (const CityPlan& r : p.plans) {
+        const City* c = city(r.island, r.city);
+        if (c == nullptr || c->owner != p.player) {
+            continue;
+        }
+        const NextStage s = next_stage(m_world.houses(), m_buildings, *c);  // ai-view: eigen: its own city's houses
+        const auto n = static_cast<std::size_t>(s.cls) + 1;
+        if (s.top || n >= m_sheet.classes().size()) {
+            continue;
+        }
+        std::vector<AscentCheck> all;
+        const AscentCheck first = ascent_check(p, *c, n, &all);
+        std::string parts;
+        for (const AscentCheck& a : all) {
+            parts += " " + std::string(a.part) + ":" + std::to_string(a.ware) + ":" + std::to_string(a.have) + "/" +
+                     std::to_string(a.need);
+        }
+        std::string goods;
+        for (const assets::ResidentClass::Need& need : m_sheet.classes()[n].needs) {
+            const std::size_t w = need.ware;
+            goods += " " + std::to_string(w) + ":" + std::to_string(w < c->supply.size() ? c->supply[w].ratio : 0);
+        }
+        log(p, "ascent all city %u/%u class %u>%zu full %u/%u satisfaction %u first %s %u parts%s supply%s",
+            unsigned{c->island}, unsigned{c->index}, unsigned{s.cls}, n, s.full, s.houses, unsigned{s.satisfaction},
+            first.part != nullptr ? first.part : "ok", unsigned{first.ware}, parts.empty() ? " none" : parts.c_str(),
+            goods.c_str());
+    }
+}
+
 void Engine::log_flows(const AiPlayer& p, const City& c, std::uint32_t minutes) const {
     // Every goods movement of the last minutes by its kind, in the order of GoodsFlow, so a
     // reader can tell a sale from a ship or a building site (P2.4).

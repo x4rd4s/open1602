@@ -532,6 +532,9 @@ public:
     void log_colony_rates(const AiPlayer& p, std::span<const std::uint8_t> crops);
     /// P3.2, the log only: the gold goal's colony against the budget and the patience rule.
     void log_gold_goal(AiPlayer& p);
+    /// P3.2, the log only: once a game minute, per city of an improved computer that mines,
+    /// stores, works or asks for gold or jewellery, the chain from the vein to the inhabitants.
+    void log_gold_chain(const AiPlayer& p);
     /// P2.8: what the colony stage (stage::kColony) of a city on `island` with plan `r` (its land,
     /// its slot counts) builds over `minutes` minutes, entry by entry in the handler's order, each at
     /// the first minute the projected gold pays for it. A candidate island takes a plan of its own.
@@ -815,6 +818,10 @@ private:
     void log_flows(const AiPlayer& p, const City& c, std::uint32_t minutes) const;
     /// P3.1: the city's next stage (ai_stage.hpp) with its next class's goods now and at the horizon. Logging only.
     void log_next_stage(const AiPlayer& p, const City& c, const CityProjection& f) const;
+    /// P3.2, the log only: once a game minute per city of an improved computer whose highest class
+    /// is not the last, every part of the next class's ascent_check that fails (not the first only),
+    /// next to the engine's supply ratio of each of the class's goods and its satisfaction.
+    void log_ascent_all(AiPlayer& p);
     /// Open1602 (P2.4): logs project_city of each own city at every `every` minutes of the budget's horizon.
     /// `kontors` is the own cities' share of the trade balance now (P2.6).
     void log_projection(const AiPlayer& p, std::uint32_t every, std::int64_t kontors) const;
@@ -1200,7 +1207,8 @@ private:
         std::uint64_t have = 0;
         std::uint64_t need = 0;
     };
-    [[nodiscard]] AscentCheck ascent_check(AiPlayer& p, const City& c, std::size_t k);
+    [[nodiscard]] AscentCheck ascent_check(AiPlayer& p, const City& c, std::size_t k,
+                                           std::vector<AscentCheck>* all = nullptr);
     /// Whether the goods of class `k` are made and in store for the houses to rise into it.
     [[nodiscard]] bool ascent_ready(AiPlayer& p, const City& c, std::size_t k);
     /// A good of class `k` without an own source: none made and little in store (0 for none).
@@ -1964,6 +1972,8 @@ private:
     /// P3.2, the log only: the game minute each player's gold paths were last logged in.
     std::vector<std::uint64_t> m_gold_logged;
     std::vector<std::uint64_t> m_gold_goal_logged;
+    std::vector<std::uint64_t> m_gold_chain_logged;
+    std::vector<std::uint64_t> m_ascent_all_logged;
     /// Why need_shipyard() builds no yard: the last reason logged per player (only the log).
     enum class YardWait : std::uint8_t {
         Unlogged,

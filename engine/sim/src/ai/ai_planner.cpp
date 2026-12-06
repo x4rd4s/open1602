@@ -2131,7 +2131,7 @@ std::uint32_t Engine::goods_ahead(PlayerId owner, std::uint8_t w) const {
     return used > made ? static_cast<std::uint32_t>(std::min<std::uint64_t>(used - made, 0xFFFFFFFFU)) : 0;
 }
 
-Engine::AscentCheck Engine::ascent_check(AiPlayer& p, const City& c, std::size_t k) {
+Engine::AscentCheck Engine::ascent_check(AiPlayer& p, const City& c, std::size_t k, std::vector<AscentCheck>* all) {
     // Open1602: an improved rival lets its houses rise into class k only once that class's goods
     // are ready: its cities make at least kAscentMadeShare of what they will use after the rise
     // (demand_ahead), or a partner sells the good, and the city has kAscentStockMinutes of its use
@@ -2145,8 +2145,19 @@ Engine::AscentCheck Engine::ascent_check(AiPlayer& p, const City& c, std::size_t
         return {};
     }
     const std::uint8_t food = m_buildings.food_ware();
-    if (food_short(c)) {
-        return {"food", food, 0, 0};
+    // `all` (the log only): every part that fails, not the first only; the answer stays the first.
+    AscentCheck first;
+    const auto fail = [&](const AscentCheck& a) {
+        if (first.part == nullptr) {
+            first = a;
+        }
+        if (all != nullptr) {
+            all->push_back(a);
+        }
+        return all == nullptr;
+    };
+    if (food_short(c) && fail({"food", food, 0, 0})) {
+        return first;
     }
     for (const assets::ResidentClass::Need& n : classes[k].needs) {
         const std::uint8_t w = n.ware;
@@ -2161,7 +2172,10 @@ Engine::AscentCheck Engine::ascent_check(AiPlayer& p, const City& c, std::size_t
         const std::uint64_t store =
             std::min<std::uint64_t>(std::max<std::uint64_t>(10 * kTon, kAscentStockMinutes * use), cap);
         if (c.stock(w) < store) {
-            return {"store", w, c.stock(w), store};
+            if (fail({"store", w, c.stock(w), store})) {
+                return first;
+            }
+            continue;
         }
         std::uint64_t used = 0;
         std::uint64_t made = 0;
@@ -2176,15 +2190,18 @@ Engine::AscentCheck Engine::ascent_check(AiPlayer& p, const City& c, std::size_t
             // A good it makes none of needs twice the store (partners stopped selling, and their
             // runs came back empty) and is asked of a colony too (source_missing).
             if (!supply_source(p, c.island, w, &price, &c)) {
-                return {"share", w, made, used};
+                if (fail({"share", w, made, used})) {
+                    return first;
+                }
+                continue;
             }
             const std::uint64_t twice = std::min<std::uint64_t>(2 * store, cap);
-            if ((k > kLockFromClass || made == 0) && c.stock(w) < twice) {
-                return {"bought", w, c.stock(w), twice};
+            if ((k > kLockFromClass || made == 0) && c.stock(w) < twice && fail({"bought", w, c.stock(w), twice})) {
+                return first;
             }
         }
     }
-    return {};
+    return first;
 }
 
 bool Engine::ascent_ready(AiPlayer& p, const City& c, std::size_t k) {

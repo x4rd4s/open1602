@@ -1085,6 +1085,7 @@ void Engine::task_mine(AiPlayer& p) {
         road_line(p, s.best_x0 + d[0], s.best_y0 + d[1], s.extra, static_cast<std::uint8_t>(s.rotation), true);
     }
     std::size_t placed = 0;
+    const char* refused = "no placement tried";  // the log only: why the last placement tried was refused
     // Open1602 (F15): the placements the carts reach first. The test above takes any of them, and
     // the first that can be built may lie a tile out of their reach. Where none of those can be
     // built, the others as before: the city's markets and roads often reach them soon after.
@@ -1102,9 +1103,11 @@ void Engine::task_mine(AiPlayer& p) {
             order.orient_to_road = false;
             order.items.push_back(BuildItem{mine->id, hx + o.dx, hy + o.dy, o.rotation, 0});
             if (!outside && !circles.empty() && !masons_reach(circles, *mine, hx + o.dx, hy + o.dy, o.rotation)) {
+                refused = "out of the masons' circles";
                 continue;
             }
             const BuildPlan plan = plan_build(m_world, m_buildings, order);
+            refused = refusal_name(plan.items.front().refusal);
             if (plan.items.front().ok()) {
                 placed = build(p, order.items, false);
                 if (placed != 0 && rivals() && !reached) {
@@ -1114,7 +1117,11 @@ void Engine::task_mine(AiPlayer& p) {
             }
         }
     }
-    log(p, "mine at %d,%d: %s", hx, hy, placed != 0 ? "built" : "failed");
+    if (placed != 0) {
+        log(p, "mine at %d,%d: built", hx, hy);
+    } else {
+        log(p, "mine at %d,%d: failed (last refusal: %s)", hx, hy, refused);
+    }
     if (placed != 0) {
         slot_built(p, s.slot);
         slot_ok(p, s.slot);
