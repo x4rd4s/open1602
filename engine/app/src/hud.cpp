@@ -2071,7 +2071,7 @@ std::array<std::uint8_t, 4> minimap_colour(const sim::World& world, const assets
         // In the fog of war as last seen, faded towards the parchment like old ink.
         constexpr std::array<std::uint32_t, 3> kParchment{0xC8, 0xB0, 0x80};
         for (std::size_t k = 0; k < 3; ++k) {
-            rgb[k] = static_cast<std::uint8_t>((rgb[k] * 65U + kParchment[k] * 35U) / 100U);
+            rgb[k] = static_cast<std::uint8_t>((rgb[k] + kParchment[k]) / 2U);
         }
     }
     return rgb;
@@ -2181,7 +2181,7 @@ namespace {
 /// compass and folds still show. Opacity over the unexplored and over the fog of war.
 constexpr std::array<std::uint8_t, 3> kGlazeColour{0x3C, 0x2A, 0x16};
 constexpr std::uint32_t kGlazeUnexplored = 150;
-constexpr std::uint32_t kGlazeFog = 45;
+constexpr std::uint32_t kGlazeFog = 80;
 
 }  // namespace
 
