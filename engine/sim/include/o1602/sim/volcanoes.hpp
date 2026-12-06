@@ -94,8 +94,11 @@ void advance_volcanoes(World& world, const assets::BuildingTable& buildings, std
                        std::vector<VolcanoEvent>* events, std::vector<DisasterEvent>* disasters,
                        std::vector<ConstructionEvent>* construction);
 
-/// Where a lump is at game time `now_us` (between the start and the end of its leg): world tiles
-/// and height in half tile widths.
+inline constexpr double kMaxLegAhead = 1.25;  ///< lava_position: how far past a leg's end in air
+
+/// Where a lump is at game time `now_us`: world tiles and height in half tile widths. Between the
+/// start and the end of its leg; a leg in the air is followed on past its end (up to
+/// kMaxLegAhead of it), so that the picture drawn between two ticks keeps moving.
 struct LavaPoint {
     double x = 0.0;
     double y = 0.0;

@@ -2050,7 +2050,9 @@ void MapViewer::collect_effects() {
         f.island = e.crater.island;
         m_effects.push_back(f);
     }
-    const std::uint64_t now_us = m_state->world.time_ms() * 1000;
+    // Between the ticks, so that the lava flies smoothly at any frame rate.
+    const auto now_us = static_cast<std::uint64_t>(
+        (static_cast<double>(m_state->world.time_ms()) + m_tick_fraction * sim::Simulation::kTickMs) * 1000.0);
     for (const sim::LavaLump& p : v.lava) {
         const sim::LavaPoint at = sim::lava_position(p, now_us);
         render::EffectFigure f;

@@ -332,3 +332,18 @@ TEST_CASE("volcanoes: the same seed throws the same lava; the deposit of the mou
     CHECK(a == run(77));
     CHECK(a != run(78));
 }
+
+TEST_CASE("volcanoes: lava drawn between ticks flies on past its leg in the air, not into the ground") {
+    sim::LavaLump p;
+    p.dx = 65536;
+    p.leg_start_us = 1'000'000;
+    p.leg_end_us = 1'500'000;
+    const sim::LavaPoint mid = sim::lava_position(p, 1'250'000);
+    const sim::LavaPoint end = sim::lava_position(p, 1'500'000);
+    CHECK(mid.x > 0.0);
+    CHECK(mid.x < end.x);
+    CHECK(sim::lava_position(p, 1'540'000).x > end.x);
+    CHECK(sim::lava_position(p, 9'000'000).x == sim::lava_position(p, 2'000'000).x);  // bounded
+    p.grounded = true;
+    CHECK(sim::lava_position(p, 1'540'000).x == end.x);
+}
