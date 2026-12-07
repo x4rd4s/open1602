@@ -397,6 +397,27 @@ TEST_CASE("raw producers: mines take ore from their deposit") {
     CHECK(logistics.take_exhausted_mines().empty());
 }
 
+TEST_CASE("raw producers: gold never runs out with either vein size flag") {
+    for (const std::uint8_t kind : {std::uint8_t{0}, std::uint8_t{1}}) {
+        Farmland land;
+        land.place(kMountain, 10, 10);
+        land.place(kGoldMine, 13, 10);
+        land.finish({{13, 10}}, {{kGold, 10, 10, 0, kind, 50 * 32}});
+        sim::Rules rules;
+        rules.ore_veins = sim::OreVeins::Finite;
+        sim::Logistics logistics(land.world, land.buildings, land.figures, &rules);
+        for (int cycle = 0; cycle < 60; ++cycle) {
+            land.production(13, 10).raw = 0;
+            logistics.handle(needs(land.index(13, 10), 0));
+            CHECK(land.production(13, 10).raw == 32);
+        }
+        const auto& deposits = land.world.island(0).header.deposits;
+        REQUIRE(deposits.size() == 1);
+        CHECK(deposits[0].amount == 50 * 32);
+        CHECK(logistics.stats().ore_mined == 60 * 32);
+    }
+}
+
 TEST_CASE("raw producers: with endless veins the deep mine digs a big vein for ever") {
     Farmland land;
     land.place(kMountain, 4, 4);

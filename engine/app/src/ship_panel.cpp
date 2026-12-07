@@ -1400,7 +1400,8 @@ private:
         m_trade.set_visible(33111, offer);
         m_trade.set_visible(33112, offer && !natives);
         m_trade.set_visible(33113, offer && !natives);
-        m_trade.set_disabled(33001, !offer);
+        m_trade.set_faded(33001, !offer);  // as in the original: faded and not clickable
+        m_trade.set_no_select(33001, !offer);
         if (offer) {
             const std::uint8_t w = m_offers[static_cast<std::size_t>(m_offer)];
             m_trade.set_text(33111, c.text("WARE", w));
@@ -1420,7 +1421,8 @@ private:
         m_trade.set_visible(33114, wanted);
         m_trade.set_visible(33115, wanted && !natives);
         m_trade.set_visible(33116, wanted && !natives);
-        m_trade.set_disabled(33002, !wanted);
+        m_trade.set_faded(33002, !wanted);  // as in the original: faded and not clickable
+        m_trade.set_no_select(33002, !wanted);
         if (wanted) {
             const sim::City::Trade* t = city->trade_of(hw);
             m_trade.set_text(33114, c.text("WARE", hw));
