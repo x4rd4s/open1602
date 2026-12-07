@@ -235,9 +235,9 @@ struct OriginalBugs {
 
     // Opponents
     /// A native village that lost its chief's house, market and huts keeps its land: the ruins hold
-    /// it as a destroyed Kontor does, and nobody can build there; so does a computer player's city
-    /// without Kontor, market, tower and houses (fixed: the village or city is gone and its land is
-    /// free).
+    /// it as a destroyed Kontor does, and nobody can build there; so do a pirates' nest without
+    /// Kontor, tower and houses and a computer player's city without Kontor, market, tower and
+    /// houses (fixed: the village, nest or city is gone and its land is free).
     bool native_land = false;
     /// Soldiers unloaded from a ship land on the nearest free cell within six tiles, behind another
     /// player's walls too, so a wall along the coast keeps nobody out (fixed: not behind a wall of

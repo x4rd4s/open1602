@@ -2984,16 +2984,18 @@ bool destroy_building(World& world, const assets::BuildingTable& buildings, std:
     }
     const MapCell& cell =
         world.islands()[island].map.top(static_cast<std::uint32_t>(origin.x), static_cast<std::uint32_t>(origin.y));
-    const bool natives = b->city != MapCell::kNoCity && world.acts_as(cell.owner, FactionBehaviour::Natives);
+    // The pirates' nest goes like a native village: its houses are the same kind as the huts.
+    const bool natives = b->city != MapCell::kNoCity && (world.acts_as(cell.owner, FactionBehaviour::Natives) ||
+                                                         world.acts_as(cell.owner, FactionBehaviour::Pirates));
     const Player* owner = world.player(cell.owner);
     const bool computer = b->city != MapCell::kNoCity && owner != nullptr && owner->role == PlayerRole::Computer &&
                           world.acts_as(cell.owner, FactionBehaviour::Settlers);
     Builder builder(world, buildings, island, events);
     builder.destroy(*b);
-    // Open1602: a village without its chief's house, market and huts is gone, and so is a computer
-    // player's city without Kontor, market, tower and houses: its land is free for anybody's
-    // Kontor or market. As in the original (OriginalBugs::native_land) the ruin of the chief's
-    // house or of the Kontor holds it.
+    // Open1602: a village without its chief's house, market and huts is gone, as is a pirates' nest
+    // without Kontor, tower and houses and a computer player's city without Kontor, market, tower
+    // and houses: its land is free for anybody's Kontor or market. As in the original (OriginalBugs::native_land) the
+    // ruin of the chief's house or of the Kontor holds it.
     if (!world.original_bugs().native_land && ((natives && native_village_gone(world, buildings, island, b->city)) ||
                                                (computer && computer_city_gone(world, buildings, island, b->city)))) {
         builder.dissolve_city(b->city, true);
@@ -3169,9 +3171,11 @@ std::size_t give_up_razed_cities(World& world, const assets::BuildingTable& buil
             continue;
         }
         const Player* owner = world.player(c.owner);
-        if (owner != nullptr && owner->role == PlayerRole::Computer &&
-            world.acts_as(c.owner, FactionBehaviour::Settlers) &&
-            computer_city_gone(world, buildings, c.island, c.index)) {
+        const bool computer = owner != nullptr && owner->role == PlayerRole::Computer &&
+                              world.acts_as(c.owner, FactionBehaviour::Settlers);
+        if ((computer && computer_city_gone(world, buildings, c.island, c.index)) ||
+            (world.acts_as(c.owner, FactionBehaviour::Pirates) &&
+             native_village_gone(world, buildings, c.island, c.index))) {
             gone.emplace_back(c.island, c.index);
         }
     }

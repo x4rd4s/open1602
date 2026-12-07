@@ -1104,6 +1104,33 @@ TEST_CASE("military: a computer gives up a city without Kontor, market, tower an
     CHECK(h.world.city(0, 0) != nullptr);
 }
 
+TEST_CASE("military: a pirates' nest without Kontor, tower and houses is gone") {
+    Field f(false, true);
+    std::vector<sim::Player> players = f.world.players();
+    sim::make_neutral(players[2], sim::faction::kPirates);
+    f.world.set_players(players);
+    f.build(kKontorDestroyed, 20, 5, 2, 1);
+    f.world.city(0, 1)->warehouse_x = 20;
+    f.world.city(0, 1)->warehouse_y = 5;
+    f.build(kVillageHut, 14, 9, 2, 1);  // a pirates' house: the same kind as a hut
+    f.world.island(0).map.set_city(24, 12, 1, 2);
+    f.start();
+    CHECK(!sim::native_village_gone(f.world, f.buildings, 0, 1));
+    f.military->damage_building(0, 14, 9, 32 * 3, true, 0, &f.construction);
+    f.run(50);
+    CHECK(f.count(sim::MilitaryEvent::Kind::BuildingDestroyed) == 1);
+    CHECK(f.world.city(0, 1) == nullptr);
+    CHECK(f.world.islands()[0].map.top(24, 12).city == sim::MapCell::kNoCity);
+    // Razed before (a savegame): gone with the cities' next check.
+    Field r(false, true);
+    r.world.set_players(players);
+    r.build(kKontorDestroyed, 20, 5, 2, 1);
+    r.world.city(0, 1)->warehouse_x = 20;
+    r.world.city(0, 1)->warehouse_y = 5;
+    CHECK(sim::give_up_razed_cities(r.world, r.buildings, nullptr) == 1);
+    CHECK(r.world.city(0, 1) == nullptr);
+}
+
 TEST_CASE("military: a group keeps its shape; queued orders follow one after another") {
     Field f;
     f.start();
