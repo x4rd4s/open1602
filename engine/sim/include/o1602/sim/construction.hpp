@@ -19,6 +19,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -231,6 +232,12 @@ struct DemolishOrder {
 /// fields, trees and ruins.
 [[nodiscard]] std::vector<TilePos> plan_demolish(const World& world, const assets::BuildingTable& buildings,
                                                  const DemolishOrder& order);
+
+/// Shows on the map what a demolition would leave, for a preview while the order is still being
+/// dragged: the ground comes back where execute_demolish would lay it, nothing else changes.
+/// `keep` gets every tile before it changes, so that the caller can put the cells back.
+void show_demolished(World& world, const assets::BuildingTable& buildings, const DemolishOrder& order,
+                     const std::function<void(std::uint32_t x, std::uint32_t y)>& keep);
 
 /// What a demolition costs beyond its buildings (S-035): a market, Kontor or tower whose land
 /// nothing else of its owner covers takes the buildings on it down to ruins with it.

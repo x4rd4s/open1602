@@ -24,11 +24,17 @@
 #include "annokit/core/result.hpp"
 
 #include "o1602/assets/building_table.hpp"
+#include "o1602/assets/figure_table.hpp"
 #include "o1602/sim/island_map.hpp"
 #include "o1602/sim/rules.hpp"
 #include "o1602/sim/world.hpp"
 
 namespace o1602::sim {
+
+/// How far `ship` sees ([vision] of the balance): by its shipyard type (`figures` know a package's
+/// ships; without them only the original's); a ship no shipyard builds as a large merchant ship.
+[[nodiscard]] std::uint32_t ship_vision(const Balance& balance, const Ship& ship,
+                                        const assets::FigureTable* figures) noexcept;
 
 class Vision {
 public:
@@ -39,9 +45,11 @@ public:
     /// added later are not tracked: they see the whole map. The islands they discovered already
     /// count as known as a whole. With `crops_known` (Rules::reveal_resources) there is nothing to
     /// explore: an island is known as a whole once discovered.
-    void reset(const World& world, MapVisibility mode, bool crops_known = false);
+    /// `figures` tell the type of a package's ship (ship_vision).
+    void reset(const World& world, MapVisibility mode, bool crops_known = false,
+               const assets::FigureTable* figures = nullptr);
     /// Stamps what each tracked player sees now and adds it to what they have explored.
-    void update(const World& world);
+    void update(const World& world, const assets::FigureTable* figures = nullptr);
     /// The settings showed `island` to every player who discovered it (Rules::reveal): known as a whole.
     void reveal(const World& world, std::uint16_t island);
 
@@ -66,6 +74,22 @@ public:
     /// Whether `player` sees world tile (x, y) now: what they explored, and with the fog of war only
     /// what their ships, units and land see.
     [[nodiscard]] bool visible(const World& world, PlayerId player, std::uint32_t x, std::uint32_t y) const;
+    /// visible() for a tile `player` has explored: with the fog of war whether their ships, units
+    /// and land see it now, else true.
+    [[nodiscard]] bool in_sight(PlayerId player, std::uint32_t x, std::uint32_t y) const noexcept {
+        return m_mode != MapVisibility::Fog || !tracks(player) || bit(m_layers[player].visible, x, y);
+    }
+    /// explored() and visible() at once, for a tracked `player` and a tile on the map: 0 not
+    /// explored, 1 explored but not seen now (the fog of war), 2 seen. Every tile of a frame asks.
+    [[nodiscard]] int sight(const World& world, PlayerId player, std::uint32_t x, std::uint32_t y) const noexcept {
+        const Layer& layer = m_layers[player];
+        const std::uint16_t island = world.cell(x, y).island;
+        const bool known = island != World::kSea && island < layer.known.size() && layer.known[island];
+        if (!known && !bit(layer.explored, x, y)) {
+            return 0;
+        }
+        return m_mode != MapVisibility::Fog || bit(layer.visible, x, y) ? 2 : 1;
+    }
 
     /// The tile (lx, ly) of `island` as `player` last saw it, while it lies in their fog of war;
     /// nullptr when they see it now, have not discovered the island, or there is no fog of war.

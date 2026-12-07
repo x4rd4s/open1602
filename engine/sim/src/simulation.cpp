@@ -87,7 +87,7 @@ Simulation::Simulation(World& world, const assets::BuildingTable& buildings, con
         world.explore_islands();
     }
     // What the human players see from the start; a game saved by Open1602 brings its own below.
-    m_vision.reset(world, m_rules.map_visibility, m_rules.reveal_resources);
+    m_vision.reset(world, m_rules.map_visibility, m_rules.reveal_resources, m_figures);
     if (const std::vector<std::uint8_t> state = world.take_simulation_state(); !state.empty()) {
         // Each part loads whole or not at all, but a later part may fail after an earlier one
         // was taken over: then all go back to how they are now, fresh.
@@ -1166,7 +1166,7 @@ void Simulation::trim_events() {
 
 void Simulation::vision_step() {
     if (m_vision.active() && m_time_ms % Vision::kPeriodMs == 0) {
-        m_vision.update(*m_world);
+        m_vision.update(*m_world, m_figures);
     }
 }
 

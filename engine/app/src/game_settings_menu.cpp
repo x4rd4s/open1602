@@ -75,6 +75,8 @@ constexpr Group kGroups[] = {
     {"setup.group.nature", SetupItem::FertileFields, SetupItem::FertileFields, kLeft},
     {"setup.group.world", SetupItem::Map, SetupItem::Resources, kRight},
     {"setup.group.opponents", SetupItem::ComputerPlayers, SetupItem::Reveal, kRight},
+    // Where there is no page of the islands (a scenario, a savegame): its two items of the map's view here.
+    {"setup.group.map_view", SetupItem::RevealResources, SetupItem::MapVisibility, kRight},
 };
 
 // The victory conditions, after the endless games of Anno 1503, 1701 and 1404: population and
@@ -472,8 +474,12 @@ void GameSettingsMenu::layout() {
                                           : disasters ? std::span<const Group>(kDisasterGroups)
                                           : balance   ? std::span<const Group>(kBalanceGroups)
                                                       : std::span<const Group>(kGroups);
+    const bool islands_page = setup_item_offered(m_scope, SetupItem::IslandPreset);
     const auto offered = [&](const Group& g) {
         std::vector<SetupItem> items;
+        if (m_page == Page::Settings && g.first == SetupItem::RevealResources && islands_page) {
+            return items;  // on the islands' page
+        }
         for (auto i = static_cast<std::int32_t>(g.first); i <= static_cast<std::int32_t>(g.last); ++i) {
             if (setup_item_offered(m_scope, static_cast<SetupItem>(i))) {
                 items.push_back(static_cast<SetupItem>(i));
@@ -485,7 +491,7 @@ void GameSettingsMenu::layout() {
     // the values the rest; without a font as wide as nine units a byte, as ui::Form counts then.
     const bool victory_row = m_page == Page::Settings && victory_offered(m_scope);
     // The way to the islands' page, below the world's items.
-    const bool islands_row = m_page == Page::Settings && setup_item_offered(m_scope, SetupItem::IslandPreset);
+    const bool islands_row = m_page == Page::Settings && islands_page;
     // The way to the disasters' page, below the nature's items.
     const bool disasters_row = m_page == Page::Settings && setup_item_offered(m_scope, SetupItem::Plagues);
     // The way to the page of the balance changes, below the economy's items.

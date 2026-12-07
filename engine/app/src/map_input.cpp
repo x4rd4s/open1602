@@ -1213,8 +1213,12 @@ void MapInput::handle_event(const SDL_Event& event) {
             }
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
-            // A button held now is let go in another window: its release never comes here.
+            // A button held now is let go in another window: its release never comes here, so a
+            // drag of the build tool is dropped (nothing is built).
             m_left_down = false;
+            if (m_tool.dragging()) {
+                m_tool.release();
+            }
             if (m_hud) {
                 m_hud->release_mouse();
             }
@@ -1231,6 +1235,13 @@ void MapInput::handle_event(const SDL_Event& event) {
             if (m_left_down || m_right_stroke) {
                 if (m_left_down) {
                     m_press.move(static_cast<double>(event.motion.x), static_cast<double>(event.motion.y));
+                }
+                // A pier drag follows the way of the mouse over the map, not over the panel.
+                if (m_left_down && m_tool.dragging()) {
+                    m_tool.drag_to(m_hud && m_hud->covers(static_cast<std::int32_t>(event.motion.x),
+                                                          static_cast<std::int32_t>(event.motion.y))
+                                       ? std::nullopt
+                                       : spot_at_mouse());
                 }
                 // A stroke of the editor's terrain tools goes on where the mouse is over the map.
                 if (m_editor && !(m_hud && m_hud->covers(static_cast<std::int32_t>(event.motion.x),

@@ -11,6 +11,7 @@
 #include "o1602/assets/building_table.hpp"
 #include "o1602/assets/cod.hpp"
 #include "o1602/assets/figure_table.hpp"
+#include "o1602/assets/game_data.hpp"
 #include "o1602/sim/balance.hpp"
 #include "o1602/sim/save_game.hpp"
 #include "o1602/sim/simulation.hpp"
@@ -68,7 +69,7 @@ struct Sea {
         header.width = 14;
         header.height = 12;
         REQUIRE(world.add_island(sim::WorldIsland{header, std::move(map), 60, 20}).ok());
-        sim::Ship ship = sim::make_ship("Ship", 10, 10, 21, 0);
+        sim::Ship ship = sim::make_ship("Ship", 10, 10, 23, 0);
         ship.cargo.resize(4);
         world.add_ship(ship);
     }
@@ -216,6 +217,24 @@ TEST_CASE("vision: towers and castles see around them, the ranges are values of 
     CHECK(v.visible(s.world, 0, 63 + 2, 23));
     CHECK(v.visible(s.world, 0, 14, 10));
     CHECK(!v.visible(s.world, 0, 15, 10));
+}
+
+TEST_CASE("vision: each ship type sees as far as the balance says, a package's ship as its type") {
+    const sim::Balance b;
+    const auto range = [&](std::uint16_t figure, const assets::FigureTable* figures = nullptr) {
+        return sim::ship_vision(b, sim::make_ship("Ship", 0, 0, figure, 0), figures);
+    };
+    CHECK(range(assets::figure::kShips[0]) == 9);   // small merchant ship
+    CHECK(range(assets::figure::kShips[1]) == 10);  // large merchant ship
+    CHECK(range(assets::figure::kShips[2]) == 11);  // small warship
+    CHECK(range(assets::figure::kShips[3]) == 12);  // large warship
+    CHECK(range(assets::figure::kPirate) == b.vision_ship);
+    assets::FigureTable figures;
+    std::vector<assets::FigureType> pair(2);
+    const auto own = figures.add_ship(pair, 3);
+    REQUIRE(own.ok());
+    CHECK(range(static_cast<std::uint16_t>(*own), &figures) == 12);
+    CHECK(range(static_cast<std::uint16_t>(*own)) == b.vision_ship);  // without the table: unknown
 }
 
 TEST_CASE("vision: the state is saved and loaded, a state of another world is refused") {

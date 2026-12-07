@@ -114,7 +114,7 @@ TEST_CASE("endless setup: the values reach the rules and the world") {
         CHECK(!back.rules.reveal_resources);
     }
     CHECK(!EndlessSetup::original().rules.reveal_resources);
-    CHECK(!app::setup_item_offered(app::SetupScope::Scenario, SetupItem::RevealResources));
+    CHECK(app::setup_item_offered(app::SetupScope::Scenario, SetupItem::RevealResources));  // the editor's rules
 
     // The map visibility: the whole map by default and with the original's settings.
     CHECK(s.rules.map_visibility == sim::MapVisibility::All);
@@ -133,7 +133,7 @@ TEST_CASE("endless setup: the values reach the rules and the world") {
         CHECK(back.rules.map_visibility == sim::MapVisibility::Explored);  // unknown values are ignored
     }
     CHECK(EndlessSetup::original().rules.map_visibility == sim::MapVisibility::All);
-    CHECK(!app::setup_item_offered(app::SetupScope::Scenario, SetupItem::MapVisibility));
+    CHECK(app::setup_item_offered(app::SetupScope::Scenario, SetupItem::MapVisibility));
     // A black map leaves the islands of new towns to be found by ship; the whole map shows them again.
     CHECK(s.rules.reveal == sim::Reveal::None);
     app::choose(s, SetupItem::MapVisibility, 0);

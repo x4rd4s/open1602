@@ -400,7 +400,7 @@ annokit::core::Result<std::unique_ptr<MapViewer>> MapViewer::create(const assets
     viewer->m_banners.add_more_players();
     viewer->m_building_figures =
         render::collect_building_figures(viewer->m_state->world, viewer->m_buildings, viewer->m_figures);
-    viewer->m_local_player = sim::first_human_player(viewer->m_state->world);
+    viewer->m_local_player = sim::playing_human(viewer->m_state->world);
     viewer->m_app_settings.player_id = player_id;  // settings.cfg says the same, unless it cannot be written
     if (auto texts = assets::TextTable::load(game)) {
         viewer->m_city_names = texts->section("STAEDTE");
@@ -1784,15 +1784,18 @@ void MapViewer::render() {
             });
         }
         if (m_tool.mode() == BuildTool::Mode::Demolish) {
-            // Only what the click or drag would really remove is hatched, over the buildings, so the
-            // player sees what changes before letting go; in the original's yellow checkerboard.
+            // Only what the click or drag would really remove is hatched, so the player sees what
+            // changes before letting go; in the original's yellow checkerboard. As in the original,
+            // what goes is already gone from the picture: its ground shows, hatched under what stays.
             if (const auto spot = m_input->spot_at_mouse()) {
-                for (const sim::TilePos& t : m_tool.demolish_preview(m_state->world, m_local_player, *spot)) {
-                    render::TileMark mark{spot->island, static_cast<std::uint16_t>(t.x),
-                                          static_cast<std::uint16_t>(t.y), render::kDragHatch};
-                    mark.hatched = true;
-                    mark.on_top = true;
-                    m_tile_marks.push_back(mark);
+                if (const auto order = m_tool.demolish_order(m_local_player, *spot)) {
+                    sim::show_demolished(m_state->world, m_buildings, *order, [&](std::uint32_t x, std::uint32_t y) {
+                        saved.push_back(Saved{order->island, x, y, m_state->world.island(order->island).map.top(x, y)});
+                        render::TileMark mark{order->island, static_cast<std::uint16_t>(x),
+                                              static_cast<std::uint16_t>(y), render::kDragHatch};
+                        mark.hatched = true;
+                        m_tile_marks.push_back(mark);
+                    });
                 }
             }
         }
@@ -4084,10 +4087,10 @@ void MapViewer::adopt_state(std::unique_ptr<GameState> next, const std::filesyst
     m_state->simulation.set_tick_observer(
         [this](const sim::World& now) { m_ambient.tick(now, m_buildings, m_figures); });
     // In a multiplayer game the slot the host gave this computer (kNoPlayer: watching); nobody in
-    // the editor's world.
+    // the editor's world. Alone with no human still in the game: watching too.
     m_local_player = m_state->view_only ? sim::kNoPlayer
                      : m_session        ? m_session->local_seat()
-                                        : sim::first_human_player(m_state->world);
+                                        : sim::playing_human(m_state->world);
     m_veil.set(&m_state->simulation.vision(), m_local_player);  // the islands known now show at once
     if (m_local_player < m_state->world.unit_groups().size()) {
         m_input->restore_groups(m_state->world.unit_groups()[m_local_player]);

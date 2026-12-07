@@ -117,6 +117,52 @@ const assets::BuildingType* type_at(const IslandMap& map, const assets::Building
     return cell.empty() ? nullptr : buildings.by_sprite(cell.sprite);
 }
 
+/// Lays the ground back under a removed building: the ground layer, or meadow where it was forest
+/// (the forest ground itself when the data has no meadow). Touches only the map.
+void lay_ground(IslandMap& m, const assets::BuildingTable& buildings, const Footprint& f, std::uint8_t city,
+                const assets::BuildingType& removed) {
+    const assets::BuildingType* meadow = buildings.by_id(kMeadowId);
+    // Water in the ground layer comes back as meadow (F18) under a building that stands on land
+    // only, and under any other where no water, shore or building on water borders it any
+    // more: the ground can hold water or shore where the island showed grass (the island
+    // template's water under grass of a city), and the old water would stand amid land with no
+    // shore, a hole in the island even beside the beach. A river or the sea under a bridge,
+    // pier or water mill still borders its water.
+    const bool land_only = on_land_only(removed);
+    bool by_water = false;
+    for (std::int32_t ty = f.y - 1; !land_only && !by_water && ty <= f.y + static_cast<std::int32_t>(f.h); ++ty) {
+        for (std::int32_t tx = f.x - 1; !by_water && tx <= f.x + static_cast<std::int32_t>(f.w); ++tx) {
+            if (f.contains(tx, ty)) {
+                continue;
+            }
+            const assets::BuildingType* n = type_at(m, buildings, tx, ty);
+            by_water = !m.contains(tx, ty) || (n != nullptr && watery(*n));
+        }
+    }
+    for (std::uint32_t j = 0; j < f.h; ++j) {
+        for (std::uint32_t i = 0; i < f.w; ++i) {
+            const std::int32_t tx = f.x + static_cast<std::int32_t>(i);
+            const std::int32_t ty = f.y + static_cast<std::int32_t>(j);
+            if (!m.contains(tx, ty)) {
+                continue;
+            }
+            const MapCell top = m.top(static_cast<std::uint32_t>(tx), static_cast<std::uint32_t>(ty));
+            const MapCell& ground = m.ground(static_cast<std::uint32_t>(tx), static_cast<std::uint32_t>(ty));
+            const assets::BuildingType* g = ground.empty() ? nullptr : buildings.by_sprite(ground.sprite);
+            if (g == nullptr || (g->kind == kind::kForest && meadow != nullptr) ||
+                (!by_water && watery(*g) && meadow != nullptr)) {
+                if (meadow != nullptr) {
+                    (void)m.build(*meadow, tx, ty, 0, 0, top.owner, city);
+                }
+                continue;
+            }
+            // The ground tile as it was (multi-tile terrain keeps its sub-tile).
+            m.restore_ground(static_cast<std::uint32_t>(tx), static_cast<std::uint32_t>(ty));
+            m.set_city(static_cast<std::uint32_t>(tx), static_cast<std::uint32_t>(ty), city, top.owner);
+        }
+    }
+}
+
 std::int32_t kind_at(const IslandMap& map, const assets::BuildingTable& buildings, std::int32_t x, std::int32_t y) {
     const assets::BuildingType* b = type_at(map, buildings, x, y);
     return b != nullptr ? b->kind : -1;
@@ -1974,51 +2020,28 @@ public:
     /// meadow where it was forest (the forest ground itself when the data has no meadow).
     void restore_ground(const Footprint& f, std::uint8_t city, const assets::BuildingType& removed) {
         IslandMap& m = map();
-        const assets::BuildingType* meadow = m_buildings.by_id(kMeadowId);
-        // Water in the ground layer comes back as meadow (F18) under a building that stands on land
-        // only, and under any other where no water, shore or building on water borders it any
-        // more: the ground can hold water or shore where the island showed grass (the island
-        // template's water under grass of a city), and the old water would stand amid land with no
-        // shore, a hole in the island even beside the beach. A river or the sea under a bridge,
-        // pier or water mill still borders its water.
-        const bool land_only = on_land_only(removed);
-        bool by_water = false;
-        for (std::int32_t ty = f.y - 1; !land_only && !by_water && ty <= f.y + static_cast<std::int32_t>(f.h); ++ty) {
-            for (std::int32_t tx = f.x - 1; !by_water && tx <= f.x + static_cast<std::int32_t>(f.w); ++tx) {
-                if (f.contains(tx, ty)) {
-                    continue;
-                }
-                const assets::BuildingType* n = type_at(m, m_buildings, tx, ty);
-                by_water = !m.contains(tx, ty) || (n != nullptr && watery(*n));
-            }
-        }
+        lay_ground(m, m_buildings, f, city, removed);
         for (std::uint32_t j = 0; j < f.h; ++j) {
             for (std::uint32_t i = 0; i < f.w; ++i) {
-                const std::int32_t tx = f.x + static_cast<std::int32_t>(i);
-                const std::int32_t ty = f.y + static_cast<std::int32_t>(j);
-                const MapCell top = m.top(static_cast<std::uint32_t>(tx), static_cast<std::uint32_t>(ty));
-                const MapCell& ground = m.ground(static_cast<std::uint32_t>(tx), static_cast<std::uint32_t>(ty));
-                const assets::BuildingType* g = ground.empty() ? nullptr : m_buildings.by_sprite(ground.sprite);
-                if (g == nullptr || (g->kind == kind::kForest && meadow != nullptr) ||
-                    (!by_water && watery(*g) && meadow != nullptr)) {
-                    if (meadow != nullptr) {
-                        (void)m.build(*meadow, tx, ty, 0, 0, top.owner, city);
-                    }
+                const auto tx = static_cast<std::uint32_t>(f.x) + i;
+                const auto ty = static_cast<std::uint32_t>(f.y) + j;
+                if (!m.contains(f.x + static_cast<std::int32_t>(i), f.y + static_cast<std::int32_t>(j))) {
                     continue;
                 }
-                // The ground tile as it was (multi-tile terrain keeps its sub-tile).
-                m.restore_ground(static_cast<std::uint32_t>(tx), static_cast<std::uint32_t>(ty));
-                m.set_city(static_cast<std::uint32_t>(tx), static_cast<std::uint32_t>(ty), city, top.owner);
-                if (g->prod_kind == prod::kGrowing) {
-                    GrowthEntry e;
-                    e.island = m_island;
-                    e.x = static_cast<std::uint16_t>(tx);
-                    e.y = static_cast<std::uint16_t>(ty);
-                    e.growth_class = g->growth_class;
-                    e.seen = m_world.growth().counter[g->growth_class];
-                    e.stage = ground.anim_phase;
-                    m_world.growth().entries.push_back(e);
+                const MapCell& ground = m.ground(tx, ty);
+                const assets::BuildingType* g = ground.empty() ? nullptr : m_buildings.by_sprite(ground.sprite);
+                // Growing ground that came back (not meadow laid over it) grows on.
+                if (g == nullptr || g->prod_kind != prod::kGrowing || m.top(tx, ty).sprite != ground.sprite) {
+                    continue;
                 }
+                GrowthEntry e;
+                e.island = m_island;
+                e.x = static_cast<std::uint16_t>(tx);
+                e.y = static_cast<std::uint16_t>(ty);
+                e.growth_class = g->growth_class;
+                e.seen = m_world.growth().counter[g->growth_class];
+                e.stage = ground.anim_phase;
+                m_world.growth().entries.push_back(e);
             }
         }
         for (std::uint32_t j = 0; j < f.h; ++j) {
@@ -2748,6 +2771,27 @@ DemolishResult execute_demolish(World& world, const assets::BuildingTable& build
     }
     builder.finish();
     return result;
+}
+
+void show_demolished(World& world, const assets::BuildingTable& buildings, const DemolishOrder& order,
+                     const std::function<void(std::uint32_t x, std::uint32_t y)>& keep) {
+    for (const TilePos& o : plan_demolish(world, buildings, order)) {
+        const auto b = building_at(world, buildings, order.island, o);
+        if (!b) {
+            continue;
+        }
+        IslandMap& map = world.island(order.island).map;
+        for (std::uint32_t j = 0; j < b->height; ++j) {
+            for (std::uint32_t i = 0; i < b->width; ++i) {
+                const std::int32_t x = b->origin.x + static_cast<std::int32_t>(i);
+                const std::int32_t y = b->origin.y + static_cast<std::int32_t>(j);
+                if (map.contains(x, y)) {
+                    keep(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
+                }
+            }
+        }
+        lay_ground(map, buildings, Footprint{b->origin.x, b->origin.y, b->width, b->height}, b->city, *b->type);
+    }
 }
 
 std::vector<CityMask> building_coverage(const World& world, const assets::BuildingTable& buildings,

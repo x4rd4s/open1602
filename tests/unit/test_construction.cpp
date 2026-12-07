@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <optional>
 #include <string>
+#include <tuple>
 
 #include "../test_framework.hpp"
 #include "build_tool.hpp"
@@ -584,43 +585,188 @@ TEST_CASE("construction: houses get one inhabitant and leave nothing behind when
     CHECK(island.city_at(8, 13) == sim::MapCell::kNoCity);
 }
 
-TEST_CASE("construction: the demolish preview marks only what the order removes") {
+TEST_CASE("construction: the demolish preview shows the ground of only what the order removes") {
     Island island;
     island.found();
     REQUIRE(island.build({{kHouse, 8, 13, 0, 0}}).placed == 1);
     REQUIRE(island.build({{kRoad, 10, 12, 0, 0}}).placed == 1);
+    sim::IslandMap& map = island.world.island(0).map;
+    map.set_sprite(10, 14, static_cast<std::uint16_t>(island.buildings.by_id(kTree)->gfx));
     app::BuildTool tool(island.buildings);
-    const auto contains = [](const std::vector<sim::TilePos>& tiles, std::int32_t x, std::int32_t y) {
-        return std::ranges::find(tiles, sim::TilePos{x, y}) != tiles.end();
+    // Shows what the order at `spot` leaves, as the map view does, and puts the map back.
+    struct Shown {
+        std::vector<sim::TilePos> tiles;
+        std::vector<std::uint32_t> ids;  // what each tile showed meanwhile
+    };
+    const auto preview = [&](sim::PlayerId player, const app::BuildTool::Spot& spot) {
+        Shown shown;
+        const auto order = tool.demolish_order(player, spot);
+        if (!order) {
+            return shown;
+        }
+        std::vector<std::pair<sim::TilePos, sim::MapCell>> saved;
+        sim::show_demolished(island.world, island.buildings, *order, [&](std::uint32_t x, std::uint32_t y) {
+            saved.emplace_back(sim::TilePos{static_cast<std::int32_t>(x), static_cast<std::int32_t>(y)}, map.top(x, y));
+        });
+        for (const auto& [t, cell] : saved) {
+            shown.tiles.push_back(t);
+            shown.ids.push_back(island.at(t.x, t.y)->id);
+        }
+        for (auto it = saved.rbegin(); it != saved.rend(); ++it) {
+            map.set_top_cell(static_cast<std::uint32_t>(it->first.x), static_cast<std::uint32_t>(it->first.y),
+                             it->second);
+        }
+        return shown;
+    };
+    const auto contains = [](const Shown& shown, std::int32_t x, std::int32_t y) {
+        return std::ranges::find(shown.tiles, sim::TilePos{x, y}) != shown.tiles.end();
     };
     // Nothing unless demolishing.
-    CHECK(tool.demolish_preview(island.world, 0, {0, 9, 14}).empty());
+    CHECK(preview(0, {0, 9, 14}).tiles.empty());
     tool.set_mode(app::BuildTool::Mode::Demolish);
-    // Hovering: the whole house a click there would remove; bare ground nothing.
-    const auto hover = tool.demolish_preview(island.world, 0, {0, 9, 14});
-    CHECK(hover.size() == 4);
+    // Hovering: the whole house a click there would remove shows its ground; bare ground nothing.
+    const Shown hover = preview(0, {0, 9, 14});
+    CHECK(hover.tiles.size() == 4);
     CHECK(contains(hover, 8, 13));
     CHECK(contains(hover, 9, 14));
-    CHECK(tool.demolish_preview(island.world, 0, {0, 20, 20}).empty());
-    // Dragging: only the road; the rectangle leaves the house standing.
+    CHECK(std::ranges::all_of(hover.ids, [](std::uint32_t id) { return id == kGround; }));
+    CHECK(island.at(8, 13)->id == kHouse);  // put back
+    CHECK(preview(0, {0, 20, 20}).tiles.empty());
+    // Dragging: the road and the tree are gone from the picture; the rectangle leaves the house standing.
     tool.press({0, 7, 12});
-    const auto drag = tool.demolish_preview(island.world, 0, {0, 10, 15});
-    REQUIRE(drag.size() == 1);
-    CHECK((drag[0] == sim::TilePos{10, 12}));
+    const Shown drag = preview(0, {0, 10, 15});
+    REQUIRE(drag.tiles.size() == 2);
+    CHECK(contains(drag, 10, 12));
+    CHECK(contains(drag, 10, 14));
+    CHECK(std::ranges::all_of(drag.ids, [](std::uint32_t id) { return id == kGround; }));
+    CHECK(island.at(10, 12)->id == kRoad);
+    CHECK(island.at(10, 14)->id == kTree);
     const auto order = tool.demolish_order(0, {0, 10, 15});
     REQUIRE(order.has_value());
-    CHECK(sim::plan_demolish(island.world, island.buildings, *order).size() == 1);
-    // Another player's view marks none of them.
-    CHECK(tool.demolish_preview(island.world, 1, {0, 10, 15}).empty());
+    CHECK(sim::plan_demolish(island.world, island.buildings, *order).size() == 2);
+    // Another player's view shows none of them gone.
+    CHECK(preview(1, {0, 10, 15}).tiles.empty());
     // A rectangle with nothing but houses in it takes the houses (Open1602).
     tool.release();
     tool.press({0, 7, 13});
-    const auto houses = tool.demolish_preview(island.world, 0, {0, 9, 15});
-    CHECK(houses.size() == 4);
+    const Shown houses = preview(0, {0, 9, 15});
+    CHECK(houses.tiles.size() == 4);
     CHECK(contains(houses, 8, 13));
     const auto only_houses = tool.demolish_order(0, {0, 9, 15});
     REQUIRE(only_houses.has_value());
     CHECK((sim::plan_demolish(island.world, island.buildings, *only_houses) == std::vector<sim::TilePos>{{8, 13}}));
+}
+
+namespace {
+
+/// A coast in steps east of the Kontor: beach on (5, 13), (5, 14), (6, 14), (6, 15), (7, 15),
+/// (7, 16), next to the straight beach of x = 4.
+const std::vector<sim::TilePos> kStairs{{5, 13}, {5, 14}, {6, 14}, {6, 15}, {7, 15}, {7, 16}};
+
+void lay_stairs(Island& island, const std::vector<sim::TilePos>& stairs = kStairs) {
+    for (const sim::TilePos& t : stairs) {
+        REQUIRE(island.world.island(0).map.place(*island.buildings.by_id(kBeach), t.x, t.y, 1, 0).ok());
+    }
+}
+
+/// The pier drag's order, built: the tiles that became piers.
+std::vector<sim::TilePos> piers_built(Island& island, const sim::BuildOrder& order) {
+    std::vector<sim::TilePos> before;
+    for (const sim::BuildItem& item : order.items) {
+        if (island.at(item.x, item.y)->id == 21073) {
+            before.push_back({item.x, item.y});
+        }
+    }
+    (void)sim::execute_build(island.world, island.buildings, order, island.names, &island.events);
+    std::vector<sim::TilePos> built;
+    for (const sim::BuildItem& item : order.items) {
+        if (island.at(item.x, item.y)->id == 21073 &&
+            std::ranges::find(before, sim::TilePos{item.x, item.y}) == before.end()) {
+            built.push_back({item.x, item.y});
+        }
+    }
+    return built;
+}
+
+}  // namespace
+
+TEST_CASE("construction: a pier drag along a coast in steps builds on every beach tile it crosses") {
+    for (const bool backwards : {false, true}) {
+        Island island;
+        lay_stairs(island);
+        island.found();
+        app::BuildTool tool(island.buildings);
+        tool.set_mode(app::BuildTool::Mode::Build);
+        REQUIRE(tool.select(21073));
+        // A quick drag: the mouse is pressed at one end and let go at the other, no tile between.
+        const sim::TilePos from = backwards ? kStairs.back() : kStairs.front();
+        const sim::TilePos to = backwards ? kStairs.front() : kStairs.back();
+        tool.press({0, from.x, from.y});
+        const auto order = tool.build_order(island.world, 0, {0, to.x, to.y});
+        REQUIRE(order.has_value());
+        std::vector<sim::TilePos> built = piers_built(island, *order);
+        std::vector<sim::TilePos> expected = kStairs;
+        if (backwards) {
+            std::ranges::reverse(expected);
+        }
+        CHECK(built == expected);
+    }
+}
+
+TEST_CASE("construction: a pier drag at 45 degrees builds on both tiles beside each corner it passes") {
+    // Steps of one tile: east first, or south first (the mirror image). The line from end to end
+    // goes exactly through the corners between them.
+    const std::vector<std::vector<sim::TilePos>> coasts{
+        {{5, 13}, {6, 13}, {6, 14}, {7, 14}, {7, 15}},
+        {{5, 13}, {5, 14}, {6, 14}, {6, 15}, {7, 15}},
+    };
+    for (const std::vector<sim::TilePos>& coast : coasts) {
+        for (const bool backwards : {false, true}) {
+            Island island;
+            lay_stairs(island, coast);
+            island.found();
+            app::BuildTool tool(island.buildings);
+            tool.set_mode(app::BuildTool::Mode::Build);
+            REQUIRE(tool.select(21073));
+            const sim::TilePos from = backwards ? coast.back() : coast.front();
+            const sim::TilePos to = backwards ? coast.front() : coast.back();
+            tool.press({0, from.x, from.y});
+            const auto order = tool.build_order(island.world, 0, {0, to.x, to.y});
+            REQUIRE(order.has_value());
+            CHECK(order->items.size() == 7);  // both tiles beside each of the two corners, once
+            std::vector<sim::TilePos> built = piers_built(island, *order);
+            std::vector<sim::TilePos> expected = coast;
+            const auto by_place = [](const sim::TilePos& a, const sim::TilePos& b) {
+                return std::tie(a.y, a.x) < std::tie(b.y, b.x);
+            };
+            std::ranges::sort(built, by_place);
+            std::ranges::sort(expected, by_place);
+            CHECK(built == expected);
+        }
+    }
+}
+
+TEST_CASE("construction: a pier drag that turns along the coast builds where the mouse went, not across the land") {
+    Island island;
+    lay_stairs(island);
+    island.found();
+    app::BuildTool tool(island.buildings);
+    tool.set_mode(app::BuildTool::Mode::Build);
+    REQUIRE(tool.select(21073));
+    // Up the steps, round the corner onto the straight beach and down it.
+    tool.press({0, 7, 16});
+    for (const sim::TilePos t : {sim::TilePos{7, 15}, {6, 15}, {6, 14}, {5, 14}, {5, 13}, {4, 13}, {4, 14}, {4, 15}}) {
+        tool.drag_to(app::BuildTool::Spot{0, t.x, t.y});
+    }
+    const auto order = tool.build_order(island.world, 0, {0, 4, 16});
+    REQUIRE(order.has_value());
+    const std::vector<sim::TilePos> expected{{7, 16}, {7, 15}, {6, 15}, {6, 14}, {5, 14},
+                                             {5, 13}, {4, 13}, {4, 14}, {4, 15}, {4, 16}};
+    CHECK(piers_built(island, *order) == expected);
+    // The straight line from the press to the mouse ran over land: it stays land.
+    CHECK(island.at(5, 16)->id == kGround);
+    CHECK(island.at(6, 16)->id == kGround);
+    tool.release();
 }
 
 TEST_CASE("construction: a market claims land; demolished, the land and what stands on it is lost") {

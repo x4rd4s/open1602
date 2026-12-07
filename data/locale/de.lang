@@ -710,6 +710,7 @@ setup.starts.spread = Getrennt
 setup.starts.together = Gemeinsam
 setup.resources = Jeder Rohstoff
 setup.group.opponents = Gegner
+setup.group.map_view = Kartenansicht
 setup.group.cheats = Cheats
 setup.computers = Computergegner aktiv
 setup.computers.game = Laut Spieldatei

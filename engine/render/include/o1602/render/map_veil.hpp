@@ -60,8 +60,6 @@ private:
         double reach = 1.0;  ///< tiles from the origin to the island's farthest corner
     };
     /// The brightness of an explored tile at (x, y) of an island still being revealed, else 255.
-    /// 0 unexplored, 1 in the fog, 2 seen now.
-    [[nodiscard]] int level(const sim::World& world, std::uint32_t x, std::uint32_t y) const;
     [[nodiscard]] std::uint8_t wave(std::uint16_t island, std::uint32_t x, std::uint32_t y) const;
 
     const sim::Vision* m_vision = nullptr;
@@ -69,6 +67,7 @@ private:
     std::vector<bool> m_known;  ///< islands known as a whole at the last update
     bool m_started = false;
     std::vector<Wave> m_waves;
+    std::vector<std::uint32_t> m_wave_of;  ///< by island: its wave in m_waves + 1, 0 none
     std::uint64_t m_now_ms = 0;
 };
 
