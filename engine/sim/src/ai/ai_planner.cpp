@@ -3432,7 +3432,9 @@ bool Engine::next_class_makers(AiPlayer& p) {
     // stage orders name some makers only in the stage of that class (the original's goldsmith and
     // tailor come with the aristocrats), so the merchants that had to rise for them went without
     // the goods they rise by, and a city too small for that stage never had them at all. Not the
-    // producers another order plans already: workshops (processing), fields (luxury), mines.
+    // producers another order plans already: workshops (processing), fields (luxury), mines. Only
+    // where the city's own producers made its raw material within the statistics' hour (pC2: a
+    // goldsmith asked for gold bought or shipped in cost gold for little; supply is part B's).
     const City* c = current_city(p);
     const CityPlan* r = current_plan(p);
     if (c == nullptr || r == nullptr) {
@@ -3452,6 +3454,10 @@ bool Engine::next_class_makers(AiPlayer& p) {
         for (const ComputerSlot& k : slots()) {
             if (k.kind != ComputerSlot::Kind::Producer || k.ware != w || k.process_rank != 0 || k.field != 0 ||
                 k.deposit != 0 || r->slots[k.number].count != 0) {
+                continue;
+            }
+            if (k.raw != 0 && (!c->ledger.used(k.raw) ||
+                               c->ledger.totals(k.raw, GoodsLedger::kMinutes).of(GoodsFlow::Produced) == 0)) {
                 continue;
             }
             if (need(p, k.number, 1)) {
