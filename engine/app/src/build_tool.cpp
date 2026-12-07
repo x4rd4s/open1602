@@ -308,7 +308,7 @@ std::optional<sim::BuildOrder> BuildTool::build_order(const sim::World& world, s
             }
         }
     } else if (multi_drag() && m_drag_start->island == spot.island && b->kind == sim::kind::kPier) {
-        // Piers on every tile the mouse went over since the press (History Edition), and on to
+        // Piers on every tile the mouse went over since the press, and on to
         // where it is now; along a coast a row of them, the tiles off the coast left out.
         std::vector<sim::TilePos> tiles = m_stroke;
         const sim::TilePos to{spot.x, spot.y};
