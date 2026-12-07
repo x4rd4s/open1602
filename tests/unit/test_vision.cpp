@@ -23,11 +23,13 @@ using namespace o1602;
 namespace {
 
 assets::BuildingTable make_buildings() {
-    const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
+    const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}, {"HAUS_PRODTYP", 2}};
     const auto doc = assets::cod::parse(
         "Objekt: HAUS\n"
         "  @Nummer: 0\n  Id: 20101\n  Kind: 11\n  Gfx: 0\n  Size: 1, 1\n"
         "  @Nummer: +1\n  Id: 20102\n  Kind: 11\n  Gfx: 4\n  Size: 2, 2\n"
+        "  @Nummer: +1\n  Id: 20103\n  Kind: 11\n  Gfx: 8\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 6\n  EndObj\n"
         "EndObj\n",
         types);
     auto table = assets::BuildingTable::from_cod(doc);
@@ -407,4 +409,35 @@ TEST_CASE("vision: a building is seen whole or not at all, never cut at the edge
         CHECK(v.explored(s.world, 0, 61, 21) == v.explored(s.world, 0, 60, 20));
     }
     CHECK(seen);
+}
+
+TEST_CASE("vision: a market place sees as far as it reaches, into others' land and onto the water") {
+    Sea s;
+    // The island's land is the computer's; the human's market of radius 6 at world (60..61, 24..25).
+    REQUIRE(s.world.island(0).map.place(*s.buildings.by_id(20103), 0, 4, 0, 0, 0, 1).ok());
+    sim::City c;
+    c.island = 0;
+    c.owner = 0;
+    c.index = 1;
+    s.world.add_city(c);
+    sim::Vision v;
+    v.reset(s.world, sim::MapVisibility::Fog, false, nullptr, &s.buildings);
+    CHECK(v.visible(s.world, 0, 65, 25));  // the computer's land
+    CHECK(v.visible(s.world, 0, 56, 25));  // the water before it
+    CHECK(!v.visible(s.world, 0, 50, 25));
+    sim::Vision blind;  // without the building table: only the land
+    blind.reset(s.world, sim::MapVisibility::Fog);
+    CHECK(!blind.visible(s.world, 0, 65, 25));
+    CHECK(blind.visible(s.world, 0, 60, 24));
+}
+
+TEST_CASE("vision: explored + fog of war knows the whole map from the start, sees only near") {
+    Sea s;
+    sim::Vision v;
+    v.reset(s.world, sim::MapVisibility::MapFog);
+    CHECK(v.fog());
+    CHECK(v.explored(s.world, 0, 90, 50));
+    CHECK(v.knows(0, 0));
+    CHECK(v.visible(s.world, 0, 10, 10));
+    CHECK(!v.visible(s.world, 0, 90, 50));
 }

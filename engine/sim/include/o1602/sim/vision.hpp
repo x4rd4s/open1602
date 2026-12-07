@@ -57,6 +57,8 @@ public:
 
     [[nodiscard]] bool active() const noexcept { return m_mode != MapVisibility::All; }
     [[nodiscard]] MapVisibility mode() const noexcept { return m_mode; }
+    /// Whether only what the players' ships, units and land see now is current (the fog of war).
+    [[nodiscard]] bool fog() const noexcept { return m_mode == MapVisibility::Fog || m_mode == MapVisibility::MapFog; }
     /// Whether `player` is limited by the setting: a human player of the game when it began.
     [[nodiscard]] bool tracks(PlayerId player) const noexcept {
         return active() && player < m_layers.size() && !m_layers[player].explored.empty();
@@ -79,7 +81,7 @@ public:
     /// visible() for a tile `player` has explored: with the fog of war whether their ships, units
     /// and land see it now, else true.
     [[nodiscard]] bool in_sight(PlayerId player, std::uint32_t x, std::uint32_t y) const noexcept {
-        return m_mode != MapVisibility::Fog || !tracks(player) || bit(m_layers[player].visible, x, y);
+        return !fog() || !tracks(player) || bit(m_layers[player].visible, x, y);
     }
     /// explored() and visible() at once, for a tracked `player` and a tile on the map: 0 not
     /// explored, 1 explored but not seen now (the fog of war), 2 seen. Every tile of a frame asks.
@@ -90,7 +92,7 @@ public:
         if (!known && !bit(layer.explored, x, y)) {
             return 0;
         }
-        return m_mode != MapVisibility::Fog || bit(layer.visible, x, y) ? 2 : 1;
+        return !fog() || bit(layer.visible, x, y) ? 2 : 1;
     }
 
     /// The tile (lx, ly) of `island` as `player` last saw it, while it lies in their fog of war;
@@ -135,6 +137,8 @@ private:
         const std::size_t i = std::size_t{y} * m_width + x;
         return x < m_width && y < m_height && (bits[i / 64] >> (i % 64) & 1U) != 0;
     }
+    void market_sight(const WorldIsland& isl, const assets::BuildingTable& buildings, Bits& bits, std::uint32_t lx,
+                      std::uint32_t ly) const;
     void stamp_circle(Bits& bits, std::int32_t cx, std::int32_t cy, std::int32_t radius) const;
 
     MapVisibility m_mode = MapVisibility::All;

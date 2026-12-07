@@ -358,6 +358,8 @@ annokit::core::Result<CommandLine> parse_command_line(int argc, const char* cons
                 options.rules.map_visibility = sim::MapVisibility::Explored;
             } else if (mode == "fog") {
                 options.rules.map_visibility = sim::MapVisibility::Fog;
+            } else if (mode == "map-fog") {
+                options.rules.map_visibility = sim::MapVisibility::MapFog;
             } else {
                 return bad(i);
             }

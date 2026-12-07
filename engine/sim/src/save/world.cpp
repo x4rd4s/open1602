@@ -427,8 +427,9 @@ Rules read_rules(Reader& in) {
                 r.reveal_resources = v != 0;
                 break;
             case kMapVisibility:
-                r.map_visibility = v <= static_cast<std::uint32_t>(MapVisibility::Fog) ? static_cast<MapVisibility>(v)
-                                                                                       : MapVisibility::All;
+                r.map_visibility = v <= static_cast<std::uint32_t>(MapVisibility::MapFog)
+                                       ? static_cast<MapVisibility>(v)
+                                       : MapVisibility::All;
                 break;
             case kCheats:
                 r.cheats = v <= static_cast<std::uint32_t>(Cheats::Off) ? static_cast<Cheats>(v) : Cheats::Code;

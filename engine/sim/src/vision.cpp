@@ -9,6 +9,7 @@
 
 #include "o1602/assets/game_data.hpp"
 #include "o1602/sim/balance.hpp"
+#include "o1602/sim/game_data.hpp"
 #include "o1602/sim/target.hpp"
 
 namespace o1602::sim {
@@ -152,11 +153,12 @@ void Vision::reset(const World& world, MapVisibility mode, bool crops_known, con
     m_layers.resize(world.players().size());
     for (std::size_t p = 0; p < m_layers.size(); ++p) {
         if (world.players()[p].role == PlayerRole::Human) {
-            m_layers[p].explored.assign(words, 0);
+            const bool all = mode == MapVisibility::MapFog;  // the whole map explored from the start
+            m_layers[p].explored.assign(words, all ? ~std::uint64_t{0} : 0);
             m_layers[p].visible.assign(words, 0);
             m_layers[p].known.resize(world.islands().size());
             for (std::size_t i = 0; i < world.islands().size(); ++i) {
-                m_layers[p].known[i] = world.islands()[i].discovered_by(static_cast<PlayerId>(p));
+                m_layers[p].known[i] = all || world.islands()[i].discovered_by(static_cast<PlayerId>(p));
             }
         }
     }
@@ -239,7 +241,7 @@ void Vision::update(const World& world, const assets::FigureTable* figures, cons
             continue;
         }
         const auto player = static_cast<PlayerId>(p);
-        const bool fog = m_mode == MapVisibility::Fog;
+        const bool fog = this->fog();
         if (fog) {
             m_before = layer.visible;
         }
@@ -283,8 +285,12 @@ void Vision::update(const World& world, const assets::FigureTable* figures, cons
             const WorldIsland& isl = world.islands()[c.island];
             for (std::uint32_t ly = 0; ly < isl.map.height(); ++ly) {
                 for (std::uint32_t lx = 0; lx < isl.map.width(); ++lx) {
-                    if (isl.map.top(lx, ly).owner != player && isl.map.ground(lx, ly).owner != player) {
+                    const MapCell& top = isl.map.top(lx, ly);
+                    if (top.owner != player && isl.map.ground(lx, ly).owner != player) {
                         continue;
+                    }
+                    if (buildings != nullptr && top.owner == player && !top.empty()) {
+                        market_sight(isl, *buildings, layer.visible, lx, ly);
                     }
                     const std::size_t i = std::size_t{isl.y + ly} * m_width + isl.x + lx;
                     if (isl.x + lx < m_width && isl.y + ly < m_height) {
@@ -331,6 +337,25 @@ void Vision::update(const World& world, const assets::FigureTable* figures, cons
     if (sight) {
         ++m_sight_revision;
     }
+}
+
+void Vision::market_sight(const WorldIsland& isl, const assets::BuildingTable& buildings, Bits& bits, std::uint32_t lx,
+                          std::uint32_t ly) const {
+    // A market place or Kontor sees as far as it reaches: into the land of others and onto the water.
+    const MapCell& c = isl.map.top(lx, ly);
+    const assets::BuildingType* b = buildings.by_sprite(c.sprite);
+    if (b == nullptr || b->destroyed || (b->prod_kind != prod::kMarket && b->prod_kind != prod::kKontor)) {
+        return;
+    }
+    const SubTile sub = isl.map.sub_tile(buildings, lx, ly);
+    if (sub.origin_x != static_cast<std::int32_t>(lx) || sub.origin_y != static_cast<std::int32_t>(ly)) {
+        return;  // once per building, from its origin tile
+    }
+    std::uint32_t w = 0;
+    std::uint32_t h = 0;
+    rotated_size(*b, c.rotation, w, h);
+    stamp_circle(bits, static_cast<std::int32_t>(isl.x + lx + w / 2), static_cast<std::int32_t>(isl.y + ly + h / 2),
+                 static_cast<std::int32_t>(b->radius));
 }
 
 void Vision::whole_buildings(const World& world, const assets::BuildingTable& buildings, Bits& bits) const {
@@ -393,8 +418,7 @@ void Vision::remember(const World& world, Layer& layer) const {
 
 const MapCell* Vision::remembered(const World& world, PlayerId player, std::uint16_t island, std::uint32_t lx,
                                   std::uint32_t ly) const {
-    if (m_mode != MapVisibility::Fog || !tracks(player) || island >= m_layers[player].seen.size() ||
-        island >= world.islands().size()) {
+    if (!fog() || !tracks(player) || island >= m_layers[player].seen.size() || island >= world.islands().size()) {
         return nullptr;
     }
     const std::vector<MapCell>& seen = m_layers[player].seen[island];
@@ -536,7 +560,7 @@ annokit::core::Status Vision::load(annokit::core::ByteReader& in, std::uint16_t 
     m_width = *width;
     m_height = *height;
     m_layers = std::move(layers);
-    if (m_mode == MapVisibility::Fog) {
+    if (fog()) {
         // A savegame without remembered tiles (version 1): the discovered islands as they are.
         for (std::size_t p = 0; p < m_layers.size(); ++p) {
             if (!m_layers[p].explored.empty()) {

@@ -120,6 +120,7 @@ enum class MapVisibility : std::uint8_t {
     All,       ///< the whole map, as in the original
     Explored,  ///< black until explored; explored stays visible (an island counts once discovered)
     Fog,       ///< as Explored, but only the surroundings of the player's ships, units and land are seen now
+    MapFog,    ///< the whole map explored from the start, with the fog of war of Fog
 };
 
 /// What the free trader pays for goods.

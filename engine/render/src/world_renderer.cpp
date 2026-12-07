@@ -1554,7 +1554,7 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                     // The open sea is flat; amid the black its tile-sized sprite would be all black.
                     continue;
                 }
-                if (!high_pass && borders && !hidden && veiled == 255) {
+                if (!high_pass && borders && !hidden && veiled != 0) {
                     add_border(vx, vy, sx, row_bottom, wc, cell);
                 }
                 const std::size_t first = commands.size();

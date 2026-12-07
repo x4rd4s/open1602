@@ -123,6 +123,11 @@ TEST_CASE("endless setup: the values reach the rules and the world") {
     CHECK(s.rules.map_visibility == sim::MapVisibility::Fog);
     CHECK(value_of(s, SetupItem::MapVisibility) == ui::tr("setup.map_visibility.fog"));
     CHECK(app::write_setup(s).find("endless.map_visibility = fog\n") != std::string::npos);
+    app::choose(s, SetupItem::MapVisibility, 3);
+    CHECK(s.rules.map_visibility == sim::MapVisibility::MapFog);
+    CHECK(value_of(s, SetupItem::MapVisibility) == ui::tr("setup.map_visibility.map_fog"));
+    CHECK(app::write_setup(s).find("endless.map_visibility = map_fog\n") != std::string::npos);
+    app::choose(s, SetupItem::MapVisibility, 2);
     {
         EndlessSetup back;
         app::read_setup(back, app::write_setup(s));

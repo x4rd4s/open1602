@@ -145,7 +145,8 @@ constexpr std::array<std::string_view, 3> kOreVeinNames = {"game", "finite", "en
 constexpr std::array<std::string_view, 2> kPirateNestNames = {"one", "per4"};
 constexpr std::array<std::string_view, 2> kTraderReachNames = {"original", "per4"};
 constexpr std::array<std::string_view, 3> kRevealNames = {"none", "original", "all"};
-constexpr std::array<std::string_view, 3> kVisibilityNames = {"all", "explored", "fog"};  // sim::MapVisibility
+constexpr std::array<std::string_view, 4> kVisibilityNames = {"all", "explored", "fog",
+                                                              "map_fog"};  // sim::MapVisibility
 constexpr std::array<std::string_view, 4> kAmountNames = {"none", "few", "normal", "many"};
 constexpr std::array<std::string_view, 3> kSizeNames = {"small", "mixed", "large"};
 constexpr std::array<std::string_view, 2> kStartNames = {"spread", "together"};
@@ -1494,8 +1495,9 @@ std::string setup_value(SetupItem item, std::size_t choice) {
             return ui::tr(kKeys[choice]);
         }
         case SetupItem::MapVisibility: {
-            static constexpr std::array<std::string_view, 3> kKeys = {
-                "setup.map_visibility.all", "setup.map_visibility.explored", "setup.map_visibility.fog"};
+            static constexpr std::array<std::string_view, 4> kKeys = {
+                "setup.map_visibility.all", "setup.map_visibility.explored", "setup.map_visibility.fog",
+                "setup.map_visibility.map_fog"};
             return ui::tr(kKeys[choice]);
         }
         case SetupItem::Reveal: {
