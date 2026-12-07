@@ -33,10 +33,9 @@ void Dither::apply(DrawCommand& c, const SpriteAtlas& atlas) const noexcept {
             continue;
         }
         const AtlasRect& r = atlas.rect(c.sprite);
-        // The original blackens the pixels with x + y even on its screen. Open1602's rows lie one
-        // pixel lower, so here those are the pixels with x + y odd,
-        // the ones hatch_pixel leaves out: block 1 where the sprite's top left corner is hatched.
-        const auto phase = static_cast<std::uint32_t>(hatch_pixel(c.x, c.y - r.height) ? 1 : 0);
+        // The original blackens the pixels with x + y even on its screen, the ones hatch_pixel
+        // lights: block 1 where the sprite's top left corner is not hatched.
+        const auto phase = static_cast<std::uint32_t>(hatch_pixel(c.x, c.y - r.height) ? 0 : 1);
         c.sprite = s.dithered + phase * s.count + (c.sprite - s.base);
         if (c.mode == DrawCommand::Mode::Shadow) {
             c.tint.a = 255;

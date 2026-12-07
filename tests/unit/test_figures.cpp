@@ -357,7 +357,7 @@ TEST_CASE("figures: classic graphics dither shadows and smoke like the original"
     dither.apply(body, *atlas);
     CHECK(body.sprite == atlas->sheet_base(0));
 
-    // Drawn: the shadow blackens exactly the pixels of its shape that are not hatched.
+    // Drawn: the shadow blackens exactly the pixels of its shape that are hatched (as in the original).
     render::RgbaImage target;
     target.width = 4;
     target.height = 3;
@@ -365,7 +365,7 @@ TEST_CASE("figures: classic graphics dither shadows and smoke like the original"
     render::blit_draw_list({shadow}, *atlas, target, 10, 10);
     for (std::int32_t y = 0; y < 3; ++y) {
         for (std::int32_t x = 0; x < 4; ++x) {
-            const std::uint8_t expected = render::hatch_pixel(10 + x, 10 + y) ? 100 : 0;
+            const std::uint8_t expected = render::hatch_pixel(10 + x, 10 + y) ? 0 : 100;
             CHECK(target.pixels[static_cast<std::size_t>(y * 4 + x) * 4] == expected);
         }
     }
