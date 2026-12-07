@@ -17,6 +17,7 @@ void MapVeil::set(const sim::Vision* vision, sim::PlayerId player) {
     m_known.clear();
     m_started = false;
     m_waves.clear();
+    m_wave_of.clear();
 }
 
 bool MapVeil::active(const sim::World& world) const noexcept {
@@ -68,13 +69,18 @@ void MapVeil::update(const sim::World& world, std::uint64_t now_ms) {
         m_waves.push_back(w);
     }
     m_started = true;
+    // Each island's wave, found at once for every tile drawn.
+    m_wave_of.assign(n, 0);
+    for (std::size_t k = 0; k < m_waves.size(); ++k) {
+        if (m_waves[k].island < n && m_wave_of[m_waves[k].island] == 0) {
+            m_wave_of[m_waves[k].island] = static_cast<std::uint32_t>(k + 1);
+        }
+    }
 }
 
 std::uint8_t MapVeil::wave(std::uint16_t island, std::uint32_t x, std::uint32_t y) const {
-    for (const Wave& w : m_waves) {
-        if (w.island != island) {
-            continue;
-        }
+    if (island < m_wave_of.size() && m_wave_of[island] != 0) {
+        const Wave& w = m_waves[m_wave_of[island] - 1];
         const double d = std::hypot(x + 0.5 - w.origin_x, y + 0.5 - w.origin_y);
         const double delay = std::clamp(d / w.reach, 0.0, 1.0) * kWaveMs;
         const double t = (static_cast<double>(m_now_ms - w.start_ms) - delay) / kFadeMs;
@@ -91,23 +97,18 @@ bool MapVeil::visible(const sim::World& world, std::uint32_t x, std::uint32_t y)
     return !active(world) || m_vision->visible(world, m_player, x, y);
 }
 
-int MapVeil::level(const sim::World& world, std::uint32_t x, std::uint32_t y) const {
-    if (!m_vision->explored(world, m_player, x, y)) {
-        return 0;
-    }
-    return m_vision->visible(world, m_player, x, y) ? 2 : 1;
-}
-
 std::uint8_t MapVeil::brightness(const sim::World& world, std::uint32_t x, std::uint32_t y) const {
     if (!active(world) || !world.contains(x, y)) {
         return 255;
     }
     constexpr std::array<std::uint8_t, 3> kLevel{0, kFog, 255};
-    const int own = level(world, x, y);
+    const int own = m_vision->sight(world, m_player, x, y);
     std::uint8_t b = kLevel[static_cast<std::size_t>(own)];
-    if (const std::uint16_t island = world.cell(x, y).island;
-        own > 0 && island != sim::World::kSea && !m_waves.empty() && !m_vision->sighted(m_player, x, y)) {
-        b = std::min(b, std::max(wave(island, x, y), kWaveDark));
+    if (own > 0 && !m_waves.empty()) {
+        if (const std::uint16_t island = world.cell(x, y).island;
+            island != sim::World::kSea && !m_vision->sighted(m_player, x, y)) {
+            b = std::min(b, std::max(wave(island, x, y), kWaveDark));
+        }
     }
     return b;
 }

@@ -1180,6 +1180,8 @@ bool setup_item_offered(SetupScope scope, SetupItem item) noexcept {
         case SetupItem::Pirates:
         case SetupItem::PirateNests:
         case SetupItem::Reveal:
+        case SetupItem::RevealResources:
+        case SetupItem::MapVisibility:
         case SetupItem::BugFireRisk:
         case SetupItem::BugGallows:
         case SetupItem::BugRobberVictims:
