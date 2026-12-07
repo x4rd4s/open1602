@@ -1,6 +1,6 @@
 # Implementation status
 
-Status: 2026-12-06 (release 0.9.2; what each release changed is in [releases/](releases)). This page is the overview
+Status: 2026-12-07 (release 0.9.3; what each release changed is in [releases/](releases)). This page is the overview
 and the single place for the status of the project. The details are in the linked documents, each in
 its "Open" section. It is updated with every completed step.
 
