@@ -122,7 +122,7 @@ std::uint32_t ship_vision(const Balance& balance, const Ship& ship, const assets
     std::optional<std::uint8_t> type;
     if (figures != nullptr) {
         type = figures->ship_type_of(ship.figure);
-    } else if (const auto* it = std::find(assets::figure::kShips.begin(), assets::figure::kShips.end(), ship.figure);
+    } else if (const auto it = std::find(assets::figure::kShips.begin(), assets::figure::kShips.end(), ship.figure);
                it != assets::figure::kShips.end()) {
         type = static_cast<std::uint8_t>(it - assets::figure::kShips.begin());
     }
