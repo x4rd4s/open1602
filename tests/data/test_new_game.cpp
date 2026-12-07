@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstdio>
+#include <filesystem>
 #include <map>
 #include <set>
 #include <span>
@@ -749,4 +751,44 @@ TEST_CASE("data: a gold mine built at a gold vein of a new endless game mines go
     }
     CHECK(mines > 0);
     CHECK(mining == mines);
+}
+
+TEST_CASE("data: gold veins of the scenarios and savegames (diagnostic)") {
+    const auto game = game_or_skip();
+    auto buildings = assets::BuildingTable::load(game);
+    REQUIRE(buildings.ok());
+    std::map<std::string, int> seen;
+    for (const auto& root : {game.root(), game.localized_root()}) {
+        std::error_code ec;
+        for (const auto& e : std::filesystem::recursive_directory_iterator(root, ec)) {
+            std::string ext = e.path().extension().string();
+            std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return std::tolower(c); });
+            if (ext != ".szs" && ext != ".szm" && ext != ".gam") {
+                continue;
+            }
+            auto file = assets::ChunkFile::load(e.path());
+            if (!file.ok()) {
+                continue;
+            }
+            auto world = sim::load_world(*file, *buildings, game);
+            if (!world.ok()) {
+                continue;
+            }
+            for (const auto& island : world->islands()) {
+                for (const auto& d : island.header.deposits) {
+                    if (d.ware != 3) {
+                        continue;
+                    }
+                    const std::string key = "kind " + std::to_string(d.kind) + " amount " + std::to_string(d.amount);
+                    if (seen[key]++ == 0 || (d.kind == 0 && d.amount < 0xF00)) {
+                        std::printf("%s: island %u gold (%u, %u) %s\n", e.path().filename().string().c_str(),
+                                    island.header.number, d.x, d.y, key.c_str());
+                    }
+                }
+            }
+        }
+    }
+    for (const auto& [k, n] : seen) {
+        std::printf("%s: %d\n", k.c_str(), n);
+    }
 }
