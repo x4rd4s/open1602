@@ -31,7 +31,7 @@ constexpr std::uint32_t kSlow = 20105;    // walk, Wegspeed 200 %
 constexpr std::uint32_t kHouse = 20106;   // wall, 2 x 2
 constexpr std::uint32_t kWater = 20107;   // open: sea inside the island
 constexpr std::uint32_t kGate = 20108;    // walk, a city gate
-constexpr std::uint32_t kYoung = 20109;   // a growing tree: open in its first 3 stages, then wall
+constexpr std::uint32_t kYoung = 20109;   // a growing tree: open in its first 2 stages, then wall
 
 assets::BuildingTable make_buildings() {
     const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
@@ -377,14 +377,14 @@ TEST_CASE("land paths: walls block the line of sight, open cells and the sea do 
     CHECK(sim::line_of_sight(land, 24, 18, 24, 18, none));
 }
 
-TEST_CASE("land paths: shots pass over the first 3 growth stages of a tree, not the later ones") {
+TEST_CASE("land paths: shots pass over the first 2 growth stages of a tree, not the later ones") {
     Field f;
     f.put(kYoung, 8, 5);  // cells 24..25 x 18..19
     const sim::CellRect none{-100, -100, -100, -100};
     for (std::uint8_t stage = 0; stage < 5; ++stage) {
         f.world.island(0).map.set_anim_phase(8, 5, stage);
-        CHECK(sim::line_of_sight(f.land, 10, 18, 40, 18, none) == (stage < 3));
-        CHECK(f.land.tile(12, 9, 0) == (stage < 3 ? sim::LandMap::Cell::Open : sim::LandMap::Cell::Wall));
+        CHECK(sim::line_of_sight(f.land, 10, 18, 40, 18, none) == (stage < 2));
+        CHECK(f.land.tile(12, 9, 0) == (stage < 2 ? sim::LandMap::Cell::Open : sim::LandMap::Cell::Wall));
     }
 }
 

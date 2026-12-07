@@ -25,7 +25,7 @@ bool computer_controlled(const World& world, const Player* p, bool classic_compu
 
 std::optional<std::uint8_t> Fleet::bearing_to(const Ship& ship, const Target& target) const {
     // Half tiles from the ship's centre to the nearest point of the
-    // target, within Shotradius; no line of sight at sea.
+    // target, within Shotradius, with nothing blocking shots in between (as for soldiers).
     const auto me = m_combat->fighter(Target::other_ship(ship.id));
     const auto other = m_combat->fighter(target);
     if (!me || !other) {
@@ -37,9 +37,7 @@ std::optional<std::uint8_t> Fleet::bearing_to(const Ship& ship, const Target& ta
         return std::nullopt;
     }
     const auto [nx, ny] = other->cells.nearest(cx, cy);
-    // Open1602: walls stop cannon balls; the original's ships fire through them
-    // (OriginalBugs::ship_shots_through_walls). A wall that is the target itself is no cover.
-    if (!m_world->original_bugs().ship_shots_through_walls && m_combat->land().wall_between(cx, cy, nx, ny)) {
+    if (!line_of_sight(m_combat->land(), cx, cy, nx, ny, other->cells)) {
         return std::nullopt;
     }
     return direction_to(nx - cx, ny - cy);
