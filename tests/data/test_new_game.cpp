@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <map>
 #include <set>
 #include <span>
 #include <string>
@@ -681,20 +682,27 @@ TEST_CASE("data: a gold mine built at a gold vein of a new endless game mines go
                     }
                 }
                 std::optional<sim::BuildItem> spot;
-                for (std::int32_t y = dep.y - 4; y < dep.y + 12 && !spot; ++y) {
-                    for (std::int32_t x = dep.x - 4; x < dep.x + 12 && !spot; ++x) {
+                std::map<std::string, int> why;
+                for (std::int32_t y = dep.y - 8; y < dep.y + 16 && !spot; ++y) {
+                    for (std::int32_t x = dep.x - 8; x < dep.x + 16 && !spot; ++x) {
                         sim::BuildOrder order;
                         order.player = human;
                         order.island = i;
                         order.free = true;
                         order.items = {{mine->id, x, y, 0, 0}};
-                        if (sim::plan_build(*world, *buildings, order).placed == 1) {
+                        const sim::BuildPlan plan = sim::plan_build(*world, *buildings, order);
+                        if (plan.placed == 1) {
                             spot = order.items[0];
+                        } else if (!plan.items.empty()) {
+                            ++why[sim::refusal_name(plan.items[0].refusal)];
                         }
                     }
                 }
                 std::printf("difficulty %u island %u vein (%u, %u) kind %u amount %u: spot %s\n", d, i, dep.x, dep.y,
                             dep.kind, dep.amount, spot ? "yes" : "no");
+                for (const auto& [name, n] : why) {
+                    std::printf("  %s: %d\n", name.c_str(), n);
+                }
                 if (!spot) {
                     continue;
                 }
@@ -720,9 +728,6 @@ TEST_CASE("data: a gold mine built at a gold vein of a new endless game mines go
                             p->produced, p->idle_cycles);
                 mining += p->produced > 0 || p->stock > 0 ? 1 : 0;
                 break;  // one vein per game: the world is changed now
-            }
-            if (veins > d) {
-                break;
             }
         }
     }
