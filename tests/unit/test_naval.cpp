@@ -384,34 +384,27 @@ TEST_CASE("naval: a warship sent against another player's road (Ctrl or F) shoot
                       [](const auto& e) { return e.kind == sim::MilitaryEvent::Kind::BuildingDestroyed; }));
 }
 
-TEST_CASE("naval: walls stop a ship's cannon balls; the original's ships fire through them") {
-    for (const bool original : {false, true}) {
-        Sea s(false, true, true);
-        sim::OriginalBugs bugs;
-        bugs.ship_shots_through_walls = original;
-        s.world.set_original_bugs(bugs);
-        // The computer's Kontor behind a wall along the west coast of the island.
-        for (std::int32_t y = 0; y < 8; ++y) {
-            REQUIRE(s.world.island(0).map.build(*s.buildings.by_id(20109), 0, y, 0, 0, 1, 0).ok());
-        }
-        REQUIRE(s.world.island(0).map.place(*s.buildings.by_id(20107), 1, 4, 0, 0, 1, 0).ok());
-        s.start();
-        s.world.diplomacy().set_peace(s.world, 0, 1, sim::Treaty::None, 0);
-        const std::uint32_t warship = s.add(36, 24, kWarship, 0, 8);
-        sim::ShipOrder o{0, warship, sim::Target::building(0, 1, 4)};
-        o.attack = true;
-        REQUIRE(s.fleet->order(o));
-        s.run(15'000);
-        CHECK((s.count(sim::ShipEvent::Kind::Fired) >= 1) == original);
-        // The wall itself is no cover for itself.
-        if (!original) {
-            sim::ShipOrder w{0, warship, sim::Target::building(0, 0, 2)};
-            w.attack = true;
-            REQUIRE(s.fleet->order(w));
-            s.run(15'000);
-            CHECK(s.count(sim::ShipEvent::Kind::Fired) >= 1);
-        }
+TEST_CASE("naval: a ship needs a line of fire; a wall stops its cannon balls") {
+    Sea s(false, true, true);
+    // The computer's Kontor behind a wall along the west coast of the island.
+    for (std::int32_t y = 0; y < 8; ++y) {
+        REQUIRE(s.world.island(0).map.build(*s.buildings.by_id(20109), 0, y, 0, 0, 1, 0).ok());
     }
+    REQUIRE(s.world.island(0).map.place(*s.buildings.by_id(20107), 1, 4, 0, 0, 1, 0).ok());
+    s.start();
+    s.world.diplomacy().set_peace(s.world, 0, 1, sim::Treaty::None, 0);
+    const std::uint32_t warship = s.add(36, 24, kWarship, 0, 8);
+    sim::ShipOrder o{0, warship, sim::Target::building(0, 1, 4)};
+    o.attack = true;
+    REQUIRE(s.fleet->order(o));
+    s.run(15'000);
+    CHECK(s.count(sim::ShipEvent::Kind::Fired) == 0);
+    // The wall itself is no cover for itself.
+    sim::ShipOrder w{0, warship, sim::Target::building(0, 0, 2)};
+    w.attack = true;
+    REQUIRE(s.fleet->order(w));
+    s.run(15'000);
+    CHECK(s.count(sim::ShipEvent::Kind::Fired) >= 1);
 }
 
 TEST_CASE("naval: what units can shoot at") {

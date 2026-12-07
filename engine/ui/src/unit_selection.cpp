@@ -218,13 +218,13 @@ void UnitSelection::select(const sim::World& world, const UnitRef& ref) {
     set(world, {ref});
 }
 
-void UnitSelection::toggle(const sim::World& world, const UnitRef& ref, sim::PlayerId local) {
+void UnitSelection::toggle(const sim::World& world, const UnitRef& ref) {
     if (contains(ref)) {
         remove(world, ref);
         return;
     }
-    if (!m_units.empty() && m_units.front().kind == ref.kind && owner(world) == local &&
-        unit_owner(world, ref) == local && !is_cart(world, ref) && !is_cart(world, m_units.front())) {
+    if (!m_units.empty() && m_units.front().kind == ref.kind && owner(world) == unit_owner(world, ref) &&
+        !is_cart(world, ref) && !is_cart(world, m_units.front())) {
         std::vector<UnitRef> units = m_units;
         units.push_back(ref);
         set(world, std::move(units));
@@ -281,12 +281,8 @@ void UnitSelection::box(const sim::World& world, std::vector<UnitCandidate> cand
 }
 
 void UnitSelection::select_alike(const sim::World& world, const std::vector<UnitCandidate>& candidates,
-                                 const UnitRef& like, sim::PlayerId local) {
+                                 const UnitRef& like) {
     const sim::PlayerId who = unit_owner(world, like);
-    if (who != local) {
-        select(world, like);  // somebody else's units: one of them, to look at
-        return;
-    }
     const std::uint16_t figure = figure_of(world, like);
     std::vector<UnitRef> units{like};
     for (const UnitCandidate& c : candidates) {

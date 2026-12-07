@@ -474,6 +474,7 @@ annokit::core::Result<std::unique_ptr<MapViewer>> MapViewer::create(const assets
             viewer->m_hud->set_game(viewer->m_state->simulation, viewer->m_buildings, viewer->m_figures,
                                     viewer->m_local_player);
             viewer->m_hud->set_banners(&viewer->m_banners);
+            viewer->m_hud->set_wrecks(&viewer->m_combat);
             viewer->m_hud->set_messages(&viewer->m_messages);
             viewer->m_hud->set_own_units(viewer->m_own_units);
             viewer->m_hud->set_own_ships(viewer->m_own_ships);

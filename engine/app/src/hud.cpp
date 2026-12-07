@@ -616,6 +616,7 @@ SelectionPanel* Hud::selection_panel(std::optional<PanelContext>& context) {
     context->own_units = m_own_units;
     context->own_ships = m_own_ships;
     context->sprite_size = [this](std::int32_t block, std::int32_t gfx) { return m_renderer->sprite_size(block, gfx); };
+    context->wrecks = m_wrecks;
     return m_selection_panels->panel_for(m_selection, *context);
 }
 

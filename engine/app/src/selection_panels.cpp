@@ -11,6 +11,7 @@
 #include "production_utilisation.hpp"
 
 #include "o1602/assets/resident_classes.hpp"
+#include "o1602/render/combat_effects.hpp"
 #include "o1602/sim/consumption.hpp"
 #include "o1602/sim/game_data.hpp"
 #include "o1602/sim/houses.hpp"
@@ -22,6 +23,13 @@
 #include "o1602/ui/text_format.hpp"
 
 namespace o1602::app {
+
+const sim::Ship* PanelContext::ship(std::uint32_t id) const {
+    if (const sim::Ship* s = world().ship(id)) {
+        return s;
+    }
+    return wrecks != nullptr ? wrecks->wreck(id) : nullptr;
+}
 
 std::string PanelContext::text(std::string_view section, std::size_t line) const {
     if (section == "WARE" || section == "WAREM") {
@@ -1870,7 +1878,7 @@ SelectionPanel* SelectionPanels::panel_for(const Selection& s, const PanelContex
         return it != m_panels.end() ? it->second.get() : nullptr;
     };
     if (s.kind == Selection::Kind::Ship) {
-        return c.world().ship(s.ship) != nullptr ? get("SHIP") : nullptr;
+        return c.ship(s.ship) != nullptr ? get("SHIP") : nullptr;
     }
     if (s.kind == Selection::Kind::ShipList) {
         return get("SHIPLIST");

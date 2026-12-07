@@ -66,7 +66,7 @@ enum RuleKey : std::uint16_t {
     kRevealResources = 56,  // 1: every island explored by everyone from the start (Rules::reveal_resources)
     kComputerCities = 57,   // Rules::computer_cities other than Scaled
     kBugLandBehindWalls = 58,
-    kBugShipShotsThroughWalls = 59,
+    kBugShipShotsThroughWalls = 59,  // no longer read: ships always need a line of fire, as in the original
     kCitiesPerIsland = 60,
     kBugTowersNearEnemies = 61,  // Rules::cities_per_island other than the original's 7 (7 when missing)
     kMapVisibility = 62,         // Rules::map_visibility other than MapVisibility::All
@@ -99,7 +99,6 @@ constexpr std::pair<RuleKey, bool OriginalBugs::*> kBugKeys[] = {
     {kBugSmallYardWarships, &OriginalBugs::small_yard_warships},
     {kBugNativeLand, &OriginalBugs::native_land},
     {kBugLandBehindWalls, &OriginalBugs::land_behind_walls},
-    {kBugShipShotsThroughWalls, &OriginalBugs::ship_shots_through_walls},
     {kBugTowersNearEnemies, &OriginalBugs::towers_near_enemies},
 };
 static_assert(std::size(kBugKeys) + 1 == std::size(OriginalBugs::kAll), "every bug but classic_ai has a key");
@@ -385,7 +384,6 @@ Rules read_rules(Reader& in) {
             case kBugSmallYardWarships:
             case kBugNativeLand:
             case kBugLandBehindWalls:
-            case kBugShipShotsThroughWalls:
             case kBugTowersNearEnemies:
                 for (const auto& [k, bug] : kBugKeys) {
                     if (k == key) {

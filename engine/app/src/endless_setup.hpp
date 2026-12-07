@@ -146,7 +146,6 @@ enum class SetupItem : std::uint8_t {
     BugSmallYardWarships,
     BugNativeLand,
     BugLandBehindWalls,
-    BugShipShots,
     BugTowersNearEnemies,
     Count,
 };

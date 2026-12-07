@@ -21,6 +21,7 @@
 #include "o1602/assets/game_directory.hpp"
 #include "o1602/assets/own_figures.hpp"
 #include "o1602/assets/text_table.hpp"
+#include "o1602/render/combat_effects.hpp"
 #include "o1602/sim/simulation.hpp"
 #include "o1602/sim/world.hpp"
 #include "o1602/ui/unit_selection.hpp"
@@ -1268,7 +1269,7 @@ TEST_CASE("selection panels: the military windows of one ship and of a fleet giv
 
     // A fleet: the white flag for every ship.
     units.select(t.world, ui::UnitRef{ui::UnitRef::Kind::Ship, own});
-    units.toggle(t.world, ui::UnitRef{ui::UnitRef::Kind::Ship, escort}, kLocal);
+    units.toggle(t.world, ui::UnitRef{ui::UnitRef::Kind::Ship, escort});
     REQUIRE(units.size() == 2);
     SelectionPanel* fleet = panels.military_panel_for(c);
     REQUIRE(fleet != nullptr);
@@ -1358,7 +1359,7 @@ TEST_CASE("selection panels: the military windows of one land unit and of a grou
 
     // A group: "stop all" stops each unit.
     units.select(t.world, ui::UnitRef{ui::UnitRef::Kind::Soldier, own});
-    units.toggle(t.world, ui::UnitRef{ui::UnitRef::Kind::Soldier, second}, kLocal);
+    units.toggle(t.world, ui::UnitRef{ui::UnitRef::Kind::Soldier, second});
     REQUIRE(units.size() == 2);
     SelectionPanel* group = panels.military_panel_for(c);
     REQUIRE(group != nullptr);
@@ -1366,6 +1367,30 @@ TEST_CASE("selection panels: the military windows of one land unit and of a grou
     group->refresh(none, c);
     group->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 52021}, none, c, out);
     CHECK(out.size() == 2);
+
+    // Somebody else's group (double-click on a foreign unit, or a spectator's): the group window
+    // without formation buttons; a click where one would be does nothing.
+    const auto clickable = [&](std::int32_t id) {
+        const auto at = group->panel().position(id);
+        REQUIRE(at.has_value());
+        group->panel().mouse((*at)[0] + 1, (*at)[1] + 1, true);
+        const std::vector<ui::PanelEvent> events = group->panel().mouse((*at)[0] + 1, (*at)[1] + 1, false);
+        return std::any_of(events.begin(), events.end(), [&](const ui::PanelEvent& e) { return e.id == id; });
+    };
+    group->refresh(none, c);
+    CHECK(clickable(52011));
+    t.world.add_soldier(sim::make_soldier(26, 30, 0, kOther));
+    units.select(t.world, ui::UnitRef{ui::UnitRef::Kind::Soldier, foreign});
+    units.toggle(t.world, ui::UnitRef{ui::UnitRef::Kind::Soldier, t.world.soldiers()[3].id});
+    REQUIRE(units.size() == 2);
+    REQUIRE(panels.military_panel_for(c) == group);
+    group->refresh(none, c);
+    for (const std::int32_t id : {52011, 52012, 52013, 52014}) {
+        CHECK(!clickable(id));
+    }
+    c.local = sim::kNoPlayer;  // a spectator
+    group->refresh(none, c);
+    CHECK(!clickable(52011));
 }
 
 TEST_CASE("selection panels: the diplomacy window offers and accepts treaties and pays a tribute") {
@@ -1552,6 +1577,79 @@ TEST_CASE("selection panels: the ship window gives the orders of a ship at sea a
     CHECK(buy->op == sim::ShipCommand::Op::Buy);
     CHECK(buy->ship == bargain.ship);
     CHECK(buy->player == kLocal);
+}
+
+TEST_CASE("selection panels: the wreck of a sunk ship shows its window to read, only its route") {
+    // History Edition: the debris can be clicked while it lies on the water; the window shows the
+    // lost ship, and only the trade route button answers, so the player sees which route is gone.
+    Game g("o1602-test-selection-wreck", true);
+    Town t;
+    sim::Ship own = sim::make_ship("Mephisto", 30, 30, 0, kLocal);
+    own.cargo = {sim::CargoSlot{sim::ware::kMeat, 64}, sim::CargoSlot{}};
+    own.route.stops[0].target = sim::Target::city_of(0, 3);
+    own.sinking = true;
+    t.world.add_ship(own);
+    const std::uint32_t id = t.world.ships().back().id;
+    // The wreck as the picture makes it: the ship goes down, then leaves the world.
+    const assets::CodPredefinedSymbol kinds[] = {{"FIGUR", 1}};
+    const auto doc = assets::cod::parse(
+        "Objekt: FIGUR\n  Nummer: 67\n  Gfx: 32\n  Rotate: 0\n  Worktime: 1.12\n"
+        "  Objekt: ANIM\n    Nummer: 0\n    AnimOffs: 0\n    AnimAdd: 1\n    AnimAnz: 8\n    AnimSpeed: 140\n"
+        "  EndObj\nEndObj\n",
+        kinds);
+    auto wreck_figures = assets::FigureTable::from_cod(doc);
+    REQUIRE(wreck_figures.ok());
+    render::CombatEffects effects;
+    effects.frame(t.world, *wreck_figures);
+    t.world.erase_ships([](const sim::Ship&) { return true; });
+    t.world.set_time_ms(100);
+    effects.frame(t.world, *wreck_figures);
+    REQUIRE(effects.wreck(id) != nullptr);
+
+    sim::Simulation simulation(t.world, t.buildings, t.figures);
+    SelectionPanels panels(*g.dir);
+    PanelContext c{simulation, t.buildings, t.figures, &g.texts, kLocal};
+    c.wrecks = &effects;
+    Selection s;
+    s.kind = Selection::Kind::Ship;
+    s.ship = id;
+    s.serial = 1;
+    SelectionPanel* p = panels.panel_for(s, c);
+    REQUIRE(p != nullptr);
+    p->refresh(s, c);
+    const auto shown = texts(*p);
+    CHECK(std::find(shown.begin(), shown.end(), "Mephisto") != shown.end());
+
+    // No order comes from any of its buttons, not even the ones a living ship answers.
+    std::vector<sim::Command> out;
+    const ui::Panel* root = &p->panel();
+    for (const std::int32_t id_clicked : {38004, 38006, 38025, 38015, 38003}) {  // sale, cannon, scuttle, route, stop
+        p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, id_clicked}, s, c, out);
+        p->refresh(s, c);
+    }
+    CHECK(out.empty());
+    CHECK(&p->panel() == root);
+
+    // The route editor opens and turns its pages; a stop cannot be chosen or cleared.
+    p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 38021}, s, c, out);
+    p->refresh(s, c);
+    CHECK(&p->panel() != root);
+    p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 58041}, s, c, out);  // the first stop's symbol
+    p->refresh(s, c);
+    CHECK(!p->picking());
+    CHECK(out.empty());
+    CHECK(&p->panel() != root);
+    // Its own button leads back to the ship's page, as with a living ship.
+    p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 58304}, s, c, out);
+    p->refresh(s, c);
+    CHECK(&p->panel() == root);
+    CHECK(out.empty());
+
+    // Once the wreck is gone the window has nothing to show.
+    t.world.set_time_ms(100 + 2000);
+    effects.frame(t.world, *wreck_figures);
+    CHECK(effects.wreck(id) == nullptr);
+    CHECK(panels.panel_for(s, c) == nullptr);
 }
 
 TEST_CASE("selection panels: the route editor's ship button and a right click lead back to the ship") {

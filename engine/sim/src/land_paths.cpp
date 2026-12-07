@@ -18,8 +18,8 @@ constexpr std::uint8_t kTarget = 2;  // a cell the search may stop at (A*, F17)
 constexpr std::uint8_t kVisited = 4;
 constexpr std::uint8_t kKnown = 8;  // the cell's tile has been looked at
 constexpr std::uint32_t kInfinite = 0xFFFFFFFFU;
-// Open1602: shots pass over the first growth stages of a tree; only the taller ones stop them.
-constexpr std::uint8_t kSaplingStages = 3;
+// Shots pass over the first two growth stages of a tree; the taller ones stop them.
+constexpr std::uint8_t kSaplingStages = 2;
 
 bool sapling(const assets::BuildingType& b, const MapCell& top) noexcept {
     return b.prod_kind == assets::prod::kGrowing && !b.withered && b.anim_time == 0 && top.anim_phase < kSaplingStages;
