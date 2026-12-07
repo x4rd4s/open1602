@@ -1786,20 +1786,23 @@ void MapViewer::render() {
                 checker(island, x, y);
             });
         }
+        // The demolish order under the mouse, taken before its preview changes what the mouse points at.
+        std::optional<sim::DemolishOrder> demolish;
         if (m_tool.mode() == BuildTool::Mode::Demolish) {
+            if (const auto spot = m_input->spot_at_mouse()) {
+                demolish = m_tool.demolish_order(m_local_player, *spot);
+            }
+        }
+        if (demolish) {
             // As in the original, what the click or drag would really remove is already gone from
             // the picture before letting go: its ground shows, under its outline in the yellow
             // checkerboard, at its own depth, so that what stays standing in front covers it.
-            if (const auto spot = m_input->spot_at_mouse()) {
-                if (const auto order = m_tool.demolish_order(m_local_player, *spot)) {
-                    const sim::WorldIsland& isl = m_state->world.islands()[order->island];
-                    sim::show_demolished(m_state->world, m_buildings, *order, [&](std::uint32_t x, std::uint32_t y) {
-                        const sim::MapCell cell = isl.map.top(x, y);
-                        saved.push_back(Saved{order->island, x, y, cell});
-                        m_ghost_cells.cells.push_back({{isl.x + x, isl.y + y}, cell});
-                    });
-                }
-            }
+            const sim::WorldIsland& isl = m_state->world.islands()[demolish->island];
+            sim::show_demolished(m_state->world, m_buildings, *demolish, [&](std::uint32_t x, std::uint32_t y) {
+                const sim::MapCell cell = isl.map.top(x, y);
+                saved.push_back(Saved{demolish->island, x, y, cell});
+                m_ghost_cells.cells.push_back({{isl.x + x, isl.y + y}, cell});
+            });
         }
         // The local player's blueprints (only theirs, as later Anno games show them): drawn into
         // the map like the preview, tinted blue, where the preview does not stand. Put back with it.
@@ -1821,12 +1824,6 @@ void MapViewer::render() {
                                           });
             };
             // The demolish tool's drag also takes the blueprints in it: hatched like the buildings.
-            std::optional<sim::DemolishOrder> demolish;
-            if (m_tool.mode() == BuildTool::Mode::Demolish) {
-                if (const auto spot = m_input->spot_at_mouse()) {
-                    demolish = m_tool.demolish_order(m_local_player, *spot);
-                }
-            }
             std::vector<std::pair<std::uint16_t, sim::TilePos>> fitted;
             for (const sim::Blueprint& b : m_state->world.blueprints()) {
                 const assets::BuildingType* type = m_buildings.by_id(b.building);
