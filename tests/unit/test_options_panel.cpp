@@ -343,7 +343,9 @@ TEST_CASE("options panel: voice messages and videos per kind") {
     o.click(66023, model);  // and take no clicks
     CHECK(model.audio.speech[3]);
     CHECK(!model.audio.speech[2]);
-    o.click(66041, model);  // kinds 1 and 2 share a box
+    o.panel.refresh(model);
+    CHECK(!o.answers(66023, model));  // faded and not clickable, as in the original
+    o.click(66041, model);            // kinds 1 and 2 share a box
     CHECK(!model.audio.video[1]);
     CHECK(!model.audio.video[2]);
 }
