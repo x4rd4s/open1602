@@ -234,9 +234,12 @@ TEST_CASE("combat effects: the wreck runs through its four animations in about 2
     sim::World world;
     world.add_ship(sim::make_ship("Patria", 10, 20, kShip, 0));
     world.ships().back().sinking = true;
+    world.ships().back().cargo = {sim::CargoSlot{7, 96}};
+    const std::uint32_t id = world.ships().back().id;
     render::CombatEffects fx;
     fx.frame(world, figures);
     CHECK(fx.effects().empty());
+    CHECK(fx.wreck(id) == nullptr);  // still going down
     world.ships().clear();
     world.set_time_ms(500);
     fx.frame(world, figures);
@@ -245,9 +248,18 @@ TEST_CASE("combat effects: the wreck runs through its four animations in about 2
     CHECK(w->x == 10.5);
     CHECK(w->y == 20.5);
     CHECK(w->sheet == assets::FigureSheet::Effekte);
+    // The wreck keeps the ship as it went down, for its window.
+    const sim::Ship* sunk = fx.wreck(id);
+    REQUIRE(sunk != nullptr);
+    CHECK(sunk->name == "Patria");
+    CHECK(sunk->cargo[0].ware == 7);
+    CHECK(sunk->cargo[0].amount == 96);
+    REQUIRE(fx.wrecks().size() == 1);
+    CHECK(fx.wrecks()[0].x == 10.5);
     world.set_time_ms(500 + 22340);
     fx.frame(world, figures);
     CHECK(fx.effects().empty());
+    CHECK(fx.wreck(id) == nullptr);
     fx.reset();
 }
 

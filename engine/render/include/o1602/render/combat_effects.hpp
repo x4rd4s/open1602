@@ -7,6 +7,8 @@
 // The original keeps these as figures of its list with a timer, freed when the timer runs out.
 // They change nothing in the game, so Open1602 makes them from the events of the simulation, on
 // the side of the picture only, and saves nothing. They follow game time: a pause stops them.
+// The wreck keeps what its ship was when it went down: a click on it shows that ship's window to
+// read (as in the original), though the ship has left the game.
 #pragma once
 
 #include <cstdint>
@@ -29,6 +31,14 @@ inline constexpr std::uint16_t kFigureShipSunk = assets::figure::kShipSunk;
 
 class CombatEffects {
 public:
+    /// The wreck of a sunk ship: the ship as it went down, where, and since when.
+    struct Wreck {
+        sim::Ship ship;
+        double x = 0.0;
+        double y = 0.0;
+        std::uint64_t start_ms = 0;
+    };
+
     /// Forgets everything, e.g. when another game is loaded.
     void reset() noexcept;
 
@@ -46,6 +56,10 @@ public:
 
     /// Hits, tower smoke and wrecks, each with its frame.
     [[nodiscard]] const std::vector<EffectFigure>& effects() const noexcept { return m_effects; }
+    /// The wrecks on the water now.
+    [[nodiscard]] const std::vector<Wreck>& wrecks() const noexcept { return m_wrecks; }
+    /// The ship whose wreck is on the water now, by Ship::id; nothing if there is no such wreck.
+    [[nodiscard]] const sim::Ship* wreck(std::uint32_t id) const noexcept;
     /// The smoke of each ship that fired, by Ship::id (drawn with the ship).
     [[nodiscard]] const ShipSmokeMap& ship_smoke() const noexcept { return m_ship_smoke; }
 
@@ -62,12 +76,8 @@ private:
         std::uint64_t start_ms = 0;
         std::uint32_t life_ms = 0;
     };
-    struct Wreck {
-        double x = 0.0;
-        double y = 0.0;
-        std::uint64_t start_ms = 0;
-    };
     struct Sinking {
+        sim::Ship ship;
         double x = 0.0;
         double y = 0.0;
         bool seen = false;
@@ -76,7 +86,7 @@ private:
     std::vector<Burst> m_bursts;
     std::unordered_map<std::uint32_t, Smoke> m_smoke;
     std::vector<Wreck> m_wrecks;
-    std::unordered_map<std::uint32_t, Sinking> m_sinking;  ///< sinking ships by id, where they are
+    std::unordered_map<std::uint32_t, Sinking> m_sinking;  ///< sinking ships by id, as they are
     std::vector<EffectFigure> m_effects;
     ShipSmokeMap m_ship_smoke;
 };

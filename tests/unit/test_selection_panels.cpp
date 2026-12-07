@@ -20,6 +20,7 @@
 #include "o1602/assets/gad.hpp"
 #include "o1602/assets/game_directory.hpp"
 #include "o1602/assets/own_figures.hpp"
+#include "o1602/render/combat_effects.hpp"
 #include "o1602/assets/text_table.hpp"
 #include "o1602/sim/simulation.hpp"
 #include "o1602/sim/world.hpp"
@@ -1552,6 +1553,79 @@ TEST_CASE("selection panels: the ship window gives the orders of a ship at sea a
     CHECK(buy->op == sim::ShipCommand::Op::Buy);
     CHECK(buy->ship == bargain.ship);
     CHECK(buy->player == kLocal);
+}
+
+TEST_CASE("selection panels: the wreck of a sunk ship shows its window to read, only its route") {
+    // History Edition: the debris can be clicked while it lies on the water; the window shows the
+    // lost ship, and only the trade route button answers, so the player sees which route is gone.
+    Game g("o1602-test-selection-wreck", true);
+    Town t;
+    sim::Ship own = sim::make_ship("Mephisto", 30, 30, 0, kLocal);
+    own.cargo = {sim::CargoSlot{sim::ware::kMeat, 64}, sim::CargoSlot{}};
+    own.route.stops[0].target = sim::Target::city_of(0, 3);
+    own.sinking = true;
+    t.world.add_ship(own);
+    const std::uint32_t id = t.world.ships().back().id;
+    // The wreck as the picture makes it: the ship goes down, then leaves the world.
+    const assets::CodPredefinedSymbol kinds[] = {{"FIGUR", 1}};
+    const auto doc = assets::cod::parse(
+        "Objekt: FIGUR\n  Nummer: 67\n  Gfx: 32\n  Rotate: 0\n  Worktime: 1.12\n"
+        "  Objekt: ANIM\n    Nummer: 0\n    AnimOffs: 0\n    AnimAdd: 1\n    AnimAnz: 8\n    AnimSpeed: 140\n"
+        "  EndObj\nEndObj\n",
+        kinds);
+    auto wreck_figures = assets::FigureTable::from_cod(doc);
+    REQUIRE(wreck_figures.ok());
+    render::CombatEffects effects;
+    effects.frame(t.world, *wreck_figures);
+    t.world.erase_ships([](const sim::Ship&) { return true; });
+    t.world.set_time_ms(100);
+    effects.frame(t.world, *wreck_figures);
+    REQUIRE(effects.wreck(id) != nullptr);
+
+    sim::Simulation simulation(t.world, t.buildings, t.figures);
+    SelectionPanels panels(*g.dir);
+    PanelContext c{simulation, t.buildings, t.figures, &g.texts, kLocal};
+    c.wrecks = &effects;
+    Selection s;
+    s.kind = Selection::Kind::Ship;
+    s.ship = id;
+    s.serial = 1;
+    SelectionPanel* p = panels.panel_for(s, c);
+    REQUIRE(p != nullptr);
+    p->refresh(s, c);
+    const auto shown = texts(*p);
+    CHECK(std::find(shown.begin(), shown.end(), "Mephisto") != shown.end());
+
+    // No order comes from any of its buttons, not even the ones a living ship answers.
+    std::vector<sim::Command> out;
+    const ui::Panel* root = &p->panel();
+    for (const std::int32_t id_clicked : {38004, 38006, 38025, 38015, 38003}) {  // sale, cannon, scuttle, route, stop
+        p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, id_clicked}, s, c, out);
+        p->refresh(s, c);
+    }
+    CHECK(out.empty());
+    CHECK(&p->panel() == root);
+
+    // The route editor opens and turns its pages; a stop cannot be chosen or cleared.
+    p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 38021}, s, c, out);
+    p->refresh(s, c);
+    CHECK(&p->panel() != root);
+    p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 58041}, s, c, out);  // the first stop's symbol
+    p->refresh(s, c);
+    CHECK(!p->picking());
+    CHECK(out.empty());
+    CHECK(&p->panel() != root);
+    // Its own button leads back to the ship's page, as with a living ship.
+    p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 58304}, s, c, out);
+    p->refresh(s, c);
+    CHECK(&p->panel() == root);
+    CHECK(out.empty());
+
+    // Once the wreck is gone the window has nothing to show.
+    t.world.set_time_ms(100 + 2000);
+    effects.frame(t.world, *wreck_figures);
+    CHECK(effects.wreck(id) == nullptr);
+    CHECK(panels.panel_for(s, c) == nullptr);
 }
 
 TEST_CASE("selection panels: the route editor's ship button and a right click lead back to the ship") {
