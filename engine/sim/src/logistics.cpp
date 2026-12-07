@@ -960,7 +960,7 @@ void Logistics::mine_ore(std::uint32_t home) {
         }
         return;
     }
-    const bool any_mine = it->kind == kSmallVein || it->amount >= kBigVeinShared;
+    const bool any_mine = mine.ware == ware::kGold || it->kind == kSmallVein || it->amount >= kBigVeinShared;
     if (!any_mine && mine.ore_mountain != 0) {
         return;  // only the deep mine digs on in a big vein below 120 t
     }

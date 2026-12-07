@@ -3957,9 +3957,10 @@ annokit::core::Result<sim::World> MapViewer::read_world(const std::filesystem::p
     if (sim::is_open1602_save(*bytes)) {
         world = sim::read_game(*bytes, m_buildings, &warnings, &m_figures);
         if (world && new_start_seed) {
-            // The file carries the generators as they stood when it was written: a new start
-            // draws its own, as one of the original's files does (load_world).
-            world->reseed(start.seed + sim::kDefaultSimulationSeed);
+            // The file carries the generators and the settings as they stood when it was written: a
+            // new start draws its own, as one of the original's files does (load_world), and takes
+            // the rules chosen for it.
+            sim::begin_new_start(*world, start.seed);
         }
         if (world) {
             // A scenario that makes its islands or crops when the game starts (ADR 0013).

@@ -130,6 +130,12 @@ std::optional<PlayerId> take_banner(World& world, PlayerId who, BannerId banner)
 /// the mark. An island whose climate grows fewer gets all it grows.
 void roll_random_fertility(World& world, std::uint64_t seed);
 
+/// A saved world (a scenario from the list, the editor's test game) starts as a new game: its
+/// generators drawn from `seed`, and the settings of the game it was saved from (RULE,
+/// World::saved_rules) dropped together with the balance values those settings brought, so that
+/// the rules chosen for this start apply. Not for a game that continues, which keeps its own.
+void begin_new_start(World& world, std::uint64_t seed);
+
 /// A scenario's world as a game of it starts: the islands of its plan made
 /// (roll_planned_islands) when it plans any, a plan without islands dropped, then the random
 /// fertilities rolled (roll_random_fertility) and, if the scenario asks for it

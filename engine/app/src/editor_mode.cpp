@@ -705,10 +705,11 @@ void MapViewer::editor_test_play(std::optional<sim::PlayerId> as) {
     std::vector<std::string> notes;
     auto world = sim::read_game(*bytes, m_buildings, &warnings, &m_figures);
     if (world) {
-        // Each test draws its numbers anew, as each start from the scenario list does.
+        // Each test draws its numbers anew and takes the scenario's settings, as each start from the
+        // scenario list does: not those of a game the document was once saved from.
         sim::WorldStart start = m_options.world;
         start.seed = start_seed();
-        world->reseed(start.seed + sim::kDefaultSimulationSeed);
+        sim::begin_new_start(*world, start.seed);
         world = sim::start_scenario(std::move(world).value(), m_game, m_buildings, start, &notes);
     }
     if (!world) {
