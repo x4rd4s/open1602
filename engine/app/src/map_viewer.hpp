@@ -1090,6 +1090,7 @@ private:
     std::vector<render::TileMark> m_tile_marks;  ///< red ground under what cannot be built, a dragged field
     render::SpriteTints m_sprite_tints;          ///< the blueprints and the blueprint preview, this frame
     render::SpriteTints m_sprite_checker;        ///< buildings being placed or moved, this frame
+    render::GhostCells m_ghost_cells;            ///< what the demolish tool would remove, this frame
     render::TileLighting m_lighting;             ///< tiles drawn darker this frame
     render::MapVeil m_veil;                      ///< the darkness over the unexplored map
     /// The circles of the clicked building (catchment_circles), kept while the selection and the

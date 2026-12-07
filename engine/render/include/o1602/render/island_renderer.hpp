@@ -97,6 +97,9 @@ struct DrawCommand {
         /// world's pixels) in the solid colour `tint`: a building being placed, as the original
         /// shows it.
         Checkered,
+        /// Only every second pixel of the sprite's shape (hatch_pixel), in the solid colour `tint`;
+        /// between them what lies below shows: what a demolition would remove, as the original shows it.
+        CheckerOnly,
     };
 
     std::uint32_t sprite = 0;

@@ -367,6 +367,43 @@ TEST_CASE("world renderer: a hatched tile lies on the ground, under what stands 
     CHECK(it->overlay());
 }
 
+TEST_CASE("world renderer: what a demolition would remove is drawn as its checker, at its own tile") {
+    const auto table = make_table();
+    sim::World world;
+    auto island = make_island(10, 20, 2, 2);
+    REQUIRE(island.map.place(*table.by_id(20100), 0, 0, 0, 0).ok());
+    const sim::MapCell gone = island.map.top(1, 1);
+    REQUIRE(world.add_island(std::move(island)).ok());
+    const render::AnimationClock clock(table);
+    render::WorldView view;
+    view.zoom = render::Zoom::Small;
+    render::Viewport all;
+    render::world_pixel_size(view, all.width, all.height);
+    render::GhostCells ghosts;
+    ghosts.colour = render::kDragHatch;
+    ghosts.cells.push_back({{11, 21}, gone});
+    render::WorldLayers layers;
+    layers.extent = render::SpriteExtent{16, 8};
+    std::vector<render::DrawCommand> plain;
+    render::build_world_draw_list(world, table, clock, view, all, layers, plain);
+    layers.ghost_cells = &ghosts;
+    std::vector<render::DrawCommand> commands;
+    render::build_world_draw_list(world, table, clock, view, all, layers, commands);
+    REQUIRE(commands.size() == plain.size() + 1);
+    const auto it = std::find_if(commands.begin(), commands.end(), [](const render::DrawCommand& c) {
+        return c.mode == render::DrawCommand::Mode::CheckerOnly;
+    });
+    REQUIRE(it != commands.end());
+    CHECK(it->tint == render::kDragHatch);
+    // Right after what its tile shows now, with the same picture and place: later tiles cover it.
+    const auto i = static_cast<std::size_t>(it - commands.begin());
+    REQUIRE(i > 0);
+    CHECK(it->sprite == commands[i - 1].sprite);
+    CHECK(it->x == commands[i - 1].x);
+    CHECK(it->y == commands[i - 1].y);
+    CHECK(i < commands.size() - 1);
+}
+
 TEST_CASE("world renderer: a tile marked twice shows its last mark; kept working memory changes nothing") {
     const auto table = make_table();
     sim::World world;
@@ -850,6 +887,33 @@ TEST_CASE("sprite atlas: packs sprites without overlap, splits pages, blits back
         }
         CHECK(yellow == 18);
         CHECK(own == 18);
+    }
+
+    // What a demolition would remove: only the checker in its shape, what lies below between.
+    for (const std::int32_t origin : {0, 1}) {
+        render::RgbaImage below;
+        below.width = 8;
+        below.height = 8;
+        below.pixels.assign(8 * 8 * 4, 7);
+        render::DrawCommand c{2, 1 + origin, 7 + origin, render::kDragHatch};
+        c.mode = render::DrawCommand::Mode::CheckerOnly;
+        render::blit_draw_list({c}, *atlas, below, origin, origin);
+        int yellow = 0;
+        for (std::int32_t y = 0; y < 8; ++y) {
+            for (std::int32_t x = 0; x < 8; ++x) {
+                const std::uint8_t* p = &below.pixels[static_cast<std::size_t>(y * 8 + x) * 4];
+                const bool in_sprite = x >= 1 && x < 7 && y >= 1 && y < 7;
+                if (in_sprite && render::hatch_pixel(x + origin, y + origin)) {
+                    CHECK(p[0] == 202);
+                    CHECK(p[1] == 172);
+                    CHECK(p[2] == 52);
+                    ++yellow;
+                } else {
+                    CHECK(p[0] == 7);  // untouched
+                }
+            }
+        }
+        CHECK(yellow == 18);
     }
 }
 

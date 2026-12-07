@@ -1537,6 +1537,9 @@ void MapViewer::render() {
         m_sprite_checker.colour = render::kDragHatch;
         m_sprite_checker.tiles.clear();
         layers.sprite_checker = &m_sprite_checker;
+        m_ghost_cells.colour = render::kDragHatch;
+        m_ghost_cells.cells.clear();
+        layers.ghost_cells = &m_ghost_cells;
         // A tile of an island whose building is being placed: checkered yellow, as in the original.
         const auto checker = [&](std::uint16_t island, std::uint32_t x, std::uint32_t y) {
             const sim::WorldIsland& isl = m_state->world.islands()[island];
@@ -1784,17 +1787,16 @@ void MapViewer::render() {
             });
         }
         if (m_tool.mode() == BuildTool::Mode::Demolish) {
-            // Only what the click or drag would really remove is hatched, so the player sees what
-            // changes before letting go; in the original's yellow checkerboard. As in the original,
-            // what goes is already gone from the picture: its ground shows, hatched under what stays.
+            // As in the original, what the click or drag would really remove is already gone from
+            // the picture before letting go: its ground shows, under its outline in the yellow
+            // checkerboard, at its own depth, so that what stays standing in front covers it.
             if (const auto spot = m_input->spot_at_mouse()) {
                 if (const auto order = m_tool.demolish_order(m_local_player, *spot)) {
+                    const sim::WorldIsland& isl = m_state->world.islands()[order->island];
                     sim::show_demolished(m_state->world, m_buildings, *order, [&](std::uint32_t x, std::uint32_t y) {
-                        saved.push_back(Saved{order->island, x, y, m_state->world.island(order->island).map.top(x, y)});
-                        render::TileMark mark{order->island, static_cast<std::uint16_t>(x),
-                                              static_cast<std::uint16_t>(y), render::kDragHatch};
-                        mark.hatched = true;
-                        m_tile_marks.push_back(mark);
+                        const sim::MapCell cell = isl.map.top(x, y);
+                        saved.push_back(Saved{order->island, x, y, cell});
+                        m_ghost_cells.cells.push_back({{isl.x + x, isl.y + y}, cell});
                     });
                 }
             }
@@ -1943,6 +1945,8 @@ void MapViewer::render() {
         }
         std::sort(m_sprite_tints.tiles.begin(), m_sprite_tints.tiles.end());
         std::sort(m_sprite_checker.tiles.begin(), m_sprite_checker.tiles.end());
+        std::sort(m_ghost_cells.cells.begin(), m_ghost_cells.cells.end(),
+                  [](const auto& a, const auto& b) { return a.first < b.first; });
         render::build_world_draw_list(m_state->world, m_buildings, m_clock, m_camera.view(), m_camera.viewport(),
                                       layers, m_commands, m_draw_scratch);
         if (terrain_preview) {
