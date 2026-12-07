@@ -26,6 +26,7 @@ namespace hs = house_service;
 
 constexpr std::array<std::array<std::int32_t, 2>, 4> kStep{{{1, 0}, {0, 1}, {-1, 0}, {0, -1}}};
 constexpr std::uint32_t kTowerRings = 12;  // improved computers: rings a tower search goes out
+constexpr std::size_t kFieldItems = 64;    // the build items one planting of fields orders at most
 
 bool is_workshop_task(std::uint8_t task) {
     switch (task) {
@@ -396,7 +397,7 @@ void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int
                 }
             }
             items.push_back(BuildItem{planted->id, x, y, 0, 0});
-            if (items.size() >= 64) {
+            if (items.size() >= kFieldItems) {
                 break;
             }
         }
@@ -439,7 +440,7 @@ void Engine::clear_pasture(const AiPlayer& p, std::int32_t x, std::int32_t y, co
         return;
     }
     for (const BuildItem& item : order->items) {
-        if (items.size() >= 64) {
+        if (items.size() >= kFieldItems) {
             break;
         }
         if (tile(p.island, item.x, item.y).city != p.city) {
