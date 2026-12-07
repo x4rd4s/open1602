@@ -118,7 +118,8 @@ struct Game {
         for (std::int32_t id = 40002; id <= 40130; ++id) {
             ids.push_back(id);
         }
-        std::string militar = gad(ids);
+        // 40009, the train button, a picture.
+        std::string militar = gad(ids, 40009);
         for (std::int32_t id = 40051; id <= 40059; ++id) {  // the units' health bars
             const std::string kind = "Id: " + std::to_string(id) + "\n  Kind: ";
             militar.replace(militar.find(kind) + kind.size(), 1, "9");
@@ -2010,4 +2011,42 @@ TEST_CASE("selection panels: a spectator sees what a castle trains and a shipyar
     CHECK(&w->panel() == page);
     CHECK(!w->panel().selected(39018));
     CHECK(out.empty());
+}
+
+TEST_CASE("selection panels: a full castle fades its train button, a paused shipyard its ship and progress") {
+    Game g("o1602-test-selection-faded");
+    Town t;
+    add_city(t.world, 3, kLocal, "Haven");
+    t.world.cost_buildings()[0].order = 2;
+    sim::Simulation simulation(t.world, t.buildings, t.figures);
+    SelectionPanels panels(*g.dir);
+    const PanelContext c{simulation, t.buildings, t.figures, &g.texts, kLocal};
+    const auto faded = [](SelectionPanel& p) {
+        const auto items = p.panel().draw(kNoFonts);
+        return std::count_if(items.begin(), items.end(), [](const ui::DrawItem& d) { return d.faded; });
+    };
+
+    // The castle: the train button answers while a place is free; full, it is faded and ignores the mouse.
+    const Selection castle = building(10, 6);
+    SelectionPanel* p = panels.panel_for(castle, c);
+    REQUIRE(p != nullptr);
+    p->refresh(castle, c);
+    CHECK(answers(*p, 40009));
+    const auto free_faded = faded(*p);
+    sim::CastleSlot slot;
+    slot.figure = sim::figure::unit_figure(0, 0);
+    t.world.cost_buildings()[1].slots.assign(9, slot);
+    p->refresh(castle, c);
+    CHECK(!answers(*p, 40009));
+    CHECK(faded(*p) > free_faded);
+
+    // The shipyard: the ship on the stocks and its progress are faded while the yard is paused.
+    const Selection yard = building(1, 5);
+    SelectionPanel* w = panels.panel_for(yard, c);
+    REQUIRE(w != nullptr);
+    w->refresh(yard, c);
+    CHECK(faded(*w) == 0);
+    t.world.cost_buildings()[0].enabled = false;
+    w->refresh(yard, c);
+    CHECK(faded(*w) == 1);  // 39015, the one picture of the test layout
 }

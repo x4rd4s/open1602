@@ -1270,13 +1270,15 @@ public:
         ware_row(m_werft, 39021, 39031, b->raw_ware, yard->wood);
         ware_row(m_werft, 39022, 39032, b->raw2_ware, yard->cloth);
         const bool order = yard->order != sim::CostBuilding::kNoOrder;
+        const bool paused = m_stop.shown(switch_key(s), !yard->enabled, c.now_ms);
         for (const std::int32_t id : {39011, 39012, 39014, 39015}) {
             m_werft.set_visible(id, order);
+            m_werft.set_faded(id, paused);  // as in the original: the ship and its progress faded while paused
         }
         // A spectator sees what is built and how far, without the buttons that order or cancel.
         m_werft.set_visible(39016, !order && !spectating(c));
         m_werft.set_visible(39017, order && !spectating(c));
-        m_werft.set_selected(39018, m_stop.shown(switch_key(s), !yard->enabled, c.now_ms));
+        m_werft.set_selected(39018, paused);
         if (order) {
             const assets::FigureType* f = c.figures.get(sim::yard_ship(*yard));
             const std::uint32_t need = f != nullptr ? std::max<std::uint32_t>(f->ship.build_amount, 1) : 1;
@@ -1541,11 +1543,13 @@ public:
                                              {std::int64_t{castle->weapons[static_cast<std::size_t>(w)] >> 5U}}));
         }
         const bool free = static_cast<std::int32_t>(castle->slots.size()) < places;
-        m_panel.set_disabled(40009, !free);
+        // As in the original: without a free place the train button is faded and ignores clicks.
+        m_panel.set_faded(40009, !free);
         const bool chosen = static_cast<std::size_t>(m_slot) < castle->slots.size();
         // A spectator sees what is trained and how far, without recruit, cancel and send out.
         const bool orders = !spectating(c);
         m_panel.set_visible(40009, orders);
+        m_panel.set_no_select(40009, !orders || !free);
         m_panel.set_visible(40003, chosen && orders);
         m_panel.set_visible(40004,
                             orders && chosen && !castle->slots[static_cast<std::size_t>(std::max(m_slot, 0))].training);
