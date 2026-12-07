@@ -453,6 +453,7 @@ struct DrawListScratch {
     std::vector<std::pair<std::uint64_t, TileMark>> marks;  ///< by island and tile
     std::vector<DrawCommand> marked;
     std::vector<DrawCommand> outline;
+    std::vector<std::int16_t> veil;  ///< the veil's brightness of the tiles drawn, -1 not worked out yet
 };
 
 /// Shadow and body of a land figure (exposed for tests). The original keeps every figure at

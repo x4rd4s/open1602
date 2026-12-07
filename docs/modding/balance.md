@@ -70,6 +70,7 @@ are needed; the needs of the inhabitants and the prices of the wares are still o
 | `computer_budget` | `horizon_minutes` | 30 | 1–1440 | an improved computer reckons its gold this many minutes ahead before a plan that costs gold: a building other than a house, producer, market or Kontor, a ship, a colony (BALA version 9) |
 | `computer_budget` | `cushion_minutes` | 5 | 0–1440 | ... and keeps this many minutes of what it pays out at all times beyond the taxes of its cities that have their food: running costs, its army's upkeep and the goods its inhabitants use that it buys |
 | `vision` | `ship`, `unit`, `tower`, `castle` | 10, 6, 12, 14 | 0–64 | tiles a human player sees around their ships, units, cannon towers and castles when the map is not all visible (the game setting "Map visibility"); their land is seen as a whole (BALA version 10) |
+| `vision` | `small_merchant`, `small_warship`, `large_warship` | 9, 11, 12 | 0–64 | the same around a small merchant ship, a small and a large warship (also a package's ship built beside them); `ship` counts for the large merchant ship and a ship no shipyard builds (BALA version 11) |
 
 The `computers` values are the original's cheats: what the computer players get from nowhere, on
 every difficulty ([computer-players.md](computer-players.md#what-they-get-from-nowhere)). Values of

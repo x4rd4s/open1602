@@ -1424,21 +1424,69 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
             return o != nullptr && o->owner == cell->owner && o->city == cell->city;
         });
     };
+    // The view tiles of row d that can show on the viewport (conservative bounds): the left edge of
+    // tile vx in row d is X = (2 * vx - d + view_h - 1) * half_w, visible if X + max_width > left and
+    // X < left + width.
+    const auto row_tiles = [&](std::int32_t d) {
+        const std::int32_t k_lo = floor_div(viewport.left - extent.width, half_w) + d - view_h + 1;
+        const std::int32_t k_hi = floor_div(viewport.left + viewport.width, half_w) + d - view_h + 1;
+        return std::pair{std::max({0, d - view_h + 1, -floor_div(-k_lo, 2)}),
+                         std::min({view_w - 1, d, floor_div(k_hi, 2)})};
+    };
     // The map veil's brightness (MapVeil::brightness) runs bilinear between the tiles' middles; beyond
-    // the map's edge the nearest tile on it counts, so the edge is neither lit nor darkened.
+    // the map's edge the nearest tile on it counts, so the edge is neither lit nor darkened. Each
+    // tile's brightness is worked out once a frame, kept in a grid over the tiles drawn and their
+    // neighbours (each tile asks for its own, its neighbours' and its sprites' corners).
+    std::int32_t grid_x0 = 0;
+    std::int32_t grid_y0 = 0;
+    std::int32_t grid_w = 0;
+    if (layers.veil != nullptr) {
+        std::int32_t x_lo = view_w;
+        std::int32_t x_hi = -1;
+        for (std::int32_t d = d_begin; d <= d_end; ++d) {
+            const auto [lo, hi] = row_tiles(d);
+            x_lo = std::min(x_lo, lo);
+            x_hi = std::max(x_hi, hi);
+        }
+        // Sprites reach up to two tiles past their own (veil_pixel at their corners).
+        grid_x0 = std::max(0, x_lo - 3);
+        grid_w = std::min(view_w - 1, x_hi + 3) - grid_x0 + 1;
+        grid_y0 = std::max(0, d_begin - x_hi - 3);
+        const std::int32_t grid_h = std::min(view_h - 1, d_end - x_lo + 3) - grid_y0 + 1;
+        scratch.veil.assign(
+            grid_w > 0 && grid_h > 0 ? static_cast<std::size_t>(grid_w) * static_cast<std::size_t>(grid_h) : 0, -1);
+    }
     const auto veil_tile = [&](std::int32_t vx, std::int32_t vy) -> std::int32_t {
+        vx = std::clamp(vx, 0, view_w - 1);
+        vy = std::clamp(vy, 0, view_h - 1);
+        std::int16_t* kept = nullptr;
+        if (vx >= grid_x0 && vx < grid_x0 + grid_w && vy >= grid_y0) {
+            const auto i = static_cast<std::size_t>(vy - grid_y0) * static_cast<std::size_t>(grid_w) +
+                           static_cast<std::size_t>(vx - grid_x0);
+            if (i < scratch.veil.size()) {
+                kept = &scratch.veil[i];
+                if (*kept >= 0) {
+                    return *kept;
+                }
+            }
+        }
         std::uint32_t x = 0;
         std::uint32_t y = 0;
-        rw.to_world(static_cast<std::uint32_t>(std::clamp(vx, 0, view_w - 1)),
-                    static_cast<std::uint32_t>(std::clamp(vy, 0, view_h - 1)), x, y);
-        return layers.veil->brightness(world, x, y);
+        rw.to_world(static_cast<std::uint32_t>(vx), static_cast<std::uint32_t>(vy), x, y);
+        const std::uint8_t b = layers.veil->brightness(world, x, y);
+        if (kept != nullptr) {
+            *kept = b;
+        }
+        return b;
     };
     // At a world pixel: the view tile it lies on, in fractions of tiles (a tile's middle whole).
-    const auto veil_pixel = [&](std::int32_t px, std::int32_t py) -> std::uint8_t {
+    const auto view_tile_at = [&](std::int32_t px, std::int32_t py) {
         const double a = static_cast<double>(px - half_w) / half_w - (view_h - 1);  // vx - vy
         const double b = static_cast<double>(py - half_h) / half_h;                 // vx + vy
-        const double fx = (a + b) / 2.0;
-        const double fy = (b - a) / 2.0;
+        return std::pair{(a + b) / 2.0, (b - a) / 2.0};
+    };
+    const auto veil_pixel = [&](std::int32_t px, std::int32_t py) -> std::uint8_t {
+        const auto [fx, fy] = view_tile_at(px, py);
         const double ix = std::floor(fx);
         const double iy = std::floor(fy);
         const double tx = fx - ix;
@@ -1449,25 +1497,24 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                          (veil_tile(x0, y0 + 1) * (1.0 - tx) + veil_tile(x0 + 1, y0 + 1) * tx) * ty;
         return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0, 255.0)));
     };
-    // Whether the veil darkens view tile (vx, vy) or its neighbours: else nothing to shade.
+    // The veil about view tile (vx, vy) and its neighbours: none (all lit), one brightness for all
+    // nine, or mixed (-1).
+    constexpr std::int32_t kLit = 255;
+    constexpr std::int32_t kMixed = -1;
     const auto veil_near = [&](std::int32_t vx, std::int32_t vy) {
+        const std::int32_t own = veil_tile(vx, vy);
         for (std::int32_t dy = -1; dy <= 1; ++dy) {
             for (std::int32_t dx = -1; dx <= 1; ++dx) {
-                if (veil_tile(vx + dx, vy + dy) != 255) {
-                    return true;
+                if (veil_tile(vx + dx, vy + dy) != own) {
+                    return kMixed;
                 }
             }
         }
-        return false;
+        return own;
     };
     for (std::int32_t d = d_begin; d <= d_end; ++d) {
         const std::int32_t row_bottom = d * half_h + th - 1;
-        // Left edge of tile vx in this row: X = (2 * vx - d + view_h - 1) * half_w.
-        // Visible if X + max_width > left and X < left + width (conservative bounds).
-        const std::int32_t k_lo = floor_div(viewport.left - extent.width, half_w) + d - view_h + 1;
-        const std::int32_t k_hi = floor_div(viewport.left + viewport.width, half_w) + d - view_h + 1;
-        const std::int32_t vx_lo = std::max({0, d - view_h + 1, -floor_div(-k_lo, 2)});
-        const std::int32_t vx_hi = std::min({view_w - 1, d, floor_div(k_hi, 2)});
+        const auto [vx_lo, vx_hi] = row_tiles(d);
         for (int pass = 0; pass < 2; ++pass) {
             const bool high_pass = pass == 1;
             for (std::int32_t vx = vx_lo; vx <= vx_hi; ++vx) {
@@ -1481,12 +1528,16 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                 // What the tile shows: on an island the local player has not discovered, its ground.
                 const sim::MapCell* cell = drawer.shown(wc);
                 const bool hidden = cell != nullptr && drawer.hidden(wc.island);
-                const std::uint8_t veiled = layers.veil != nullptr ? layers.veil->brightness(world, wx, wy) : 255;
+                const auto veiled = static_cast<std::uint8_t>(layers.veil != nullptr ? veil_tile(vx, vy) : kLit);
                 if (wc.island != sim::World::kSea) {
                     map = &world.islands()[wc.island].map;
                 }
                 if (!high_pass && circle) {
                     add_outline(vx, vy, wx, wy, sx, row_bottom, cell);
+                }
+                if (wc.island == sim::World::kSea && (high_pass || (veiled == 0 && veil_near(vx, vy) == 0))) {
+                    // The open sea is flat; amid the black its tile-sized sprite would be all black.
+                    continue;
                 }
                 if (!high_pass && borders && !hidden && veiled == 255) {
                     add_border(vx, vy, sx, row_bottom, wc, cell);
@@ -1532,9 +1583,14 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                 }
                 commands.insert(commands.end(), drawn.parts.begin(), drawn.parts.begin() + drawn.count);
                 dim();
-                if (layers.veil != nullptr && veil_near(vx, vy)) {
+                if (const std::int32_t near = layers.veil != nullptr ? veil_near(vx, vy) : kLit; near != kLit) {
                     // Darker by the veil, smoothly from corner to corner of the diamond, over what
-                    // dimming did.
+                    // dimming did. A sprite within the tile and its neighbours takes their one
+                    // brightness when all nine share it; one that ends up all black is left out.
+                    const auto inside = [&](std::int32_t px, std::int32_t py) {
+                        const auto [fx, fy] = view_tile_at(px, py);
+                        return fx >= vx - 1 && fx <= vx + 1 && fy >= vy - 1 && fy <= vy + 1;
+                    };
                     for (std::size_t k = first; k < commands.size(); ++k) {
                         DrawCommand& c = commands[k];
                         if (c.overlay()) {
@@ -1543,9 +1599,22 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                         const AtlasRect* r = layers.atlas != nullptr ? &layers.atlas->rect(c.sprite) : nullptr;
                         const std::int32_t w = r != nullptr && !r->empty() ? r->width : tw;
                         const std::int32_t h = r != nullptr && !r->empty() ? r->height : th;
-                        c.shade = {veil_pixel(c.x + w / 2, c.y - h), veil_pixel(c.x + w, c.y - h / 2),
-                                   veil_pixel(c.x + w / 2, c.y), veil_pixel(c.x, c.y - h / 2)};
+                        if (near != kMixed && inside(c.x + w / 2, c.y - h) && inside(c.x + w, c.y - h / 2) &&
+                            inside(c.x + w / 2, c.y) && inside(c.x, c.y - h / 2)) {
+                            const auto u = static_cast<std::uint8_t>(near);
+                            c.shade = {u, u, u, u};
+                        } else {
+                            c.shade = {veil_pixel(c.x + w / 2, c.y - h), veil_pixel(c.x + w, c.y - h / 2),
+                                       veil_pixel(c.x + w / 2, c.y), veil_pixel(c.x, c.y - h / 2)};
+                        }
                     }
+                    // All black on a black ground: nothing to draw.
+                    commands.erase(std::remove_if(commands.begin() + static_cast<std::ptrdiff_t>(first), commands.end(),
+                                                  [](const DrawCommand& c) {
+                                                      return !c.overlay() &&
+                                                             (c.shade[0] | c.shade[1] | c.shade[2] | c.shade[3]) == 0;
+                                                  }),
+                                   commands.end());
                 }
                 if (layers.sprite_checker != nullptr && layers.sprite_checker->contains(wx, wy)) {
                     for (std::size_t k = first; k < commands.size(); ++k) {

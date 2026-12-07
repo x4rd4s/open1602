@@ -187,10 +187,13 @@ struct Balance {
     std::uint32_t ai_budget_cushion_minutes = 5;   ///< minutes of its costs, upkeep and goods bought it keeps
     /// Open1602: how far a human player sees when the map is not all visible (Rules::map_visibility,
     /// sim::Vision), in tiles; their land is seen as a whole ([vision], version kBalanceWithVision).
-    std::uint32_t vision_ship = 10;    ///< around a ship
-    std::uint32_t vision_unit = 6;     ///< around a soldier or other unit
-    std::uint32_t vision_tower = 12;   ///< around a cannon tower
-    std::uint32_t vision_castle = 14;  ///< around a castle
+    std::uint32_t vision_ship = 10;           ///< around a large merchant ship, and a ship of no shipyard
+    std::uint32_t vision_small_merchant = 9;  ///< around a small merchant ship (version kBalanceWithShipVision)
+    std::uint32_t vision_small_warship = 11;  ///< around a small warship
+    std::uint32_t vision_large_warship = 12;  ///< around a large warship
+    std::uint32_t vision_unit = 6;            ///< around a soldier or other unit
+    std::uint32_t vision_tower = 12;          ///< around a cannon tower
+    std::uint32_t vision_castle = 14;         ///< around a castle
     /// Changed values of buildings, sorted by id and field, each at most once.
     std::vector<BuildingValue> buildings;
     /// Changed values of figures, sorted by number and field, each at most once.
@@ -237,9 +240,11 @@ inline constexpr std::uint16_t kBalanceWithWar = 8;
 inline constexpr std::uint16_t kBalanceWithBudget = 9;
 /// The version of the section BALA with the sight ranges of the map visibility.
 inline constexpr std::uint16_t kBalanceWithVision = 10;
+/// The version of the section BALA with a sight range for each ship type.
+inline constexpr std::uint16_t kBalanceWithShipVision = 11;
 
 /// Every value, in the order of the section BALA.
-inline constexpr std::array<BalanceField, 86> kBalanceFields = {{
+inline constexpr std::array<BalanceField, 89> kBalanceFields = {{
     {"trader", "max_held", &Balance::trader_max_held, 1, 200},
     {"trader", "max_buy", &Balance::trader_max_buy, 1, 200},
     {"trader", "restock_seconds", &Balance::trader_restock_s, 1, 3600},
@@ -330,6 +335,9 @@ inline constexpr std::array<BalanceField, 86> kBalanceFields = {{
     {"vision", "unit", &Balance::vision_unit, 0, 64, kBalanceWithVision},
     {"vision", "tower", &Balance::vision_tower, 0, 64, kBalanceWithVision},
     {"vision", "castle", &Balance::vision_castle, 0, 64, kBalanceWithVision},
+    {"vision", "small_merchant", &Balance::vision_small_merchant, 0, 64, kBalanceWithShipVision},
+    {"vision", "small_warship", &Balance::vision_small_warship, 0, 64, kBalanceWithShipVision},
+    {"vision", "large_warship", &Balance::vision_large_warship, 0, 64, kBalanceWithShipVision},
 }};
 
 /// The version of the section BALA that `balance` needs: the first that holds every value that is
