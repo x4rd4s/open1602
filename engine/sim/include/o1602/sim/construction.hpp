@@ -393,7 +393,8 @@ std::size_t take_peaceful_neutrals(World& world, const assets::BuildingTable& bu
 /// pasture or woodcutter of `player`, and `field` is the field it harvests; the order puts that
 /// field on every tile of open ground in its catchment, the nearest first. A crop also goes on the
 /// forest there (building over it clears the trees); a pasture (`field` any grass) only clears the
-/// forest, young trees included, leaving the ground's grass; a woodcutter's trees only go on open
+/// forest, young trees included, leaving the ground's grass (for the island's own forest, which
+/// has no ground beneath it, the grass of the nearest ground); a woodcutter's trees only go on open
 /// ground, so the forest it fells stays. Roads and buildings are never touched. Building it
 /// places what fits and what the player can pay. Nothing if the building is not the player's or no
 /// farm. Trees take one of their variants per tile, drawn from `seed` and the tile, as the build

@@ -324,9 +324,13 @@ void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int
     const assets::BuildingType* growing = growing_record(m_buildings, *ripe);
     const assets::BuildingType* base = growing != nullptr ? growing : ripe;
     const std::vector<std::uint8_t> circle = circle_half_widths(radius);
+    // Open1602 (feedback 21, K1): an improved computer's pasture clears the trees of its whole
+    // catchment as the key "Plant all farm fields" does (clear_pasture), not only those of the rings
+    // where the island grows grass of its own.
+    const bool pasture = field_ware == ware::kGrass && !classic();
     std::vector<WoodReach> woods;
     if (field_ware != ware::kTree) {
-        woods = woodcutters_near(p, x0, y0, x1, y1, rings_n);
+        woods = woodcutters_near(p, x0, y0, x1, y1, pasture ? std::max<std::int32_t>(rings_n, radius) : rings_n);
     }
     std::vector<BuildItem> items;
     std::int32_t felled = 0;  // for the log: trees in a woodcutter's reach taken, ground marks
@@ -349,7 +353,8 @@ void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int
         }
         for (const auto& [x, y] : ring) {
             const Tile tl = tile(p.island, x, y);
-            if (!tl.valid() || tl.city != p.city || tl.ware == field_ware || !tl.origin) {
+            if (!tl.valid() || tl.city != p.city || tl.ware == field_ware || !tl.origin ||
+                (pasture && tl.ware == ware::kTree)) {
                 continue;
             }
             const std::int32_t dx = std::max({x0 - x, 0, x - x1});
@@ -396,6 +401,9 @@ void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int
             }
         }
     }
+    if (pasture) {
+        clear_pasture(p, x0, y0, woods, fell, felled, items);
+    }
     const std::size_t want = items.size();
     const std::int64_t before = player(p).money;
     const std::size_t placed = build(p, std::move(items), false);
@@ -406,6 +414,45 @@ void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int
             "%lld",
             x0, y0, unsigned{field_ware}, placed, want, felled, marks,
             static_cast<long long>(before - player(p).money));
+    }
+}
+
+void Engine::clear_pasture(const AiPlayer& p, std::int32_t x, std::int32_t y, const std::vector<WoodReach>& woods,
+                           std::int32_t& fell, std::int32_t& felled, std::vector<BuildItem>& items) const {
+    // The order of the key "Plant all farm fields" at the pasture (plant_fields_order): every tree
+    // of its catchment, young ones too, nearest first, gives way to the grass of the ground there,
+    // or to the bare ground where none grows. Trees in reach of the city's own woodcutters stay, as
+    // fill_fields leaves them, but for the `fell` the pasture lacks.
+    const assets::BuildingType* grass = nullptr;
+    for (const assets::BuildingType& b : m_buildings.types()) {
+        if (b.kind == kind::kGround && crop_ware(m_buildings, b) == ware::kGrass) {
+            grass = &b;
+            break;
+        }
+    }
+    if (grass == nullptr) {
+        return;
+    }
+    // ai-view: eigen: the trees of its own pasture's catchment
+    const auto order = plant_fields_order(m_world, m_buildings, p.player, p.island, TilePos{x, y}, grass->id, 0);
+    if (!order) {
+        return;
+    }
+    for (const BuildItem& item : order->items) {
+        if (items.size() >= 64) {
+            break;
+        }
+        if (tile(p.island, item.x, item.y).city != p.city) {
+            continue;
+        }
+        if (in_wood_reach(woods, item.x, item.y)) {
+            if (fell <= 0) {
+                continue;
+            }
+            --fell;
+            ++felled;
+        }
+        items.push_back(item);
     }
 }
 

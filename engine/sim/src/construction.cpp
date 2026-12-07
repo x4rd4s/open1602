@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cstdlib>
 #include <limits>
 #include <set>
 
@@ -3209,6 +3210,39 @@ bool native_village_gone(const World& world, const assets::BuildingTable& buildi
     return true;
 }
 
+namespace {
+
+/// The ground a tree at (x, y) gives way to: the island's ground there, or, where the tree is the
+/// island's own (its loader puts the terrain of no city in the ground layer too, so a natural
+/// forest has no ground beneath it), the ground of the nearest tile that has one, ring by ring.
+const assets::BuildingType* ground_beneath(const IslandMap& map, const assets::BuildingTable& buildings, std::int32_t x,
+                                           std::int32_t y) {
+    const auto ground_at = [&](std::int32_t gx, std::int32_t gy) -> const assets::BuildingType* {
+        if (!map.contains(gx, gy)) {
+            return nullptr;
+        }
+        const MapCell& c = map.ground(static_cast<std::uint32_t>(gx), static_cast<std::uint32_t>(gy));
+        const assets::BuildingType* b = c.empty() ? nullptr : buildings.by_sprite(c.sprite);
+        return b != nullptr && b->kind == kind::kGround ? b : nullptr;
+    };
+    const auto rings = static_cast<std::int32_t>(std::max(map.width(), map.height()));
+    for (std::int32_t r = 0; r <= rings; ++r) {
+        for (std::int32_t dy = -r; dy <= r; ++dy) {
+            for (std::int32_t dx = -r; dx <= r; ++dx) {
+                if (std::max(std::abs(dx), std::abs(dy)) != r) {
+                    continue;
+                }
+                if (const assets::BuildingType* g = ground_at(x + dx, y + dy)) {
+                    return g;
+                }
+            }
+        }
+    }
+    return nullptr;
+}
+
+}  // namespace
+
 std::optional<BuildOrder> plant_fields_order(const World& world, const assets::BuildingTable& buildings,
                                              PlayerId player, std::uint16_t island, TilePos origin, std::uint32_t field,
                                              std::uint32_t seed) {
@@ -3287,10 +3321,10 @@ std::optional<BuildOrder> plant_fields_order(const World& world, const assets::B
         if (farm->raw_ware == ware::kGrass) {
             // The tree gives way to the grass of the island's ground there, so that desert stays
             // desert instead of turning into green meadow; to the bare ground where it grows none.
-            const MapCell& under = map.ground(static_cast<std::uint32_t>(s.x), static_cast<std::uint32_t>(s.y));
-            const assets::BuildingType* ground = under.empty() ? nullptr : buildings.by_sprite(under.sprite);
+            // A tree of the island's own forest takes the ground nearest it (ground_beneath).
+            const assets::BuildingType* ground = ground_beneath(map, buildings, s.x, s.y);
             const assets::BuildingType* grass = ground != nullptr ? own_grass(buildings, *ground) : nullptr;
-            if (grass == nullptr && ground != nullptr && ground->kind == kind::kGround) {
+            if (grass == nullptr) {
                 grass = ground;
             }
             if (grass != nullptr) {
