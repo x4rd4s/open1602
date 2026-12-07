@@ -271,6 +271,38 @@ std::vector<WoodReach> Engine::woodcutters_near(AiPlayer& p, std::int32_t x0, st
     return reaches;
 }
 
+std::vector<WoodReach> Engine::hungry_pastures_near(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1,
+                                                    std::int32_t y1, std::int32_t n) {
+    // Open1602 (feedback 21): the player's pastures near the rings that lack grass, as the sweep
+    // counts it; a woodcutter leaves their meadow to them (Merlin, 2026-12-07).
+    std::vector<WoodReach> pastures;
+    const IslandMap& map = island_of(p.island).map;
+    rings(p, RingFilter::Own, x0, y0, x1, y1, n + kWoodcutterReach,
+          [&](const Tile& t, std::int32_t, std::int32_t, std::int32_t) {
+              if (!t.origin || t.raw != ware::kGrass || t.type->radius == 0 || t.owner != p.player) {
+                  return;
+              }
+              std::uint32_t w = 0;
+              std::uint32_t h = 0;
+              rotated_size(*t.type,
+                           map.top(static_cast<std::uint32_t>(t.ox), static_cast<std::uint32_t>(t.oy)).rotation, w, h);
+              pastures.push_back(WoodReach{t.ox, t.oy, t.ox + static_cast<std::int32_t>(w) - 1,
+                                           t.oy + static_cast<std::int32_t>(h) - 1, t.type->radius});
+          });
+    std::vector<WoodReach> hungry;
+    for (const WoodReach& r : pastures) {
+        const Tile farm = tile(p.island, r.x0, r.y0);
+        std::int32_t grass = 0;
+        rings(
+            p, RingFilter::Own, r.x0, r.y0, r.x1, r.y1, r.radius,
+            [&](const Tile& o, std::int32_t, std::int32_t, std::int32_t) { grass += o.ware == ware::kGrass ? 1 : 0; });
+        if (farm.valid() && grass < fields_needed(*farm.type)) {
+            hungry.push_back(r);
+        }
+    }
+    return hungry;
+}
+
 bool Engine::bare_ground_planted(bool improved, std::int32_t tile_kind, std::uint8_t ware, bool bears) noexcept {
     return improved && tile_kind == kind::kGround && ware == 0 && bears;
 }
@@ -332,6 +364,13 @@ void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int
     if (field_ware != ware::kTree) {
         woods = woodcutters_near(p, x0, y0, x1, y1, pasture ? std::max<std::int32_t>(rings_n, radius) : rings_n);
     }
+    // Open1602 (feedback 21): an improved woodcutter plants no tree on the meadow of the city's own
+    // pastures that lack grass; the pasture would fell it again in the same sweep, round after
+    // round, the woodcutter paying for each tree.
+    std::vector<WoodReach> grazed;
+    if (field_ware == ware::kTree && !classic()) {
+        grazed = hungry_pastures_near(p, x0, y0, x1, y1, rings_n);
+    }
     std::vector<BuildItem> items;
     std::int32_t felled = 0;  // for the log: trees in a woodcutter's reach taken, ground marks
     std::int32_t marks = 0;
@@ -364,6 +403,9 @@ void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int
             }
             if (!((tl.ware == 0 && tl.kind == kind::kRuin) || tl.ware == ware::kGrass || tl.ware == ware::kTree) &&
                 !bare_ground_planted(p, tl, x, y, field_ware) && !mark_spot(p, tl, x, y, *base, field_ware)) {
+                continue;
+            }
+            if (tl.ware == ware::kGrass && in_wood_reach(grazed, x, y)) {
                 continue;
             }
             if (tl.ware == ware::kTree && in_wood_reach(woods, x, y)) {
