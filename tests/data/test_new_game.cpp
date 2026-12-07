@@ -674,11 +674,18 @@ TEST_CASE("data: a gold mine built at a gold vein of a new endless game mines go
                 sim::City city;
                 city.island = i;
                 city.index = 0;
+                for (const sim::City& c : world->cities()) {
+                    if (c.island == i && c.index >= city.index) {
+                        city.index = static_cast<std::uint8_t>(c.index + 1);
+                    }
+                }
                 city.owner = human;
                 world->add_city(city);
                 for (std::uint32_t y = 0; y < map.height(); ++y) {
                     for (std::uint32_t x = 0; x < map.width(); ++x) {
-                        map.set_city(x, y, 0, human);
+                        if (map.top(x, y).city == sim::MapCell::kNoCity) {
+                            map.set_city(x, y, city.index, human);
+                        }
                     }
                 }
                 std::optional<sim::BuildItem> spot;
