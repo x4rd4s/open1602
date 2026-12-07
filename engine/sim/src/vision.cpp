@@ -7,6 +7,7 @@
 #include <string>
 #include <utility>
 
+#include "o1602/assets/game_data.hpp"
 #include "o1602/sim/balance.hpp"
 #include "o1602/sim/target.hpp"
 
@@ -117,7 +118,27 @@ std::vector<MapCell> top_cells(const IslandMap& map) {
 
 }  // namespace
 
-void Vision::reset(const World& world, MapVisibility mode, bool crops_known) {
+std::uint32_t ship_vision(const Balance& balance, const Ship& ship, const assets::FigureTable* figures) noexcept {
+    std::optional<std::uint8_t> type;
+    if (figures != nullptr) {
+        type = figures->ship_type_of(ship.figure);
+    } else if (const auto it = std::find(assets::figure::kShips.begin(), assets::figure::kShips.end(), ship.figure);
+               it != assets::figure::kShips.end()) {
+        type = static_cast<std::uint8_t>(it - assets::figure::kShips.begin());
+    }
+    switch (type.value_or(1)) {
+        case 0:
+            return balance.vision_small_merchant;
+        case 2:
+            return balance.vision_small_warship;
+        case 3:
+            return balance.vision_large_warship;
+        default:
+            return balance.vision_ship;
+    }
+}
+
+void Vision::reset(const World& world, MapVisibility mode, bool crops_known, const assets::FigureTable* figures) {
     m_mode = mode;
     m_crops_known = crops_known;
     m_width = world.width();
@@ -138,7 +159,7 @@ void Vision::reset(const World& world, MapVisibility mode, bool crops_known) {
             }
         }
     }
-    update(world);
+    update(world, figures);
 }
 
 void Vision::learn(const World& world, Layer& layer, PlayerId player, std::uint32_t& first, std::uint32_t& last) const {
@@ -204,7 +225,7 @@ void Vision::stamp_circle(Bits& bits, std::int32_t cx, std::int32_t cy, std::int
     }
 }
 
-void Vision::update(const World& world) {
+void Vision::update(const World& world, const assets::FigureTable* figures) {
     if (!active() || world.width() != m_width || world.height() != m_height) {
         return;
     }
@@ -225,7 +246,7 @@ void Vision::update(const World& world) {
         const auto range = [](std::uint32_t tiles) { return static_cast<std::int32_t>(tiles); };
         for (const Ship& ship : world.ships()) {
             if (ship.owner == player && !ship.sinking) {
-                stamp_circle(layer.visible, ship.x, ship.y, range(b.vision_ship));
+                stamp_circle(layer.visible, ship.x, ship.y, range(ship_vision(b, ship, figures)));
             }
         }
         for (const Soldier& s : world.soldiers()) {
@@ -340,10 +361,7 @@ bool Vision::explored(const World& world, PlayerId player, std::uint32_t x, std:
 }
 
 bool Vision::visible(const World& world, PlayerId player, std::uint32_t x, std::uint32_t y) const {
-    if (!explored(world, player, x, y)) {
-        return false;
-    }
-    return m_mode != MapVisibility::Fog || !tracks(player) || bit(m_layers[player].visible, x, y);
+    return explored(world, player, x, y) && in_sight(player, x, y);
 }
 
 void Vision::save(annokit::core::ByteWriter& out, const World& world, const assets::BuildingTable& buildings) const {
