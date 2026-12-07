@@ -1569,20 +1569,11 @@ void MapViewer::render() {
                                                           : sim::plan_build(m_state->world, m_buildings, *order);
                     m_pending_bill = plan.shown;
                     sim::IslandMap& map = m_state->world.island(order->island).map;
-                    // A field or forest being dragged: its whole rectangle hatched on the ground,
-                    // with no crops or trees in it, as in the History Edition.
+                    // A field or forest being dragged (History Edition): of a field, the tiles it can
+                    // take hatched on the ground, with no crops or trees on them; of a forest, its
+                    // saplings checkered where they can go. Tiles it cannot take show nothing.
                     const bool hatched = m_tool.hatched_drag();
                     std::vector<std::pair<std::int32_t, std::int32_t>> fitted;  // road and wall tiles
-                    if (hatched) {
-                        for (const sim::BuildItem& item : order->items) {
-                            if (map.contains(item.x, item.y)) {
-                                render::TileMark mark{order->island, static_cast<std::uint16_t>(item.x),
-                                                      static_cast<std::uint16_t>(item.y), render::kDragHatch};
-                                mark.hatched = true;
-                                m_tile_marks.push_back(mark);
-                            }
-                        }
-                    }
                     // A tile of the item that carries trees or a crop shows bare meadow, as once
                     // cleared (put back after drawing like the rest).
                     const assets::BuildingType* meadow = m_buildings.by_id(assets::id::kMeadow);
@@ -1641,12 +1632,22 @@ void MapViewer::render() {
                             }
                         }
                         m_tool_short_of_wood |= item.refusal == sim::BuildRefusal::Wood;
-                        if (item.type != nullptr && hatched && (item.ok() || short_of_means)) {
+                        if (hatched && (item.type == nullptr || (!item.ok() && !short_of_means))) {
+                            continue;
+                        }
+                        if (hatched && item.type->kind != sim::kind::kForest) {
                             // The trees and crops a dragged field would replace give way, so that only
                             // the hatched ground shows where it goes.
                             clear_plants(*order, item);
+                            if (map.contains(item.x, item.y)) {
+                                render::TileMark mark{order->island, static_cast<std::uint16_t>(item.x),
+                                                      static_cast<std::uint16_t>(item.y), render::kDragHatch};
+                                mark.hatched = true;
+                                m_tile_marks.push_back(mark);
+                            }
+                            continue;
                         }
-                        if (item.type == nullptr || hatched) {
+                        if (item.type == nullptr) {
                             continue;
                         }
                         // Ground that cannot be built on is checkered yellow, as in the original and the
@@ -1691,9 +1692,11 @@ void MapViewer::render() {
                         }
                         const sim::MapCell& at =
                             map.top(static_cast<std::uint32_t>(item.x), static_cast<std::uint32_t>(item.y));
-                        // A field or tree is shown grown, a seedling would hardly be seen.
+                        // A field is shown grown, a seedling would hardly be seen; a forest as the
+                        // saplings it plants, as in the History Edition.
                         const assets::BuildingType* shown = item.type;
-                        if (const assets::BuildingType* ripe = sim::ripe_record(m_buildings, *item.type)) {
+                        if (const assets::BuildingType* ripe = sim::ripe_record(m_buildings, *item.type);
+                            ripe != nullptr && item.type->kind != sim::kind::kForest) {
                             shown = ripe;
                         }
                         (void)map.build(*shown, item.x, item.y, item.rotation, 0, at.owner, at.city);
