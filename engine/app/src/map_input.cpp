@@ -1213,8 +1213,12 @@ void MapInput::handle_event(const SDL_Event& event) {
             }
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
-            // A button held now is let go in another window: its release never comes here.
+            // A button held now is let go in another window: its release never comes here, so a
+            // drag of the build tool is dropped (nothing is built).
             m_left_down = false;
+            if (m_tool.dragging()) {
+                m_tool.release();
+            }
             if (m_hud) {
                 m_hud->release_mouse();
             }
@@ -1231,6 +1235,13 @@ void MapInput::handle_event(const SDL_Event& event) {
             if (m_left_down || m_right_stroke) {
                 if (m_left_down) {
                     m_press.move(static_cast<double>(event.motion.x), static_cast<double>(event.motion.y));
+                }
+                // A pier drag follows the way of the mouse over the map, not over the panel.
+                if (m_left_down && m_tool.dragging()) {
+                    m_tool.drag_to(m_hud && m_hud->covers(static_cast<std::int32_t>(event.motion.x),
+                                                          static_cast<std::int32_t>(event.motion.y))
+                                       ? std::nullopt
+                                       : spot_at_mouse());
                 }
                 // A stroke of the editor's terrain tools goes on where the mouse is over the map.
                 if (m_editor && !(m_hud && m_hud->covers(static_cast<std::int32_t>(event.motion.x),
@@ -1619,13 +1630,21 @@ void MapInput::plant_fields_at(std::uint16_t island, std::int32_t x, std::int32_
     if (t.building == nullptr || t.building->raw_ware == 0) {
         return;
     }
-    // The farm's field from the build menu; a pasture's is the grass, which no menu offers, and
-    // its order only clears the trees.
+    // A pasture has no field to plant: its key takes the trees of its catchment down, each as a
+    // click of the player's demolishing it would.
     const std::uint8_t raw = t.building->raw_ware;
-    const auto is_field = [&](const assets::BuildingType& field) {
-        if (raw == sim::ware::kGrass) {
-            return field.kind == sim::kind::kGround && sim::crop_ware(m_buildings, field) == raw;
+    if (raw == sim::ware::kGrass) {
+        std::vector<sim::Command> orders;
+        for (const sim::TilePos& at : sim::pasture_clearing(w, m_buildings, local(), island, {x, y})) {
+            orders.emplace_back(sim::DemolishOrder{local(), island, at, at});
         }
+        if (!orders.empty()) {
+            submit(std::move(orders), false, false);
+        }
+        return;
+    }
+    // The farm's field from the build menu.
+    const auto is_field = [&](const assets::BuildingType& field) {
         const assets::BuildingType* ripe =
             field.prod_kind == sim::prod::kGrowing ? sim::ripe_record(m_buildings, field) : nullptr;
         return ripe != nullptr && ripe->ware == raw && ui::build_menu().category_of(field.id) != nullptr;

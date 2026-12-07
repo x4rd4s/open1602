@@ -449,6 +449,29 @@ TEST_CASE("players: alone, a person plays the human player they played before") 
     CHECK(none.world.players()[0].owner == 0);
 }
 
+TEST_CASE("players: alone, a game with no human still in it is watched") {
+    // A multiplayer game a spectator watched: the human slots are closed or beaten, the computers play.
+    Game g;  // two human players
+    g.world.player(0)->status = sim::PlayerStatus::Absent;
+    g.world.player(1)->status = sim::PlayerStatus::Defeated;
+    g.world.player(1)->owner = 77;  // even the person's own beaten player: they watch
+    CHECK(sim::playing_human(g.world) == sim::kNoPlayer);
+    CHECK(sim::take_single_player(g.world, 77) == sim::kNoPlayer);
+    CHECK(g.world.players()[0].role == sim::PlayerRole::Human);  // nothing changed
+    CHECK(g.world.players()[1].role == sim::PlayerRole::Human);
+
+    // The watcher sets the speed, as a spectator does.
+    g.simulation.submit(sim::GameSpeedOrder{sim::kNoPlayer, sim::GameSpeedOrder::Op::SetSpeed, 4});
+    g.simulation.advance(sim::Simulation::kTickMs);
+    CHECK(g.simulation.speed() == 4);
+
+    // A human still in the game is played, before a beaten one the person had.
+    g.world.player(0)->status = sim::PlayerStatus::Playing;
+    CHECK(sim::playing_human(g.world) == 0);
+    CHECK(sim::take_single_player(g.world, 77) == 0);
+    CHECK(g.world.players()[1].role == sim::PlayerRole::Computer);
+}
+
 TEST_CASE("players: a person chooses the player of a game that does not know them") {
     Game g;  // two human players
     CHECK((sim::human_players(g.world) == std::vector<sim::PlayerId>{0, 1}));

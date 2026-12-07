@@ -46,6 +46,43 @@ std::uint32_t tile_hash(std::uint32_t seed, std::uint16_t island, std::int32_t x
     return static_cast<std::uint32_t>(z ^ (z >> 31U));
 }
 
+/// Every tile after `a` that a mouse moved straight from `a` to `b` crosses or touches: a tile
+/// sideways or up and down at a time, so a slant past a corner leaves no tile out. Through a corner
+/// exactly both tiles beside it count, the sideways one first, so either direction gives the same
+/// tiles.
+template <typename Visit>
+void cross(sim::TilePos a, sim::TilePos b, Visit&& visit) {
+    const std::int64_t dx = std::abs(b.x - a.x);
+    const std::int64_t dy = std::abs(b.y - a.y);
+    const std::int32_t sx = b.x >= a.x ? 1 : -1;
+    const std::int32_t sy = b.y >= a.y ? 1 : -1;
+    for (std::int64_t ix = 0, iy = 0; ix < dx || iy < dy;) {
+        // Which edge the line leaves the tile by: its middle crosses x first if (ix + 1/2) / dx
+        // comes before (iy + 1/2) / dy, both at once through the corner.
+        const std::int64_t x_at = (2 * ix + 1) * dy;
+        const std::int64_t y_at = (2 * iy + 1) * dx;
+        if (x_at == y_at) {
+            visit(sim::TilePos{a.x + sx, a.y});
+            visit(sim::TilePos{a.x, a.y + sy});
+        }
+        if (x_at <= y_at) {
+            ++ix;
+            a.x += sx;
+        }
+        if (x_at >= y_at) {
+            ++iy;
+            a.y += sy;
+        }
+        visit(a);
+    }
+}
+
+void add_tile(std::vector<sim::TilePos>& tiles, sim::TilePos t) {
+    if (tiles.size() < kMaxItems && std::ranges::find(tiles, t) == tiles.end()) {
+        tiles.push_back(t);
+    }
+}
+
 /// A building drawn in one of RandAnz looks, RandAdd records apart: trees and the player's houses.
 bool varies(const assets::BuildingType& b) noexcept {
     return b.rand_count > 1 && (b.kind == sim::kind::kForest || (b.prod_kind == sim::prod::kHouse && !b.native));
@@ -114,6 +151,7 @@ void BuildTool::set_mode(Mode mode) noexcept {
         m_ship.reset();
     }
     m_drag_start.reset();
+    m_stroke.clear();
 }
 
 void BuildTool::rotate(int step) noexcept {
@@ -143,6 +181,8 @@ bool BuildTool::select(std::uint32_t id) noexcept {
         if (m_list[i]->id == id) {
             m_selected = i;
             m_ship.reset();
+            m_drag_start.reset();  // a drag of the building before does not go on with this one
+            m_stroke.clear();
             return true;
         }
     }
@@ -161,11 +201,39 @@ bool BuildTool::select_kontor(std::uint32_t ship) noexcept {
     }
     m_selected = *best;
     m_ship = ship;
+    m_drag_start.reset();
+    m_stroke.clear();
     return true;
 }
 
-void BuildTool::press(const Spot& spot) noexcept {
+void BuildTool::press(const Spot& spot) {
     m_drag_start = spot;
+    m_stroke.assign(1, sim::TilePos{spot.x, spot.y});
+    m_stroke_end = m_stroke.front();
+}
+
+void BuildTool::release() noexcept {
+    m_drag_start.reset();
+    m_stroke.clear();
+    ++m_variant_seed;
+}
+
+void BuildTool::drag_to(const std::optional<Spot>& spot) {
+    const assets::BuildingType* b = selected();
+    if (!multi_drag() || b->kind != sim::kind::kPier) {
+        return;
+    }
+    if (!spot || spot->island != m_drag_start->island) {
+        m_stroke_end.reset();  // off the island: what comes next is not joined to what was
+        return;
+    }
+    const sim::TilePos to{spot->x, spot->y};
+    if (m_stroke_end) {
+        cross(*m_stroke_end, to, [&](sim::TilePos t) { add_tile(m_stroke, t); });
+    } else {
+        add_tile(m_stroke, to);
+    }
+    m_stroke_end = to;
 }
 
 const assets::BuildingType* BuildTool::selected() const noexcept {
@@ -240,29 +308,16 @@ std::optional<sim::BuildOrder> BuildTool::build_order(const sim::World& world, s
             }
         }
     } else if (multi_drag() && m_drag_start->island == spot.island && b->kind == sim::kind::kPier) {
-        // Piers on every tile of the straight line from the start to the mouse (History Edition):
-        // along a coast a row of them, the tiles off the coast left out.
-        const std::int32_t dx = std::abs(spot.x - start.x);
-        const std::int32_t dy = -std::abs(spot.y - start.y);
-        const std::int32_t sx = spot.x >= start.x ? 1 : -1;
-        const std::int32_t sy = spot.y >= start.y ? 1 : -1;
-        std::int32_t x = start.x;
-        std::int32_t y = start.y;
-        std::int32_t err = dx + dy;
-        while (true) {
-            add(x, y);
-            if (x == spot.x && y == spot.y) {
-                break;
-            }
-            const std::int32_t e2 = 2 * err;
-            if (e2 >= dy) {
-                err += dy;
-                x += sx;
-            }
-            if (e2 <= dx) {
-                err += dx;
-                y += sy;
-            }
+        // Piers on every tile the mouse went over since the press (History Edition), and on to
+        // where it is now; along a coast a row of them, the tiles off the coast left out.
+        std::vector<sim::TilePos> tiles = m_stroke;
+        const sim::TilePos to{spot.x, spot.y};
+        if (m_stroke_end) {
+            cross(*m_stroke_end, to, [&](sim::TilePos t) { add_tile(tiles, t); });
+        }
+        add_tile(tiles, to);
+        for (const sim::TilePos& t : tiles) {
+            add(t.x, t.y);
         }
     } else if (multi_drag() && m_drag_start->island == spot.island) {
         // Side by side in steps of the footprint, row by row from the start towards the mouse,
@@ -340,32 +395,6 @@ std::optional<sim::DemolishOrder> BuildTool::demolish_order(sim::PlayerId player
     }
     const Spot start = m_drag_start && m_drag_start->island == spot.island ? *m_drag_start : spot;
     return sim::DemolishOrder{player, spot.island, {start.x, start.y}, {spot.x, spot.y}};
-}
-
-std::vector<sim::TilePos> BuildTool::demolish_preview(const sim::World& world, sim::PlayerId player,
-                                                      const Spot& spot) const {
-    std::vector<sim::TilePos> removed;
-    const auto order = demolish_order(player, spot);
-    if (!order || order->island >= world.islands().size()) {
-        return removed;
-    }
-    const sim::IslandMap& map = world.islands()[order->island].map;
-    for (const sim::TilePos& origin : sim::plan_demolish(world, *m_buildings, *order)) {
-        const auto b = sim::building_at(world, *m_buildings, order->island, origin);
-        if (!b) {
-            continue;
-        }
-        for (std::uint32_t j = 0; j < b->height; ++j) {
-            for (std::uint32_t i = 0; i < b->width; ++i) {
-                const std::int32_t x = b->origin.x + static_cast<std::int32_t>(i);
-                const std::int32_t y = b->origin.y + static_cast<std::int32_t>(j);
-                if (map.contains(x, y)) {
-                    removed.push_back({x, y});
-                }
-            }
-        }
-    }
-    return removed;
 }
 
 const assets::BuildingType* BuildTool::orderable(const assets::BuildingType& placed) const noexcept {

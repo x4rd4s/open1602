@@ -995,10 +995,15 @@ void fit_goodwill(World& world);
 /// slot (only absent ones: the first of them), kNoPlayer if none.
 [[nodiscard]] PlayerId first_human_player(const World& world) noexcept;
 
+/// The first human player still in the game (neither defeated nor an absent slot), kNoPlayer if
+/// none: who plays a game alone. Without one the person watches it, as a spectator (a multiplayer
+/// game a spectator watched, of computers or of beaten humans only).
+[[nodiscard]] PlayerId playing_human(const World& world) noexcept;
+
 /// The player of a person who plays the game alone, `owner` being their Player::owner: the human
-/// player they played before (a multiplayer game saved or loaded alone), else the first human
-/// player. That player gets `owner` (unless 0); the computer plays the other human players, whose
-/// people are not there. kNoPlayer, and nothing changes, if the world has no human player.
+/// player still in the game they played before (a multiplayer game saved or loaded alone), else
+/// playing_human. That player gets `owner` (unless 0); the computer plays the other human players,
+/// whose people are not there. kNoPlayer, and nothing changes, if no human player is in the game.
 PlayerId take_single_player(World& world, std::uint64_t owner);
 /// As take_single_player, with the human player `own` chosen by the person (a game that does not
 /// know them yet). Nothing changes if `own` is not a human player.

@@ -1857,6 +1857,11 @@ private:
                                  const assets::BuildingType& field, std::uint8_t field_ware) const;
     /// Whether the budget allows `fields` fields of `field_ware` (the sweep's refill of a full farm).
     [[nodiscard]] bool gaps_affordable(const AiPlayer& p, std::uint8_t field_ware, std::int32_t fields) const;
+    /// Open1602 (feedback 21, K1): demolishes the trees of the pasture at (`x`, `y`) as the key
+    /// "Plant all farm fields" does, the city's own woodcutters' trees only up to `fell` (counted
+    /// down, and up in `felled`); the number taken down.
+    std::int32_t clear_pasture(AiPlayer& p, std::int32_t x, std::int32_t y, const std::vector<WoodReach>& woods,
+                               std::int32_t& fell, std::int32_t& felled);
     void fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1,
                      std::int32_t rings_n, std::uint8_t field_ware, std::uint8_t radius, std::int32_t fell);
     /// The fields the maintenance sweep wants a farm to have.
