@@ -378,7 +378,9 @@ public:
         const std::uint32_t mask = c.units->kind_mask(c.world(), c.figures);
         for (std::int32_t k = 0; k < 4; ++k) {
             const bool shown = (mask & (1U << static_cast<std::uint32_t>(k + 1))) != 0;
-            m_panel.set_visible(52031 + k, shown);
+            // A kind not in the group: its button faded and not clickable, as in the original.
+            m_panel.set_faded(52031 + k, !shown);
+            m_panel.set_no_select(52031 + k, !shown);
             m_panel.set_visible(kKindCount + k, shown);
             if (shown) {
                 m_panel.set_text(kKindCount + k, std::to_string(c.units->kind_count(c.world(), c.figures, k + 1)));

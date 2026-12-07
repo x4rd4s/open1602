@@ -361,7 +361,7 @@ void GameSound::combat(const sim::World& world, const assets::FigureTable& figur
                 break;
             case sim::MilitaryEvent::Kind::UnitTrained:
                 if (e.player == local) {
-                    message(kMsgUnitTrained, unit_tile(world, e.unit));
+                    message(kMsgUnitTrained, unit_tile(world, e.target));  // the castle
                 }
                 break;
             case sim::MilitaryEvent::Kind::SoldierHealed:

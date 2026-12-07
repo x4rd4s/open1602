@@ -455,4 +455,10 @@ void apply_figure_values(assets::FigureTable& table, const assets::FigureTable& 
 /// Adds the values of `under` that `balance` does not set itself (a rule's values under the mods').
 void add_figure_values(Balance& balance, const std::vector<FigureValue>& under);
 
+/// Takes out the values of `over` that `balance` still holds unchanged (same building, field and
+/// value): the values an earlier game's rules brought, when a saved world starts anew with others.
+void remove_building_values(Balance& balance, const std::vector<BuildingValue>& over);
+/// As remove_building_values, for the values of figures.
+void remove_figure_values(Balance& balance, const std::vector<FigureValue>& over);
+
 }  // namespace o1602::sim

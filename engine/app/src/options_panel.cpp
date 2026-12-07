@@ -426,14 +426,16 @@ void OptionsPanel::refresh_anno(const OptionsModel& model) {
     for (std::size_t k = 1; k < a.speech.size(); ++k) {
         const auto id = kSpeechBox + static_cast<std::int32_t>(k - 1);
         m_anno.set_selected(id, a.speech[k]);
-        m_anno.set_inactive(id, !a.speech[0]);  // drawn faded while all are off
+        m_anno.set_faded(id, !a.speech[0]);  // faded and not clickable while all are off
+        m_anno.set_no_select(id, !a.speech[0]);
     }
     m_anno.set_selected(kVideoSwitch, !a.video[0]);
     m_anno.set_selected(kVideoBox, a.video[1] || a.video[2]);
     m_anno.set_selected(kVideoBox + 1, a.video[5]);
     m_anno.set_selected(kVideoBox + 2, a.video[7]);
     for (std::int32_t i = 0; i < 3; ++i) {
-        m_anno.set_inactive(kVideoBox + i, !a.video[0]);
+        m_anno.set_faded(kVideoBox + i, !a.video[0]);
+        m_anno.set_no_select(kVideoBox + i, !a.video[0]);
     }
 }
 

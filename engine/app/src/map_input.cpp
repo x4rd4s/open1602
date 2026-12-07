@@ -1354,7 +1354,11 @@ void MapInput::handle_event(const SDL_Event& event) {
                 if (click && m_editor) {
                     (void)m_host.editor_cancel_place();
                 } else if (click && !(m_hud && (m_hud->modal() || m_hud->menu_active()))) {
-                    if (m_original_mouse) {
+                    if (m_tool.dragging()) {
+                        // As in the original: only the drag (a road, a field) is dropped, nothing
+                        // is built when the left button goes up, and the build mode stays.
+                        m_tool.release();
+                    } else if (m_original_mouse) {
                         cancel_action();
                     } else if (m_tool.mode() == BuildTool::Mode::Copy && m_tool.layout()) {
                         // The copied piece goes away; the copy tool and the build menu stay.

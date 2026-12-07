@@ -1400,7 +1400,8 @@ private:
         m_trade.set_visible(33111, offer);
         m_trade.set_visible(33112, offer && !natives);
         m_trade.set_visible(33113, offer && !natives);
-        m_trade.set_disabled(33001, !offer);
+        m_trade.set_faded(33001, !offer);  // as in the original: faded and not clickable
+        m_trade.set_no_select(33001, !offer);
         if (offer) {
             const std::uint8_t w = m_offers[static_cast<std::size_t>(m_offer)];
             m_trade.set_text(33111, c.text("WARE", w));
@@ -1420,7 +1421,8 @@ private:
         m_trade.set_visible(33114, wanted);
         m_trade.set_visible(33115, wanted && !natives);
         m_trade.set_visible(33116, wanted && !natives);
-        m_trade.set_disabled(33002, !wanted);
+        m_trade.set_faded(33002, !wanted);  // as in the original: faded and not clickable
+        m_trade.set_no_select(33002, !wanted);
         if (wanted) {
             const sim::City::Trade* t = city->trade_of(hw);
             m_trade.set_text(33114, c.text("WARE", hw));
@@ -1697,12 +1699,19 @@ private:
                                     ? ui::ware_sprite(m_gfx_ware, c.world().goods(), entry.ware)
                                     : m_gfx_empty,
                                 0);
+            // As in the original: without trade rights the ware is faded and cannot be changed, without a
+            // ware its amount and direction; the spare entries (Open1602) are greyed.
+            const bool no_rights = city == nullptr || locked(*city, c);
+            const bool no_ware = no_rights || entry.ware == 0;
+            m_route.set_faded(w.icon, no_rights);
             m_route.set_disabled(w.icon, no_hold);
             m_route.set_visible(w.bar, !off);
-            m_route.set_inactive(w.slider, off);
-            m_route.set_inactive(w.frame, lock);
+            m_route.set_no_select(w.frame, no_rights);
+            m_route.set_faded(w.slider, off);
+            m_route.set_no_select(w.slider, no_ware);
+            m_route.set_faded(w.arrow, off);
             // The direction is fixed at another's city by what it buys and sells.
-            m_route.set_inactive(w.arrow, off || city->owner != c.local);
+            m_route.set_no_select(w.arrow, no_ware || city->owner != c.local);
             m_route.set_graphic(w.arrow, m_gfx_arrow + (entry.unload ? 2 : 0), 0);
             const auto amount = static_cast<std::int32_t>(std::min(entry.amount, sim::hold_capacity(ship)));
             m_route.set_slider(w.bar, 1, off ? 0 : amount, cap);
