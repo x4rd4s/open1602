@@ -1607,13 +1607,21 @@ void MapInput::plant_fields_at(std::uint16_t island, std::int32_t x, std::int32_
     if (t.building == nullptr || t.building->raw_ware == 0) {
         return;
     }
-    // The farm's field from the build menu; a pasture's is the grass, which no menu offers, and
-    // its order only clears the trees.
+    // A pasture has no field to plant: its key takes the trees of its catchment down, each as a
+    // click of the player's demolishing it would.
     const std::uint8_t raw = t.building->raw_ware;
-    const auto is_field = [&](const assets::BuildingType& field) {
-        if (raw == sim::ware::kGrass) {
-            return field.kind == sim::kind::kGround && sim::crop_ware(m_buildings, field) == raw;
+    if (raw == sim::ware::kGrass) {
+        std::vector<sim::Command> orders;
+        for (const sim::TilePos& at : sim::pasture_clearing(w, m_buildings, local(), island, {x, y})) {
+            orders.emplace_back(sim::DemolishOrder{local(), island, at, at});
         }
+        if (!orders.empty()) {
+            submit(std::move(orders), false, false);
+        }
+        return;
+    }
+    // The farm's field from the build menu.
+    const auto is_field = [&](const assets::BuildingType& field) {
         const assets::BuildingType* ripe =
             field.prod_kind == sim::prod::kGrowing ? sim::ripe_record(m_buildings, field) : nullptr;
         return ripe != nullptr && ripe->ware == raw && ui::build_menu().category_of(field.id) != nullptr;

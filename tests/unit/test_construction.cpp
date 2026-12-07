@@ -1317,64 +1317,54 @@ TEST_CASE("construction: \"plant all farm fields\" at a forester leaves the stan
     }
 }
 
-TEST_CASE("construction: \"plant all farm fields\" at a pasture clears the trees, young ones too") {
-    Island island;
-    island.found();
-    REQUIRE(island.build({{kPasture, 9, 12, 0, 0}}).placed == 1);
-    sim::IslandMap& map = island.world.island(0).map;
-    const auto gfx = [&](std::uint32_t id) { return static_cast<std::uint16_t>(island.buildings.by_id(id)->gfx); };
-    map.set_sprite(8, 11, gfx(kTree));
-    map.set_sprite(11, 14, gfx(kSapling));
-    // Under this tree the island grows grass; under the other only bare ground.
-    sim::MapCell meadow = map.ground(8, 11);
-    meadow.sprite = gfx(kMeadow);
-    map.set_ground_cell(8, 11, meadow);
-    map.set_sprite(12, 12, gfx(kMeadow));
-    const auto order = sim::plant_fields_order(island.world, island.buildings, 0, 0, {9, 12}, kMeadow);
-    REQUIRE(order);
-    // Only the two trees: open ground and meadow are left to grow by themselves.
-    REQUIRE(order->items.size() == 2);
-    for (const sim::BuildItem& item : order->items) {
-        CHECK(item.building == (item.x == 8 && item.y == 11 ? kMeadow : kGround));
-        CHECK(((item.x == 8 && item.y == 11) || (item.x == 11 && item.y == 14)));
+TEST_CASE("construction: \"plant all farm fields\" at a pasture demolishes its trees as the player would by hand") {
+    // Two islands alike: on the one the key's trees are taken down, on the other the same trees
+    // by hand, click by click; both end the same.
+    Island key;
+    Island hand;
+    for (Island* island : {&key, &hand}) {
+        island->found();
+        REQUIRE(island->build({{kPasture, 9, 12, 0, 0}}).placed == 1);
+        sim::IslandMap& map = island->world.island(0).map;
+        const auto gfx = [&](std::uint32_t id) { return static_cast<std::uint16_t>(island->buildings.by_id(id)->gfx); };
+        // A planted tree on meadow, a young one on bare ground, and a tree of the island's own wood,
+        // whose ground is the tree itself.
+        map.set_sprite(8, 11, gfx(kTree));
+        sim::MapCell meadow = map.ground(8, 11);
+        meadow.sprite = gfx(kMeadow);
+        map.set_ground_cell(8, 11, meadow);
+        map.set_sprite(11, 14, gfx(kSapling));
+        map.set_sprite(7, 13, gfx(kTree));
+        sim::MapCell wood = map.ground(7, 13);
+        wood.sprite = gfx(kTree);
+        map.set_ground_cell(7, 13, wood);
+        map.set_sprite(12, 12, gfx(kMeadow));
     }
-    sim::BuildOrder o = *order;
-    CHECK(sim::execute_build(island.world, island.buildings, o, island.names, nullptr).placed == 2);
-    CHECK(island.at(8, 11)->id == kMeadow);
-    CHECK(island.at(11, 14)->id == kGround);
-    // Outside the catchment the wood stands.
-    CHECK(island.at(20, 5)->id == kTree);
-}
-
-TEST_CASE("construction: \"plant all farm fields\" at a pasture clears the island's own forest too") {
-    // Feedback 21, K1: the island's loader puts its forest in the ground layer as well, so a
-    // natural tree had no ground beneath it and the key left it standing. It takes the ground
-    // nearest it, here the meadow about it.
-    Island island;
-    island.found();
-    REQUIRE(island.build({{kPasture, 9, 12, 0, 0}}).placed == 1);
-    sim::IslandMap& map = island.world.island(0).map;
-    const auto gfx = [&](std::uint32_t id) { return static_cast<std::uint16_t>(island.buildings.by_id(id)->gfx); };
-    map.set_sprite(8, 11, gfx(kTree));
-    sim::MapCell forest = map.ground(8, 11);
-    forest.sprite = gfx(kTree);
-    map.set_ground_cell(8, 11, forest);
-    for (std::uint32_t y = 10; y <= 12; ++y) {
-        for (std::uint32_t x = 7; x <= 9; ++x) {
-            if (x != 8 || y != 11) {
-                sim::MapCell meadow = map.ground(x, y);
-                meadow.sprite = gfx(kMeadow);
-                map.set_ground_cell(x, y, meadow);
-            }
+    // The pasture has no field order: the key only clears.
+    CHECK(!sim::plant_fields_order(key.world, key.buildings, 0, 0, {9, 12}, kMeadow));
+    CHECK(sim::pasture_clearing(key.world, key.buildings, 1, 0, {9, 12}).empty());  // not that player's
+    const std::vector<sim::TilePos> trees = sim::pasture_clearing(key.world, key.buildings, 0, 0, {9, 12});
+    REQUIRE(trees.size() == 3);
+    for (const sim::TilePos& at : trees) {
+        CHECK(key.demolish(at, at) == 1);
+    }
+    for (const sim::TilePos at : {sim::TilePos{8, 11}, sim::TilePos{11, 14}, sim::TilePos{7, 13}}) {
+        CHECK(hand.demolish(at, at) == 1);
+    }
+    for (std::int32_t y = 0; y < 30; ++y) {
+        for (std::int32_t x = 0; x < 30; ++x) {
+            const assets::BuildingType* a = key.at(x, y);
+            const assets::BuildingType* b = hand.at(x, y);
+            CHECK((a == nullptr ? 0U : a->id) == (b == nullptr ? 0U : b->id));
         }
     }
-    const auto order = sim::plant_fields_order(island.world, island.buildings, 0, 0, {9, 12}, kMeadow);
-    REQUIRE(order);
-    REQUIRE(order->items.size() == 1);
-    CHECK(order->items.front().building == kMeadow);
-    sim::BuildOrder o = *order;
-    CHECK(sim::execute_build(island.world, island.buildings, o, island.names, nullptr).placed == 1);
-    CHECK(island.at(8, 11)->id == kMeadow);
+    // Felled, the forest gives way to meadow, bare ground stays bare, and the meadow stays.
+    CHECK(key.at(8, 11)->id == kMeadow);
+    CHECK(key.at(7, 13)->id == kMeadow);
+    CHECK(key.at(11, 14)->id == kGround);
+    CHECK(key.at(12, 12)->id == kMeadow);
+    // Outside the catchment the wood stands.
+    CHECK(key.at(20, 5)->id == kTree);
 }
 
 TEST_CASE("construction: scripts build, demolish and destroy as the game would, and steer ships") {

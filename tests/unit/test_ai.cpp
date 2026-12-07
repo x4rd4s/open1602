@@ -2172,13 +2172,14 @@ TEST_CASE("ai: a farm leaves the trees of the city's woodcutter standing (S-122)
     CHECK(fields <= 14);  // the original plants 39 of them at once
 }
 
-TEST_CASE("ai: a pasture clears the trees of its catchment as the key \"plant all farm fields\" does") {
+TEST_CASE("ai: a pasture demolishes the trees of its catchment as the key \"plant all farm fields\" does") {
     // Feedback 21, K1: the computers' sheep and cattle farms stood in the wood. Since feedback 19
     // their grass only went where the island's ground beneath grows grass, and the island's own
     // forest has none beneath it (its loader puts the forest in the ground layer), so the trees
     // stayed and the animals had nothing to graze; the original's computers plant meadow over them.
-    // Improved computers now clear them as the key F does (#784), the trees of the city's own
-    // woodcutter only as far as the pasture lacks grass.
+    // Improved computers now demolish them as the key F does, as a player would by hand (the felled
+    // forest leaves meadow), the trees of the city's own woodcutter only as far as the pasture lacks
+    // grass.
     const auto trees_left = [](bool woodcutter, sim::Rules rules) {
         Game g;
         g.buildings = make_buildings(
@@ -2191,15 +2192,6 @@ TEST_CASE("ai: a pasture clears the trees of its catchment as the key \"plant al
             "    Prodmenge: 1\n    Maxlager: 4\n    Interval: 20\n    Radius: 5\n  EndObj\n"
             "  @Nummer: 15\n  Id: 22722\n  Kind: 11\n  Gfx: 50\n  Size: 1, 1\n"
             "  Objekt: HAUS_PRODTYP\n    Kind: 9\n    Ware: 52\n  EndObj\n");
-        // The ground east of the wood grows grass: the trees cleared about the pasture take it.
-        sim::IslandMap& ground = g.world.island(1).map;
-        for (std::uint32_t y = 0; y < 50; ++y) {
-            for (std::uint32_t x = 44; x <= 45; ++x) {
-                sim::MapCell meadow = ground.ground(x, y);
-                meadow.sprite = static_cast<std::uint16_t>(g.buildings.by_id(22722)->gfx);
-                ground.set_ground_cell(x, y, meadow);
-            }
-        }
         sim::Simulation s(g.world, g.buildings, g.figures, rules);
         found_city(g, s, 5'000);  // the Kontor at 44,16, a road west along row 17
         sim::BuildOrder order;

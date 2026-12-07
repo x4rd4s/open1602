@@ -401,57 +401,48 @@ void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int
             }
         }
     }
-    if (pasture) {
-        clear_pasture(p, x0, y0, woods, fell, felled, items);
-    }
+    const std::int32_t cleared = pasture ? clear_pasture(p, x0, y0, woods, fell, felled) : 0;
     const std::size_t want = items.size();
     const std::int64_t before = player(p).money;
     const std::size_t placed = build(p, std::move(items), false);
     // Only what was placed: the sweep repeats the attempts that place nothing.
-    if (!classic() && placed != 0) {
+    if (!classic() && (placed != 0 || cleared != 0)) {
         log(p,
-            "fields at %d,%d ware %u: %zu of %zu placed, %d trees in a woodcutter's reach, %d on ground marks, gold "
-            "%lld",
-            x0, y0, unsigned{field_ware}, placed, want, felled, marks,
+            "fields at %d,%d ware %u: %zu of %zu placed, %d trees cleared, %d trees in a woodcutter's reach, %d on "
+            "ground marks, gold %lld",
+            x0, y0, unsigned{field_ware}, placed, want, cleared, felled, marks,
             static_cast<long long>(before - player(p).money));
     }
 }
 
-void Engine::clear_pasture(const AiPlayer& p, std::int32_t x, std::int32_t y, const std::vector<WoodReach>& woods,
-                           std::int32_t& fell, std::int32_t& felled, std::vector<BuildItem>& items) const {
-    // The order of the key "Plant all farm fields" at the pasture (plant_fields_order): every tree
-    // of its catchment, young ones too, nearest first, gives way to the grass of the ground there,
-    // or to the bare ground where none grows. Trees in reach of the city's own woodcutters stay, as
-    // fill_fields leaves them, but for the `fell` the pasture lacks.
-    const assets::BuildingType* grass = nullptr;
-    for (const assets::BuildingType& b : m_buildings.types()) {
-        if (b.kind == kind::kGround && crop_ware(m_buildings, b) == ware::kGrass) {
-            grass = &b;
-            break;
-        }
-    }
-    if (grass == nullptr) {
-        return;
-    }
+std::int32_t Engine::clear_pasture(AiPlayer& p, std::int32_t x, std::int32_t y, const std::vector<WoodReach>& woods,
+                                   std::int32_t& fell, std::int32_t& felled) {
+    // What the key "Plant all farm fields" at the pasture does (pasture_clearing): every tree of
+    // its catchment, young ones too, nearest first, demolished as a click of the player's would,
+    // so the ground comes back as after any felling. Trees in reach of the city's own woodcutters
+    // stay, as fill_fields leaves them, but for the `fell` the pasture lacks.
     // ai-view: eigen: the trees of its own pasture's catchment
-    const auto order = plant_fields_order(m_world, m_buildings, p.player, p.island, TilePos{x, y}, grass->id, 0);
-    if (!order) {
-        return;
-    }
-    // As the key: the whole catchment in one order, as far as the gold goes.
-    for (const BuildItem& item : order->items) {
-        if (tile(p.island, item.x, item.y).city != p.city) {
+    const std::vector<TilePos> trees = pasture_clearing(m_world, m_buildings, p.player, p.island, TilePos{x, y});
+    std::int32_t cleared = 0;
+    for (const TilePos& at : trees) {
+        if (tile(p.island, at.x, at.y).city != p.city) {
             continue;
         }
-        if (in_wood_reach(woods, item.x, item.y)) {
+        if (in_wood_reach(woods, at.x, at.y)) {
             if (fell <= 0) {
                 continue;
             }
             --fell;
             ++felled;
         }
-        items.push_back(item);
+        DemolishOrder order;
+        order.player = p.player;
+        order.island = p.island;
+        order.from = at;
+        order.to = at;
+        cleared += execute(order).demolished != 0 ? 1 : 0;
     }
+    return cleared;
 }
 
 // ---------------------------------------------------------------------------------------------
