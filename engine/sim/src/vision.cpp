@@ -138,7 +138,8 @@ std::uint32_t ship_vision(const Balance& balance, const Ship& ship, const assets
     }
 }
 
-void Vision::reset(const World& world, MapVisibility mode, bool crops_known, const assets::FigureTable* figures) {
+void Vision::reset(const World& world, MapVisibility mode, bool crops_known, const assets::FigureTable* figures,
+                   const assets::BuildingTable* buildings) {
     m_mode = mode;
     m_crops_known = crops_known;
     m_width = world.width();
@@ -159,10 +160,10 @@ void Vision::reset(const World& world, MapVisibility mode, bool crops_known, con
             }
         }
     }
-    update(world, figures);
+    update(world, figures, buildings);
 }
 
-void Vision::learn(const World& world, Layer& layer, PlayerId player, std::uint32_t& first, std::uint32_t& last) const {
+void Vision::learn(const World& world, Layer& layer, PlayerId player, std::vector<bool>& rows) const {
     const std::size_t n = world.islands().size();
     layer.known.resize(n);
     std::vector<bool> settled(n, false);
@@ -177,8 +178,9 @@ void Vision::learn(const World& world, Layer& layer, PlayerId player, std::uint3
             continue;
         }
         layer.known[i] = true;
-        first = std::min(first, isl.y);
-        last = std::max(last, std::min(isl.y + isl.map.height(), m_height) - 1);
+        for (std::uint32_t y = isl.y; y < std::min(isl.y + isl.map.height(), m_height); ++y) {
+            rows[y] = true;
+        }
     }
 }
 
@@ -199,7 +201,7 @@ void Vision::reveal(const World& world, std::uint16_t island) {
     }
     if (changed) {
         ++m_revision;
-        m_changed_rows = {isl.y, std::min(isl.y + isl.map.height(), m_height) - 1};
+        m_changed_spans = {{isl.y, std::min(isl.y + isl.map.height(), m_height) - 1}};
     }
 }
 
@@ -225,12 +227,12 @@ void Vision::stamp_circle(Bits& bits, std::int32_t cx, std::int32_t cy, std::int
     }
 }
 
-void Vision::update(const World& world, const assets::FigureTable* figures) {
+void Vision::update(const World& world, const assets::FigureTable* figures, const assets::BuildingTable* buildings) {
     if (!active() || world.width() != m_width || world.height() != m_height) {
         return;
     }
-    std::uint32_t first = UINT32_MAX;
-    std::uint32_t last = 0;
+    std::vector<bool> rows(m_height, false);  // where anyone explored more
+    bool sight = false;                       // what anyone sees now changed (the fog of war)
     for (std::size_t p = 0; p < m_layers.size(); ++p) {
         Layer& layer = m_layers[p];
         if (layer.explored.empty()) {
@@ -291,25 +293,78 @@ void Vision::update(const World& world, const assets::FigureTable* figures) {
                 }
             }
         }
+        if (buildings != nullptr) {
+            whole_buildings(world, *buildings, layer.visible);
+        }
         for (std::size_t k = 0; k < layer.visible.size(); ++k) {
-            if ((layer.visible[k] & ~layer.explored[k]) == 0 && (!fog || layer.visible[k] == m_before[k])) {
+            const bool grows = (layer.visible[k] & ~layer.explored[k]) != 0;
+            sight |= fog && layer.visible[k] != m_before[k];
+            if (!grows) {
                 continue;
             }
             layer.explored[k] |= layer.visible[k];
-            const auto row_first = static_cast<std::uint32_t>(k * 64 / m_width);
-            const auto row_last = static_cast<std::uint32_t>(
-                std::min<std::size_t>(k * 64 + 63, std::size_t{m_width} * m_height - 1) / m_width);
-            first = std::min(first, row_first);
-            last = std::max(last, row_last);
+            const std::size_t end = std::min<std::size_t>(k * 64 + 63, std::size_t{m_width} * m_height - 1) / m_width;
+            for (std::size_t y = k * 64 / m_width; y <= end; ++y) {
+                rows[y] = true;
+            }
         }
         if (fog) {
             remember(world, layer);
         }
-        learn(world, layer, player, first, last);
+        learn(world, layer, player, rows);
     }
-    if (first <= last) {
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> spans;
+    for (std::uint32_t y = 0; y < m_height; ++y) {
+        if (!rows[y]) {
+            continue;
+        }
+        if (!spans.empty() && spans.back().second + 1 == y) {
+            spans.back().second = y;
+        } else {
+            spans.emplace_back(y, y);
+        }
+    }
+    if (!spans.empty()) {
         ++m_revision;
-        m_changed_rows = {first, last};
+        m_changed_spans = std::move(spans);
+    }
+    if (sight) {
+        ++m_sight_revision;
+    }
+}
+
+void Vision::whole_buildings(const World& world, const assets::BuildingTable& buildings, Bits& bits) const {
+    // A building is seen as a whole when any of its tiles is: no house cut in half at the edge.
+    for (const WorldIsland& isl : world.islands()) {
+        const IslandMap& map = isl.map;
+        for (std::uint32_t ly = 0; ly < map.height(); ++ly) {
+            for (std::uint32_t lx = 0; lx < map.width(); ++lx) {
+                if (!bit(bits, isl.x + lx, isl.y + ly)) {
+                    continue;
+                }
+                const MapCell& c = map.top(lx, ly);
+                const assets::BuildingType* b = c.empty() ? nullptr : buildings.by_sprite(c.sprite);
+                if (b == nullptr || b->tile_count() <= 1) {
+                    continue;
+                }
+                const SubTile sub = map.sub_tile(buildings, lx, ly);
+                std::uint32_t w = 0;
+                std::uint32_t h = 0;
+                rotated_size(*b, c.rotation, w, h);
+                const auto ox = static_cast<std::uint32_t>(std::max(sub.origin_x, 0));
+                const auto oy = static_cast<std::uint32_t>(std::max(sub.origin_y, 0));
+                for (std::uint32_t y = oy; y < oy + h && y < map.height(); ++y) {
+                    for (std::uint32_t x = ox; x < ox + w && x < map.width(); ++x) {
+                        const std::uint32_t wx = isl.x + x;
+                        const std::uint32_t wy = isl.y + y;
+                        if (wx < m_width && wy < m_height) {
+                            const std::size_t i = std::size_t{wy} * m_width + wx;
+                            bits[i / 64] |= std::uint64_t{1} << (i % 64);
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

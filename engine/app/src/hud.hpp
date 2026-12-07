@@ -740,6 +740,7 @@ private:
     bool m_minimap_changed = false;  ///< pixels changed since the last upload
     std::size_t m_minimap_islands = 0;
     std::uint64_t m_minimap_vision_revision = 0;  ///< Vision::revision() the minimap shows
+    std::uint64_t m_minimap_sight_revision = 0;   ///< Vision::sight_revision() its glaze shows
     /// The editor's placeholders on the minimap (x, y, width, height), as drawn last.
     std::vector<std::array<std::uint32_t, 4>> m_minimap_plan;
     std::size_t m_minimap_next = 0;  ///< the island refreshed next

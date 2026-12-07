@@ -45,11 +45,13 @@ public:
     /// added later are not tracked: they see the whole map. The islands they discovered already
     /// count as known as a whole. With `crops_known` (Rules::reveal_resources) there is nothing to
     /// explore: an island is known as a whole once discovered.
-    /// `figures` tell the type of a package's ship (ship_vision).
+    /// `figures` tell the type of a package's ship (ship_vision); with `buildings` a building is
+    /// seen as a whole when any of its tiles is.
     void reset(const World& world, MapVisibility mode, bool crops_known = false,
-               const assets::FigureTable* figures = nullptr);
+               const assets::FigureTable* figures = nullptr, const assets::BuildingTable* buildings = nullptr);
     /// Stamps what each tracked player sees now and adds it to what they have explored.
-    void update(const World& world, const assets::FigureTable* figures = nullptr);
+    void update(const World& world, const assets::FigureTable* figures = nullptr,
+                const assets::BuildingTable* buildings = nullptr);
     /// The settings showed `island` to every player who discovered it (Rules::reveal): known as a whole.
     void reveal(const World& world, std::uint16_t island);
 
@@ -96,10 +98,14 @@ public:
     [[nodiscard]] const MapCell* remembered(const World& world, PlayerId player, std::uint16_t island, std::uint32_t lx,
                                             std::uint32_t ly) const;
 
-    /// Counts the updates that changed what anyone sees; changed_rows() gives the rows of the
-    /// last one (first, last), for a picture of the map that follows it (the minimap).
+    /// Counts the updates in which anyone explored more; changed_spans() gives the rows of the
+    /// last one (runs of first, last), for a picture of the map that follows it (the minimap).
     [[nodiscard]] std::uint64_t revision() const noexcept { return m_revision; }
-    [[nodiscard]] std::pair<std::uint32_t, std::uint32_t> changed_rows() const noexcept { return m_changed_rows; }
+    [[nodiscard]] const std::vector<std::pair<std::uint32_t, std::uint32_t>>& changed_spans() const noexcept {
+        return m_changed_spans;
+    }
+    /// Counts the updates that changed what anyone sees now (the fog of war) without exploring.
+    [[nodiscard]] std::uint64_t sight_revision() const noexcept { return m_sight_revision; }
 
     /// The remembered tiles are written as buildings of `buildings`, as savegames keep islands.
     void save(annokit::core::ByteWriter& out, const World& world, const assets::BuildingTable& buildings) const;
@@ -119,7 +125,9 @@ private:
         std::vector<bool> known;  ///< by island: known as a whole
     };
     /// Marks the islands `player` now knows as a whole, and the rows they cover as changed.
-    void learn(const World& world, Layer& layer, PlayerId player, std::uint32_t& first, std::uint32_t& last) const;
+    void learn(const World& world, Layer& layer, PlayerId player, std::vector<bool>& rows) const;
+    /// Every tile of the buildings `bits` holds a tile of.
+    void whole_buildings(const World& world, const assets::BuildingTable& buildings, Bits& bits) const;
     /// Remembers what the layer's player sees now of the islands, and what they never saw as it is.
     void remember(const World& world, Layer& layer) const;
 
@@ -133,9 +141,10 @@ private:
     bool m_crops_known = false;
     std::uint32_t m_width = 0;
     std::uint32_t m_height = 0;
-    std::vector<Layer> m_layers;   ///< by player
-    std::uint64_t m_revision = 0;  ///< not saved: a picture made after loading starts anew
-    std::pair<std::uint32_t, std::uint32_t> m_changed_rows{0, 0};
+    std::vector<Layer> m_layers;         ///< by player
+    std::uint64_t m_revision = 0;        ///< not saved: a picture made after loading starts anew
+    std::uint64_t m_sight_revision = 0;  ///< not saved either
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> m_changed_spans;
     Bits m_before;  ///< scratch: the visible bits before an update
 };
 

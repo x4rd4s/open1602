@@ -1092,6 +1092,8 @@ struct TileDrawer {
     const ProductionPhases* phases;
     sim::PlayerId local_player;
     const MapVeil* veil;
+    const SpriteTints* preview_checker;
+    const SpriteTints* preview_tints;
     std::uint8_t rotation;
     std::int32_t tw;
     const assets::BuildingType* sea;
@@ -1106,6 +1108,8 @@ struct TileDrawer {
           phases(layers.production_phases),
           local_player(layers.local_player),
           veil(layers.veil),
+          preview_checker(layers.sprite_checker),
+          preview_tints(layers.sprite_tints),
           rotation(view.rotation),
           tw(tile_width(view.zoom)),
           sea(b.open_sea()),
@@ -1141,9 +1145,12 @@ struct TileDrawer {
     /// discovered it (then the ground grid is drawn).
     [[nodiscard]] bool hidden(std::uint16_t island) const { return undiscovered(world, local_player, island); }
 
-    /// The cell a tile shows (shown_cell).
-    [[nodiscard]] const sim::MapCell* shown(const sim::World::Cell& wc) const {
-        return shown_cell(world, local_player, wc, veil);
+    /// The cell world tile (wx, wy) shows (shown_cell). A preview's tiles show the live map in the fog
+    /// too: the building being placed stands there now, not what was last seen.
+    [[nodiscard]] const sim::MapCell* shown(std::uint32_t wx, std::uint32_t wy, const sim::World::Cell& wc) const {
+        const bool preview = (preview_checker != nullptr && preview_checker->contains(wx, wy)) ||
+                             (preview_tints != nullptr && preview_tints->contains(wx, wy));
+        return shown_cell(world, local_player, wc, preview ? nullptr : veil);
     }
 
     /// What world tile (wx, wy) draws in the flat pass or the Highflg pass of its row; (sx,
@@ -1152,7 +1159,7 @@ struct TileDrawer {
                                    std::int32_t row_bottom, bool high_pass) const {
         TileSprites out;
         const sim::IslandMap* map = wc.island != sim::World::kSea ? &world.islands()[wc.island].map : nullptr;
-        const sim::MapCell* top = shown(wc);
+        const sim::MapCell* top = shown(wx, wy, wc);
         if (top == nullptr || top->empty()) {
             if (!high_pass && sea != nullptr) {
                 out.parts[out.count++] =
@@ -1428,7 +1435,7 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
         }
         add_edges(vx, vy, sx, row_bottom, cell, [&](std::uint32_t ox, std::uint32_t oy) {
             const sim::World::Cell& other = world.cell(ox, oy);
-            const sim::MapCell* o = other.island == wc.island ? drawer.shown(other) : nullptr;
+            const sim::MapCell* o = other.island == wc.island ? drawer.shown(ox, oy, other) : nullptr;
             return o != nullptr && o->owner == cell->owner && o->city == cell->city;
         });
     };
@@ -1534,7 +1541,7 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                 const sim::World::Cell& wc = world.cell(wx, wy);
                 const sim::IslandMap* map = nullptr;
                 // What the tile shows: on an island the local player has not discovered, its ground.
-                const sim::MapCell* cell = drawer.shown(wc);
+                const sim::MapCell* cell = drawer.shown(wx, wy, wc);
                 const bool hidden = cell != nullptr && drawer.hidden(wc.island);
                 const auto veiled = static_cast<std::uint8_t>(layers.veil != nullptr ? veil_tile(vx, vy) : kLit);
                 if (wc.island != sim::World::kSea) {

@@ -2089,6 +2089,7 @@ void Hud::build_minimap(const sim::World& world, const assets::BuildingTable& bu
     m_minimap_islands = world.islands().size();
     m_minimap_next = 0;
     m_minimap_vision_revision = minimap_vision() != nullptr ? minimap_vision()->revision() : 0;
+    m_minimap_sight_revision = minimap_vision() != nullptr ? minimap_vision()->sight_revision() : 0;
     m_minimap.assign(std::size_t{m_world_w} * m_world_h * 4, 0);
     for (std::uint32_t y = 0; y < m_world_h; ++y) {
         for (std::uint32_t x = 0; x < m_world_w; ++x) {
@@ -2434,13 +2435,21 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
         m_minimap_changed = false;
     } else if (const sim::Vision* vision = minimap_vision();
                vision != nullptr && vision->revision() != m_minimap_vision_revision) {
-        // The sea explored since: the rows of the last update, all of them when one was missed.
-        const auto [first, last] = vision->revision() == m_minimap_vision_revision + 1
-                                       ? vision->changed_rows()
-                                       : std::pair<std::uint32_t, std::uint32_t>{0, m_world_h - 1};
+        // The map explored since: the rows of the last update, all of them when one was missed.
+        if (vision->revision() == m_minimap_vision_revision + 1) {
+            for (const auto& [first, last] : vision->changed_spans()) {
+                refresh_minimap_rows(world, buildings, banners, first, std::min(last, m_world_h - 1));
+            }
+        } else {
+            refresh_minimap_rows(world, buildings, banners, 0, m_world_h - 1);
+        }
         m_minimap_vision_revision = vision->revision();
-        refresh_minimap_rows(world, buildings, banners, first, std::min(last, m_world_h - 1));
         m_minimap_changed = true;  // the glaze follows what is seen, even where no colour changed
+    } else if (const sim::Vision* seen = minimap_vision();
+               seen != nullptr && seen->sight_revision() != m_minimap_sight_revision) {
+        // Only what is seen now changed (the fog of war): the colours stay, the glaze follows.
+        m_minimap_sight_revision = seen->sight_revision();
+        m_minimap_changed = true;
     } else if (m_minimap_islands > 0) {
         m_minimap_next %= m_minimap_islands;
         m_minimap_changed |= refresh_minimap_island(world, buildings, banners, m_minimap_next++);

@@ -27,6 +27,7 @@ assets::BuildingTable make_buildings() {
     const auto doc = assets::cod::parse(
         "Objekt: HAUS\n"
         "  @Nummer: 0\n  Id: 20101\n  Kind: 11\n  Gfx: 0\n  Size: 1, 1\n"
+        "  @Nummer: +1\n  Id: 20102\n  Kind: 11\n  Gfx: 4\n  Size: 2, 2\n"
         "EndObj\n",
         types);
     auto table = assets::BuildingTable::from_cod(doc);
@@ -125,8 +126,32 @@ TEST_CASE("vision: unexplored, the sea around a ship is explored and stays so, a
     CHECK(v.knows(0, 0));
     CHECK(v.explored(s.world, 0, 73, 31));
     CHECK(v.revision() == before + 1);  // the minimap draws the island anew
-    CHECK(v.changed_rows().first <= 20);
-    CHECK(v.changed_rows().second >= 31);
+    REQUIRE(v.changed_spans().size() == 1);
+    CHECK(v.changed_spans()[0].first <= 20);
+    CHECK(v.changed_spans()[0].second >= 31);
+}
+
+TEST_CASE("vision: the minimap is told only the rows explored anew; the fog moving alone counts apart") {
+    Sea s;
+    sim::Ship far = sim::make_ship("Far", 10, 35, 23, 0);
+    s.world.add_ship(far);
+    sim::Vision v;
+    v.reset(s.world, sim::MapVisibility::Fog);
+    const std::uint64_t explored = v.revision();
+    const std::uint64_t sight = v.sight_revision();
+    // Both ships sail on into the unexplored: two bands of rows, not all between them.
+    s.world.ships()[0].x += 3;
+    s.world.ships()[1].x += 3;
+    v.update(s.world);
+    CHECK(v.revision() == explored + 1);
+    REQUIRE(v.changed_spans().size() == 2);
+    CHECK(v.changed_spans()[0].second < v.changed_spans()[1].first - 1);
+    // Back where they were: nothing explored anew, only the fog moved.
+    s.world.ships()[0].x -= 3;
+    s.world.ships()[1].x -= 3;
+    v.update(s.world);
+    CHECK(v.revision() == explored + 1);
+    CHECK(v.sight_revision() > sight);
 }
 
 TEST_CASE(
@@ -361,4 +386,25 @@ TEST_CASE("vision: a saved game continues with what was explored, the same on ev
     CHECK(continued.vision().visible(*loaded, 0, 40, 10));
     CHECK(!continued.vision().explored(*loaded, 0, 90, 50));
     CHECK(continued.state_hash() == simulation.state_hash());
+}
+
+TEST_CASE("vision: a building is seen whole or not at all, never cut at the edge of sight") {
+    Sea s;
+    // A 2 x 2 building on the island's corner, world tiles (60..61, 20..21).
+    REQUIRE(s.world.island(0).map.place(*s.buildings.by_id(20102), 0, 0, 0, 0, 1, 0).ok());
+    sim::Vision v;
+    v.reset(s.world, sim::MapVisibility::Fog, false, nullptr, &s.buildings);
+    s.ship().y = 20;
+    bool seen = false;
+    for (std::uint16_t x = 40; x <= 60; ++x) {
+        s.ship().x = x;
+        v.update(s.world, nullptr, &s.buildings);
+        const bool corner = v.visible(s.world, 0, 60, 20);
+        seen |= corner;
+        CHECK(v.visible(s.world, 0, 61, 20) == corner);
+        CHECK(v.visible(s.world, 0, 60, 21) == corner);
+        CHECK(v.visible(s.world, 0, 61, 21) == corner);
+        CHECK(v.explored(s.world, 0, 61, 21) == v.explored(s.world, 0, 60, 20));
+    }
+    CHECK(seen);
 }

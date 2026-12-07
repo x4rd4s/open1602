@@ -217,6 +217,17 @@ TEST_CASE("map veil: in the fog of war the explored is half dark, its tiles as l
         });
         CHECK(even_fog > 0);
     }
+    {
+        // A preview's tiles show the map as it is now, even in the fog.
+        render::SpriteTints preview;
+        preview.tiles = {{32, 21}};
+        layers.sprite_checker = &preview;
+        CHECK(land() == 6 * 4 - 1);
+        layers.sprite_checker = nullptr;
+        layers.sprite_tints = &preview;
+        CHECK(land() == 6 * 4 - 1);
+        layers.sprite_tints = nullptr;
+    }
     m.world.ships().front().x = 32;  // sails there: sees it as it is
     m.world.ships().front().y = 21;
     m.vision.update(m.world);
