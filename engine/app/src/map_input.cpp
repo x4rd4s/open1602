@@ -1487,6 +1487,14 @@ void MapInput::follow_selection() {
             leave_military_mode();
         }
     }
+    // A wreck's window closes when the wreck is gone.
+    if (m_hud && m_hud->selection().kind == Selection::Kind::Ship && world().ship(m_hud->selection().ship) == nullptr) {
+        const std::uint32_t id = m_hud->selection().ship;
+        const auto& wrecks = m_host.wrecks();
+        if (std::none_of(wrecks.begin(), wrecks.end(), [&](const auto& w) { return w.ship.id == id; })) {
+            m_hud->set_selection(Selection{});
+        }
+    }
 }
 
 void MapInput::leave_military_mode() {
@@ -1936,6 +1944,25 @@ std::optional<ui::UnitRef> MapInput::unit_at(double sx, double sy) const {
     return best;
 }
 
+std::optional<std::uint32_t> MapInput::wreck_at(double sx, double sy) const {
+    // shortcut: a box of a tile's width around the wreck's place, not its pixels; the debris is a
+    // flat picture of about that size. Upgrade to command_hit if it ever needs to be exact.
+    const double tw = render::tile_width(m_camera.view().zoom) * m_camera.scale();
+    const sim::Vision& vision = simulation().vision();
+    for (const auto& w : m_host.wrecks()) {
+        const auto tx = static_cast<std::uint32_t>(std::max(0.0, w.x));
+        const auto ty = static_cast<std::uint32_t>(std::max(0.0, w.y));
+        if (w.ship.cart() || (w.ship.owner != local() && !vision.visible(world(), local(), tx, ty))) {
+            continue;  // as its ship: not shown where the player does not see
+        }
+        const auto [cx, cy] = screen_of(w.x, w.y);
+        if (std::abs(sx - cx) <= tw / 2 && std::abs(sy - cy) <= tw / 4) {
+            return w.ship.id;
+        }
+    }
+    return std::nullopt;
+}
+
 void MapInput::editor_pick_at_mouse() {
     const sim::World& w = world();
     EditorPick pick;
@@ -2012,6 +2039,20 @@ void MapInput::map_left_up(double x, double y, std::uint16_t mod, int clicks) {
         m_units.clear();
         selection_changed(false);
         leave_military_mode();
+    }
+    // The wreck of a sunk ship shows the ship's window to read, as in the original (not in the
+    // military mode: there is nothing to command).
+    if (m_hud && m_hud->mode() != Hud::kModeMilitary) {
+        if (const auto wreck = wreck_at(x, y)) {
+            Selection sel;
+            sel.kind = Selection::Kind::Ship;
+            sel.ship = *wreck;
+            m_hud->set_selection(sel);
+            if (const std::int32_t mode = mode_after_selecting(m_hud->mode(), true); mode != m_hud->mode()) {
+                set_mode(mode);
+            }
+            return;
+        }
     }
     if (open_blueprint_at_mouse()) {
         return;

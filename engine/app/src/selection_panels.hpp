@@ -29,6 +29,10 @@
 #include "o1602/ui/panel.hpp"
 #include "o1602/ui/unit_selection.hpp"
 
+namespace o1602::render {
+class CombatEffects;
+}  // namespace o1602::render
+
 namespace o1602::app {
 
 /// What the windows read.
@@ -78,7 +82,13 @@ struct PanelContext {
     /// Size of sprite `gfx` of sheet `block` (render::SdlUiRenderer::sprite_size); empty: unknown.
     std::function<std::optional<std::pair<std::int32_t, std::int32_t>>(std::int32_t block, std::int32_t gfx)>
         sprite_size{};
+    /// The wrecks of ships sunk a moment ago (their windows show them to read); none without it.
+    const render::CombatEffects* wrecks = nullptr;
     [[nodiscard]] const sim::World& world() const noexcept { return simulation.world(); }
+    /// A ship of the world or, gone from it, the ship whose wreck is still on the water.
+    [[nodiscard]] const sim::Ship* ship(std::uint32_t id) const;
+    /// Whether ship `id` has gone down and only its wreck is left.
+    [[nodiscard]] bool wreck(std::uint32_t id) const { return world().ship(id) == nullptr && ship(id) != nullptr; }
     /// The banner of a player, nothing if there is no such player or table.
     [[nodiscard]] const render::Banner* banner(sim::PlayerId p) const {
         const sim::Player* player = world().player(p);

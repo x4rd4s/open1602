@@ -5,6 +5,7 @@
 #include <cmath>
 #include <numbers>
 #include <unordered_map>
+#include <utility>
 
 #include "o1602/render/land_figures.hpp"
 #include "o1602/sim/logistics.hpp"
@@ -56,6 +57,11 @@ std::optional<WreckFrame> wreck_frame(const assets::FigureType& wreck, std::uint
         t -= length;
     }
     return std::nullopt;
+}
+
+const sim::Ship* CombatEffects::wreck(std::uint32_t id) const noexcept {
+    const auto it = std::find_if(m_wrecks.begin(), m_wrecks.end(), [&](const Wreck& w) { return w.ship.id == id; });
+    return it != m_wrecks.end() ? &it->ship : nullptr;
 }
 
 void CombatEffects::reset() noexcept {
@@ -183,6 +189,7 @@ void CombatEffects::frame(const sim::World& world, const assets::FigureTable& fi
         }
         const bool placed = ship.pos_x != 0 || ship.pos_y != 0;
         Sinking& s = m_sinking[ship.id];
+        s.ship = ship;
         s.x = placed ? static_cast<double>(ship.pos_x) / sim::kShipUnit : ship.x + 0.5;
         s.y = placed ? static_cast<double>(ship.pos_y) / sim::kShipUnit : ship.y + 0.5;
         s.seen = true;
@@ -192,7 +199,7 @@ void CombatEffects::frame(const sim::World& world, const assets::FigureTable& fi
             ++it;
             continue;
         }
-        m_wrecks.push_back(Wreck{it->second.x, it->second.y, now});
+        m_wrecks.push_back(Wreck{std::move(it->second.ship), it->second.x, it->second.y, now});
         it = m_sinking.erase(it);
     }
 

@@ -183,6 +183,8 @@ public:
         m_banners = banners;
         m_end.set_banners(banners);
     }
+    /// The wrecks of sunk ships, whose windows can still be read. Kept, not copied.
+    void set_wrecks(const render::CombatEffects* wrecks) noexcept { m_wrecks = wrecks; }
     /// The unit families of the packages, which the castles' windows offer. Kept, not copied.
     void set_own_units(std::span<const assets::OwnUnit> units) noexcept { m_own_units = units; }
     void set_own_ships(std::span<const assets::OwnShip> ships) noexcept { m_own_ships = ships; }
@@ -709,6 +711,7 @@ private:
     ui::UnitSelection* m_units = nullptr;
     const sim::Simulation* m_simulation = nullptr;
     const render::BannerTable* m_banners = nullptr;
+    const render::CombatEffects* m_wrecks = nullptr;
     const assets::BuildingTable* m_buildings = nullptr;
     const assets::FigureTable* m_figure_table = nullptr;
     std::span<const assets::OwnUnit> m_own_units;

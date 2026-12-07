@@ -32,6 +32,7 @@
 #include "annokit/platform/window.hpp"
 
 #include "o1602/render/camera.hpp"
+#include "o1602/render/combat_effects.hpp"
 #include "o1602/render/world_renderer.hpp"
 #include "o1602/sim/island_map.hpp"
 #include "o1602/ui/key_bindings.hpp"
@@ -114,6 +115,8 @@ public:
         /// level shown, the front-most first (render::tiles_at_pixel); none while its graphics are
         /// not there.
         virtual void tiles_at_pixel(std::int32_t px, std::int32_t py, std::vector<render::TileHit>& out) const = 0;
+        /// The wrecks of sunk ships on the water now.
+        [[nodiscard]] virtual const std::vector<render::CombatEffects::Wreck>& wrecks() const = 0;
 
     protected:
         Host() = default;
@@ -292,6 +295,8 @@ private:
     /// The unit under a screen point: the one whose visible pixel is there, unless a map tile is
     /// drawn over it; zoomed out, else a small one near it, the local player's first.
     [[nodiscard]] std::optional<ui::UnitRef> unit_at(double sx, double sy) const;
+    /// The sunk ship whose wreck lies under a screen point (one the local player sees), by Ship::id.
+    [[nodiscard]] std::optional<std::uint32_t> wreck_at(double sx, double sy) const;
     /// The editor's map clicked at the mouse: a unit, a building, an island or the sea.
     void editor_pick_at_mouse();
     /// A key for the cheats' number line or a cheat (cheat_console.hpp); whether it took it.

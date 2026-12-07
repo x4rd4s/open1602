@@ -354,7 +354,7 @@ public:
             m_stop_page.reset();
             m_cart_chain = false;
         }
-        const sim::Ship* ship = c.world().ship(s.ship);
+        const sim::Ship* ship = c.ship(s.ship);
         if (ship == nullptr) {
             return;
         }
@@ -403,6 +403,10 @@ public:
 
     void clicked(const ui::PanelEvent& e, const Selection& s, const PanelContext& c,
                  std::vector<sim::Command>& out) override {
+        if (const sim::Ship* sunk = c.wreck(s.ship) ? c.ship(s.ship) : nullptr) {
+            clicked_wreck(e, *sunk, c);
+            return;
+        }
         const sim::Ship* ship = c.world().ship(s.ship);
         if (ship == nullptr || ship->owner != c.local) {
             // Somebody else's ship: only buying it, if it is offered.
@@ -441,7 +445,7 @@ public:
 
     [[nodiscard]] std::optional<std::string> help(std::int32_t id, const Selection& s,
                                                   const PanelContext& c) const override {
-        const sim::Ship* ship = c.world().ship(s.ship);
+        const sim::Ship* ship = c.ship(s.ship);
         if (ship == nullptr) {
             return std::nullopt;
         }
@@ -743,6 +747,9 @@ private:
         Context k;
         const sim::World& w = c.world();
         k.foreign = ship.owner != c.local;
+        if (c.wreck(ship.id)) {
+            return k;  // gone down: nothing to do where it lay
+        }
         const sim::ShipMotion& m = ship.motion;
         k.moving = m.phase == sim::ShipMotion::Phase::Run || m.phase == sim::ShipMotion::Phase::Turn ||
                    (m.path_index < m.path.size());
@@ -886,7 +893,8 @@ private:
         m_ship.set_visible(kTransfer, idle && k.own_kontor);
         const assets::FigureType* f = c.figures.get(ship.figure);
         const std::uint32_t max_health = f != nullptr ? std::max<std::uint32_t>(f->ship.max_health, 1) : 1;
-        const std::uint32_t health = ship.health == 0 ? max_health : ship.health;
+        const bool wreck = c.wreck(ship.id);
+        const std::uint32_t health = wreck ? 0 : ship.health == 0 ? max_health : ship.health;
         const bool repair_moving = own && c.world().original_bugs().remote_repair;
         m_ship.set_visible(kRepair, (idle || repair_moving) && k.yard.has_value() && health < max_health);
         m_ship.set_selected(kRepair, ship.repairing);
@@ -930,7 +938,7 @@ private:
         m_ship.set_faded(kCannonsDown, ship.cannons == 0);
         m_ship.set_visible(kRoute, own && !ship.for_sale);  // also without stops
         m_ship.set_visible(kRouteEditor, own && !ship.for_sale);
-        m_ship.set_visible(kScuttle, own && !ship.for_sale);
+        m_ship.set_visible(kScuttle, own && !ship.for_sale && !wreck);
         m_ship.set_visible(kPirates, idle && k.pirates);
         arrange_column(own && (k.explore == sim::ExploreState::Possible || running),
                        idle && k.yard.has_value() && health < max_health, idle && k.pirates);
@@ -1008,6 +1016,26 @@ private:
         }
         for (std::size_t i = 2; i < m_column.size(); ++i) {
             m_ship.set_position(kColumn[i], m_column[i][0], m_column[i][1] + (explore_top - m_column[2][1]));
+        }
+    }
+
+    /// The window of a sunk ship's wreck only shows: its owner opens the route editor to read
+    /// which route was lost and turns its pages; nothing gives an order (History Edition).
+    void clicked_wreck(const ui::PanelEvent& e, const sim::Ship& ship, const PanelContext& c) {
+        if (ship.owner != c.local || e.kind != ui::PanelEvent::Kind::Clicked) {
+            return;
+        }
+        std::vector<sim::Command> none;  // what the buttons would order goes nowhere
+        if (m_page == Page::Root && e.id == kRouteEditor && !ship.cart()) {
+            clicked_root(e, ship, c, none);
+        } else if (m_page == Page::Route) {
+            clicked_route(e, ship, c, none);
+            // Only the pages: no stop or ware to choose, no route to copy.
+            if (m_page != Page::Root) {
+                m_page = Page::Route;
+            }
+            m_pick_stop.reset();
+            m_pick_copy = false;
         }
     }
 
