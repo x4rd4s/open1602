@@ -151,6 +151,12 @@ struct WoodReach {
     std::uint8_t radius = 0;
 };
 
+/// A pasture's reach and the grass fields it has beyond those the sweep wants (may be negative).
+struct PastureSpare {
+    WoodReach reach;
+    std::int32_t spare = 0;
+};
+
 /// Whether x, y lies in one of the reaches.
 [[nodiscard]] bool in_wood_reach(const std::vector<WoodReach>& reaches, std::int32_t x, std::int32_t y);
 
@@ -1852,10 +1858,10 @@ private:
     /// The city's own woodcutters whose reach may cover a tile within `n` rings of the rectangle.
     [[nodiscard]] std::vector<WoodReach> woodcutters_near(AiPlayer& p, std::int32_t x0, std::int32_t y0,
                                                           std::int32_t x1, std::int32_t y1, std::int32_t n);
-    /// The reaches of the player's pastures near the rings around x0..x1, y0..y1 that have fewer
-    /// grass fields than the sweep wants.
-    [[nodiscard]] std::vector<WoodReach> hungry_pastures_near(AiPlayer& p, std::int32_t x0, std::int32_t y0,
-                                                              std::int32_t x1, std::int32_t y1, std::int32_t n);
+    /// The player's pastures near the rings around x0..x1, y0..y1, each with the grass fields it has
+    /// beyond those the sweep wants.
+    [[nodiscard]] std::vector<PastureSpare> pastures_near(AiPlayer& p, std::int32_t x0, std::int32_t y0,
+                                                          std::int32_t x1, std::int32_t y1, std::int32_t n);
     /// Whether a ground mark (swamp, desert, landscape) is a spot the improved computer plants on.
     [[nodiscard]] bool mark_spot(const AiPlayer& p, const Tile& t, std::int32_t x, std::int32_t y,
                                  const assets::BuildingType& field, std::uint8_t field_ware) const;
