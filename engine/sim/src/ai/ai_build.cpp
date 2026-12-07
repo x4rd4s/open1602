@@ -438,10 +438,8 @@ void Engine::clear_pasture(const AiPlayer& p, std::int32_t x, std::int32_t y, co
     if (!order) {
         return;
     }
+    // As the key: the whole catchment in one order, as far as the gold goes.
     for (const BuildItem& item : order->items) {
-        if (items.size() >= 64) {
-            break;
-        }
         if (tile(p.island, item.x, item.y).city != p.city) {
             continue;
         }
