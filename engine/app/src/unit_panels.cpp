@@ -364,8 +364,14 @@ public:
         // Open1602: how many are selected, in the heading; for land units also on each kind's button.
         m_panel.set_text(m_base + kHeading, ui::tr(m_ships ? "units.group.ships" : "units.group.soldiers",
                                                    {std::to_string(c.units->size())}));
-        m_panel.set_visible(m_base + 21, c.units->any_moving(c.world()));
+        // Somebody else's group (or a spectator's): no orders, so neither formations nor stop nor flag.
+        const bool own = c.units->owner(c.world()) == c.local;
+        for (std::int32_t k = 11; k <= 14; ++k) {
+            m_panel.set_visible(m_base + k, own);
+        }
+        m_panel.set_visible(m_base + 21, own && c.units->any_moving(c.world()));
         if (m_ships) {
+            m_panel.set_visible(50022, own);
             m_panel.set_selected(50022, c.units->any_white_flag(c.world()));
             return;
         }

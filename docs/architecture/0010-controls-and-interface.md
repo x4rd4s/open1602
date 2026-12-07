@@ -138,7 +138,7 @@ game does not know (a mod not loaded) are left out when a template is taken.
 |---|---|
 | Left-click / drag | select / box |
 | Shift + left-click | add to or remove from the selection |
-| Double-click, Ctrl + left-click on a unit | all own visible units of this type (somebody else's unit: that one alone, as with the rectangle) |
+| Double-click, Ctrl + left-click on a unit | all visible units of this type and owner (somebody else's group: its window without formation and order buttons) |
 | Ctrl+1…0 | set group |
 | Shift+1…0 | add to group |
 | 1…0 | select group (twice: jump there) |

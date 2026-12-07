@@ -76,36 +76,13 @@ TEST_CASE("unit selection: the rectangle takes own units of the kind with the la
     sel.box(f.world, {{s1, 10}}, 0, false);
     sel.box(f.world, {}, 0, false);
     CHECK(sel.size() == 1);
-    sel.toggle(f.world, s2, 0);
+    sel.toggle(f.world, s2);
     CHECK(sel.size() == 2);
-    sel.toggle(f.world, s1, 0);
+    sel.toggle(f.world, s1);
     CHECK(sel.size() == 1);
     CHECK(sel.units()[0] == s2);
-    sel.toggle(f.world, ship, 0);  // another kind: alone
+    sel.toggle(f.world, ship);  // another kind: alone
     CHECK(sel.units() == std::vector<UnitRef>{ship});
-}
-
-TEST_CASE("unit selection: somebody else's units are looked at one by one, never as a group") {
-    Field f;
-    const UnitRef e1 = f.soldier(10, 10, 1, 1);
-    const UnitRef e2 = f.soldier(12, 10, 1, 1);
-    const UnitRef own = f.soldier(14, 10);
-    const UnitRef own2 = f.soldier(16, 10);
-    const std::vector<ui::UnitCandidate> screen{{e1, 10}, {e2, 10}, {own, 10}, {own2, 10}};
-    ui::UnitSelection sel;
-    // Double click or Ctrl on a foreign unit: that one alone.
-    sel.select_alike(f.world, screen, e1, 0);
-    CHECK(sel.units() == std::vector<UnitRef>{e1});
-    // Shift adds no second foreign unit.
-    sel.toggle(f.world, e2, 0);
-    CHECK(sel.units() == std::vector<UnitRef>{e2});
-    // On an own unit: all own ones of the kind.
-    sel.select_alike(f.world, screen, own, 0);
-    CHECK(sel.size() == 2);
-    CHECK(sel.owner(f.world) == 0);
-    // A spectator (no player of its own) looks at one unit too.
-    sel.select_alike(f.world, screen, own, sim::kNoPlayer);
-    CHECK(sel.units() == std::vector<UnitRef>{own});
 }
 
 TEST_CASE("unit selection: the rectangle takes a trade cart alone, never with ships or soldiers") {
@@ -127,9 +104,9 @@ TEST_CASE("unit selection: the rectangle takes a trade cart alone, never with sh
     sel.box(f.world, {{cart, 100}}, 0, true);
     CHECK(sel.units() == std::vector<UnitRef>{ship});
     // Shift + click: the cart does not join the ships, it is selected alone, and a ship not with it.
-    sel.toggle(f.world, cart, 0);
+    sel.toggle(f.world, cart);
     CHECK(sel.units() == std::vector<UnitRef>{cart});
-    sel.toggle(f.world, ship, 0);
+    sel.toggle(f.world, ship);
     CHECK(sel.units() == std::vector<UnitRef>{ship});
 }
 

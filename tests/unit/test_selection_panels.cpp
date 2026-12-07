@@ -1268,7 +1268,7 @@ TEST_CASE("selection panels: the military windows of one ship and of a fleet giv
 
     // A fleet: the white flag for every ship.
     units.select(t.world, ui::UnitRef{ui::UnitRef::Kind::Ship, own});
-    units.toggle(t.world, ui::UnitRef{ui::UnitRef::Kind::Ship, escort}, kLocal);
+    units.toggle(t.world, ui::UnitRef{ui::UnitRef::Kind::Ship, escort});
     REQUIRE(units.size() == 2);
     SelectionPanel* fleet = panels.military_panel_for(c);
     REQUIRE(fleet != nullptr);
@@ -1358,7 +1358,7 @@ TEST_CASE("selection panels: the military windows of one land unit and of a grou
 
     // A group: "stop all" stops each unit.
     units.select(t.world, ui::UnitRef{ui::UnitRef::Kind::Soldier, own});
-    units.toggle(t.world, ui::UnitRef{ui::UnitRef::Kind::Soldier, second}, kLocal);
+    units.toggle(t.world, ui::UnitRef{ui::UnitRef::Kind::Soldier, second});
     REQUIRE(units.size() == 2);
     SelectionPanel* group = panels.military_panel_for(c);
     REQUIRE(group != nullptr);
@@ -1366,6 +1366,30 @@ TEST_CASE("selection panels: the military windows of one land unit and of a grou
     group->refresh(none, c);
     group->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 52021}, none, c, out);
     CHECK(out.size() == 2);
+
+    // Somebody else's group (double-click on a foreign unit, or a spectator's): the group window
+    // without formation buttons; a click where one would be does nothing.
+    const auto clickable = [&](std::int32_t id) {
+        const auto at = group->panel().position(id);
+        REQUIRE(at.has_value());
+        group->panel().mouse((*at)[0] + 1, (*at)[1] + 1, true);
+        const std::vector<ui::PanelEvent> events = group->panel().mouse((*at)[0] + 1, (*at)[1] + 1, false);
+        return std::any_of(events.begin(), events.end(), [&](const ui::PanelEvent& e) { return e.id == id; });
+    };
+    group->refresh(none, c);
+    CHECK(clickable(52011));
+    t.world.add_soldier(sim::make_soldier(26, 30, 0, kOther));
+    units.select(t.world, ui::UnitRef{ui::UnitRef::Kind::Soldier, foreign});
+    units.toggle(t.world, ui::UnitRef{ui::UnitRef::Kind::Soldier, t.world.soldiers()[3].id});
+    REQUIRE(units.size() == 2);
+    REQUIRE(panels.military_panel_for(c) == group);
+    group->refresh(none, c);
+    for (const std::int32_t id : {52011, 52012, 52013, 52014}) {
+        CHECK(!clickable(id));
+    }
+    c.local = sim::kNoPlayer;  // a spectator
+    group->refresh(none, c);
+    CHECK(!clickable(52011));
 }
 
 TEST_CASE("selection panels: the diplomacy window offers and accepts treaties and pays a tribute") {
