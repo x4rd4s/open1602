@@ -231,6 +231,16 @@ void add_figure_values(Balance& balance, const std::vector<FigureValue>& under) 
     }
 }
 
+void remove_building_values(Balance& balance, const std::vector<BuildingValue>& over) {
+    std::erase_if(balance.buildings,
+                  [&over](const BuildingValue& v) { return std::find(over.begin(), over.end(), v) != over.end(); });
+}
+
+void remove_figure_values(Balance& balance, const std::vector<FigureValue>& over) {
+    std::erase_if(balance.figures,
+                  [&over](const FigureValue& v) { return std::find(over.begin(), over.end(), v) != over.end(); });
+}
+
 void apply_buildings_file(Balance& balance, std::string_view package, std::string_view utf8,
                           std::vector<std::string>& warnings, std::span<const assets::OwnBuilding> own) {
     apply_table_file(package, kBuildingsFile, utf8, warnings,

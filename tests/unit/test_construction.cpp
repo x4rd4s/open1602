@@ -826,6 +826,34 @@ TEST_CASE("construction: a saved world started anew takes the chosen rules, a lo
     CHECK(again->saved_rules()->fertile_fields);
 }
 
+TEST_CASE("construction: a saved world started anew drops the balance values of its earlier rules") {
+    // The values a rule brought were saved with the world's balance; a new start whose rules switch
+    // that rule off must not keep them. Values of the packages stay.
+    sim::Rules earlier;
+    earlier.revised_bread = true;
+    earlier.large_ship_holds = true;
+    const std::vector<sim::BuildingValue> rule_buildings = sim::rule_building_values(earlier);
+    const std::vector<sim::FigureValue> rule_figures = sim::rule_figure_values(earlier);
+    REQUIRE(!rule_buildings.empty());
+    REQUIRE(!rule_figures.empty());
+
+    sim::World world(60, 40);
+    sim::Balance balance;
+    const sim::BuildingValue own{9999, sim::BuildingField::Produce, 3};  // a package's value
+    sim::set_building_value(balance, own);
+    sim::add_building_values(balance, rule_buildings);
+    sim::add_figure_values(balance, rule_figures);
+    world.set_balance(balance);
+    world.set_saved_rules(earlier);
+
+    sim::World resumed = world;
+    sim::begin_new_start(world, 7);
+    CHECK(world.balance().buildings == std::vector<sim::BuildingValue>{own});
+    CHECK(world.balance().figures.empty());
+    // A game that continues keeps them.
+    CHECK(resumed.balance() == balance);
+}
+
 TEST_CASE("construction: forest is planted on every tile, fertile or not") {
     // The fertility check of S-003 is for crops that wither. Trees have no withered record; the
     // original plants them everywhere and the forester harvests them everywhere.

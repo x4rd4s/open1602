@@ -14,6 +14,7 @@
 
 #include "o1602/assets/chunk_writer.hpp"
 #include "o1602/assets/scenario.hpp"
+#include "o1602/sim/balance.hpp"
 #include "o1602/sim/climates.hpp"
 #include "o1602/sim/construction.hpp"
 #include "o1602/sim/game_data.hpp"
@@ -676,6 +677,14 @@ void roll_random_fertility(World& world, std::uint64_t seed) {
 
 void begin_new_start(World& world, std::uint64_t seed) {
     world.reseed(seed + kDefaultSimulationSeed);
+    if (const std::optional<Rules>& earlier = world.saved_rules()) {
+        // The values the earlier rules brought were saved with the world's balance; the rules
+        // chosen for this start bring their own (make_state), so a rule now off leaves none.
+        Balance balance = world.balance();
+        remove_building_values(balance, rule_building_values(*earlier));
+        remove_figure_values(balance, rule_figure_values(*earlier));
+        world.set_balance(balance);
+    }
     world.set_saved_rules(std::nullopt);
 }
 
