@@ -737,6 +737,14 @@ bool building_figure_sprites(const BuildingFigure& figure, const sim::World& wor
         (figure.role != BuildingFigureRole::Deposit && undiscovered(world, layers.local_player, figure.island))) {
         return false;
     }
+    if (figure.role != BuildingFigureRole::Deposit && figure.island < world.islands().size()) {
+        // A building a preview takes out of the picture (demolish, move) takes its smoke, flag and icons along.
+        const sim::SubTile sub =
+            world.islands()[figure.island].map.sub_tile(buildings, figure.origin_x, figure.origin_y);
+        if (sub.building == nullptr || sub.origin_x != figure.origin_x || sub.origin_y != figure.origin_y) {
+            return false;
+        }
+    }
     const WorldView view = fit_view(view_in, world);
     DrawCommand& c = out.parts[0];
     double z = figure.z;

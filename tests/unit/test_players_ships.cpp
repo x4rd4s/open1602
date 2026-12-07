@@ -438,6 +438,14 @@ TEST_CASE("world renderer: warehouse flags in the owner's colour") {
     CHECK(render::building_figure_sprites(flag, world, *buildings, view, layers, 200, s));
     layers.local_player = sim::kNoPlayer;
 
+    // A preview that takes the building out of the picture (demolish, move) takes its flag along.
+    sim::IslandMap& map = world.island(0).map;
+    const sim::MapCell kept = map.top(1, 1);
+    map.set_top_cell(1, 1, sim::MapCell{});
+    CHECK(!render::building_figure_sprites(flag, world, *buildings, view, layers, 200, s));
+    map.set_top_cell(1, 1, kept);
+    CHECK(render::building_figure_sprites(flag, world, *buildings, view, layers, 200, s));
+
     // A banner without flag sprites (like the free trader) or an unknown banner shows no flag.
     banners.add(render::Banner{"test:noflag", {}, render::FlagStyle::None, 0, 8, std::nullopt});
     world.set_players({sim::Player{}, sim::Player{sim::PlayerRole::Neutral, 3, 0, "", sim::faction::kTrader}});
