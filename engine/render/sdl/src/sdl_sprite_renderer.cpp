@@ -268,7 +268,13 @@ std::size_t SdlSpriteRenderer::draw(const std::vector<DrawCommand>& commands, do
             colour = SDL_FColor{c.tint.r / 255.0F, c.tint.g / 255.0F, c.tint.b / 255.0F, c.tint.a / 255.0F};
         }
         const int base = static_cast<int>(m_vertices.size());
-        if (c.shaded()) {
+        const bool even = c.shade[0] == c.shade[1] && c.shade[1] == c.shade[2] && c.shade[2] == c.shade[3];
+        if (c.shaded() && even) {
+            // The veil evenly over the sprite: one darker colour for the plain quad.
+            const float f = static_cast<float>(c.shade[0]) / 255.0F;
+            colour = SDL_FColor{colour.r * f, colour.g * f, colour.b * f, colour.a};
+        }
+        if (c.shaded() && !even) {
             // The veil's shade: the diamond's corners in the middles of the sides, its middle the
             // mean, four triangles inside and one outside each of its sides, so the colours run
             // linear along the sides, as on the neighbouring tiles.

@@ -802,3 +802,23 @@ TEST_CASE("balance: the sight ranges of the map visibility are [vision], saved i
     REQUIRE(loaded.ok());
     CHECK(loaded->balance() == balance);
 }
+
+TEST_CASE("balance: the sight range of each ship type is [vision], saved in BALA version 11") {
+    sim::Balance balance;
+    CHECK(balance.vision_small_merchant == 9);
+    CHECK(balance.vision_small_warship == 11);
+    CHECK(balance.vision_large_warship == 12);
+    std::vector<std::string> warnings;
+    sim::apply_balance_file(balance, "scouts", "[vision]\nsmall_warship = 15\n", warnings);
+    CHECK(warnings.empty());
+    CHECK(balance.vision_small_warship == 15);
+    CHECK(sim::balance_version(balance) == sim::kBalanceWithShipVision);
+    const auto buildings = make_buildings();
+    sim::World world(60, 40);
+    world.set_balance(balance);
+    auto bytes = sim::write_game(world, buildings);
+    REQUIRE(bytes.ok());
+    auto loaded = sim::read_game(*bytes, buildings);
+    REQUIRE(loaded.ok());
+    CHECK(loaded->balance() == balance);
+}

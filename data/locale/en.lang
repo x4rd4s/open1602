@@ -742,6 +742,7 @@ setup.starts.spread = Apart
 setup.starts.together = Together
 setup.resources = Every raw material
 setup.group.opponents = Opponents
+setup.group.map_view = Map view
 setup.group.cheats = Cheats
 setup.computers = Computers active
 setup.computers.game = As in the game file

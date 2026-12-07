@@ -2,6 +2,7 @@
 // The darkness over the unexplored map (render::MapVeil, Rules::map_visibility).
 
 #include <algorithm>
+#include <array>
 
 #include "../test_framework.hpp"
 
@@ -54,7 +55,7 @@ struct Map {
         }
         map.capture_ground();
         REQUIRE(world.add_island(sim::WorldIsland{assets::IslandHeader{}, std::move(map), 30, 20}).ok());
-        world.add_ship(sim::make_ship("Ship", 10, 10, 21, 0));
+        world.add_ship(sim::make_ship("Ship", 10, 10, 23, 0));
         vision.reset(world, sim::MapVisibility::Explored);
     }
 };
@@ -141,25 +142,31 @@ TEST_CASE("map veil: the world renderer draws the unexplored black, the edge sha
     layers.extent = render::SpriteExtent{16, 8};
     layers.local_player = 0;
     std::size_t soft = 0;
-    const auto black = [&](const render::MapVeil* v) {
+    std::size_t even = 0;
+    const auto drawn = [&](const render::MapVeil* v) {
         layers.veil = v;
         std::vector<render::DrawCommand> commands;
         render::build_world_draw_list(m.world, m.table, clock, view, all, layers, commands);
-        std::size_t n = 0;
+        std::size_t black = 0;
         soft = 0;
+        even = 0;
         for (const auto& c : commands) {
             const auto [lo, hi] = std::minmax_element(c.shade.begin(), c.shade.end());
-            n += *hi == 0 ? 1 : 0;
-            soft += *hi > *lo ? 1 : 0;  // a corner lighter than another: the soft edge
+            black += *hi == 0 ? 1 : 0;
+            soft += *hi > *lo ? 1 : 0;                // a corner lighter than another: the soft edge
+            even += *hi == *lo && *hi < 255 ? 1 : 0;  // darkened evenly
         }
-        return n;
+        CHECK(black == 0);  // all black on the black ground: left out
+        return commands.size();
     };
-    CHECK(black(nullptr) == 0);
+    const std::size_t whole = drawn(nullptr);
+    CHECK(whole >= std::size_t{60} * 40);
     CHECK(soft == 0);
-    const std::size_t dark = black(&veil);
-    CHECK(dark > std::size_t{60} * 40 / 2);  // most of the map
-    CHECK(dark < std::size_t{60} * 40);      // not the ship's circle
-    CHECK(soft > 20);                        // the circle's edge, all round
+    const std::size_t veiled = drawn(&veil);
+    CHECK(veiled < whole / 2);  // most of the map is black, not drawn
+    CHECK(veiled > 20);         // the ship's circle
+    CHECK(soft > 20);           // the circle's edge, all round
+    CHECK(even == 0);           // unexplored or seen, nothing between
 }
 
 TEST_CASE("map veil: in the fog of war the explored is half dark, its tiles as last seen") {
@@ -200,6 +207,16 @@ TEST_CASE("map veil: in the fog of war the explored is half dark, its tiles as l
         return n;
     };
     CHECK(land() == 6 * 4);
+    {
+        // Where the ship was: half dark, the sprites of tiles amid it evenly.
+        std::vector<render::DrawCommand> commands;
+        render::build_world_draw_list(m.world, m.table, clock, view, all, layers, commands);
+        const auto even_fog = std::count_if(commands.begin(), commands.end(), [](const render::DrawCommand& c) {
+            return c.shade == std::array<std::uint8_t, 4>{render::MapVeil::kFog, render::MapVeil::kFog,
+                                                          render::MapVeil::kFog, render::MapVeil::kFog};
+        });
+        CHECK(even_fog > 0);
+    }
     m.world.ships().front().x = 32;  // sails there: sees it as it is
     m.world.ships().front().y = 21;
     m.vision.update(m.world);

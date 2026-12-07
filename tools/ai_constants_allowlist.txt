@@ -87,3 +87,10 @@ kBalanceWithVision | engine/sim/include/o1602/sim/balance.hpp | derived from: th
 14 | engine/sim/include/o1602/sim/balance.hpp | derived from: the default castle sight range of the map visibility (vision_castle, a game design value for human players only)
 64 | engine/sim/include/o1602/sim/balance.hpp | derived from: the upper limit of the four [vision] sight ranges in balance.toml, the castle_unload_range's kind of bound in tiles
 86 | engine/sim/include/o1602/sim/balance.hpp | derived from: the size of kBalanceFields, 82 before plus the four [vision] fields
+vision_small_merchant | engine/sim/include/o1602/sim/balance.hpp | derived from: not a computer players' value, the sight range around a human player's small merchant ship of the map visibility, [vision] small_merchant
+vision_small_warship | engine/sim/include/o1602/sim/balance.hpp | derived from: not a computer players' value, the sight range around a human player's small warship of the map visibility, [vision] small_warship
+vision_large_warship | engine/sim/include/o1602/sim/balance.hpp | derived from: not a computer players' value, the sight range around a human player's large warship of the map visibility, [vision] large_warship
+kBalanceWithShipVision | engine/sim/include/o1602/sim/balance.hpp | derived from: the name of BALA version 11, which saves the sight ranges by ship type
+9 | engine/sim/include/o1602/sim/balance.hpp | derived from: the default small merchant ship sight range of the map visibility, one below the large merchant ship's 10 (a game design value for human players only)
+11 | engine/sim/include/o1602/sim/balance.hpp | derived from: the default small warship sight range of the map visibility, one above the large merchant ship's 10, and kBalanceWithShipVision, the next BALA version after kBalanceWithVision = 10
+89 | engine/sim/include/o1602/sim/balance.hpp | derived from: the size of kBalanceFields, 86 before plus the three ship sight ranges
