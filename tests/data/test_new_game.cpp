@@ -638,3 +638,94 @@ TEST_CASE("data: a new endless game with the climate's crops full and every iron
         }
     }
 }
+
+TEST_CASE("data: a gold mine built at a gold vein of a new endless game mines gold") {
+    const auto game = game_or_skip();
+    auto buildings = assets::BuildingTable::load(game);
+    auto figures = assets::FigureTable::load(game);
+    auto text = assets::TextTable::load(game);
+    REQUIRE(buildings.ok());
+    REQUIRE(figures.ok());
+    REQUIRE(text.ok());
+    const assets::BuildingType* mine = buildings->by_id(22405);  // gold mine
+    REQUIRE(mine != nullptr);
+    std::printf("gold mine: kind %d prod %d ware %u raw %u/%u raw2 %u/%u ore_mountain %u interval %u stock %u idle %u\n",
+                mine->kind, mine->prod_kind, mine->ware, mine->raw_ware, mine->raw_amount, mine->raw2_ware,
+                mine->raw2_amount, mine->ore_mountain, mine->interval, mine->max_stock, mine->max_idle_cycles);
+    std::size_t veins = 0;
+    std::size_t mining = 0;
+    for (std::uint8_t d = 0; d < sim::NewGameOptions::kDifficulties; ++d) {
+        sim::NewGameOptions options;
+        options.difficulty = d;
+        options.world.seed = 7;
+        auto world = sim::start_new_game(game, *buildings, *text, options);
+        REQUIRE(world.ok());
+        const sim::PlayerId human = sim::first_human_player(*world);
+        for (std::uint16_t i = 0; i < world->islands().size(); ++i) {
+            const auto deposits = world->islands()[i].header.deposits;
+            for (const auto& dep : deposits) {
+                if (dep.ware != mine->ware) {
+                    continue;
+                }
+                ++veins;
+                // A city of the human player over the whole island.
+                sim::IslandMap& map = world->island(i).map;
+                sim::City city;
+                city.island = i;
+                city.index = 0;
+                city.owner = human;
+                world->add_city(city);
+                for (std::uint32_t y = 0; y < map.height(); ++y) {
+                    for (std::uint32_t x = 0; x < map.width(); ++x) {
+                        map.set_city(x, y, 0, human);
+                    }
+                }
+                std::optional<sim::BuildItem> spot;
+                for (std::int32_t y = dep.y - 4; y < dep.y + 12 && !spot; ++y) {
+                    for (std::int32_t x = dep.x - 4; x < dep.x + 12 && !spot; ++x) {
+                        sim::BuildOrder order;
+                        order.player = human;
+                        order.island = i;
+                        order.free = true;
+                        order.items = {{mine->id, x, y, 0, 0}};
+                        if (sim::plan_build(*world, *buildings, order).placed == 1) {
+                            spot = order.items[0];
+                        }
+                    }
+                }
+                std::printf("difficulty %u island %u vein (%u, %u) kind %u amount %u: spot %s\n", d, i, dep.x, dep.y,
+                            dep.kind, dep.amount, spot ? "yes" : "no");
+                if (!spot) {
+                    continue;
+                }
+                sim::Simulation simulation(*world, *buildings, *figures);
+                sim::BuildOrder order;
+                order.player = human;
+                order.island = i;
+                order.free = true;
+                order.items = {*spot};
+                simulation.submit(order);
+                for (int t = 0; t < 20 * 60 * 5; ++t) {
+                    simulation.tick();
+                }
+                const sim::Production* p = nullptr;
+                for (const sim::Production& q : world->productions()) {
+                    const auto* b = buildings->by_sprite(world->islands()[i].map.top(q.x, q.y).sprite);
+                    if (q.island == i && b != nullptr && b->id == mine->id) {
+                        p = &q;
+                    }
+                }
+                REQUIRE(p != nullptr);
+                std::printf("  mine at (%u, %u): raw %u stock %u produced %u idle %u\n", p->x, p->y, p->raw, p->stock,
+                            p->produced, p->idle_cycles);
+                mining += p->produced > 0 || p->stock > 0 ? 1 : 0;
+                break;  // one vein per game: the world is changed now
+            }
+            if (veins > d) {
+                break;
+            }
+        }
+    }
+    CHECK(veins > 0);
+    CHECK(mining == veins);
+}
