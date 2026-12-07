@@ -6,6 +6,7 @@
 #include <array>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <map>
 #include <set>
@@ -16,6 +17,8 @@
 #include "../test_framework.hpp"
 #include "fixtures.hpp"
 
+#include "annokit/core/file.hpp"
+
 #include "o1602/assets/chunk_file.hpp"
 #include "o1602/assets/figure_table.hpp"
 #include "o1602/assets/game_directory.hpp"
@@ -23,6 +26,7 @@
 #include "o1602/assets/text_table.hpp"
 #include "o1602/sim/construction.hpp"
 #include "o1602/sim/game_data.hpp"
+#include "o1602/sim/logistics.hpp"
 #include "o1602/sim/new_game.hpp"
 #include "o1602/sim/save_game.hpp"
 #include "o1602/sim/savegame_extension.hpp"
@@ -790,5 +794,60 @@ TEST_CASE("data: gold veins of the scenarios and savegames (diagnostic)") {
     }
     for (const auto& [k, n] : seen) {
         std::printf("%s: %d\n", k.c_str(), n);
+    }
+}
+
+TEST_CASE("data: gold mines of Open1602 savegames (diagnostic, O1602_SAVES)") {
+    const auto game = game_or_skip();
+    const char* dir = std::getenv("O1602_SAVES");
+    if (dir == nullptr) {
+        SKIP("O1602_SAVES not set");
+    }
+    auto buildings = assets::BuildingTable::load(game);
+    auto figures = assets::FigureTable::load(game);
+    REQUIRE(buildings.ok());
+    REQUIRE(figures.ok());
+    for (const auto& e : std::filesystem::directory_iterator(dir)) {
+        if (e.path().extension() != ".o1602") {
+            continue;
+        }
+        auto bytes = annokit::core::read_file(e.path());
+        if (!bytes.ok()) {
+            continue;
+        }
+        auto world = sim::read_game(*bytes, *buildings, nullptr, &*figures);
+        if (!world.ok()) {
+            std::printf("%s: %s\n", e.path().filename().string().c_str(), world.error().message.c_str());
+            continue;
+        }
+        const auto report = [&](const char* when) {
+            for (const sim::Production& p : world->productions()) {
+                const sim::MapCell& c = world->islands()[p.island].map.top(p.x, p.y);
+                const assets::BuildingType* b = buildings->by_sprite(c.sprite);
+                if (b == nullptr || b->kind != 34) {
+                    continue;
+                }
+                static constexpr std::array<sim::TilePos, 4> kSide = {{{-1, 0}, {0, -1}, {1, 0}, {0, 1}}};
+                const sim::TilePos side{p.x + kSide[c.rotation & 3U].x, p.y + kSide[c.rotation & 3U].y};
+                const auto m = sim::building_at(*world, *buildings, p.island, side);
+                std::string veins;
+                for (const auto& d : world->islands()[p.island].header.deposits) {
+                    veins += " [w" + std::to_string(d.ware) + " (" + std::to_string(d.x) + "," + std::to_string(d.y) +
+                             ") k" + std::to_string(d.kind) + " a" + std::to_string(d.amount) + "]";
+                }
+                std::printf("%s %s: island %u %s at (%u, %u) rot %u owner %u city %u mountain %s (%d, %d) raw %u stock "
+                            "%u produced %u idle %u enabled %d flags %u veins%s\n",
+                            e.path().filename().string().c_str(), when, p.island, b->ware == 3 ? "GOLD" : "ore",
+                            p.x, p.y, c.rotation, c.owner, c.city, m ? "yes" : "no", m ? m->origin.x : -1,
+                            m ? m->origin.y : -1, p.raw, p.stock, p.produced, p.idle_cycles, p.enabled ? 1 : 0,
+                            p.flags, veins.c_str());
+            }
+        };
+        report("before");
+        sim::Simulation simulation(*world, *buildings, *figures);
+        for (int t = 0; t < 20 * 60 * 3; ++t) {
+            simulation.tick();
+        }
+        report("after3min");
     }
 }
