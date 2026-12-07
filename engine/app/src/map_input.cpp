@@ -1559,6 +1559,21 @@ std::optional<ui::UnitRef> MapInput::unit_at_mouse() const {
 }
 
 std::optional<BuildTool::Spot> MapInput::spot_at_mouse() const {
+    if (m_tool.mode() == BuildTool::Mode::Demolish) {
+        // As in the original, the demolish tool takes what its picture under the cursor shows (a
+        // roof, a tree's crown), where a click there would remove something; else the ground.
+        const sim::World& w = world();
+        const auto hit = building_tile_at(m_mouse_x, m_mouse_y, [&](std::uint16_t island, const sim::SubTile& t) {
+            return t.building != nullptr &&
+                   !sim::plan_demolish(
+                        w, m_buildings,
+                        sim::DemolishOrder{local(), island, {t.origin_x, t.origin_y}, {t.origin_x, t.origin_y}})
+                        .empty();
+        });
+        if (hit) {
+            return BuildTool::Spot{hit->island, hit->local_x, hit->local_y};
+        }
+    }
     const auto tile = tile_at_mouse();
     if (!tile) {
         return std::nullopt;

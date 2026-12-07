@@ -1586,10 +1586,21 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                     add_overlay(*cell, sx, row_bottom, wc.island, wc.local_x, wc.local_y, hidden);
                 }
                 const TileSprites drawn = drawer.tile(wx, wy, wc, sx, row_bottom, high_pass);
-                if (drawn.count == 0) {
+                commands.insert(commands.end(), drawn.parts.begin(), drawn.parts.begin() + drawn.count);
+                if (const sim::MapCell* ghost = layers.ghost_cells != nullptr && map != nullptr && !hidden
+                                                    ? layers.ghost_cells->find(wx, wy)
+                                                    : nullptr) {
+                    const assets::BuildingType* g = buildings.by_sprite(ghost->sprite);
+                    if ((g != nullptr && g->high) == high_pass) {
+                        DrawCommand c = drawer.cell(*ghost, sx, row_bottom, sim::World::kSea, map, 0, 0);
+                        c.mode = DrawCommand::Mode::CheckerOnly;
+                        c.tint = layers.ghost_cells->colour;
+                        commands.push_back(c);
+                    }
+                }
+                if (commands.size() == first) {
                     continue;
                 }
-                commands.insert(commands.end(), drawn.parts.begin(), drawn.parts.begin() + drawn.count);
                 dim();
                 if (const std::int32_t near = layers.veil != nullptr ? veil_near(vx, vy) : kLit; near != kLit) {
                     // Darker by the veil, smoothly from corner to corner of the diamond, over what

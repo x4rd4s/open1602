@@ -266,6 +266,7 @@ void blit_draw_list(const std::vector<DrawCommand>& commands, const SpriteAtlas&
         const bool dimmed = c.mode == DrawCommand::Mode::Dimmed;
         const bool tinted = c.mode == DrawCommand::Mode::Tinted;
         const bool checkered = c.mode == DrawCommand::Mode::Checkered;
+        const bool checker_only = c.mode == DrawCommand::Mode::CheckerOnly;
         const bool shaded = c.shaded();
         const std::uint32_t alpha = c.tint.a;
         for (std::int32_t y = y0; y < y1; ++y) {
@@ -274,6 +275,16 @@ void blit_draw_list(const std::vector<DrawCommand>& commands, const SpriteAtlas&
             for (std::int32_t x = x0; x < x1; ++x) {
                 const std::uint8_t* s = src + static_cast<std::size_t>(x) * 4;
                 if (s[3] == 0) {
+                    continue;
+                }
+                if (checker_only) {
+                    if (hatch_pixel(c.x + x, c.y - r.height + y)) {
+                        std::uint8_t* d = dst + static_cast<std::size_t>(left + x) * 4;
+                        d[0] = c.tint.r;
+                        d[1] = c.tint.g;
+                        d[2] = c.tint.b;
+                        d[3] = s[3];
+                    }
                     continue;
                 }
                 std::array<std::uint8_t, 4> lit{};

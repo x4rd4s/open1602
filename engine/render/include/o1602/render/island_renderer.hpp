@@ -97,6 +97,9 @@ struct DrawCommand {
         /// world's pixels) in the solid colour `tint`: a building being placed, as the original
         /// shows it.
         Checkered,
+        /// Only every second pixel of the sprite's shape (hatch_pixel), in the solid colour `tint`;
+        /// between them what lies below shows: what a demolition would remove, as the original shows it.
+        CheckerOnly,
     };
 
     std::uint32_t sprite = 0;
@@ -148,9 +151,11 @@ void for_each_outline_step(const DrawCommand& c, F&& f) {
 }
 
 /// Whether the pixel (x, y) of the draw list's coordinates is one of the hatched ones of
-/// kOverlayHatch. Counted on the world's pixels, so the pattern of neighbouring tiles lines up.
+/// kOverlayHatch. Counted on the world's pixels, so the pattern of neighbouring tiles lines up. The
+/// original lights the pixels with x + y even on its screen; Open1602's rows lie one pixel lower,
+/// so here those are the pixels with x + y odd.
 [[nodiscard]] constexpr bool hatch_pixel(std::int32_t x, std::int32_t y) noexcept {
-    return ((x + y) & 1) == 0;
+    return ((x + y) & 1) != 0;
 }
 
 /// Sprite of a building tile showing animation frame `frame`: base sprite + frame * AnimAdd +
