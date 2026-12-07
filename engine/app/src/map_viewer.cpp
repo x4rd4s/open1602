@@ -1785,14 +1785,18 @@ void MapViewer::render() {
         }
         if (m_tool.mode() == BuildTool::Mode::Demolish) {
             // Only what the click or drag would really remove is hatched, over the buildings, so the
-            // player sees what changes before letting go; in the original's yellow checkerboard.
+            // player sees what changes before letting go; in the original's yellow checkerboard. As
+            // in the original, what goes is already gone from the picture: its ground shows.
             if (const auto spot = m_input->spot_at_mouse()) {
-                for (const sim::TilePos& t : m_tool.demolish_preview(m_state->world, m_local_player, *spot)) {
-                    render::TileMark mark{spot->island, static_cast<std::uint16_t>(t.x),
-                                          static_cast<std::uint16_t>(t.y), render::kDragHatch};
-                    mark.hatched = true;
-                    mark.on_top = true;
-                    m_tile_marks.push_back(mark);
+                if (const auto order = m_tool.demolish_order(m_local_player, *spot)) {
+                    sim::show_demolished(m_state->world, m_buildings, *order, [&](std::uint32_t x, std::uint32_t y) {
+                        saved.push_back(Saved{order->island, x, y, m_state->world.island(order->island).map.top(x, y)});
+                        render::TileMark mark{order->island, static_cast<std::uint16_t>(x),
+                                              static_cast<std::uint16_t>(y), render::kDragHatch};
+                        mark.hatched = true;
+                        mark.on_top = true;
+                        m_tile_marks.push_back(mark);
+                    });
                 }
             }
         }
