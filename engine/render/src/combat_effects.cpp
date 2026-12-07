@@ -4,8 +4,8 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
-#include <utility>
 #include <unordered_map>
+#include <utility>
 
 #include "o1602/render/land_figures.hpp"
 #include "o1602/sim/logistics.hpp"
