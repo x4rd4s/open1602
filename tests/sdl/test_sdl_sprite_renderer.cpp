@@ -167,6 +167,34 @@ TEST_CASE("sdl sprite renderer: a checkered sprite keeps its shape and is partly
     CHECK(canvas.at(5, 8) == kBackground);
 }
 
+TEST_CASE("sdl sprite renderer: a checker-only sprite colours part of its shape and leaves the rest below") {
+    test::Canvas canvas(32, 32);
+    const auto atlas = test_atlas();
+    render::SdlSpriteRenderer renderer(canvas.renderer());
+    REQUIRE(renderer.upload(atlas).ok());
+    canvas.clear(kBackground);
+    auto gone = sprite(0, 4, 8);  // 4 x 3 pixels at (4, 5) - (8, 8)
+    gone.mode = render::DrawCommand::Mode::CheckerOnly;
+    gone.tint = assets::Rgba{255, 255, 0, 255};
+    CHECK(renderer.draw({gone}, 0, 0, 1) == 1);
+    canvas.read();
+    // Where the renderer has render targets, every second pixel is yellow and the others keep the
+    // background; otherwise the sprite is drawn half translucent and tinted. Nothing around changes.
+    int yellow = 0;
+    int below = 0;
+    for (int y = 5; y < 8; ++y) {
+        for (int x = 4; x < 8; ++x) {
+            yellow += test::near(canvas.at(x, y), assets::Rgba{255, 255, 0, 255}) ? 1 : 0;
+            below += canvas.at(x, y) == kBackground ? 1 : 0;
+        }
+    }
+    CHECK(((yellow == 6 && below == 6) || (yellow == 0 && below == 0)));
+    CHECK(canvas.at(3, 6) == kBackground);
+    CHECK(canvas.at(8, 6) == kBackground);
+    CHECK(canvas.at(5, 4) == kBackground);
+    CHECK(canvas.at(5, 8) == kBackground);
+}
+
 TEST_CASE("sdl sprite renderer: an overlay diamond fills the tile in its colour, not its corners") {
     test::Canvas canvas(64, 40);
     const auto atlas = test_atlas();

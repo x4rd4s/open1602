@@ -2230,6 +2230,88 @@ TEST_CASE("ai: a pasture demolishes the trees of its catchment as the key \"plan
     CHECK(trees_left(true, sim::Rules{}) > 0);
 }
 
+TEST_CASE("ai: a woodcutter takes no meadow a pasture of its city needs") {
+    // Feedback 21: a woodcutter and a pasture of one city sharing ground, both short of fields,
+    // played ping-pong: each sweep the woodcutter planted trees on the pasture's meadow and the
+    // pasture felled them again, the woodcutter paying for every tree. The woodcutter yields
+    // (Merlin, 2026-12-07): it plants on the pasture's meadow only what the pasture has to spare.
+    // Returns the trees planted and the trees felled in the pasture's reach; with `strip` the
+    // pasture's reach is bare but for a strip of meadow too small for it, else all meadow.
+    struct Count {
+        std::size_t planted = 0;
+        std::size_t felled = 0;
+    };
+    const auto play = [](bool strip_only) {
+        Game g;
+        g.buildings = make_buildings(
+            "  @Nummer: 13\n  Id: 20597\n  Kind: 14\n  Gfx: 30\n  Size: 2, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 4\n    Ware: 9\n    Rohstoff: 52\n    Rohmenge: 1\n"
+            "    Prodmenge: 1\n    Maxlager: 4\n    Interval: 20\n    Radius: 3\n  EndObj\n"
+            "  @Nummer: 14\n  Id: 20701\n  Kind: 14\n  Gfx: 40\n  Size: 2, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 2\n    Ware: 23\n    Rohstoff: 53\n    Rohmenge: 1\n"
+            "    Prodmenge: 1\n    Maxlager: 4\n    Interval: 20\n    Radius: 5\n  EndObj\n"
+            "  @Nummer: 15\n  Id: 22722\n  Kind: 11\n  Gfx: 50\n  Size: 1, 1\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 9\n    Ware: 52\n  EndObj\n");
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules{});
+        found_city(g, s, 5'000);  // the Kontor at 44,16, a road west along row 17
+        sim::BuildOrder order;
+        order.player = kComputer;
+        order.island = 1;
+        order.items = {{20597, 40, 18, 0, 0}, {20701, 37, 18, 0, 0}};
+        REQUIRE(sim::execute_build(g.world, g.buildings, order, {}, nullptr).placed == 2);
+        sim::BuildOrder road;
+        road.player = kComputer;
+        road.island = 1;
+        for (std::int32_t x = 36; x <= 43; ++x) {
+            road.items.push_back({20411, x, 17, 0, 0});
+        }
+        (void)sim::execute_build(g.world, g.buildings, road, {}, nullptr);
+        (void)s.take_construction_events();
+        const sim::Catchment area = sim::catchment_of(*g.buildings.by_id(20597), 0, {40, 18});
+        const std::vector<std::uint8_t>& half = sim::circle_table(area.radius);
+        const auto grazed = [&](std::int32_t x, std::int32_t y) {
+            std::int32_t dx = x - area.centre.x;
+            std::int32_t dy = y - area.centre.y;
+            dx = dx > 0 ? dx - area.parity_x : -dx;
+            dy = dy > 0 ? dy - area.parity_y : -dy;
+            return dy <= area.radius && dx <= half[static_cast<std::size_t>(dy)];
+        };
+        // The wood is cut down to meadow: no tree for the woodcutter.
+        sim::IslandMap& map = g.world.island(1).map;
+        const auto gfx = [&](std::uint32_t id) { return static_cast<std::uint16_t>(g.buildings.by_id(id)->gfx); };
+        for (std::uint32_t y = 0; y < 50; ++y) {
+            for (std::uint32_t x = 25; x <= 45; ++x) {
+                const assets::BuildingType* b = g.buildings.by_sprite(map.top(x, y).sprite);
+                if (b != nullptr && b->id == kTree) {
+                    const bool strip =
+                        !strip_only || ((x == 38 || x == 39) && (y <= 16 || y >= 20) && y >= 14 && y <= 22);
+                    const auto at = static_cast<std::int32_t>(x);
+                    const auto row = static_cast<std::int32_t>(y);
+                    map.set_sprite(x, y, gfx(strip || !grazed(at, row) ? 22722 : kGround));
+                }
+            }
+        }
+        Count count;
+        for (int i = 0; i < 12; ++i) {
+            run(s, 10'000);
+            for (const auto& e : s.take_construction_events()) {
+                if (e.island != 1 || e.type == nullptr || e.type->kind != sim::kind::kForest || !grazed(e.x, e.y)) {
+                    continue;
+                }
+                count.planted += e.kind == sim::ConstructionEvent::Kind::Placed ? 1 : 0;
+                count.felled += e.kind == sim::ConstructionEvent::Kind::Removed ? 1 : 0;
+            }
+        }
+        return count;
+    };
+    // Too little meadow: the woodcutter plants none of it.
+    CHECK(play(true).planted == 0);
+    // Meadow to spare: the woodcutter takes some, never so much that the pasture fells it again.
+    const Count spare = play(false);
+    CHECK(spare.planted > 0);
+    CHECK(spare.felled == 0);
+}
+
 TEST_CASE("ai: a farm without room for its fields moves where moving is allowed (Rules::moving)") {
     // A tobacco plantation by the Kontor's road, the wood in its reach flooded: the sweep finds no
     // room for its fields, the wood north of the road has it. Improved computers move it to a site of their farm task;

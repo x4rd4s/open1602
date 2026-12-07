@@ -142,13 +142,19 @@ inline constexpr auto kTon = static_cast<std::int32_t>(kStockUnitsPerTon);
 
 /// A tile as the AI reads it: the record of the top layer, growing crops taken as their ripe
 /// record (the original's normalisation of ROHSTWACHS tiles).
-/// The reach of a woodcutter: its footprint and its radius.
+/// The reach of a woodcutter (or another farm): its footprint and its radius.
 struct WoodReach {
     std::int32_t x0 = 0;
     std::int32_t y0 = 0;
     std::int32_t x1 = 0;
     std::int32_t y1 = 0;
     std::uint8_t radius = 0;
+};
+
+/// A pasture's reach and the grass fields it has beyond those the sweep wants (may be negative).
+struct PastureSpare {
+    WoodReach reach;
+    std::int32_t spare = 0;
 };
 
 /// Whether x, y lies in one of the reaches.
@@ -1851,6 +1857,10 @@ private:
     void plaza_ring(AiPlayer& p);
     /// The city's own woodcutters whose reach may cover a tile within `n` rings of the rectangle.
     [[nodiscard]] std::vector<WoodReach> woodcutters_near(AiPlayer& p, std::int32_t x0, std::int32_t y0,
+                                                          std::int32_t x1, std::int32_t y1, std::int32_t n);
+    /// The player's pastures near the rings around x0..x1, y0..y1, each with the grass fields it has
+    /// beyond those the sweep wants.
+    [[nodiscard]] std::vector<PastureSpare> pastures_near(AiPlayer& p, std::int32_t x0, std::int32_t y0,
                                                           std::int32_t x1, std::int32_t y1, std::int32_t n);
     /// Whether a ground mark (swamp, desert, landscape) is a spot the improved computer plants on.
     [[nodiscard]] bool mark_spot(const AiPlayer& p, const Tile& t, std::int32_t x, std::int32_t y,

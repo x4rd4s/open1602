@@ -1537,6 +1537,9 @@ void MapViewer::render() {
         m_sprite_checker.colour = render::kDragHatch;
         m_sprite_checker.tiles.clear();
         layers.sprite_checker = &m_sprite_checker;
+        m_ghost_cells.colour = render::kDragHatch;
+        m_ghost_cells.cells.clear();
+        layers.ghost_cells = &m_ghost_cells;
         // A tile of an island whose building is being placed: checkered yellow, as in the original.
         const auto checker = [&](std::uint16_t island, std::uint32_t x, std::uint32_t y) {
             const sim::WorldIsland& isl = m_state->world.islands()[island];
@@ -1566,20 +1569,11 @@ void MapViewer::render() {
                                                           : sim::plan_build(m_state->world, m_buildings, *order);
                     m_pending_bill = plan.shown;
                     sim::IslandMap& map = m_state->world.island(order->island).map;
-                    // A field or forest being dragged: its whole rectangle hatched on the ground,
-                    // with no crops or trees in it, as in the History Edition.
+                    // A field or forest being dragged (History Edition): of a field, the tiles it can
+                    // take hatched on the ground, with no crops or trees on them; of a forest, its
+                    // saplings checkered where they can go. Tiles it cannot take show nothing.
                     const bool hatched = m_tool.hatched_drag();
                     std::vector<std::pair<std::int32_t, std::int32_t>> fitted;  // road and wall tiles
-                    if (hatched) {
-                        for (const sim::BuildItem& item : order->items) {
-                            if (map.contains(item.x, item.y)) {
-                                render::TileMark mark{order->island, static_cast<std::uint16_t>(item.x),
-                                                      static_cast<std::uint16_t>(item.y), render::kDragHatch};
-                                mark.hatched = true;
-                                m_tile_marks.push_back(mark);
-                            }
-                        }
-                    }
                     // A tile of the item that carries trees or a crop shows bare meadow, as once
                     // cleared (put back after drawing like the rest).
                     const assets::BuildingType* meadow = m_buildings.by_id(assets::id::kMeadow);
@@ -1638,12 +1632,22 @@ void MapViewer::render() {
                             }
                         }
                         m_tool_short_of_wood |= item.refusal == sim::BuildRefusal::Wood;
-                        if (item.type != nullptr && hatched && (item.ok() || short_of_means)) {
+                        if (hatched && (item.type == nullptr || (!item.ok() && !short_of_means))) {
+                            continue;
+                        }
+                        if (hatched && item.type->kind != sim::kind::kForest) {
                             // The trees and crops a dragged field would replace give way, so that only
                             // the hatched ground shows where it goes.
                             clear_plants(*order, item);
+                            if (map.contains(item.x, item.y)) {
+                                render::TileMark mark{order->island, static_cast<std::uint16_t>(item.x),
+                                                      static_cast<std::uint16_t>(item.y), render::kDragHatch};
+                                mark.hatched = true;
+                                m_tile_marks.push_back(mark);
+                            }
+                            continue;
                         }
-                        if (item.type == nullptr || hatched) {
+                        if (item.type == nullptr) {
                             continue;
                         }
                         // Ground that cannot be built on is checkered yellow, as in the original and the
@@ -1688,9 +1692,11 @@ void MapViewer::render() {
                         }
                         const sim::MapCell& at =
                             map.top(static_cast<std::uint32_t>(item.x), static_cast<std::uint32_t>(item.y));
-                        // A field or tree is shown grown, a seedling would hardly be seen.
+                        // A field is shown grown, a seedling would hardly be seen; a forest as the
+                        // saplings it plants, as in the History Edition.
                         const assets::BuildingType* shown = item.type;
-                        if (const assets::BuildingType* ripe = sim::ripe_record(m_buildings, *item.type)) {
+                        if (const assets::BuildingType* ripe = sim::ripe_record(m_buildings, *item.type);
+                            ripe != nullptr && item.type->kind != sim::kind::kForest) {
                             shown = ripe;
                         }
                         (void)map.build(*shown, item.x, item.y, item.rotation, 0, at.owner, at.city);
@@ -1783,21 +1789,23 @@ void MapViewer::render() {
                 checker(island, x, y);
             });
         }
+        // The demolish order under the mouse, taken before its preview changes what the mouse points at.
+        std::optional<sim::DemolishOrder> demolish;
         if (m_tool.mode() == BuildTool::Mode::Demolish) {
-            // Only what the click or drag would really remove is hatched, so the player sees what
-            // changes before letting go; in the original's yellow checkerboard. As in the original,
-            // what goes is already gone from the picture: its ground shows, hatched under what stays.
             if (const auto spot = m_input->spot_at_mouse()) {
-                if (const auto order = m_tool.demolish_order(m_local_player, *spot)) {
-                    sim::show_demolished(m_state->world, m_buildings, *order, [&](std::uint32_t x, std::uint32_t y) {
-                        saved.push_back(Saved{order->island, x, y, m_state->world.island(order->island).map.top(x, y)});
-                        render::TileMark mark{order->island, static_cast<std::uint16_t>(x),
-                                              static_cast<std::uint16_t>(y), render::kDragHatch};
-                        mark.hatched = true;
-                        m_tile_marks.push_back(mark);
-                    });
-                }
+                demolish = m_tool.demolish_order(m_local_player, *spot);
             }
+        }
+        if (demolish) {
+            // As in the original, what the click or drag would really remove is already gone from
+            // the picture before letting go: its ground shows, under its outline in the yellow
+            // checkerboard, at its own depth, so that what stays standing in front covers it.
+            const sim::WorldIsland& isl = m_state->world.islands()[demolish->island];
+            sim::show_demolished(m_state->world, m_buildings, *demolish, [&](std::uint32_t x, std::uint32_t y) {
+                const sim::MapCell cell = isl.map.top(x, y);
+                saved.push_back(Saved{demolish->island, x, y, cell});
+                m_ghost_cells.cells.push_back({{isl.x + x, isl.y + y}, cell});
+            });
         }
         // The local player's blueprints (only theirs, as later Anno games show them): drawn into
         // the map like the preview, tinted blue, where the preview does not stand. Put back with it.
@@ -1819,12 +1827,6 @@ void MapViewer::render() {
                                           });
             };
             // The demolish tool's drag also takes the blueprints in it: hatched like the buildings.
-            std::optional<sim::DemolishOrder> demolish;
-            if (m_tool.mode() == BuildTool::Mode::Demolish) {
-                if (const auto spot = m_input->spot_at_mouse()) {
-                    demolish = m_tool.demolish_order(m_local_player, *spot);
-                }
-            }
             std::vector<std::pair<std::uint16_t, sim::TilePos>> fitted;
             for (const sim::Blueprint& b : m_state->world.blueprints()) {
                 const assets::BuildingType* type = m_buildings.by_id(b.building);
@@ -1943,6 +1945,8 @@ void MapViewer::render() {
         }
         std::sort(m_sprite_tints.tiles.begin(), m_sprite_tints.tiles.end());
         std::sort(m_sprite_checker.tiles.begin(), m_sprite_checker.tiles.end());
+        std::sort(m_ghost_cells.cells.begin(), m_ghost_cells.cells.end(),
+                  [](const auto& a, const auto& b) { return a.first < b.first; });
         render::build_world_draw_list(m_state->world, m_buildings, m_clock, m_camera.view(), m_camera.viewport(),
                                       layers, m_commands, m_draw_scratch);
         if (terrain_preview) {

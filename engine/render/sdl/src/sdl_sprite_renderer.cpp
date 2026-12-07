@@ -266,6 +266,14 @@ std::size_t SdlSpriteRenderer::draw(const std::vector<DrawCommand>& commands, do
             colour = SDL_FColor{c.tint.r / 255.0F, c.tint.g / 255.0F, c.tint.b / 255.0F, 1.0F};
         } else if (c.mode == DrawCommand::Mode::Tinted) {
             colour = SDL_FColor{c.tint.r / 255.0F, c.tint.g / 255.0F, c.tint.b / 255.0F, c.tint.a / 255.0F};
+        } else if (c.mode == DrawCommand::Mode::CheckerOnly) {
+            flush(current);
+            if (draw_checker(c, height, x0, y0, x1, y1)) {
+                ++drawn;
+                continue;
+            }
+            // Without render targets: the sprite half translucent, tinted towards the colour.
+            colour = SDL_FColor{c.tint.r / 255.0F, c.tint.g / 255.0F, c.tint.b / 255.0F, 0.5F};
         }
         const int base = static_cast<int>(m_vertices.size());
         const bool even = c.shade[0] == c.shade[1] && c.shade[1] == c.shade[2] && c.shade[2] == c.shade[3];

@@ -225,6 +225,19 @@ struct SpriteTints {
     }
 };
 
+/// Cells a preview took out of the map, by world tile: drawn over what the tile shows now, as
+/// every second pixel of their pictures in `colour` (DrawCommand::Mode::CheckerOnly), at their own
+/// depth, so that what stands in front covers them: what a demolition would remove.
+struct GhostCells {
+    assets::Rgba colour{255, 255, 255, 255};
+    std::vector<std::pair<std::pair<std::uint32_t, std::uint32_t>, sim::MapCell>> cells;  ///< sorted by tile
+    [[nodiscard]] const sim::MapCell* find(std::uint32_t x, std::uint32_t y) const noexcept {
+        const auto it = std::lower_bound(cells.begin(), cells.end(), std::pair{x, y},
+                                         [](const auto& e, const auto& t) { return e.first < t; });
+        return it != cells.end() && it->first == std::pair{x, y} ? &it->second : nullptr;
+    }
+};
+
 /// Colour of the hatching over an area dragged out for fields or trees (History Edition).
 inline constexpr assets::Rgba kDragHatch{202, 172, 52, 255};
 
@@ -405,6 +418,8 @@ struct WorldLayers {
     /// Tiles whose buildings are drawn checkered in `colour` (DrawCommand::Mode::Checkered): a
     /// building being placed. Only the colour's r, g, b count.
     const SpriteTints* sprite_checker = nullptr;
+    /// Cells a demolish preview took out of the map, drawn as their checker (GhostCells).
+    const GhostCells* ghost_cells = nullptr;
     /// Flags, smoke and status icons of buildings (collect_building_figures). Smoke and icons need
     /// the atlas bases of their sheets (`sheet_base`) and follow the buildings' production state.
     const std::vector<BuildingFigure>* building_figures = nullptr;
