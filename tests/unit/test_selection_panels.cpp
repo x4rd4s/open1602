@@ -1700,6 +1700,52 @@ TEST_CASE("selection panels: the route editor's ship button and a right click le
     CHECK(out.empty());
 }
 
+TEST_CASE("selection panels: a route stop's ware without a ware or trade rights fades and takes no clicks") {
+    // As in the original: amount and direction need a ware; at another's city without a trade
+    // treaty the ware itself cannot be chosen either, and the direction never at another's city.
+    Game g("o1602-test-selection-route-faded", true);
+    Town t;
+    for (const auto& [index, owner] : {std::pair{3, kLocal}, std::pair{4, kOther}}) {
+        sim::City city;
+        city.island = 0;
+        city.index = static_cast<std::uint8_t>(index);
+        city.owner = owner;
+        t.world.add_city(city);
+    }
+    sim::Ship ship = sim::make_ship("Pioneer", 30, 30, 0, kLocal);
+    ship.route.stops[0].target = sim::Target::city_of(0, 3);  // own, no ware
+    ship.route.stops[1].target = sim::Target::city_of(0, 3);
+    ship.route.stops[1].entries[0].ware = sim::ware::kMeat;   // own, with a ware
+    ship.route.stops[2].target = sim::Target::city_of(0, 4);  // another's, no treaty
+    ship.route.stops[2].entries[0].ware = sim::ware::kMeat;
+    t.world.add_ship(ship);
+    sim::Simulation simulation(t.world, t.buildings, t.figures);
+    SelectionPanels panels(*g.dir);
+    const PanelContext c{simulation, t.buildings, t.figures, &g.texts, kLocal};
+    Selection s;
+    s.kind = Selection::Kind::Ship;
+    s.ship = t.world.ships().back().id;
+    s.serial = 1;
+    SelectionPanel* p = panels.panel_for(s, c);
+    REQUIRE(p != nullptr);
+    p->refresh(s, c);
+    std::vector<sim::Command> out;
+    p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 38021}, s, c, out);  // the route editor
+    p->refresh(s, c);
+    constexpr std::int32_t kFrame = 58131;
+    constexpr std::int32_t kSlider = 58141;
+    constexpr std::int32_t kArrow = 58151;
+    CHECK(answers(*p, kFrame));
+    CHECK(!answers(*p, kSlider));
+    CHECK(!answers(*p, kArrow));
+    CHECK(answers(*p, kFrame + 1));
+    CHECK(answers(*p, kSlider + 1));
+    CHECK(answers(*p, kArrow + 1));
+    CHECK(!answers(*p, kFrame + 2));
+    CHECK(!answers(*p, kSlider + 2));
+    CHECK(!answers(*p, kArrow + 2));
+}
+
 TEST_CASE("selection panels: copy route gives the selected ship's stops to the ship clicked on") {
     Game g("o1602-test-selection-route-copy", true);
     Town t;

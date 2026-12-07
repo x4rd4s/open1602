@@ -1699,12 +1699,19 @@ private:
                                     ? ui::ware_sprite(m_gfx_ware, c.world().goods(), entry.ware)
                                     : m_gfx_empty,
                                 0);
+            // As in the original: without trade rights the ware is faded and cannot be changed, without a
+            // ware its amount and direction; the spare entries (Open1602) are greyed.
+            const bool no_rights = city == nullptr || locked(*city, c);
+            const bool no_ware = no_rights || entry.ware == 0;
+            m_route.set_faded(w.icon, no_rights);
             m_route.set_disabled(w.icon, no_hold);
             m_route.set_visible(w.bar, !off);
-            m_route.set_inactive(w.slider, off);
-            m_route.set_inactive(w.frame, lock);
+            m_route.set_no_select(w.frame, no_rights);
+            m_route.set_faded(w.slider, off);
+            m_route.set_no_select(w.slider, no_ware);
+            m_route.set_faded(w.arrow, off);
             // The direction is fixed at another's city by what it buys and sells.
-            m_route.set_inactive(w.arrow, off || city->owner != c.local);
+            m_route.set_no_select(w.arrow, no_ware || city->owner != c.local);
             m_route.set_graphic(w.arrow, m_gfx_arrow + (entry.unload ? 2 : 0), 0);
             const auto amount = static_cast<std::int32_t>(std::min(entry.amount, sim::hold_capacity(ship)));
             m_route.set_slider(w.bar, 1, off ? 0 : amount, cap);
