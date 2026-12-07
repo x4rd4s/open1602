@@ -14,7 +14,7 @@ namespace o1602::app {
 
 namespace {
 
-constexpr std::size_t kMaxItems = 512;  // the original's drag list holds 0x200 entries
+constexpr std::size_t kMaxItems = 512;  // at most 512 per drag, as in the original
 
 std::optional<sim::DragLine> line_kind(const assets::BuildingType& b) noexcept {
     if (b.kind == sim::kind::kRoad) {
