@@ -3253,6 +3253,72 @@ bool native_village_gone(const World& world, const assets::BuildingTable& buildi
     return true;
 }
 
+namespace {
+
+/// Calls `visit(x, y, d)` for each tile of the catchment of the farm at `origin` (`cell` its top
+/// tile, `farm` its type), d the squared distance from its centre.
+template <typename Visit>
+void for_catchment(const IslandMap& map, const assets::BuildingType& farm, const MapCell& cell, TilePos origin,
+                   Visit visit) {
+    const Catchment area = catchment_of(farm, cell.rotation, origin);
+    const std::vector<std::uint8_t>& half = circle_table(area.radius);
+    for (std::int32_t y = area.min().y; y < area.min().y + static_cast<std::int32_t>(area.height()); ++y) {
+        for (std::int32_t x = area.min().x; x < area.min().x + static_cast<std::int32_t>(area.width()); ++x) {
+            std::int32_t dx = x - area.centre.x;
+            std::int32_t dy = y - area.centre.y;
+            dx = dx > 0 ? dx - area.parity_x : -dx;
+            dy = dy > 0 ? dy - area.parity_y : -dy;
+            if (dy > area.radius || (area.radius > 1 && dx > half[static_cast<std::size_t>(dy)]) ||
+                !map.contains(x, y)) {
+                continue;
+            }
+            visit(x, y, dx * dx + dy * dy);
+        }
+    }
+}
+
+}  // namespace
+
+std::vector<TilePos> pasture_clearing(const World& world, const assets::BuildingTable& buildings, PlayerId player,
+                                      std::uint16_t island, TilePos origin) {
+    std::vector<TilePos> trees;
+    if (island >= world.islands().size()) {
+        return trees;
+    }
+    const IslandMap& map = world.islands()[island].map;
+    if (!map.contains(origin.x, origin.y)) {
+        return trees;
+    }
+    const MapCell& cell = map.top(static_cast<std::uint32_t>(origin.x), static_cast<std::uint32_t>(origin.y));
+    const assets::BuildingType* farm = cell.empty() ? nullptr : buildings.by_sprite(cell.sprite);
+    if (farm == nullptr || cell.owner != player || farm->radius == 0 || farm->raw_ware != ware::kGrass ||
+        farm->prod_kind == prod::kRipe || farm->prod_kind == prod::kGrowing) {
+        return trees;
+    }
+    struct Spot {
+        std::int32_t d = 0;
+        TilePos at;
+    };
+    std::vector<Spot> spots;
+    for_catchment(map, *farm, cell, origin, [&](std::int32_t x, std::int32_t y, std::int32_t d) {
+        // Trees of the player's own land, young ones too; the demolition takes them down as a
+        // click of the player's would.
+        const MapCell& c = map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
+        const assets::BuildingType* b = c.empty() ? nullptr : buildings.by_sprite(c.sprite);
+        const City* city = c.city != MapCell::kNoCity ? world.city(island, c.city) : nullptr;
+        if (b != nullptr && b->kind == kind::kForest && crop_ware(buildings, *b) == ware::kTree && city != nullptr &&
+            city->owner == player) {
+            spots.push_back(Spot{d, TilePos{x, y}});
+        }
+    });
+    std::stable_sort(spots.begin(), spots.end(), [](const Spot& a, const Spot& b) { return a.d < b.d; });
+    trees.reserve(spots.size());
+    for (const Spot& s : spots) {
+        trees.push_back(s.at);
+    }
+    return trees;
+}
+
 std::optional<BuildOrder> plant_fields_order(const World& world, const assets::BuildingTable& buildings,
                                              PlayerId player, std::uint16_t island, TilePos origin, std::uint32_t field,
                                              std::uint32_t seed) {
@@ -3267,12 +3333,11 @@ std::optional<BuildOrder> plant_fields_order(const World& world, const assets::B
     const assets::BuildingType* farm = cell.empty() ? nullptr : buildings.by_sprite(cell.sprite);
     const assets::BuildingType* crop = buildings.by_id(field);
     if (farm == nullptr || crop == nullptr || cell.owner != player || farm->radius == 0 ||
-        farm->raw_ware < ware::kFirstField || farm->raw_ware > ware::kTree || farm->prod_kind == prod::kRipe ||
-        farm->prod_kind == prod::kGrowing || crop_ware(buildings, *crop) != farm->raw_ware) {
-        return std::nullopt;
+        farm->raw_ware < ware::kFirstField || farm->raw_ware > ware::kTree || farm->raw_ware == ware::kGrass ||
+        farm->prod_kind == prod::kRipe || farm->prod_kind == prod::kGrowing ||
+        crop_ware(buildings, *crop) != farm->raw_ware) {
+        return std::nullopt;  // a pasture's key clears its trees instead (pasture_clearing)
     }
-    const Catchment area = catchment_of(*farm, cell.rotation, origin);
-    const std::vector<std::uint8_t>& half = circle_table(area.radius);
     const bool clears_forest = farm->raw_ware != ware::kTree;
     struct Spot {
         std::int32_t d = 0;
@@ -3280,32 +3345,17 @@ std::optional<BuildOrder> plant_fields_order(const World& world, const assets::B
         std::int32_t y = 0;
     };
     std::vector<Spot> spots;
-    for (std::int32_t y = area.min().y; y < area.min().y + static_cast<std::int32_t>(area.height()); ++y) {
-        for (std::int32_t x = area.min().x; x < area.min().x + static_cast<std::int32_t>(area.width()); ++x) {
-            std::int32_t dx = x - area.centre.x;
-            std::int32_t dy = y - area.centre.y;
-            dx = dx > 0 ? dx - area.parity_x : -dx;
-            dy = dy > 0 ? dy - area.parity_y : -dy;
-            if (dy > area.radius || (area.radius > 1 && dx > half[static_cast<std::size_t>(dy)]) ||
-                !map.contains(x, y)) {
-                continue;
-            }
-            // Open ground, and forest cleared for a crop or pasture; a woodcutter keeps the trees
-            // that stand. Roads, meadows, the fields of other farms and buildings stay as they are.
-            const MapCell& c = map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
-            const assets::BuildingType* b = c.empty() ? nullptr : buildings.by_sprite(c.sprite);
-            const bool forest = b != nullptr && b->kind == kind::kForest && crop_ware(buildings, *b) == ware::kTree;
-            if (b == nullptr || (b->kind != kind::kGround && (!forest || !clears_forest))) {
-                continue;
-            }
-            // A pasture only clears the trees: its meadow grows back by itself, so new grass on
-            // open ground would just feed the animals for free.
-            if (farm->raw_ware == ware::kGrass && !forest) {
-                continue;
-            }
-            spots.push_back(Spot{dx * dx + dy * dy, x, y});
+    for_catchment(map, *farm, cell, origin, [&](std::int32_t x, std::int32_t y, std::int32_t d) {
+        // Open ground, and forest cleared for a crop; a woodcutter keeps the trees that stand.
+        // Roads, meadows, the fields of other farms and buildings stay as they are.
+        const MapCell& c = map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
+        const assets::BuildingType* b = c.empty() ? nullptr : buildings.by_sprite(c.sprite);
+        const bool forest = b != nullptr && b->kind == kind::kForest && crop_ware(buildings, *b) == ware::kTree;
+        if (b == nullptr || (b->kind != kind::kGround && (!forest || !clears_forest))) {
+            return;
         }
-    }
+        spots.push_back(Spot{d, x, y});
+    });
     std::stable_sort(spots.begin(), spots.end(), [](const Spot& a, const Spot& b) { return a.d < b.d; });
     BuildOrder order;
     order.player = player;
@@ -3328,20 +3378,6 @@ std::optional<BuildOrder> plant_fields_order(const World& world, const assets::B
         return v != nullptr ? v->id : field;
     };
     for (const Spot& s : spots) {
-        if (farm->raw_ware == ware::kGrass) {
-            // The tree gives way to the grass of the island's ground there, so that desert stays
-            // desert instead of turning into green meadow; to the bare ground where it grows none.
-            const MapCell& under = map.ground(static_cast<std::uint32_t>(s.x), static_cast<std::uint32_t>(s.y));
-            const assets::BuildingType* ground = under.empty() ? nullptr : buildings.by_sprite(under.sprite);
-            const assets::BuildingType* grass = ground != nullptr ? own_grass(buildings, *ground) : nullptr;
-            if (grass == nullptr && ground != nullptr && ground->kind == kind::kGround) {
-                grass = ground;
-            }
-            if (grass != nullptr) {
-                order.items.push_back(BuildItem{grass->id, s.x, s.y, 0, 0});
-            }
-            continue;
-        }
         order.items.push_back(BuildItem{variant(s.x, s.y), s.x, s.y, 0, 0});
     }
     return order;

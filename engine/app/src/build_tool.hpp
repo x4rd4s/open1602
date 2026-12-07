@@ -50,18 +50,21 @@ public:
     /// Turns the building (and a copied layout) by a quarter.
     void rotate(int step) noexcept;
     [[nodiscard]] std::uint8_t rotation() const noexcept { return m_rotation; }
-    /// Picks a building by its Id (the build menu); false if it is none the tool can place.
+    /// Picks a building by its Id (the build menu); false if it is none the tool can place. A drag
+    /// going on is dropped.
     bool select(std::uint32_t id) noexcept;
     /// Buildings with a door turn towards the nearest road (the build menu's switch 31023; off at
     /// the start of a game as in the original).
     void set_orient_to_road(bool on) noexcept { m_orient_to_road = on; }
     /// The History Edition's „Mehrfachplatzierung“, always on: a drag with a house lays them side
     /// by side over the dragged rectangle, from where the drag started; a drag with a pier lays one
-    /// on every tile of the straight line to the mouse. What does not fit is left out, and what
+    /// on every tile the mouse crossed (drag_to()) and on the way from the last of them to the
+    /// mouse, never two on a tile and at most 512. What does not fit is left out, and what
     /// cannot be paid for any more stays unbuilt (sim::plan_build).
     [[nodiscard]] bool multi_drag() const noexcept;
     /// Picks the first Kontor to found from a ship (the ship window's button 38017): its cargo
-    /// pays instead of the nearest ship's. False if there is no Kontor to place.
+    /// pays instead of the nearest ship's. False if there is no Kontor to place; else a drag going
+    /// on is dropped.
     bool select_kontor(std::uint32_t ship) noexcept;
 
     /// Where the mouse is (island tile), nullopt over the sea.
@@ -70,12 +73,13 @@ public:
         std::int32_t x = 0;
         std::int32_t y = 0;
     };
-    void press(const Spot& spot) noexcept;
+    void press(const Spot& spot);
+    /// The mouse moved during a drag to `spot` (nullopt: off the map or over the panel). A pier
+    /// drag keeps the tiles crossed on the way; after a gap or another island it goes on from the
+    /// next spot without joining it to the last. Other drags ignore it.
+    void drag_to(const std::optional<Spot>& spot);
     /// The mouse button is let go (the order went out): the next trees get new variants.
-    void release() noexcept {
-        m_drag_start.reset();
-        ++m_variant_seed;
-    }
+    void release() noexcept;
     [[nodiscard]] bool dragging() const noexcept { return m_drag_start.has_value(); }
     /// A field or forest being dragged out: its rectangle is shown hatched instead of the crops
     /// or trees (History Edition).
@@ -179,6 +183,8 @@ private:
     bool m_blueprint = false;
     std::optional<std::uint32_t> m_ship;  ///< the ship that founds, chosen in its window
     std::optional<Spot> m_drag_start;
+    std::vector<sim::TilePos> m_stroke;                   ///< the tiles a pier drag went over, in order
+    std::optional<sim::TilePos> m_stroke_end;             ///< where the mouse of the drag was last, nullopt after a gap
     std::optional<Layout> m_layout;                       ///< the copy tool's piece in hand
     std::optional<MoveHand> m_move;                       ///< the move tool's building in hand
     const assets::BuildingType* m_first_house = nullptr;  ///< what a copied or picked house is built as

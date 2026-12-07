@@ -399,15 +399,22 @@ std::size_t take_peaceful_neutrals(World& world, const assets::BuildingTable& bu
 /// which has no key and whose code is not known): the building at `origin` is a farm, plantation,
 /// pasture or woodcutter of `player`, and `field` is the field it harvests; the order puts that
 /// field on every tile of open ground in its catchment, the nearest first. A crop also goes on the
-/// forest there (building over it clears the trees); a pasture (`field` any grass) only clears the
-/// forest, young trees included, leaving the ground's grass; a woodcutter's trees only go on open
-/// ground, so the forest it fells stays. Roads and buildings are never touched. Building it
+/// forest there (building over it clears the trees); a woodcutter's trees only go on open ground,
+/// so the forest it fells stays. A pasture has no order here: its key takes its trees down
+/// (pasture_clearing). Roads and buildings are never touched. Building it
 /// places what fits and what the player can pay. Nothing if the building is not the player's or no
 /// farm. Trees take one of their variants per tile, drawn from `seed` and the tile, as the build
 /// tool's do.
 [[nodiscard]] std::optional<BuildOrder> plant_fields_order(const World& world, const assets::BuildingTable& buildings,
                                                            PlayerId player, std::uint16_t island, TilePos origin,
                                                            std::uint32_t field, std::uint32_t seed = 0);
+
+/// The key "Plant all farm fields" at a pasture (Open1602, feedback 21): the trees of its catchment
+/// on the player's land, young ones too, the nearest first, each to be demolished as the player
+/// would by hand (a DemolishOrder on its tile), so the ground comes back as after any felling.
+/// Empty if the building at `origin` is not a pasture of `player`.
+[[nodiscard]] std::vector<TilePos> pasture_clearing(const World& world, const assets::BuildingTable& buildings,
+                                                    PlayerId player, std::uint16_t island, TilePos origin);
 
 /// The climate of a package an island has (WorldIsland::climate) among `climates`
 /// (Balance::climates), nullptr for the original's.

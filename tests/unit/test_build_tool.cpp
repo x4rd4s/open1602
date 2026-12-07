@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The build tool: the building list, and the orders a click or a drag gives (engine/app/src/build_tool.hpp).
 
+#include <algorithm>
 #include <set>
 #include <tuple>
 
@@ -230,15 +231,150 @@ TEST_CASE("build tool: houses are dragged out side by side, piers along a line, 
     const auto row = tool.build_order(m.world, 0, {0, 5, 7});
     REQUIRE(row.has_value());
     CHECK(row->items.size() == 4);
-    // Piers go along the straight line to the mouse, not over a rectangle (History Edition).
+    // Piers go along the straight line to the mouse, not over a rectangle (History Edition), on
+    // every tile it crosses: no diagonal step past a corner.
     const auto slant = tool.build_order(m.world, 0, {0, 6, 9});
     REQUIRE(slant.has_value());
     at.clear();
     for (const sim::BuildItem& item : slant->items) {
         at.emplace_back(item.x, item.y);
     }
-    const std::vector<std::pair<std::int32_t, std::int32_t>> line{{2, 7}, {3, 8}, {4, 8}, {5, 9}, {6, 9}};
+    const std::vector<std::pair<std::int32_t, std::int32_t>> line{{2, 7}, {3, 7}, {3, 8}, {4, 8},
+                                                                  {5, 8}, {5, 9}, {6, 9}};
     CHECK(at == line);
+}
+
+namespace {
+
+std::vector<std::pair<std::int32_t, std::int32_t>> tiles_of(const std::optional<sim::BuildOrder>& order) {
+    std::vector<std::pair<std::int32_t, std::int32_t>> at;
+    if (order) {
+        for (const sim::BuildItem& item : order->items) {
+            at.emplace_back(item.x, item.y);
+        }
+    }
+    return at;
+}
+
+}  // namespace
+
+TEST_CASE("build tool: a pier drag keeps every tile the mouse went over, not only the line to it") {
+    const Map m;
+    app::BuildTool tool(m.buildings);
+    tool.set_mode(app::BuildTool::Mode::Build);
+    REQUIRE(tool.select(kPier));
+    // Down, then right, then back up: the corner the mouse turned at stays in the drag.
+    tool.press({0, 2, 2});
+    tool.drag_to(app::BuildTool::Spot{0, 2, 4});
+    tool.drag_to(app::BuildTool::Spot{0, 4, 4});
+    tool.drag_to(app::BuildTool::Spot{0, 4, 4});  // the same tile again adds nothing
+    const std::vector<std::pair<std::int32_t, std::int32_t>> hook{{2, 2}, {2, 3}, {2, 4}, {3, 4},
+                                                                  {4, 4}, {4, 3}, {4, 2}};
+    CHECK(tiles_of(tool.build_order(m.world, 0, {0, 4, 2})) == hook);
+    // The order is what the preview shows, in blueprints too.
+    const auto blueprints = tool.blueprint_order(m.world, 0, {0, 4, 2});
+    REQUIRE(blueprints.has_value());
+    REQUIRE(blueprints->items.size() == hook.size());
+    CHECK(blueprints->items.back().x == 4);
+    CHECK(blueprints->items.back().y == 2);
+    // Back over the way it came: no tile twice.
+    tool.drag_to(app::BuildTool::Spot{0, 4, 2});
+    tool.drag_to(app::BuildTool::Spot{0, 4, 4});
+    CHECK(tiles_of(tool.build_order(m.world, 0, {0, 2, 4})) == hook);
+
+    // Off the island (the sea, the panel or another island) and back: the two parts stay apart,
+    // nothing is laid over what the mouse did not cross.
+    tool.release();
+    CHECK(!tool.dragging());
+    tool.press({0, 1, 1});
+    tool.drag_to(app::BuildTool::Spot{0, 2, 1});
+    tool.drag_to(std::nullopt);
+    tool.drag_to(app::BuildTool::Spot{1, 5, 5});
+    tool.drag_to(app::BuildTool::Spot{0, 6, 1});
+    const std::vector<std::pair<std::int32_t, std::int32_t>> apart{{1, 1}, {2, 1}, {6, 1}, {7, 1}};
+    CHECK(tiles_of(tool.build_order(m.world, 0, {0, 7, 1})) == apart);
+
+    // Letting go, or another mode, forgets the way: the next drag starts anew.
+    tool.release();
+    tool.press({0, 9, 9});
+    CHECK(tiles_of(tool.build_order(m.world, 0, {0, 9, 10})) ==
+          (std::vector<std::pair<std::int32_t, std::int32_t>>{{9, 9}, {9, 10}}));
+    tool.drag_to(app::BuildTool::Spot{0, 12, 9});
+    tool.set_mode(app::BuildTool::Mode::Build);
+    CHECK(tiles_of(tool.build_order(m.world, 0, {0, 9, 10})) ==
+          (std::vector<std::pair<std::int32_t, std::int32_t>>{{9, 10}}));
+
+    // At most 512 tiles, as the original's drag list: a long drag to and fro over 30 x 30 tiles.
+    tool.press({0, 0, 0});
+    for (std::int32_t lap = 0; lap < 2; ++lap) {
+        for (std::int32_t y = 0; y < 30; ++y) {
+            tool.drag_to(app::BuildTool::Spot{0, y % 2 == 0 ? 29 : 0, y});
+            tool.drag_to(app::BuildTool::Spot{0, y % 2 == 0 ? 0 : 29, y});
+        }
+    }
+    const auto full = tool.build_order(m.world, 0, {0, 29, 29});
+    REQUIRE(full.has_value());
+    CHECK(full->items.size() == 512);
+    CHECK(full->items.front().x == 0);
+    CHECK(full->items.front().y == 0);
+}
+
+TEST_CASE("build tool: a pier drag through a corner takes both tiles beside it, whichever way it goes") {
+    const Map m;
+    app::BuildTool tool(m.buildings);
+    tool.set_mode(app::BuildTool::Mode::Build);
+    REQUIRE(tool.select(kPier));
+    tool.press({0, 0, 0});
+    const std::vector<std::pair<std::int32_t, std::int32_t>> down{{0, 0}, {1, 0}, {0, 1}, {1, 1},
+                                                                  {2, 1}, {1, 2}, {2, 2}};
+    CHECK(tiles_of(tool.build_order(m.world, 0, {0, 2, 2})) == down);
+    tool.release();
+    tool.press({0, 2, 2});
+    auto up = tiles_of(tool.build_order(m.world, 0, {0, 0, 0}));
+    auto sorted_down = down;
+    std::ranges::sort(up);
+    std::ranges::sort(sorted_down);
+    CHECK(up == sorted_down);
+    tool.release();
+    // The other diagonal, through motion as well.
+    tool.press({0, 2, 0});
+    tool.drag_to(app::BuildTool::Spot{0, 1, 1});
+    const std::vector<std::pair<std::int32_t, std::int32_t>> slant{{2, 0}, {1, 0}, {2, 1}, {1, 1},
+                                                                   {0, 1}, {1, 2}, {0, 2}};
+    CHECK(tiles_of(tool.build_order(m.world, 0, {0, 0, 2})) == slant);
+
+    // Picking another building drops the drag: its tiles do not come back with the pier.
+    REQUIRE(tool.select(kDwelling));
+    CHECK(!tool.dragging());
+    REQUIRE(tool.select(kPier));
+    CHECK(tiles_of(tool.build_order(m.world, 0, {0, 0, 2})) ==
+          (std::vector<std::pair<std::int32_t, std::int32_t>>{{0, 2}}));
+}
+
+TEST_CASE("build tool: only a pier drag follows the mouse; houses, fields and roads keep their shapes") {
+    const Map m;
+    app::BuildTool tool(m.buildings);
+    tool.set_mode(app::BuildTool::Mode::Build);
+    REQUIRE(tool.select(kField));
+    tool.press({0, 2, 2});
+    tool.drag_to(app::BuildTool::Spot{0, 9, 9});
+    CHECK(tool.build_order(m.world, 0, {0, 3, 3})->items.size() == 4);
+    tool.release();
+    REQUIRE(tool.select(kDwelling));
+    tool.press({0, 2, 2});
+    tool.drag_to(app::BuildTool::Spot{0, 9, 9});
+    CHECK(tool.build_order(m.world, 0, {0, 3, 3})->items.size() == 1);
+    tool.release();
+    REQUIRE(tool.select(kRoad));
+    tool.press({0, 2, 2});
+    tool.drag_to(app::BuildTool::Spot{0, 2, 9});
+    CHECK(tiles_of(tool.build_order(m.world, 0, {0, 4, 2})) ==
+          (std::vector<std::pair<std::int32_t, std::int32_t>>{{2, 2}, {3, 2}, {4, 2}}));
+    tool.release();
+    // A click with a pier: one.
+    REQUIRE(tool.select(kPier));
+    CHECK(tiles_of(tool.build_order(m.world, 0, {0, 5, 5})) ==
+          (std::vector<std::pair<std::int32_t, std::int32_t>>{{5, 5}}));
 }
 
 TEST_CASE("build tool: trees keep their variants during a drag") {

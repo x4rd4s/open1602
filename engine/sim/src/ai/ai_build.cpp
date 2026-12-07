@@ -324,9 +324,13 @@ void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int
     const assets::BuildingType* growing = growing_record(m_buildings, *ripe);
     const assets::BuildingType* base = growing != nullptr ? growing : ripe;
     const std::vector<std::uint8_t> circle = circle_half_widths(radius);
+    // Open1602 (feedback 21, K1): an improved computer's pasture clears the trees of its whole
+    // catchment as the key "Plant all farm fields" does (clear_pasture), not only those of the rings
+    // where the island grows grass of its own.
+    const bool pasture = field_ware == ware::kGrass && !classic();
     std::vector<WoodReach> woods;
     if (field_ware != ware::kTree) {
-        woods = woodcutters_near(p, x0, y0, x1, y1, rings_n);
+        woods = woodcutters_near(p, x0, y0, x1, y1, pasture ? std::max<std::int32_t>(rings_n, radius) : rings_n);
     }
     std::vector<BuildItem> items;
     std::int32_t felled = 0;  // for the log: trees in a woodcutter's reach taken, ground marks
@@ -349,7 +353,8 @@ void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int
         }
         for (const auto& [x, y] : ring) {
             const Tile tl = tile(p.island, x, y);
-            if (!tl.valid() || tl.city != p.city || tl.ware == field_ware || !tl.origin) {
+            if (!tl.valid() || tl.city != p.city || tl.ware == field_ware || !tl.origin ||
+                (pasture && tl.ware == ware::kTree)) {
                 continue;
             }
             const std::int32_t dx = std::max({x0 - x, 0, x - x1});
@@ -396,17 +401,48 @@ void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int
             }
         }
     }
+    const std::int32_t cleared = pasture ? clear_pasture(p, x0, y0, woods, fell, felled) : 0;
     const std::size_t want = items.size();
     const std::int64_t before = player(p).money;
     const std::size_t placed = build(p, std::move(items), false);
     // Only what was placed: the sweep repeats the attempts that place nothing.
-    if (!classic() && placed != 0) {
+    if (!classic() && (placed != 0 || cleared != 0)) {
         log(p,
-            "fields at %d,%d ware %u: %zu of %zu placed, %d trees in a woodcutter's reach, %d on ground marks, gold "
-            "%lld",
-            x0, y0, unsigned{field_ware}, placed, want, felled, marks,
+            "fields at %d,%d ware %u: %zu of %zu placed, %d trees cleared, %d trees in a woodcutter's reach, %d on "
+            "ground marks, gold %lld",
+            x0, y0, unsigned{field_ware}, placed, want, cleared, felled, marks,
             static_cast<long long>(before - player(p).money));
     }
+}
+
+std::int32_t Engine::clear_pasture(AiPlayer& p, std::int32_t x, std::int32_t y, const std::vector<WoodReach>& woods,
+                                   std::int32_t& fell, std::int32_t& felled) {
+    // What the key "Plant all farm fields" at the pasture does (pasture_clearing): every tree of
+    // its catchment, young ones too, nearest first, demolished as a click of the player's would,
+    // so the ground comes back as after any felling. Trees in reach of the city's own woodcutters
+    // stay, as fill_fields leaves them, but for the `fell` the pasture lacks.
+    // ai-view: eigen: the trees of its own pasture's catchment
+    const std::vector<TilePos> trees = pasture_clearing(m_world, m_buildings, p.player, p.island, TilePos{x, y});
+    std::int32_t cleared = 0;
+    for (const TilePos& at : trees) {
+        if (tile(p.island, at.x, at.y).city != p.city) {
+            continue;
+        }
+        if (in_wood_reach(woods, at.x, at.y)) {
+            if (fell <= 0) {
+                continue;
+            }
+            --fell;
+            ++felled;
+        }
+        DemolishOrder order;
+        order.player = p.player;
+        order.island = p.island;
+        order.from = at;
+        order.to = at;
+        cleared += execute(order).demolished != 0 ? 1 : 0;
+    }
+    return cleared;
 }
 
 // ---------------------------------------------------------------------------------------------

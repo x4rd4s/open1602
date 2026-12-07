@@ -2172,6 +2172,64 @@ TEST_CASE("ai: a farm leaves the trees of the city's woodcutter standing (S-122)
     CHECK(fields <= 14);  // the original plants 39 of them at once
 }
 
+TEST_CASE("ai: a pasture demolishes the trees of its catchment as the key \"plant all farm fields\" does") {
+    // Feedback 21, K1: the computers' sheep and cattle farms stood in the wood. Since feedback 19
+    // their grass only went where the island's ground beneath grows grass, and the island's own
+    // forest has none beneath it (its loader puts the forest in the ground layer), so the trees
+    // stayed and the animals had nothing to graze; the original's computers plant meadow over them.
+    // Improved computers now demolish them as the key F does, as a player would by hand (the felled
+    // forest leaves meadow), the trees of the city's own woodcutter only as far as the pasture lacks
+    // grass.
+    const auto trees_left = [](bool woodcutter, sim::Rules rules) {
+        Game g;
+        g.buildings = make_buildings(
+            // A cattle farm grazing grass (52) within 3 tiles, a woodcutter, and the meadow.
+            "  @Nummer: 13\n  Id: 20597\n  Kind: 14\n  Gfx: 30\n  Size: 2, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 4\n    Ware: 9\n    Rohstoff: 52\n    Rohmenge: 1\n"
+            "    Prodmenge: 1\n    Maxlager: 4\n    Interval: 20\n    Radius: 3\n  EndObj\n"
+            "  @Nummer: 14\n  Id: 20701\n  Kind: 14\n  Gfx: 40\n  Size: 2, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 2\n    Ware: 23\n    Rohstoff: 53\n    Rohmenge: 1\n"
+            "    Prodmenge: 1\n    Maxlager: 4\n    Interval: 20\n    Radius: 5\n  EndObj\n"
+            "  @Nummer: 15\n  Id: 22722\n  Kind: 11\n  Gfx: 50\n  Size: 1, 1\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 9\n    Ware: 52\n  EndObj\n");
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        found_city(g, s, 5'000);  // the Kontor at 44,16, a road west along row 17
+        sim::BuildOrder order;
+        order.player = kComputer;
+        order.island = 1;
+        order.items = {{20597, 40, 18, 0, 0}};
+        if (woodcutter) {
+            order.items.push_back({20701, 37, 18, 0, 0});
+        }
+        REQUIRE(sim::execute_build(g.world, g.buildings, order, {}, nullptr).placed == order.items.size());
+        run(s, 60'000);
+        const sim::IslandMap& map = g.world.islands()[1].map;
+        const sim::Catchment area = sim::catchment_of(*g.buildings.by_id(20597), 0, {40, 18});
+        const std::vector<std::uint8_t>& half = sim::circle_table(area.radius);
+        std::size_t trees = 0;
+        for (std::int32_t y = area.min().y; y < area.min().y + static_cast<std::int32_t>(area.height()); ++y) {
+            for (std::int32_t x = area.min().x; x < area.min().x + static_cast<std::int32_t>(area.width()); ++x) {
+                std::int32_t dx = x - area.centre.x;
+                std::int32_t dy = y - area.centre.y;
+                dx = dx > 0 ? dx - area.parity_x : -dx;
+                dy = dy > 0 ? dy - area.parity_y : -dy;
+                if (dy > area.radius || dx > half[static_cast<std::size_t>(dy)]) {
+                    continue;
+                }
+                const sim::MapCell& c = map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
+                const assets::BuildingType* b = c.empty() ? nullptr : g.buildings.by_sprite(c.sprite);
+                if (b != nullptr && b->id == kTree) {
+                    ++trees;
+                }
+            }
+        }
+        return trees;
+    };
+    CHECK(trees_left(false, sim::Rules{}) == 0);
+    // Beside a woodcutter it fells no more of the woodcutter's trees than it lacks grass (14).
+    CHECK(trees_left(true, sim::Rules{}) > 0);
+}
+
 TEST_CASE("ai: a farm without room for its fields moves where moving is allowed (Rules::moving)") {
     // A tobacco plantation by the Kontor's road, the wood in its reach flooded: the sweep finds no
     // room for its fields, the wood north of the road has it. Improved computers move it to a site of their farm task;
