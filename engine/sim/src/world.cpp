@@ -691,19 +691,29 @@ PlayerId first_human_player(const World& world) noexcept {
     return kNoPlayer;
 }
 
+PlayerId playing_human(const World& world) noexcept {
+    const auto& players = world.players();
+    for (std::size_t i = 0; i < players.size() && i < kNoPlayer; ++i) {
+        if (players[i].role == PlayerRole::Human && players[i].active()) {
+            return static_cast<PlayerId>(i);
+        }
+    }
+    return kNoPlayer;
+}
+
 PlayerId take_single_player(World& world, std::uint64_t owner) {
     const auto& players = world.players();
     PlayerId own = kNoPlayer;
     if (owner != 0) {
         for (std::size_t i = 0; i < players.size() && i < kNoPlayer; ++i) {
-            if (players[i].role == PlayerRole::Human && players[i].owner == owner) {
+            if (players[i].role == PlayerRole::Human && players[i].active() && players[i].owner == owner) {
                 own = static_cast<PlayerId>(i);
                 break;
             }
         }
     }
     if (own == kNoPlayer) {
-        own = first_human_player(world);
+        own = playing_human(world);
     }
     if (own != kNoPlayer) {
         take_player(world, own, owner);
