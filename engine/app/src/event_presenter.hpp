@@ -126,8 +126,10 @@ public:
                                                      const std::vector<sim::VolcanoEvent>& events) const;
     /// What building and demolishing did, in the log.
     void command_results(const std::vector<sim::CommandResult>& results) const;
-    /// A rival founded a city (MELDUNG 0x0E, its icon in the rival's colour).
-    [[nodiscard]] std::vector<Notice> construction_events(const sim::World& world, sim::PlayerId local,
+    /// A rival founded a city (MELDUNG 0x0E, its icon in the rival's colour; at the island only where
+    /// `vision` says the local player explored the city's Kontor).
+    [[nodiscard]] std::vector<Notice> construction_events(const sim::World& world, const sim::Vision& vision,
+                                                          sim::PlayerId local,
                                                           const std::vector<sim::ConstructionEvent>& events) const;
     /// Offers, treaties and broken peace (MELDUNG 0x4D..0x52), a computer's answer to a founding (0x49..0x4B).
     /// Open1602 also tells, in the status bar only, when two other players go to war or make peace

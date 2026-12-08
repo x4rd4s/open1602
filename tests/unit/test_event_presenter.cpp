@@ -22,6 +22,7 @@ constexpr sim::PlayerId kRival = 1;
 /// Two players, an island at (100, 50) with a city of each.
 struct Game {
     sim::World world{300, 200};
+    sim::Vision vision;  // the whole map visible
     app::EventPresenter presenter{
         [](const sim::Player& p, sim::PlayerId id) { return "player " + std::to_string(id) + " " + p.name; }};
 
@@ -256,12 +257,39 @@ TEST_CASE("event presenter: a rival's new city shows in the rival's colour, an o
     founded.city = 1;  // the rival's
     sim::ConstructionEvent own = founded;
     own.city = 0;
-    const auto notices = g.presenter.construction_events(g.world, kMe, {own, founded});
+    const auto notices = g.presenter.construction_events(g.world, g.vision, kMe, {own, founded});
     REQUIRE(notices.size() == 1);
     const app::Announcement* a = announcement(notices[0]);
     CHECK(a->message == 0x0E);
     CHECK(a->about == std::optional<sim::PlayerId>(kRival));
     CHECK((a->tile == std::make_pair(110.0, 55.0)));  // the island's middle
+}
+
+TEST_CASE("event presenter: a rival's new city on an unexplored island gives no spot to jump to") {
+    Game g;
+    REQUIRE(g.world.add_island(sim::WorldIsland{assets::IslandHeader{}, sim::IslandMap(20, 10), 200, 100}).ok());
+    sim::City c;
+    c.island = 1;
+    c.owner = kRival;
+    c.name = "Far";
+    g.world.add_city(c);
+    g.vision.reset(g.world, sim::MapVisibility::Explored);
+    sim::ConstructionEvent founded;
+    founded.kind = sim::ConstructionEvent::Kind::CityFounded;
+    founded.island = 1;
+    founded.city = 0;
+    founded.x = 5;
+    founded.y = 4;
+    const auto unexplored = g.presenter.construction_events(g.world, g.vision, kMe, {founded});
+    REQUIRE(unexplored.size() == 1);
+    CHECK(announcement(unexplored[0])->message == 0x0E);
+    CHECK(!announcement(unexplored[0])->tile.has_value());
+
+    g.world.island(1).discover(kMe);
+    g.vision.reset(g.world, sim::MapVisibility::Explored);  // a discovered island counts as known
+    const auto known = g.presenter.construction_events(g.world, g.vision, kMe, {founded});
+    REQUIRE(known.size() == 1);
+    CHECK((announcement(known[0])->tile == std::make_pair(210.0, 105.0)));
 }
 
 TEST_CASE("event presenter: the pirates' new nest is not announced") {
@@ -273,7 +301,7 @@ TEST_CASE("event presenter: the pirates' new nest is not announced") {
     founded.kind = sim::ConstructionEvent::Kind::CityFounded;
     founded.island = 0;
     founded.city = 1;  // the pirates'
-    CHECK(g.presenter.construction_events(g.world, kMe, {founded}).empty());
+    CHECK(g.presenter.construction_events(g.world, g.vision, kMe, {founded}).empty());
 }
 
 TEST_CASE("event presenter: an own defeat plays its video directly, the defeat videos alternate") {
@@ -491,13 +519,13 @@ TEST_CASE("event presenter: a treasure is announced at its tile, to the builder 
     found.money = 1000;
     sim::ConstructionEvent theirs = found;
     theirs.player = kRival;
-    const auto notices = g.presenter.construction_events(g.world, kMe, {theirs, found});
+    const auto notices = g.presenter.construction_events(g.world, g.vision, kMe, {theirs, found});
     REQUIRE(notices.size() == 1);
     const app::Announcement* a = announcement(notices[0]);
     REQUIRE(a != nullptr);
     CHECK(a->message == 0x2E);  // „Ein vergrabener Schatz wurde entdeckt!“
     CHECK((a->tile == std::make_pair(104.0, 53.0)));
-    CHECK(g.presenter.construction_events(g.world, kRival, {found}).empty());
+    CHECK(g.presenter.construction_events(g.world, g.vision, kRival, {found}).empty());
 }
 
 TEST_CASE("event presenter: the seller of a ship is told who bought it") {

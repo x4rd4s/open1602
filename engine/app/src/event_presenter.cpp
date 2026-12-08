@@ -468,7 +468,8 @@ void EventPresenter::command_results(const std::vector<sim::CommandResult>& resu
     }
 }
 
-std::vector<Notice> EventPresenter::construction_events(const sim::World& world, sim::PlayerId local,
+std::vector<Notice> EventPresenter::construction_events(const sim::World& world, const sim::Vision& vision,
+                                                        sim::PlayerId local,
                                                         const std::vector<sim::ConstructionEvent>& events) const {
     std::vector<Notice> out;
     for (const sim::ConstructionEvent& e : events) {
@@ -493,8 +494,16 @@ std::vector<Notice> EventPresenter::construction_events(const sim::World& world,
             const bool pirates = founder != nullptr && world.behaviour(*founder) == sim::FactionBehaviour::Pirates;
             if (c->owner != local && !pirates && e.island < world.islands().size()) {
                 const sim::WorldIsland& i = world.islands()[e.island];
-                out.emplace_back(
-                    announce(0x0E, std::make_pair(i.x + i.map.width() / 2.0, i.y + i.map.height() / 2.0), c->owner));
+                // Open1602: a city where the local player has not explored the map gives no spot to
+                // jump to, so the message does not show where it lies.
+                const bool explored = e.x < 0 || e.y < 0 ||
+                                      vision.explored(world, local, i.x + static_cast<std::uint32_t>(e.x),
+                                                      i.y + static_cast<std::uint32_t>(e.y));
+                out.emplace_back(announce(
+                    0x0E,
+                    explored ? std::optional(std::make_pair(i.x + i.map.width() / 2.0, i.y + i.map.height() / 2.0))
+                             : std::nullopt,
+                    c->owner));
             }
         }
     }
