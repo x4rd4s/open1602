@@ -2128,7 +2128,9 @@ TEST_CASE("ai: a farm leaves the trees of the city's woodcutter standing (S-122)
     // their grass. Open1602's improved computer still fells as many of them as the plantation lacks
     // fields (14), nearest first: trees amid the fields keep the farmer from the fields behind them
     // (feedback 19).
-    const auto fields_in_reach = [] {
+    // Feedback 22: no more than the woodcutter spares of the 14 trees it needs; with a few trees
+    // only, the new fields felled them all and the woodcutter stood amid fields.
+    const auto fields_in_reach = [](bool sparse, std::size_t& trees) {
         Game g;
         g.buildings = make_buildings(
             // Woodcutter, tobacco plantation, a tobacco field growing and ripe.
@@ -2144,6 +2146,21 @@ TEST_CASE("ai: a farm leaves the trees of the city's woodcutter standing (S-122)
             "  Objekt: HAUS_PRODTYP\n    Kind: 9\n    Ware: 46\n  EndObj\n");
         sim::Simulation s(g.world, g.buildings, g.figures);
         found_city(g, s, 5'000);  // the Kontor at 44,16, a road west along row 17
+        if (sparse) {
+            // 24 trees left in the wood, in reach of both: three rows north of the road.
+            sim::IslandMap& m = g.world.island(1).map;
+            for (std::uint32_t y = 0; y < 50; ++y) {
+                for (std::uint32_t x = 32; x <= 43; ++x) {
+                    const sim::MapCell c = m.top(x, y);
+                    const assets::BuildingType* b = c.empty() ? nullptr : g.buildings.by_sprite(c.sprite);
+                    if (b != nullptr && b->id == kTree && !(x >= 36 && y >= 14 && y <= 16)) {
+                        REQUIRE(m.place(*g.buildings.by_id(kGround), static_cast<std::int32_t>(x),
+                                        static_cast<std::int32_t>(y), 0, 0, c.owner, c.city)
+                                    .ok());
+                    }
+                }
+            }
+        }
         sim::BuildOrder order;
         order.player = kComputer;
         order.island = 1;
@@ -2163,13 +2180,20 @@ TEST_CASE("ai: a farm leaves the trees of the city's woodcutter standing (S-122)
                 if (dx <= circle[static_cast<std::size_t>(dy)] && b != nullptr && (b->id == 20703 || b->id == 20704)) {
                     ++fields;
                 }
+                if (dx <= circle[static_cast<std::size_t>(dy)] && b != nullptr && b->id == kTree) {
+                    ++trees;
+                }
             }
         }
         return fields;
     };
-    const std::size_t fields = fields_in_reach();
+    std::size_t trees = 0;
+    const std::size_t fields = fields_in_reach(false, trees);
     CHECK(fields > 0);
     CHECK(fields <= 14);  // the original plants 39 of them at once
+    trees = 0;
+    (void)fields_in_reach(true, trees);
+    CHECK(trees >= 14);
 }
 
 TEST_CASE("ai: a pasture demolishes the trees of its catchment as the key \"plant all farm fields\" does") {

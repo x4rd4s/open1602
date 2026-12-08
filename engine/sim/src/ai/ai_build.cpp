@@ -370,6 +370,28 @@ void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int
     if (field_ware != ware::kTree) {
         woods = woodcutters_near(p, x0, y0, x1, y1, pasture ? std::max<std::int32_t>(rings_n, radius) : rings_n);
     }
+    // Open1602 (feedback 22): an improved computer's crop fells a tree in a woodcutter's reach only
+    // while each woodcutter that reaches it keeps the trees it needs (fields_needed), as a
+    // woodcutter takes only the meadow a pasture spares; new farms felled the whole forest of a
+    // woodcutter, which then stood amid fields with nothing to cut.
+    std::vector<std::int32_t> wood_spare;
+    for (const WoodReach& r : classic() ? std::vector<WoodReach>{} : woods) {
+        std::int32_t trees = 0;
+        rings(p, RingFilter::Own, r.x0, r.y0, r.x1, r.y1, r.radius,
+              [&](const Tile& o, std::int32_t, std::int32_t, std::int32_t) { trees += o.ware == ware::kTree ? 1 : 0; });
+        const Tile cutter = tile(p.island, r.x0, r.y0);
+        wood_spare.push_back(cutter.valid() ? trees - fields_needed(*cutter.type) : 0);
+    }
+    const auto woods_spare = [&](std::int32_t x, std::int32_t y) {
+        bool spare = true;
+        for (std::size_t i = 0; i < wood_spare.size(); ++i) {
+            spare = spare && (wood_spare[i] > 0 || !in_wood_reach({woods[i]}, x, y));
+        }
+        for (std::size_t i = 0; spare && i < wood_spare.size(); ++i) {
+            wood_spare[i] -= in_wood_reach({woods[i]}, x, y) ? 1 : 0;
+        }
+        return spare;
+    };
     // Open1602 (feedback 21): an improved woodcutter plants nothing a pasture of its city would
     // fell; a pasture left short felled the trees again in the same sweep, round after round, the
     // woodcutter paying for each tree.
@@ -435,7 +457,7 @@ void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int
                 continue;
             }
             if (tl.ware == ware::kTree && in_wood_reach(woods, x, y)) {
-                if (classic() || fell <= 0) {
+                if (classic() || fell <= 0 || !woods_spare(x, y)) {
                     continue;
                 }
                 --fell;
