@@ -2057,6 +2057,14 @@ TEST_CASE("selection panels: a spectator sees what a castle trains and a shipyar
     CHECK(&w->panel() == page);
     CHECK(!w->panel().selected(39018));
     CHECK(out.empty());
+
+    // A natives' warrior hut opens no window: its warriors have no icons (feedback 22).
+    std::vector<sim::Player> players = t.world.players();
+    players.resize(std::max<std::size_t>(players.size(), 7));
+    sim::make_neutral(players[6], sim::faction::kNatives);
+    t.world.set_players(players);
+    t.world.city(0, 3)->owner = 6;
+    CHECK(panels.panel_for(castle, c) == nullptr);
 }
 
 TEST_CASE("selection panels: a full castle fades its train button, a paused shipyard its ship and progress") {
