@@ -3441,8 +3441,9 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
         // Open1602 (feedback 22): soldiers on an island without a city of their own's, with nothing
         // there they can walk to, go for no enemy soldier they cannot reach either (across a river
         // they stood for good, an order every few seconds): a ship fetches them (fetch_stranded).
-        const bool own_city = std::ranges::any_of(
-            m_world.cities(), [&](const City& c) { return c.owner == a.player && c.island == island; });
+        const bool own_city =
+            std::ranges::any_of(m_world.cities(),  // ai-view: eigen: its own cities
+                                [&](const City& c) { return c.owner == a.player && c.island == island; });
         const bool strand = rivals() && !own_city;
         std::vector<std::uint8_t> reach;
         if (strand) {
@@ -3451,18 +3452,16 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
         const WorldIsland& isl = island_of(island);
         const auto rw = static_cast<std::int32_t>(isl.map.width());
         const auto rh = static_cast<std::int32_t>(isl.map.height());
+        const auto reached_at = [&](std::int32_t x, std::int32_t y) {
+            return x >= 0 && y >= 0 && x < rw && y < rh &&
+                   reach[static_cast<std::size_t>(y) * static_cast<std::size_t>(rw) + static_cast<std::size_t>(x)] != 0;
+        };
+        // On a tile they reach or next to one.
         const auto reached = [&](const Soldier& o) {
-            constexpr std::array<std::pair<std::int32_t, std::int32_t>, 5> kNear = {
-                {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
             const std::int32_t x = o.cell_x() / 2 - static_cast<std::int32_t>(isl.x);
             const std::int32_t y = o.cell_y() / 2 - static_cast<std::int32_t>(isl.y);
-            return std::ranges::any_of(kNear, [&](const std::pair<std::int32_t, std::int32_t>& d) {
-                const std::int32_t nx = x + d.first;
-                const std::int32_t ny = y + d.second;
-                return nx >= 0 && ny >= 0 && nx < rw && ny < rh &&
-                       reach[static_cast<std::size_t>(ny) * static_cast<std::size_t>(rw) +
-                             static_cast<std::size_t>(nx)] != 0;
-            });
+            return reached_at(x, y) || reached_at(x + 1, y) || reached_at(x - 1, y) || reached_at(x, y + 1) ||
+                   reached_at(x, y - 1);
         };
         for (const Soldier& o : m_world.soldiers()) {
             if (o.island != island || o.away() || std::find(enemies.begin(), enemies.end(), o.owner) == enemies.end()) {
@@ -3506,7 +3505,8 @@ void Engine::fetch_stranded(AiPlayer& a, std::uint16_t island, const std::vector
     // target gone), stood there for good. As a player does, a ship fetches them; at home it unloads
     // them (troops_home). One ship for each island at a time: the free one nearest to them.
     if (std::ranges::any_of(a.ships, [&](const ShipNote& n) {
-            return n.mission == kMissionFetch && n.param == island && m_world.ship(n.id) != nullptr;
+            return n.mission == kMissionFetch && n.param == island &&
+                   m_world.ship(n.id) != nullptr;  // ai-view: eigen: its own ship
         })) {
         return;
     }
@@ -3552,7 +3552,7 @@ void Engine::fetch_aboard(AiPlayer& p, Ship& s, ShipNote& n) {
     order.target = Target::other_ship(s.id);
     bool walking = false;
     std::uint32_t room = free_holds(s);
-    for (const Soldier& u : m_world.soldiers()) {
+    for (const Soldier& u : m_world.soldiers()) {  // ai-view: eigen: its own soldiers
         if (u.owner != p.player || u.island != island || u.away()) {
             continue;
         }

@@ -23,6 +23,8 @@ kMineOffsets | engine/sim/src/ai/ai_build.cpp | derived from: the six mine place
 kMissionLanding | engine/sim/src/ai/ai_state.hpp | derived from: the existing ship mission 7 (troops aboard, sailing to the beach) that plan_landing sends, named
 kMissionBreach | engine/sim/src/ai/ai_state.hpp | derived from: the next free ship mission number after 10 (explore), for the breach
 11 | engine/sim/src/ai/ai_state.hpp | derived from: kMissionBreach, the next free ship mission number after 10 (explore)
+kMissionFetch | engine/sim/src/ai/ai_state.hpp | derived from: the next free ship mission number after kMissionBreach = 11, for fetching stranded soldiers
+12 | engine/sim/src/ai/ai_state.hpp | derived from: kMissionFetch, the next free ship mission number after kMissionBreach = 11
 kFewSoldiers | engine/sim/src/ai/ai_state.hpp | derived from: the existing attack threshold of case 5 (aboard > 3, else "too few soldiers"), named
 2 | engine/sim/src/ai/ai_logistics.cpp | derived from: need_tower's and need_castle's limit of two attempts per slot (s.attempts >= 2), which cannons_kept mirrors
 kLandingHolds | engine/sim/src/ai/ai_engine.hpp | derived from: best_armed_ship's test of a ship that takes a landing party (free holds plus soldiers aboard at least 3), now shared with landing_ship_cost

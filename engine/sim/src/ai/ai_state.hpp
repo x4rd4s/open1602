@@ -420,7 +420,7 @@ struct AttackPlan {
 /// Open1602: ship missions by name where improved computers' code needs them (ShipNote::mission).
 inline constexpr std::uint8_t kMissionLanding = 7;  ///< troops aboard, sailing to the beach
 inline constexpr std::uint8_t kMissionBreach = 11;  ///< shooting a gap into a walled coast
-inline constexpr std::uint8_t kMissionFetch = 12;  ///< fetching soldiers stranded on an island (param)
+inline constexpr std::uint8_t kMissionFetch = 12;   ///< fetching soldiers stranded on an island (param)
 /// An attack sails with more soldiers aboard than this, else it is called off.
 inline constexpr std::uint32_t kFewSoldiers = 3;
 

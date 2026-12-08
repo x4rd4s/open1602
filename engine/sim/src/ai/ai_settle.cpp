@@ -915,9 +915,10 @@ void Engine::task_settle_site(AiPlayer& p) {
                 // one tile wide comes after every other site. Its ships and the traders' wait on each
                 // other there, and the city starves of its trade (a computer at 243 inhabitants
                 // after 19 hours). Only where nothing else is left, as behind a spit (V1).
-                const bool wide = !classic() && wide_sea_joined(island)[static_cast<std::size_t>(water.second) *
-                                                                             static_cast<std::size_t>(w) +
-                                                                         static_cast<std::size_t>(water.first)] != 0;
+                const bool wide =
+                    !classic() &&
+                    wide_sea_joined(island)[static_cast<std::size_t>(water.second) * static_cast<std::size_t>(w) +
+                                            static_cast<std::size_t>(water.first)] != 0;
                 // Land behind the Kontor, away from the water side.
                 const std::uint8_t inland = static_cast<std::uint8_t>((item.rotation + 2U) & 3U);
                 const std::int32_t cx = item.x + static_cast<std::int32_t>(fw) / 2;
