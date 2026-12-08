@@ -3296,7 +3296,7 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
                                        : std::numeric_limits<std::int32_t>::max();
             return std::pair{natives, d};
         };
-        std::ranges::stable_sort(hostiles, [&](const City* a, const City* b) { return rank(a) < rank(b); });
+        std::ranges::stable_sort(hostiles, [&](const City* l, const City* r) { return rank(l) < rank(r); });
     }
     for (const City* hc : hostiles) {
         const City& c = *hc;

@@ -409,7 +409,8 @@ TEST_CASE("data: twelve computers plant no sea into the land and leave gold to t
                     if (!quarry || quarry->type->prod_kind != assets::prod::kQuarry) {
                         continue;
                     }
-                    for (const auto [dx, dy] : {std::pair{-1, 0}, std::pair{1, 0}, std::pair{0, -1}, std::pair{0, 1}}) {
+                    for (const auto& [dx, dy] :
+                         {std::pair{-1, 0}, std::pair{1, 0}, std::pair{0, -1}, std::pair{0, 1}}) {
                         const auto rock = sim::building_at(world, s.buildings, i, {x + dx, y + dy});
                         n += rock && rock->type->kind == assets::kind::kRock &&
                                      std::ranges::any_of(isl.header.deposits,
