@@ -22,6 +22,7 @@
 #include "o1602/sim/save_game.hpp"
 #include "o1602/sim/savegame_writer.hpp"
 #include "o1602/sim/simulation.hpp"
+#include "o1602/sim/world_plan.hpp"
 
 using namespace o1602;
 
@@ -360,6 +361,45 @@ TEST_CASE("data: the computers of a new endless game stay sound over three game 
         report(*first, *second);
     }
     CHECK(*first == *second);
+}
+
+TEST_CASE("data: the computers plant no sea into the land of a twelve-player game (feedback 22)") {
+    // A farm task that a second building task took over built the second's fisher's hut and
+    // planted its raw material, fish, as fields: open sea amid the land. Seed 1 did so after 121
+    // game minutes.
+    const Setup s = setup_or_skip();
+    sim::NewGameOptions o;
+    o.difficulty = 1;
+    o.name = "Test";
+    o.world.seed = 1;
+    o.world.guarantee_resources = true;
+    o.custom = sim::settings_for_players(12);
+    auto made = sim::start_new_game(s.game, s.buildings, s.text, o);
+    REQUIRE(made.ok());
+    sim::World world = std::move(made).value();
+    sim::Simulation sim(world, s.buildings, s.figures);
+    for (sim::PlayerId p = sim::first_human_player(world); p != sim::kNoPlayer; p = sim::first_human_player(world)) {
+        REQUIRE(sim.execute(sim::PlayerControl{p, true}).accepted);
+    }
+    const auto sea = [&](const sim::MapCell& c) {
+        const assets::BuildingType* b = c.empty() ? nullptr : s.buildings.by_sprite(c.sprite);
+        return b != nullptr && (b->kind == assets::kind::kSea || b->kind == assets::kind::kSurf ||
+                                b->kind == assets::kind::kSurfCorner);
+    };
+    const auto sea_on_land = [&] {
+        std::size_t n = 0;
+        for (const sim::WorldIsland& isl : world.islands()) {
+            for (std::uint32_t y = 0; y < isl.map.height(); ++y) {
+                for (std::uint32_t x = 0; x < isl.map.width(); ++x) {
+                    n += sea(isl.map.top(x, y)) && !sea(isl.map.ground(x, y)) ? 1U : 0U;
+                }
+            }
+        }
+        return n;
+    };
+    const std::size_t before = sea_on_land();
+    run_minutes(sim, 130);
+    CHECK(sea_on_land() == before);
 }
 
 TEST_CASE("data: the computer of the tutorial stays as it is; the flag survives saving") {

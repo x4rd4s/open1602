@@ -823,6 +823,17 @@ void Engine::run_task(AiPlayer& p) {
 // ---------------------------------------------------------------------------------------------
 // Task stack
 
+namespace {
+
+/// Whether `task` works on the player's one site search and reservation (start_search, reserve):
+/// the building tasks, as the dispatcher above runs them, and the Kontor upgrade.
+bool holds_search(std::uint8_t task) noexcept {
+    return task == kClaimLand || (task >= kOwnPublicFirst && task <= kOwnPublicLast) ||
+           (task >= kWoodcutter && task <= kDenkmal && task != kPaving && task != kAbandon);
+}
+
+}  // namespace
+
 std::uint8_t Engine::top(const AiPlayer& p) const {
     return p.stack.empty() ? std::uint8_t{kRoot} : p.stack.back();
 }
@@ -845,6 +856,13 @@ bool Engine::push(AiPlayer& p, std::uint8_t task, bool force) {
         return false;
     }
     if (std::find(p.stack.begin(), p.stack.end(), task) != p.stack.end()) {
+        return false;
+    }
+    // Open1602: one building task at a time. A second one pushed while the first waits below it
+    // takes over the search and reservation, and the first then builds the second's building at the
+    // second's site: a farm task built a fisher's hut and planted its fish, sea, into the land
+    // around it.
+    if (!classic() && holds_search(task) && std::ranges::any_of(p.stack, holds_search)) {
         return false;
     }
     p.stack.push_back(task);

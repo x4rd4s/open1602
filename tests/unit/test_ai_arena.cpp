@@ -675,8 +675,9 @@ TEST_CASE("ai arena: an hour of two computers develops the same on every platfor
         // cities keep the figures of the statistics windows (their overview). One colony decision a
         // step, among the original's motives, with the ship kept for it; a crop only while the
         // island search can found a colony (D2). Another tavern, school or church while houses that
-        // need it lack it, until its search found no site (PB.7c).
-        test::check_golden("arena after an hour", s.state_hash(), 0x68df13ab1f801badULL);
+        // need it lack it, until its search found no site (PB.7c). One building task at a time: no
+        // second one takes over the search and reservation of the first (feedback 22).
+        test::check_golden("arena after an hour", s.state_hash(), 0x221d025ed577efd2ULL);
     }
 }
 

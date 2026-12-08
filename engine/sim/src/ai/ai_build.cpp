@@ -351,6 +351,10 @@ void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int
     // original plants over them, and the woodcutter replants and is torn down in turn. Open1602: the
     // improved computer still takes up to `fell` of them, the fields its farm lacks, nearest first:
     // trees amid the fields keep the farmer from the fields behind them (feedback 19).
+    // Only what grows on land: a fisher's raw material is the sea itself.
+    if (field_ware < ware::kCornField || field_ware > ware::kTree) {
+        return;
+    }
     const assets::BuildingType* ripe = producer(field_ware, 0);
     if (ripe == nullptr) {
         return;
