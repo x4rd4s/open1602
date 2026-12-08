@@ -1052,6 +1052,35 @@ TEST_CASE("ai landing: soldiers land only where they get to the target, not on a
     }
 }
 
+TEST_CASE("ai landing: soldiers cut their way through trees of nobody or the enemy, not of a third player") {
+    // Feedback 22: the soldiers felled the natives' trees on their way to the enemy, and felling
+    // them declared war on the natives. A third player's wood closes the way like a wall of theirs.
+    for (const sim::PlayerId owner : {sim::kNoPlayer, kHuman, sim::PlayerId{2}}) {
+        Coast a;
+        std::vector<sim::Player> players = a.world.players();
+        players.resize(3);
+        sim::make_neutral(players[2], sim::faction::kNatives);
+        a.world.set_players(players);
+        a.build(kKontor, 20, 14, kHuman, 1);
+        a.build(kMarket, 20, 6, kHuman, 1);
+        for (std::int32_t y = 0; y < 30; ++y) {
+            // A wood across the island behind the strip of the beach (columns 0 and 1).
+            REQUIRE(a.world.island(1)
+                        .map
+                        .place(*a.buildings.by_id(kTree), 2, y, 0, 0, owner,
+                               owner == sim::kNoPlayer ? sim::MapCell::kNoCity : 1)
+                        .ok());
+        }
+        a.world.add_ship(sim::make_ship("Ship", 58, 25, kShipFigure, kComputer, 2));
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        CHECK(engine.lands_on_target(p, a.world.ships().back(), kHuman) == (owner != 2));
+    }
+}
+
 TEST_CASE("ai landing: an improved computer arms for the party its war lacks against towers, only in its own war") {
     // Feedback 16, K5: after a city of its war's target fell, the next one stood under towers that
     // no fleet of the attacker wrecked and its six soldiers at home could not storm. It passed the

@@ -3486,7 +3486,8 @@ std::vector<std::pair<std::int32_t, std::int32_t>> Engine::attack_targets(const 
 std::vector<std::uint8_t> Engine::attack_reach(const AiPlayer& p, std::uint16_t island, PlayerId owner,
                                                const std::vector<std::pair<std::int32_t, std::int32_t>>& from) const {
     // The tiles of `island` from which `p`'s soldiers get to the tiles `from` the way way_in takes
-    // them: over land they walk, through trees and through `owner`'s buildings, walls and towers.
+    // them: over land they walk, through trees of nobody, of `p` or of `owner`, and through
+    // `owner`'s buildings, walls and towers.
     // Water, rivers, rock, and the buildings and walls of others close the way.
     const WorldIsland& isl = island_of(island);
     const IslandMap& map = isl.map;
@@ -3504,7 +3505,8 @@ std::vector<std::uint8_t> Engine::attack_reach(const AiPlayer& p, std::uint16_t 
         }
         const Tile t = tile(island, x, y);
         return t.valid() && !t.type->destroyed &&
-               (t.kind == kind::kForest || (t.owner == owner && destroyable(*t.type, false)));
+               ((t.kind == kind::kForest && (t.owner == kNoPlayer || t.owner == p.player || t.owner == owner)) ||
+                (t.owner == owner && destroyable(*t.type, false)));
     };
     std::vector<std::pair<std::int32_t, std::int32_t>> open;
     for (const auto& [x, y] : from) {
@@ -3895,9 +3897,12 @@ std::optional<std::pair<std::int32_t, std::int32_t>> Engine::way_in(const AiPlay
         if (!t.valid() || t.type->destroyed) {
             return kBlocked;
         }
-        // Trees of anyone: the soldiers fell those not their own, the computer demolishes its own
-        // (attack_orders); its own woods closed the way for good (feedback after 0.9.1).
-        const bool tree = t.kind == kind::kForest;
+        // Trees of nobody and of the enemy: the soldiers fell those, the computer demolishes its own
+        // (attack_orders); its own woods closed the way for good (feedback after 0.9.1). A third
+        // player's tree is no way: felling it is an attack, which declared war on the natives
+        // (feedback 22).
+        const bool tree =
+            t.kind == kind::kForest && (t.owner == kNoPlayer || t.owner == a.player || t.owner == hostile.owner);
         const bool building = t.owner == hostile.owner && destroyable(*t.type, false);
         if (!tree && !building) {
             return kBlocked;
