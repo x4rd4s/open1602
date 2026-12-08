@@ -1030,6 +1030,28 @@ TEST_CASE("ai landing: an improved computer lands soldiers on the target's islan
     CHECK(water->x > 57);  // toward the target's beach (column 60)
 }
 
+TEST_CASE("ai landing: soldiers land only where they get to the target, not on a strip of its own island") {
+    // Feedback 22: the landing cell nearest the ship lay on a strip of the target's island that
+    // water closed off from the city; being on the right island was enough, and there they stood.
+    for (const bool cut_off : {false, true}) {
+        Coast a(0, cut_off ? 2 : -1);
+        a.build(kKontor, 20, 14, kHuman, 1);
+        a.build(kMarket, 20, 6, kHuman, 1);
+        a.world.add_ship(sim::make_ship("Ship", 58, 25, kShipFigure, kComputer, 2));
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        const sim::Ship& at = a.world.ships().back();
+        CHECK(engine.lands_on_target(p, at, kHuman) == !cut_off);
+        // The water from which they land does not lie off the strip (columns 60 and 61).
+        const auto water = engine.target_landing_water(p, at, kHuman);
+        REQUIRE(water.has_value());
+        CHECK((water->x >= 62) == cut_off);
+    }
+}
+
 TEST_CASE("ai landing: an improved computer arms for the party its war lacks against towers, only in its own war") {
     // Feedback 16, K5: after a city of its war's target fell, the next one stood under towers that
     // no fleet of the attacker wrecked and its six soldiers at home could not storm. It passed the

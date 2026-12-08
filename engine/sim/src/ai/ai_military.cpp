@@ -1118,38 +1118,61 @@ City* Engine::param_city(std::uint32_t param) {
     return city(static_cast<std::uint16_t>(param >> 8), static_cast<std::uint8_t>(param & 0xFF));
 }
 
-bool Engine::lands_on_target(const AiPlayer& p, const Ship& s, PlayerId owner) const {
-    // Whether soldiers unloaded from `s` now (Military::landing_cell) stand on an island where
-    // `owner` has a city.
-    const auto cell =
-        m_sim.military().landing_cell_at(static_cast<std::int32_t>(s.x), static_cast<std::int32_t>(s.y), p.player);
+std::vector<Engine::AttackReach> Engine::attack_reaches(const AiPlayer& p, PlayerId owner) const {
+    std::vector<AttackReach> out;
+    for (const City& c : m_world.cities()) {
+        if (c.owner != owner) {
+            continue;
+        }
+        const auto targets = attack_targets(c);
+        if (!targets.empty()) {
+            out.push_back({c.island, attack_reach(p, c.island, owner, targets)});
+        }
+    }
+    return out;
+}
+
+bool Engine::lands_toward(const AiPlayer& p, std::int32_t x, std::int32_t y,
+                          const std::vector<AttackReach>& reaches) const {
+    // Whether soldiers unloaded at world tile (x, y) (Military::landing_cell) stand where they get
+    // to a target of one of `reaches`: on its island, and joined to it over land.
+    const auto cell = m_sim.military().landing_cell_at(x, y, p.player);
     if (!cell) {
-        return true;  // no landing at all: the unload refuses, as before
+        return false;
     }
     const std::uint16_t island = m_sim.combat().land().island_at(cell->first / 2, cell->second / 2);
-    return std::ranges::any_of(m_world.cities(), [&](const City& c) { return c.island == island && c.owner == owner; });
+    return std::ranges::any_of(reaches, [&](const AttackReach& r) {
+        if (r.island != island) {
+            return false;
+        }
+        const WorldIsland& isl = island_of(island);
+        const std::int32_t lx = cell->first / 2 - static_cast<std::int32_t>(isl.x);
+        const std::int32_t ly = cell->second / 2 - static_cast<std::int32_t>(isl.y);
+        return isl.map.contains(lx, ly) &&
+               r.reach[static_cast<std::size_t>(ly) * isl.map.width() + static_cast<std::size_t>(lx)] != 0;
+    });
+}
+
+bool Engine::lands_on_target(const AiPlayer& p, const Ship& s, PlayerId owner) const {
+    if (!m_sim.military().landing_cell(s)) {
+        return true;  // no landing at all: the unload refuses, as before
+    }
+    return lands_toward(p, static_cast<std::int32_t>(s.x), static_cast<std::int32_t>(s.y), attack_reaches(p, owner));
 }
 
 std::optional<Target> Engine::target_landing_water(const AiPlayer& p, const Ship& s, PlayerId owner) const {
-    // The open water nearest to the ship, within its unload range, from which soldiers land on an
-    // island where `owner` has a city.
+    // The open water nearest to the ship, within its unload range, from which soldiers land where
+    // they get to a city of `owner` (lands_toward).
     const auto range = static_cast<std::int32_t>(m_world.balance().castle_unload_range);
     const SeaMap& sea = m_sim.fleet().sea();
     const auto x0 = static_cast<std::int32_t>(s.x);
     const auto y0 = static_cast<std::int32_t>(s.y);
+    const std::vector<AttackReach> reaches = attack_reaches(p, owner);
     for (std::int32_t r = 1; r <= range; ++r) {
         for (std::int32_t dy = -r; dy <= r; ++dy) {
             for (std::int32_t dx = -r; dx <= r; ++dx) {
-                if (std::max(std::abs(dx), std::abs(dy)) != r || !sea.sailable(x0 + dx, y0 + dy)) {
-                    continue;
-                }
-                const auto cell = m_sim.military().landing_cell_at(x0 + dx, y0 + dy, p.player);
-                if (!cell) {
-                    continue;
-                }
-                const std::uint16_t island = m_sim.combat().land().island_at(cell->first / 2, cell->second / 2);
-                if (std::ranges::any_of(m_world.cities(),
-                                        [&](const City& c) { return c.island == island && c.owner == owner; })) {
+                if (std::max(std::abs(dx), std::abs(dy)) == r && sea.sailable(x0 + dx, y0 + dy) &&
+                    lands_toward(p, x0 + dx, y0 + dy, reaches)) {
                     return Target::position(static_cast<std::uint32_t>(x0 + dx), static_cast<std::uint32_t>(y0 + dy));
                 }
             }
@@ -2358,27 +2381,17 @@ std::optional<std::pair<std::int32_t, std::int32_t>> Engine::landing_beach(const
     const City* t = &c;
     const std::uint16_t island = t->island;
     const WorldIsland& isl = island_of(island);
-    // Targets: the markets, or the Kontor of a small city.
-    std::vector<std::pair<std::int32_t, std::int32_t>> targets;
     const IslandMap& map = isl.map;
-    for (const Production& pr : m_world.productions()) {
-        if (!pr.used || pr.island != island || !map.contains(pr.x, pr.y)) {
-            continue;
-        }
-        const Tile tt = tile(island, pr.x, pr.y);
-        if (tt.valid() && tt.city == t->index && tt.prod == prod::kMarket) {
-            targets.emplace_back(pr.x, pr.y);
-        }
-    }
-    if (targets.empty() && t->warehouse_x && t->warehouse_y) {
-        targets.emplace_back(*t->warehouse_x, *t->warehouse_y);
-    }
+    const std::vector<std::pair<std::int32_t, std::int32_t>> targets = attack_targets(*t);
     if (targets.empty()) {
         return std::nullopt;
     }
-    // Open1602 (feedback 18, K8): only a beach from which the soldiers can walk to a target; across
-    // a river with no bridge they stood on the far bank for good.
-    const std::vector<std::uint8_t> afoot = rivals() ? ground_reach(island, targets) : std::vector<std::uint8_t>{};
+    // Open1602 (feedback 18, K8; feedback 22): only a beach from which the soldiers get to a target
+    // as they go ashore (attack_reach); across a river with no bridge they stood on the far bank for
+    // good, behind another's wall on an islet in front of the coast likewise.
+    const std::vector<AttackReach> afoot =
+        rivals() ? std::vector<AttackReach>{{island, attack_reach(p, island, t->owner, targets)}}
+                 : std::vector<AttackReach>{};
     // The danger, gathered once (TB-10): hostile soldiers on the island and hostile towers on it
     // (tile positions), hostile ships near it (world positions); a ship farther than 16 tiles
     // from the island's rectangle reaches no beach tile.
@@ -2436,6 +2449,8 @@ std::optional<std::pair<std::int32_t, std::int32_t>> Engine::landing_beach(const
         return (wall_at(x - 1, y) && wall_at(x + 1, y)) || (wall_at(x, y - 1) && wall_at(x, y + 1)) ||
                (wall_at(x - 1, y - 1) && wall_at(x + 1, y + 1)) || (wall_at(x - 1, y + 1) && wall_at(x + 1, y - 1));
     };
+    constexpr std::array<std::pair<std::int32_t, std::int32_t>, 5> kAround = {
+        {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
     bool found = false;
     const auto scan = [&](bool coast) {
         for (std::uint32_t y = 0; y < map.height(); ++y) {
@@ -2465,7 +2480,14 @@ std::optional<std::pair<std::int32_t, std::int32_t>> Engine::landing_beach(const
                                     (rivals() && beach_gap(island, x, y)))) {
                     continue;
                 }
-                if (!afoot.empty() && afoot[std::size_t{y} * map.width() + x] == 0) {
+                // The sand itself is no land the soldiers walk on: the tile or one beside it.
+                if (!afoot.empty() &&
+                    std::ranges::none_of(kAround, [&](const std::pair<std::int32_t, std::int32_t>& d) {
+                        const std::int32_t nx = static_cast<std::int32_t>(x) + d.first;
+                        const std::int32_t ny = static_cast<std::int32_t>(y) + d.second;
+                        return map.contains(nx, ny) && afoot.front().reach[static_cast<std::size_t>(ny) * map.width() +
+                                                                           static_cast<std::size_t>(nx)] != 0;
+                    })) {
                     continue;
                 }
                 std::int32_t near = 1000;
@@ -2493,14 +2515,16 @@ std::optional<std::pair<std::int32_t, std::int32_t>> Engine::landing_beach(const
                 if (score >= best) {
                     continue;
                 }
-                // Open1602: a beach only with a cell within the unload range the soldiers can stand on
-                // (Military::landing_cell); trees or walls right behind the sand seal it. A coast
-                // from the water beside it.
-                const std::int32_t lx = water ? water->first : wx;
-                const std::int32_t ly = water ? water->second : wy;
-                if (!wall && !any && rivals() && !m_sim.military().landing_cell_at(lx, ly, p.player)) {
-                    ++sealed;
-                    continue;
+                // Open1602: a beach only where the soldiers, unloaded from the water the ship sails
+                // to (water_near), stand on a cell from which they get to a target (lands_toward);
+                // trees or walls right behind the sand seal it, and so does an islet the nearest
+                // cell lies on.
+                if (!wall && !any && rivals()) {
+                    const Target sail = water_near(island, static_cast<std::int32_t>(x), static_cast<std::int32_t>(y));
+                    if (!lands_toward(p, static_cast<std::int32_t>(sail.x), static_cast<std::int32_t>(sail.y), afoot)) {
+                        ++sealed;
+                        continue;
+                    }
                 }
                 best = score;
                 found = true;
@@ -3411,20 +3435,47 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
     return ordered;
 }
 
-std::vector<std::uint8_t> Engine::ground_reach(std::uint16_t island,
+std::vector<std::pair<std::int32_t, std::int32_t>> Engine::attack_targets(const City& c) const {
+    // What a landing goes for: the markets, or the Kontor of a small city (by origin).
+    std::vector<std::pair<std::int32_t, std::int32_t>> targets;
+    const IslandMap& map = island_of(c.island).map;
+    for (const Production& pr : m_world.productions()) {
+        if (!pr.used || pr.island != c.island || !map.contains(pr.x, pr.y)) {
+            continue;
+        }
+        const Tile tt = tile(c.island, pr.x, pr.y);
+        if (tt.valid() && tt.city == c.index && tt.prod == prod::kMarket) {
+            targets.emplace_back(pr.x, pr.y);
+        }
+    }
+    if (targets.empty() && c.warehouse_x && c.warehouse_y) {
+        targets.emplace_back(*c.warehouse_x, *c.warehouse_y);
+    }
+    return targets;
+}
+
+std::vector<std::uint8_t> Engine::attack_reach(const AiPlayer& p, std::uint16_t island, PlayerId owner,
                                                const std::vector<std::pair<std::int32_t, std::int32_t>>& from) const {
-    // The tiles of `island` joined to `from` over ground: everything but water, rivers and rock.
-    // Buildings, walls and trees count as ground, since soldiers break or cut their way through.
-    const IslandMap& map = island_of(island).map;
+    // The tiles of `island` from which `p`'s soldiers get to the tiles `from` the way way_in takes
+    // them: over land they walk, through trees and through `owner`'s buildings, walls and towers.
+    // Water, rivers, rock, and the buildings and walls of others close the way.
+    const WorldIsland& isl = island_of(island);
+    const IslandMap& map = isl.map;
     const auto w = static_cast<std::int32_t>(map.width());
     const auto h = static_cast<std::int32_t>(map.height());
+    const LandMap& land = m_sim.m_combat.land();
     std::vector<std::uint8_t> reach(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0);
     const auto at = [w](std::int32_t x, std::int32_t y) {
         return static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
     };
-    const auto ground = [&](std::int32_t x, std::int32_t y) {
+    const auto passable = [&](std::int32_t x, std::int32_t y) {
+        if (land.tile(static_cast<std::int32_t>(isl.x) + x, static_cast<std::int32_t>(isl.y) + y, 0, nullptr,
+                      p.player) == LandMap::Cell::Walk) {
+            return true;
+        }
         const Tile t = tile(island, x, y);
-        return t.valid() && ground_kind(t.kind);
+        return t.valid() && !t.type->destroyed &&
+               (t.kind == kind::kForest || (t.owner == owner && destroyable(*t.type, false)));
     };
     std::vector<std::pair<std::int32_t, std::int32_t>> open;
     for (const auto& [x, y] : from) {
@@ -3440,19 +3491,13 @@ std::vector<std::uint8_t> Engine::ground_reach(std::uint16_t island,
         for (const auto& [dx, dy] : kSteps) {
             const std::int32_t nx = x + dx;
             const std::int32_t ny = y + dy;
-            if (nx >= 0 && ny >= 0 && nx < w && ny < h && reach[at(nx, ny)] == 0 && ground(nx, ny)) {
+            if (nx >= 0 && ny >= 0 && nx < w && ny < h && reach[at(nx, ny)] == 0 && passable(nx, ny)) {
                 reach[at(nx, ny)] = 1;
                 open.emplace_back(nx, ny);
             }
         }
     }
     return reach;
-}
-
-bool Engine::ground_kind(std::int32_t k) noexcept {
-    return k != kind::kRiver && k != kind::kRiverCorner && k != kind::kRiverMouth && k != kind::kSea &&
-           k != kind::kSurf && k != kind::kSurfCorner && k != kind::kRock && k != kind::kSlope &&
-           k != kind::kSlopeCorner && k != kind::kSlopeSpring && k != kind::kMine;
 }
 
 std::vector<std::uint8_t> Engine::land_reach(PlayerId owner, std::uint16_t island,

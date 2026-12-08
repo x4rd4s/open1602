@@ -94,3 +94,5 @@ kBalanceWithShipVision | engine/sim/include/o1602/sim/balance.hpp | derived from
 9 | engine/sim/include/o1602/sim/balance.hpp | derived from: the default small merchant ship sight range of the map visibility, one below the large merchant ship's 10 (a game design value for human players only)
 11 | engine/sim/include/o1602/sim/balance.hpp | derived from: the default small warship sight range of the map visibility, one above the large merchant ship's 10, and kBalanceWithShipVision, the next BALA version after kBalanceWithVision = 10
 89 | engine/sim/include/o1602/sim/balance.hpp | derived from: the size of kBalanceFields, 86 before plus the three ship sight ranges
+kAround | engine/sim/src/ai/ai_military.cpp | derived from: a tile and its four neighbours (kSteps plus the tile itself), for landing_beach's test of the sand beside the land
+5 | engine/sim/src/ai/ai_military.cpp | derived from: a tile and its four neighbours (kAround)

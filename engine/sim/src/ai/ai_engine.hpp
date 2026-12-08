@@ -750,9 +750,10 @@ public:
     }
     /// Open1602: how many hostile towers lie in the way of a party from cell (cx, cy) to city `c`
     /// (towers_over_way).
-    /// Improved computers: soldiers unloaded from `s` now land on an island where `owner` has a city.
+    /// Improved computers: soldiers unloaded from `s` now land where they get to a city of `owner`
+    /// (lands_toward).
     [[nodiscard]] bool lands_on_target(const AiPlayer& p, const Ship& s, PlayerId owner) const;
-    /// Improved computers: open water within the unload range from which soldiers land there.
+    /// Improved computers: open water within the unload range from which soldiers land so.
     [[nodiscard]] std::optional<Target> target_landing_water(const AiPlayer& p, const Ship& s, PlayerId owner) const;
     [[nodiscard]] std::size_t towers_in_the_way(const AiPlayer& p, const City& c, std::int32_t cx,
                                                 std::int32_t cy) const;
@@ -1730,15 +1731,26 @@ private:
     bool attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<PlayerId>& enemies);
     /// Open1602: the island tiles the soldiers can walk to from where they stand (closed gates of
     /// others count as walls), one flag per tile of the island map.
-    /// The tiles of `island` joined over ground (not water, river or rock) to the tiles `from`, by
-    /// tile index; buildings, walls and trees count as ground.
     /// Open1602 (feedback 18, D1): whether `a` storms the nest of `pirates` on `island`: it has a
     /// city there, the pirates harmed it lately, and its soldiers there suffice (raid_strong).
     [[nodiscard]] bool pirate_raid_pays(const AiPlayer& a, std::uint16_t island, PlayerId pirates) const;
-    [[nodiscard]] std::vector<std::uint8_t> ground_reach(
-        std::uint16_t island, const std::vector<std::pair<std::int32_t, std::int32_t>>& from) const;
-    /// Whether soldiers cross a tile of this kind on their way, if need be by breaking through it.
-    [[nodiscard]] static bool ground_kind(std::int32_t k) noexcept;
+    /// What a landing on `c` goes for: its markets, or its Kontor when it has none (origins).
+    [[nodiscard]] std::vector<std::pair<std::int32_t, std::int32_t>> attack_targets(const City& c) const;
+    /// Open1602: the tiles of `island` from which `p`'s soldiers get to the tiles `from` as way_in
+    /// takes them (open land, trees, `owner`'s buildings and walls), one flag per tile.
+    [[nodiscard]] std::vector<std::uint8_t> attack_reach(
+        const AiPlayer& p, std::uint16_t island, PlayerId owner,
+        const std::vector<std::pair<std::int32_t, std::int32_t>>& from) const;
+    /// The tiles of an island from which soldiers get to a city's attack_targets.
+    struct AttackReach {
+        std::uint16_t island = 0;
+        std::vector<std::uint8_t> reach;
+    };
+    /// attack_reach for every city of `owner` with something to attack.
+    [[nodiscard]] std::vector<AttackReach> attack_reaches(const AiPlayer& p, PlayerId owner) const;
+    /// Whether soldiers unloaded at world tile (x, y) stand where they get to a target of `reaches`.
+    [[nodiscard]] bool lands_toward(const AiPlayer& p, std::int32_t x, std::int32_t y,
+                                    const std::vector<AttackReach>& reaches) const;
     [[nodiscard]] std::vector<std::uint8_t> land_reach(PlayerId owner, std::uint16_t island,
                                                        const std::vector<std::uint32_t>& soldiers) const;
     /// Open1602: marks in `reach` the tiles `owner`'s soldiers can walk to from the tiles in `open`.
