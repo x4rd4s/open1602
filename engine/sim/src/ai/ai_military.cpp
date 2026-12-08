@@ -1545,6 +1545,9 @@ void Engine::missions(AiPlayer& p) {
                 n.counter = closing ? tries : static_cast<std::uint8_t>(tries - 1);
                 break;
             }
+            case kMissionFetch:
+                fetch_aboard(p, *s, n);
+                break;
             case 10: {
                 // An improved computer's scout at the island: it explores, then is free again.
                 ExploreOrder order;
@@ -3367,11 +3370,13 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
         }
         // The original sends them to the markets even behind a wall, where they give up and get
         // the same order again: they stand in front of the wall for good.
-        reachable_goals(a, island, c, mine, goals);
-        if (!goals.empty()) {
+        // Open1602 (feedback 22): only goals they can get to. Those it found none of were kept as
+        // they were, and the soldiers across a river from them got the order again and again.
+        if (reachable_goals(a, island, c, mine, goals)) {
             hostile = &c;  // Open1602: the first hostile city with something to attack
             break;
         }
+        goals.clear();
     }
     if (hostile != nullptr) {
         // Open1602 (F15): a tower shoots back, and four soldiers fall one by one where all of them
@@ -3433,8 +3438,37 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
         cy /= static_cast<std::int64_t>(mine.size());
         std::int64_t best = -1;
         std::uint32_t enemy_count = 0;
+        // Open1602 (feedback 22): soldiers on an island without a city of their own's, with nothing
+        // there they can walk to, go for no enemy soldier they cannot reach either (across a river
+        // they stood for good, an order every few seconds): a ship fetches them (fetch_stranded).
+        const bool own_city = std::ranges::any_of(
+            m_world.cities(), [&](const City& c) { return c.owner == a.player && c.island == island; });
+        const bool strand = rivals() && !own_city;
+        std::vector<std::uint8_t> reach;
+        if (strand) {
+            reach = land_reach(a.player, island, mine);
+        }
+        const WorldIsland& isl = island_of(island);
+        const auto rw = static_cast<std::int32_t>(isl.map.width());
+        const auto rh = static_cast<std::int32_t>(isl.map.height());
+        const auto reached = [&](const Soldier& o) {
+            constexpr std::array<std::pair<std::int32_t, std::int32_t>, 5> kNear = {
+                {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
+            const std::int32_t x = o.cell_x() / 2 - static_cast<std::int32_t>(isl.x);
+            const std::int32_t y = o.cell_y() / 2 - static_cast<std::int32_t>(isl.y);
+            return std::ranges::any_of(kNear, [&](const std::pair<std::int32_t, std::int32_t>& d) {
+                const std::int32_t nx = x + d.first;
+                const std::int32_t ny = y + d.second;
+                return nx >= 0 && ny >= 0 && nx < rw && ny < rh &&
+                       reach[static_cast<std::size_t>(ny) * static_cast<std::size_t>(rw) +
+                             static_cast<std::size_t>(nx)] != 0;
+            });
+        };
         for (const Soldier& o : m_world.soldiers()) {
             if (o.island != island || o.away() || std::find(enemies.begin(), enemies.end(), o.owner) == enemies.end()) {
+                continue;
+            }
+            if (strand && !reached(o)) {
                 continue;
             }
             ++enemy_count;
@@ -3458,10 +3492,94 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
                 ordered = true;
                 given.insert(given.end(), order.soldiers.begin(), order.soldiers.end());
             }
+        } else if (strand) {
+            fetch_stranded(a, island, mine);
         }
     }
     stop_rest();
     return ordered;
+}
+
+void Engine::fetch_stranded(AiPlayer& a, std::uint16_t island, const std::vector<std::uint32_t>& soldiers) {
+    // Open1602 (feedback 22): soldiers left where they can walk to nothing hostile, on an island
+    // without a city of their own (landed across a river from the target, before #816, or the
+    // target gone), stood there for good. As a player does, a ship fetches them; at home it unloads
+    // them (troops_home). One ship for each island at a time: the free one nearest to them.
+    if (std::ranges::any_of(a.ships, [&](const ShipNote& n) {
+            return n.mission == kMissionFetch && n.param == island && m_world.ship(n.id) != nullptr;
+        })) {
+        return;
+    }
+    const Soldier* first = m_world.soldier(soldiers.front());  // ai-view: eigen: its own soldiers
+    if (first == nullptr) {
+        return;
+    }
+    Ship* best = nullptr;
+    std::int32_t best_d = 0;
+    for (Ship* o : own_ships(a)) {
+        const auto on = std::ranges::find(a.ships, o->id, &ShipNote::id);
+        if (on == a.ships.end() || on->mission != 0 || on->supply || o->id == a.settle.ship ||
+            o->id == a.settle.plan_ship || o->held || o->repairing || o->sinking || !healthy(*o) ||
+            soldiers_aboard(*o) != 0 || free_holds(*o) == 0) {
+            continue;
+        }
+        const std::int32_t d = sea_distance(first->cell_x() / 2 - static_cast<std::int32_t>(o->x),
+                                            first->cell_y() / 2 - static_cast<std::int32_t>(o->y));
+        if (best == nullptr || d < best_d) {
+            best = o;
+            best_d = d;
+        }
+    }
+    if (best == nullptr) {
+        return;
+    }
+    const auto water = boarding_water(a, *best, island, soldiers);
+    if (!water) {
+        return;
+    }
+    log(a, "ship %u fetches %zu soldiers from island %u: nothing hostile there they can walk to", best->id,
+        soldiers.size(), island);
+    ship_send(a, *best, *water, kMissionFetch, island);
+}
+
+void Engine::fetch_aboard(AiPlayer& p, Ship& s, ShipNote& n) {
+    // At the water off the stranded soldiers (fetch_stranded): those of the island not yet on their
+    // way aboard are ordered aboard, until none is left there or the holds are full; with soldiers
+    // aboard the ship is free again and takes them home (troops_home). The tries are the counter.
+    const auto island = static_cast<std::uint16_t>(n.param);
+    SoldierOrder order;
+    order.player = p.player;
+    order.target = Target::other_ship(s.id);
+    bool walking = false;
+    std::uint32_t room = free_holds(s);
+    for (const Soldier& u : m_world.soldiers()) {
+        if (u.owner != p.player || u.island != island || u.away()) {
+            continue;
+        }
+        if (u.target.kind == Target::Kind::Ship && u.target.ship == s.id) {
+            walking = true;
+            room = room != 0 ? room - 1 : 0;
+        } else if ((u.target.empty() || u.target.kind == Target::Kind::Position ||
+                    u.target.kind == Target::Kind::Spot)) {
+            order.soldiers.push_back(u.id);
+        }
+    }
+    if (order.soldiers.size() > room) {
+        order.soldiers.resize(room);
+    }
+    if (!order.soldiers.empty() && n.counter != 0) {
+        execute(order);
+        --n.counter;
+        return;
+    }
+    if (walking && n.counter != 0) {
+        --n.counter;
+        return;
+    }
+    log(p, "ship %u has fetched %u soldiers from island %u", s.id, soldiers_aboard(s), island);
+    n.mission = 0;
+    n.param = 0;
+    n.counter = 0;
 }
 
 std::vector<std::pair<std::int32_t, std::int32_t>> Engine::attack_targets(const City& c) const {
@@ -3714,17 +3832,22 @@ std::optional<Target> Engine::landing_shore(const AiPlayer& p, const Ship& s, co
 
 std::optional<Target> Engine::boarding_water(const AiPlayer& p, const Ship& s, const City& c,
                                              const std::vector<std::uint32_t>& soldiers) const {
+    return boarding_water(p, s, c.island, soldiers);
+}
+
+std::optional<Target> Engine::boarding_water(const AiPlayer& p, const Ship& s, std::uint16_t island,
+                                             const std::vector<std::uint32_t>& soldiers) const {
     // Open1602 (BD): soldiers go on board only from a cell within the engine's boarding range of the
     // ship. Off a quay strip that the Kontor itself, a tower, a wall or trees cut off from the land
     // behind, the soldiers gathered there end their ways out of range and stand: a player moves the
     // ship to where they can reach it. The tiles they can walk to are flooded from where they stand.
-    const WorldIsland& isl = island_of(c.island);
+    const WorldIsland& isl = island_of(island);
     const auto w = static_cast<std::int32_t>(isl.map.width());
     const auto h = static_cast<std::int32_t>(isl.map.height());
     const auto at = [w](std::int32_t x, std::int32_t y) {
         return static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
     };
-    const std::vector<std::uint8_t> reach = land_reach(p.player, c.island, soldiers);
+    const std::vector<std::uint8_t> reach = land_reach(p.player, island, soldiers);
     const auto boards = [&](const Ship& ship, std::int32_t x, std::int32_t y) {
         const std::int32_t cx = 2 * (static_cast<std::int32_t>(isl.x) + x);
         const std::int32_t cy = 2 * (static_cast<std::int32_t>(isl.y) + y);
@@ -3738,7 +3861,7 @@ std::optional<Target> Engine::boarding_water(const AiPlayer& p, const Ship& s, c
     // Kontor and they walked to and fro. Water not within boarding range is passed over below.
     const auto shore = [&](std::int32_t x, std::int32_t y) {
         return std::ranges::any_of(kSteps, [&](const std::pair<std::int32_t, std::int32_t>& d) {
-            const Tile n = tile(c.island, x + d.first, y + d.second);
+            const Tile n = tile(island, x + d.first, y + d.second);
             return n.valid() && (n.kind == kind::kBeach || n.kind == kind::kBeachOuter || n.kind == kind::kBeachInner ||
                                  n.kind == kind::kBeachVariant || n.kind == kind::kBeachMouth ||
                                  n.kind == kind::kWall || n.kind == kind::kWallBeach || n.kind == kind::kGate);
@@ -3763,7 +3886,7 @@ std::optional<Target> Engine::boarding_water(const AiPlayer& p, const Ship& s, c
     std::ranges::sort(shores);
     Ship there = s;
     for (const auto& [d, i] : shores) {
-        const Target t = water_near(c.island, i % w, i / w);
+        const Target t = water_near(island, i % w, i / w);
         there.x = static_cast<std::uint16_t>(t.x);
         there.y = static_cast<std::uint16_t>(t.y);
         if (boards(there, i % w, i / w) && m_sim.fleet().finds_way(s, t)) {

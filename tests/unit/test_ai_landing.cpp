@@ -1222,3 +1222,29 @@ TEST_CASE("ai landing: enemy soldiers inside an improved computer's city raise t
     };
     CHECK(target(14) > target(18));  // on the market (4 x 3), two tiles below it
 }
+
+TEST_CASE("ai landing: a ship fetches soldiers stranded across a river from the enemy, and takes them home") {
+    // Feedback 22: nine soldiers stood on a strip of an island across a river from the natives'
+    // village they had landed for, for good; nothing fetched them.
+    Coast a(0, 3);
+    a.build(kKontor, 28, 14, kComputer, 0);
+    a.build(kMarket, 18, 14, kComputer, 0);
+    a.build(kKontor, 20, 14, kHuman, 1);
+    a.build(kMarket, 20, 6, kHuman, 1);
+    for (std::int32_t k = 0; k < 4; ++k) {
+        a.build(kHouse, 12 + 3 * k, 22, kHuman, 1);
+    }
+    for (std::int32_t k = 0; k < 4; ++k) {
+        a.add(kComputer, 2 * (60 + 1), 2 * (10 + 10 + 2 * k), 1);  // on the strip west of the river
+    }
+    sim::Ship ship = sim::make_ship("Ship", 41, 15, kShipFigure, kComputer, 2);
+    ship.cargo.resize(4);
+    a.world.add_ship(ship);
+    REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+    a.world.island(1).discover(kComputer);
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    REQUIRE(a.soldiers_on(kComputer, 1) == 4);
+    run(s, 4 * 60'000);
+    CHECK(a.soldiers_on(kComputer, 1) == 0);
+    CHECK(a.soldiers_on(kComputer, 0) == 4);
+}

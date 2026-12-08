@@ -774,6 +774,14 @@ public:
     /// or no such water is found.
     [[nodiscard]] std::optional<Target> boarding_water(const AiPlayer& p, const Ship& s, const City& c,
                                                        const std::vector<std::uint32_t>& soldiers) const;
+    /// The same for soldiers on `island`, wherever they stand.
+    [[nodiscard]] std::optional<Target> boarding_water(const AiPlayer& p, const Ship& s, std::uint16_t island,
+                                                       const std::vector<std::uint32_t>& soldiers) const;
+    /// Open1602 (feedback 22): sends `a`'s free ship nearest to `soldiers`, stranded on `island`, to
+    /// fetch them (kMissionFetch), unless one is on its way.
+    void fetch_stranded(AiPlayer& a, std::uint16_t island, const std::vector<std::uint32_t>& soldiers);
+    /// The fetch at the water off them: orders them aboard, then frees the ship.
+    void fetch_aboard(AiPlayer& p, Ship& s, ShipNote& n);
     /// Open1602 (F4): whether units released from `p`'s castle `e` on `island` can walk from the
     /// cell they step out on to the city's Kontor (true too where the check does not apply).
     [[nodiscard]] bool way_out(const AiPlayer& p, std::uint16_t island, const CastleEntry& e) const;
@@ -991,8 +999,12 @@ private:
     [[nodiscard]] Target water_near(std::uint16_t island, std::int32_t x, std::int32_t y) const;
     /// The water tiles of `island`'s rectangle a ship reaches from outside it (by tile index).
     [[nodiscard]] const std::vector<std::uint8_t>& open_sea_joined(std::uint16_t island) const;
+    /// Open1602 (feedback 22): those of them a ship reaches without a channel one tile wide.
+    [[nodiscard]] const std::vector<std::uint8_t>& wide_sea_joined(std::uint16_t island) const;
+    /// With `first_water`, the first water tile ahead of the Kontor's water side (island tile).
     [[nodiscard]] bool open_sea_ahead(std::uint16_t island, std::int32_t x, std::int32_t y, std::uint32_t width,
-                                      std::uint32_t height, std::uint8_t rotation) const;
+                                      std::uint32_t height, std::uint8_t rotation,
+                                      std::pair<std::int32_t, std::int32_t>* first_water = nullptr) const;
     void site_unreachable(AiPlayer& p);
     void free_colony_cargo(AiPlayer& p, Ship& ship, bool computer);
     [[nodiscard]] Ship* settle_ship(AiPlayer& p);
@@ -1992,6 +2004,8 @@ private:
         std::vector<std::uint8_t> tiles;
     };
     mutable OpenSea m_open_sea;
+    /// wide_sea_joined's last island.
+    mutable OpenSea m_wide_sea;
     /// need_public's last held line by island, city and slot: the gate and its ware (only the log).
     mutable std::map<std::tuple<std::uint16_t, std::uint8_t, std::uint8_t>, std::pair<const char*, unsigned>>
         m_held_logged;

@@ -861,6 +861,7 @@ void Engine::task_settle_site(AiPlayer& p) {
         std::int32_t y = 0;
         std::uint8_t rotation = 0;
         std::int32_t green = -1;
+        bool wide = false;  // ships reach it without a channel only one tile wide (wide_sea_joined)
     } best;
     std::vector<std::uint8_t> tried(std::size_t(w) * std::size_t(h), 0);
     // A gold islet has little land behind any beach: room for one more building of the Kontor's size.
@@ -906,9 +907,17 @@ void Engine::task_settle_site(AiPlayer& p) {
                 std::uint32_t fw = 0;
                 std::uint32_t fh = 0;
                 rotated_size(*kontor, item.rotation, fw, fh);
-                if (!open_sea_ahead(island, item.x, item.y, fw, fh, item.rotation)) {
+                std::pair<std::int32_t, std::int32_t> water{};
+                if (!open_sea_ahead(island, item.x, item.y, fw, fh, item.rotation, &water)) {
                     continue;  // e.g. the shore of a lake inside the island
                 }
+                // Open1602 (feedback 22): a Kontor in a bay that ships reach only through a channel
+                // one tile wide comes after every other site. Its ships and the traders' wait on each
+                // other there, and the city starves of its trade (a computer at 243 inhabitants
+                // after 19 hours). Only where nothing else is left, as behind a spit (V1).
+                const bool wide = !classic() && wide_sea_joined(island)[static_cast<std::size_t>(water.second) *
+                                                                             static_cast<std::size_t>(w) +
+                                                                         static_cast<std::size_t>(water.first)] != 0;
                 // Land behind the Kontor, away from the water side.
                 const std::uint8_t inland = static_cast<std::uint8_t>((item.rotation + 2U) & 3U);
                 const std::int32_t cx = item.x + static_cast<std::int32_t>(fw) / 2;
@@ -945,8 +954,8 @@ void Engine::task_settle_site(AiPlayer& p) {
                 if (vein && near_vein(cx, cy)) {
                     g += kVeinBonus;
                 }
-                if (g > best.green) {
-                    best = {item.x, item.y, item.rotation, g};
+                if (wide != best.wide ? wide : g > best.green) {
+                    best = {item.x, item.y, item.rotation, g, wide};
                 }
             }
         }
@@ -1025,7 +1034,8 @@ void Engine::free_colony_cargo(AiPlayer& p, Ship& ship, bool computer) {
 }
 
 bool Engine::open_sea_ahead(std::uint16_t island, std::int32_t x, std::int32_t y, std::uint32_t width,
-                            std::uint32_t height, std::uint8_t rotation) const {
+                            std::uint32_t height, std::uint8_t rotation,
+                            std::pair<std::int32_t, std::int32_t>* first_water) const {
     // From the beach of a candidate, every tile towards the water out to the edge of
     // the island's rectangle must be sea, so that a ship can reach the site from outside. Without
     // it the computer can pick the shore of a lake inside the island, which its ship never
@@ -1054,6 +1064,9 @@ bool Engine::open_sea_ahead(std::uint16_t island, std::int32_t x, std::int32_t y
             if (!water) {
                 fx = tx;
                 fy = ty;
+                if (first_water != nullptr) {
+                    *first_water = {fx, fy};
+                }
             }
             water = true;
         } else if (water) {
@@ -1118,6 +1131,68 @@ const std::vector<std::uint8_t>& Engine::open_sea_joined(std::uint16_t island) c
     }
     m_open_sea.island = island;
     m_open_sea.revision = revision;
+    return out;
+}
+
+const std::vector<std::uint8_t>& Engine::wide_sea_joined(std::uint16_t island) const {
+    // Open1602 (feedback 22): the water tiles of the island's rectangle a ship reaches from outside
+    // it without passing a channel one tile wide, by tile index: flooded over squares of two by two
+    // sailable tiles from those that reach beyond the rectangle; a tile of a square reached is
+    // reached. Kept while the island's tiles stay the same.
+    const std::uint64_t revision = island_revision(island);
+    if (m_wide_sea.island == island && m_wide_sea.revision == revision && !m_wide_sea.tiles.empty()) {
+        return m_wide_sea.tiles;
+    }
+    const WorldIsland& isl = island_of(island);
+    const SeaMap& sea = m_sim.fleet().sea();
+    const auto w = static_cast<std::int32_t>(isl.map.width());
+    const auto h = static_cast<std::int32_t>(isl.map.height());
+    const auto ox = static_cast<std::int32_t>(isl.x);
+    const auto oy = static_cast<std::int32_t>(isl.y);
+    // A square by its upper left tile, from one tile left of and above the rectangle on.
+    const auto square = [w](std::int32_t x, std::int32_t y) {
+        return static_cast<std::size_t>(y + 1) * static_cast<std::size_t>(w + 1) + static_cast<std::size_t>(x + 1);
+    };
+    const auto open_square = [&](std::int32_t x, std::int32_t y) {
+        return sea.sailable(ox + x, oy + y) && sea.sailable(ox + x + 1, oy + y) && sea.sailable(ox + x, oy + y + 1) &&
+               sea.sailable(ox + x + 1, oy + y + 1);
+    };
+    std::vector<std::uint8_t> reached(static_cast<std::size_t>(w + 1) * static_cast<std::size_t>(h + 1), 0);
+    std::vector<std::pair<std::int32_t, std::int32_t>> open;
+    for (std::int32_t y = -1; y < h; ++y) {
+        for (std::int32_t x = -1; x < w; ++x) {
+            if ((x == -1 || y == -1 || x == w - 1 || y == h - 1) && open_square(x, y)) {
+                reached[square(x, y)] = 1;
+                open.emplace_back(x, y);
+            }
+        }
+    }
+    constexpr std::array<std::array<std::int32_t, 2>, 4> kSteps{{{1, 0}, {0, 1}, {-1, 0}, {0, -1}}};
+    while (!open.empty()) {
+        const auto [x, y] = open.back();
+        open.pop_back();
+        for (const auto& [dx, dy] : kSteps) {
+            const std::int32_t nx = x + dx;
+            const std::int32_t ny = y + dy;
+            if (nx >= -1 && ny >= -1 && nx < w && ny < h && reached[square(nx, ny)] == 0 && open_square(nx, ny)) {
+                reached[square(nx, ny)] = 1;
+                open.emplace_back(nx, ny);
+            }
+        }
+    }
+    std::vector<std::uint8_t>& out = m_wide_sea.tiles;
+    out.assign(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0);
+    for (std::int32_t y = 0; y < h; ++y) {
+        for (std::int32_t x = 0; x < w; ++x) {
+            // The squares that hold the tile: those whose upper left tile is it or one left of or above it.
+            if (reached[square(x, y)] != 0 || reached[square(x - 1, y)] != 0 || reached[square(x, y - 1)] != 0 ||
+                reached[square(x - 1, y - 1)] != 0) {
+                out[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)] = 1;
+            }
+        }
+    }
+    m_wide_sea.island = island;
+    m_wide_sea.revision = revision;
     return out;
 }
 

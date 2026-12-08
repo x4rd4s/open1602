@@ -593,6 +593,30 @@ TEST_CASE("ai: a computer founds its city behind a spit whose water joins the op
     CHECK(run_until(s, 600'000, [&] { return g.cities_of(kComputer) != 0; }));
 }
 
+TEST_CASE("ai: a computer founds its city where ships reach it without a channel one tile wide") {
+    // Feedback 22: a computer's Kontor stood in a bay that ships reached only through a channel one
+    // or two tiles wide; its ships and the traders blocked each other there, and after 19 hours the
+    // city had 243 inhabitants. Here a spit (column 48) leaves the northern half of the beach a
+    // channel one tile wide, the southern half lies at the open sea.
+    Game g;
+    sim::IslandMap& map = g.world.island(1).map;
+    for (std::int32_t y = 0; y < 25; ++y) {
+        REQUIRE(map.place(*g.buildings.by_id(kGround), 48, y, 0, 0).ok());
+    }
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    REQUIRE(run_until(s, 600'000, [&] { return g.cities_of(kComputer) != 0; }));
+    const sim::City* city = nullptr;
+    for (const sim::City& c : g.world.cities()) {
+        if (c.owner == kComputer) {
+            city = &c;
+        }
+    }
+    REQUIRE(city != nullptr);
+    REQUIRE(city->warehouse_y.has_value());
+    // Its middle row, which faces the water, at the southern half (before: row 17, in the channel).
+    CHECK(*city->warehouse_y + 1 >= 25);
+}
+
 TEST_CASE("ai: a person who takes a seat over finds its ships standing") {
     Game g;
     sim::Simulation s(g.world, g.buildings, g.figures);
