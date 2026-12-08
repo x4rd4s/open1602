@@ -3267,10 +3267,39 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
     const City* hostile = nullptr;
     std::vector<std::pair<std::int32_t, std::int32_t>> goals;
     bool for_tower = false;  // the goals are towers, or what stands on the way to one (way_in)
+    std::vector<const City*> hostiles;
     for (const City& c : m_world.cities()) {
-        if (c.island != island || std::find(enemies.begin(), enemies.end(), c.owner) == enemies.end()) {
-            continue;
+        if (c.island == island && std::find(enemies.begin(), enemies.end(), c.owner) != enemies.end()) {
+            hostiles.push_back(&c);
         }
+    }
+    if (rivals()) {
+        // Open1602 (feedback 22): the city the soldiers stand by first, a natives' village last. In
+        // the order of the world's cities, a computer landed beside a Kontor of the enemy it came for
+        // and went for a village of natives it was also at war with on the same island.
+        std::int64_t sx = 0;
+        std::int64_t sy = 0;
+        for (const std::uint32_t id : mine) {
+            const Soldier* u = m_world.soldier(id);
+            sx += u->cell_x() / 2;
+            sy += u->cell_y() / 2;
+        }
+        const WorldIsland& isl = island_of(island);
+        sx = sx / static_cast<std::int64_t>(mine.size()) - isl.x;
+        sy = sy / static_cast<std::int64_t>(mine.size()) - isl.y;
+        const auto rank = [&](const City* c) {
+            const Player* o = m_world.player(c->owner);
+            const bool natives = o != nullptr && m_world.behaviour(*o) == FactionBehaviour::Natives;
+            const std::int64_t d = c->warehouse_x && c->warehouse_y
+                                       ? sea_distance(static_cast<std::int32_t>(*c->warehouse_x - sx),
+                                                      static_cast<std::int32_t>(*c->warehouse_y - sy))
+                                       : std::numeric_limits<std::int32_t>::max();
+            return std::pair{natives, d};
+        };
+        std::ranges::stable_sort(hostiles, [&](const City* a, const City* b) { return rank(a) < rank(b); });
+    }
+    for (const City* hc : hostiles) {
+        const City& c = *hc;
         goals.clear();
         const IslandMap& map = island_of(island).map;
         for (const Production& pr : m_world.productions()) {

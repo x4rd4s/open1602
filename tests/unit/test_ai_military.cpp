@@ -929,3 +929,36 @@ TEST_CASE("ai military: a computer arms against the army of another computer at 
     CHECK(unseen < rivals);
     CHECK(unseen >= 8);
 }
+
+TEST_CASE("ai military: soldiers ashore go for the enemy city they stand by before a natives' village") {
+    // Feedback 22: a computer landed by a Kontor of the enemy it came for, at war with the natives
+    // on the same island too, and left the Kontor alone: the village came first in the world's list.
+    for (const bool classic : {false, true}) {
+        Island a;
+        constexpr sim::PlayerId kNatives = 2;
+        std::vector<sim::Player> players(3);
+        players[kHuman].role = sim::PlayerRole::Human;
+        players[kComputer].role = sim::PlayerRole::Computer;
+        players[kComputer].money = 20000;
+        sim::make_neutral(players[kNatives], sim::faction::kNatives);
+        a.world.set_players(players);
+        a.build(kMarket, 60, 10, kNatives, 2);  // the village, first in the list
+        a.build(kKontor, 10, 10, kHuman, 1);
+        for (std::int32_t k = 0; k < 4; ++k) {
+            a.add(kComputer, 2 * (10 + 13) + k, 2 * (10 + 10));
+        }
+        a.war();
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kNatives, kComputer, sim::Treaty::None, a.world.time_ms()));
+        sim::Rules rules;
+        rules.bugs.classic_ai = classic;
+        a.world.set_saved_rules(rules);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        CHECK(engine.run_attack_orders(p, 0, {kNatives, kHuman}));
+        const sim::Soldier* u = a.soldiers(kComputer).front();
+        CHECK((u->target.kind == sim::Target::Kind::Building && u->target.x == 10 && u->target.y == 10) == !classic);
+    }
+}
