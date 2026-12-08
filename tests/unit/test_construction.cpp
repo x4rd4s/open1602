@@ -1223,6 +1223,19 @@ TEST_CASE("construction: the water mill turns its wheel to the river") {
     CHECK(plan.items[0].refusal == sim::BuildRefusal::NoRiver);
 }
 
+TEST_CASE("construction: no build order lays sea or beach into the land") {
+    // Water and beach are landscape: neither a player nor a computer builds them on open ground,
+    // even when an order names them (a computer once planted a fisher's sea as fields).
+    Island island;
+    island.found();
+    for (const std::uint32_t terrain : {kSea, kBeach}) {
+        const sim::BuildPlan plan = island.build({{terrain, 6, 14, 0, 0}});
+        CHECK(plan.placed == 0);
+        CHECK(plan.items[0].refusal == sim::BuildRefusal::Terrain);
+    }
+    CHECK(island.build({{kField, 6, 14, 0, 0}}).placed == 1);  // a field on the same tile is fine
+}
+
 TEST_CASE("construction: a stone wall replaces a palisade, never the other way round") {
     Island island;
     island.found();

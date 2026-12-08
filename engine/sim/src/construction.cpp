@@ -247,8 +247,10 @@ bool tile_accepts(const assets::BuildingTable& buildings, const assets::Building
         case kind::kMill:
             return open || o == kind::kRiver;
         default:
-            if (b.kind >= kind::kSlope && b.kind <= kind::kSlopeSpring) {
-                return false;  // editor terrain
+            if ((b.kind >= kind::kSlope && b.kind <= kind::kSlopeSpring) ||
+                (b.kind >= kind::kRiver && b.kind <= kind::kRiverMouth && b.kind != kind::kBridge) ||
+                is_beach(b.kind)) {
+                return false;  // editor terrain: no order lays sea, river or beach into the land
             }
             if (!open) {
                 return false;
