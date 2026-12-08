@@ -1934,6 +1934,12 @@ SelectionPanel* SelectionPanels::panel_for(const Selection& s, const PanelContex
     }
     if (b->prod_kind == sim::prod::kMilitary && cost_building_at(s, c, sim::CostBuilding::Kind::Castle) != nullptr &&
         city_at(s, c) != nullptr) {
+        // A natives' warrior hut opens no window, as in the original: its warriors have no icons
+        // and nobody gives it orders.
+        const sim::Player* owner = c.world().player(city_at(s, c)->owner);
+        if (owner != nullptr && c.world().behaviour(*owner) == sim::FactionBehaviour::Natives) {
+            return nullptr;
+        }
         return get("MILITAR");
     }
     if (b->prod_kind == sim::prod::kHouse && c.world().house(s.island, s.x, s.y) != nullptr &&
