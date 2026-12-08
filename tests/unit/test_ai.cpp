@@ -329,6 +329,76 @@ TEST_CASE("ai: a computer with a ship founds a city through a build order") {
     CHECK(!view[0].settling);
 }
 
+TEST_CASE("ai: an improved computer upgrades its shipyard after its home city changes") {
+    for (const bool classic : {false, true}) {
+        for (const bool has_yard : {false, true}) {
+            for (const bool home_at_yard : {false, true}) {
+                Game g;
+                g.buildings = make_buildings(
+                    "  @Nummer: 13\n  Id: 22115\n  Kind: 36\n  Gfx: 40\n  Size: 3, 2\n"
+                    "  Objekt: HAUS_PRODTYP\n    Kind: 14\n  EndObj\n"
+                    "  @Nummer: 14\n  Id: 22111\n  Kind: 36\n  Gfx: 50\n  Size: 4, 3\n"
+                    "  Objekt: HAUS_PRODTYP\n    Kind: 14\n  EndObj\n"
+                    "  Objekt: HAUS_BAUKOST\n    Money: 2800\n  EndObj\n");
+                for (std::uint16_t island : {std::uint16_t{0}, std::uint16_t{1}}) {
+                    sim::City c;
+                    c.island = island;
+                    c.owner = kComputer;
+                    g.world.add_city(c);
+                }
+                if (has_yard) {
+                    REQUIRE(g.world.island(1).map.place(*g.buildings.by_id(22115), 20, 20, 0, 0, kComputer, 0).ok());
+                }
+                sim::Balance balance = g.world.balance();
+                balance.computer_orders = {{sim::ComputerList::Aristocrats2, {{sim::ComputerNeed::Kind::Shipyard}}}};
+                g.world.set_balance(balance);
+                sim::Rules rules;
+                rules.bugs.classic_ai = classic;
+                sim::Simulation s(g.world, g.buildings, g.figures, rules);
+                sim::ai::State state;
+                state.initialised = true;
+                sim::ai::AiPlayer p;
+                p.player = kComputer;
+                p.cities = p.surveyed = 2;
+                p.has_city = true;
+                p.island = 1;
+                p.home_valid = true;
+                p.home_island = home_at_yard ? 1 : 0;
+                p.yard_valid = has_yard;
+                p.yard_island = 1;
+                p.yard_x = p.yard_y = 20;
+                p.present[sim::ai::kSlotShipyard] = has_yard;
+                p.stack = {sim::ai::kDevelop};
+                p.budget = 1;
+                sim::ai::CityPlan plan;
+                plan.island = 1;
+                plan.stage = sim::ai::stage::kAristocrats2;
+                plan.slots[sim::ai::kSlotWebstube].count = 1;
+                plan.slots[sim::ai::kSlotShipyard].count = has_yard ? 1 : 0;
+                p.plans.push_back(plan);
+                state.players.push_back(p);
+                sim::ai::Engine engine(s, state);
+                engine.tick(50);
+                const auto& after = state.players.front();
+                const bool should_build = home_at_yard || (has_yard && !classic);
+                const std::uint8_t task = has_yard && classic ? sim::ai::kShipyardUpgrade : sim::ai::kShipyard;
+                CHECK((std::find(after.stack.begin(), after.stack.end(), task) != after.stack.end()) == should_build);
+                if (should_build) {
+                    CHECK(after.search.building == 22111);
+                    CHECK(after.reserved.island == 1);
+                    CHECK(after.reserved.money == 2800);
+                }
+                CHECK(after.home_island == p.home_island);
+                if (has_yard) {
+                    const auto yard = sim::building_at(g.world, g.buildings, 1, {20, 20});
+                    REQUIRE(yard.has_value());
+                    CHECK(yard->type->id == 22115);
+                }
+            }
+        }
+    }
+}
+
 TEST_CASE("ai: a computer founds its first city on the island the scenario chose, the search passes it over") {
     // A small island of some 800 tiles of land: the search wants 1800 and takes the large one;
     // chosen by the scenario, the computer founds on it. The choice is spent then.

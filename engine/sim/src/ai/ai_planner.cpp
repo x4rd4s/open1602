@@ -2921,13 +2921,15 @@ void Engine::log_yard(const AiPlayer& p, YardWait why) const {
 }
 
 bool Engine::need_shipyard(AiPlayer& p) {
-    // A yard in the home city once the computer has ships and a weaving mill.
+    // The first yard belongs in the home city; improved computers upgrade where their yard stands.
     City* c = current_city(p);
     CityPlan* r = current_plan(p);
     if (c == nullptr || r == nullptr) {
         return false;
     }
-    if (!own_ships(p).empty() && !(p.home_valid && p.home_island == p.island && p.home_city == p.city)) {
+    SlotState& s = r->slots[kSlotShipyard];
+    if ((classic() || s.count != 1) && !own_ships(p).empty() &&
+        !(p.home_valid && p.home_island == p.island && p.home_city == p.city)) {
         log_yard(p, YardWait::Away);
         return false;  // asked again in the home city
     }
@@ -2935,7 +2937,6 @@ bool Engine::need_shipyard(AiPlayer& p) {
         log_yard(p, YardWait::Weaving);
         return false;
     }
-    SlotState& s = r->slots[kSlotShipyard];
     if (s.attempts > 3) {
         log_yard(p, YardWait::Attempts);
         return false;
