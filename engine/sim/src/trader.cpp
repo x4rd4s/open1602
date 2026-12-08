@@ -5,6 +5,7 @@
 // bought it. His goods are kept apart from the holds (the original's HANDLER table).
 #include <algorithm>
 #include <array>
+#include <optional>
 
 #include "o1602/sim/game_data.hpp"
 #include "o1602/sim/ships.hpp"
@@ -18,6 +19,9 @@ constexpr std::uint32_t kTon = kStockUnitsPerTon;
 constexpr std::uint32_t kTraderCheckMs = 10'000;  // one pass over the cities (city epoch)
 constexpr std::uint8_t kAgeLimit = 5;
 constexpr std::size_t kCandidates = 12;
+// Open1602 (Rules::trader_reach): a Kontor no trader has chosen in this many rounds of choices (one
+// round: as many choices as there are Kontors) gets the next trader that chooses, wherever it lies.
+constexpr std::uint32_t kStarvedRounds = 2;
 
 TraderGood* good_of(Ship& ship, std::uint8_t ware) {
     if (ship.trader_goods.size() <= ware) {
@@ -197,6 +201,9 @@ void Fleet::trader_choose(Ship& ship) {
     std::vector<Candidate> candidates;
     std::size_t kontors = 0;
     bool only_last = false;  // the Kontor it came from is the only one
+    const bool scaled = trader_reach_players(*m_world, *m_rules) != 0;
+    std::optional<std::size_t> starved;  // the Kontor no trader has chosen for longest
+    std::uint32_t starved_age = 0;
     for (std::size_t i = 0; i < m_world->cities().size(); ++i) {
         const City& c = m_world->cities()[i];
         if (!c.warehouse_x || !c.warehouse_y) {
@@ -215,6 +222,15 @@ void Fleet::trader_choose(Ship& ship) {
             continue;
         }
         only_last = false;
+        if (scaled) {
+            // A Kontor never chosen counts from the start, as in the fallback below.
+            const auto it = m_trader_chosen.find(kontor_key(c));
+            const std::uint32_t age = m_trader_choices - (it != m_trader_chosen.end() ? it->second : 0U);
+            if (!c.trader_inbound && (!starved || age > starved_age)) {
+                starved = i;
+                starved_age = age;
+            }
+        }
         const WorldIsland& isl = m_world->islands()[c.island];
         const auto kx = static_cast<std::int32_t>(isl.x + *c.warehouse_x);
         const auto ky = static_cast<std::int32_t>(isl.y + *c.warehouse_y);
@@ -235,13 +251,18 @@ void Fleet::trader_choose(Ship& ship) {
     }
     std::stable_sort(candidates.begin(), candidates.end(),
                      [](const Candidate& a, const Candidate& b) { return a.distance < b.distance; });
-    const bool scaled = trader_reach_players(*m_world, *m_rules) != 0;
     const std::size_t reach = trader_candidates(*m_world, *m_rules, kontors);
     if (candidates.size() > reach) {
         candidates.resize(reach);
     }
     std::int64_t best_score = 0;
     std::optional<std::size_t> best;
+    // The narrowed view keeps traders among Kontors near each other; one far from them never came up
+    // as a candidate and waited for hours.
+    if (starved && starved_age > kStarvedRounds * kontors) {
+        best = starved;
+        candidates.clear();
+    }
     for (const Candidate& cand : candidates) {
         const City& c = m_world->cities()[cand.city];
         std::int64_t score = 0;

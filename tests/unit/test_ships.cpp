@@ -1065,6 +1065,68 @@ TEST_CASE("ships: with more than four players a trader without profit goes where
     CHECK(again.take() == bytes);
 }
 
+TEST_CASE("ships: with more than four players a trader also comes to a Kontor far from all others (feedback 22)") {
+    // Five Kontors close together and one far east. Each of the five sees only its three nearest
+    // others, so the traders kept among them and never came to the far one.
+    Sea sea;
+    std::vector<sim::Player> players = sea.world.players();
+    players.resize(10);
+    for (std::size_t i = 5; i < players.size(); ++i) {
+        players[i].role = sim::PlayerRole::Computer;
+    }
+    sea.world.set_players(players);
+    for (const std::uint32_t x : {5U, 15U, 25U, 35U, 45U, 105U}) {
+        sim::IslandMap map(6, 10);
+        for (std::int32_t y = 0; y < 10; ++y) {
+            for (std::int32_t col = 0; col < 6; ++col) {
+                REQUIRE(map.place(*sea.buildings.by_id(20101), col, y, 0, 0).ok());
+            }
+        }
+        REQUIRE(map.place(*sea.buildings.by_id(20103), 0, 4, 0, 0, 0, 0).ok());
+        for (std::uint32_t y = 0; y < 10; ++y) {
+            for (std::uint32_t col = 0; col < 6; ++col) {
+                map.set_city(col, y, 0, 0);
+            }
+        }
+        const auto island = static_cast<std::uint16_t>(sea.world.islands().size());
+        REQUIRE(sea.world.add_island(sim::WorldIsland{assets::IslandHeader{}, std::move(map), x, 20}).ok());
+        sim::City city;
+        city.island = island;
+        city.owner = static_cast<sim::PlayerId>(island < 4 ? island : island + 1);
+        city.warehouse_x = 0;
+        city.warehouse_y = 4;
+        city.capacity = 30 * kTon;
+        city.trade.resize(25);
+        sea.world.add_city(city);
+    }
+    REQUIRE(sim::trader_candidates(sea.world, sea.rules, 6) == 3);
+    sim::World::GameSettings one = sea.world.game_settings();
+    one.flags |= sim::World::GameSettings::kNoTrader;  // the one trader below and no other
+    sea.world.set_game_settings(one);
+    sim::Ship& trader = sea.add(30, 45, 29, 4);
+    trader.trader = true;
+    trader.trader_goods.resize(25);
+    const std::uint32_t id = trader.id;
+    sim::Fleet fleet(sea.world, sea.buildings, sea.figures, sea.rules);
+    // Within two rounds of choices (twice as many as there are Kontors) he sails to the far one.
+    std::size_t choices = 0;
+    bool far = false;
+    sim::Target last;
+    for (std::uint32_t t = 0; t < 4'000'000 && !far && choices <= 20; t += 50) {
+        sea.world.set_time_ms(sea.world.time_ms() + 50);
+        fleet.tick(50);
+        (void)fleet.take_events();
+        const sim::Target& target = sea.world.ship(id)->target;
+        if (target.kind == sim::Target::Kind::City && !(target == last)) {
+            ++choices;
+            far = target.island == 5;
+        }
+        last = target;
+    }
+    CHECK(far);
+    CHECK(choices <= 14);
+}
+
 TEST_CASE("ships: a shipyard builds a ship from wood and cloth and repairs one lying in reach") {
     Sea sea(true);
     sim::World::GameSettings quiet = sea.world.game_settings();
