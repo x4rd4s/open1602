@@ -3288,7 +3288,7 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
         sx = sx / static_cast<std::int64_t>(mine.size()) - isl.x;
         sy = sy / static_cast<std::int64_t>(mine.size()) - isl.y;
         const auto rank = [&](const City* c) {
-            const Player* o = m_world.player(c->owner);
+            const Player* o = m_world.player(c->owner);  // ai-view: Regel: a natives player, as island_enemies
             const bool natives = o != nullptr && m_world.behaviour(*o) == FactionBehaviour::Natives;
             const std::int64_t d = c->warehouse_x && c->warehouse_y
                                        ? sea_distance(static_cast<std::int32_t>(*c->warehouse_x - sx),
