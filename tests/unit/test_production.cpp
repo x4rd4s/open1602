@@ -9,10 +9,12 @@
 
 #include "o1602/assets/cod_parser.hpp"
 #include "o1602/assets/savegame.hpp"
+#include "o1602/render/map_veil.hpp"
 #include "o1602/render/sprite_atlas.hpp"
 #include "o1602/render/world_renderer.hpp"
 #include "o1602/sim/pool.hpp"
 #include "o1602/sim/simulation.hpp"
+#include "o1602/sim/vision.hpp"
 #include "o1602/sim/world.hpp"
 
 using namespace o1602;
@@ -570,6 +572,59 @@ TEST_CASE("production: a known deposit shows on an island the player has not dis
     world.explore_islands();
     CHECK(render::building_figure_sprites(symbol, world, buildings, view, layers, 0, s));
     CHECK(!render::building_figure_sprites(icon, world, buildings, view, layers, 0, s));  // still hidden
+}
+
+TEST_CASE("production: a known deposit shows in the fog of war, not on the unexplored map") {
+    const auto buildings = make_buildings();
+    const auto figures = make_figures();
+    sim::World world{40, 40};
+    std::vector<sim::Player> players(2);
+    players[0].role = sim::PlayerRole::Human;
+    players[1].role = sim::PlayerRole::Computer;
+    world.set_players(players);
+    sim::WorldIsland island{assets::IslandHeader{}, sim::IslandMap(8, 8), 5, 5};
+    assets::IslandHeader::Deposit ore;
+    ore.ware = assets::ware::kOre;
+    ore.x = 2;
+    ore.y = 3;
+    ore.mask.insert(0);  // known to player 0, as a ship's exploration leaves it
+    island.header.deposits.push_back(ore);
+    REQUIRE(world.add_island(std::move(island)).ok());
+
+    const auto effekte = test::make_sheet(std::vector<std::pair<std::uint32_t, std::uint32_t>>(40, {6, 8}));
+    const auto palette = test::make_palette();
+    const assets::SpriteSheet* sheets[] = {&effekte};
+    auto atlas = render::SpriteAtlas::build(sheets, palette, 256);
+    REQUIRE(atlas.ok());
+    sim::Vision vision;
+    vision.reset(world, sim::MapVisibility::Fog);
+    render::MapVeil veil;
+    veil.set(&vision, 0);
+    veil.update(world, 0);
+    render::WorldLayers layers;
+    layers.figures = &figures;
+    layers.atlas = &*atlas;
+    layers.sheet_base[static_cast<std::size_t>(assets::FigureSheet::Effekte)] = atlas->sheet_base(0);
+    layers.local_player = 0;
+    layers.veil = &veil;
+    const render::WorldView view{render::Zoom::Large, 0};
+    render::FigureSprites s;
+
+    render::BuildingFigure symbol;
+    symbol.role = render::BuildingFigureRole::Deposit;
+    symbol.figure = 46;
+    symbol.island = 0;
+    symbol.origin_x = 2;
+    symbol.origin_y = 3;
+    REQUIRE(!veil.explored(world, 7, 8));
+    CHECK(!render::building_figure_sprites(symbol, world, buildings, view, layers, 0, s));  // still black
+    world.island(0).discover(0);
+    world.island(0).explore(0);  // a ship explored it, and has sailed off
+    vision.update(world);
+    veil.update(world, 0);
+    REQUIRE(veil.explored(world, 7, 8));
+    REQUIRE(!veil.visible(world, 7, 8));  // in the fog of war: nothing of the player is near
+    CHECK(render::building_figure_sprites(symbol, world, buildings, view, layers, 0, s));
 }
 
 TEST_CASE("production: a spectator sees every deposit, known to a player or not") {

@@ -767,10 +767,16 @@ bool building_figure_sprites(const BuildingFigure& figure, const sim::World& wor
         case BuildingFigureRole::Deposit: {
             // Drawn only for the local player who knows this deposit (byte 3), also on an island
             // they have not discovered (see above). A spectator (kNoPlayer) knows every deposit.
+            // With Rules::map_visibility it shows on explored tiles, in the fog of war too, so a
+            // deposit found stays on the map; the darkness gives nothing away.
             if (figure.island >= world.islands().size()) {
                 return false;
             }
             const sim::WorldIsland& island = world.islands()[figure.island];
+            if (layers.veil != nullptr &&
+                !layers.veil->explored(world, island.x + figure.origin_x, island.y + figure.origin_y)) {
+                return false;
+            }
             const auto& deposits = island.header.deposits;
             const bool known = std::any_of(deposits.begin(), deposits.end(), [&](const auto& d) {
                 return d.x == figure.origin_x && d.y == figure.origin_y && d.ware != 0 &&
@@ -1308,7 +1314,9 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
         }
         if (layers.building_figures != nullptr) {
             for (const BuildingFigure& bf : *layers.building_figures) {
-                if (!near_view(bf.x, bf.y, bf.z) || unseen(bf.owner, bf.x, bf.y)) {
+                // A known deposit stays in the fog of war; building_figure_sprites keeps it off the unexplored.
+                if (!near_view(bf.x, bf.y, bf.z) ||
+                    (bf.role != BuildingFigureRole::Deposit && unseen(bf.owner, bf.x, bf.y))) {
                     continue;
                 }
                 FigureSprites f;
