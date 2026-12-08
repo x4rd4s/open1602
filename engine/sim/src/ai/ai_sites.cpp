@@ -1791,6 +1791,16 @@ std::int32_t Engine::mountain_walk(AiPlayer& p, std::int32_t x, std::int32_t y, 
         if (!next) {
             return -1;
         }
+        // Open1602 (feedback 22): an improved computer's quarry leaves a mountain with gold in it to
+        // the gold mine; its quarry took the face of a gold mountain, and no gold mine was built.
+        // shortcut: ore mountains stay open to quarries, as islands often have no other; upgrade
+        // to "another mountain first" if quarries block iron mines too.
+        if (w == ware::kStone && !classic() &&
+            std::ranges::any_of(island_of(p.island).header.deposits, [&](const assets::IslandHeader::Deposit& dep) {
+                return dep.ware == ware::kGold && dep.x == rock.ox && dep.y == rock.oy && dep.amount > 0;
+            })) {
+            return -1;
+        }
         *ox = x;
         *oy = y;
         if (w == ware::kStone || !bind) {

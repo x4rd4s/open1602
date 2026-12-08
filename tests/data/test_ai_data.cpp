@@ -18,6 +18,7 @@
 #include "o1602/assets/figure_table.hpp"
 #include "o1602/assets/game_directory.hpp"
 #include "o1602/assets/text_table.hpp"
+#include "o1602/sim/logistics.hpp"
 #include "o1602/sim/new_game.hpp"
 #include "o1602/sim/save_game.hpp"
 #include "o1602/sim/savegame_writer.hpp"
@@ -363,7 +364,7 @@ TEST_CASE("data: the computers of a new endless game stay sound over three game 
     CHECK(*first == *second);
 }
 
-TEST_CASE("data: the computers plant no sea into the land of a twelve-player game (feedback 22)") {
+TEST_CASE("data: twelve computers plant no sea into the land and leave gold to the gold mine (feedback 22)") {
     // A farm task that a second building task took over built the second's fisher's hut and
     // planted its raw material, fish, as fields: open sea amid the land. Seed 1 did so after 121
     // game minutes.
@@ -397,9 +398,37 @@ TEST_CASE("data: the computers plant no sea into the land of a twelve-player gam
         }
         return n;
     };
+    // Feedback 22: no quarry takes the face of a mountain with gold, which belongs to the gold mine.
+    const auto quarries_at_gold = [&] {
+        std::size_t n = 0;
+        for (std::uint16_t i = 0; i < world.islands().size(); ++i) {
+            const sim::WorldIsland& isl = world.islands()[i];
+            for (std::int32_t y = 0; y < static_cast<std::int32_t>(isl.map.height()); ++y) {
+                for (std::int32_t x = 0; x < static_cast<std::int32_t>(isl.map.width()); ++x) {
+                    const auto quarry = sim::building_at(world, s.buildings, i, {x, y});
+                    if (!quarry || quarry->type->prod_kind != assets::prod::kQuarry) {
+                        continue;
+                    }
+                    for (const auto [dx, dy] : {std::pair{-1, 0}, std::pair{1, 0}, std::pair{0, -1}, std::pair{0, 1}}) {
+                        const auto rock = sim::building_at(world, s.buildings, i, {x + dx, y + dy});
+                        n += rock && rock->type->kind == assets::kind::kRock &&
+                                     std::ranges::any_of(isl.header.deposits,
+                                                         [&](const assets::IslandHeader::Deposit& d) {
+                                                             return d.ware == assets::ware::kGold && d.amount > 0 &&
+                                                                    d.x == rock->origin.x && d.y == rock->origin.y;
+                                                         })
+                                 ? 1U
+                                 : 0U;
+                    }
+                }
+            }
+        }
+        return n;
+    };
     const std::size_t before = sea_on_land();
     run_minutes(sim, 130);
     CHECK(sea_on_land() == before);
+    CHECK(quarries_at_gold() == 0);
 }
 
 TEST_CASE("data: the computer of the tutorial stays as it is; the flag survives saving") {
