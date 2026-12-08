@@ -3280,7 +3280,7 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
         std::int64_t sx = 0;
         std::int64_t sy = 0;
         for (const std::uint32_t id : mine) {
-            const Soldier* u = m_world.soldier(id);
+            const Soldier* u = m_world.soldier(id);  // ai-view: eigen: its own soldiers
             sx += u->cell_x() / 2;
             sy += u->cell_y() / 2;
         }
