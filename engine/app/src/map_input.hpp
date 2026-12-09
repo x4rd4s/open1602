@@ -219,6 +219,9 @@ public:
     [[nodiscard]] std::optional<render::TilePos> tile_at(double sx, double sy) const;
     /// Map tile under the mouse; none while a window takes all of the mouse (a question).
     [[nodiscard]] std::optional<render::TilePos> tile_at_mouse() const;
+    /// Map tile a building to place aims at under the mouse: every island tile counts as a flat
+    /// meadow, the open sea as sea. None while a window takes all of the mouse.
+    [[nodiscard]] std::optional<render::TilePos> build_tile_at_mouse() const;
     /// The editor's right button draws a stroke (the brush shown in the colour of erasing).
     [[nodiscard]] bool right_stroke() const noexcept { return m_right_stroke; }
     /// Island tile under the mouse, nullopt over the sea.
