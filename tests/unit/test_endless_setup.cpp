@@ -326,9 +326,11 @@ TEST_CASE("endless setup: the values reach the rules and the world") {
     }
     CHECK(app::setup_item_offered(app::SetupScope::Scenario, SetupItem::Kontors));
     CHECK(app::setup_item_offered(app::SetupScope::MultiplayerEndless, SetupItem::Kontors));
-    // On the page of the balance changes, off in both its presets, counted there only while on.
+    // On the page of the balance changes, counted there only while on; "all as the original"
+    // switches it off, "all on" leaves it as chosen.
     CHECK(app::balance_item(SetupItem::Kontors));
-    CHECK(!app::open1602_balance(s.rules).more_kontors);
+    CHECK(app::open1602_balance(s.rules).more_kontors);
+    CHECK(!app::open1602_balance(EndlessSetup::defaults().rules).more_kontors);
     CHECK(!app::original_balance(s.rules).more_kontors);
     sim::Rules kontors = app::open1602_balance(s.rules);
     CHECK(app::balance_summary(kontors) == ui::tr("setup.balance.all"));

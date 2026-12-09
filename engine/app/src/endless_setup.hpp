@@ -169,7 +169,8 @@ enum class SetupItem : std::uint8_t {
 }
 /// The rules of the page of the balance changes as in the original (all off), the others as in `rules`.
 [[nodiscard]] sim::Rules original_balance(sim::Rules rules) noexcept;
-/// The rules of the page of the balance changes all on (Open1602's), the others as in `rules`.
+/// The rules of the page of the balance changes all on (Open1602's), the others as in `rules`; Kontors
+/// per city stay as in `rules` (an opt-in that Open1602 also leaves off).
 [[nodiscard]] sim::Rules open1602_balance(sim::Rules rules) noexcept;
 /// The page of the balance changes in a few words: all on, as in the original, or how many are on.
 [[nodiscard]] std::string balance_summary(const sim::Rules& rules);

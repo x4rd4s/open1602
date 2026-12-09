@@ -1054,7 +1054,7 @@ sim::Rules open1602_balance(sim::Rules rules) noexcept {
     rules.wider_hunting = open1602.wider_hunting;
     rules.large_ship_holds = open1602.large_ship_holds;
     rules.cities_per_island = open1602.cities_per_island;
-    rules.more_kontors = open1602.more_kontors;
+    // Kontors per city stay as chosen: several are an opt-in, not one of Open1602's changes.
     return rules;
 }
 
