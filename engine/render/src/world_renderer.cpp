@@ -636,9 +636,10 @@ void collect_island_building_figures(const sim::World& world, const assets::Buil
                     }
                     BuildingFigure f;
                     f.role = role;
-                    if (role == BuildingFigureRole::Status) {
-                        // Symbols (kinds 0x16, 0x19-0x1B) stand on the building centre at the
-                        // building's Einhoffs height, not at the figure's Fahnoffs.
+                    if (role == BuildingFigureRole::Status || role == BuildingFigureRole::Disaster) {
+                        // Symbols (kinds 0x16, 0x19-0x1B, so the plague and fire figure over houses
+                        // too) stand on the building centre at the building's Einhoffs height, not
+                        // at the figure's Fahnoffs.
                         attach_point(island, b, x, y, cell.rotation, assets::FigureType{}, f.x, f.y);
                         f.z = b.icon_height;
                     } else {

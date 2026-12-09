@@ -306,6 +306,46 @@ std::size_t count(const std::vector<sim::ProductionEvent>& events, sim::Producti
 
 }  // namespace
 
+TEST_CASE("production: the plague and fire figure stands on the house centre (issue 834)") {
+    // SENSENMANN inherits the bakery smoke's Fahnoffs; like the other symbols it ignores them.
+    const assets::CodPredefinedSymbol htypes[] = {{"HAUS", 1}};
+    auto houses = assets::BuildingTable::from_cod(
+        assets::cod::parse("Objekt: HAUS\n"
+                           "  @Nummer: 0\n  Id: 20605\n  Gfx: 0\n  Size: 2, 2\n  Einhoffs: 1.5\n"
+                           "  Objekt: HAUS_PRODTYP\n    Kind: 13\n  EndObj\n"
+                           "EndObj\n",
+                           htypes));
+    REQUIRE(houses.ok());
+    const assets::CodPredefinedSymbol ftypes[] = {{"FIGUR", 1}};
+    auto figures = assets::FigureTable::from_cod(assets::cod::parse(
+        "Objekt: FIGUR\n"
+        "  Nummer: 56\n  Gfx: 10\n  Rotate: 0\n  Posoffs: -40, 40\n  Fahnoffs: -0.4, 0.22, 1.9\n"
+        "  Objekt: ANIM\n"
+        "    Nummer: 0\n    Kind: 1\n    AnimOffs: 0\n    AnimAdd: 1\n    AnimAnz: 4\n    AnimSpeed: 65\n"
+        "  EndObj\n"
+        "EndObj\n",
+        ftypes));
+    REQUIRE(figures.ok());
+    sim::World world;
+    world.set_players({sim::Player{}});
+    sim::WorldIsland island{assets::IslandHeader{}, sim::IslandMap(8, 8), 5, 5};
+    REQUIRE(island.map.place(*houses->by_id(20605), 1, 1, 0, 0, 0).ok());
+    REQUIRE(island.map.place(*houses->by_id(20605), 4, 4, 1, 0, 0).ok());  // rotated
+    REQUIRE(world.add_island(std::move(island)).ok());
+
+    const auto all = render::collect_building_figures(world, *houses, *figures);
+    REQUIRE(all.size() == 2);
+    for (const auto& f : all) {
+        CHECK(f.role == render::BuildingFigureRole::Disaster);
+        CHECK(f.figure == 56);
+        CHECK(f.z == 1.5);  // the house's Einhoffs, not Fahnoffs[2]
+    }
+    CHECK(all[0].x == 7.0);  // centre of the 2x2 footprint, in every rotation
+    CHECK(all[0].y == 7.0);
+    CHECK(all[1].x == 10.0);
+    CHECK(all[1].y == 10.0);
+}
+
 TEST_CASE("production cycle: raw material in, goods out") {
     const assets::BuildingType b = workshop();
     sim::Production p;
