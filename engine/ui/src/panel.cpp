@@ -313,6 +313,15 @@ std::vector<PanelEvent> Panel::mouse(std::int32_t x, std::int32_t y, bool down) 
     return events;
 }
 
+std::optional<std::int32_t> Panel::id_at(std::int32_t x, std::int32_t y) const {
+    const std::optional<std::size_t> over =
+        m_scale > 0.0 ? hit(trunc_scaled(x / m_scale), trunc_scaled(y / m_scale)) : hit(x, y);
+    if (!over) {
+        return std::nullopt;
+    }
+    return m_layout.gadgets[*over].id;
+}
+
 std::optional<std::int32_t> Panel::hovered() const {
     if (!m_hovered) {
         return std::nullopt;

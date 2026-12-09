@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <limits>
 #include <string_view>
+#include <utility>
 
 #include "banner_graphic.hpp"
 #include "diplomacy_strip.hpp"
@@ -1234,6 +1235,24 @@ bool Hud::open_chat() {
     return true;
 }
 
+bool Hud::goods_through(std::int32_t x, std::int32_t y, bool down, ui::MouseButton button) {
+    if (button != ui::MouseButton::Left) {
+        return false;
+    }
+    if (!down) {
+        return std::exchange(m_goods_through, false);
+    }
+    m_goods_through = false;
+    const ui::Rect& panel = m_regions.side_panel;
+    std::optional<PanelContext> context;
+    SelectionPanel* p = panel.contains(x, y) && !goods_rect().contains(x, y) ? selection_panel(context) : nullptr;
+    if (p != nullptr) {
+        const std::optional<std::int32_t> id = p->panel().id_at(x - panel.x, y - panel.y);
+        m_goods_through = id && p->opens_goods(*id, m_selection, *context);
+    }
+    return m_goods_through;
+}
+
 ui::Rect Hud::goods_rect() const {
     const double s = m_goods ? m_goods->scale() : m_regions.scale;
     const auto w = static_cast<std::int32_t>(GoodsWindow::kWidth * s);
@@ -1661,8 +1680,12 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
         }
         return std::nullopt;
     }
-    if (m_goods_open && !m_menu_active && !m_question && !m_help) {
+    if (m_goods_open && !m_menu_active && !m_question && !m_help && !goods_through(x, y, down, button)) {
         const ui::Rect r = goods_rect();
+        if (button == ui::MouseButton::Right && down && !r.contains(x, y)) {
+            m_goods_open = false;  // a right click beside the window closes it and does nothing else
+            return std::nullopt;
+        }
         switch (m_goods->mouse(x - r.x, y - r.y, down, button)) {
             case GoodsWindow::Result::Close:
                 m_goods_open = false;

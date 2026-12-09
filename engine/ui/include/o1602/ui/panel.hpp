@@ -202,6 +202,8 @@ public:
     std::vector<PanelEvent> mouse(std::int32_t x, std::int32_t y, bool down);
     /// Gadget Id under the mouse at the last call (for the status line's help text).
     [[nodiscard]] std::optional<std::int32_t> hovered() const;
+    /// Gadget Id at (x, y) in pixels relative to the region, nothing if none.
+    [[nodiscard]] std::optional<std::int32_t> id_at(std::int32_t x, std::int32_t y) const;
     /// Gadget Id held down by the mouse now (a slider being dragged), nothing if none.
     [[nodiscard]] std::optional<std::int32_t> held() const;
     /// Forgets a press without a click: another panel took over the button while it was held

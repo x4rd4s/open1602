@@ -354,7 +354,7 @@ public:
         m_help_page = static_cast<std::size_t>(((static_cast<std::int32_t>(m_help_page) + delta) % n + n) % n);
     }
     /// A question, the key overview or the window "Einstellungen" or "Warenbilanz" is open: it takes every
-    /// click.
+    /// click (the "Warenbilanz" closes on a right click beside it and lets a good of the stock through).
     [[nodiscard]] bool modal() const noexcept {
         return m_question.has_value() || m_help.has_value() || m_display_open || m_goods_open;
     }
@@ -805,12 +805,18 @@ private:
     /// The chat window on the screen (at the lower left of the map).
     [[nodiscard]] ui::Rect chat_rect() const;
     std::unique_ptr<GoodsWindow> m_goods;
+    /// A left press on a good of the stock went past the open window "Warenbilanz" to the side panel:
+    /// its release goes there too.
+    bool m_goods_through = false;
     bool m_goods_open = false;
     std::vector<std::uint8_t> m_goods_parchment;  ///< its ground, RGBA (parchment.hpp)
     std::uint8_t m_goods_shadow = 0;
     bool m_goods_trend = true;
     /// The window "Warenbilanz" on the screen (centred on the map).
     [[nodiscard]] ui::Rect goods_rect() const;
+    /// With the window "Warenbilanz" open, whether the left click at (`x`, `y`) goes past it to the side
+    /// panel: a press on a good of the stock (whose page the window then shows), and the release after it.
+    bool goods_through(std::int32_t x, std::int32_t y, bool down, ui::MouseButton button);
     double m_menu_scale = 1.0;  ///< of the menus over the whole window: as large as fits
     std::unique_ptr<OptionsPanel> m_options;
     OptionsModel m_options_model;

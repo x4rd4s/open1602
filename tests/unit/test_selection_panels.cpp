@@ -1029,6 +1029,16 @@ TEST_CASE("selection panels: the own Kontor shows the city, edits its trade list
     CHECK(request->ware == kSold);
     CHECK(request->island == 0);
     CHECK(out.empty());
+    // The same click goes past an open window "Warenbilanz": the good under the mouse opens its page,
+    // the page button does not.
+    const std::int32_t good = 44079 + kSold;
+    const auto at = p->panel().position(good);
+    REQUIRE(at.has_value());
+    const auto id = p->panel().id_at((*at)[0], (*at)[1]);
+    REQUIRE(id.has_value());
+    CHECK(*id == good);
+    CHECK(p->opens_goods(good, kontor, c));
+    CHECK(!p->opens_goods(34072, kontor, c));
 }
 
 TEST_CASE("selection panels: the trade cart button asks where a cart goes, then jumps to it; its window") {

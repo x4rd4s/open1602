@@ -134,6 +134,12 @@ public:
     virtual void opened() {}
     /// The mouse wheel over the window (`notches` up positive); false if the window does not scroll.
     virtual bool wheel(std::int32_t /*notches*/) { return false; }
+    /// Whether a click on gadget `id` opens the page of a good in the window "Warenbilanz" (a good
+    /// of the own city's stock).
+    [[nodiscard]] virtual bool opens_goods(std::int32_t /*id*/, const Selection& /*selection*/,
+                                           const PanelContext& /*context*/) const {
+        return false;
+    }
     /// What the window asks of the interface beyond commands (once).
     struct Request {
         /// FoundKontor: the building tool places a Kontor; SelectShip: select `ship` and look at it;

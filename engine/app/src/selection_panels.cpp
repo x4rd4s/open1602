@@ -506,11 +506,10 @@ public:
             if (e.kind == ui::PanelEvent::Kind::Clicked && m_lager.turn_page(e.id)) {
                 return;
             }
-            const std::optional<std::uint8_t> w = m_lager.ware_of(e.id);
-            if (e.kind == ui::PanelEvent::Kind::Clicked && w && *w != 0 && city->owner == c.local) {
+            if (e.kind == ui::PanelEvent::Kind::Clicked && opens_goods(e.id, s, c)) {
                 Request r;
                 r.kind = Request::Kind::Goods;
-                r.ware = *w;
+                r.ware = *m_lager.ware_of(e.id);
                 r.island = city->island;
                 m_request = r;
             }
@@ -569,6 +568,15 @@ public:
                 out.emplace_back(o);
             }
         }
+    }
+
+    [[nodiscard]] bool opens_goods(std::int32_t id, const Selection& s, const PanelContext& c) const override {
+        if (m_page != Page::Stock) {
+            return false;
+        }
+        const std::optional<std::uint8_t> w = m_lager.ware_of(id);
+        const sim::City* city = city_at(s, c);
+        return w && *w != 0 && city != nullptr && city->owner == c.local;
     }
 
     [[nodiscard]] std::optional<std::string> help(std::int32_t id, const Selection& s,
