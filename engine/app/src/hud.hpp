@@ -725,6 +725,9 @@ private:
     }
     /// The window of the current selection, nothing without one or without the game.
     [[nodiscard]] SelectionPanel* selection_panel(std::optional<PanelContext>& context);
+    /// A left click beside the open window "Warenbilanz" on a city's stock in the side panel: it
+    /// goes to the stock (a good there turns the window to its page, the arrows turn the stock).
+    [[nodiscard]] bool goods_to_stock(std::int32_t x, std::int32_t y, ui::MouseButton button);
     std::int32_t m_gfx_baumat = 46;          ///< TOOLS.INC GFXBAUMAT
     std::int32_t m_gfx_tutor = 645;          ///< TOOLS.INC GFXTUTOR: the mission window's art
     std::deque<Event> m_events;              ///< newest first, at most three

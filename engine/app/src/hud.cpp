@@ -1635,6 +1635,16 @@ void Hud::draw_help() {
     m_renderer->draw(items, box.x, box.y, s);
 }
 
+bool Hud::goods_to_stock(std::int32_t x, std::int32_t y, ui::MouseButton button) {
+    if (button != ui::MouseButton::Left || m_mode != kModeInfo || goods_rect().contains(x, y) ||
+        !m_regions.side_panel.contains(x, y)) {
+        return false;
+    }
+    std::optional<PanelContext> context;
+    const SelectionPanel* p = selection_panel(context);
+    return p != nullptr && p->shows_stock();
+}
+
 std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down, ui::MouseButton button) {
     std::optional<Action> action;
     // Over the main menu too: open_menu() closes the game's, so one open there came from its
@@ -1661,8 +1671,15 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
         }
         return std::nullopt;
     }
-    if (m_goods_open && !m_menu_active && !m_question && !m_help) {
+    if (m_goods_open && !m_menu_active && !m_question && !m_help && !goods_to_stock(x, y, button)) {
         const ui::Rect r = goods_rect();
+        if (button == ui::MouseButton::Right && !r.contains(x, y)) {
+            // A right click beside the window closes it, and does nothing else.
+            if (!down) {
+                m_goods_open = false;
+            }
+            return std::nullopt;
+        }
         switch (m_goods->mouse(x - r.x, y - r.y, down, button)) {
             case GoodsWindow::Result::Close:
                 m_goods_open = false;

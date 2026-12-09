@@ -276,6 +276,7 @@ int run_program(int argc, char** argv) {
     const std::optional<app::MapViewer::Restart> restart = (*viewer)->restart();
     viewer->reset();  // the window and the sound are gone before the new version starts
     if (restart) {
+        app::end_log_for_restart(code);
         if (auto started = annokit::update::start_program(restart->program, restart->arguments); !started) {
             app::report_fatal("The update is installed, but Open1602 could not be started again: " +
                               started.error().message + "\nStart it yourself.");

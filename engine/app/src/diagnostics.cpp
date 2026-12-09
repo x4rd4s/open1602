@@ -83,6 +83,9 @@ void log_to_file() {
     FILE* stream = nullptr;
 #if defined(_WIN32)
     if (_wfreopen_s(&stream, log.c_str(), L"w", stderr) != 0) {
+        // Another Open1602 holds the log (the one that restarts into this after an update ends its
+        // log first). The failed call closed stderr, and the next write to it would end the program.
+        (void)_wfreopen_s(&stream, L"NUL", L"w", stderr);
         return;
     }
 #else
@@ -247,6 +250,22 @@ void setup_diagnostics() {
     std::set_terminate(on_terminate);
 #if !defined(O1602_SANITIZED)
     install_crash_handler();  // with sanitizers, they report crashes themselves, and better
+#endif
+}
+
+void end_log_for_restart(int code) {
+#if defined(_WIN32)
+    // Windows: the log is open for this program alone; while it holds it, the new version cannot
+    // write one.
+    if (!g_log_file) {
+        return;
+    }
+    report_exit(code);
+    g_log_file = false;
+    FILE* stream = nullptr;
+    (void)_wfreopen_s(&stream, L"NUL", L"w", stderr);
+#else
+    (void)code;  // the new version moves the log aside while this one still writes into it
 #endif
 }
 

@@ -25,6 +25,11 @@ void setup_diagnostics();
 /// or was killed.
 void report_exit(int code);
 
+/// Before the new version starts ("Restart now" after an update). Windows: this run's log ends
+/// (as report_exit()) and lets go of the file, so that the new version can write its own.
+/// Linux and macOS: nothing (the new version moves the log aside while this one still writes).
+void end_log_for_restart(int code);
+
 /// An error that ends the program: on stderr, and in a message box (UTF-8 text), on Linux and macOS
 /// only when stderr is not a terminal; never after set_dialogs(false).
 void report_fatal(std::string_view message);

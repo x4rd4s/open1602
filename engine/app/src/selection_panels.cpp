@@ -375,6 +375,7 @@ public:
         m_kontor.set_scale(scale);
         m_lager.panel().set_scale(scale);
     }
+    [[nodiscard]] bool shows_stock() const override { return m_page == Page::Stock; }
     ui::Panel& panel() override {
         switch (m_page) {
             case Page::Kontor:
@@ -1271,10 +1272,12 @@ public:
         ware_row(m_werft, 39022, 39032, b->raw2_ware, yard->cloth);
         const bool order = yard->order != sim::CostBuilding::kNoOrder;
         const bool paused = m_stop.shown(switch_key(s), !yard->enabled, c.now_ms);
-        for (const std::int32_t id : {39011, 39012, 39014, 39015}) {
+        for (const std::int32_t id : {39011, 39012, 39015}) {
             m_werft.set_visible(id, order);
             m_werft.set_faded(id, paused);  // as in the original: the ship and its progress faded while paused
         }
+        // As in the original: no shadow (39014) under the paused ship; it would show between the faded ship's pixels.
+        m_werft.set_visible(39014, order && !paused);
         // A spectator sees what is built and how far, without the buttons that order or cancel.
         m_werft.set_visible(39016, !order && !spectating(c));
         m_werft.set_visible(39017, order && !spectating(c));

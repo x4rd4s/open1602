@@ -130,6 +130,8 @@ public:
     /// Whether a right click goes back a page (as back()) instead of out to the player status: on
     /// pages that lead somewhere, such as a ship's exchange of goods or trade route editor (Open1602).
     [[nodiscard]] virtual bool steps_back() const { return false; }
+    /// Whether the window shows a city's stock, whose goods open their page in the window "Warenbilanz".
+    [[nodiscard]] virtual bool shows_stock() const { return false; }
     /// The window was opened anew (lists start at their first page).
     virtual void opened() {}
     /// The mouse wheel over the window (`notches` up positive); false if the window does not scroll.

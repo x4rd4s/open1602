@@ -2100,7 +2100,9 @@ TEST_CASE("selection panels: a full castle fades its train button, a paused ship
     REQUIRE(w != nullptr);
     w->refresh(yard, c);
     CHECK(faded(*w) == 0);
+    CHECK(answers(*w, 39014));  // the ship's shadow
     t.world.cost_buildings()[0].enabled = false;
     w->refresh(yard, c);
-    CHECK(faded(*w) == 1);  // 39015, the one picture of the test layout
+    CHECK(faded(*w) == 1);       // 39015, the one picture of the test layout
+    CHECK(!answers(*w, 39014));  // as in the original: no shadow under the faded ship (#832)
 }
