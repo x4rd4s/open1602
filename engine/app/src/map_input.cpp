@@ -17,6 +17,7 @@
 #include "annokit/core/file.hpp"
 #include "annokit/core/text.hpp"
 
+#include "o1602/editor/terrain.hpp"
 #include "o1602/render/island_renderer.hpp"
 #include "o1602/sim/combat.hpp"
 #include "o1602/sim/construction.hpp"
@@ -1572,6 +1573,23 @@ std::optional<BuildTool::Spot> MapInput::spot_at_mouse() const {
         });
         if (hit) {
             return BuildTool::Spot{hit->island, hit->local_x, hit->local_y};
+        }
+    } else if (m_tool.mode() == BuildTool::Mode::Build && m_host.graphics() != nullptr && !(m_hud && m_hud->modal())) {
+        // Beaches, slopes, rivers and rocks reach over the tiles behind them: where the front-most
+        // picture under the cursor is one of them, the tool takes its tile, so a pier, a beach wall
+        // or a mine goes where the player points. Trees and buildings keep the ground below them.
+        const auto [px, py] = world_pixel(m_mouse_x, m_mouse_y);
+        m_host.tiles_at_pixel(px, py, m_tile_hits);
+        if (!m_tile_hits.empty() && m_tile_hits.front().island != sim::World::kSea) {
+            const render::TileHit& front = m_tile_hits.front();
+            const sim::MapCell& top = world().islands()[front.island].map.top(front.local_x, front.local_y);
+            const assets::BuildingType* b = m_buildings.by_sprite(top.sprite);
+            const auto group = b != nullptr ? editor::terrain_group(m_buildings, *b) : std::nullopt;
+            using editor::TerrainGroup;
+            if (group == TerrainGroup::Rock || group == TerrainGroup::Slope || group == TerrainGroup::River ||
+                group == TerrainGroup::Beach) {
+                return BuildTool::Spot{front.island, front.local_x, front.local_y};
+            }
         }
     }
     const auto tile = tile_at_mouse();
