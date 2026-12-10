@@ -23,6 +23,7 @@
 #include "o1602/render/dither.hpp"
 #include "o1602/render/island_renderer.hpp"
 #include "o1602/render/map_veil.hpp"
+#include "o1602/render/seasons.hpp"
 #include "o1602/render/ship_trail.hpp"
 #include "o1602/render/sprite_atlas.hpp"
 #include "o1602/render/sprite_hit_mask.hpp"
@@ -455,6 +456,10 @@ struct WorldLayers {
     /// Classic graphics: shadows and smoke dithered as in the original (WorldGraphics::dither);
     /// without it they are blended.
     const Dither* dither = nullptr;
+    /// Seasons (seasons.hpp): the atlas's seasonal copies of the ground, trees and water, and where
+    /// the year stands; nullptr: the original's summer all year.
+    const SeasonSprites* seasons = nullptr;
+    SeasonTime season;
 };
 
 /// The draw commands of one figure (shadow + body, a ship's wave, smoke, hull and flag) and the

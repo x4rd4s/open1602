@@ -21,7 +21,7 @@ constexpr Id kClose = 20;
 constexpr Id kKeysButton = 21;
 
 constexpr std::int32_t kRowY = 64;
-constexpr std::int32_t kRowH = 31;
+constexpr std::int32_t kRowH = 29;
 constexpr std::int32_t kPercentW = 96;  ///< the value beside a slider
 constexpr std::int32_t kLabelW = 310;
 constexpr std::int32_t kValueW = 266;
@@ -42,6 +42,7 @@ constexpr std::array<std::string_view, DisplayMenu::kItems> kLabels = {"display.
                                                                        "display.plant_fields",
                                                                        "display.graphics",
                                                                        "display.day_night",
+                                                                       "display.seasons",
                                                                        "display.autosave"};
 
 std::string on_off(bool on) {
@@ -95,6 +96,8 @@ std::string DisplayMenu::value_text(const DisplayModel& model, Item item) {
             return ui::tr(s.classic_graphics ? "display.graphics_classic" : "display.graphics_modern");
         case Item::DayNight:
             return on_off(s.day_night);
+        case Item::Seasons:
+            return on_off(s.seasons);
         case Item::Autosave:
             if (s.autosave_minutes <= 0) {
                 return on_off(false);
@@ -175,6 +178,9 @@ bool DisplayMenu::choose(DisplayModel& model, Item item, bool forward) {
             return true;
         case Item::DayNight:
             s.day_night = !s.day_night;
+            return true;
+        case Item::Seasons:
+            s.seasons = !s.seasons;
             return true;
         case Item::Autosave: {
             const std::int32_t next = next_autosave(s.autosave_minutes, forward);

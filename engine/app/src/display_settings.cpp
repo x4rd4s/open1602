@@ -255,6 +255,9 @@ bool read_display_line(DisplaySettings& s, std::string_view key, std::string_vie
     if (key == "day_night") {
         return read_flag(value, s.day_night);
     }
+    if (key == "seasons") {
+        return read_flag(value, s.seasons);
+    }
     if (key == "graphics") {
         if (value == "classic" || value == "modern") {
             s.classic_graphics = value == "classic";
@@ -296,6 +299,8 @@ std::string write_display(const DisplaySettings& s) {
     out += std::string("display.graphics = ") + (s.classic_graphics ? "classic" : "modern") + "\n";
     out += "# Day and night over the map (off: always day, original)\n";
     out += std::string("display.day_night = ") + on_off(s.day_night) + "\n";
+    out += "# Spring, summer, autumn and winter over the map (off: always summer, original)\n";
+    out += std::string("display.seasons = ") + on_off(s.seasons) + "\n";
     out += "# Keep the game as lastgame every so many minutes of game time (off, 5, 10, 15, 20, 30, 60)\n";
     out += "display.autosave = " + (s.autosave_minutes > 0 ? std::to_string(s.autosave_minutes) : std::string("off")) +
            "\n";

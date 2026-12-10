@@ -45,12 +45,13 @@ public:
         PlantFields,
         Graphics,
         DayNight,
+        Seasons,
         Autosave
     };
-    static constexpr std::size_t kItems = 17;
+    static constexpr std::size_t kItems = 18;
     /// The window's size in design units (it is centred over the map).
     static constexpr std::int32_t kWidth = 640;
-    static constexpr std::int32_t kHeight = 756;  // seventeen rows, the hint and the button within 768
+    static constexpr std::int32_t kHeight = 756;  // eighteen rows, the hint and the button within 768
 
     explicit DisplayMenu(ui::FormStyle style = {}) : m_form(style) {}
 

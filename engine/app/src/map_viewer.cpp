@@ -669,6 +669,9 @@ void MapViewer::start_preloading() {
     options.page_size = m_window->max_texture_size() >= 4096 ? 4096U : 2048U;
     options.derive_missing_sheets = m_options.derive_small_figures;
     options.dither = m_app_settings.display.classic_graphics;
+    if (m_app_settings.display.seasons) {
+        options.season_sprites = render::seasonal_sprites(m_buildings);
+    }
     options.package_images = m_package_images;
     options.sprite_redirects = m_sprite_redirects;
     options.package_flags = m_package_flags;
@@ -1450,6 +1453,10 @@ render::WorldLayers MapViewer::world_layers(const ZoomGraphics& graphics) const 
     layers.production_phases = &m_production_phases;
     layers.ship_smoke = &m_combat.ship_smoke();
     layers.dither = graphics.graphics.dither.sheets.empty() ? nullptr : &graphics.graphics.dither;
+    if (m_app_settings.display.seasons && !m_editor) {
+        layers.seasons = &graphics.graphics.seasons;
+        layers.season = render::season_at(m_state->simulation.game_time_ms());
+    }
     return layers;
 }
 
@@ -2571,8 +2578,8 @@ void MapViewer::apply_display(const DisplaySettings& display) {
     if (m_sound) {
         m_sound->set_offscreen_orders(display.offscreen_orders);
     }
-    if (display.classic_graphics != before.classic_graphics) {
-        // The dithered sheets are only in the atlas while they are used.
+    if (display.classic_graphics != before.classic_graphics || display.seasons != before.seasons) {
+        // The dithered sheets and the seasons' copies are only in the atlas while they are used.
         start_preloading();
         reload_graphics();
     }

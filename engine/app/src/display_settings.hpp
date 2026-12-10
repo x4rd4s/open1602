@@ -72,6 +72,9 @@ struct DisplaySettings {
     /// Day and night over the map, from the game time (render::day_light); off: always day, as in
     /// the original.
     bool day_night = false;
+    /// Seasons over the map, from the game time (render::season_at); off: always summer, as in the
+    /// original.
+    bool seasons = false;
     /// Every so many minutes of game time the game is kept as lastgame by itself (one of
     /// kAutosaveMinutes); 0: never.
     std::int32_t autosave_minutes = kAutosaveDefault;
