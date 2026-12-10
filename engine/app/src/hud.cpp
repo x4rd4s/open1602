@@ -2104,7 +2104,7 @@ void Hud::build_minimap(const sim::World& world, const assets::BuildingTable& bu
     m_world_w = world.width();
     m_world_h = world.height();
     m_minimap_islands = world.islands().size();
-    m_minimap_next = 0;
+    m_minimap_sweep = {};
     m_minimap_vision_revision = minimap_vision() != nullptr ? minimap_vision()->revision() : 0;
     m_minimap_sight_revision = minimap_vision() != nullptr ? minimap_vision()->sight_revision() : 0;
     m_minimap.assign(std::size_t{m_world_w} * m_world_h * 4, 0);
@@ -2168,13 +2168,14 @@ bool Hud::refresh_minimap_rows(const sim::World& world, const assets::BuildingTa
 }
 
 bool Hud::refresh_minimap_island(const sim::World& world, const assets::BuildingTable& buildings,
-                                 const render::BannerTable& banners, std::size_t island) {
+                                 const render::BannerTable& banners, std::size_t island, std::uint32_t first_row,
+                                 std::uint32_t rows) {
     // Only islands change on the map: the sea between them stays as the full build drew it.
     const sim::WorldIsland& is = world.islands()[island];
     const std::uint32_t x1 = std::min(m_world_w, is.x + is.map.width());
-    const std::uint32_t y1 = std::min(m_world_h, is.y + is.map.height());
+    const std::uint32_t y1 = std::min({m_world_h, is.y + is.map.height(), is.y + first_row + rows});
     bool changed = false;
-    for (std::uint32_t y = is.y; y < y1; ++y) {
+    for (std::uint32_t y = is.y + first_row; y < y1; ++y) {
         for (std::uint32_t x = is.x; x < x1; ++x) {
             const sim::World::Cell& c = world.cell(x, y);
             if (c.island != island) {
@@ -2439,7 +2440,8 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
         draw_mission(world);
     }
     // The minimap on the parchment.
-    // Built in full once per game; then one island per frame is brought up to date and the texture
+    // Built in full once per game; then a share of the islands' tiles per frame is brought up to
+    // date (a whole island per frame made huge islands cost every frame, #841) and the texture
     // is uploaded again only when a pixel changed, at most every kMinimapMs. A pending upload no
     // longer makes it build the whole picture again (FB-5: without a minimap gadget nothing
     // uploads, and every frame rebuilt it).
@@ -2468,8 +2470,11 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
         m_minimap_sight_revision = seen->sight_revision();
         m_minimap_changed = true;
     } else if (m_minimap_islands > 0) {
-        m_minimap_next %= m_minimap_islands;
-        m_minimap_changed |= refresh_minimap_island(world, buildings, banners, m_minimap_next++);
+        m_minimap_changed |=
+            m_minimap_sweep.step(world.islands(), MinimapSweep::kTilesPerFrame,
+                                 [&](std::size_t island, std::uint32_t first, std::uint32_t rows) {
+                                     return refresh_minimap_island(world, buildings, banners, island, first, rows);
+                                 });
     }
     // After either kind of refresh: the explored sea too, which may change with every update.
     if (m_minimap_changed && now_ms >= m_minimap_ms + kMinimapMs) {

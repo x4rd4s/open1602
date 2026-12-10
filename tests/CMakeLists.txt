@@ -72,6 +72,7 @@ add_executable(o1602_tests
     unit/test_key_help.cpp
     unit/test_keys_menu.cpp
     unit/test_selection.cpp
+    unit/test_minimap_sweep.cpp
     unit/test_selection_panels.cpp
     unit/test_side_panels.cpp
     unit/test_stock_notes.cpp

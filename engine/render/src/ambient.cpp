@@ -772,12 +772,19 @@ void Ambient::sounds(const sim::World& world, const assets::BuildingTable& build
         }
         const sim::WorldIsland& island = world.islands()[i];
         IslandEmitters& em = m_emitters[i];
-        if (!em.built || now_ms - em.built_ms >= kCityPeriodMs) {
+        if (!em.looking && (!em.built || now_ms - em.built_ms >= kCityPeriodMs)) {
             // Trees are felled and planted: look again from time to time.
             em.built = true;
+            em.looking = true;
             em.built_ms = now_ms;
-            em.list.clear();
-            for (std::uint32_t y = 0; y < island.map.height(); ++y) {
+            em.row = 0;
+            em.next.clear();
+        }
+        if (em.looking) {
+            const std::uint32_t rows =
+                std::max<std::uint32_t>(kEmitterTilesPerFrame / std::max<std::uint32_t>(island.map.width(), 1), 1);
+            const std::uint32_t end = std::min(island.map.height(), em.row + rows);
+            for (std::uint32_t y = em.row; y < end; ++y) {
                 for (std::uint32_t x = 0; x < island.map.width(); ++x) {
                     const sim::MapCell& cell = island.map.top(x, y);
                     const assets::BuildingType* b = cell.empty() ? nullptr : buildings.by_sprite(cell.sprite);
@@ -788,10 +795,15 @@ void Ambient::sounds(const sim::World& world, const assets::BuildingTable& build
                     const bool corner = b->kind == kBeachInnerCorner;
                     const std::uint32_t h = tile_hash(i, x, y);
                     if ((tree && h % kBirdTrees == 0) || (corner && h % kSurfCorners == 0)) {
-                        em.list.push_back(
+                        em.next.push_back(
                             Emitter{static_cast<std::uint16_t>(x), static_cast<std::uint16_t>(y), tree, h});
                     }
                 }
+            }
+            em.row = end;
+            if (em.row >= island.map.height()) {
+                em.looking = false;
+                em.list.swap(em.next);
             }
         }
         for (const Emitter& e : em.list) {
