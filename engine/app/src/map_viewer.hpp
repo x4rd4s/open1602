@@ -760,6 +760,8 @@ private:
     void draw_map(ZoomGraphics& graphics);
     /// Day and night over the map just drawn (m_day_light).
     void draw_day_light();
+    /// The season the map should show now (DisplaySettings::seasons; summer in the editor).
+    [[nodiscard]] render::Season wanted_season() const;
     /// Applies how the game is shown (the window "Einstellungen", F11): full screen, the window's size,
     /// the interface's size, the zoom and vertical sync. Saved with the other settings.
     void apply_display(const DisplaySettings& display);
@@ -939,6 +941,8 @@ private:
     std::unique_ptr<render::SdlDayLight> m_day_light;
     std::vector<render::NightLight> m_night_lights;
     std::vector<render::ScreenGlow> m_screen_glows;
+    /// The season the zoom levels are made for (render::Season::Summer without seasons).
+    render::Season m_preload_season = render::Season::Summer;
     bool m_software_renderer = false;  ///< SDL draws without a GPU
     /// After a device reset: the game goes on with a black map and the interface until the
     /// background has the zoom level shown, instead of standing still for seconds (FB-11).

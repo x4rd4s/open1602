@@ -58,10 +58,9 @@ struct GraphicsOptions {
     /// Sprites of the terrain sheet (with the packages' images) drawn as tint templates, as first
     /// sprite and count: the units of packages with `tint = true` (WorldGraphics::template_tint).
     std::vector<std::pair<std::uint32_t, std::uint32_t>> template_sprites{};
-    /// Sprites of the terrain sheet (with the packages' images) that change with the seasons, as
-    /// first sprite and count (seasonal_sprites): their copies for spring, autumn and winter join
-    /// the atlas (WorldGraphics::seasons). Empty: no seasons.
-    std::vector<std::pair<std::uint32_t, std::uint32_t>> season_sprites{};
+    /// The terrain sheet (with the packages' images) in the colours of this season (seasons.hpp);
+    /// the atlas's layout is the same in every season.
+    Season season = Season::Summer;
 };
 
 struct WorldGraphics {
@@ -85,8 +84,8 @@ struct WorldGraphics {
     /// Shadows (SCHATTEN.BSH) and smoke (EFFEKTE.BSH) as the original draws them, for the classic
     /// graphics (WorldLayers::dither); empty unless GraphicsOptions::dither.
     Dither dither;
-    /// The seasons' copies of the terrain (GraphicsOptions::season_sprites); empty without them.
-    SeasonSprites seasons;
+    /// The season the terrain is coloured for (GraphicsOptions::season).
+    Season season = Season::Summer;
 
     [[nodiscard]] std::optional<std::uint32_t> sheet_base(assets::FigureSheet sheet) const noexcept {
         return base[static_cast<std::size_t>(sheet)];

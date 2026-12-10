@@ -669,9 +669,8 @@ void MapViewer::start_preloading() {
     options.page_size = m_window->max_texture_size() >= 4096 ? 4096U : 2048U;
     options.derive_missing_sheets = m_options.derive_small_figures;
     options.dither = m_app_settings.display.classic_graphics;
-    if (m_app_settings.display.seasons) {
-        options.season_sprites = render::seasonal_sprites(m_buildings);
-    }
+    m_preload_season = wanted_season();
+    options.season = m_preload_season;
     options.package_images = m_package_images;
     options.sprite_redirects = m_sprite_redirects;
     options.package_flags = m_package_flags;
@@ -711,7 +710,19 @@ annokit::core::Status MapViewer::ensure_graphics(render::Zoom zoom) {
     return install_graphics(zoom, std::move(prepared).value());
 }
 
+render::Season MapViewer::wanted_season() const {
+    if (!m_app_settings.display.seasons || m_editor || !m_state) {
+        return render::Season::Summer;
+    }
+    return render::season_at(m_state->simulation.game_time_ms());
+}
+
 void MapViewer::adopt_preloaded_graphics() {
+    if (m_preloader && wanted_season() != m_preload_season) {
+        // A new season (or the switch): its colours are made in the background; the map keeps the
+        // last ones until they are there, then they take their place (install_graphics).
+        start_preloading();
+    }
     while (auto ready = m_preloader->take_ready()) {
         auto& [zoom, prepared] = *ready;
         if (!prepared) {
@@ -722,7 +733,8 @@ void MapViewer::adopt_preloaded_graphics() {
             }
             continue;
         }
-        if (m_graphics[static_cast<std::size_t>(zoom)]) {
+        const auto& shown = m_graphics[static_cast<std::size_t>(zoom)];
+        if (shown && shown->graphics.season == prepared->graphics.season) {
             continue;
         }
         if (m_sound) {
@@ -1453,10 +1465,6 @@ render::WorldLayers MapViewer::world_layers(const ZoomGraphics& graphics) const 
     layers.production_phases = &m_production_phases;
     layers.ship_smoke = &m_combat.ship_smoke();
     layers.dither = graphics.graphics.dither.sheets.empty() ? nullptr : &graphics.graphics.dither;
-    if (m_app_settings.display.seasons && !m_editor) {
-        layers.seasons = &graphics.graphics.seasons;
-        layers.season = render::season_at(m_state->simulation.game_time_ms());
-    }
     return layers;
 }
 
@@ -2578,8 +2586,8 @@ void MapViewer::apply_display(const DisplaySettings& display) {
     if (m_sound) {
         m_sound->set_offscreen_orders(display.offscreen_orders);
     }
-    if (display.classic_graphics != before.classic_graphics || display.seasons != before.seasons) {
-        // The dithered sheets and the seasons' copies are only in the atlas while they are used.
+    if (display.classic_graphics != before.classic_graphics) {
+        // The dithered sheets are only in the atlas while they are used.
         start_preloading();
         reload_graphics();
     }

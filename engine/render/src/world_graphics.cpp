@@ -309,27 +309,10 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
             pointers.push_back(sources.back().get());
         }
     }
-    // The seasons' copies of the ground, trees and water (Open1602).
-    std::size_t season_source = pointers.size();
-    std::vector<std::uint32_t> season_slot;
-    if (!options.season_sprites.empty()) {
-        season_slot.assign(terrain_source.count(), SeasonSprites::kNone);
-        std::vector<std::uint32_t> seasonal;
-        for (const auto& [first, n] : options.season_sprites) {
-            for (std::uint64_t i = first; i < std::uint64_t{first} + n && i < terrain_source.count(); ++i) {
-                std::uint32_t w = 0;
-                std::uint32_t h = 0;
-                terrain_source.size(static_cast<std::uint32_t>(i), w, h);
-                if (w > 0 && h > 0 && season_slot[i] == SeasonSprites::kNone) {
-                    season_slot[i] = static_cast<std::uint32_t>(seasonal.size());
-                    seasonal.push_back(static_cast<std::uint32_t>(i));
-                }
-            }
-        }
-        if (!seasonal.empty()) {
-            sources.push_back(std::make_unique<SeasonSource>(terrain_source, std::move(seasonal)));
-            pointers.push_back(sources.back().get());
-        }
+    // The terrain in the colours of the season (Open1602); what is made from it above keeps its own.
+    if (options.season != Season::Summer) {
+        sources.push_back(std::make_unique<SeasonSource>(*pointers.front(), options.season));
+        pointers.front() = sources.back().get();
     }
     auto atlas = SpriteAtlas::build(std::span<const SpriteSource* const>(pointers), options.page_size, options.cancel);
     if (!atlas) {
@@ -396,11 +379,7 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
         g.dither.sheets.push_back(
             DitheredSheet{g.atlas.sheet_base(sheet), pointers[sheet]->count(), g.atlas.sheet_base(source)});
     }
-    if (season_source < pointers.size()) {
-        g.seasons.base = g.atlas.sheet_base(season_source);
-        g.seasons.count = pointers[season_source]->count() / 3;
-        g.seasons.slot = std::move(season_slot);
-    }
+    g.season = options.season;
     return g;
 }
 

@@ -5,8 +5,6 @@
 
 #include "../test_framework.hpp"
 
-#include "o1602/assets/building_table.hpp"
-#include "o1602/assets/cod.hpp"
 #include "o1602/render/seasons.hpp"
 
 using namespace o1602;
@@ -36,29 +34,14 @@ public:
 
 }  // namespace
 
-TEST_CASE("seasons: spring first, each season long, the change spreads at its end") {
+TEST_CASE("seasons: spring first, then summer, autumn and winter, year after year") {
     using render::Season;
-    const render::SeasonTime start = render::season_at(0);
-    CHECK(start.from == Season::Spring);
-    CHECK(start.change == 0);
-    const render::SeasonTime summer = render::season_at(render::kSeasonLengthMs + 1000);
-    CHECK(summer.from == Season::Summer);
-    CHECK(summer.to == Season::Autumn);
-    CHECK(summer.change == 0);
-    const render::SeasonTime half = render::season_at(4 * render::kSeasonLengthMs - render::kSeasonChangeMs / 2);
-    CHECK(half.from == Season::Winter);
-    CHECK(half.to == Season::Spring);  // the year starts again
-    CHECK(half.change == 500);
-    // Half way, about half the tiles show the next season; a tile keeps its turn.
-    int changed = 0;
-    for (std::uint32_t y = 0; y < 50; ++y) {
-        for (std::uint32_t x = 0; x < 50; ++x) {
-            changed += render::tile_season(half, x, y) == Season::Spring ? 1 : 0;
-        }
-    }
-    CHECK(changed > 1100);
-    CHECK(changed < 1400);
-    CHECK(render::tile_season(render::season_at(1000), 7, 9) == Season::Spring);
+    CHECK(render::season_at(0) == Season::Spring);
+    CHECK(render::season_at(render::kSeasonLengthMs - 1) == Season::Spring);
+    CHECK(render::season_at(render::kSeasonLengthMs) == Season::Summer);
+    CHECK(render::season_at(2 * render::kSeasonLengthMs + 5) == Season::Autumn);
+    CHECK(render::season_at(3 * render::kSeasonLengthMs) == Season::Winter);
+    CHECK(render::season_at(4 * render::kSeasonLengthMs) == Season::Spring);
 }
 
 TEST_CASE("seasons: greens change, water freezes in winter, roofs and greys stay") {
@@ -83,45 +66,29 @@ TEST_CASE("seasons: greens change, water freezes in winter, roofs and greys stay
     }
 }
 
-TEST_CASE("seasons: the copies of the seasonal sprites and where they lie") {
+TEST_CASE("seasons: a source in the colours of a season, sizes and count as they were") {
     const Pixels source;
-    const render::SeasonSource seasons(source, {0});
-    REQUIRE(seasons.count() == 3);
+    const render::SeasonSource winter(source, render::Season::Winter);
+    REQUIRE(winter.count() == 2);
+    std::uint32_t w = 0;
+    std::uint32_t h = 0;
+    winter.size(1, w, h);
+    CHECK(w == 1);
+    CHECK(h == 1);
     std::vector<std::uint8_t> rgba;
-    REQUIRE(seasons.pixels(2, rgba));  // winter
+    REQUIRE(winter.pixels(0, rgba));  // the grass under snow
     CHECK(rgba[0] > 180);
     CHECK(rgba[3] == 255);
-
-    render::SeasonSprites at;
-    at.slot = {0, render::SeasonSprites::kNone};
-    at.base = 100;
-    at.count = 1;
-    CHECK(at.sprite(0, render::Season::Summer) == 0);
-    CHECK(at.sprite(0, render::Season::Spring) == 100);
-    CHECK(at.sprite(0, render::Season::Autumn) == 101);
-    CHECK(at.sprite(0, render::Season::Winter) == 102);
-    CHECK(at.sprite(1, render::Season::Winter) == 1);  // the roof stays
-    CHECK(at.sprite(5, render::Season::Winter) == 5);  // beyond the terrain: as it is
+    REQUIRE(winter.pixels(1, rgba));  // the roof as it was
+    CHECK(rgba[0] == kRoof.r);
+    CHECK(rgba[1] == kRoof.g);
 }
 
-TEST_CASE("seasons: ground, forest and fields change, buildings and roads do not") {
-    const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
-    const auto doc = assets::cod::parse(
-        "Objekt: HAUS\n"
-        "  @Nummer: 0\n  Id: 20101\n  Gfx: 10\n  Size: 1, 1\n  Kind: 11\n  RandAnz: 3\n  RandAdd: 2\n"
-        "  @Nummer: +1\n  Id: 20201\n  Gfx: 40\n  Size: 1, 1\n  Kind: 1\n"
-        "  @Nummer: +1\n  Id: 20605\n  Gfx: 50\n  Size: 2, 2\n  Kind: 14\n"
-        "  Objekt: HAUS_PRODTYP\n    Kind: 13\n  EndObj\n"
-        "  @Nummer: +1\n  Id: 21401\n  Gfx: 70\n  Size: 1, 1\n  Kind: 14\n  AnimAnz: 4\n  AnimAdd: 1\n"
-        "  Objekt: HAUS_PRODTYP\n    Kind: 10\n  EndObj\n"
-        "EndObj\n",
-        types);
-    auto table = assets::BuildingTable::from_cod(doc);
-    REQUIRE(table.ok());
-    const auto ranges = render::seasonal_sprites(*table);
-    REQUIRE(ranges.size() == 2);
-    CHECK(ranges[0].first == 10);  // the meadow and its variants
-    CHECK(ranges[0].second == 5);
-    CHECK(ranges[1].first == 70);  // the growing field in each frame
-    CHECK(ranges[1].second == 4);
+TEST_CASE("seasons: sand and dark shading under snow stay apart from the snow on the grass") {
+    const assets::Rgba sand{200, 170, 100, 255};
+    CHECK(same(render::season_colour(sand, render::Season::Winter), sand));
+    const assets::Rgba shade = render::season_colour(assets::Rgba{20, 50, 15, 255}, render::Season::Winter);
+    const assets::Rgba lit = render::season_colour(kGrass, render::Season::Winter);
+    CHECK(shade.g > 140);    // a dark leaf is snowy too, not a dark speck
+    CHECK(shade.g < lit.g);  // but darker than a lit one: the tree keeps its shape
 }

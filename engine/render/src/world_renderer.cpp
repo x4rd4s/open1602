@@ -1127,8 +1127,6 @@ struct TileDrawer {
     const assets::BuildingType* sea;
     std::uint32_t sea_frame;
     std::int32_t sea_elevation;
-    const SeasonSprites* seasons;
-    SeasonTime season;
 
     TileDrawer(const sim::World& w, const assets::BuildingTable& b, const AnimationClock& c, const WorldView& view,
                const WorldLayers& layers)
@@ -1144,9 +1142,7 @@ struct TileDrawer {
           tw(tile_width(view.zoom)),
           sea(b.open_sea()),
           sea_frame(sea != nullptr ? c.frame(*sea) : 0),
-          sea_elevation(sea != nullptr ? sea->posoffs * tw / 64 : 0),
-          seasons(layers.seasons != nullptr && !layers.seasons->empty() ? layers.seasons : nullptr),
-          season(layers.season) {}
+          sea_elevation(sea != nullptr ? sea->posoffs * tw / 64 : 0) {}
 
     /// Tiles of production buildings take their frame from the building's state;
     /// `island` is kSea for tiles without such state (the ground layer).
@@ -1189,21 +1185,6 @@ struct TileDrawer {
     /// row_bottom) as in build_world_draw_list. The open sea is always flat.
     [[nodiscard]] TileSprites tile(std::uint32_t wx, std::uint32_t wy, const sim::World::Cell& wc, std::int32_t sx,
                                    std::int32_t row_bottom, bool high_pass) const {
-        TileSprites out = summer_tile(wx, wy, wc, sx, row_bottom, high_pass);
-        // The southern islands keep the original's summer all year; the sea follows the seasons.
-        if (seasons != nullptr && out.count > 0 &&
-            (wc.island == sim::World::kSea || (world.islands()[wc.island].header.climate & 1U) == 0)) {
-            const Season s = tile_season(season, wx, wy);
-            for (std::size_t i = 0; i < out.count; ++i) {
-                out.parts[i].sprite = seasons->sprite(out.parts[i].sprite, s);
-            }
-        }
-        return out;
-    }
-
-    /// tile() as in the original's summer.
-    [[nodiscard]] TileSprites summer_tile(std::uint32_t wx, std::uint32_t wy, const sim::World::Cell& wc,
-                                          std::int32_t sx, std::int32_t row_bottom, bool high_pass) const {
         TileSprites out;
         const sim::IslandMap* map = wc.island != sim::World::kSea ? &world.islands()[wc.island].map : nullptr;
         const sim::MapCell* top = shown(wx, wy, wc);
