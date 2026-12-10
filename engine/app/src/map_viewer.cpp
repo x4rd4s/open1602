@@ -748,6 +748,7 @@ void MapViewer::adopt_preloaded_graphics() {
             m_graphics[z]->renderer->follow(m_graphics[z]->graphics.atlas);
             incoming.reset();
         }
+        break;  // one page or one swap a frame, whatever the zoom level
     }
     while (auto ready = m_preloader->take_ready()) {
         auto& [zoom, prepared] = *ready;

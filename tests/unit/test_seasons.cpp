@@ -17,6 +17,7 @@ constexpr assets::Rgba kGrass{60, 140, 40, 255};
 constexpr assets::Rgba kSea{30, 70, 150, 255};
 constexpr assets::Rgba kRoof{170, 40, 30, 255};
 constexpr assets::Rgba kGrey{120, 120, 120, 255};
+constexpr assets::Rgba kRim{110, 120, 40, 255};  // the olive edge of a yard's grass
 
 bool same(const assets::Rgba& a, const assets::Rgba& b) {
     return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
@@ -146,6 +147,47 @@ TEST_CASE("seasons: on a building only the grass turns white, a mossy slate roof
     CHECK(rgba[4] == 80);  // the slate as it was
     CHECK(rgba[5] == 100);
     CHECK(rgba[6] == 75);
+}
+
+TEST_CASE("seasons: a building's grass changes with its rim, a lone green pixel in the roof does not") {
+    // 8 x 8: four columns of grass, an olive rim, then roof with one green pixel in its middle.
+    class Yard final : public render::SpriteSource {
+    public:
+        [[nodiscard]] std::uint32_t count() const override { return 1; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override { width = height = 8; }
+        bool pixels(std::uint32_t, std::vector<std::uint8_t>& rgba) const override {
+            rgba.clear();
+            for (int y = 0; y < 8; ++y) {
+                for (int x = 0; x < 8; ++x) {
+                    const assets::Rgba c = x < 4 ? kGrass : x == 4 ? kRim : (x == 6 && y == 4) ? kGrass : kRoof;
+                    rgba.insert(rgba.end(), {c.r, c.g, c.b, c.a});
+                }
+            }
+            return true;
+        }
+    };
+    const Yard yard;
+    const auto at = [](const std::vector<std::uint8_t>& rgba, int x, int y) {
+        const auto p = static_cast<std::size_t>((y * 8 + x) * 4);
+        return assets::Rgba{rgba[p], rgba[p + 1], rgba[p + 2], rgba[p + 3]};
+    };
+    std::vector<std::uint8_t> rgba;
+    REQUIRE(render::SeasonSource(yard, render::Season::Winter, {}).pixels(0, rgba));
+    CHECK(at(rgba, 1, 4).r > 180);        // the grass under snow
+    CHECK(at(rgba, 4, 4).r > 160);        // and its rim
+    CHECK(same(at(rgba, 6, 4), kGrass));  // the lone pixel in the roof as it was
+    CHECK(same(at(rgba, 7, 0), kRoof));   // and the roof
+    REQUIRE(render::SeasonSource(yard, render::Season::Autumn, {}).pixels(0, rgba));
+    CHECK(at(rgba, 1, 4).r > kGrass.r);   // the grass turns golden
+    CHECK(same(at(rgba, 6, 4), kGrass));  // the roof's pixel does not
+}
+
+TEST_CASE("seasons: in autumn conifer needles darken among the leaves, they keep no bright teal") {
+    const assets::Rgba teal{40, 160, 140, 255};
+    const assets::Rgba out = render::season_colour(teal, render::Season::Autumn);
+    CHECK(out.g > out.r);   // still green
+    CHECK(out.b < teal.b);  // less blue
+    CHECK(out.g < teal.g);  // and darker
 }
 
 TEST_CASE("seasons: ground, forest and fields are nature, buildings and roads are not") {
