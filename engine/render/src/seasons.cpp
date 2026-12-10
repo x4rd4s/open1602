@@ -256,10 +256,10 @@ SeasonSource::SeasonSource(const SpriteSource& source, Season season, std::vecto
         }
         for (std::size_t p = 0; p + 3 < rgba.size(); p += 4) {
             const assets::Rgba c{rgba[p], rgba[p + 1], rgba[p + 2], 255};
-            // Only the bright, clearly coloured greens: slate, green-grey walls and paving share the
-            // meadow's dark, greyish ones.
+            // Only the clearly coloured greens, dark ones too (the verges at roads and yards):
+            // slate, green-grey walls and paving share the meadow's greyish ones.
             const Hsv h = to_hsv(c);
-            if (rgba[p + 3] != 0 && h.s > 0.3F && h.v > 0.35F && meadow_weight(h) > 0.0F) {
+            if (rgba[p + 3] != 0 && h.s > 0.3F && meadow_weight(h) > 0.0F) {
                 m_grass.push_back(rgb_key(c));
             }
         }
