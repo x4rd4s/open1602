@@ -12,9 +12,11 @@ namespace {
 
 constexpr int kGlowSize = 64;
 /// The glow's warm colour at full strength (added to the map).
-constexpr SDL_FColor kGlowColour{1.0F, 0.72F, 0.35F, 0.55F};
+constexpr SDL_FColor kGlowColour{1.0F, 0.72F, 0.35F, 0.42F};  // weak enough that a dense quarter stays night
 
 }  // namespace
+
+SdlDayLight::SdlDayLight(SDL_Renderer* renderer) : m_renderer(renderer) {}
 
 SdlDayLight::~SdlDayLight() {
     release();

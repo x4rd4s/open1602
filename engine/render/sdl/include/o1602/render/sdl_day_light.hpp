@@ -26,7 +26,7 @@ struct ScreenGlow {
 class SdlDayLight {
 public:
     /// Its texture is `renderer`'s: it goes before the renderer does (or release() is called).
-    explicit SdlDayLight(SDL_Renderer* renderer) : m_renderer(renderer) {}
+    explicit SdlDayLight(SDL_Renderer* renderer);
     ~SdlDayLight();
     SdlDayLight(const SdlDayLight&) = delete;
     SdlDayLight& operator=(const SdlDayLight&) = delete;
