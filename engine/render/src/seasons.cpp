@@ -4,6 +4,9 @@
 #include <algorithm>
 #include <cmath>
 
+#include "o1602/assets/building_looks.hpp"
+#include "o1602/assets/game_data.hpp"
+
 namespace o1602::render {
 
 namespace {
@@ -96,6 +99,12 @@ float green_weight(const Hsv& c) noexcept {
     return band(c.h, 72.0F, 160.0F, 12.0F) * coloured;
 }
 
+/// The green of grass and leaves only, nothing greyish: what snow covers on a building's sprite.
+float grass_weight(const Hsv& c) noexcept {
+    const float coloured = std::clamp((c.s - 0.35F) / 0.15F, 0.0F, 1.0F);
+    return band(c.h, 72.0F, 160.0F, 12.0F) * coloured;
+}
+
 /// A colour under snow: bright, with its shading kept, so trees keep their shape.
 Hsv snow(const Hsv& c) noexcept {
     return Hsv{210.0F, c.s * 0.12F, 0.6F + 0.38F * c.v};
@@ -143,6 +152,29 @@ assets::Rgba season_colour(assets::Rgba colour, Season season) noexcept {
     return to_rgba(out, colour.a);
 }
 
+std::vector<std::pair<std::uint32_t, std::uint32_t>> nature_sprites(const assets::BuildingTable& buildings) {
+    namespace kind = assets::kind;
+    namespace prod = assets::prod;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> out;
+    for (const assets::BuildingType& b : buildings.types()) {
+        const bool land = b.kind == kind::kForest || b.kind == kind::kGround || b.kind == kind::kRock ||
+                          (b.kind >= kind::kSlope && b.kind <= kind::kSlopeSpring);
+        const bool water = b.kind == kind::kSea || b.kind == kind::kSurf || b.kind == kind::kSurfCorner ||
+                           b.kind == kind::kRiver || b.kind == kind::kRiverCorner || b.kind == kind::kRiverMouth ||
+                           (b.kind >= kind::kBeach && b.kind <= kind::kBeachVariant);
+        const bool field = b.prod_kind == prod::kRipe || b.prod_kind == prod::kGrowing;
+        if (!land && !water && !field) {
+            continue;
+        }
+        std::uint64_t n = assets::building_sprite_count(b);
+        if (b.rand_count > 1) {
+            n += std::uint64_t{b.rand_add} * (b.rand_count - 1);
+        }
+        out.emplace_back(b.gfx, static_cast<std::uint32_t>(std::min<std::uint64_t>(n, 0xFFFFFFFFU - b.gfx)));
+    }
+    return out;
+}
+
 bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const {
     if (!m_source.pixels(i, rgba)) {
         return false;
@@ -154,6 +186,21 @@ bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) cons
             rgba[p] = c.r;
             rgba[p + 1] = c.g;
             rgba[p + 2] = c.b;
+        }
+        return true;
+    }
+    if (i >= m_nature.size() || !m_nature[i]) {
+        // A building or road: only its grass turns white, roofs and stone stay as they are.
+        for (std::size_t p = 0; p + 3 < rgba.size(); p += 4) {
+            if (rgba[p + 3] == 0) {
+                continue;
+            }
+            const assets::Rgba c{rgba[p], rgba[p + 1], rgba[p + 2], 255};
+            const Hsv h = to_hsv(c);
+            const assets::Rgba out = mix_rgb(c, to_rgba(snow(h), 255), grass_weight(h));
+            rgba[p] = out.r;
+            rgba[p + 1] = out.g;
+            rgba[p + 2] = out.b;
         }
         return true;
     }
@@ -192,9 +239,11 @@ bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) cons
             const Hsv c = to_hsv(assets::Rgba{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], 255});
             // A green, or a dark pixel among greens (the shade between leaves), lies under snow
             // fully once it is half green: no green dots stay in the snow.
-            const bool spreads = green[p] > 0.0F || c.v < 0.35F;
-            const float covered =
-                spreads ? std::min(1.0F, 2.0F * std::max(green[p], sum / static_cast<float>(count))) : 0.0F;
+            // Sand and earth (orange and brown) only where the snow lies thick around them.
+            const float around = sum / static_cast<float>(count);
+            const bool sandy = c.h >= 15.0F && c.h <= 60.0F && c.s > 0.35F;
+            const bool spreads = green[p] > 0.0F || c.v < 0.35F || around >= (sandy ? 0.6F : 0.35F);
+            const float covered = spreads ? std::min(1.0F, 2.0F * std::max(green[p], around)) : 0.0F;
             const assets::Rgba out = mix_rgb(to_rgba(winter_water(c), 255), to_rgba(snow(c), 255), covered);
             rgba[p * 4] = out.r;
             rgba[p * 4 + 1] = out.g;

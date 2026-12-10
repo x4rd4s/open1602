@@ -674,6 +674,9 @@ void MapViewer::start_preloading() {
     options.dither = m_app_settings.display.classic_graphics;
     m_preload_season = wanted_season();
     options.season = m_preload_season;
+    if (m_preload_season != render::Season::Summer) {
+        options.nature_sprites = render::nature_sprites(m_buildings);
+    }
     options.package_images = m_package_images;
     options.sprite_redirects = m_sprite_redirects;
     options.package_flags = m_package_flags;
@@ -738,6 +741,8 @@ void MapViewer::adopt_preloaded_graphics() {
             continue;
         }
         if (done) {
+            std::fprintf(stderr, "%s: the season's colours in place (%zu page(s))\n",
+                         zoom_name(static_cast<render::Zoom>(z)), incoming->graphics.atlas.pages().size());
             incoming->graphics.atlas.drop_pixels();
             m_graphics[z] = std::move(incoming);
             m_graphics[z]->renderer->follow(m_graphics[z]->graphics.atlas);

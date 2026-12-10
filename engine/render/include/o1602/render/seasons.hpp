@@ -9,8 +9,10 @@
 #pragma once
 
 #include <cstdint>
+#include <utility>
 #include <vector>
 
+#include "o1602/assets/building_table.hpp"
 #include "o1602/assets/palette.hpp"
 #include "o1602/render/sprite_source.hpp"
 
@@ -27,10 +29,18 @@ inline constexpr std::uint64_t kSeasonLengthMs = 30ULL * 60 * 1000;
 /// (roofs, walls, roads, rock and sand keep their colours).
 [[nodiscard]] assets::Rgba season_colour(assets::Rgba colour, Season season) noexcept;
 
-/// The sprites of a source in the colours of a season.
+/// The sprites of the terrain sheet that are nature, in ranges (first sprite, count): ground,
+/// forest, fields, slopes, rivers, the coast and the sea. Snow covers them wholly; on the others
+/// (buildings, roads, walls) only the grass around them turns white, never a roof or a stone.
+[[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> nature_sprites(
+    const assets::BuildingTable& buildings);
+
+/// The sprites of a source in the colours of a season; `nature` marks the nature sprites
+/// (nature_sprites), one flag per sprite (missing ones count as none).
 class SeasonSource final : public SpriteSource {
 public:
-    SeasonSource(const SpriteSource& source, Season season) noexcept : m_source(source), m_season(season) {}
+    SeasonSource(const SpriteSource& source, Season season, std::vector<bool> nature) noexcept
+        : m_source(source), m_season(season), m_nature(std::move(nature)) {}
     [[nodiscard]] std::uint32_t count() const override { return m_source.count(); }
     void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override {
         m_source.size(i, width, height);
@@ -40,6 +50,7 @@ public:
 private:
     const SpriteSource& m_source;
     Season m_season;
+    std::vector<bool> m_nature;
 };
 
 }  // namespace o1602::render

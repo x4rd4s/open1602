@@ -5,6 +5,8 @@
 
 #include "../test_framework.hpp"
 
+#include "o1602/assets/building_table.hpp"
+#include "o1602/assets/cod.hpp"
 #include "o1602/render/seasons.hpp"
 
 using namespace o1602;
@@ -72,7 +74,7 @@ TEST_CASE("seasons: greens change, water freezes in winter, roofs and greys stay
 
 TEST_CASE("seasons: a source in the colours of a season, sizes and count as they were") {
     const Pixels source;
-    const render::SeasonSource winter(source, render::Season::Winter);
+    const render::SeasonSource winter(source, render::Season::Winter, {true, false});
     REQUIRE(winter.count() == 2);
     std::uint32_t w = 0;
     std::uint32_t h = 0;
@@ -115,10 +117,55 @@ TEST_CASE("seasons: snow covers the dark pixels between the leaves too, not the 
         }
     };
     const Row row;
-    const render::SeasonSource winter(row, render::Season::Winter);
+    const render::SeasonSource winter(row, render::Season::Winter, {true});
     std::vector<std::uint8_t> rgba;
     REQUIRE(winter.pixels(0, rgba));
     CHECK(rgba[4] > 100);           // the gap is snowy, no dark speck
     CHECK(rgba[5 * 4] == kRoof.r);  // the roof's far end as it was
     CHECK(rgba[5 * 4 + 1] == kRoof.g);
+}
+
+TEST_CASE("seasons: on a building only the grass turns white, a mossy slate roof stays") {
+    class Plate final : public render::SpriteSource {
+    public:
+        [[nodiscard]] std::uint32_t count() const override { return 1; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override {
+            width = 2;
+            height = 1;
+        }
+        bool pixels(std::uint32_t, std::vector<std::uint8_t>& rgba) const override {
+            rgba = {kGrass.r, kGrass.g, kGrass.b, 255, 80, 100, 75, 255};  // grass, a greenish grey slate
+            return true;
+        }
+    };
+    const Plate plate;
+    const render::SeasonSource winter(plate, render::Season::Winter, {});  // no nature: a building
+    std::vector<std::uint8_t> rgba;
+    REQUIRE(winter.pixels(0, rgba));
+    CHECK(rgba[0] > 180);  // the grass under snow
+    CHECK(rgba[4] == 80);  // the slate as it was
+    CHECK(rgba[5] == 100);
+    CHECK(rgba[6] == 75);
+}
+
+TEST_CASE("seasons: ground, forest and fields are nature, buildings and roads are not") {
+    const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
+    const auto doc = assets::cod::parse(
+        "Objekt: HAUS\n"
+        "  @Nummer: 0\n  Id: 20101\n  Gfx: 10\n  Size: 1, 1\n  Kind: 11\n  RandAnz: 3\n  RandAdd: 2\n"
+        "  @Nummer: +1\n  Id: 20201\n  Gfx: 40\n  Size: 1, 1\n  Kind: 1\n"
+        "  @Nummer: +1\n  Id: 20605\n  Gfx: 50\n  Size: 2, 2\n  Kind: 14\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 13\n  EndObj\n"
+        "  @Nummer: +1\n  Id: 21401\n  Gfx: 70\n  Size: 1, 1\n  Kind: 14\n  AnimAnz: 4\n  AnimAdd: 1\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 10\n  EndObj\n"
+        "EndObj\n",
+        types);
+    auto table = assets::BuildingTable::from_cod(doc);
+    REQUIRE(table.ok());
+    const auto ranges = render::nature_sprites(*table);
+    REQUIRE(ranges.size() == 2);
+    CHECK(ranges[0].first == 10);  // the meadow and its variants
+    CHECK(ranges[0].second == 5);
+    CHECK(ranges[1].first == 70);  // the growing field in each frame
+    CHECK(ranges[1].second == 4);
 }

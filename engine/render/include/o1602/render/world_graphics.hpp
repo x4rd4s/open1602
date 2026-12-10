@@ -61,6 +61,8 @@ struct GraphicsOptions {
     /// The terrain sheet (with the packages' images) in the colours of this season (seasons.hpp);
     /// the atlas's layout is the same in every season.
     Season season = Season::Summer;
+    /// The nature among the terrain sheet's sprites (nature_sprites), for the season's colours.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> nature_sprites{};
 };
 
 struct WorldGraphics {
