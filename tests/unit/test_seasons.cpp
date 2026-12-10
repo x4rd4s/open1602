@@ -230,3 +230,27 @@ TEST_CASE("seasons: orange flowers in a winter meadow go under the snow, a sandy
     CHECK(rgba[14 * 4] == 200);  // the sand as it was
     CHECK(rgba[14 * 4 + 2] == 40);
 }
+
+TEST_CASE("seasons: a slate roof keeps its colour in winter though the meadow has its dark green") {
+    // Sprite 0, 8 x 8: all slate. Sprite 1: the plain ground, grass and the same slate green.
+    class Roof final : public render::SpriteSource {
+    public:
+        [[nodiscard]] std::uint32_t count() const override { return 2; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override { width = height = 8; }
+        bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
+            rgba.clear();
+            for (int p = 0; p < 64; ++p) {
+                const assets::Rgba c = i == 1 && p % 2 == 0 ? kGrass : assets::Rgba{80, 100, 75, 255};
+                rgba.insert(rgba.end(), {c.r, c.g, c.b, c.a});
+            }
+            return true;
+        }
+    };
+    const Roof roof;
+    std::vector<std::uint8_t> summer;
+    REQUIRE(roof.pixels(0, summer));
+    const std::vector<bool> nature{false, true};
+    std::vector<std::uint8_t> rgba;
+    REQUIRE(render::SeasonSource(roof, render::Season::Winter, nature, nature).pixels(0, rgba));
+    CHECK(rgba == summer);
+}
