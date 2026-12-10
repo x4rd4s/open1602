@@ -47,6 +47,7 @@
 #include "o1602/assets/text_table.hpp"
 #include "o1602/assets/unlock_levels.hpp"
 #include "o1602/audio/package_music.hpp"
+#include "o1602/render/day_light.hpp"
 #include "o1602/render/world_renderer.hpp"
 #include "o1602/sim/construction.hpp"
 #include "o1602/sim/game_data.hpp"
@@ -1976,6 +1977,23 @@ void MapViewer::render() {
         }
         preview.restore();
         draw_map(*graphics);
+        if (m_app_settings.display.day_night && !m_editor) {
+            // The hour's light multiplies the map; the interface drawn after it stays as it is.
+            const assets::Rgba light = render::day_light(m_state->simulation.game_time_ms());
+            SDL_Renderer* renderer = m_window->sdl_renderer();
+            SDL_BlendMode mode = SDL_BLENDMODE_NONE;
+            Uint8 r = 0;
+            Uint8 g = 0;
+            Uint8 b = 0;
+            Uint8 a = 0;
+            SDL_GetRenderDrawBlendMode(renderer, &mode);
+            SDL_GetRenderDrawColor(renderer, &r, &g, &b, &a);
+            SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_MOD);
+            SDL_SetRenderDrawColor(renderer, light.r, light.g, light.b, 255);
+            SDL_RenderFillRect(renderer, nullptr);
+            SDL_SetRenderDrawBlendMode(renderer, mode);
+            SDL_SetRenderDrawColor(renderer, r, g, b, a);
+        }
         draw_unit_arms();
         draw_editor_marks();
         draw_stock_notes();

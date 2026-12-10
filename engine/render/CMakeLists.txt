@@ -12,6 +12,7 @@ add_library(o1602_render
     src/camera.cpp
     src/cart_figures.cpp
     src/combat_effects.cpp
+    src/day_light.cpp
     src/figure_animation.cpp
     src/flag_tint.cpp
     src/dither.cpp

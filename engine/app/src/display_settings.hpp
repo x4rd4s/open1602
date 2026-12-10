@@ -69,6 +69,9 @@ struct DisplaySettings {
     /// land while building. One switch for everything where the two differ in look, not in what is
     /// shown.
     bool classic_graphics = false;
+    /// Day and night over the map, from the game time (render::day_light); off: always day, as in
+    /// the original.
+    bool day_night = false;
     /// Every so many minutes of game time the game is kept as lastgame by itself (one of
     /// kAutosaveMinutes); 0: never.
     std::int32_t autosave_minutes = kAutosaveDefault;

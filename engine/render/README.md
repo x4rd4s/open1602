@@ -15,6 +15,7 @@ SDL, so the tools and tests draw with the software rasteriser.
 | `combat_effects.hpp` | Hits, cannon smoke and wrecks, made from the simulation's events for the picture only |
 | `graphics_preloader.hpp` | Prepares the zoom levels' graphics on a background thread |
 | `text_cache.hpp` | The interface's text textures by text, font and colour (least recently used go first) |
+| `day_light.hpp` | The light of the hour for day and night over the map (a colour the map is multiplied with) |
 | `ambient.hpp` | Decorative life that does not affect the game (walkers, whales, dolphins, krakens) |
 | `banner.hpp`, `flag_tint.hpp`, `unit_tint.hpp`, `variant_tint.hpp`, `shape_tint.hpp` | Player banners, tinted flags, units, coats of arms, message icons and the colour screen's banners in any colour |
 

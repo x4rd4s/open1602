@@ -21,7 +21,7 @@ constexpr Id kClose = 20;
 constexpr Id kKeysButton = 21;
 
 constexpr std::int32_t kRowY = 64;
-constexpr std::int32_t kRowH = 34;
+constexpr std::int32_t kRowH = 32;
 constexpr std::int32_t kPercentW = 96;  ///< the value beside a slider
 constexpr std::int32_t kLabelW = 310;
 constexpr std::int32_t kValueW = 266;
@@ -41,6 +41,7 @@ constexpr std::array<std::string_view, DisplayMenu::kItems> kLabels = {"display.
                                                                        "display.offscreen_orders",
                                                                        "display.plant_fields",
                                                                        "display.graphics",
+                                                                       "display.day_night",
                                                                        "display.autosave"};
 
 std::string on_off(bool on) {
@@ -92,6 +93,8 @@ std::string DisplayMenu::value_text(const DisplayModel& model, Item item) {
             return on_off(s.plant_fields);
         case Item::Graphics:
             return ui::tr(s.classic_graphics ? "display.graphics_classic" : "display.graphics_modern");
+        case Item::DayNight:
+            return on_off(s.day_night);
         case Item::Autosave:
             if (s.autosave_minutes <= 0) {
                 return on_off(false);
@@ -169,6 +172,9 @@ bool DisplayMenu::choose(DisplayModel& model, Item item, bool forward) {
             return true;
         case Item::Graphics:
             s.classic_graphics = !s.classic_graphics;
+            return true;
+        case Item::DayNight:
+            s.day_night = !s.day_night;
             return true;
         case Item::Autosave: {
             const std::int32_t next = next_autosave(s.autosave_minutes, forward);

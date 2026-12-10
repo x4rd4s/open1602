@@ -988,6 +988,7 @@ display.plant_fields = Felder automatisch bepflanzen
 display.graphics = Grafik
 display.graphics_classic = wie im Original
 display.graphics_modern = modern
+display.day_night = Tag und Nacht
 display.autosave = Automatisch speichern
 display.minutes = {1} Min.
 display.on = an

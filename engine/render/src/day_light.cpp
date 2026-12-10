@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "o1602/render/day_light.hpp"
+
+#include <array>
+#include <cstddef>
+
+namespace o1602::render {
+
+namespace {
+
+struct Key {
+    std::uint32_t at;  ///< per mille of the day
+    assets::Rgba light;
+};
+
+// The day starts with the morning; the last key leads back to the first. Night keeps about 45 %
+// of red so the map stays playable.
+constexpr std::array<Key, 6> kKeys = {{
+    {0, {200, 210, 240, 255}},    // morning, bluish
+    {80, {255, 255, 255, 255}},   // day
+    {500, {255, 255, 255, 255}},  // late afternoon
+    {600, {255, 200, 145, 255}},  // evening, orange
+    {680, {115, 130, 195, 255}},  // night, dark blue
+    {900, {115, 130, 195, 255}},  // before dawn
+}};
+
+std::uint8_t mix(std::uint8_t a, std::uint8_t b, std::uint64_t t, std::uint64_t span) noexcept {
+    return static_cast<std::uint8_t>((a * (span - t) + b * t) / span);
+}
+
+}  // namespace
+
+assets::Rgba day_light(std::uint64_t game_time_ms) noexcept {
+    // In parts of a thousandth of a per mille, so the light changes smoothly from frame to frame.
+    constexpr std::uint64_t kFine = 1000;
+    const std::uint64_t at = (game_time_ms % kDayLengthMs) * 1000 * kFine / kDayLengthMs;
+    std::size_t k = kKeys.size() - 1;
+    while (std::uint64_t{kKeys[k].at} * kFine > at) {
+        --k;
+    }
+    const Key& from = kKeys[k];
+    const Key& to = kKeys[(k + 1) % kKeys.size()];
+    const std::uint64_t start = std::uint64_t{from.at} * kFine;
+    const std::uint64_t end = (k + 1 < kKeys.size() ? std::uint64_t{to.at} : 1000) * kFine;
+    const std::uint64_t t = at - start;
+    const std::uint64_t span = end - start;
+    return assets::Rgba{mix(from.light.r, to.light.r, t, span), mix(from.light.g, to.light.g, t, span),
+                        mix(from.light.b, to.light.b, t, span), 255};
+}
+
+}  // namespace o1602::render
