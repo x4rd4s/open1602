@@ -18,6 +18,7 @@
 #include "o1602/sim/goods_statistics.hpp"
 #include "o1602/sim/houses.hpp"
 #include "o1602/sim/mission.hpp"
+#include "o1602/sim/ships.hpp"
 
 namespace o1602::sim::ai {
 
@@ -1151,7 +1152,7 @@ bool Engine::first_need(AiPlayer& p, const City& c, const CityPlan& r, std::int3
                 found = need(p, n.slot, producers(n.slot, n.n));
                 break;
             case StageNeed::Kind::Market:
-                found = need_market(p, n.n);
+                found = need_market(p, n.n) || need_further_kontor(p);
                 break;
             case StageNeed::Kind::Houses: {
                 // Open1602: the home city of an improved computer that earns gold, from its
@@ -2661,6 +2662,31 @@ bool Engine::need_kontor(AiPlayer& p, std::uint32_t level) {
         reserve(p, *b);
     }
     return true;
+}
+
+bool Engine::need_further_kontor(AiPlayer& p) {
+    // Open1602 (Rules::more_kontors): the original's computers know one Kontor a city. An improved
+    // city with its first market builds a further one, one for each Kontor level past the first,
+    // where its ships sail far to the others (further_kontor_site).
+    if (classic() || p.pirates || !m_world.more_kontors()) {
+        return false;
+    }
+    City* c = current_city(p);
+    CityPlan* r = current_plan(p);
+    if (c == nullptr || r == nullptr || (r->flags & city_flag::kNoKontorSite) != 0 ||
+        r->slots[kSlotMarket].count == 0) {
+        return false;
+    }
+    const std::uint32_t level = kontor_level(*c);
+    const std::size_t further = city_kontors(m_world, m_buildings, *c).size() - 1;
+    if (level < 2 || further >= std::min<std::size_t>(kMaxFurtherKontors, level - 1)) {
+        return false;
+    }
+    const assets::BuildingType* b = by_id(id::kKontor1);
+    if (b == nullptr || !affordable(p, *c, *b)) {
+        return false;  // no waiting for it: the city goes on with its order
+    }
+    return push(p, kKontorMore, false);
 }
 
 bool Engine::colony_kontor(AiPlayer& p, const City& c) {

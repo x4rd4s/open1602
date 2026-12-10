@@ -479,6 +479,23 @@ public:
     /// Whether guard() sends soldier `s` near the Kontor to `post` (ai_military.cpp).
     [[nodiscard]] bool guard_takes(const Soldier& s, const Target& post) const;
 
+    // ai_settle.cpp
+    /// Rules::more_kontors: where `p`'s city builds a further Kontor (task kKontorMore), a site its
+    /// markets allow on a coast at least kFurtherKontorSea tiles by sea from each of its Kontors,
+    /// beside its producers, by wide water first; none where no such coast is.
+    struct KontorSite {
+        std::int32_t x = 0;
+        std::int32_t y = 0;
+        std::uint8_t rotation = 0;
+    };
+    static constexpr std::int32_t kFurtherKontorSea = 40;
+    [[nodiscard]] std::optional<KontorSite> further_kontor_site(const AiPlayer& p) const;
+    // ai_planner.cpp
+    /// Open1602 (Rules::more_kontors): an improved city's further Kontor (task kKontorMore), up to
+    /// kMaxFurtherKontors, one for each Kontor level past the first.
+    bool need_further_kontor(AiPlayer& p);
+    static constexpr std::size_t kMaxFurtherKontors = 2;
+
     // ai_build.cpp
     /// Open1602 (feedback 18, K6): a mine of the city (not a quarry) that no road touches gets join_roads'
     /// road, one a call, as a player lays the missing piece (not with the original's computers).
@@ -1838,6 +1855,7 @@ private:
     void task_market(AiPlayer& p);
     void task_mine(AiPlayer& p);
     void task_claim_land(AiPlayer& p);
+    void task_kontor_more(AiPlayer& p);
     void task_fisher(AiPlayer& p);
     void task_shipyard(AiPlayer& p);
     void task_shipyard_upgrade(AiPlayer& p);

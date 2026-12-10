@@ -5,3 +5,4 @@
 # taken, it goes through View::omniscient_level().
 fertile_fields | engine/sim/src/ai/ai_build.cpp | Regel: the game setting "Fertile" (Rules::fertile_fields), chosen at the start and shown to every player
 more_kontors | engine/sim/src/ai/ai_settle.cpp | Regel: the game setting "Kontors per city" (Rules::more_kontors), chosen at the start and shown to every player
+more_kontors | engine/sim/src/ai/ai_planner.cpp | Regel: the game setting "Kontors per city" (Rules::more_kontors), chosen at the start and shown to every player

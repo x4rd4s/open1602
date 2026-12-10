@@ -571,7 +571,7 @@ bool Engine::accepts(const State& state) const {
         }
         for (std::size_t i = 0; i < p.stack.size(); ++i) {
             const std::uint8_t task = p.stack[i];
-            if (task < kSettleArea || task > kOwnPublicLast ||
+            if (task < kSettleArea || task > kKontorMore ||
                 std::find(p.stack.begin(), p.stack.begin() + static_cast<std::ptrdiff_t>(i), task) !=
                     p.stack.begin() + static_cast<std::ptrdiff_t>(i)) {
                 return false;
@@ -802,6 +802,9 @@ void Engine::run_task(AiPlayer& p) {
             break;
         case kClaimLand:
             task_claim_land(p);
+            break;
+        case kKontorMore:
+            task_kontor_more(p);
             break;
         case kPirateHouses:
             if (p.pirates) {
@@ -1171,7 +1174,7 @@ void Engine::land_freed(std::uint16_t island) {
                 s.attempts = 0;
                 s.fail_level = 0;
             }
-            r.flags &= ~city_flag::kMarket;
+            r.flags &= ~(city_flag::kMarket | city_flag::kNoKontorSite);
             log(p, "land freed on island %u: city %u searches its sites anew", island, r.city);
         }
     }

@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdlib>
 #include <limits>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -16,6 +17,7 @@
 
 #include "o1602/sim/goods_statistics.hpp"
 #include "o1602/sim/mission.hpp"
+#include "o1602/sim/ships.hpp"
 
 namespace o1602::sim::ai {
 
@@ -2550,6 +2552,172 @@ void Engine::task_abandon(AiPlayer& p) {
     }
     r->flags &= ~city_flag::kAbandon;
     p.has_city = false;
+}
+
+std::optional<Engine::KontorSite> Engine::further_kontor_site(const AiPlayer& p) const {
+    const City* c = current_city(p);
+    const assets::BuildingType* kontor = by_id(id::kKontor1);
+    if (c == nullptr || kontor == nullptr) {
+        return std::nullopt;
+    }
+    const WorldIsland& isl = island_of(p.island);
+    const SeaMap& sea = m_sim.fleet().sea();
+    const auto iw = static_cast<std::int32_t>(isl.map.width());
+    const auto ih = static_cast<std::int32_t>(isl.map.height());
+    // Steps by sea from the city's Kontors, over the water around the island: a ship farther out
+    // than that is far from them anyway.
+    constexpr std::int32_t kShore = 3;  // the water a Kontor serves, as open_sea_ahead's beach
+    constexpr std::int32_t kMargin = kFurtherKontorSea + kShore;
+    const std::int32_t x0 = static_cast<std::int32_t>(isl.x) - kMargin;
+    const std::int32_t y0 = static_cast<std::int32_t>(isl.y) - kMargin;
+    const std::int32_t w = iw + 2 * kMargin;
+    const std::int32_t h = ih + 2 * kMargin;
+    const auto at = [&](std::int32_t wx, std::int32_t wy) {
+        return static_cast<std::size_t>(wy - y0) * static_cast<std::size_t>(w) + static_cast<std::size_t>(wx - x0);
+    };
+    std::vector<std::int32_t> steps(std::size_t(w) * std::size_t(h), -1);
+    std::vector<std::pair<std::int32_t, std::int32_t>> queue;
+    for (const TilePos& k : city_kontors(m_world, m_buildings, *c)) {
+        const Tile t = tile(p.island, k.x, k.y);
+        if (!t.valid()) {
+            continue;
+        }
+        std::uint32_t fw = 0;
+        std::uint32_t fh = 0;
+        rotated_size(*t.type, isl.map.top(static_cast<std::uint32_t>(k.x), static_cast<std::uint32_t>(k.y)).rotation,
+                     fw, fh);
+        for (std::int32_t y = k.y - kShore; y < k.y + static_cast<std::int32_t>(fh) + kShore; ++y) {
+            for (std::int32_t x = k.x - kShore; x < k.x + static_cast<std::int32_t>(fw) + kShore; ++x) {
+                const std::int32_t wx = static_cast<std::int32_t>(isl.x) + x;
+                const std::int32_t wy = static_cast<std::int32_t>(isl.y) + y;
+                if (sea.sailable(wx, wy) && steps[at(wx, wy)] < 0) {
+                    steps[at(wx, wy)] = 0;
+                    queue.emplace_back(wx, wy);
+                }
+            }
+        }
+    }
+    if (queue.empty()) {
+        return std::nullopt;
+    }
+    for (std::size_t i = 0; i < queue.size(); ++i) {
+        const auto [x, y] = queue[i];
+        for (std::int32_t dy = -1; dy <= 1; ++dy) {
+            for (std::int32_t dx = -1; dx <= 1; ++dx) {
+                const std::int32_t nx = x + dx;
+                const std::int32_t ny = y + dy;
+                if (nx < x0 || ny < y0 || nx >= x0 + w || ny >= y0 + h || !sea.sailable(nx, ny) ||
+                    steps[at(nx, ny)] >= 0) {
+                    continue;
+                }
+                steps[at(nx, ny)] = steps[at(x, y)] + 1;
+                queue.emplace_back(nx, ny);
+            }
+        }
+    }
+    // Water out of reach within the margin lies farther still.
+    const auto far = [&](std::int32_t ix, std::int32_t iy) {
+        const std::int32_t d = steps[at(static_cast<std::int32_t>(isl.x) + ix, static_cast<std::int32_t>(isl.y) + iy)];
+        return d < 0 || d > kFurtherKontorSea;
+    };
+    // A beach tile only where no water within kShore of it is near a Kontor: most of the city's coast
+    // never gets as far as the build rules.
+    const auto far_beach = [&](std::int32_t x, std::int32_t y) {
+        bool water = false;
+        for (std::int32_t yy = y - kShore; yy <= y + kShore; ++yy) {
+            for (std::int32_t xx = x - kShore; xx <= x + kShore; ++xx) {
+                if (!sea.sailable(static_cast<std::int32_t>(isl.x) + xx, static_cast<std::int32_t>(isl.y) + yy)) {
+                    continue;
+                }
+                if (!far(xx, yy)) {
+                    return false;
+                }
+                water = true;
+            }
+        }
+        return water;
+    };
+    constexpr std::int32_t kNear = 12;  // producers counted around a site
+    const auto producers = [&](std::int32_t cx, std::int32_t cy) {
+        std::int32_t n = 0;
+        for (std::int32_t y = cy - kNear; y <= cy + kNear; ++y) {
+            for (std::int32_t x = cx - kNear; x <= cx + kNear; ++x) {
+                const Tile t = tile(p.island, x, y);
+                n += t.valid() && t.origin && t.owner == p.player && t.city == p.city && t.ware != 0 &&
+                             t.prod != prod::kMarket && t.prod != prod::kKontor && t.prod != prod::kHouse
+                         ? 1
+                         : 0;
+            }
+        }
+        return n;
+    };
+    struct Best {
+        KontorSite site;
+        std::int32_t producers = 0;  // 0: none yet
+        bool wide = false;
+    } best;
+    const std::int32_t before = static_cast<std::int32_t>(std::max(kontor->size_x, kontor->size_y));
+    std::vector<std::uint8_t> tried(std::size_t(iw) * std::size_t(ih), 0);
+    for (std::int32_t y = 0; y < ih; ++y) {
+        for (std::int32_t x = 0; x < iw; ++x) {
+            const Tile t = tile(p.island, x, y);
+            if (!t.valid() || t.city != p.city || !beach_kind(t.kind) || !far_beach(x, y)) {
+                continue;
+            }
+            // As task_settle_site's window: Kontors on every side of the beach tile.
+            for (std::int32_t oy = y - before; oy <= y + 1; ++oy) {
+                for (std::int32_t ox = x - before; ox <= x + 1; ++ox) {
+                    if (!isl.map.contains(ox, oy) || tried[std::size_t(oy) * std::size_t(iw) + std::size_t(ox)] != 0) {
+                        continue;
+                    }
+                    tried[std::size_t(oy) * std::size_t(iw) + std::size_t(ox)] = 1;
+                    BuildOrder order;
+                    order.player = p.player;
+                    order.island = p.island;
+                    order.items.push_back(BuildItem{kontor->id, ox, oy, 0, 0});
+                    const BuildPlan plan = plan_build(m_world, m_buildings, order);
+                    const PlannedBuild& item = plan.items.front();
+                    switch (item.refusal) {
+                        case BuildRefusal::None:
+                        case BuildRefusal::Money:
+                        case BuildRefusal::Tools:
+                        case BuildRefusal::Wood:
+                        case BuildRefusal::Bricks:
+                            break;
+                        default:
+                            continue;  // the market circles (MarketReach) among them
+                    }
+                    if (plan.city != p.city || plan.takeover) {
+                        continue;
+                    }
+                    std::uint32_t fw = 0;
+                    std::uint32_t fh = 0;
+                    rotated_size(*kontor, item.rotation, fw, fh);
+                    std::pair<std::int32_t, std::int32_t> water{};
+                    if (!open_sea_ahead(p.island, item.x, item.y, fw, fh, item.rotation, &water) ||
+                        !far(water.first, water.second)) {
+                        continue;
+                    }
+                    const std::int32_t n = producers(item.x + static_cast<std::int32_t>(fw) / 2,
+                                                     item.y + static_cast<std::int32_t>(fh) / 2);
+                    if (n == 0) {
+                        continue;  // nothing there for the ships to fetch
+                    }
+                    const bool wide =
+                        wide_sea_joined(
+                            p.island)[static_cast<std::size_t>(water.second) * static_cast<std::size_t>(iw) +
+                                      static_cast<std::size_t>(water.first)] != 0;
+                    if (wide != best.wide ? wide : n > best.producers) {
+                        best = {{item.x, item.y, item.rotation}, n, wide};
+                    }
+                }
+            }
+        }
+    }
+    if (best.producers == 0) {
+        return std::nullopt;
+    }
+    return best.site;
 }
 
 }  // namespace o1602::sim::ai

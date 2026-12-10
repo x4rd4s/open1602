@@ -140,6 +140,8 @@ enum Task : std::uint8_t {
     /// j-th kOwnPublicFirst + j (computer_slots.hpp, own_public_slot), up to kOwnPublicLast.
     kOwnPublicFirst = 0x3E,
     kOwnPublicLast = 0x3E + assets::kMaxOwnServices - 1,
+    /// Open1602 (Rules::more_kontors): a further Kontor where the city's ships sail far to the first.
+    kKontorMore = kOwnPublicLast + 1,
 };
 
 /// Building slots of a city record: what the city has of each kind of building.
@@ -224,7 +226,10 @@ inline constexpr std::uint64_t kBrunnen = 0x1000;
 [[nodiscard]] constexpr std::uint64_t own_public(std::size_t j) noexcept {
     return std::uint64_t{1} << (13 + j);
 }
-static_assert(13 + assets::kMaxOwnServices <= 64);
+/// Open1602 (Rules::more_kontors): no site for a further Kontor was found; searched again when land
+/// changes (land_freed) or at the hourly new start.
+inline constexpr std::uint64_t kNoKontorSite = std::uint64_t{1} << 63;
+static_assert(13 + assets::kMaxOwnServices <= 63);
 }  // namespace city_flag
 
 /// Development stages of a city (switch of task 5).

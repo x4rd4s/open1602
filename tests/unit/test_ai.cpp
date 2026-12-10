@@ -686,6 +686,161 @@ TEST_CASE("ai: with further Kontors (Rules::more_kontors) a computer founds its 
     CHECK(kontor->id == kKontor);
 }
 
+namespace {
+
+/// Rules::more_kontors: a computer's city on a long island of 40 x 110 tiles, its land the whole
+/// island, the beach at column 36 facing east, its Kontor (level `level`) at the north end, a market
+/// and a producer from row `row` on (by default at the south end, far by sea from the Kontor).
+struct LongCity {
+    assets::BuildingTable buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 22103\n  Kind: 35\n  Gfx: 30\n  Size: 2, 3\n  Strandflg: 1\n  PlaceFlg: 1\n"
+        "  KreuzBase: 13\n  Ausbauflg: 1\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 8\n    Radius: 8\n    Maxlager: 30\n  EndObj\n"
+        "  @Nummer: 14\n  Id: 20809\n  Kind: 14\n  Gfx: 40\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 8\n  EndObj\n"
+        "  @Nummer: 15\n  Id: 20990\n  Kind: 14\n  Gfx: 50\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Ware: 53\n  EndObj\n");
+    assets::FigureTable figures = make_figures();
+    sim::World world{120, 150};
+
+    explicit LongCity(std::uint32_t level = 2, std::int32_t row = 88) {
+        sim::IslandMap map(40, 110);
+        for (std::int32_t y = 0; y < 110; ++y) {
+            for (std::int32_t x = 0; x < 40; ++x) {
+                const std::uint32_t id = x > 36 ? kSea : x == 36 ? kBeach : kGround;
+                REQUIRE(map.place(*buildings.by_id(id), x, y, id == kBeach ? 3 : 0, 0).ok());
+            }
+        }
+        map.capture_ground();
+        for (std::uint32_t y = 0; y < 110; ++y) {
+            for (std::uint32_t x = 0; x <= 36; ++x) {
+                map.set_city(x, y, 0, kComputer);
+            }
+        }
+        sim::WorldIsland island{assets::IslandHeader{}, std::move(map), 30, 20};
+        island.header.width = 40;
+        island.header.height = 110;
+        REQUIRE(world.add_island(std::move(island)).ok());
+        std::vector<sim::Player> players(4);
+        players[kHuman].role = sim::PlayerRole::Human;
+        players[kComputer].role = sim::PlayerRole::Computer;
+        players[kComputer].money = 10000;
+        sim::make_neutral(players[kTrader], sim::faction::kTrader);
+        sim::make_neutral(players[kNatives], sim::faction::kNatives);
+        world.set_players(players);
+        world.set_more_kontors(true);
+        sim::City c;
+        c.island = 0;
+        c.index = 0;
+        c.owner = kComputer;
+        world.add_city(c);
+        place(level >= 2 ? 22103U : kKontor, 35, 2, 3);
+        world.city(0, 0)->warehouse_x = 35;
+        world.city(0, 0)->warehouse_y = 2;
+        for (const std::uint8_t ware : {buildings.materials().tools, buildings.materials().wood}) {
+            world.city(0, 0)->ensure_ware(ware);
+            world.city(0, 0)->goods[ware] = 20 * 32;
+        }
+        place(20809, 32, row);
+        place(20990, 30, row + 6);
+    }
+    void place(std::uint32_t id, std::int32_t x, std::int32_t y, std::uint8_t rotation = 0) {
+        REQUIRE(world.island(0).map.place(*buildings.by_id(id), x, y, rotation, 0, kComputer, 0).ok());
+    }
+    sim::ai::AiPlayer player() const {
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.island = 0;
+        p.city = 0;
+        p.has_city = true;
+        p.budget = 10;
+        return p;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("ai: an improved computer builds a further Kontor at a coast far from its first (Rules::more_kontors)") {
+    LongCity g;
+    sim::Rules rules;
+    rules.more_kontors = true;
+    sim::Simulation s(g.world, g.buildings, g.figures, rules);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p = g.player();
+    const auto site = engine.further_kontor_site(p);
+    REQUIRE(site.has_value());
+    // At the beach by the market, where the build rules take it.
+    CHECK(site->x >= 33);
+    CHECK(site->y >= 80);
+    CHECK(site->y <= 96);
+    sim::BuildOrder order;
+    order.player = kComputer;
+    order.island = 0;
+    order.items = {{kKontor, site->x, site->y, site->rotation, 0}};
+    const sim::BuildPlan plan = sim::plan_build(g.world, g.buildings, order);
+    CHECK(plan.items[0].ok());
+    CHECK(plan.city == 0);
+    // The planner queues it once the city has its market.
+    p.plans.push_back(sim::ai::CityPlan{});
+    p.plans.back().slots[sim::ai::kSlotMarket].count = 1;
+    CHECK(engine.need_further_kontor(p));
+    CHECK(p.stack.back() == sim::ai::kKontorMore);
+    // With it built, the coast is near a Kontor: no further site.
+    g.place(kKontor, site->x, site->y, site->rotation);
+    CHECK(sim::city_kontors(g.world, g.buildings, *g.world.city(0, 0)).size() == 2);
+    CHECK(!engine.further_kontor_site(p).has_value());
+}
+
+TEST_CASE("ai: no further Kontor near the first, without a market or the setting, or below Kontor II") {
+    const auto wants = [](LongCity& g, bool classic, std::uint16_t markets) {
+        sim::Rules rules;
+        rules.bugs.classic_ai = classic;
+        rules.more_kontors = g.world.more_kontors();
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p = g.player();
+        p.plans.push_back(sim::ai::CityPlan{});
+        p.plans.back().slots[sim::ai::kSlotMarket].count = markets;
+        return engine.need_further_kontor(p);
+    };
+    {
+        LongCity g;
+        CHECK(wants(g, false, 1));
+    }
+    {
+        LongCity g;
+        CHECK(!wants(g, true, 1));  // the original's computers
+        CHECK(!wants(g, false, 0));
+    }
+    {
+        LongCity g(1);
+        CHECK(!wants(g, false, 1));
+    }
+    {
+        // Kontor II: one further Kontor, already built.
+        LongCity g;
+        g.place(kKontor, 35, 60, 3);
+        CHECK(!wants(g, false, 1));
+    }
+    {
+        LongCity g;
+        g.world.set_more_kontors(false);
+        CHECK(!wants(g, false, 1));
+    }
+    {
+        // The market and producer by the first Kontor: no coast far from it in the city's markets.
+        LongCity g(2, 10);
+        sim::Rules rules;
+        rules.more_kontors = true;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        CHECK(!engine.further_kontor_site(g.player()).has_value());
+    }
+}
+
 TEST_CASE("ai: computer opponents switched off found nothing, by the rule or by the game's settings") {
     {
         Game g;

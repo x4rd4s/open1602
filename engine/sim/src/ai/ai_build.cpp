@@ -1064,6 +1064,26 @@ void Engine::task_claim_land(AiPlayer& p) {
     }
 }
 
+void Engine::task_kontor_more(AiPlayer& p) {
+    pop(p);
+    refund(p);
+    CityPlan* r = current_plan(p);
+    if (r == nullptr) {
+        return;
+    }
+    const std::optional<KontorSite> site = further_kontor_site(p);
+    if (site) {
+        // A build the goods or gold refused is tried again at the next plan.
+        if (build(p, {BuildItem{id::kKontor1, site->x, site->y, site->rotation, 0}}, false) != 0) {
+            log(p, "further Kontor at %d,%d", site->x, site->y);
+        }
+        return;
+    }
+    // As task_claim_land: given up until land changes (land_freed) or the hourly new start.
+    log(p, "no site for a further Kontor");
+    r->flags |= city_flag::kNoKontorSite;
+}
+
 namespace {
 
 /// The placements task_mine tries for a mine around the slope tile, in its order.
