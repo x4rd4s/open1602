@@ -1017,6 +1017,7 @@ display.event_speed = Speed 1× on events
 display.event_speed.normal = Always (original)
 display.event_speed.attacks = Attacks only
 display.event_speed.keep = Keep the speed
+display.offscreen_orders = Unit replies off screen
 display.plant_fields = Plant fields automatically
 display.graphics = Graphics
 display.graphics_classic = as in the original

@@ -983,6 +983,7 @@ display.event_speed = Tempo 1× bei Ereignissen
 display.event_speed.normal = Immer (Original)
 display.event_speed.attacks = Nur bei Angriffen
 display.event_speed.keep = Tempo behalten
+display.offscreen_orders = Quittung außerhalb des Bildes
 display.plant_fields = Felder automatisch bepflanzen
 display.graphics = Grafik
 display.graphics_classic = wie im Original

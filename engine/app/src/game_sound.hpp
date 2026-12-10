@@ -119,8 +119,11 @@ public:
     void figures(const std::vector<const std::vector<render::FigureInstance>*>& lists,
                  const std::vector<render::EffectFigure>& effects, const assets::FigureTable& table,
                  std::uint64_t game_ms, std::uint32_t speed, const render::TileBox& drawn = {});
-    /// Move or attack order for a ship (true) or soldiers at a tile.
+    /// Move or attack order for a ship (true) or soldiers at a tile. Off screen it is heard only
+    /// with set_offscreen_orders, in the middle.
     void order(bool ship, bool attack, double tile_x, double tile_y);
+    /// Whether a unit off screen answers an order (DisplaySettings::offscreen_orders).
+    void set_offscreen_orders(bool on) noexcept { m_offscreen_orders = on; }
 
     /// Every frame: plays what was asked for, the next voice, the music, and tops up the device.
     void frame(std::uint64_t game_ms, std::uint32_t real_ms);
@@ -131,6 +134,8 @@ public:
     [[nodiscard]] std::uint32_t queued_ms() const noexcept;
 
 private:
+    /// One of the variants of `sample` (`sample` + 0 .. variants - 1), in turn.
+    audio::SampleId variant(audio::SampleId sample, std::uint8_t variants);
     /// Opens the device and the music; false without a device.
     bool open_device();
     /// The settings as they sound: the player's, less what the command line switched off.
@@ -155,6 +160,7 @@ private:
     bool m_allow_effects = true;  ///< false with --no-sound
     bool m_allow_music = true;    ///< false with --no-music
     Locator m_locate;
+    bool m_offscreen_orders = true;
     Listener m_listener;
     const MessageTable* m_messages = &MessageTable::original();
     float m_view_w = 1024.0F;

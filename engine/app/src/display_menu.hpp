@@ -41,14 +41,15 @@ public:
         GoodsTrend,
         RivalWars,
         EventSpeed,
+        OffscreenOrders,
         PlantFields,
         Graphics,
         Autosave
     };
-    static constexpr std::size_t kItems = 15;
+    static constexpr std::size_t kItems = 16;
     /// The window's size in design units (it is centred over the map).
     static constexpr std::int32_t kWidth = 640;
-    static constexpr std::int32_t kHeight = 756;  // fifteen rows, the hint and the button within 768
+    static constexpr std::int32_t kHeight = 756;  // sixteen rows, the hint and the button within 768
 
     explicit DisplayMenu(ui::FormStyle style = {}) : m_form(style) {}
 

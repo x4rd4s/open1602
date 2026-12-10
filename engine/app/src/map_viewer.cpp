@@ -449,6 +449,7 @@ annokit::core::Result<std::unique_ptr<MapViewer>> MapViewer::create(const assets
     viewer->m_sound->set_messages(&viewer->m_messages);
     viewer->m_sound->set_package_music(std::move(rules.music));
     viewer->m_sound->set_package_sounds(rules.sounds);
+    viewer->m_sound->set_offscreen_orders(display.offscreen_orders);
     viewer->m_video = std::make_unique<VideoController>(
         options.videos ? std::make_unique<VideoPlayer>(viewer->m_window->sdl_renderer(), viewer->m_game) : nullptr,
         *viewer->m_sound);
@@ -2529,6 +2530,9 @@ void MapViewer::apply_display(const DisplaySettings& display) {
     if (m_hud) {
         m_hud->set_goods_trend(display.goods_trend);
     }
+    if (m_sound) {
+        m_sound->set_offscreen_orders(display.offscreen_orders);
+    }
     if (display.classic_graphics != before.classic_graphics) {
         // The dithered sheets are only in the atlas while they are used.
         start_preloading();
@@ -3268,6 +3272,7 @@ void MapViewer::load_options() {
         // the settings keep the player's choice (a --no-sound run once saved sound as off).
         if (m_sound) {
             m_sound->set_settings(m_app_settings.audio);
+            m_sound->set_offscreen_orders(m_app_settings.display.offscreen_orders);
         }
     }
     apply_language();

@@ -58,6 +58,9 @@ struct DisplaySettings {
     /// Which messages set the game back to normal speed. In a multiplayer game only the host's
     /// computer changes the speed, so the host's choice counts for everyone.
     EventSpeed event_speed = EventSpeed::Normal;
+    /// A ship or soldier ordered while off screen answers anyway, in the middle (the original
+    /// plays the answer only where the unit is on screen).
+    bool offscreen_orders = true;
     /// A farm, plantation, pasture or forester the player builds plants its fields on the open
     /// ground of its catchment at once, as key F does (the original plants none by itself).
     bool plant_fields = false;

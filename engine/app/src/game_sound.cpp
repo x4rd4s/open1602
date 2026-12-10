@@ -253,9 +253,13 @@ void GameSound::at(audio::SampleId sample, double tile_x, double tile_y) {
     m_effects.request(sample, x, y);
 }
 
-void GameSound::at(audio::SampleId sample, std::uint8_t variants, double tile_x, double tile_y) {
+audio::SampleId GameSound::variant(audio::SampleId sample, std::uint8_t variants) {
     const std::uint32_t pick = variants > 1 ? (m_variant++ * 2654435761U >> 16) % variants : 0;
-    at(static_cast<audio::SampleId>(sample + pick), tile_x, tile_y);
+    return static_cast<audio::SampleId>(sample + pick);
+}
+
+void GameSound::at(audio::SampleId sample, std::uint8_t variants, double tile_x, double tile_y) {
+    at(variant(sample, variants), tile_x, tile_y);
 }
 
 void GameSound::click() {
@@ -555,11 +559,18 @@ void GameSound::figures(const std::vector<const std::vector<render::FigureInstan
 
 void GameSound::order(bool ship, bool attack, double tile_x, double tile_y) {
     // A voice of the unit; ships attacking ships have four, others two.
-    if (ship) {
-        attack ? at(audio::kWavShipAttack, 4, tile_x, tile_y) : at(audio::kWavShipMove, 5, tile_x, tile_y);
-    } else {
-        attack ? at(audio::kWavSoldierAttack, 6, tile_x, tile_y) : at(audio::kWavSoldierMove, 4, tile_x, tile_y);
+    const audio::SampleId sample = ship ? (attack ? audio::kWavShipAttack : audio::kWavShipMove)
+                                        : (attack ? audio::kWavSoldierAttack : audio::kWavSoldierMove);
+    const std::uint8_t variants = ship ? (attack ? 4 : 5) : (attack ? 6 : 4);
+    if (m_output != nullptr && m_offscreen_orders && m_locate) {
+        // The original is silent for a unit off screen; Open1602 answers in the middle.
+        const auto [x, y] = m_locate(tile_x, tile_y);
+        if (!audio::Effects::placement(x, y)) {
+            m_effects.request(variant(sample, variants), 0.0F, 0.0F);
+            return;
+        }
     }
+    at(sample, variants, tile_x, tile_y);
 }
 
 void GameSound::start_video(const std::vector<std::shared_ptr<const annokit::audio::Pcm>>& tracks) {

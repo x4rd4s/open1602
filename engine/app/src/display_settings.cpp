@@ -225,6 +225,9 @@ bool read_display_line(DisplaySettings& s, std::string_view key, std::string_vie
     if (key == "rival_wars") {
         return read_flag(value, s.rival_wars);
     }
+    if (key == "offscreen_orders") {
+        return read_flag(value, s.offscreen_orders);
+    }
     if (key == "event_speed") {
         for (std::size_t i = 0; i < kEventSpeedNames.size(); ++i) {
             if (value == kEventSpeedNames[i]) {
@@ -282,6 +285,8 @@ std::string write_display(const DisplaySettings& s) {
     out += std::string("display.rival_wars = ") + on_off(s.rival_wars) + "\n";
     out += "# Which messages set the game back to normal speed: normal (all, original), attacks, keep (none)\n";
     out += "display.event_speed = " + std::string(kEventSpeedNames[static_cast<std::size_t>(s.event_speed)]) + "\n";
+    out += "# A unit ordered while off screen answers in the middle (off: only on screen, original)\n";
+    out += std::string("display.offscreen_orders = ") + on_off(s.offscreen_orders) + "\n";
     out += "# A new farm plants its fields on the open ground around it at once\n";
     out += std::string("display.plant_fields = ") + on_off(s.plant_fields) + "\n";
     out += "# classic: shadows and smoke as the original draws them (every second pixel); modern: blended\n";
