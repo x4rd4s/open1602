@@ -126,30 +126,7 @@ TEST_CASE("seasons: snow covers the dark pixels between the leaves too, not the 
     CHECK(rgba[5 * 4 + 1] == kRoof.g);
 }
 
-TEST_CASE("seasons: on a building only the grass turns white, a mossy slate roof stays") {
-    class Plate final : public render::SpriteSource {
-    public:
-        [[nodiscard]] std::uint32_t count() const override { return 1; }
-        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override {
-            width = 2;
-            height = 1;
-        }
-        bool pixels(std::uint32_t, std::vector<std::uint8_t>& rgba) const override {
-            rgba = {kGrass.r, kGrass.g, kGrass.b, 255, 80, 100, 75, 255};  // grass, a greenish grey slate
-            return true;
-        }
-    };
-    const Plate plate;
-    const render::SeasonSource winter(plate, render::Season::Winter, {});  // no nature: a building
-    std::vector<std::uint8_t> rgba;
-    REQUIRE(winter.pixels(0, rgba));
-    CHECK(rgba[0] > 180);  // the grass under snow
-    CHECK(rgba[4] == 80);  // the slate as it was
-    CHECK(rgba[5] == 100);
-    CHECK(rgba[6] == 75);
-}
-
-TEST_CASE("seasons: a building's grass changes with its rim, a lone green pixel in the roof does not") {
+TEST_CASE("seasons: buildings keep their colours, their grass and roofs too, in every season") {
     // 8 x 8: four columns of grass, an olive rim, then roof with one green pixel in its middle.
     class Yard final : public render::SpriteSource {
     public:
@@ -167,19 +144,13 @@ TEST_CASE("seasons: a building's grass changes with its rim, a lone green pixel 
         }
     };
     const Yard yard;
-    const auto at = [](const std::vector<std::uint8_t>& rgba, int x, int y) {
-        const auto p = static_cast<std::size_t>((y * 8 + x) * 4);
-        return assets::Rgba{rgba[p], rgba[p + 1], rgba[p + 2], rgba[p + 3]};
-    };
-    std::vector<std::uint8_t> rgba;
-    REQUIRE(render::SeasonSource(yard, render::Season::Winter, {}).pixels(0, rgba));
-    CHECK(at(rgba, 1, 4).r > 180);        // the grass under snow
-    CHECK(at(rgba, 4, 4).r > 160);        // and its rim
-    CHECK(same(at(rgba, 6, 4), kGrass));  // the lone pixel in the roof as it was
-    CHECK(same(at(rgba, 7, 0), kRoof));   // and the roof
-    REQUIRE(render::SeasonSource(yard, render::Season::Autumn, {}).pixels(0, rgba));
-    CHECK(at(rgba, 1, 4).r > kGrass.r);   // the grass turns golden
-    CHECK(same(at(rgba, 6, 4), kGrass));  // the roof's pixel does not
+    std::vector<std::uint8_t> summer;
+    REQUIRE(yard.pixels(0, summer));
+    for (const render::Season season : {render::Season::Spring, render::Season::Autumn, render::Season::Winter}) {
+        std::vector<std::uint8_t> rgba;
+        REQUIRE(render::SeasonSource(yard, season, {}).pixels(0, rgba));  // no nature: a building
+        CHECK(rgba == summer);
+    }
 }
 
 TEST_CASE("seasons: in autumn conifer needles darken among the leaves, they keep no bright teal") {
@@ -214,4 +185,29 @@ TEST_CASE("seasons: ground, forest and fields are nature, buildings and roads ar
     REQUIRE(ranges.size() == 3);
     CHECK(ranges[2].first == 73);
     CHECK(ranges[2].second == 1);
+}
+
+TEST_CASE("seasons: orange flowers in a winter meadow go under the snow, a sandy beach does not") {
+    // 6 x 6: grass with two orange pixels in its middle, or all sand.
+    class Meadow final : public render::SpriteSource {
+    public:
+        [[nodiscard]] std::uint32_t count() const override { return 2; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override { width = height = 6; }
+        bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
+            rgba.clear();
+            for (int p = 0; p < 36; ++p) {
+                const assets::Rgba c = i == 1 || p == 14 || p == 15 ? assets::Rgba{200, 110, 40, 255} : kGrass;
+                rgba.insert(rgba.end(), {c.r, c.g, c.b, c.a});
+            }
+            return true;
+        }
+    };
+    const Meadow meadow;
+    const render::SeasonSource winter(meadow, render::Season::Winter, {true, true});
+    std::vector<std::uint8_t> rgba;
+    REQUIRE(winter.pixels(0, rgba));
+    CHECK(rgba[14 * 4 + 2] > 180);  // the flower is white, its blue as high as the snow's
+    REQUIRE(winter.pixels(1, rgba));
+    CHECK(rgba[14 * 4] == 200);  // the sand as it was
+    CHECK(rgba[14 * 4 + 2] == 40);
 }

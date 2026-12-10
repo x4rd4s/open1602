@@ -99,12 +99,6 @@ float green_weight(const Hsv& c) noexcept {
     return band(c.h, 72.0F, 160.0F, 12.0F) * coloured;
 }
 
-/// The green of grass and leaves only, nothing greyish: what snow covers on a building's sprite.
-float grass_weight(const Hsv& c) noexcept {
-    const float coloured = std::clamp((c.s - 0.32F) / 0.13F, 0.0F, 1.0F);  // mossy roofs and halls stay
-    return band(c.h, 78.0F, 160.0F, 8.0F) * coloured;                      // olive thatch stays
-}
-
 /// In nature: green, and the dry olive and yellow of meadows and fields too (not the orange sand).
 float meadow_weight(const Hsv& c) noexcept {
     const float coloured = std::clamp((c.s - 0.12F) / 0.15F, 0.0F, 1.0F);
@@ -239,14 +233,18 @@ bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) cons
     if (!m_source.pixels(i, rgba)) {
         return false;
     }
-    const bool nature = i < m_nature.size() && m_nature[i];
+    if (i >= m_nature.size() || !m_nature[i]) {
+        // shortcut: buildings and roads keep their colours, grass in their yards too; their grass
+        // and their roofs are too close in colour to tell apart pixel by pixel.
+        return true;
+    }
     const auto colour = [&](std::size_t p) { return assets::Rgba{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], 255}; };
     const auto put = [&](std::size_t p, assets::Rgba c) {
         rgba[p * 4] = c.r;
         rgba[p * 4 + 1] = c.g;
         rgba[p * 4 + 2] = c.b;
     };
-    if (nature && m_season != Season::Winter) {
+    if (m_season != Season::Winter) {
         for (std::size_t p = 0; p * 4 + 3 < rgba.size(); ++p) {
             put(p,
                 season_colour(assets::Rgba{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], rgba[p * 4 + 3]}, m_season));
@@ -260,52 +258,35 @@ bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) cons
     if (n * 4 != rgba.size()) {
         return true;  // shortcut: a sprite of another size stays as it is (none known)
     }
-    // How much of the season each pixel takes, 0 .. 1. In nature snow lies where the greens are,
-    // spread over their 3 x 3 neighbourhood, so the dark pixels between leaves and blades get their
-    // share. On a building only a patch of grass changes: a few greenish pixels in a roof or a wall
-    // are no patch, but the darker rim of the grass at a wall or a road belongs to it.
-    std::vector<float> seed(n, 0.0F);
+    // Snow lies where the greens are, spread over their 3 x 3 neighbourhood: the dark pixels between
+    // the leaves and blades get their share, so a tree or meadow is evenly white, not speckled.
+    std::vector<float> green(n, 0.0F);
     for (std::size_t p = 0; p < n; ++p) {
         if (rgba[p * 4 + 3] != 0) {
-            const Hsv c = to_hsv(colour(p));
-            seed[p] = nature ? meadow_weight(c) : grass_weight(c);
+            green[p] = meadow_weight(to_hsv(colour(p)));
         }
     }
-    const std::vector<float> near = around(seed, rgba, width, height, nature ? 1U : 2U);
+    const std::vector<float> near = around(green, rgba, width, height, 1U);
     std::vector<float> covered(n, 0.0F);
     for (std::size_t p = 0; p < n; ++p) {
         if (rgba[p * 4 + 3] == 0) {
             continue;
         }
         const Hsv c = to_hsv(colour(p));
-        if (nature) {
-            // Sand and earth (orange and brown) only where the snow lies thick around them.
-            const bool sandy = c.h >= 15.0F && c.h <= 42.0F && c.s > 0.35F;
-            const bool spreads = seed[p] > 0.0F || c.v < 0.35F || near[p] >= (sandy ? 0.45F : 0.25F);
-            covered[p] = spreads ? std::min(1.0F, 2.0F * std::max(seed[p], near[p])) : 0.0F;
-        } else if (seed[p] > 0.0F || (c.s > 0.3F && meadow_weight(c) > 0.0F) || c.v < 0.25F) {
-            covered[p] = std::clamp((near[p] - 0.25F) / 0.2F, 0.0F, 1.0F);
-        }
+        // Sand and earth (orange and brown) only where the snow lies thick around them.
+        const bool sandy = c.h >= 15.0F && c.h <= 42.0F && c.s > 0.35F;
+        const bool spreads = green[p] > 0.0F || c.v < 0.35F || near[p] >= (sandy ? 0.3F : 0.25F);
+        covered[p] = spreads ? std::min(1.0F, 2.0F * std::max(green[p], near[p])) : 0.0F;
     }
-    // A lone pixel left in the middle of the change (a speck in the snow) goes with its neighbours.
+    // A few pixels left in the middle of the snow (flowers, leaves) go with their neighbours.
     const std::vector<float> filled = around(covered, rgba, width, height, 1U);
     for (std::size_t p = 0; p < n; ++p) {
         if (rgba[p * 4 + 3] == 0) {
             continue;
         }
-        const float t = filled[p] >= 0.7F ? std::max(covered[p], filled[p]) : covered[p];
-        if (t <= 0.0F) {
-            if (m_season == Season::Winter && nature) {
-                put(p, to_rgba(winter_water(to_hsv(colour(p))), 255));
-            }
-            continue;
-        }
-        const assets::Rgba c = colour(p);
-        const Hsv h = to_hsv(c);
-        const assets::Rgba base = nature ? to_rgba(winter_water(h), 255) : c;
-        // Outside winter only buildings come here: their grass in the colours of the season.
-        const assets::Rgba to = m_season == Season::Winter ? to_rgba(snow(h), 255) : season_colour(c, m_season);
-        put(p, mix_rgb(base, to, t));
+        const float t = filled[p] >= 0.6F ? std::max(covered[p], filled[p]) : covered[p];
+        const Hsv h = to_hsv(colour(p));
+        put(p, mix_rgb(to_rgba(winter_water(h), 255), to_rgba(snow(h), 255), t));
     }
     return true;
 }
