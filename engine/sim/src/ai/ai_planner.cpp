@@ -1555,6 +1555,13 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
                 set_stage(p, r, stage::kMain2);
                 return;
             }
+            // Open1602 (read p39): an improved computer builds the vineyard once its settlers go
+            // without alcohol and the island grows the vines, as a player does: the luxury of the
+            // lists came only with 4,000 gold or at the end of the next stage, a median 85 minutes
+            // after the city ran dry, while nobody sold alcohol in 97 % of those minutes.
+            if (luxury_first(rivals(), luxury_short_here(p), luxury_waits(p)) && luxury(p, 4, true, true)) {
+                return;
+            }
             if (needs(ComputerList::Main) || needs(ComputerList::MainRich)) {
                 return;
             }
@@ -1573,6 +1580,9 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
                 (has(at.ai_citizens_money) && !want_colony(p, 2, false, true) &&
                  (luxury_in_stock(p, c, r, 2) > at.ai_citizens_luxury || kontor_level(c) > at.ai_citizens_kontor))) {
                 set_stage(p, r, stage::kCitizens);
+                return;
+            }
+            if (luxury_first(rivals(), luxury_short_here(p), luxury_waits(p)) && luxury(p, 4, true, true)) {
                 return;
             }
             if (needs(ComputerList::Main2)) {
@@ -3565,7 +3575,33 @@ std::vector<Engine::ColonyBuild> Engine::colony_buildout(const AiPlayer& p, std:
     return out;
 }
 
-bool Engine::luxury(AiPlayer& p, std::uint32_t n, bool exclusive) {
+bool Engine::luxury_first(bool improved, bool short_here, bool colony_waits) noexcept {
+    return improved && short_here && !colony_waits;
+}
+
+bool Engine::luxury_waits(AiPlayer& p) {
+    // Open1602 (p50, x3 o4-707-p1 P1): a colony for a good none of its islands grows waits for its
+    // gold (want_colony) while no plan keeps it yet; the fields planted first took that gold 388
+    // times, the alcohol it could not grow ran out and its citizens left.
+    return p.settle.plan_crop == 0 && colony_crop_missing(p) && player(p).money < colony_money(p);
+}
+
+bool Engine::luxury_short_here(const AiPlayer& p) const {
+    const City* c = current_city(p);
+    if (c == nullptr) {
+        return false;
+    }
+    return std::ranges::any_of(luxury_crops(p), [&](const LuxuryCrop& crop) {
+        return crop.eligible && luxury_short_crop(p, *c, crop.field, crop.good);
+    });
+}
+
+bool Engine::luxury_short_crop(const AiPlayer& p, const City& c, std::uint8_t field, std::uint8_t good) const {
+    return plants_on(view(p).fertility(c.island, field).value_or(0), false, true, true, false) &&
+           goods_short(p.player, good) != 0;
+}
+
+bool Engine::luxury(AiPlayer& p, std::uint32_t n, bool exclusive, bool first) {
     // Luxury raw materials by the island's fertility, what the home city lacks and
     // what the computer can afford to run.
     City* c = current_city(p);
@@ -3581,7 +3617,8 @@ bool Engine::luxury(AiPlayer& p, std::uint32_t n, bool exclusive) {
     const std::int64_t budget = *afford;
     const std::uint32_t cap = home->capacity / 2;
     // 1. Iron
-    if (p.score >= 2 && view(p).fertility(c->island, ware::kOre).value_or(0) >= 64 &&
+    // Ahead of its list (first) only the crops whose goods its people go without (luxury_short_here).
+    if (!first && p.score >= 2 && view(p).fertility(c->island, ware::kOre).value_or(0) >= 64 &&
         home->stock(ware::kOre) < 10 * kTon) {
         static constexpr std::array<std::uint32_t, 4> kMines{1, 2, 2, 3};
         if (need_iron_mine(p, kMines[std::min<std::uint32_t>(difficulty(), 3)])) {
@@ -3589,7 +3626,7 @@ bool Engine::luxury(AiPlayer& p, std::uint32_t n, bool exclusive) {
         }
     }
     // 2. Gold
-    if (p.score >= 4 && view(p).fertility(c->island, ware::kGold).value_or(0) >= 64) {
+    if (!first && p.score >= 4 && view(p).fertility(c->island, ware::kGold).value_or(0) >= 64) {
         const auto gold = need_def(slots(), kSlotGoldMine, m_world.balance().computer_producers);
         const assets::BuildingType* mine = gold ? by_id(gold->fixed) : nullptr;
         if (mine != nullptr && mine->running_cost < budget && need_gold_mine(p)) {
@@ -3613,7 +3650,7 @@ bool Engine::luxury(AiPlayer& p, std::uint32_t n, bool exclusive) {
         });
     }
     for (const Crop& crop : order) {
-        if (!crop.eligible) {
+        if (!crop.eligible || (first && !luxury_short_crop(p, *c, crop.field, crop.good))) {
             continue;
         }
         bool half = false;  // grows half here, planted for a dry market

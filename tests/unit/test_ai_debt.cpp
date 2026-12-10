@@ -344,6 +344,14 @@ TEST_CASE("ai doctor: a long road does not open the doctor again after a house w
     CHECK(Engine::road_resets(false, sim::ai::kSlotWoodTower, 0));
 }
 
+TEST_CASE("ai stage: a main city asks for its luxury crop first while its people go without") {
+    // Read p39: the first vineyard came a median 85 minutes after the city ran dry of alcohol.
+    CHECK(Engine::luxury_first(true, true, false));
+    CHECK(!Engine::luxury_first(true, false, false));
+    CHECK(!Engine::luxury_first(false, true, false));  // the original's computers keep their lists
+    CHECK(!Engine::luxury_first(true, true, true));    // a colony for a crop it cannot grow waits for the gold
+}
+
 TEST_CASE("ai stage: citizens move on with an income, without the gold in store") {
     // f39 o4-707-p0 P1: a poor computer never held the gold and waited 3.6 hours at stage citizens.
     CHECK(Engine::citizens_rise(true, true, false));
