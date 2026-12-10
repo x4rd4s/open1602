@@ -39,6 +39,9 @@ struct DisplaySettings {
     /// off: straight with uneven pixels (cheapest).
     bool smooth_zoom = true;
     bool vsync = true;  ///< frames wait for the screen
+    /// The sprites in the game's palette as textures of one byte per pixel, where the renderer has
+    /// them: a quarter of the video memory, for a computer with little of it.
+    bool indexed_textures = false;
     /// The map scrolls while the mouse rests at the edge of the screen, as in the original. Only
     /// where the mouse cannot leave the window: in full screen (which then keeps the mouse) or
     /// with grab_mouse.

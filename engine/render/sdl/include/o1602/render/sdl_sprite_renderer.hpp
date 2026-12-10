@@ -14,6 +14,7 @@
 #include "o1602/render/sprite_atlas.hpp"
 
 struct SDL_Renderer;
+struct SDL_Palette;
 struct SDL_Texture;
 struct SDL_Vertex;
 
@@ -56,6 +57,7 @@ private:
     SDL_Renderer* m_renderer;
     const SpriteAtlas* m_atlas = nullptr;
     std::vector<SDL_Texture*> m_pages;
+    std::vector<SDL_Palette*> m_palettes;  ///< those of the atlas' indexed pages
     /// Checkerboard, white and clear, one tile diamond wide (and a column more to shift the
     /// pattern by a pixel), tinted by hatched diamonds. Not repeated: SDL 3.2 has no wrap mode.
     static constexpr int kHatchWidth = 65;

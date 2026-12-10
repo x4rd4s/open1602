@@ -7,6 +7,7 @@
 #include <cmath>
 #include <limits>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -915,6 +916,71 @@ TEST_CASE("sprite atlas: packs sprites without overlap, splits pages, blits back
         }
         CHECK(yellow == 18);
     }
+}
+
+namespace {
+
+/// 2 x 2 sprites, each of one colour.
+class OneColourSource final : public render::SpriteSource {
+public:
+    explicit OneColourSource(std::vector<assets::Rgba> colours) : m_colours(std::move(colours)) {}
+    [[nodiscard]] std::uint32_t count() const override { return static_cast<std::uint32_t>(m_colours.size()); }
+    void size(std::uint32_t /*i*/, std::uint32_t& width, std::uint32_t& height) const override {
+        width = 2;
+        height = 2;
+    }
+    bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
+        const assets::Rgba c = m_colours[i];
+        rgba.clear();
+        for (int p = 0; p < 4; ++p) {
+            rgba.insert(rgba.end(), {c.r, c.g, c.b, c.a});
+        }
+        return true;
+    }
+
+private:
+    std::vector<assets::Rgba> m_colours;
+};
+
+}  // namespace
+
+TEST_CASE("sprite atlas: indexed pages for opaque sprites, the game's colours in the first palette") {
+    const auto palette = make_palette();
+    const assets::Rgba game{10, 1, 2, 255};  // colour 10 of make_palette()
+    const assets::Rgba other{0, 200, 0, 255};
+    const assets::Rgba translucent{10, 1, 2, 128};
+    const OneColourSource source({game, other, translucent});
+    const render::SpriteSource* sources[] = {&source};
+    auto atlas = render::SpriteAtlas::build(std::span<const render::SpriteSource* const>(sources), 16, nullptr,
+                                            std::span<const assets::Rgba>(palette.colours()));
+    REQUIRE(atlas.ok());
+    REQUIRE(atlas->palettes().size() == 2);
+    const auto at = [&](std::uint32_t sprite) -> const render::AtlasPage& {
+        return atlas->pages()[atlas->rect(sprite).page];
+    };
+    CHECK(at(0).indexed);
+    CHECK(at(0).palette == 0);
+    CHECK(at(1).indexed);
+    CHECK(at(1).palette == 1);
+    CHECK(!at(2).indexed);
+    for (std::uint32_t sprite : {0U, 1U}) {
+        const auto& r = atlas->rect(sprite);
+        const auto& page = at(sprite);
+        const std::uint8_t place = page.pixels[std::size_t{r.y} * page.width + r.x];
+        CHECK(place != 0);
+        CHECK(atlas->palettes()[page.palette][place] == (sprite == 0 ? game : other));
+    }
+
+    // Blitted back, the indexed sprites have their colours.
+    render::RgbaImage target;
+    target.width = 4;
+    target.height = 2;
+    target.pixels.assign(4 * 2 * 4, 0);
+    render::blit_draw_list({render::DrawCommand{0, 0, 2}, render::DrawCommand{1, 2, 2}}, *atlas, target, 0, 0);
+    CHECK(target.pixels[0] == 10);
+    CHECK(target.pixels[3] == 255);
+    CHECK(target.pixels[2 * 4 + 1] == 200);
+    CHECK(target.pixels[2 * 4 + 3] == 255);
 }
 
 TEST_CASE("camera: world_tile_at inverts world_tile_center for all zooms and rotations") {
