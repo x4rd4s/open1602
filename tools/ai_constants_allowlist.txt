@@ -98,3 +98,14 @@ kBalanceWithShipVision | engine/sim/include/o1602/sim/balance.hpp | derived from
 89 | engine/sim/include/o1602/sim/balance.hpp | derived from: the size of kBalanceFields, 86 before plus the three ship sight ranges
 kAround | engine/sim/src/ai/ai_military.cpp | derived from: a tile and its four neighbours (kSteps plus the tile itself), for landing_beach's test of the sand beside the land
 5 | engine/sim/src/ai/ai_military.cpp | derived from: a tile and its four neighbours (kAround)
+kFurtherKontorSea | engine/sim/src/ai/ai_engine.hpp | derived from: issue #848, the distance by sea from every standing Kontor past which a city's coast gets a further Kontor (Rules::more_kontors), the start value the issue gives, to tune on huge-island maps
+40 | engine/sim/src/ai/ai_engine.hpp | derived from: kFurtherKontorSea, issue #848's start value
+kMaxFurtherKontors | engine/sim/src/ai/ai_engine.hpp | derived from: issue #848, at most two further Kontors per city (three in all), the one cap the issue names
+2 | engine/sim/src/ai/ai_planner.cpp | derived from: kMaxFurtherKontors, issue #848's cap of two further Kontors per city, and the Kontor level 2 (Kontor II) the first further one waits for
+kShore | engine/sim/src/ai/ai_settle.cpp | derived from: open_sea_ahead's kShore, the tiles of beach or surf between a Kontor and its water, as the water a Kontor serves
+3 | engine/sim/src/ai/ai_settle.cpp | derived from: kShore, open_sea_ahead's tiles of beach or surf before the water
+kMargin | engine/sim/src/ai/ai_settle.cpp | derived from: kFurtherKontorSea plus kShore, the water around the island within which a ship is near a Kontor at all
+kNear | engine/sim/src/ai/ai_settle.cpp | derived from: task_settle_site's window of 12 tiles around a Kontor site (its trees count), the land a Kontor serves
+12 | engine/sim/src/ai/ai_settle.cpp | derived from: kNear, task_settle_site's window of 12 tiles around a Kontor site
+kNoKontorSite | engine/sim/src/ai/ai_state.hpp | derived from: the one free bit of a city record's 64-bit flags above the own public buildings (bits 13 to 62), for "no site for a further Kontor"
+63 | engine/sim/src/ai/ai_state.hpp | derived from: kNoKontorSite, the highest bit of the 64-bit city flags, the one the own public buildings (13 + 50 - 1 = 62) leave free
