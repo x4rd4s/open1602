@@ -101,8 +101,14 @@ float green_weight(const Hsv& c) noexcept {
 
 /// The green of grass and leaves only, nothing greyish: what snow covers on a building's sprite.
 float grass_weight(const Hsv& c) noexcept {
-    const float coloured = std::clamp((c.s - 0.35F) / 0.15F, 0.0F, 1.0F);
-    return band(c.h, 72.0F, 160.0F, 12.0F) * coloured;
+    const float coloured = std::clamp((c.s - 0.42F) / 0.13F, 0.0F, 1.0F);  // mossy roofs and halls stay
+    return band(c.h, 85.0F, 160.0F, 10.0F) * coloured;                     // olive thatch stays
+}
+
+/// In nature: green, and the dry olive and yellow of meadows and fields too (not the orange sand).
+float meadow_weight(const Hsv& c) noexcept {
+    const float coloured = std::clamp((c.s - 0.12F) / 0.15F, 0.0F, 1.0F);
+    return band(c.h, 42.0F, 160.0F, 8.0F) * coloured;
 }
 
 /// A colour under snow: bright, with its shading kept, so trees keep their shape.
@@ -216,7 +222,7 @@ bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) cons
     std::vector<float> green(n, 0.0F);
     for (std::size_t p = 0; p < n; ++p) {
         if (rgba[p * 4 + 3] != 0) {
-            green[p] = green_weight(to_hsv(assets::Rgba{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], 255}));
+            green[p] = meadow_weight(to_hsv(assets::Rgba{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], 255}));
         }
     }
     for (std::uint32_t y = 0; y < height; ++y) {
@@ -241,8 +247,8 @@ bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) cons
             // fully once it is half green: no green dots stay in the snow.
             // Sand and earth (orange and brown) only where the snow lies thick around them.
             const float around = sum / static_cast<float>(count);
-            const bool sandy = c.h >= 15.0F && c.h <= 60.0F && c.s > 0.35F;
-            const bool spreads = green[p] > 0.0F || c.v < 0.35F || around >= (sandy ? 0.6F : 0.35F);
+            const bool sandy = c.h >= 15.0F && c.h <= 42.0F && c.s > 0.35F;
+            const bool spreads = green[p] > 0.0F || c.v < 0.35F || around >= (sandy ? 0.6F : 0.25F);
             const float covered = spreads ? std::min(1.0F, 2.0F * std::max(green[p], around)) : 0.0F;
             const assets::Rgba out = mix_rgb(to_rgba(winter_water(c), 255), to_rgba(snow(c), 255), covered);
             rgba[p * 4] = out.r;
