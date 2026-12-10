@@ -325,8 +325,7 @@ bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) cons
         std::vector<float> any = seed;
         for (std::size_t p = 0; p < n; ++p) {
             if (rgba[p * 4 + 3] != 0 && seed[p] == 0.0F &&
-                (to_hsv(colour(p)).v < 0.3F ||
-                 std::binary_search(m_dark_grass.begin(), m_dark_grass.end(), rgb_key(colour(p))))) {
+                std::binary_search(m_dark_grass.begin(), m_dark_grass.end(), rgb_key(colour(p)))) {
                 dark[p] = 1.0F;
                 any[p] = 1.0F;
             }
