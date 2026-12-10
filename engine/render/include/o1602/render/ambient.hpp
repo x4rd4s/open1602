@@ -201,10 +201,16 @@ private:
         bool birds = true;
         std::uint32_t hash = 0;
     };
+    /// Island tiles looked at per island and frame for the emitters: a huge island is looked at
+    /// over several frames instead of in one long one.
+    static constexpr std::uint32_t kEmitterTilesPerFrame = 65'536;
     struct IslandEmitters {
-        std::uint64_t built_ms = 0;
-        bool built = false;
-        std::vector<Emitter> list;
+        std::uint64_t built_ms = 0;  ///< when the last look began
+        bool built = false;          ///< a look has begun
+        bool looking = false;        ///< a look is under way: `next` holds its rows so far
+        std::uint32_t row = 0;       ///< the look's next row
+        std::vector<Emitter> list;   ///< as the last finished look found them
+        std::vector<Emitter> next;
     };
     std::vector<IslandEmitters> m_emitters;  ///< by island, looked for again every 10 s
     std::vector<FigureInstance> m_walker_instances;

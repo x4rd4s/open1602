@@ -22,6 +22,7 @@ constexpr std::uint32_t kRoad = 20401;
 constexpr std::uint32_t kHouse = 20605;
 constexpr std::uint32_t kTavern = 20907;
 constexpr std::uint32_t kMarket = 20801;
+constexpr std::uint32_t kTree = 21304;
 
 assets::BuildingTable make_buildings() {
     const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}, {"BGRUPPE", 5}};
@@ -39,6 +40,8 @@ assets::BuildingTable make_buildings() {
         "  @Nummer: 4\n  Id: 20801\n  Kind: 14\n  Gfx: 30\n  Size: 4, 3\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Rauchfignr: 0, 70\n  EndObj\n"
         "  @Nummer: 5\n  Id: 21201\n  Kind: 19\n  Gfx: 50\n  Size: 1, 1\n"
+        "  @Nummer: 6\n  Id: 21304\n  Kind: 10\n  Gfx: 60\n  Size: 1, 1\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 9\n    Ware: 53\n  EndObj\n"
         "EndObj\n",
         types);
     auto table = assets::BuildingTable::from_cod(doc);
@@ -384,4 +387,40 @@ TEST_CASE("ambient: townsfolk and jugglers only on islands the local player has 
     s.view.local_player = sim::kNoPlayer;
     s.run(ambient, 1000);
     CHECK(jugglers() == 1);
+}
+
+TEST_CASE("ambient: the birds of a huge island are looked for over several frames") {
+    // 600 x 200 trees: more than one frame's share of tiles, so the first frame finds no birds yet
+    // and the second one all of them; a small island has its birds in the first frame.
+    const assets::BuildingTable buildings = make_buildings();
+    const assets::FigureTable figures = make_figures();
+    const auto forest = [&](std::uint32_t w, std::uint32_t h) {
+        sim::World world{w + 40, h + 40};
+        sim::IslandMap map{w, h};
+        for (std::uint32_t y = 0; y < h; ++y) {
+            for (std::uint32_t x = 0; x < w; ++x) {
+                REQUIRE(map.place(*buildings.by_id(kTree), static_cast<std::int32_t>(x), static_cast<std::int32_t>(y),
+                                  0, 0, 0, 0)
+                            .ok());
+            }
+        }
+        REQUIRE(world.add_island(sim::WorldIsland{assets::IslandHeader{}, std::move(map), 20, 20}).ok());
+        return world;
+    };
+    render::AmbientView view;
+    view.islands = {true};
+    const auto birds = [&](sim::World& world, render::Ambient& a, std::uint64_t ms) {
+        world.set_time_ms(ms);
+        a.frame(world, buildings, figures, view);
+        return a.take_sounds().size();
+    };
+
+    sim::World huge = forest(600, 200);
+    render::Ambient a;
+    CHECK(birds(huge, a, 4'000) == 0);
+    CHECK(birds(huge, a, 8'000) > 0);
+
+    sim::World small = forest(100, 100);
+    render::Ambient b;
+    CHECK(birds(small, b, 4'000) > 0);
 }
