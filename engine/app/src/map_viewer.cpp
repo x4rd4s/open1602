@@ -677,6 +677,7 @@ void MapViewer::start_preloading() {
     if (m_preload_season != render::Season::Summer) {
         options.nature_sprites = render::nature_sprites(m_buildings);
         options.ground_sprites = render::ground_sprites(m_buildings);
+        options.forest_sprites = render::forest_sprites(m_buildings);
     }
     options.package_images = m_package_images;
     options.sprite_redirects = m_sprite_redirects;

@@ -215,6 +215,10 @@ std::vector<std::pair<std::uint32_t, std::uint32_t>> nature_sprites(const assets
     });
 }
 
+std::vector<std::pair<std::uint32_t, std::uint32_t>> forest_sprites(const assets::BuildingTable& buildings) {
+    return sprite_ranges(buildings, [](const assets::BuildingType& b) { return b.kind == assets::kind::kForest; });
+}
+
 std::vector<std::pair<std::uint32_t, std::uint32_t>> ground_sprites(const assets::BuildingTable& buildings) {
     return sprite_ranges(buildings, [](const assets::BuildingType& b) { return b.kind == assets::kind::kGround; });
 }
@@ -247,8 +251,8 @@ std::vector<float> around(const std::vector<float>& weight, const std::vector<st
 }  // namespace
 
 SeasonSource::SeasonSource(const SpriteSource& source, Season season, std::vector<bool> nature,
-                           const std::vector<bool>& ground)
-    : m_source(source), m_season(season), m_nature(std::move(nature)) {
+                           const std::vector<bool>& ground, std::vector<bool> forest)
+    : m_source(source), m_season(season), m_nature(std::move(nature)), m_forest(std::move(forest)) {
     std::vector<std::uint8_t> rgba;
     for (std::uint32_t i = 0; i < ground.size() && i < source.count(); ++i) {
         if (!ground[i] || !source.pixels(i, rgba)) {
@@ -280,6 +284,7 @@ bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) cons
         return false;
     }
     const bool nature = i < m_nature.size() && m_nature[i];
+    const bool forest = i < m_forest.size() && m_forest[i];
     if (!nature && m_grass.empty()) {
         return true;  // no grass known: buildings and roads keep their colours
     }
@@ -357,9 +362,13 @@ bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) cons
         if (rgba[p * 4 + 3] == 0) {
             continue;
         }
-        const float t = filled[p] >= 0.6F ? std::max(covered[p], filled[p]) : covered[p];
+        float t = filled[p] >= 0.6F ? std::max(covered[p], filled[p]) : covered[p];
         const assets::Rgba c = colour(p);
         const Hsv h = to_hsv(c);
+        if (forest && m_season == Season::Winter) {
+            // The dark branches and trunks show through the snow, so a tree is not wholly white.
+            t = std::min(t, 0.45F + 0.55F * std::clamp((h.v - 0.2F) / 0.25F, 0.0F, 1.0F));
+        }
         if (m_season != Season::Winter) {  // a building's grass in the colours of the season
             put(p, mix_rgb(c, season_colour(c, m_season), t));
         } else {

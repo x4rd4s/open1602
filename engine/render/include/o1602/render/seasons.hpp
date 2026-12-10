@@ -35,18 +35,23 @@ inline constexpr std::uint64_t kSeasonLengthMs = 30ULL * 60 * 1000;
 [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> nature_sprites(
     const assets::BuildingTable& buildings);
 
+/// The forest's sprites, in ranges like nature_sprites: in winter their branches show through.
+[[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> forest_sprites(
+    const assets::BuildingTable& buildings);
+
 /// The plain ground's sprites (meadows), in ranges like nature_sprites: their greens are the
 /// grass colours that change on buildings and roads as well.
 [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> ground_sprites(
     const assets::BuildingTable& buildings);
 
 /// The sprites of a source in the colours of a season; `nature` marks the nature sprites
-/// (nature_sprites) and `ground` the plain ground's (ground_sprites), one flag per sprite
+/// (nature_sprites), `ground` the plain ground's (ground_sprites) and `forest` the forest's
+/// (forest_sprites), one flag per sprite
 /// (missing ones count as none). Reads the ground's sprites once, for their grass colours.
 class SeasonSource final : public SpriteSource {
 public:
     SeasonSource(const SpriteSource& source, Season season, std::vector<bool> nature,
-                 const std::vector<bool>& ground = {});
+                 const std::vector<bool>& ground = {}, std::vector<bool> forest = {});
     [[nodiscard]] std::uint32_t count() const override { return m_source.count(); }
     void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override {
         m_source.size(i, width, height);
@@ -59,6 +64,7 @@ private:
     const SpriteSource& m_source;
     Season m_season;
     std::vector<bool> m_nature;
+    std::vector<bool> m_forest;
     std::vector<std::uint32_t> m_grass;       ///< the ground's grass colours (rgb_key), sorted
     std::vector<std::uint32_t> m_dark_grass;  ///< its dark greens (rgb_key), sorted
 };

@@ -311,19 +311,19 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
     }
     // The terrain in the colours of the season (Open1602); what is made from it above keeps its own.
     if (options.season != Season::Summer) {
-        std::vector<bool> nature(pointers.front()->count(), false);
-        for (const auto& [first, n] : options.nature_sprites) {
-            for (std::uint64_t i = first; i < std::uint64_t{first} + n && i < nature.size(); ++i) {
-                nature[i] = true;
-            }
-        }
-        std::vector<bool> ground(nature.size(), false);
-        for (const auto& [first, n] : options.ground_sprites) {
-            for (std::uint64_t i = first; i < std::uint64_t{first} + n && i < ground.size(); ++i) {
-                ground[i] = true;
-            }
-        }
-        sources.push_back(std::make_unique<SeasonSource>(*pointers.front(), options.season, std::move(nature), ground));
+        const auto flags =
+            [count = pointers.front()->count()](const std::vector<std::pair<std::uint32_t, std::uint32_t>>& ranges) {
+                std::vector<bool> out(count, false);
+                for (const auto& [first, n] : ranges) {
+                    for (std::uint64_t i = first; i < std::uint64_t{first} + n && i < out.size(); ++i) {
+                        out[i] = true;
+                    }
+                }
+                return out;
+            };
+        sources.push_back(std::make_unique<SeasonSource>(*pointers.front(), options.season,
+                                                         flags(options.nature_sprites), flags(options.ground_sprites),
+                                                         flags(options.forest_sprites)));
         pointers.front() = sources.back().get();
     }
     auto atlas = SpriteAtlas::build(std::span<const SpriteSource* const>(pointers), options.page_size, options.cancel);

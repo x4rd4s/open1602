@@ -291,3 +291,27 @@ TEST_CASE("seasons: a dark verge beside a building's grass changes, the same dar
     CHECK(rgba[roof_px] == summer[roof_px]);  // the roof's dark green as it was
     CHECK(rgba[roof_px + 1] == summer[roof_px + 1]);
 }
+
+TEST_CASE("seasons: in winter a forest's dark branches show through the snow") {
+    // 5 x 5 leaves with a dark branch in the middle.
+    class Tree final : public render::SpriteSource {
+    public:
+        [[nodiscard]] std::uint32_t count() const override { return 1; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override { width = height = 5; }
+        bool pixels(std::uint32_t, std::vector<std::uint8_t>& rgba) const override {
+            rgba.clear();
+            for (int p = 0; p < 25; ++p) {
+                const assets::Rgba c = p == 12 ? assets::Rgba{40, 28, 16, 255} : kGrass;
+                rgba.insert(rgba.end(), {c.r, c.g, c.b, c.a});
+            }
+            return true;
+        }
+    };
+    const Tree tree;
+    std::vector<std::uint8_t> meadow;
+    std::vector<std::uint8_t> forest;
+    REQUIRE(render::SeasonSource(tree, render::Season::Winter, {true}).pixels(0, meadow));
+    REQUIRE(render::SeasonSource(tree, render::Season::Winter, {true}, {}, {true}).pixels(0, forest));
+    CHECK(forest[0] == meadow[0]);                // the leaves as white as a meadow's
+    CHECK(forest[12 * 4] + 40 < meadow[12 * 4]);  // the branch darker than the snow around it
+}

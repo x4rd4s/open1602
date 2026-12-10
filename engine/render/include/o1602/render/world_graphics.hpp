@@ -65,6 +65,8 @@ struct GraphicsOptions {
     std::vector<std::pair<std::uint32_t, std::uint32_t>> nature_sprites{};
     /// The plain ground among them (ground_sprites): its grass colours change on buildings too.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> ground_sprites{};
+    /// The forest among them (forest_sprites): in winter its branches show through the snow.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> forest_sprites{};
 };
 
 struct WorldGraphics {
