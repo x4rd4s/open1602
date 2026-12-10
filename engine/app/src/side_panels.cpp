@@ -106,7 +106,6 @@ void BuildPanel::show_tool(Tool tool) {
     for (const ui::BuildCategory& c : m_menu->categories) {
         if (c.demolish) {
             m_popup.reset();
-            m_highlight_cleared = false;
             m_bau.set_selected(m_category, false);
             m_category = c.button;
             m_bau.set_selected(m_category, true);
@@ -175,24 +174,22 @@ BuildPanel::Action BuildPanel::shown_action(const Available& available) {
     return Action{Action::Kind::Off, 0, 0};
 }
 
-bool BuildPanel::deselect() {
-    if (m_category == 0 || m_highlight_cleared) {
-        return false;
+std::optional<BuildPanel::Action> BuildPanel::right_click(std::int32_t x, std::int32_t y, const Available& available) {
+    if (!m_popup) {
+        return std::nullopt;
     }
-    m_popup.reset();
-    m_bau.set_selected(m_category, false);
-    m_deselected = m_category;
-    m_category = 0;
-    return true;
-}
-
-void BuildPanel::reselect() {
-    m_highlight_cleared = false;
-    if (m_category != 0 || m_menu->category(m_deselected) == nullptr) {
-        return;
+    m_popup->drop_press();
+    (void)m_popup->mouse(x, y, false);  // only finds the icon under the mouse
+    const std::optional<std::int32_t> over = m_popup->hovered();
+    if (!over || *over < ui::kPopupSlot || *over >= ui::kPopupSlot + 1000) {
+        m_popup.reset();
+        return std::nullopt;
     }
-    m_category = m_deselected;
-    m_bau.set_selected(m_category, true);
+    bool consumed = false;
+    (void)mouse(x, y, true, available, consumed);
+    const std::optional<Action> action = mouse(x, y, false, available, consumed);
+    m_popup.reset();  // an unavailable icon closes it as well
+    return action;
 }
 
 bool BuildPanel::show(std::uint32_t id) {
@@ -201,7 +198,6 @@ bool BuildPanel::show(std::uint32_t id) {
         return false;
     }
     m_popup.reset();  // an open pop-up (the tools') belongs to the category left
-    m_highlight_cleared = false;
     m_bau.set_selected(m_category, false);
     m_category = c->button;
     m_building_category = m_category;
@@ -310,7 +306,6 @@ std::optional<BuildPanel::Action> BuildPanel::mouse(std::int32_t x, std::int32_t
         if (e.kind == ui::PanelEvent::Kind::Pressed && e.id >= 31001 && e.id <= 31008) {
             // The categories answer the press (Menuflg): demolish at once, the others open their icons.
             const bool other = e.id != m_category;
-            m_highlight_cleared = false;
             const bool copy_in_hand = copy();
             m_bau.set_selected(m_category, false);
             m_category = e.id;

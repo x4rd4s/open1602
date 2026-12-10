@@ -89,7 +89,7 @@ information fit in and the controls follow today's real-time strategy games (202
 | U | blueprint mode on or off (Open1602): what the build and copy tools place becomes the player's blueprints, built later |
 | Shift+U | build the player's blueprints of the city under the mouse |
 | Escape | put the tool away (the copy tool: first the piece in hand) |
-| Right-click | put the tool away and return to the player status (the copy and move tools: only what is in hand). On the build panel, first deselect the category. If a selected building's catchment is still lit and the category pop-up is closed, a click on the map, build panel or minimap first clears the highlight and keeps the build item. The next right-click on the map or blank build panel exits build mode. |
+| Right-click | put the tool away and return to the player status (the copy and move tools: only what is in hand). While a category pop-up is open, a right-click on an available icon picks it; anywhere else (map, build panel, minimap with no unit selected) it only closes the pop-up and keeps the build item. With the pop-up closed, a right-click on the build panel, status bar or minimap (no unit selected) returns to the player status. If a selected building's catchment is still lit and the category pop-up is closed, a click on the map, build panel or minimap first clears the highlight and keeps the build item. The next right-click on the map or blank build panel exits build mode. |
 
 Every category's pop-up stands above both rows of category buttons (the original puts it right above
 the button pressed, so the lower row's pop-ups covered the upper row); a press on another category

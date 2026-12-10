@@ -328,44 +328,38 @@ TEST_CASE("side panel build menu: a pop-up stands above all category buttons") {
     CHECK(panel.popup_category() == kWorkshops);
 }
 
-TEST_CASE("side panel build menu: a right click deselects the category, the menu picks it up again") {
+TEST_CASE("side panel build menu: a right click in the pop-up picks an icon, elsewhere it only closes it") {
     Build b;
     (void)b.press(kWorkshops);
     REQUIRE(b.release_on(1).has_value());  // the smith in hand
     (void)b.press(kWorkshops);
     REQUIRE(b.panel.popup_open());
-    // Deselected: the pop-up closes, nothing is in hand, the panel shows no building.
-    CHECK(b.panel.deselect());
-    CHECK(b.panel.deselected());
-    CHECK(!b.panel.popup_open());
-    CHECK(!b.panel.panel().selected(kWorkshops));
-    CHECK(!b.panel.current(b.available).has_value());
-    CHECK(!b.panel.demolish());
-    b.refresh();
-    CHECK(!shows(b.panel.panel(), "Schmied"));
-    CHECK(!b.panel.deselect());  // nothing more to deselect: the next right click leaves the menu
-    // A category pressed now puts its building in hand.
-    auto a = b.press(kRoads);
+    // On an icon: picked as by the left button, the pop-up closes.
+    const auto [ix, iy] = centre(*b.panel.popup(), ui::kPopupSlot);
+    const auto a = b.panel.right_click(ix, iy, b.available);
     REQUIRE(a.has_value());
-    CHECK(a->building == kDirtRoad);
-    CHECK(b.panel.deselect());
-    // The build menu opened again picks up the category deselected last, with its building.
-    b.panel.reselect();
-    CHECK(!b.panel.deselected());
-    CHECK(b.panel.panel().selected(kRoads));
-    CHECK(b.panel.current(b.available) == kDirtRoad);
-}
-
-TEST_CASE("side panel build menu: clearing a building highlight keeps the item until the next right click exits") {
-    Build b;
+    CHECK(a->kind == BuildPanel::Action::Kind::Pick);
+    CHECK(a->building == kBakery);
+    CHECK(!b.panel.popup_open());
+    CHECK(b.panel.current(b.available) == kBakery);
+    // On the category button: the pop-up closes, the category and its building stay.
     (void)b.press(kWorkshops);
-    REQUIRE(b.release_on(1).has_value());
-    b.panel.set_highlight_cleared(true);
-    b.refresh();
-    CHECK(shows(b.panel.panel(), "Schmied"));
-    CHECK(!b.panel.deselect());  // back to Player Status with the category remembered
-    b.panel.reselect();
-    CHECK(b.panel.deselect());  // a fresh visit has the usual category step
+    REQUIRE(b.panel.popup_open());
+    const auto [cx, cy] = centre(b.panel.panel(), kWorkshops);
+    CHECK(!b.panel.right_click(cx, cy, b.available).has_value());
+    CHECK(!b.panel.popup_open());
+    CHECK(b.panel.panel().selected(kWorkshops));
+    CHECK(b.panel.current(b.available) == kBakery);
+    // An unavailable icon is not picked, the pop-up closes all the same.
+    b.locked.push_back(kSmith);
+    (void)b.press(kWorkshops);
+    REQUIRE(b.panel.popup_open());
+    const auto [lx, ly] = centre(*b.panel.popup(), ui::kPopupSlot + 1);
+    CHECK(!b.panel.right_click(lx, ly, b.available).has_value());
+    CHECK(!b.panel.popup_open());
+    CHECK(b.panel.current(b.available) == kBakery);
+    // No pop-up: nothing to do.
+    CHECK(!b.panel.right_click(cx, cy, b.available).has_value());
 }
 
 TEST_CASE("side panel build menu: the blueprint switch goes back to the building in hand and names it") {

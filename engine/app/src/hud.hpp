@@ -302,8 +302,11 @@ public:
     bool step_back();
     /// Commands the windows gave since the last call.
     [[nodiscard]] std::vector<sim::Command> take_commands() { return std::exchange(m_commands, {}); }
-    /// True if the build menu consumed the right click by deselecting its category.
-    bool deselect_build_category();
+    /// The build menu's category pop-up is open.
+    [[nodiscard]] bool build_popup_open() const noexcept { return m_build && m_build->popup_open(); }
+    /// A right click while the build menu's pop-up is open (as in the original): an available icon
+    /// under the mouse is picked, any other place only closes the pop-up and keeps what is in hand.
+    std::optional<Action> build_right_click(std::int32_t x, std::int32_t y);
     /// A right click in build mode first clears the selected building's visible catchment.
     bool clear_build_highlight();
     /// Switches the mode (also from the keys); returns what the tool should do.
@@ -650,6 +653,8 @@ public:
     void next_frame() { m_renderer->next_frame(); }
 
 private:
+    /// What the tool should do for a click on the build menu.
+    std::optional<Action> build_action(const BuildPanel::Action& a);
     Hud(SDL_Renderer* renderer, const assets::GameDirectory& game, const assets::Palette& palette,
         assets::GadgetLayout ctrl, assets::GadgetLayout leist, const assets::TextTable* texts, bool data_fixes);
     /// What the build tool should do in the build mode now.

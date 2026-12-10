@@ -1281,19 +1281,25 @@ void MapInput::handle_event(const SDL_Event& event) {
                     (void)m_hud->mouse(static_cast<std::int32_t>(event.button.x),
                                        static_cast<std::int32_t>(event.button.y), true, ui::MouseButton::Right);
                 } else if (event.button.button == SDL_BUTTON_RIGHT) {
-                    if (m_hud->on_side_panel(static_cast<std::int32_t>(event.button.x),
-                                             static_cast<std::int32_t>(event.button.y)) &&
-                        m_hud->clear_build_highlight()) {
+                    const auto mx = static_cast<std::int32_t>(event.button.x);
+                    const auto my = static_cast<std::int32_t>(event.button.y);
+                    const auto t = m_hud->minimap_tile(mx, my);
+                    if (m_hud->build_popup_open() && !(t && !m_units.empty())) {
+                        // As in the original: an available icon of the category pop-up is picked,
+                        // a click elsewhere only closes the pop-up and keeps the build tool.
+                        if (const auto a = m_hud->build_right_click(mx, my)) {
+                            m_host.apply_hud(*a);
+                        }
                         break;
                     }
-                    // A right click on the minimap sends the selection there (ADR 0010), elsewhere on
-                    // the panel it goes back to the player status or one page back (a ship's
-                    // exchange of goods, trade or route editor).
-                    if (const auto t = m_hud->minimap_tile(static_cast<std::int32_t>(event.button.x),
-                                                           static_cast<std::int32_t>(event.button.y))) {
+                    if (m_hud->on_side_panel(mx, my) && m_hud->clear_build_highlight()) {
+                        break;
+                    }
+                    // A right click on the minimap sends the selection there (ADR 0010); in the build
+                    // mode with nothing selected, and elsewhere on the panel, it goes back to the
+                    // player status or one page back (a ship's exchange of goods, trade or route editor).
+                    if (t && (!m_units.empty() || m_hud->mode() != Hud::kModeBuild)) {
                         order_to_tile(t->first, t->second, (SDL_GetModState() & SDL_KMOD_SHIFT) != 0);
-                    } else if (m_hud->deselect_build_category()) {
-                        m_tool.set_mode(BuildTool::Mode::Off);
                     } else if (!m_hud->step_back()) {
                         (void)back_to_status();
                     }
@@ -1375,6 +1381,8 @@ void MapInput::handle_event(const SDL_Event& event) {
                         m_tool.release();
                     } else if (m_hud && m_hud->clear_build_highlight()) {
                         break;
+                    } else if (m_hud && m_hud->close_build_popup()) {
+                        // As in the original: the category pop-up closes first, the build tool stays.
                     } else if (m_original_mouse) {
                         cancel_action();
                     } else if (m_tool.mode() == BuildTool::Mode::Copy && m_tool.layout()) {

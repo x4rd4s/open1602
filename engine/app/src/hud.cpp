@@ -831,15 +831,55 @@ bool Hud::clear_build_highlight() {
         return false;
     }
     set_selection(Selection{});
-    m_build->set_highlight_cleared(true);
     return true;
 }
 
-bool Hud::deselect_build_category() {
-    if (m_menu_active || m_mode != kModeBuild || !m_build || m_founding_ship) {
-        return false;
+std::optional<Hud::Action> Hud::build_action(const BuildPanel::Action& a) {
+    std::optional<Action> r;
+    switch (a.kind) {
+        case BuildPanel::Action::Kind::Pick:
+            m_founding_ship.reset();  // another building: the ship no longer pays
+            r = Action{Action::Kind::Build};
+            r->building = a.building;
+            break;
+        case BuildPanel::Action::Kind::Demolish:
+            r = Action{Action::Kind::Demolish};
+            break;
+        case BuildPanel::Action::Kind::Copy:
+            r = Action{Action::Kind::Copy};
+            break;
+        case BuildPanel::Action::Kind::Move:
+            r = Action{Action::Kind::Move};
+            break;
+        case BuildPanel::Action::Kind::Blueprint:
+            r = Action{Action::Kind::Blueprint};
+            break;
+        case BuildPanel::Action::Kind::Templates:
+            r = Action{Action::Kind::Templates};
+            break;
+        case BuildPanel::Action::Kind::Off:
+            r = Action{Action::Kind::ToolOff};
+            break;
+        case BuildPanel::Action::Kind::Rotate:
+            r = Action{Action::Kind::TurnBuilding};
+            r->step = a.step;
+            break;
+        case BuildPanel::Action::Kind::OrientToRoad:
+            r = Action{Action::Kind::OrientToRoad};
+            r->step = a.step;
+            break;
     }
-    return m_build->deselect();
+    return r;
+}
+
+std::optional<Hud::Action> Hud::build_right_click(std::int32_t x, std::int32_t y) {
+    if (m_menu_active || m_mode != kModeBuild || !m_build) {
+        return std::nullopt;
+    }
+    const BuildPanel::Available available =
+        m_available ? m_available : BuildPanel::Available([](std::uint32_t) { return true; });
+    const auto a = m_build->right_click(x - m_regions.side_panel.x, y - m_regions.side_panel.y, available);
+    return a ? build_action(*a) : std::nullopt;
 }
 
 std::optional<Hud::Action> Hud::set_mode(std::int32_t mode) {
@@ -855,9 +895,6 @@ std::optional<Hud::Action> Hud::set_mode(std::int32_t mode) {
     m_ctrl.set_selected(m_mode, true);
     if (m_build) {
         m_build->close_popup();
-        if (mode == kModeBuild) {
-            m_build->reselect();
-        }
     }
     // The build mode arms the remembered building again, the others put
     // the tool away.
@@ -1381,9 +1418,6 @@ void Hud::reset_game() {
     m_events.clear();
     m_offers.clear();
     m_selection = Selection{};
-    if (m_build) {
-        m_build->set_highlight_cleared(false);
-    }
     close_question();
     m_help.reset();
     m_goods_open = false;
@@ -1877,39 +1911,7 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
         const bool popup = m_build->popup_open();
         bool consumed = false;
         if (const auto a = m_build->mouse(x - panel.x, y - panel.y, down, available, consumed)) {
-            switch (a->kind) {
-                case BuildPanel::Action::Kind::Pick:
-                    m_founding_ship.reset();  // another building: the ship no longer pays
-                    action = Action{Action::Kind::Build};
-                    action->building = a->building;
-                    break;
-                case BuildPanel::Action::Kind::Demolish:
-                    action = Action{Action::Kind::Demolish};
-                    break;
-                case BuildPanel::Action::Kind::Copy:
-                    action = Action{Action::Kind::Copy};
-                    break;
-                case BuildPanel::Action::Kind::Move:
-                    action = Action{Action::Kind::Move};
-                    break;
-                case BuildPanel::Action::Kind::Blueprint:
-                    action = Action{Action::Kind::Blueprint};
-                    break;
-                case BuildPanel::Action::Kind::Templates:
-                    action = Action{Action::Kind::Templates};
-                    break;
-                case BuildPanel::Action::Kind::Off:
-                    action = Action{Action::Kind::ToolOff};
-                    break;
-                case BuildPanel::Action::Kind::Rotate:
-                    action = Action{Action::Kind::TurnBuilding};
-                    action->step = a->step;
-                    break;
-                case BuildPanel::Action::Kind::OrientToRoad:
-                    action = Action{Action::Kind::OrientToRoad};
-                    action->step = a->step;
-                    break;
-            }
+            action = build_action(*a);
         }
         if (popup && consumed) {
             return action;
