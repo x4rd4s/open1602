@@ -3,6 +3,7 @@
 // uploaded to a software renderer, draw lists drawn and the pixels read back.
 
 #include <array>
+#include <span>
 #include <vector>
 
 #include "../test_framework.hpp"
@@ -71,6 +72,27 @@ TEST_CASE("sdl sprite renderer: a sprite lands with its bottom left corner at th
     const auto atlas = test_atlas();
     render::SdlSpriteRenderer renderer(canvas.renderer());
     REQUIRE(renderer.upload(atlas).ok());
+    canvas.clear(kBackground);
+    CHECK(renderer.draw({sprite(0, 10, 20), sprite(1, 2, 5)}, 0, 0, 1) == 2);
+    canvas.read();
+    CHECK(box(canvas, 10, 17, 14, 20, kRed50));
+    CHECK(box(canvas, 2, 3, 4, 5, kRed90));
+}
+
+TEST_CASE("sdl sprite renderer: sprites on indexed pages look as on RGBA ones") {
+    const auto first = test::make_sheet({{4, 3}}, 50);
+    const auto second = test::make_sheet({{2, 2}}, 90);
+    const auto palette = test::make_palette();
+    const render::SheetSource sources[] = {{first, palette}, {second, palette}};
+    const render::SpriteSource* pointers[] = {&sources[0], &sources[1]};
+    auto atlas = render::SpriteAtlas::build(std::span<const render::SpriteSource* const>(pointers), 64, nullptr,
+                                            std::span<const assets::Rgba>(palette.colours()));
+    REQUIRE(atlas.ok());
+    REQUIRE(atlas->pages().size() == 1);
+    CHECK(atlas->pages().front().indexed);
+    test::Canvas canvas(32, 32);
+    render::SdlSpriteRenderer renderer(canvas.renderer());
+    REQUIRE(renderer.upload(*atlas).ok());
     canvas.clear(kBackground);
     CHECK(renderer.draw({sprite(0, 10, 20), sprite(1, 2, 5)}, 0, 0, 1) == 2);
     canvas.read();

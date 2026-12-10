@@ -346,7 +346,9 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
         sources.push_back(std::move(source));
         pointers.push_back(sources.back().get());
     }
-    auto atlas = SpriteAtlas::build(std::span<const SpriteSource* const>(pointers), options.page_size, options.cancel);
+    auto atlas = SpriteAtlas::build(
+        std::span<const SpriteSource* const>(pointers), options.page_size, options.cancel,
+        options.indexed_pages ? std::span<const assets::Rgba>(palette.colours()) : std::span<const assets::Rgba>());
     if (!atlas) {
         return atlas.error();
     }

@@ -21,6 +21,9 @@ public:
     virtual void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const = 0;
     /// RGBA8 pixels of sprite i (width * height * 4, alpha 0 or 255). False if it cannot be decoded.
     virtual bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const = 0;
+    /// Sprites with the same number are coloured alike (e.g. the units tinted for one banner): an
+    /// atlas with indexed pages gives each group palettes of its own.
+    [[nodiscard]] virtual std::uint32_t colour_group(std::uint32_t /*i*/) const { return 0; }
 };
 
 /// The sprites of a BSH sheet, coloured with a palette.

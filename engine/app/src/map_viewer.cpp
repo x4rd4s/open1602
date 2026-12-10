@@ -180,6 +180,20 @@ constexpr assets::Rgba kBlueprintMark{90, 150, 255, 100};
 constexpr int kTickBudgetMs = 25;
 /// The status line under a still mouse is worked out again this often (FB-1).
 constexpr std::uint64_t kTileStatusMs = 100;
+/// The renderer draws textures of one byte per pixel with a palette.
+bool indexed_textures([[maybe_unused]] SDL_Renderer* renderer) {
+#if SDL_VERSION_ATLEAST(3, 4, 0)
+    const auto* formats = static_cast<const SDL_PixelFormat*>(SDL_GetPointerProperty(
+        SDL_GetRendererProperties(renderer), SDL_PROP_RENDERER_TEXTURE_FORMATS_POINTER, nullptr));
+    for (; formats != nullptr && *formats != SDL_PIXELFORMAT_UNKNOWN; ++formats) {
+        if (*formats == SDL_PIXELFORMAT_INDEX8) {
+            return true;
+        }
+    }
+#endif
+    return false;
+}
+
 const char* zoom_name(render::Zoom zoom) {
     switch (zoom) {
         case render::Zoom::Large:
@@ -672,6 +686,7 @@ MapViewer::~MapViewer() {
 void MapViewer::start_preloading() {
     render::GraphicsOptions options;
     options.page_size = m_window->max_texture_size() >= 4096 ? 4096U : 2048U;
+    options.indexed_pages = m_app_settings.display.indexed_textures && indexed_textures(m_window->sdl_renderer());
     options.derive_missing_sheets = m_options.derive_small_figures;
     options.dither = m_app_settings.display.classic_graphics;
     m_preload_season = wanted_season();
@@ -812,11 +827,14 @@ annokit::core::Status MapViewer::install_graphics(render::Zoom zoom, render::Pre
         slot.reset();
         return status;
     }
+    const auto& pages = slot->graphics.atlas.pages();
+    const auto indexed = std::count_if(pages.begin(), pages.end(), [](const auto& page) { return page.indexed; });
     slot->graphics.atlas.drop_pixels();
     std::fprintf(stderr,
-                 "%s: %zu sprites in %zu page(s) of %u px, figure masks %zu KB, made in %u ms, upload %llu ms\n",
-                 zoom_name(zoom), slot->graphics.atlas.sprite_count(), slot->graphics.atlas.pages().size(),
-                 slot->graphics.atlas.page_size(), slot->hit_mask.bytes() / 1024, made_ms,
+                 "%s: %zu sprites in %zu page(s) of %u px, %td of them indexed, figure masks %zu KB, made in %u ms, "
+                 "upload %llu ms\n",
+                 zoom_name(zoom), slot->graphics.atlas.sprite_count(), pages.size(), slot->graphics.atlas.page_size(),
+                 indexed, slot->hit_mask.bytes() / 1024, made_ms,
                  static_cast<unsigned long long>(annokit::platform::real_ticks_ms() - start));
     return annokit::core::Ok{};
 }
