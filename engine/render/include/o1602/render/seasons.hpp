@@ -31,16 +31,22 @@ inline constexpr std::uint64_t kSeasonLengthMs = 30ULL * 60 * 1000;
 
 /// The sprites of the terrain sheet that are nature, in ranges (first sprite, count): ground,
 /// forest, fields, slopes, rivers, the coast and the sea. Snow covers them wholly; on the others
-/// (buildings, roads, walls) only the grass around them turns white, never a roof or a stone.
+/// (buildings, roads, walls) only patches of the ground's own grass colours change.
 [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> nature_sprites(
     const assets::BuildingTable& buildings);
 
+/// The plain ground's sprites (meadows), in ranges like nature_sprites: their greens are the
+/// grass colours that change on buildings and roads as well.
+[[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> ground_sprites(
+    const assets::BuildingTable& buildings);
+
 /// The sprites of a source in the colours of a season; `nature` marks the nature sprites
-/// (nature_sprites), one flag per sprite (missing ones count as none).
+/// (nature_sprites) and `ground` the plain ground's (ground_sprites), one flag per sprite
+/// (missing ones count as none). Reads the ground's sprites once, for their grass colours.
 class SeasonSource final : public SpriteSource {
 public:
-    SeasonSource(const SpriteSource& source, Season season, std::vector<bool> nature) noexcept
-        : m_source(source), m_season(season), m_nature(std::move(nature)) {}
+    SeasonSource(const SpriteSource& source, Season season, std::vector<bool> nature,
+                 const std::vector<bool>& ground = {});
     [[nodiscard]] std::uint32_t count() const override { return m_source.count(); }
     void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override {
         m_source.size(i, width, height);
@@ -48,9 +54,12 @@ public:
     bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override;
 
 private:
+    static std::uint32_t rgb_key(assets::Rgba c) noexcept;
+
     const SpriteSource& m_source;
     Season m_season;
     std::vector<bool> m_nature;
+    std::vector<std::uint32_t> m_grass;  ///< the ground's grass colours (rgb_key), sorted
 };
 
 }  // namespace o1602::render

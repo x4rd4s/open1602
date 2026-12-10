@@ -317,7 +317,13 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
                 nature[i] = true;
             }
         }
-        sources.push_back(std::make_unique<SeasonSource>(*pointers.front(), options.season, std::move(nature)));
+        std::vector<bool> ground(nature.size(), false);
+        for (const auto& [first, n] : options.ground_sprites) {
+            for (std::uint64_t i = first; i < std::uint64_t{first} + n && i < ground.size(); ++i) {
+                ground[i] = true;
+            }
+        }
+        sources.push_back(std::make_unique<SeasonSource>(*pointers.front(), options.season, std::move(nature), ground));
         pointers.front() = sources.back().get();
     }
     auto atlas = SpriteAtlas::build(std::span<const SpriteSource* const>(pointers), options.page_size, options.cancel);

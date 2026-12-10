@@ -165,17 +165,14 @@ assets::Rgba season_colour(assets::Rgba colour, Season season) noexcept {
     return to_rgba(out, colour.a);
 }
 
-std::vector<std::pair<std::uint32_t, std::uint32_t>> nature_sprites(const assets::BuildingTable& buildings) {
-    namespace kind = assets::kind;
-    namespace prod = assets::prod;
-    std::vector<std::uint8_t> marks;  // per sprite: 1 nature, 2 a building's as well (it wins)
+namespace {
+
+/// The sprites of the buildings `pick` takes, in ranges (first sprite, count); a sprite that any
+/// other building has as well is left out (a building on a field's sprite is no field).
+template <typename Pick>
+std::vector<std::pair<std::uint32_t, std::uint32_t>> sprite_ranges(const assets::BuildingTable& buildings, Pick pick) {
+    std::vector<std::uint8_t> marks;  // per sprite: 1 picked, 2 another building's as well (it wins)
     for (const assets::BuildingType& b : buildings.types()) {
-        const bool land = b.kind == kind::kForest || b.kind == kind::kGround || b.kind == kind::kRock ||
-                          (b.kind >= kind::kSlope && b.kind <= kind::kSlopeSpring);
-        const bool water = b.kind == kind::kSea || b.kind == kind::kSurf || b.kind == kind::kSurfCorner ||
-                           b.kind == kind::kRiver || b.kind == kind::kRiverCorner || b.kind == kind::kRiverMouth ||
-                           (b.kind >= kind::kBeach && b.kind <= kind::kBeachVariant);
-        const bool field = b.prod_kind == prod::kRipe || b.prod_kind == prod::kGrowing;
         const std::uint64_t end = std::uint64_t{b.gfx} + assets::building_sprite_count(b);
         if (end > 0x1000000U) {
             continue;  // no real sheet has so many sprites
@@ -183,7 +180,7 @@ std::vector<std::pair<std::uint32_t, std::uint32_t>> nature_sprites(const assets
         if (marks.size() < end) {
             marks.resize(static_cast<std::size_t>(end), 0);
         }
-        const std::uint8_t mark = land || water || field ? 1 : 2;
+        const std::uint8_t mark = pick(b) ? 1 : 2;
         for (std::uint64_t i = b.gfx; i < end; ++i) {
             marks[static_cast<std::size_t>(i)] = std::max(marks[static_cast<std::size_t>(i)], mark);
         }
@@ -200,6 +197,26 @@ std::vector<std::pair<std::uint32_t, std::uint32_t>> nature_sprites(const assets
         }
     }
     return out;
+}
+
+}  // namespace
+
+std::vector<std::pair<std::uint32_t, std::uint32_t>> nature_sprites(const assets::BuildingTable& buildings) {
+    namespace kind = assets::kind;
+    namespace prod = assets::prod;
+    return sprite_ranges(buildings, [](const assets::BuildingType& b) {
+        const bool land = b.kind == kind::kForest || b.kind == kind::kGround || b.kind == kind::kRock ||
+                          (b.kind >= kind::kSlope && b.kind <= kind::kSlopeSpring);
+        const bool water = b.kind == kind::kSea || b.kind == kind::kSurf || b.kind == kind::kSurfCorner ||
+                           b.kind == kind::kRiver || b.kind == kind::kRiverCorner || b.kind == kind::kRiverMouth ||
+                           (b.kind >= kind::kBeach && b.kind <= kind::kBeachVariant);
+        const bool field = b.prod_kind == prod::kRipe || b.prod_kind == prod::kGrowing;
+        return land || water || field;
+    });
+}
+
+std::vector<std::pair<std::uint32_t, std::uint32_t>> ground_sprites(const assets::BuildingTable& buildings) {
+    return sprite_ranges(buildings, [](const assets::BuildingType& b) { return b.kind == assets::kind::kGround; });
 }
 
 namespace {
@@ -229,14 +246,36 @@ std::vector<float> around(const std::vector<float>& weight, const std::vector<st
 
 }  // namespace
 
+SeasonSource::SeasonSource(const SpriteSource& source, Season season, std::vector<bool> nature,
+                           const std::vector<bool>& ground)
+    : m_source(source), m_season(season), m_nature(std::move(nature)) {
+    std::vector<std::uint8_t> rgba;
+    for (std::uint32_t i = 0; i < ground.size() && i < source.count(); ++i) {
+        if (!ground[i] || !source.pixels(i, rgba)) {
+            continue;
+        }
+        for (std::size_t p = 0; p + 3 < rgba.size(); p += 4) {
+            const assets::Rgba c{rgba[p], rgba[p + 1], rgba[p + 2], 255};
+            if (rgba[p + 3] != 0 && meadow_weight(to_hsv(c)) > 0.0F) {
+                m_grass.push_back(rgb_key(c));
+            }
+        }
+    }
+    std::sort(m_grass.begin(), m_grass.end());
+    m_grass.erase(std::unique(m_grass.begin(), m_grass.end()), m_grass.end());
+}
+
+std::uint32_t SeasonSource::rgb_key(assets::Rgba c) noexcept {
+    return std::uint32_t{c.r} << 16U | std::uint32_t{c.g} << 8U | c.b;
+}
+
 bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const {
     if (!m_source.pixels(i, rgba)) {
         return false;
     }
-    if (i >= m_nature.size() || !m_nature[i]) {
-        // shortcut: buildings and roads keep their colours, grass in their yards too; their grass
-        // and their roofs are too close in colour to tell apart pixel by pixel.
-        return true;
+    const bool nature = i < m_nature.size() && m_nature[i];
+    if (!nature && m_grass.empty()) {
+        return true;  // no grass known: buildings and roads keep their colours
     }
     const auto colour = [&](std::size_t p) { return assets::Rgba{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], 255}; };
     const auto put = [&](std::size_t p, assets::Rgba c) {
@@ -244,7 +283,7 @@ bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) cons
         rgba[p * 4 + 1] = c.g;
         rgba[p * 4 + 2] = c.b;
     };
-    if (m_season != Season::Winter) {
+    if (nature && m_season != Season::Winter) {
         for (std::size_t p = 0; p * 4 + 3 < rgba.size(); ++p) {
             put(p,
                 season_colour(assets::Rgba{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], rgba[p * 4 + 3]}, m_season));
@@ -258,35 +297,49 @@ bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) cons
     if (n * 4 != rgba.size()) {
         return true;  // shortcut: a sprite of another size stays as it is (none known)
     }
-    // Snow lies where the greens are, spread over their 3 x 3 neighbourhood: the dark pixels between
-    // the leaves and blades get their share, so a tree or meadow is evenly white, not speckled.
-    std::vector<float> green(n, 0.0F);
+    // How much of the season each pixel takes, 0 .. 1. In nature snow lies where the greens are,
+    // spread over their 3 x 3 neighbourhood: the dark pixels between the leaves and blades get
+    // their share, so a tree or meadow is evenly white, not speckled. On a building or road only
+    // the colours of the ground's own grass change, and only in a patch of them: a roof or wall
+    // that shares a few of those colours keeps them.
+    std::vector<float> seed(n, 0.0F);
     for (std::size_t p = 0; p < n; ++p) {
         if (rgba[p * 4 + 3] != 0) {
-            green[p] = meadow_weight(to_hsv(colour(p)));
+            const assets::Rgba c = colour(p);
+            seed[p] = nature ? meadow_weight(to_hsv(c))
+                             : (std::binary_search(m_grass.begin(), m_grass.end(), rgb_key(c)) ? 1.0F : 0.0F);
         }
     }
-    const std::vector<float> near = around(green, rgba, width, height, 1U);
+    const std::vector<float> near = around(seed, rgba, width, height, nature ? 1U : 2U);
     std::vector<float> covered(n, 0.0F);
     for (std::size_t p = 0; p < n; ++p) {
         if (rgba[p * 4 + 3] == 0) {
             continue;
         }
         const Hsv c = to_hsv(colour(p));
-        // Sand and earth (orange and brown) only where the snow lies thick around them.
-        const bool sandy = c.h >= 15.0F && c.h <= 42.0F && c.s > 0.35F;
-        const bool spreads = green[p] > 0.0F || c.v < 0.35F || near[p] >= (sandy ? 0.3F : 0.25F);
-        covered[p] = spreads ? std::min(1.0F, 2.0F * std::max(green[p], near[p])) : 0.0F;
+        if (nature) {
+            // Sand and earth (orange and brown) only where the snow lies thick around them.
+            const bool sandy = c.h >= 15.0F && c.h <= 42.0F && c.s > 0.35F;
+            const bool spreads = seed[p] > 0.0F || c.v < 0.35F || near[p] >= (sandy ? 0.3F : 0.25F);
+            covered[p] = spreads ? std::min(1.0F, 2.0F * std::max(seed[p], near[p])) : 0.0F;
+        } else if (seed[p] > 0.0F || (c.v < 0.3F && near[p] >= 0.5F)) {  // the grass, its shade
+            covered[p] = std::clamp((near[p] - 0.3F) / 0.2F, 0.0F, 1.0F);
+        }
     }
-    // A few pixels left in the middle of the snow (flowers, leaves) go with their neighbours.
+    // A few pixels left in the middle of the change (flowers, leaves) go with their neighbours.
     const std::vector<float> filled = around(covered, rgba, width, height, 1U);
     for (std::size_t p = 0; p < n; ++p) {
         if (rgba[p * 4 + 3] == 0) {
             continue;
         }
         const float t = filled[p] >= 0.6F ? std::max(covered[p], filled[p]) : covered[p];
-        const Hsv h = to_hsv(colour(p));
-        put(p, mix_rgb(to_rgba(winter_water(h), 255), to_rgba(snow(h), 255), t));
+        const assets::Rgba c = colour(p);
+        const Hsv h = to_hsv(c);
+        if (m_season != Season::Winter) {  // a building's grass in the colours of the season
+            put(p, mix_rgb(c, season_colour(c, m_season), t));
+        } else {
+            put(p, mix_rgb(nature ? to_rgba(winter_water(h), 255) : c, to_rgba(snow(h), 255), t));
+        }
     }
     return true;
 }

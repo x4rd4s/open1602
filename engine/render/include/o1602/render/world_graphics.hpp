@@ -63,6 +63,8 @@ struct GraphicsOptions {
     Season season = Season::Summer;
     /// The nature among the terrain sheet's sprites (nature_sprites), for the season's colours.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> nature_sprites{};
+    /// The plain ground among them (ground_sprites): its grass colours change on buildings too.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> ground_sprites{};
 };
 
 struct WorldGraphics {

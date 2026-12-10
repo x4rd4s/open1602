@@ -126,17 +126,20 @@ TEST_CASE("seasons: snow covers the dark pixels between the leaves too, not the 
     CHECK(rgba[5 * 4 + 1] == kRoof.g);
 }
 
-TEST_CASE("seasons: buildings keep their colours, their grass and roofs too, in every season") {
-    // 8 x 8: four columns of grass, an olive rim, then roof with one green pixel in its middle.
+TEST_CASE("seasons: a building's patch of the ground's grass changes, its roof does not") {
+    // Sprite 0, 8 x 8: four columns of grass, an olive rim, then roof with one grass pixel in its
+    // middle. Sprite 1: the plain ground, of grass and the rim's olive.
     class Yard final : public render::SpriteSource {
     public:
-        [[nodiscard]] std::uint32_t count() const override { return 1; }
+        [[nodiscard]] std::uint32_t count() const override { return 2; }
         void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override { width = height = 8; }
-        bool pixels(std::uint32_t, std::vector<std::uint8_t>& rgba) const override {
+        bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
             rgba.clear();
             for (int y = 0; y < 8; ++y) {
                 for (int x = 0; x < 8; ++x) {
-                    const assets::Rgba c = x < 4 ? kGrass : x == 4 ? kRim : (x == 6 && y == 4) ? kGrass : kRoof;
+                    const assets::Rgba c = x < 4 || (i == 1 && x % 2 == 0) || (x == 6 && y == 4) ? kGrass
+                                           : x == 4 || i == 1                                    ? kRim
+                                                                                                 : kRoof;
                     rgba.insert(rgba.end(), {c.r, c.g, c.b, c.a});
                 }
             }
@@ -144,13 +147,26 @@ TEST_CASE("seasons: buildings keep their colours, their grass and roofs too, in 
         }
     };
     const Yard yard;
+    const auto at = [](const std::vector<std::uint8_t>& rgba, int x, int y) {
+        const auto p = static_cast<std::size_t>((y * 8 + x) * 4);
+        return assets::Rgba{rgba[p], rgba[p + 1], rgba[p + 2], rgba[p + 3]};
+    };
     std::vector<std::uint8_t> summer;
     REQUIRE(yard.pixels(0, summer));
+    std::vector<std::uint8_t> rgba;
     for (const render::Season season : {render::Season::Spring, render::Season::Autumn, render::Season::Winter}) {
-        std::vector<std::uint8_t> rgba;
-        REQUIRE(render::SeasonSource(yard, season, {}).pixels(0, rgba));  // no nature: a building
+        REQUIRE(render::SeasonSource(yard, season, {}).pixels(0, rgba));  // no ground known: as it was
         CHECK(rgba == summer);
     }
+    const std::vector<bool> nature{false, true};
+    REQUIRE(render::SeasonSource(yard, render::Season::Winter, nature, nature).pixels(0, rgba));
+    CHECK(at(rgba, 1, 4).r > 180);        // the grass under snow
+    CHECK(at(rgba, 4, 4).r > 180);        // and its rim
+    CHECK(same(at(rgba, 6, 4), kGrass));  // the lone pixel in the roof as it was
+    CHECK(same(at(rgba, 7, 0), kRoof));   // and the roof
+    REQUIRE(render::SeasonSource(yard, render::Season::Autumn, nature, nature).pixels(0, rgba));
+    CHECK(at(rgba, 1, 4).r > kGrass.r);   // the grass turns golden
+    CHECK(same(at(rgba, 6, 4), kGrass));  // the roof's pixel does not
 }
 
 TEST_CASE("seasons: in autumn conifer needles darken among the leaves, they keep no bright teal") {
@@ -185,6 +201,9 @@ TEST_CASE("seasons: ground, forest and fields are nature, buildings and roads ar
     REQUIRE(ranges.size() == 3);
     CHECK(ranges[2].first == 73);
     CHECK(ranges[2].second == 1);
+    const auto ground = render::ground_sprites(*table);
+    REQUIRE(ground.size() == 1);
+    CHECK(ground[0].first == 10);  // the meadow alone
 }
 
 TEST_CASE("seasons: orange flowers in a winter meadow go under the snow, a sandy beach does not") {
