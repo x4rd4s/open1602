@@ -82,6 +82,23 @@ Hsv mix(Hsv a, Hsv b, float t) noexcept {
     return Hsv{mix(a.h, b.h, t), mix(a.s, b.s, t), mix(a.v, b.v, t)};
 }
 
+/// How much of a green the colour is, 0 .. 1: greys, roofs, rock and sand are none.
+float green_weight(const Hsv& c) noexcept {
+    const float coloured = std::clamp((c.s - 0.12F) / 0.15F, 0.0F, 1.0F);
+    return band(c.h, 68.0F, 160.0F, 12.0F) * coloured;
+}
+
+/// A colour under snow: bright, with its shading kept, so trees keep their shape.
+Hsv snow(const Hsv& c) noexcept {
+    return Hsv{210.0F, c.s * 0.12F, 0.6F + 0.38F * c.v};
+}
+
+/// Cold, grey water in winter, by how blue the colour is.
+Hsv winter_water(const Hsv& c) noexcept {
+    const float coloured = std::clamp((c.s - 0.12F) / 0.15F, 0.0F, 1.0F);
+    return mix(c, Hsv{205.0F, c.s * 0.6F, c.v * 0.92F}, band(c.h, 170.0F, 255.0F, 15.0F) * coloured);
+}
+
 }  // namespace
 
 Season season_at(std::uint64_t game_time_ms) noexcept {
@@ -93,10 +110,7 @@ assets::Rgba season_colour(assets::Rgba colour, Season season) noexcept {
         return colour;
     }
     const Hsv c = to_hsv(colour);
-    const float coloured = std::clamp((c.s - 0.06F) / 0.12F, 0.0F, 1.0F);  // greys stay grey
-    // From yellow-green on: sand (yellow) stays.
-    const float green = band(c.h, 62.0F, 170.0F, 14.0F) * coloured;
-    const float blue = band(c.h, 170.0F, 255.0F, 15.0F) * coloured;
+    const float green = green_weight(c);
     Hsv out = c;
     if (green > 0.0F) {
         Hsv to = c;
@@ -107,15 +121,15 @@ assets::Rgba season_colour(assets::Rgba colour, Season season) noexcept {
             case Season::Autumn:  // dark leaves red-brown, light ones golden
                 to = Hsv{22.0F + 22.0F * c.v, c.s * 1.1F, c.v * 0.95F};
                 break;
-            case Season::Winter:  // snow: bright, its shading kept, so trees keep their shape
-                to = Hsv{210.0F, c.s * 0.12F, 0.6F + 0.38F * c.v};
+            case Season::Winter:
+                to = snow(c);
                 break;
             case Season::Summer:
                 break;
         }
         out = mix(c, to, green);
-    } else if (blue > 0.0F && season == Season::Winter) {  // cold, grey water
-        out = mix(c, Hsv{205.0F, c.s * 0.6F, c.v * 0.92F}, blue);
+    } else if (season == Season::Winter) {
+        out = winter_water(c);
     }
     return to_rgba(out, colour.a);
 }
@@ -124,11 +138,56 @@ bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) cons
     if (!m_source.pixels(i, rgba)) {
         return false;
     }
-    for (std::size_t p = 0; p + 3 < rgba.size(); p += 4) {
-        const assets::Rgba c = season_colour(assets::Rgba{rgba[p], rgba[p + 1], rgba[p + 2], rgba[p + 3]}, m_season);
-        rgba[p] = c.r;
-        rgba[p + 1] = c.g;
-        rgba[p + 2] = c.b;
+    if (m_season != Season::Winter) {
+        for (std::size_t p = 0; p + 3 < rgba.size(); p += 4) {
+            const assets::Rgba c =
+                season_colour(assets::Rgba{rgba[p], rgba[p + 1], rgba[p + 2], rgba[p + 3]}, m_season);
+            rgba[p] = c.r;
+            rgba[p + 1] = c.g;
+            rgba[p + 2] = c.b;
+        }
+        return true;
+    }
+    // Snow lies where the greens are, spread over their 3 x 3 neighbourhood: the dark pixels between
+    // the leaves and blades get their share, so a tree or meadow is evenly white, not speckled.
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    m_source.size(i, width, height);
+    const std::size_t n = std::size_t{width} * height;
+    if (n * 4 != rgba.size()) {
+        return true;  // shortcut: a sprite of another size stays as it is (none known)
+    }
+    std::vector<float> green(n, 0.0F);
+    for (std::size_t p = 0; p < n; ++p) {
+        if (rgba[p * 4 + 3] != 0) {
+            green[p] = green_weight(to_hsv(assets::Rgba{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], 255}));
+        }
+    }
+    for (std::uint32_t y = 0; y < height; ++y) {
+        for (std::uint32_t x = 0; x < width; ++x) {
+            const std::size_t p = std::size_t{y} * width + x;
+            if (rgba[p * 4 + 3] == 0) {
+                continue;
+            }
+            float sum = 0.0F;
+            int count = 0;
+            for (std::uint32_t ny = y > 0 ? y - 1 : 0; ny <= std::min(y + 1, height - 1); ++ny) {
+                for (std::uint32_t nx = x > 0 ? x - 1 : 0; nx <= std::min(x + 1, width - 1); ++nx) {
+                    const std::size_t q = std::size_t{ny} * width + nx;
+                    if (rgba[q * 4 + 3] != 0) {
+                        sum += green[q];
+                        ++count;
+                    }
+                }
+            }
+            const float covered = std::max(green[p], sum / static_cast<float>(count));
+            const Hsv c = to_hsv(assets::Rgba{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], 255});
+            const assets::Rgba out =
+                to_rgba(covered > 0.0F ? mix(winter_water(c), snow(c), covered) : winter_water(c), 255);
+            rgba[p * 4] = out.r;
+            rgba[p * 4 + 1] = out.g;
+            rgba[p * 4 + 2] = out.b;
+        }
     }
     return true;
 }

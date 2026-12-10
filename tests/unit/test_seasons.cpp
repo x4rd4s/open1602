@@ -92,3 +92,29 @@ TEST_CASE("seasons: sand and dark shading under snow stay apart from the snow on
     CHECK(shade.g > 140);    // a dark leaf is snowy too, not a dark speck
     CHECK(shade.g < lit.g);  // but darker than a lit one: the tree keeps its shape
 }
+
+TEST_CASE("seasons: snow covers the dark pixels between the leaves too, not the roof far from them") {
+    // One row: grass, a black gap, grass, then roof, roof, roof.
+    class Row final : public render::SpriteSource {
+    public:
+        [[nodiscard]] std::uint32_t count() const override { return 1; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override {
+            width = 6;
+            height = 1;
+        }
+        bool pixels(std::uint32_t, std::vector<std::uint8_t>& rgba) const override {
+            rgba.clear();
+            for (const assets::Rgba c : {kGrass, assets::Rgba{10, 10, 10, 255}, kGrass, kRoof, kRoof, kRoof}) {
+                rgba.insert(rgba.end(), {c.r, c.g, c.b, c.a});
+            }
+            return true;
+        }
+    };
+    const Row row;
+    const render::SeasonSource winter(row, render::Season::Winter);
+    std::vector<std::uint8_t> rgba;
+    REQUIRE(winter.pixels(0, rgba));
+    CHECK(rgba[4] > 100);           // the gap is snowy, no dark speck
+    CHECK(rgba[5 * 4] == kRoof.r);  // the roof's far end as it was
+    CHECK(rgba[5 * 4 + 1] == kRoof.g);
+}
