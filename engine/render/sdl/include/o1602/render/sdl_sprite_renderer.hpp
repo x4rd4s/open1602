@@ -29,6 +29,11 @@ public:
 
     /// Uploads the atlas pages (replacing previous ones). The atlas must outlive draw calls.
     annokit::core::Status upload(const SpriteAtlas& atlas);
+    /// upload() a page at a time, e.g. one per frame while another renderer still draws (a fresh
+    /// renderer, or one after release()). `done` once the last page is there and it can draw.
+    annokit::core::Status upload_step(const SpriteAtlas& atlas, bool& done);
+    /// The uploaded atlas was moved (its pages unchanged): it is drawn from its new place.
+    void follow(const SpriteAtlas& atlas) noexcept { m_atlas = &atlas; }
 
     /// Draws at screen = (x, y) * scale - origin; returns the number of sprites drawn. A scale that
     /// is no whole number gives uneven pixels (render::RenderPlan avoids it for the map).

@@ -82,10 +82,18 @@ Hsv mix(Hsv a, Hsv b, float t) noexcept {
     return Hsv{mix(a.h, b.h, t), mix(a.s, b.s, t), mix(a.v, b.v, t)};
 }
 
+/// Two colours mixed as light (never through the hues between them: brown and blue give no green).
+assets::Rgba mix_rgb(assets::Rgba a, assets::Rgba b, float t) noexcept {
+    const auto m = [&](std::uint8_t x, std::uint8_t y) {
+        return static_cast<std::uint8_t>(std::lround(mix(static_cast<float>(x), static_cast<float>(y), t)));
+    };
+    return assets::Rgba{m(a.r, b.r), m(a.g, b.g), m(a.b, b.b), a.a};
+}
+
 /// How much of a green the colour is, 0 .. 1: greys, roofs, rock and sand are none.
 float green_weight(const Hsv& c) noexcept {
-    const float coloured = std::clamp((c.s - 0.12F) / 0.15F, 0.0F, 1.0F);
-    return band(c.h, 68.0F, 160.0F, 12.0F) * coloured;
+    const float coloured = std::clamp((c.s - 0.2F) / 0.15F, 0.0F, 1.0F);  // slate and stone stay
+    return band(c.h, 72.0F, 160.0F, 12.0F) * coloured;
 }
 
 /// A colour under snow: bright, with its shading kept, so trees keep their shape.
@@ -127,8 +135,9 @@ assets::Rgba season_colour(assets::Rgba colour, Season season) noexcept {
             case Season::Summer:
                 break;
         }
-        out = mix(c, to, green);
-    } else if (season == Season::Winter) {
+        return mix_rgb(colour, to_rgba(to, colour.a), green);
+    }
+    if (season == Season::Winter) {
         out = winter_water(c);
     }
     return to_rgba(out, colour.a);
@@ -180,10 +189,13 @@ bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) cons
                     }
                 }
             }
-            const float covered = std::max(green[p], sum / static_cast<float>(count));
             const Hsv c = to_hsv(assets::Rgba{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], 255});
-            const assets::Rgba out =
-                to_rgba(covered > 0.0F ? mix(winter_water(c), snow(c), covered) : winter_water(c), 255);
+            // A green, or a dark pixel among greens (the shade between leaves), lies under snow
+            // fully once it is half green: no green dots stay in the snow.
+            const bool spreads = green[p] > 0.0F || c.v < 0.35F;
+            const float covered =
+                spreads ? std::min(1.0F, 2.0F * std::max(green[p], sum / static_cast<float>(count))) : 0.0F;
+            const assets::Rgba out = mix_rgb(to_rgba(winter_water(c), 255), to_rgba(snow(c), 255), covered);
             rgba[p * 4] = out.r;
             rgba[p * 4 + 1] = out.g;
             rgba[p * 4 + 2] = out.b;

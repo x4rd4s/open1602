@@ -60,7 +60,11 @@ TEST_CASE("seasons: greens change, water freezes in winter, roofs and greys stay
     CHECK(same(render::season_colour(kSea, Season::Autumn), kSea));
     const assets::Rgba ice = render::season_colour(kSea, Season::Winter);
     CHECK(ice.b < kSea.b);
+    const assets::Rgba thatch{140, 100, 50, 255};
+    const assets::Rgba slate{90, 100, 95, 255};
     for (const Season s : {Season::Spring, Season::Autumn, Season::Winter}) {
+        CHECK(same(render::season_colour(thatch, s), thatch));
+        CHECK(same(render::season_colour(slate, s), slate));
         CHECK(same(render::season_colour(kRoof, s), kRoof));
         CHECK(same(render::season_colour(kGrey, s), kGrey));
     }

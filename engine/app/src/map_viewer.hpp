@@ -943,6 +943,8 @@ private:
     std::vector<render::ScreenGlow> m_screen_glows;
     /// The season the zoom levels are made for (render::Season::Summer without seasons).
     render::Season m_preload_season = render::Season::Summer;
+    /// Per zoom level: the next season's graphics while their pages are uploaded, one per frame.
+    std::array<std::optional<ZoomGraphics>, 3> m_incoming;
     bool m_software_renderer = false;  ///< SDL draws without a GPU
     /// After a device reset: the game goes on with a black map and the interface until the
     /// background has the zoom level shown, instead of standing still for seconds (FB-11).

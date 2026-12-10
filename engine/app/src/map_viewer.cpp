@@ -659,6 +659,9 @@ MapViewer::~MapViewer() {
     for (auto& g : m_graphics) {
         g.reset();
     }
+    for (auto& g : m_incoming) {
+        g.reset();
+    }
     m_sound.reset();
     m_window.reset();
     m_sdl.reset();
@@ -723,6 +726,24 @@ void MapViewer::adopt_preloaded_graphics() {
         // last ones until they are there, then they take their place (install_graphics).
         start_preloading();
     }
+    for (std::size_t z = 0; z < m_incoming.size(); ++z) {
+        auto& incoming = m_incoming[z];
+        if (!incoming) {
+            continue;
+        }
+        bool done = false;
+        if (auto status = incoming->renderer->upload_step(incoming->graphics.atlas, done); !status) {
+            std::fprintf(stderr, "error: %s\n", status.error().message.c_str());
+            incoming.reset();  // the level keeps the colours it has
+            continue;
+        }
+        if (done) {
+            incoming->graphics.atlas.drop_pixels();
+            m_graphics[z] = std::move(incoming);
+            m_graphics[z]->renderer->follow(m_graphics[z]->graphics.atlas);
+            incoming.reset();
+        }
+    }
     while (auto ready = m_preloader->take_ready()) {
         auto& [zoom, prepared] = *ready;
         if (!prepared) {
@@ -735,6 +756,14 @@ void MapViewer::adopt_preloaded_graphics() {
         }
         const auto& shown = m_graphics[static_cast<std::size_t>(zoom)];
         if (shown && shown->graphics.season == prepared->graphics.season) {
+            continue;
+        }
+        if (shown) {
+            // Another season's colours: uploaded a page a frame while the map still shows the last
+            // ones, then they take their place (a whole level at once would stand the game still).
+            auto& incoming = m_incoming[static_cast<std::size_t>(zoom)];
+            incoming.emplace(ZoomGraphics{std::move(prepared->graphics), nullptr, std::move(prepared->hit_mask)});
+            incoming->renderer = std::make_unique<render::SdlSpriteRenderer>(m_window->sdl_renderer());
             continue;
         }
         if (m_sound) {
@@ -2691,6 +2720,9 @@ void MapViewer::reload_graphics() {
     // The world's sprites keep no pixels after the upload (drop_pixels): they are loaded again in
     // the background, the one shown first; until it is there the map stays black (FB-11).
     for (auto& g : m_graphics) {
+        g.reset();
+    }
+    for (auto& g : m_incoming) {
         g.reset();
     }
     m_preloader->request(render::preload_order(m_camera.view().zoom));

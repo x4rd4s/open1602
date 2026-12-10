@@ -35,7 +35,22 @@ void SdlSpriteRenderer::release() {
 
 annokit::core::Status SdlSpriteRenderer::upload(const SpriteAtlas& atlas) {
     release();
-    for (const RgbaImage& page : atlas.pages()) {
+    bool done = false;
+    while (!done) {
+        if (auto status = upload_step(atlas, done); !status) {
+            return status;
+        }
+    }
+    return annokit::core::Ok{};
+}
+
+annokit::core::Status SdlSpriteRenderer::upload_step(const SpriteAtlas& atlas, bool& done) {
+    done = m_atlas != nullptr;
+    if (done) {
+        return annokit::core::Ok{};  // all there already
+    }
+    if (m_pages.size() < atlas.pages().size()) {
+        const RgbaImage& page = atlas.pages()[m_pages.size()];
         SDL_Texture* texture = SDL_CreateTexture(m_renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC,
                                                  static_cast<int>(page.width), static_cast<int>(page.height));
         if (texture == nullptr) {
@@ -51,7 +66,11 @@ annokit::core::Status SdlSpriteRenderer::upload(const SpriteAtlas& atlas) {
         }
         SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
         SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
+        if (m_pages.size() < atlas.pages().size()) {
+            return annokit::core::Ok{};
+        }
     }
+    done = true;
     m_hatch =
         SDL_CreateTexture(m_renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, kHatchWidth, kHatchHeight);
     if (m_hatch != nullptr) {
