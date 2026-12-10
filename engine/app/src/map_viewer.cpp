@@ -746,9 +746,8 @@ void MapViewer::adopt_preloaded_graphics() {
             std::fprintf(stderr, "%s: the season's colours in place (%zu page(s))\n",
                          zoom_name(static_cast<render::Zoom>(z)), incoming->graphics.atlas.pages().size());
             incoming->graphics.atlas.drop_pixels();
-            m_graphics[z] = std::move(incoming);
+            m_graphics[z] = std::exchange(incoming, std::nullopt);
             m_graphics[z]->renderer->follow(m_graphics[z]->graphics.atlas);
-            incoming.reset();
         }
         break;  // one page or one swap a frame, whatever the zoom level
     }

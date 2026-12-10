@@ -2,6 +2,7 @@
 #include "o1602/render/seasons.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 #include "o1602/assets/building_looks.hpp"
@@ -43,29 +44,22 @@ assets::Rgba to_rgba(Hsv c, std::uint8_t alpha) noexcept {
     const float v = std::clamp(c.v, 0.0F, 1.0F);
     const float x = v * (1.0F - s * std::fabs(std::fmod(h, 2.0F) - 1.0F));
     const float m = v * (1.0F - s);
-    float r = v;
-    float g = x;
-    float b = m;
-    switch (static_cast<int>(h)) {
-        case 0:
-            r = v, g = x, b = m;
-            break;
-        case 1:
-            r = x, g = v, b = m;
-            break;
-        case 2:
-            r = m, g = v, b = x;
-            break;
-        case 3:
-            r = m, g = x, b = v;
-            break;
-        case 4:
-            r = x, g = m, b = v;
-            break;
-        default:
-            r = v, g = m, b = x;
-            break;
-    }
+    const auto [r, g, b] = [&]() -> std::array<float, 3> {
+        switch (static_cast<int>(h)) {
+            case 0:
+                return {v, x, m};
+            case 1:
+                return {x, v, m};
+            case 2:
+                return {m, v, x};
+            case 3:
+                return {m, x, v};
+            case 4:
+                return {x, m, v};
+            default:
+                return {v, m, x};
+        }
+    }();
     const auto byte = [](float f) {
         return static_cast<std::uint8_t>(std::lround(std::clamp(f, 0.0F, 1.0F) * 255.0F));
     };
