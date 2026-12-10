@@ -64,8 +64,10 @@
 #include "o1602/render/camera.hpp"
 #include "o1602/render/cart_figures.hpp"
 #include "o1602/render/combat_effects.hpp"
+#include "o1602/render/day_light.hpp"
 #include "o1602/render/graphics_preloader.hpp"
 #include "o1602/render/land_figures.hpp"
+#include "o1602/render/sdl_day_light.hpp"
 #include "o1602/render/sdl_map_canvas.hpp"
 #include "o1602/render/sdl_sprite_renderer.hpp"
 #include "o1602/render/sprite_atlas.hpp"
@@ -756,6 +758,8 @@ private:
     /// The map's sprites of this frame onto the screen: straight, or through m_map_canvas at a
     /// scale that is no whole number.
     void draw_map(ZoomGraphics& graphics);
+    /// Day and night over the map just drawn (m_day_light).
+    void draw_day_light();
     /// Applies how the game is shown (the window "Einstellungen", F11): full screen, the window's size,
     /// the interface's size, the zoom and vertical sync. Saved with the other settings.
     void apply_display(const DisplaySettings& display);
@@ -931,6 +935,10 @@ private:
     std::unique_ptr<annokit::platform::Window> m_window;
     /// The map at a scale that is no whole number (after the window, before SDL quits).
     std::unique_ptr<render::SdlMapCanvas> m_map_canvas;
+    /// Day and night over the map (DisplaySettings::day_night), with the scratch of its glows.
+    std::unique_ptr<render::SdlDayLight> m_day_light;
+    std::vector<render::NightLight> m_night_lights;
+    std::vector<render::ScreenGlow> m_screen_glows;
     bool m_software_renderer = false;  ///< SDL draws without a GPU
     /// After a device reset: the game goes on with a black map and the interface until the
     /// background has the zoom level shown, instead of standing still for seconds (FB-11).

@@ -100,6 +100,7 @@ enum class BuildingFigureRole : std::uint8_t {
     MarketFire,  ///< a burning market of the local player (kind 0x18, BRANDMARKT)
     Deposit,     ///< ore (SHOWEISEN) or gold (SHOWGOLD) on a mountain, once the local player explored
                  ///< the deposit (kind 0x1B)
+    Light,       ///< Open1602: a lit window at night (day_light.hpp); no figure, never drawn as a sprite
 };
 
 struct BuildingFigure {
@@ -113,13 +114,18 @@ struct BuildingFigure {
     std::uint16_t island = 0;              ///< the building (index into World::islands(), origin tile) for its state
     std::uint16_t origin_x = 0;
     std::uint16_t origin_y = 0;
+    std::uint8_t size = 0;  ///< Light: the building's larger side in tiles
 };
 
 /// Flags (HAUS_PRODTYP Kind KONTOR, MARKT, WACHTURM), smoke (workshops with Rauchfignr) and status
-/// icons (all production buildings, kinds 1..6) of buildings inside a city.
+/// icons (all production buildings, kinds 1..6) of buildings inside a city, and the lights of
+/// houses and public buildings (lit_at_night).
 [[nodiscard]] std::vector<BuildingFigure> collect_building_figures(const sim::World& world,
                                                                    const assets::BuildingTable& buildings,
                                                                    const assets::FigureTable& figures);
+/// Whether a building's windows are lit at night: houses, markets, Kontors, towers, public
+/// buildings and the castle.
+[[nodiscard]] bool lit_at_night(const assets::BuildingType& b) noexcept;
 /// The same for one island, appended to `out` (to bring a list up to date after building there).
 void collect_island_building_figures(const sim::World& world, const assets::BuildingTable& buildings,
                                      const assets::FigureTable& figures, std::uint16_t island,

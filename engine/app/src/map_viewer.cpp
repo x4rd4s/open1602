@@ -47,7 +47,6 @@
 #include "o1602/assets/text_table.hpp"
 #include "o1602/assets/unlock_levels.hpp"
 #include "o1602/audio/package_music.hpp"
-#include "o1602/render/day_light.hpp"
 #include "o1602/render/world_renderer.hpp"
 #include "o1602/sim/construction.hpp"
 #include "o1602/sim/game_data.hpp"
@@ -441,6 +440,7 @@ annokit::core::Result<std::unique_ptr<MapViewer>> MapViewer::create(const assets
     }
     viewer->m_window = std::move(window).value();
     viewer->m_map_canvas = std::make_unique<render::SdlMapCanvas>(viewer->m_window->sdl_renderer());
+    viewer->m_day_light = std::make_unique<render::SdlDayLight>(viewer->m_window->sdl_renderer());
     viewer->m_software_renderer = viewer->m_window->renderer_name() == "software";
     viewer->load_cursors();
     // The viewer's own copy: GameSound keeps a pointer, and `game` may be a temporary (UI-15).
@@ -1978,21 +1978,7 @@ void MapViewer::render() {
         preview.restore();
         draw_map(*graphics);
         if (m_app_settings.display.day_night && !m_editor) {
-            // The hour's light multiplies the map; the interface drawn after it stays as it is.
-            const assets::Rgba light = render::day_light(m_state->simulation.game_time_ms());
-            SDL_Renderer* renderer = m_window->sdl_renderer();
-            SDL_BlendMode mode = SDL_BLENDMODE_NONE;
-            Uint8 old_r = 0;
-            Uint8 old_g = 0;
-            Uint8 old_b = 0;
-            Uint8 old_a = 0;
-            SDL_GetRenderDrawBlendMode(renderer, &mode);
-            SDL_GetRenderDrawColor(renderer, &old_r, &old_g, &old_b, &old_a);
-            SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_MOD);
-            SDL_SetRenderDrawColor(renderer, light.r, light.g, light.b, 255);
-            SDL_RenderFillRect(renderer, nullptr);
-            SDL_SetRenderDrawBlendMode(renderer, mode);
-            SDL_SetRenderDrawColor(renderer, old_r, old_g, old_b, old_a);
+            draw_day_light();
         }
         draw_unit_arms();
         draw_editor_marks();
@@ -2470,6 +2456,33 @@ void MapViewer::draw_corner_info() {
     m_hud->draw_over_map(items);
 }
 
+void MapViewer::draw_day_light() {
+    // The hour's light over the map; the interface drawn after it stays as it is.
+    const std::uint64_t now = m_state->simulation.game_time_ms();
+    const std::uint8_t glow = render::night_glow(now);
+    m_screen_glows.clear();
+    if (glow > 0) {
+        const render::WorldView view = render::fit_view(m_camera.view(), m_state->world);
+        render::night_lights(m_state->world, view, m_building_figures, m_local_player, m_night_lights);
+        std::int32_t w = 0;
+        std::int32_t h = 0;
+        m_window->output_size(w, h);
+        const double scale = m_camera.scale();
+        for (const render::NightLight& l : m_night_lights) {
+            double sx = 0.0;
+            double sy = 0.0;
+            m_camera.world_to_screen(l.x, l.y, sx, sy);
+            const double r = l.radius * scale;
+            if (sx + r < 0.0 || sy + r < 0.0 || sx - r > w || sy - r > h) {
+                continue;  // off screen
+            }
+            m_screen_glows.push_back(
+                render::ScreenGlow{static_cast<float>(sx), static_cast<float>(sy), static_cast<float>(r)});
+        }
+    }
+    m_day_light->draw(render::day_light(now), glow, m_screen_glows);
+}
+
 void MapViewer::draw_map(ZoomGraphics& graphics) {
     // The canvas costs what is drawn into it: at most twice the window's pixels (and 16 million)
     // keeps weak GPUs fluent; just above a whole scale that means the scale below, stretched a
@@ -2641,6 +2654,7 @@ void MapViewer::recreate_renderer() {
     }
     m_video->release_texture();
     m_map_canvas->release();
+    m_day_light->release();
     if (auto status = m_window->recreate_renderer(); !status) {
         std::fprintf(stderr, "error: %s\n", status.error().message.c_str());
         m_running = false;
@@ -2652,6 +2666,7 @@ void MapViewer::recreate_renderer() {
     }
     m_video->set_renderer(renderer);
     m_map_canvas->set_renderer(renderer);
+    m_day_light->set_renderer(renderer);
     m_software_renderer = m_window->renderer_name() == "software";
     std::fprintf(stderr, "renderer: %s\n", m_window->renderer_name().c_str());
     reload_graphics();
@@ -2669,6 +2684,7 @@ void MapViewer::reload_graphics() {
 
 void MapViewer::recreate_textures() {
     m_map_canvas->release();
+    m_day_light->release();
     reload_graphics();
     if (m_hud) {
         m_hud->release_textures();

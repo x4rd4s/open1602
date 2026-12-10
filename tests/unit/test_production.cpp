@@ -333,7 +333,8 @@ TEST_CASE("production: the plague and fire figure stands on the house centre (is
     REQUIRE(island.map.place(*houses->by_id(20605), 4, 4, 1, 0, 0).ok());  // rotated
     REQUIRE(world.add_island(std::move(island)).ok());
 
-    const auto all = render::collect_building_figures(world, *houses, *figures);
+    auto all = render::collect_building_figures(world, *houses, *figures);
+    std::erase_if(all, [](const auto& f) { return f.role == render::BuildingFigureRole::Light; });  // the windows
     REQUIRE(all.size() == 2);
     for (const auto& f : all) {
         CHECK(f.role == render::BuildingFigureRole::Disaster);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "o1602/render/day_light.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 
@@ -46,6 +47,30 @@ assets::Rgba day_light(std::uint64_t game_time_ms) noexcept {
     const std::uint64_t span = end - start;
     return assets::Rgba{mix(from.light.r, to.light.r, t, span), mix(from.light.g, to.light.g, t, span),
                         mix(from.light.b, to.light.b, t, span), 255};
+}
+
+std::uint8_t night_glow(std::uint64_t game_time_ms) noexcept {
+    // Green falls from 255 by day to the night's, through the evening's, so the windows are half lit
+    // at the orange hour.
+    constexpr std::uint32_t kDay = 255;
+    constexpr std::uint32_t kNight = 130;
+    const std::uint32_t g = std::max<std::uint32_t>(day_light(game_time_ms).g, kNight);
+    return static_cast<std::uint8_t>((kDay - g) * 255 / (kDay - kNight));
+}
+
+void night_lights(const sim::World& world, const WorldView& view, std::span<const BuildingFigure> figures,
+                  sim::PlayerId player, std::vector<NightLight>& out) {
+    out.clear();
+    const std::int32_t tw = tile_width(view.zoom);
+    for (const BuildingFigure& f : figures) {
+        if (f.role != BuildingFigureRole::Light || f.island >= world.islands().size() ||
+            (player != sim::kNoPlayer && !world.islands()[f.island].discovered_by(player))) {
+            continue;
+        }
+        const auto [x, y] = text_figure_point(view, f.x, f.y, f.z);
+        // A house's glow reaches a little beyond its tile, a large building's further.
+        out.push_back(NightLight{x, y, tw * (1 + f.size) * 2 / 5});
+    }
 }
 
 }  // namespace o1602::render

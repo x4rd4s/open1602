@@ -3,11 +3,32 @@
 
 #include "../test_framework.hpp"
 
+#include "o1602/assets/building_table.hpp"
+#include "o1602/assets/cod.hpp"
+#include "o1602/assets/figure_table.hpp"
 #include "o1602/render/day_light.hpp"
+#include "o1602/render/world_renderer.hpp"
+#include "o1602/sim/world.hpp"
 
 using namespace o1602;
 
 namespace {
+
+/// A house (WOHNUNG, 1 x 1) and a bakery (HANDWERK, 2 x 2), which has no lit windows.
+assets::BuildingTable make_buildings() {
+    const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
+    const auto doc = assets::cod::parse(
+        "Objekt: HAUS\n"
+        "  @Nummer: 0\n  Id: 20605\n  Gfx: 0\n  Size: 1, 1\n  Einhoffs: 2.0\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 13\n  EndObj\n"
+        "  @Nummer: +1\n  Id: 20503\n  Gfx: 10\n  Size: 2, 2\n  Einhoffs: 2.5\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 1\n  EndObj\n"
+        "EndObj\n",
+        types);
+    auto table = assets::BuildingTable::from_cod(doc);
+    REQUIRE(table.ok());
+    return std::move(table).value();
+}
 
 bool same(const assets::Rgba& a, const assets::Rgba& b) {
     return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
@@ -43,4 +64,41 @@ TEST_CASE("day light: repeats every day and changes smoothly, also across midnig
         CHECK(step(last, now) <= 5);  // a second of game time barely changes the light
         last = now;
     }
+}
+
+TEST_CASE("day light: the windows shine at night, half at the orange hour, not by day") {
+    const std::uint64_t day = render::kDayLengthMs;
+    CHECK(render::night_glow(day / 4) == 0);
+    CHECK(render::night_glow(day * 800 / 1000) == 255);
+    const std::uint8_t evening = render::night_glow(day * 600 / 1000);
+    CHECK(evening > 64);
+    CHECK(evening < 192);
+}
+
+TEST_CASE("day light: lights of the houses on discovered islands, not of workshops") {
+    const assets::BuildingTable buildings = make_buildings();
+    const assets::FigureTable figures;
+    sim::World world{40, 40};
+    world.set_players({sim::Player{}, sim::Player{sim::PlayerRole::Computer, 1, 0, ""}});
+    sim::WorldIsland seen{assets::IslandHeader{}, sim::IslandMap(8, 8), 5, 5};
+    REQUIRE(seen.map.place(*buildings.by_id(20605), 1, 1, 0, 0, 0).ok());  // a house of player 0
+    REQUIRE(seen.map.place(*buildings.by_id(20503), 4, 4, 0, 0, 0).ok());  // a bakery: no light
+    REQUIRE(seen.map.place(*buildings.by_id(20605), 6, 1, 0, 0).ok());     // no city: no light
+    seen.discover(0);
+    REQUIRE(world.add_island(std::move(seen)).ok());
+    sim::WorldIsland unknown{assets::IslandHeader{}, sim::IslandMap(8, 8), 20, 20};
+    REQUIRE(unknown.map.place(*buildings.by_id(20605), 1, 1, 0, 0, 1).ok());  // player 1's, unseen by 0
+    REQUIRE(world.add_island(std::move(unknown)).ok());
+
+    const auto all = render::collect_building_figures(world, buildings, figures);
+    const render::WorldView view = render::fit_view(render::WorldView{}, world);
+    std::vector<render::NightLight> lights;
+    render::night_lights(world, view, all, 0, lights);
+    REQUIRE(lights.size() == 1);
+    const auto [x, y] = render::text_figure_point(view, 6.5, 6.5, 1.0);  // the house's middle, half way up
+    CHECK(lights[0].x == x);
+    CHECK(lights[0].y == y);
+    CHECK(lights[0].radius > 0);
+    render::night_lights(world, view, all, sim::kNoPlayer, lights);  // a spectator sees every island
+    CHECK(lights.size() == 2);
 }

@@ -15,11 +15,11 @@ SDL, so the tools and tests draw with the software rasteriser.
 | `combat_effects.hpp` | Hits, cannon smoke and wrecks, made from the simulation's events for the picture only |
 | `graphics_preloader.hpp` | Prepares the zoom levels' graphics on a background thread |
 | `text_cache.hpp` | The interface's text textures by text, font and colour (least recently used go first) |
-| `day_light.hpp` | The light of the hour for day and night over the map (a colour the map is multiplied with) |
+| `day_light.hpp` | The light of the hour for day and night over the map (a colour the map is multiplied with) and the lit windows' glows at night |
 | `ambient.hpp` | Decorative life that does not affect the game (walkers, whales, dolphins, krakens) |
 | `banner.hpp`, `flag_tint.hpp`, `unit_tint.hpp`, `variant_tint.hpp`, `shape_tint.hpp` | Player banners, tinted flags, units, coats of arms, message icons and the colour screen's banners in any colour |
 
 `sdl/` is the separate target `o1602::render_sdl` (game build only): it draws these draw lists and
-the interface's draw lists with an `SDL_Renderer` (`sdl_sprite_renderer.hpp`, `sdl_ui_renderer.hpp`), and
+the interface's draw lists with an `SDL_Renderer` (`sdl_sprite_renderer.hpp`, `sdl_ui_renderer.hpp`), day and night over the map (`sdl_day_light.hpp`), and
 the map at a scale that is no whole number through a texture shrunk smoothly onto the screen
 (`sdl_map_canvas.hpp`).
