@@ -317,6 +317,22 @@ bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) cons
         }
     }
     const std::vector<float> near = around(seed, rgba, width, height, nature ? 1U : 2U);
+    // On a building the dark greens make a patch with the bright ones (a thin verge is a patch),
+    // but change only beside bright ones: slate and walls have dark greens of their own.
+    std::vector<float> dark(n, 0.0F);
+    std::vector<float> patch;
+    if (!nature) {
+        std::vector<float> any = seed;
+        for (std::size_t p = 0; p < n; ++p) {
+            if (rgba[p * 4 + 3] != 0 && seed[p] == 0.0F &&
+                (to_hsv(colour(p)).v < 0.3F ||
+                 std::binary_search(m_dark_grass.begin(), m_dark_grass.end(), rgb_key(colour(p))))) {
+                dark[p] = 1.0F;
+                any[p] = 1.0F;
+            }
+        }
+        patch = around(any, rgba, width, height, 2U);
+    }
     std::vector<float> covered(n, 0.0F);
     for (std::size_t p = 0; p < n; ++p) {
         if (rgba[p * 4 + 3] == 0) {
@@ -328,10 +344,12 @@ bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) cons
             const bool sandy = c.h >= 15.0F && c.h <= 42.0F && c.s > 0.35F;
             const bool spreads = seed[p] > 0.0F || c.v < 0.35F || near[p] >= (sandy ? 0.3F : 0.25F);
             covered[p] = spreads ? std::min(1.0F, 2.0F * std::max(seed[p], near[p])) : 0.0F;
-        } else if (seed[p] > 0.0F) {  // the grass
-            covered[p] = std::clamp((near[p] - 0.3F) / 0.2F, 0.0F, 1.0F);
-        } else if (c.v < 0.3F || std::binary_search(m_dark_grass.begin(), m_dark_grass.end(), rgb_key(colour(p)))) {
-            covered[p] = std::clamp((near[p] - 0.2F) / 0.2F, 0.0F, 1.0F);  // its shade and verges
+        } else if (seed[p] > 0.0F) {  // the grass, if not a few pixels in a dark roof
+            covered[p] = std::min(std::clamp((patch[p] - 0.3F) / 0.2F, 0.0F, 1.0F),
+                                  std::clamp((near[p] - 0.1F) / 0.15F, 0.0F, 1.0F));
+        } else if (dark[p] > 0.0F) {  // its shade and verges
+            covered[p] = std::min(std::clamp((patch[p] - 0.3F) / 0.2F, 0.0F, 1.0F),
+                                  std::clamp((near[p] - 0.15F) / 0.15F, 0.0F, 1.0F));
         }
     }
     // A few pixels left in the middle of the change (flowers, leaves) go with their neighbours.
