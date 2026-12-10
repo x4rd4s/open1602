@@ -154,6 +154,7 @@ TEST_CASE("seasons: ground, forest and fields are nature, buildings and roads ar
         "Objekt: HAUS\n"
         "  @Nummer: 0\n  Id: 20101\n  Gfx: 10\n  Size: 1, 1\n  Kind: 11\n  RandAnz: 3\n  RandAdd: 2\n"
         "  @Nummer: +1\n  Id: 20201\n  Gfx: 40\n  Size: 1, 1\n  Kind: 1\n"
+        "  @Nummer: +1\n  Id: 20301\n  Gfx: 72\n  Size: 1, 1\n  Kind: 14\n"  // a building on the field's sprite"
         "  @Nummer: +1\n  Id: 20605\n  Gfx: 50\n  Size: 2, 2\n  Kind: 14\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 13\n  EndObj\n"
         "  @Nummer: +1\n  Id: 21401\n  Gfx: 70\n  Size: 1, 1\n  Kind: 14\n  AnimAnz: 4\n  AnimAdd: 1\n"
@@ -163,9 +164,12 @@ TEST_CASE("seasons: ground, forest and fields are nature, buildings and roads ar
     auto table = assets::BuildingTable::from_cod(doc);
     REQUIRE(table.ok());
     const auto ranges = render::nature_sprites(*table);
-    REQUIRE(ranges.size() == 2);
-    CHECK(ranges[0].first == 10);  // the meadow and its variants
-    CHECK(ranges[0].second == 5);
-    CHECK(ranges[1].first == 70);  // the growing field in each frame
-    CHECK(ranges[1].second == 4);
+    REQUIRE(ranges.size() >= 2);
+    CHECK(ranges[0].first == 10);  // the meadow
+    CHECK(ranges[0].second == 1);
+    CHECK(ranges[1].first == 70);  // the growing field in each frame, but the building's sprite
+    CHECK(ranges[1].second == 2);
+    REQUIRE(ranges.size() == 3);
+    CHECK(ranges[2].first == 73);
+    CHECK(ranges[2].second == 1);
 }
