@@ -47,6 +47,10 @@ public:
     /// (audio::scenery_reach).
     using Locator = std::function<std::pair<float, float>(double tile_x, double tile_y)>;
     void set_view(Locator locate, float width_px, float height_px, audio::SceneryReach reach = {});
+    /// Whether the local player may hear what happens at a world tile (Rules::map_visibility: not
+    /// where they do not see now). Unset: everywhere.
+    using Audible = std::function<bool(double tile_x, double tile_y)>;
+    void set_audible(Audible audible) { m_audible = std::move(audible); }
 
     /// A sound at a world tile (WAV_* number).
     void at(audio::SampleId sample, double tile_x, double tile_y);
@@ -136,6 +140,7 @@ public:
 private:
     /// One of the variants of `sample` (`sample` + 0 .. variants - 1), in turn.
     audio::SampleId variant(audio::SampleId sample, std::uint8_t variants);
+    [[nodiscard]] bool heard(double tile_x, double tile_y) const;
     /// Opens the device and the music; false without a device.
     bool open_device();
     /// The settings as they sound: the player's, less what the command line switched off.
@@ -160,6 +165,7 @@ private:
     bool m_allow_effects = true;  ///< false with --no-sound
     bool m_allow_music = true;    ///< false with --no-music
     Locator m_locate;
+    Audible m_audible;
     bool m_offscreen_orders = true;
     Listener m_listener;
     const MessageTable* m_messages = &MessageTable::original();

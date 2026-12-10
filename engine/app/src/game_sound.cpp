@@ -245,8 +245,12 @@ void GameSound::set_view(Locator locate, float width_px, float height_px, audio:
     m_reach = reach;
 }
 
+bool GameSound::heard(double tile_x, double tile_y) const {
+    return !m_audible || m_audible(tile_x, tile_y);
+}
+
 void GameSound::at(audio::SampleId sample, double tile_x, double tile_y) {
-    if (m_output == nullptr || !m_locate || sample == audio::kWavNothing) {
+    if (m_output == nullptr || !m_locate || sample == audio::kWavNothing || !heard(tile_x, tile_y)) {
         return;
     }
     const auto [x, y] = m_locate(tile_x, tile_y);
@@ -334,7 +338,7 @@ void GameSound::combat(const sim::World& world, const assets::FigureTable& figur
                 if (const assets::FigureType* f = figures.get(e.figure)) {
                     at(f->shot_sound.sample, f->shot_sound.variants, tx, ty);
                 }
-                if (m_music && m_locate) {
+                if (m_music && m_locate && heard(tx, ty)) {
                     const auto [x, y] = m_locate(tx, ty);
                     m_music->shot(x, y, m_view_w, m_view_h, game_ms);
                 }
@@ -413,7 +417,7 @@ void GameSound::ships(const sim::World& world, const assets::FigureTable& figure
                     if (const assets::FigureType* f = figures.get(ship->figure)) {
                         at(f->shot_sound.sample, f->shot_sound.variants, ship_tile->first, ship_tile->second);
                     }
-                    if (m_music && m_locate) {
+                    if (m_music && m_locate && heard(ship_tile->first, ship_tile->second)) {
                         const auto [x, y] = m_locate(ship_tile->first, ship_tile->second);
                         m_music->shot(x, y, m_view_w, m_view_h, game_ms);
                     }
@@ -491,7 +495,7 @@ void GameSound::scenery(const std::vector<render::AmbientSound>& sounds) {
     bool surf = false;
     for (const render::AmbientSound& s : sounds) {
         const bool bird = s.kind == render::AmbientSound::Kind::Birds;
-        if (bird ? birds : surf) {
+        if ((bird ? birds : surf) || !heard(s.x, s.y)) {
             continue;
         }
         const auto [x, y] = m_locate(s.x, s.y);
@@ -570,7 +574,11 @@ void GameSound::order(bool ship, bool attack, double tile_x, double tile_y) {
             return;
         }
     }
-    at(sample, variants, tile_x, tile_y);
+    // Not at(): the player's own unit answers even on a tile their sight has not caught up with yet.
+    if (m_output != nullptr && m_locate) {
+        const auto [x, y] = m_locate(tile_x, tile_y);
+        m_effects.request(variant(sample, variants), x, y);
+    }
 }
 
 void GameSound::start_video(const std::vector<std::shared_ptr<const annokit::audio::Pcm>>& tracks) {

@@ -450,6 +450,13 @@ annokit::core::Result<std::unique_ptr<MapViewer>> MapViewer::create(const assets
     viewer->m_sound->set_package_music(std::move(rules.music));
     viewer->m_sound->set_package_sounds(rules.sounds);
     viewer->m_sound->set_offscreen_orders(display.offscreen_orders);
+    // Nothing is heard where the local player does not see now: no hints from the dark or the fog.
+    viewer->m_sound->set_audible([self = viewer.get()](double tile_x, double tile_y) {
+        return !self->m_state || tile_x < 0.0 || tile_y < 0.0 ||
+               self->m_state->simulation.vision().visible(self->m_state->world, self->m_local_player,
+                                                          static_cast<std::uint32_t>(tile_x),
+                                                          static_cast<std::uint32_t>(tile_y));
+    });
     viewer->m_video = std::make_unique<VideoController>(
         options.videos ? std::make_unique<VideoPlayer>(viewer->m_window->sdl_renderer(), viewer->m_game) : nullptr,
         *viewer->m_sound);
