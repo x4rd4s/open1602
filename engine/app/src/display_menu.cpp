@@ -21,7 +21,7 @@ constexpr Id kClose = 20;
 constexpr Id kKeysButton = 21;
 
 constexpr std::int32_t kRowY = 64;
-constexpr std::int32_t kRowH = 32;
+constexpr std::int32_t kRowH = 31;
 constexpr std::int32_t kPercentW = 96;  ///< the value beside a slider
 constexpr std::int32_t kLabelW = 310;
 constexpr std::int32_t kValueW = 266;

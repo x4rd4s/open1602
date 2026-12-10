@@ -1982,17 +1982,17 @@ void MapViewer::render() {
             const assets::Rgba light = render::day_light(m_state->simulation.game_time_ms());
             SDL_Renderer* renderer = m_window->sdl_renderer();
             SDL_BlendMode mode = SDL_BLENDMODE_NONE;
-            Uint8 r = 0;
-            Uint8 g = 0;
-            Uint8 b = 0;
-            Uint8 a = 0;
+            Uint8 old_r = 0;
+            Uint8 old_g = 0;
+            Uint8 old_b = 0;
+            Uint8 old_a = 0;
             SDL_GetRenderDrawBlendMode(renderer, &mode);
-            SDL_GetRenderDrawColor(renderer, &r, &g, &b, &a);
+            SDL_GetRenderDrawColor(renderer, &old_r, &old_g, &old_b, &old_a);
             SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_MOD);
             SDL_SetRenderDrawColor(renderer, light.r, light.g, light.b, 255);
             SDL_RenderFillRect(renderer, nullptr);
             SDL_SetRenderDrawBlendMode(renderer, mode);
-            SDL_SetRenderDrawColor(renderer, r, g, b, a);
+            SDL_SetRenderDrawColor(renderer, old_r, old_g, old_b, old_a);
         }
         draw_unit_arms();
         draw_editor_marks();

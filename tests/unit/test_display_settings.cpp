@@ -201,7 +201,7 @@ TEST_CASE("display menu: a click on a row changes it, the button closes the wind
     CHECK(model.settings.fullscreen);
     CHECK(app::DisplayMenu::choose_next(model, Item::Mode));  // back to the window
     // A right click on the window's size takes the previous one.
-    const std::int32_t size_y = 64 + 32 + 15;
+    const std::int32_t size_y = 64 + 31 + 15;
     CHECK(menu.mouse(x, size_y, true, model, ui::MouseButton::Right) == app::DisplayMenu::Result::None);
     CHECK(menu.mouse(x, size_y, false, model, ui::MouseButton::Right) == app::DisplayMenu::Result::Changed);
     CHECK(model.window == (app::WindowSize{1280, 720}));
@@ -245,7 +245,7 @@ TEST_CASE("display menu: the slider of edge scrolling's speed follows the mouse"
     model.sizes = app::window_sizes_for(0, 0);
     (void)menu.draw(model, {});
     // The slider's row; it runs from the value column's left edge.
-    const std::int32_t y = 64 + static_cast<std::int32_t>(Item::EdgeSpeed) * 32 + 15;
+    const std::int32_t y = 64 + static_cast<std::int32_t>(Item::EdgeSpeed) * 31 + 15;
     const std::int32_t left = app::DisplayMenu::kWidth - 24 - 266;
     CHECK(menu.mouse(left + 2, y, true, model) == app::DisplayMenu::Result::None);
     CHECK(menu.mouse(left + 400, y, true, model) == app::DisplayMenu::Result::None);  // dragged past the end
@@ -340,7 +340,7 @@ TEST_CASE("display menu: the autosave slider stops on the intervals offered") {
     model.window = {1280, 800};
     model.sizes = app::window_sizes_for(0, 0);
     (void)menu.draw(model, {});
-    const std::int32_t y = 64 + static_cast<std::int32_t>(Item::Autosave) * 32 + 15;
+    const std::int32_t y = 64 + static_cast<std::int32_t>(Item::Autosave) * 31 + 15;
     const std::int32_t left = app::DisplayMenu::kWidth - 24 - 266;
     CHECK(menu.mouse(left, y, true, model) == app::DisplayMenu::Result::None);
     CHECK(menu.mouse(left, y, false, model) == app::DisplayMenu::Result::Changed);
