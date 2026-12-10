@@ -256,16 +256,19 @@ SeasonSource::SeasonSource(const SpriteSource& source, Season season, std::vecto
         }
         for (std::size_t p = 0; p + 3 < rgba.size(); p += 4) {
             const assets::Rgba c{rgba[p], rgba[p + 1], rgba[p + 2], 255};
-            // Only the clearly coloured greens, dark ones too (the verges at roads and yards):
-            // slate, green-grey walls and paving share the meadow's greyish ones.
+            // Only the clearly coloured greens: slate, green-grey walls and paving share the
+            // meadow's greyish ones. Its dark greens (the verges at roads and yards) apart: slate
+            // and walls have some of them too, so they change only beside the bright ones.
             const Hsv h = to_hsv(c);
             if (rgba[p + 3] != 0 && h.s > 0.3F && meadow_weight(h) > 0.0F) {
-                m_grass.push_back(rgb_key(c));
+                (h.v > 0.35F ? m_grass : m_dark_grass).push_back(rgb_key(c));
             }
         }
     }
-    std::sort(m_grass.begin(), m_grass.end());
-    m_grass.erase(std::unique(m_grass.begin(), m_grass.end()), m_grass.end());
+    for (std::vector<std::uint32_t>* colours : {&m_grass, &m_dark_grass}) {
+        std::sort(colours->begin(), colours->end());
+        colours->erase(std::unique(colours->begin(), colours->end()), colours->end());
+    }
 }
 
 std::uint32_t SeasonSource::rgb_key(assets::Rgba c) noexcept {
@@ -325,8 +328,10 @@ bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) cons
             const bool sandy = c.h >= 15.0F && c.h <= 42.0F && c.s > 0.35F;
             const bool spreads = seed[p] > 0.0F || c.v < 0.35F || near[p] >= (sandy ? 0.3F : 0.25F);
             covered[p] = spreads ? std::min(1.0F, 2.0F * std::max(seed[p], near[p])) : 0.0F;
-        } else if (seed[p] > 0.0F || (c.v < 0.3F && near[p] >= 0.5F)) {  // the grass, its shade
+        } else if (seed[p] > 0.0F) {  // the grass
             covered[p] = std::clamp((near[p] - 0.3F) / 0.2F, 0.0F, 1.0F);
+        } else if (c.v < 0.3F || std::binary_search(m_dark_grass.begin(), m_dark_grass.end(), rgb_key(colour(p)))) {
+            covered[p] = std::clamp((near[p] - 0.2F) / 0.2F, 0.0F, 1.0F);  // its shade and verges
         }
     }
     // A few pixels left in the middle of the change (flowers, leaves) go with their neighbours.

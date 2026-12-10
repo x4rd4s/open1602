@@ -59,7 +59,8 @@ private:
     const SpriteSource& m_source;
     Season m_season;
     std::vector<bool> m_nature;
-    std::vector<std::uint32_t> m_grass;  ///< the ground's grass colours (rgb_key), sorted
+    std::vector<std::uint32_t> m_grass;       ///< the ground's grass colours (rgb_key), sorted
+    std::vector<std::uint32_t> m_dark_grass;  ///< its dark greens (rgb_key), sorted
 };
 
 }  // namespace o1602::render

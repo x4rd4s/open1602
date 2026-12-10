@@ -254,3 +254,40 @@ TEST_CASE("seasons: a slate roof keeps its colour in winter though the meadow ha
     REQUIRE(render::SeasonSource(roof, render::Season::Winter, nature, nature).pixels(0, rgba));
     CHECK(rgba == summer);
 }
+
+TEST_CASE("seasons: a dark verge beside a building's grass changes, the same dark green in its roof does not") {
+    // Sprite 0, 10 x 8: four columns of grass, a dark green verge, roof with a dark green column.
+    // Sprite 1: the plain ground, of grass and that dark green.
+    class Verge final : public render::SpriteSource {
+    public:
+        [[nodiscard]] std::uint32_t count() const override { return 2; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override {
+            width = 10;
+            height = 8;
+        }
+        bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
+            constexpr assets::Rgba kDark{30, 70, 20, 255};
+            rgba.clear();
+            for (int p = 0; p < 80; ++p) {
+                const int x = p % 10;
+                const assets::Rgba c = i == 1             ? (p % 2 == 0 ? kGrass : kDark)
+                                       : x < 4            ? kGrass
+                                       : x == 4 || x == 8 ? kDark
+                                                          : kRoof;
+                rgba.insert(rgba.end(), {c.r, c.g, c.b, c.a});
+            }
+            return true;
+        }
+    };
+    const Verge verge;
+    std::vector<std::uint8_t> summer;
+    REQUIRE(verge.pixels(0, summer));
+    const std::vector<bool> nature{false, true};
+    std::vector<std::uint8_t> rgba;
+    REQUIRE(render::SeasonSource(verge, render::Season::Winter, nature, nature).pixels(0, rgba));
+    const std::size_t verge_px = (3 * 10 + 4) * 4;
+    const std::size_t roof_px = (3 * 10 + 8) * 4;
+    CHECK(rgba[verge_px] > 150);              // the verge under snow
+    CHECK(rgba[roof_px] == summer[roof_px]);  // the roof's dark green as it was
+    CHECK(rgba[roof_px + 1] == summer[roof_px + 1]);
+}
