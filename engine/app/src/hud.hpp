@@ -30,6 +30,7 @@
 #include "keys_menu.hpp"
 #include "main_menu.hpp"
 #include "message_table.hpp"
+#include "minimap_sweep.hpp"
 #include "multiplayer_menu.hpp"
 #include "name_edit.hpp"
 #include "options_panel.hpp"
@@ -655,11 +656,12 @@ private:
     [[nodiscard]] std::int32_t shortage_icon(std::uint8_t ware) const;
     void build_minimap(const sim::World& world, const assets::BuildingTable& buildings,
                        const render::BannerTable& banners);
-    /// Redraws one island's tiles on the minimap; true if a pixel changed.
     /// The editor's open placeholders as the minimap draws them (x, y, width, height).
     [[nodiscard]] static std::vector<std::array<std::uint32_t, 4>> minimap_plan(const sim::World& world);
+    /// Redraws `rows` rows of one island's tiles on the minimap from `first_row`; true if a pixel changed.
     bool refresh_minimap_island(const sim::World& world, const assets::BuildingTable& buildings,
-                                const render::BannerTable& banners, std::size_t island);
+                                const render::BannerTable& banners, std::size_t island, std::uint32_t first_row,
+                                std::uint32_t rows);
     /// Rows `first` to `last` of the minimap anew (the sea the local player explored).
     bool refresh_minimap_rows(const sim::World& world, const assets::BuildingTable& buildings,
                               const render::BannerTable& banners, std::uint32_t first, std::uint32_t last);
@@ -746,7 +748,7 @@ private:
     std::uint64_t m_minimap_sight_revision = 0;   ///< Vision::sight_revision() its glaze shows
     /// The editor's placeholders on the minimap (x, y, width, height), as drawn last.
     std::vector<std::array<std::uint32_t, 4>> m_minimap_plan;
-    std::size_t m_minimap_next = 0;  ///< the island refreshed next
+    MinimapSweep m_minimap_sweep;  ///< the island rows refreshed next
     std::uint32_t m_world_w = 0;
     std::uint32_t m_world_h = 0;
     /// Top left of the menu's 1024 x 768 design on the screen (centred).
