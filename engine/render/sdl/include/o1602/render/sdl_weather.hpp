@@ -31,6 +31,8 @@ public:
 
 private:
     SDL_Renderer* m_renderer;
+    void draw_drops(bool snow, std::span<const ScreenDrop> drops);
+
     std::vector<SDL_Vertex> m_vertices;
     std::vector<int> m_indices;
 };

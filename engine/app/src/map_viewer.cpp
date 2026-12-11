@@ -2546,6 +2546,10 @@ void MapViewer::draw_weather() {
     std::int32_t w = 0;
     std::int32_t h = 0;
     m_window->output_size(w, h);
+    if (m_hud) {  // the game view starts at the window's corner; drops under the panel are never seen
+        w = std::min(w, m_hud->game_view().w);
+        h = std::min(h, m_hud->game_view().h);
+    }
     render::falling_drops(strength, snow, annokit::platform::real_ticks_ms(), w, h, m_drops);
     m_weather->draw(strength, snow, m_drops);
 }

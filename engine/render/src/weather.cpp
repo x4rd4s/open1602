@@ -25,7 +25,8 @@ float unit(std::uint32_t x) noexcept {
 
 constexpr std::uint64_t kFadeMs = 20ULL * 1000;  ///< a shower sets in and stops over this much game time
 constexpr float kShowerChance = 0.3F;
-constexpr std::int32_t kAreaPerDrop = 1800;  ///< screen pixels per drop in the hardest shower
+constexpr std::int32_t kAreaPerDrop = 1800;   ///< screen pixels per rain drop in the hardest shower
+constexpr std::int32_t kAreaPerFlake = 1000;  ///< the same for snow flakes
 
 /// The strength of spell `spell`, 0 (dry) or a shower's, 0.4 .. 1.
 float spell_strength(std::uint64_t spell) noexcept {
@@ -56,8 +57,9 @@ void falling_drops(float strength, bool snow, std::uint64_t real_ms, std::int32_
     if (strength <= 0.0F || width <= 0 || height <= 0) {
         return;
     }
-    const auto count = static_cast<std::size_t>(static_cast<float>(width) * static_cast<float>(height) /
-                                                static_cast<float>(kAreaPerDrop) * std::min(strength, 1.0F));
+    const auto count =
+        static_cast<std::size_t>(static_cast<float>(width) * static_cast<float>(height) /
+                                 static_cast<float>(snow ? kAreaPerFlake : kAreaPerDrop) * std::min(strength, 1.0F));
     out.reserve(count);
     const float w = static_cast<float>(width);
     const float h = static_cast<float>(height);
@@ -74,7 +76,7 @@ void falling_drops(float strength, bool snow, std::uint64_t real_ms, std::int32_
         if (snow) {
             x += 6.0F * std::sin(t * 1.5F + 6.2832F * unit(seed ^ 0x55aaU));  // flakes drift to and fro
         }
-        const float length = snow ? 2.0F : 10.0F + 8.0F * unit(seed ^ 0x77U);
+        const float length = snow ? (unit(seed ^ 0x77U) < 0.3F ? 2.0F : 3.0F) : 10.0F + 8.0F * unit(seed ^ 0x77U);
         out.push_back(ScreenDrop{x, y, snow ? length : length * wind / speed, length});
     }
 }
