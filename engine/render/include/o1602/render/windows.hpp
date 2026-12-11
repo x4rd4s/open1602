@@ -30,6 +30,9 @@ struct WindowRules {
     std::uint32_t min_side = 2;   ///< its width and height at least
     std::uint32_t max_side = 12;  ///< and at most
     float min_fill = 0.6F;        ///< share of its bounding box it fills: a pane, not scattered specks
+    /// Opaque pixels above the pane in each of its columns at least: a window has its wall and roof
+    /// above it, a chimney's mouth only the sky.
+    std::uint32_t min_cover = 3;
 
     /// The rules for zoom level `zoom` (0: the largest pictures, 1: half, 2: a quarter).
     [[nodiscard]] static WindowRules for_zoom(std::uint32_t zoom) noexcept;

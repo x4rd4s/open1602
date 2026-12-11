@@ -66,8 +66,10 @@ WindowRules WindowRules::for_zoom(std::uint32_t zoom) noexcept {
         rules.min_side = 1;
         rules.max_side = 6;
         rules.min_black = 0;  // the smaller pictures blend the black away
+        rules.min_cover = 2;
     } else if (zoom >= 2) {
         rules.min_black = 0;
+        rules.min_cover = 1;
         rules.min_area = 1;
         rules.max_area = 3;
         rules.min_side = 1;
@@ -137,6 +139,28 @@ std::vector<std::uint16_t> find_windows(std::span<const std::uint8_t> rgba, std:
         if (torn || pane.size() < rules.min_area || pane.size() > rules.max_area || std::min(w, h) < rules.min_side ||
             std::max(w, h) > rules.max_side ||
             static_cast<float>(pane.size()) < rules.min_fill * static_cast<float>(w * h)) {
+            continue;
+        }
+        // Under the open sky (a chimney's mouth): few opaque pixels above the pane's top in a column.
+        // The sprite's top edge counts as covered (the building goes on in the sprite above).
+        bool open_sky = false;
+        for (const std::size_t p : pane) {
+            const auto x = static_cast<std::uint32_t>(p % width);
+            auto y = static_cast<std::uint32_t>(p / width);
+            if (y > 0 && candidate[std::size_t{y - 1} * width + x] != 0) {
+                continue;  // not the pane's top in this column
+            }
+            std::uint32_t cover = 0;
+            while (y > 0 && cover < rules.min_cover && px[std::size_t{y - 1} * width + x].opaque) {
+                --y;
+                ++cover;
+            }
+            if (y > 0 && cover < rules.min_cover) {
+                open_sky = true;
+                break;
+            }
+        }
+        if (open_sky) {
             continue;
         }
         // The wall: the opaque pixels around the pane (8 neighbours). Around dark glass lighter than

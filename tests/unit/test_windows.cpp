@@ -92,6 +92,21 @@ TEST_CASE("windows: dark grey-blue gaps in a slate roof are no windows, black pa
     CHECK(count == 2);  // the smaller pictures blend black glass to dark blue: no core needed there
 }
 
+TEST_CASE("windows: a chimney's mouth under the open sky is no window") {
+    Sprite s(16, 14);
+    s.wall(5, 2, 5, 12);  // a chimney from the sprite's top two rows down
+    s.wall(0, 6, 16, 8);  // the house
+    s.fill(5, 2, 5, 2, 0, 0, 0, 0);
+    s.wall(5, 3, 5, 1);  // the chimney's rim: one row under the sky
+    s.pane(6, 4, 3, 2);  // its dark mouth
+    s.pane(2, 9, 2, 3);  // a window in the house
+    std::uint16_t count = 0;
+    const auto ids = render::find_windows(s.rgba, s.width, s.height, render::WindowRules{}, count);
+    CHECK(count == 1);
+    CHECK(s.at(ids, 7, 4) == 0);
+    CHECK(s.at(ids, 2, 9) == 1);
+}
+
 TEST_CASE("windows: the blue panes of a sunlit side are windows, a blue awning is none") {
     Sprite s(24, 12);
     s.fill(0, 0, 24, 12, 140, 70, 30);  // timber frame

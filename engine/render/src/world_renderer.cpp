@@ -602,6 +602,9 @@ void attach_point(const sim::WorldIsland& island, const assets::BuildingType& b,
 
 bool lit_at_night(const assets::BuildingType& b) noexcept {
     namespace prod = assets::prod;
+    if (b.destroyed) {
+        return false;  // ruins stay dark
+    }
     return b.prod_kind == prod::kHouse || b.prod_kind == prod::kMarket || b.prod_kind == prod::kKontor ||
            b.prod_kind == prod::kTower || b.prod_kind == prod::kSchloss ||
            (b.prod_kind >= prod::kWirt && b.prod_kind <= prod::kHochschule);
