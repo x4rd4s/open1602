@@ -40,6 +40,7 @@ add_executable(o1602_tests
     unit/test_map_veil.cpp
     unit/test_day_light.cpp
     unit/test_seasons.cpp
+    unit/test_windows.cpp
     unit/test_weather.cpp
     unit/test_world_plan.cpp
     unit/test_figures.cpp

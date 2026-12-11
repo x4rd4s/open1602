@@ -26,6 +26,7 @@ add_library(o1602_render
     src/package_sprites.cpp
     src/seasons.cpp
     src/weather.cpp
+    src/windows.cpp
     src/sprite_source.cpp
     src/unit_tint.cpp
     src/variant_tint.cpp

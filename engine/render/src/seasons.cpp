@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 
 #include "o1602/assets/building_looks.hpp"
 #include "o1602/assets/game_data.hpp"
@@ -159,12 +160,8 @@ assets::Rgba season_colour(assets::Rgba colour, Season season) noexcept {
     return to_rgba(out, colour.a);
 }
 
-namespace {
-
-/// The sprites of the buildings `pick` takes, in ranges (first sprite, count); a sprite that any
-/// other building has as well is left out (a building on a field's sprite is no field).
-template <typename Pick>
-std::vector<std::pair<std::uint32_t, std::uint32_t>> sprite_ranges(const assets::BuildingTable& buildings, Pick pick) {
+std::vector<std::pair<std::uint32_t, std::uint32_t>> building_sprite_ranges(
+    const assets::BuildingTable& buildings, const std::function<bool(const assets::BuildingType&)>& pick) {
     std::vector<std::uint8_t> marks;  // per sprite: 1 picked, 2 another building's as well (it wins)
     for (const assets::BuildingType& b : buildings.types()) {
         const std::uint64_t end = std::uint64_t{b.gfx} + assets::building_sprite_count(b);
@@ -193,12 +190,10 @@ std::vector<std::pair<std::uint32_t, std::uint32_t>> sprite_ranges(const assets:
     return out;
 }
 
-}  // namespace
-
 std::vector<std::pair<std::uint32_t, std::uint32_t>> nature_sprites(const assets::BuildingTable& buildings) {
     namespace kind = assets::kind;
     namespace prod = assets::prod;
-    return sprite_ranges(buildings, [](const assets::BuildingType& b) {
+    return building_sprite_ranges(buildings, [](const assets::BuildingType& b) {
         const bool land = b.kind == kind::kForest || b.kind == kind::kGround || b.kind == kind::kRock ||
                           (b.kind >= kind::kSlope && b.kind <= kind::kSlopeSpring);
         const bool water = b.kind == kind::kSea || b.kind == kind::kSurf || b.kind == kind::kSurfCorner ||
@@ -210,11 +205,13 @@ std::vector<std::pair<std::uint32_t, std::uint32_t>> nature_sprites(const assets
 }
 
 std::vector<std::pair<std::uint32_t, std::uint32_t>> forest_sprites(const assets::BuildingTable& buildings) {
-    return sprite_ranges(buildings, [](const assets::BuildingType& b) { return b.kind == assets::kind::kForest; });
+    return building_sprite_ranges(buildings,
+                                  [](const assets::BuildingType& b) { return b.kind == assets::kind::kForest; });
 }
 
 std::vector<std::pair<std::uint32_t, std::uint32_t>> ground_sprites(const assets::BuildingTable& buildings) {
-    return sprite_ranges(buildings, [](const assets::BuildingType& b) { return b.kind == assets::kind::kGround; });
+    return building_sprite_ranges(buildings,
+                                  [](const assets::BuildingType& b) { return b.kind == assets::kind::kGround; });
 }
 
 namespace {

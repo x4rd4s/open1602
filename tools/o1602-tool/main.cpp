@@ -19,12 +19,12 @@
 //                           [--tile X,Y] [--size WxH] [--owners]
 //                                                        render the world map or a part of it
 //   o1602-tool export, new-world, bench, scenario, smk, bk2, webm, state, check-mod,
-//   export-island see usage()
+//   export-island, window-sheet see usage()
 //
 // The palette defaults to $ANNO1602_DIR/TOOLGFX/STADTFLD.COL.
 //
-// The commands live in formats.cpp, mods.cpp, savegames.cpp, render.cpp, scenario.cpp, templates.cpp
-// and video.cpp (declared in tool.hpp).
+// The commands live in formats.cpp, mods.cpp, savegames.cpp, render.cpp, scenario.cpp, templates.cpp,
+// video.cpp and windows.cpp (declared in tool.hpp).
 
 #include <cstdio>
 #include <string>
@@ -134,6 +134,8 @@ int usage() {
         "                          images instead of the tinted generic flag; --original-data: without the\n"
         "                          corrections of the original's data, D-001 ...; --mods: with the pictures of\n"
         "                          the packages of that folder)\n"
+        "  o1602-tool window-sheet <out dir> [--zoom 0|1|2]  (a picture per lit building: its sprites, and below\n"
+        "                       them the windows found, in magenta; needs ANNO1602_DIR)\n"
         "  o1602-tool check-mod <mods folder> [--json]  (reads its packages as the game does and lists\n"
         "                       every problem; exit code 1 if there is one; needs ANNO1602_DIR; --json:\n"
         "                       packages and problems as one JSON object, with file and line)\n"
@@ -194,6 +196,9 @@ int main(int argc, char** argv) {
     }
     if (command == "render-world") {
         return cmd_render_world(args);
+    }
+    if (command == "window-sheet") {
+        return cmd_window_sheet(args);
     }
     if (command == "savegames") {
         return cmd_savegames(args);

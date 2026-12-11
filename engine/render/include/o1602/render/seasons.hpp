@@ -9,6 +9,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <utility>
 #include <vector>
 
@@ -28,6 +29,11 @@ inline constexpr std::uint64_t kSeasonLengthMs = 30ULL * 60 * 1000;
 /// A colour of the original's summer in `season`: greens and blues change, everything else stays
 /// (roofs, walls, roads, rock and sand keep their colours).
 [[nodiscard]] assets::Rgba season_colour(assets::Rgba colour, Season season) noexcept;
+
+/// The sprites of the buildings `pick` takes, in ranges (first sprite, count); a sprite that any
+/// other building has as well is left out (a building on a field's sprite is no field).
+[[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> building_sprite_ranges(
+    const assets::BuildingTable& buildings, const std::function<bool(const assets::BuildingType&)>& pick);
 
 /// The sprites of the terrain sheet that are nature, in ranges (first sprite, count): ground,
 /// forest, fields, slopes, rivers, the coast and the sea. Snow covers them wholly; on the others

@@ -164,6 +164,9 @@ int cmd_render_world(const Args& args);
 // scenario.cpp
 int cmd_scenario(const Args& args);
 
+// windows.cpp
+int cmd_window_sheet(const Args& args);
+
 // templates.cpp
 int cmd_template_stats(const Args& args);
 
