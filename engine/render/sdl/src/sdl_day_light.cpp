@@ -12,7 +12,7 @@ namespace {
 
 constexpr int kGlowSize = 64;
 /// The glow's warm colour at full strength (added to the map).
-constexpr SDL_FColor kGlowColour{1.0F, 0.72F, 0.35F, 0.42F};
+constexpr SDL_FColor kGlowColour{1.0F, 0.72F, 0.35F, 0.6F};
 
 }  // namespace
 

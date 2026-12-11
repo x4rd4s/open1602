@@ -115,6 +115,8 @@ struct BuildingFigure {
     std::uint16_t origin_x = 0;
     std::uint16_t origin_y = 0;
     std::uint8_t size = 0;  ///< Light: the building's larger side in tiles
+    /// Light: the sides with a tree just beside the building (bit 0: +x, 1: +y, 2: -x, 3: -y).
+    std::uint8_t trees = 0;
 };
 
 /// Flags (HAUS_PRODTYP Kind KONTOR, MARKT, WACHTURM), smoke (workshops with Rauchfignr) and status

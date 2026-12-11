@@ -23,6 +23,7 @@ assets::BuildingTable make_buildings() {
         "  Objekt: HAUS_PRODTYP\n    Kind: 13\n  EndObj\n"
         "  @Nummer: +1\n  Id: 20503\n  Gfx: 10\n  Size: 2, 2\n  Einhoffs: 2.5\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 1\n  EndObj\n"
+        "  @Nummer: +1\n  Id: 20201\n  Kind: 10\n  Gfx: 20\n  Size: 1, 1\n"  // a tree
         "EndObj\n",
         types);
     auto table = assets::BuildingTable::from_cod(doc);
@@ -119,4 +120,33 @@ TEST_CASE("day light: overlapping glows share their light, a lone one shines ful
     CHECK(lights[9].weight == 1.0F);             // the far one shines fully
     CHECK(lights[4].weight < 0.7F);              // the block's middle one shares its light
     CHECK(lights[4].weight < lights[0].weight);  // more than a corner one
+}
+
+TEST_CASE("day light: a tree in front of a house hides its light, one behind it does not") {
+    const assets::BuildingTable buildings = make_buildings();
+    const assets::FigureTable figures;
+    sim::World world{40, 40};
+    world.set_players({sim::Player{}});
+    sim::WorldIsland island{assets::IslandHeader{}, sim::IslandMap(12, 12), 5, 5};
+    REQUIRE(island.map.place(*buildings.by_id(20605), 2, 2, 0, 0, 0).ok());
+    REQUIRE(island.map.place(*buildings.by_id(20201), 3, 3, 0, 0).ok());  // in front (+x, +y)
+    REQUIRE(island.map.place(*buildings.by_id(20605), 8, 8, 0, 0, 0).ok());
+    REQUIRE(island.map.place(*buildings.by_id(20201), 7, 7, 0, 0).ok());  // behind (-x, -y)
+    island.discover(0);
+    REQUIRE(world.add_island(std::move(island)).ok());
+
+    const auto all = render::collect_building_figures(world, buildings, figures);
+    std::vector<render::NightLight> lights;
+    render::WorldView view = render::fit_view(render::WorldView{}, world);
+    render::night_lights(world, view, all, 0, lights);
+    REQUIRE(lights.size() == 1);
+    const auto [x, y] = render::text_figure_point(view, 5.0 + 8.5, 5.0 + 8.5, 1.0);
+    CHECK(lights[0].x == x);  // the house with the tree behind it
+    CHECK(lights[0].y == y);
+    view.rotation = 2;  // turned round, the other tree stands in front
+    render::night_lights(world, view, all, 0, lights);
+    REQUIRE(lights.size() == 1);
+    const auto [x2, y2] = render::text_figure_point(view, 5.0 + 2.5, 5.0 + 2.5, 1.0);
+    CHECK(lights[0].x == x2);
+    CHECK(lights[0].y == y2);
 }
