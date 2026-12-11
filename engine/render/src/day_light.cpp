@@ -70,8 +70,8 @@ void night_lights(const sim::World& world, const WorldView& view, std::span<cons
             continue;
         }
         const auto [x, y] = text_figure_point(view, f.x, f.y, f.z);
-        // A house's glow reaches a little beyond its tile, a large building's further.
-        out.push_back(NightLight{x, y, tw * (1 + f.size) * 2 / 5});
+        // A small spot of light per lit window, so a town at night shows its houses one by one.
+        out.push_back(NightLight{x, y, tw * (1 + f.size) / 5});
     }
 }
 
