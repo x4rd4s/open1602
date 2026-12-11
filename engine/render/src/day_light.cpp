@@ -64,13 +64,10 @@ void night_lights(const sim::World& world, const WorldView& view, std::span<cons
                   sim::PlayerId player, std::vector<NightLight>& out) {
     out.clear();
     const std::int32_t tw = tile_width(view.zoom);
-    // The sides of a building that face the viewer (bits as BuildingFigure::trees), by view rotation.
-    constexpr std::array<std::uint8_t, 4> kFront{0b0011, 0b1001, 0b1100, 0b0110};
-    const std::uint8_t front = kFront[view.rotation & 3U];
     for (const BuildingFigure& f : figures) {
         if (f.role != BuildingFigureRole::Light || f.island >= world.islands().size() ||
-            (player != sim::kNoPlayer && !world.islands()[f.island].discovered_by(player)) || (f.trees & front) != 0) {
-            continue;  // a tree in front would light up instead of the windows behind it
+            (player != sim::kNoPlayer && !world.islands()[f.island].discovered_by(player))) {
+            continue;
         }
         const auto [x, y] = text_figure_point(view, f.x, f.y, f.z);
         // A small spot of light per lit window, so a town at night shows its houses one by one.

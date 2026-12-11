@@ -600,41 +600,6 @@ void attach_point(const sim::WorldIsland& island, const assets::BuildingType& b,
 
 }  // namespace
 
-namespace {
-
-/// The sides of the building at (x, y) with a tree on a tile just beside it, corners included
-/// (bit 0: +x, 1: +y, 2: -x, 3: -y).
-std::uint8_t trees_beside(const sim::IslandMap& map, const assets::BuildingTable& buildings, std::uint32_t x,
-                          std::uint32_t y, const assets::BuildingType& b, std::uint8_t rotation) {
-    std::uint32_t w = 0;
-    std::uint32_t h = 0;
-    sim::rotated_size(b, rotation, w, h);
-    const auto tree = [&](std::int64_t tx, std::int64_t ty) {
-        if (tx < 0 || ty < 0 || tx >= map.width() || ty >= map.height()) {
-            return false;
-        }
-        const sim::SubTile sub =
-            map.sub_tile(buildings, static_cast<std::uint32_t>(tx), static_cast<std::uint32_t>(ty));
-        return sub.building != nullptr && sub.building->kind == assets::kind::kForest;
-    };
-    const std::int64_t x0 = x;
-    const std::int64_t y0 = y;
-    const std::int64_t x1 = x0 + w;  // one past the building
-    const std::int64_t y1 = y0 + h;
-    std::uint32_t sides = 0;
-    for (std::int64_t ty = y0 - 1; ty <= y1; ++ty) {
-        sides |= tree(x1, ty) ? 1U : 0U;
-        sides |= tree(x0 - 1, ty) ? 4U : 0U;
-    }
-    for (std::int64_t tx = x0 - 1; tx <= x1; ++tx) {
-        sides |= tree(tx, y1) ? 2U : 0U;
-        sides |= tree(tx, y0 - 1) ? 8U : 0U;
-    }
-    return static_cast<std::uint8_t>(sides);
-}
-
-}  // namespace
-
 bool lit_at_night(const assets::BuildingType& b) noexcept {
     namespace prod = assets::prod;
     return b.prod_kind == prod::kHouse || b.prod_kind == prod::kMarket || b.prod_kind == prod::kKontor ||
@@ -706,7 +671,6 @@ void collect_island_building_figures(const sim::World& world, const assets::Buil
                     f.origin_x = static_cast<std::uint16_t>(x);
                     f.origin_y = static_cast<std::uint16_t>(y);
                     f.size = static_cast<std::uint8_t>(std::min<std::uint32_t>(std::max(b.size_x, b.size_y), 255));
-                    f.trees = trees_beside(map, buildings, x, y, b, cell.rotation);
                     out.push_back(f);
                 }
                 if (b.prod_kind == assets::prod::kMarket || b.prod_kind == assets::prod::kKontor ||
