@@ -95,7 +95,7 @@ TEST_CASE("day light: lights of the houses on discovered islands, not of worksho
     std::vector<render::NightLight> lights;
     render::night_lights(world, view, all, 0, lights);
     REQUIRE(lights.size() == 1);
-    const auto [x, y] = render::text_figure_point(view, 6.5, 6.5, 1.0);  // the house's middle, half way up
+    const auto [x, y] = render::text_figure_point(view, 6.5, 6.5, 0.5);  // the house's middle, a quarter up
     CHECK(lights[0].x == x);
     CHECK(lights[0].y == y);
     CHECK(lights[0].radius > 0);

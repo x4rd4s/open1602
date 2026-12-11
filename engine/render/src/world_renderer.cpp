@@ -665,7 +665,9 @@ void collect_island_building_figures(const sim::World& world, const assets::Buil
                     BuildingFigure f;
                     f.role = BuildingFigureRole::Light;
                     attach_point(island, b, x, y, cell.rotation, assets::FigureType{}, f.x, f.y);
-                    f.z = b.icon_height / 2.0;  // the windows, half way up
+                    // The windows: half way up, a house's on its ground floor (below the tree some
+                    // house pictures have in front).
+                    f.z = b.prod_kind == assets::prod::kHouse ? b.icon_height / 4.0 : b.icon_height / 2.0;
                     f.owner = cell.owner;
                     f.island = static_cast<std::uint16_t>(index);
                     f.origin_x = static_cast<std::uint16_t>(x);
