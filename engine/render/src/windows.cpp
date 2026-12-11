@@ -65,7 +65,9 @@ WindowRules WindowRules::for_zoom(std::uint32_t zoom) noexcept {
         rules.max_area = 15;
         rules.min_side = 1;
         rules.max_side = 6;
+        rules.min_black = 0;  // the smaller pictures blend the black away
     } else if (zoom >= 2) {
+        rules.min_black = 0;
         rules.min_area = 1;
         rules.max_area = 3;
         rules.min_side = 1;
@@ -140,13 +142,18 @@ std::vector<std::uint16_t> find_windows(std::span<const std::uint8_t> rgba, std:
         // The wall: the opaque pixels around the pane (8 neighbours). Around dark glass lighter than
         // it, around sunlit glass anything but glass.
         float glass_v = 0.0F;
+        std::size_t black = 0;
         std::size_t lit = 0;
         for (const std::size_t p : pane) {
             glass_v += px[p].v;
             lit += lit_glass(px[p]) ? 1U : 0U;
+            black += px[p].v <= rules.max_black_value ? 1U : 0U;
         }
         glass_v /= static_cast<float>(pane.size());
         const bool sunlit = lit * 2 > pane.size();
+        if (!sunlit && black < rules.min_black) {
+            continue;  // a gap in a slate roof or a shaded corner, not glass
+        }
         std::size_t wall = 0;
         std::size_t around = 0;
         const std::uint32_t bx0 = x0 > 0 ? x0 - 1 : 0;

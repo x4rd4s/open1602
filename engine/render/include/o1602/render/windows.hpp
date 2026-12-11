@@ -23,6 +23,8 @@ struct WindowRules {
     float max_dark_blue_value = 0.11F;  ///< or a little lighter if bluish
     float min_wall_contrast = 0.05F;    ///< the wall around dark glass: brighter by at least this much
     float min_wall_share = 0.75F;       ///< and most of the pixels around it are wall, not more glass or shadow
+    float max_black_value = 0.035F;     ///< the black core of dark glass (HSV value)
+    std::uint32_t min_black = 4;        ///< dark glass has this many core pixels: slate gaps are dark grey-blue
     std::uint32_t min_area = 4;         ///< pixels of one pane
     std::uint32_t max_area = 40;
     std::uint32_t min_side = 2;   ///< its width and height at least
