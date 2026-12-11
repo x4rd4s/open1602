@@ -103,35 +103,20 @@ TEST_CASE("day light: lights of the houses on discovered islands, not of worksho
     CHECK(lights.size() == 2);
 }
 
-TEST_CASE("day light: glows of a dense quarter share their light, a lone house shines fully") {
-    const assets::BuildingTable buildings = make_buildings();
-    const assets::FigureTable figures;
-    sim::World world{40, 40};
-    world.set_players({sim::Player{}});
-    sim::WorldIsland island{assets::IslandHeader{}, sim::IslandMap(16, 16), 5, 5};
-    for (std::int32_t y = 1; y <= 5; y += 2) {
-        for (std::int32_t x = 1; x <= 5; x += 2) {
-            REQUIRE(island.map.place(*buildings.by_id(20605), x, y, 0, 0, 0).ok());  // a 3x3 block of houses
+TEST_CASE("day light: overlapping glows share their light, a lone one shines fully") {
+    std::vector<render::NightLight> lights;
+    for (std::int32_t y = 0; y < 3; ++y) {
+        for (std::int32_t x = 0; x < 3; ++x) {
+            lights.push_back(render::NightLight{x * 20, y * 20, 30});  // a 3x3 block, overlapping
         }
     }
-    REQUIRE(island.map.place(*buildings.by_id(20605), 13, 13, 0, 0, 0).ok());  // one far away
-    island.discover(0);
-    REQUIRE(world.add_island(std::move(island)).ok());
-
-    const auto all = render::collect_building_figures(world, buildings, figures);
-    const render::WorldView view = render::fit_view(render::WorldView{}, world);
-    std::vector<render::NightLight> lights;
-    render::night_lights(world, view, all, 0, lights);
-    REQUIRE(lights.size() == 10);
+    lights.push_back(render::NightLight{1000, 1000, 30});  // one far away
     render::share_light(lights);
-    std::size_t lone = 0;
-    float centre = 1.0F;
     for (const render::NightLight& l : lights) {
         CHECK(l.weight > 0.0F);
         CHECK(l.weight <= 1.0F);
-        lone += l.weight == 1.0F ? 1 : 0;
-        centre = std::min(centre, l.weight);
     }
-    CHECK(lone == 1);      // only the far house shines fully
-    CHECK(centre < 0.7F);  // the block's middle house shares its light
+    CHECK(lights[9].weight == 1.0F);             // the far one shines fully
+    CHECK(lights[4].weight < 0.7F);              // the block's middle one shares its light
+    CHECK(lights[4].weight < lights[0].weight);  // more than a corner one
 }
