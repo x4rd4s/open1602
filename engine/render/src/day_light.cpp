@@ -73,20 +73,23 @@ void night_lights(const sim::World& world, const WorldView& view, std::span<cons
         // A house's glow reaches a little beyond its tile, a large building's further.
         out.push_back(NightLight{x, y, tw * (1 + f.size) * 2 / 5});
     }
+}
+
+void share_light(std::span<NightLight> lights) {
     // Added glows would run together into a bright patch over a town: each glow's share falls
-    // with how much its neighbours overlap it, so the sum stays near one glow's light.
-    std::vector<std::size_t> order(out.size());
+    // with how much its neighbours overlap it (gently, so every house keeps a visible spot).
+    std::vector<std::size_t> order(lights.size());
     std::iota(order.begin(), order.end(), std::size_t{0});
-    std::ranges::sort(order, {}, [&](std::size_t i) { return out[i].x; });
+    std::ranges::sort(order, {}, [&](std::size_t i) { return lights[i].x; });
     std::int32_t max_radius = 0;
-    for (const NightLight& l : out) {
+    for (const NightLight& l : lights) {
         max_radius = std::max(max_radius, l.radius);
     }
-    std::vector<float> overlap(out.size(), 0.0F);
+    std::vector<float> overlap(lights.size(), 0.0F);
     for (std::size_t a = 0; a < order.size(); ++a) {
-        const NightLight& p = out[order[a]];
+        const NightLight& p = lights[order[a]];
         for (std::size_t b = a + 1; b < order.size(); ++b) {
-            const NightLight& q = out[order[b]];
+            const NightLight& q = lights[order[b]];
             if (q.x - p.x >= p.radius + max_radius) {
                 break;  // sorted by x: no later glow reaches p
             }
@@ -99,8 +102,8 @@ void night_lights(const sim::World& world, const WorldView& view, std::span<cons
             }
         }
     }
-    for (std::size_t i = 0; i < out.size(); ++i) {
-        out[i].weight = 1.0F / (1.0F + overlap[i]);
+    for (std::size_t i = 0; i < lights.size(); ++i) {
+        lights[i].weight = 1.0F / std::sqrt(1.0F + overlap[i]);
     }
 }
 

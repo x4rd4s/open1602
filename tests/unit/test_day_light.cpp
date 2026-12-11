@@ -123,6 +123,7 @@ TEST_CASE("day light: glows of a dense quarter share their light, a lone house s
     std::vector<render::NightLight> lights;
     render::night_lights(world, view, all, 0, lights);
     REQUIRE(lights.size() == 10);
+    render::share_light(lights);
     std::size_t lone = 0;
     float centre = 1.0F;
     for (const render::NightLight& l : lights) {
@@ -132,5 +133,5 @@ TEST_CASE("day light: glows of a dense quarter share their light, a lone house s
         centre = std::min(centre, l.weight);
     }
     CHECK(lone == 1);      // only the far house shines fully
-    CHECK(centre < 0.5F);  // the block's middle house shares most of its light
+    CHECK(centre < 0.7F);  // the block's middle house shares its light
 }

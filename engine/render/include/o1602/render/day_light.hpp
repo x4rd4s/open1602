@@ -35,9 +35,12 @@ struct NightLight {
 };
 
 /// The glows of the lit buildings among `figures` (BuildingFigureRole::Light) on the islands
-/// `player` has discovered (all of them for a spectator, kNoPlayer), replacing `out`. Overlapping
-/// glows share their light, so a dense town stays about as bright as a single lit house.
+/// `player` has discovered (all of them for a spectator, kNoPlayer), replacing `out`.
 void night_lights(const sim::World& world, const WorldView& view, std::span<const BuildingFigure> figures,
                   sim::PlayerId player, std::vector<NightLight>& out);
+
+/// Sets the weights of `lights`: overlapping glows share their light, so a dense town does not
+/// add up to a bright patch, while a lone house shines fully.
+void share_light(std::span<NightLight> lights);
 
 }  // namespace o1602::render

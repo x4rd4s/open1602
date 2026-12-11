@@ -2523,11 +2523,21 @@ void MapViewer::draw_day_light() {
         std::int32_t h = 0;
         m_window->output_size(w, h);
         const double scale = m_camera.scale();
-        for (const render::NightLight& l : m_night_lights) {
+        const auto screen_at = [&](const render::NightLight& l) {
             double sx = 0.0;
             double sy = 0.0;
             m_camera.world_to_screen(l.x, l.y, sx, sy);
-            const double r = l.radius * scale;
+            return std::array<double, 3>{sx, sy, l.radius * scale};
+        };
+        // Only the glows on screen, and those beside it that overlap them, share their light.
+        std::erase_if(m_night_lights, [&](const render::NightLight& l) {
+            const auto [sx, sy, r] = screen_at(l);
+            const double reach = 3.0 * r;
+            return sx + reach < 0.0 || sy + reach < 0.0 || sx - reach > w || sy - reach > h;
+        });
+        render::share_light(m_night_lights);
+        for (const render::NightLight& l : m_night_lights) {
+            const auto [sx, sy, r] = screen_at(l);
             if (sx + r < 0.0 || sy + r < 0.0 || sx - r > w || sy - r > h) {
                 continue;  // off screen
             }
