@@ -30,6 +30,8 @@ public:
     bool begin(const RenderPlan& plan);
     /// Back to the screen and the canvas stretched onto it (nothing if begin() drew directly).
     void end();
+    /// Like end(), but the canvas is added to the screen, its colours times strength / 255: light.
+    void end_added(std::uint8_t strength);
 
     /// The texture goes (the render device was reset or lost; made again when needed).
     void release();
@@ -40,6 +42,8 @@ public:
     [[nodiscard]] bool used() const noexcept { return m_used; }
 
 private:
+    void finish(bool added, std::uint8_t strength);
+
     SDL_Renderer* m_renderer;
     SDL_Texture* m_texture = nullptr;
     std::int32_t m_width = 0;  ///< of the texture

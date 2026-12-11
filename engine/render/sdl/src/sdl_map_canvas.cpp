@@ -57,6 +57,14 @@ bool SdlMapCanvas::begin(const RenderPlan& plan) {
 }
 
 void SdlMapCanvas::end() {
+    finish(false, 255);
+}
+
+void SdlMapCanvas::end_added(std::uint8_t strength) {
+    finish(true, strength);
+}
+
+void SdlMapCanvas::finish(bool added, std::uint8_t strength) {
     if (!m_active) {
         return;
     }
@@ -66,6 +74,8 @@ void SdlMapCanvas::end() {
     const auto f = static_cast<float>(m_plan.dst_scale);
     const SDL_FRect dst{static_cast<float>(m_plan.dst_x), static_cast<float>(m_plan.dst_y),
                         static_cast<float>(m_plan.width) * f, static_cast<float>(m_plan.height) * f};
+    SDL_SetTextureBlendMode(m_texture, added ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_NONE);
+    SDL_SetTextureColorMod(m_texture, strength, strength, strength);
     SDL_RenderTexture(m_renderer, m_texture, &src, &dst);
     m_active = false;
 }

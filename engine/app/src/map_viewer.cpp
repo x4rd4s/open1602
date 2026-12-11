@@ -441,6 +441,8 @@ annokit::core::Result<std::unique_ptr<MapViewer>> MapViewer::create(const assets
     viewer->m_window = std::move(window).value();
     viewer->m_map_canvas = std::make_unique<render::SdlMapCanvas>(viewer->m_window->sdl_renderer());
     viewer->m_day_light = std::make_unique<render::SdlDayLight>(viewer->m_window->sdl_renderer());
+    viewer->m_light_canvas = std::make_unique<render::SdlMapCanvas>(viewer->m_window->sdl_renderer());
+    viewer->m_window_lights = annokit::core::environment_variable("O1602_WINDOW_LIGHTS").value_or("") == "1";
     viewer->m_weather = std::make_unique<render::SdlWeather>(viewer->m_window->sdl_renderer());
     viewer->m_software_renderer = viewer->m_window->renderer_name() == "software";
     viewer->load_cursors();
@@ -684,6 +686,9 @@ void MapViewer::start_preloading() {
     options.sprite_redirects = m_sprite_redirects;
     options.package_flags = m_package_flags;
     options.template_sprites = assets::tint_template_sprites(m_own_units, m_figures, m_own_ships);
+    if (m_window_lights) {
+        options.lit_sprites = render::lit_sprites(m_buildings);
+    }
     // The thread works on its own copies: nothing it reads changes under it.
     m_preloader = std::make_unique<render::GraphicsPreloader>(
         [game = m_game, palette = m_palette, banners = m_banners, figures = m_figures, options](
@@ -2030,7 +2035,7 @@ void MapViewer::render() {
         preview.restore();
         draw_map(*graphics);
         if (m_app_settings.display.day_night && !m_editor) {
-            draw_day_light();
+            draw_day_light(*graphics);
         }
         if (m_app_settings.display.precipitation && !m_editor) {
             draw_weather();
@@ -2511,11 +2516,21 @@ void MapViewer::draw_corner_info() {
     m_hud->draw_over_map(items);
 }
 
-void MapViewer::draw_day_light() {
+void MapViewer::draw_day_light(ZoomGraphics& graphics) {
     // The hour's light over the map; the interface drawn after it stays as it is.
     const std::uint64_t now = m_state->simulation.game_time_ms();
     const std::uint8_t glow = render::night_glow(now);
     m_screen_glows.clear();
+    if (glow > 0 && m_window_lights) {
+        m_day_light->draw(render::day_light(now), 0, m_screen_glows);
+        // The lit windows, hidden where something stands before them, drawn as the map was.
+        render::window_light_commands(m_commands, graphics.graphics.window_lights, m_light_commands);
+        if (m_light_canvas->begin(m_map_plan)) {
+            graphics.renderer->draw(m_light_commands, m_map_origin_x, m_map_origin_y, m_map_scale);
+            m_light_canvas->end_added(glow);
+        }
+        return;
+    }
     if (glow > 0) {
         const render::WorldView view = render::fit_view(m_camera.view(), m_state->world);
         render::night_lights(m_state->world, view, m_building_figures, m_local_player, m_night_lights);
@@ -2591,10 +2606,19 @@ void MapViewer::draw_map(ZoomGraphics& graphics) {
         if (m_map_canvas) {
             m_map_canvas->begin(render::RenderPlan{});  // nothing went through it this frame
         }
+        // The night's light goes through a canvas the size of the screen, drawn the same way.
+        m_map_plan = render::RenderPlan{false, 1, 0, 0, w, h, 0.0, 0.0, 1.0};
+        m_map_origin_x = ox;
+        m_map_origin_y = oy;
+        m_map_scale = m_camera.scale();
         m_sprites_drawn = graphics.renderer->draw(m_commands, ox, oy, m_camera.scale());
         m_batches_drawn = graphics.renderer->batches();
         return;
     }
+    m_map_plan = plan;
+    m_map_origin_x = plan.origin_x;
+    m_map_origin_y = plan.origin_y;
+    m_map_scale = plan.scale;
     m_sprites_drawn = graphics.renderer->draw(m_commands, plan.origin_x, plan.origin_y, plan.scale);
     m_batches_drawn = graphics.renderer->batches();
     m_map_canvas->end();
@@ -2735,6 +2759,7 @@ void MapViewer::recreate_renderer() {
     }
     m_video->release_texture();
     m_map_canvas->release();
+    m_light_canvas->release();
     m_day_light->release();
     if (auto status = m_window->recreate_renderer(); !status) {
         std::fprintf(stderr, "error: %s\n", status.error().message.c_str());
@@ -2747,6 +2772,7 @@ void MapViewer::recreate_renderer() {
     }
     m_video->set_renderer(renderer);
     m_map_canvas->set_renderer(renderer);
+    m_light_canvas->set_renderer(renderer);
     m_day_light->set_renderer(renderer);
     m_weather->set_renderer(renderer);
     m_software_renderer = m_window->renderer_name() == "software";
@@ -2769,6 +2795,7 @@ void MapViewer::reload_graphics() {
 
 void MapViewer::recreate_textures() {
     m_map_canvas->release();
+    m_light_canvas->release();
     m_day_light->release();
     reload_graphics();
     if (m_hud) {

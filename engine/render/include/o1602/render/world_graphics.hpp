@@ -27,6 +27,7 @@
 #include "o1602/render/sprite_atlas.hpp"
 #include "o1602/render/sprite_hit_mask.hpp"
 #include "o1602/render/unit_tint.hpp"
+#include "o1602/render/windows.hpp"
 
 namespace o1602::render {
 
@@ -67,6 +68,9 @@ struct GraphicsOptions {
     std::vector<std::pair<std::uint32_t, std::uint32_t>> ground_sprites{};
     /// The forest among them (forest_sprites): in winter its branches show through the snow.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> forest_sprites{};
+    /// The sprites of the buildings lit at night (lit_sprites): their lit windows join the atlas
+    /// (WorldGraphics::window_lights), found in the summer colours.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> lit_sprites{};
 };
 
 struct WorldGraphics {
@@ -92,6 +96,8 @@ struct WorldGraphics {
     Dither dither;
     /// The season the terrain is coloured for (GraphicsOptions::season).
     Season season = Season::Summer;
+    /// The lit windows of the terrain sprites (GraphicsOptions::lit_sprites).
+    WindowLightTable window_lights;
 
     [[nodiscard]] std::optional<std::uint32_t> sheet_base(assets::FigureSheet sheet) const noexcept {
         return base[static_cast<std::size_t>(sheet)];

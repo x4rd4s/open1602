@@ -760,7 +760,7 @@ private:
     /// scale that is no whole number.
     void draw_map(ZoomGraphics& graphics);
     /// Day and night over the map just drawn (m_day_light).
-    void draw_day_light();
+    void draw_day_light(ZoomGraphics& graphics);
     /// Rain or snow over the map just drawn (m_weather).
     void draw_weather();
     /// The season the map should show now (DisplaySettings::seasons; summer in the editor).
@@ -944,6 +944,16 @@ private:
     std::unique_ptr<render::SdlDayLight> m_day_light;
     std::vector<render::NightLight> m_night_lights;
     std::vector<render::ScreenGlow> m_screen_glows;
+    /// O1602_WINDOW_LIGHTS=1: the night's light comes from the lit windows (render::WindowLightSource),
+    /// drawn into m_light_canvas where draw_map drew the map, instead of the glows.
+    bool m_window_lights = false;
+    std::unique_ptr<render::SdlMapCanvas> m_light_canvas;
+    std::vector<render::DrawCommand> m_light_commands;
+    /// Where draw_map drew this frame's map: the canvas's plan, origin and scale.
+    render::RenderPlan m_map_plan;
+    double m_map_origin_x = 0.0;
+    double m_map_origin_y = 0.0;
+    double m_map_scale = 1.0;
     /// Rain and snow over the map (DisplaySettings::precipitation), with the scratch of its drops.
     std::unique_ptr<render::SdlWeather> m_weather;
     std::vector<render::ScreenDrop> m_drops;

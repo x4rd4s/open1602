@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The windows of the buildings' pictures (render::find_windows, lit_sprites).
 
+#include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 #include "../test_framework.hpp"
@@ -117,4 +119,133 @@ TEST_CASE("windows: a broken sprite finds none") {
     const auto ids = render::find_windows(short_rgba, 4, 4, render::WindowRules{}, count);
     CHECK(count == 0);
     CHECK(ids.size() == 16);
+}
+
+namespace {
+
+/// Sprite 0: a bare wall. Sprite 1: a wall with four panes.
+class House final : public render::SpriteSource {
+public:
+    House() {
+        m_windows.wall(0, 0, 24, 16);
+        m_windows.pane(3, 4, 2, 3);
+        m_windows.pane(10, 4, 2, 3);
+        m_windows.pane(3, 10, 3, 2);
+        m_windows.pane(16, 10, 2, 2);
+        m_bare.wall(0, 0, 24, 16);
+    }
+    [[nodiscard]] std::uint32_t count() const override { return 2; }
+    void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override {
+        width = 24;
+        height = 16;
+    }
+    bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
+        rgba = i == 0 ? m_bare.rgba : m_windows.rgba;
+        return true;
+    }
+
+private:
+    Sprite m_bare{24, 16};
+    Sprite m_windows{24, 16};
+};
+
+const std::uint8_t* pixel(const std::vector<std::uint8_t>& rgba, std::uint32_t width, std::uint32_t x,
+                          std::uint32_t y) {
+    return &rgba[(std::size_t{y} * width + x) * 4];
+}
+
+}  // namespace
+
+TEST_CASE("windows: the window lights are cut to the panes of the sprites that have some") {
+    const House house;
+    const render::WindowLightSource lights(house, {{0, 2}, {5, 3}}, render::WindowRules{});
+    REQUIRE(lights.count() == render::kWindowVariants);  // sprite 0 has no panes, 5.. are none
+    std::uint32_t w = 0;
+    std::uint32_t h = 0;
+    lights.size(0, w, h);
+    CHECK(w == 19);  // panes x 3..17, y 4..11, and two pixels around
+    CHECK(h == 12);
+    lights.size(render::kWindowVariants, w, h);
+    CHECK(w == 0);
+    const auto table = lights.table(50);
+    REQUIRE(table.size() == 1);
+    const render::WindowLight& l = table.at(1);
+    CHECK(l.first == 50);
+    CHECK(l.dx == 1);
+    CHECK(l.dy == -2);  // the box's bottom two rows above the sprite's
+}
+
+TEST_CASE("windows: lit panes glow warm, with a faint glow on the wall beside them") {
+    const House house;
+    const render::WindowLightSource lights(house, {{1, 1}}, render::WindowRules{});
+    REQUIRE(lights.count() == render::kWindowVariants);
+    std::vector<std::uint8_t> rgba;
+    bool any_lit = false;
+    std::vector<std::uint32_t> lit_panes;
+    for (std::uint32_t v = 0; v < render::kWindowVariants; ++v) {
+        REQUIRE(lights.pixels(v, rgba));
+        REQUIRE(rgba.size() == std::size_t{19} * 12 * 4);
+        // Box pixels of the first pane's top left (sprite 3,4) and of each pane.
+        std::uint32_t mask = 0;
+        const std::uint32_t panes[4][2] = {{2, 2}, {9, 2}, {2, 8}, {15, 8}};
+        for (std::uint32_t k = 0; k < 4; ++k) {
+            const std::uint8_t* p = pixel(rgba, 19, panes[k][0], panes[k][1]);
+            if (p[3] == 255) {
+                CHECK(p[0] == 255);
+                CHECK(p[1] == 206);
+                CHECK(p[2] == 122);
+                mask |= 1U << k;
+            } else {
+                CHECK(p[3] == 0);  // an unlit pane stays dark
+            }
+        }
+        lit_panes.push_back(mask);
+        if ((mask & 1U) != 0) {
+            any_lit = true;
+            CHECK(pixel(rgba, 19, 1, 3)[3] == 96);  // the wall one pixel left of the pane
+            CHECK(pixel(rgba, 19, 0, 3)[3] == 36);  // two pixels left
+        }
+        CHECK(pixel(rgba, 19, 9, 8)[3] == 0);  // wall far from every pane
+    }
+    CHECK(any_lit);
+    CHECK(std::adjacent_find(lit_panes.begin(), lit_panes.end(), std::not_equal_to<>()) != lit_panes.end());
+    CHECK(!lights.pixels(render::kWindowVariants, rgba));
+}
+
+TEST_CASE("windows: the night's light commands hide light behind sprites and add the lit windows") {
+    const House house;
+    const render::WindowLightSource lights(house, {{1, 1}}, render::WindowRules{});
+    const auto table = lights.table(50);
+    using Mode = render::DrawCommand::Mode;
+    std::vector<render::DrawCommand> map(5);
+    map[0].sprite = 1;
+    map[0].x = 100;
+    map[0].y = 200;
+    map[1].sprite = 1;
+    map[1].mode = Mode::Shadow;  // a figure's shadow casts none
+    map[2].sprite = render::DrawCommand::kOverlayDiamond;
+    map[3].sprite = 0;
+    map[3].mode = Mode::Translucent;
+    map[3].tint = assets::Rgba{255, 255, 255, 128};
+    map[4].sprite = 1;
+    map[4].mode = Mode::Dimmed;
+    map[4].cut_bottom = 5;
+    std::vector<render::DrawCommand> out{render::DrawCommand{}};
+    render::window_light_commands(map, table, out);
+    REQUIRE(out.size() == 5);
+    CHECK(out[0].mode == Mode::Shadow);
+    CHECK(out[0].sprite == 1);
+    CHECK(out[0].tint.a == 255);
+    CHECK(out[0].tint.r == 0);
+    CHECK(out[1].mode == Mode::Normal);
+    CHECK(out[1].sprite >= 50);
+    CHECK(out[1].sprite < 50 + render::kWindowVariants);
+    CHECK(out[1].x == 101);
+    CHECK(out[1].y == 198);
+    CHECK(out[2].mode == Mode::Shadow);  // smoke hides the light only as much as it is opaque
+    CHECK(out[2].sprite == 0);
+    CHECK(out[2].tint.a == 128);
+    CHECK(out[3].mode == Mode::Shadow);
+    CHECK(out[4].mode == Mode::Normal);
+    CHECK(out[4].cut_bottom == 0);
 }
