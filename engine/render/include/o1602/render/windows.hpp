@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The windows of the buildings' pictures (Open1602): small dark panes of glass set in a lighter
-// wall, found in the sprites themselves when the graphics are loaded, so that at night only the
-// windows light up (DisplaySettings::day_night).
+// The windows of the buildings' pictures (Open1602): small panes of glass, near black or (on a
+// sunlit side) clear blue, set in a wall, found in the sprites themselves when the graphics are
+// loaded, so that at night only the windows light up (DisplaySettings::day_night).
 #pragma once
 
 #include <cstdint>
@@ -16,13 +16,15 @@ namespace o1602::render {
 
 /// What a window looks like in a sprite of one zoom level.
 struct WindowRules {
-    float max_value = 0.42F;          ///< the glass: at most this bright (HSV value, 0 .. 1)
-    float max_saturation = 0.45F;     ///< and grey, unless bluish
-    float min_wall_contrast = 0.15F;  ///< the wall around it: brighter by at least this much on average
-    float min_wall_share = 0.75F;     ///< and most of the pixels around it are wall, not more glass or shadow
-    std::uint32_t min_area = 2;       ///< pixels of one pane
+    float max_dark_value = 0.075F;      ///< the glass: near black (HSV value, 0 .. 1), any hue
+    float max_dark_blue_value = 0.11F;  ///< or a little lighter if bluish
+    float min_wall_contrast = 0.05F;    ///< the wall around dark glass: brighter by at least this much
+    float min_wall_share = 0.75F;       ///< and most of the pixels around it are wall, not more glass or shadow
+    std::uint32_t min_area = 4;         ///< pixels of one pane
     std::uint32_t max_area = 40;
-    std::uint32_t max_side = 8;  ///< its width and height at most
+    std::uint32_t min_side = 2;   ///< its width and height at least
+    std::uint32_t max_side = 12;  ///< and at most
+    float min_fill = 0.6F;        ///< share of its bounding box it fills: a pane, not scattered specks
 
     /// The rules for zoom level `zoom` (0: the largest pictures, 1: half, 2: a quarter).
     [[nodiscard]] static WindowRules for_zoom(std::uint32_t zoom) noexcept;

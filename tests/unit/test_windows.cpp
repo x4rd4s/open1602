@@ -32,7 +32,7 @@ struct Sprite {
         }
     }
     void wall(std::uint32_t x, std::uint32_t y, std::uint32_t w, std::uint32_t h) { fill(x, y, w, h, 205, 182, 140); }
-    void pane(std::uint32_t x, std::uint32_t y, std::uint32_t w, std::uint32_t h) { fill(x, y, w, h, 52, 58, 74); }
+    void pane(std::uint32_t x, std::uint32_t y, std::uint32_t w, std::uint32_t h) { fill(x, y, w, h, 0, 4, 4); }
     [[nodiscard]] std::uint16_t at(const std::vector<std::uint16_t>& ids, std::uint32_t x, std::uint32_t y) const {
         return ids[std::size_t{y} * width + x];
     }
@@ -61,14 +61,30 @@ TEST_CASE("windows: trees, roof shade, shadows and outlines are no windows") {
     s.wall(1, 1, 30, 18);
     s.fill(3, 3, 2, 2, 24, 82, 28);    // a dark green leaf: no glass
     s.fill(8, 3, 2, 2, 110, 30, 22);   // a dark red roof shade
-    s.fill(14, 3, 10, 8, 40, 40, 46);  // a big shadow: too large for a pane
+    s.fill(14, 3, 10, 8, 40, 40, 46);  // a grey shade: no glass
     s.pane(1, 14, 2, 2);               // glass at the transparent outline
-    s.fill(26, 12, 4, 6, 92, 62, 36);  // a dark timber patch ...
-    s.pane(27, 14, 2, 2);              // ... with a pane in it: no wall around it
+    s.fill(17, 12, 13, 6, 0, 8, 8);    // a black shadow: too large for a pane ...
+    s.pane(20, 14, 2, 2);              // ... and a pane in it is part of it
+    s.pane(4, 8, 1, 1);                // scattered black specks of a slate roof
+    s.pane(5, 9, 1, 1);
+    s.pane(6, 10, 1, 1);
+    s.pane(7, 11, 1, 1);
     std::uint16_t count = 0;
     const auto ids = render::find_windows(s.rgba, s.width, s.height, render::WindowRules{}, count);
     CHECK(count == 0);
     CHECK(s.at(ids, 3, 3) == 0);
+}
+
+TEST_CASE("windows: the blue panes of a sunlit side are windows, a blue awning is none") {
+    Sprite s(24, 12);
+    s.fill(0, 0, 24, 12, 140, 70, 30);  // timber frame
+    s.fill(3, 3, 2, 4, 34, 126, 176);   // clear blue glass
+    s.fill(12, 3, 6, 2, 0, 92, 138);    // a fully saturated awning
+    std::uint16_t count = 0;
+    const auto ids = render::find_windows(s.rgba, s.width, s.height, render::WindowRules{}, count);
+    CHECK(count == 1);
+    CHECK(s.at(ids, 4, 5) == 1);
+    CHECK(s.at(ids, 13, 3) == 0);
 }
 
 TEST_CASE("windows: a pane cut by the sprite's edge is still one") {

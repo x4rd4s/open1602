@@ -39,10 +39,21 @@ Pixel pixel_at(std::span<const std::uint8_t> rgba, std::size_t p) noexcept {
     return out;
 }
 
-/// Dark glass: grey or bluish, not the dark green of a tree or the dark red of a roof's shade.
+bool in_hue(const Pixel& p, float lo, float hi) noexcept {
+    return p.h >= lo && p.h <= hi;
+}
+
+/// Sunlit glass: the clear blue of the panes on a building's light side. Not the fully saturated
+/// blue of awnings and flags.
+bool lit_glass(const Pixel& p) noexcept {
+    return p.opaque && in_hue(p, 195.0F, 225.0F) && p.s >= 0.6F && p.s <= 0.9F && p.v >= 0.3F && p.v <= 0.8F;
+}
+
+/// Glass: near black, a little lighter if bluish (the smaller pictures blend it), or sunlit blue.
+/// Lighter greys are no glass: shaded walls, slate roofs and stone have them too.
 bool glass(const Pixel& p, const WindowRules& rules) noexcept {
-    const bool bluish = p.h >= 180.0F && p.h <= 260.0F;
-    return p.opaque && p.v <= rules.max_value && (p.s <= rules.max_saturation || bluish);
+    return p.opaque && (p.v <= rules.max_dark_value ||
+                        (p.v <= rules.max_dark_blue_value && in_hue(p, 140.0F, 260.0F)) || lit_glass(p));
 }
 
 }  // namespace
@@ -50,12 +61,14 @@ bool glass(const Pixel& p, const WindowRules& rules) noexcept {
 WindowRules WindowRules::for_zoom(std::uint32_t zoom) noexcept {
     WindowRules rules;
     if (zoom == 1) {
-        rules.min_area = 1;
-        rules.max_area = 12;
-        rules.max_side = 4;
+        rules.min_area = 2;
+        rules.max_area = 15;
+        rules.min_side = 1;
+        rules.max_side = 6;
     } else if (zoom >= 2) {
         rules.min_area = 1;
         rules.max_area = 3;
+        rules.min_side = 1;
         rules.max_side = 2;
     }
     return rules;
@@ -117,16 +130,23 @@ std::vector<std::uint16_t> find_windows(std::span<const std::uint8_t> rgba, std:
                 }
             }
         }
-        if (torn || pane.size() < rules.min_area || pane.size() > rules.max_area || x1 - x0 + 1 > rules.max_side ||
-            y1 - y0 + 1 > rules.max_side) {
+        const std::uint32_t w = x1 - x0 + 1;
+        const std::uint32_t h = y1 - y0 + 1;
+        if (torn || pane.size() < rules.min_area || pane.size() > rules.max_area || std::min(w, h) < rules.min_side ||
+            std::max(w, h) > rules.max_side ||
+            static_cast<float>(pane.size()) < rules.min_fill * static_cast<float>(w * h)) {
             continue;
         }
-        // The wall: the opaque pixels around the pane (8 neighbours), lighter than the glass.
+        // The wall: the opaque pixels around the pane (8 neighbours). Around dark glass lighter than
+        // it, around sunlit glass anything but glass.
         float glass_v = 0.0F;
+        std::size_t lit = 0;
         for (const std::size_t p : pane) {
             glass_v += px[p].v;
+            lit += lit_glass(px[p]) ? 1U : 0U;
         }
         glass_v /= static_cast<float>(pane.size());
+        const bool sunlit = lit * 2 > pane.size();
         std::size_t wall = 0;
         std::size_t around = 0;
         const std::uint32_t bx0 = x0 > 0 ? x0 - 1 : 0;
@@ -140,7 +160,8 @@ std::vector<std::uint16_t> find_windows(std::span<const std::uint8_t> rgba, std:
                     continue;  // the pane itself
                 }
                 ++around;
-                if (px[q].opaque && px[q].v >= glass_v + rules.min_wall_contrast) {
+                if (sunlit ? px[q].opaque && !glass(px[q], rules)
+                           : px[q].opaque && px[q].v >= glass_v + rules.min_wall_contrast) {
                     ++wall;
                 }
             }
