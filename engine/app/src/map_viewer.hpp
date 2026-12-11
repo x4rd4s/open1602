@@ -940,13 +940,9 @@ private:
     std::unique_ptr<annokit::platform::Window> m_window;
     /// The map at a scale that is no whole number (after the window, before SDL quits).
     std::unique_ptr<render::SdlMapCanvas> m_map_canvas;
-    /// Day and night over the map (DisplaySettings::day_night), with the scratch of its glows.
+    /// Day and night over the map (DisplaySettings::day_night).
     std::unique_ptr<render::SdlDayLight> m_day_light;
-    std::vector<render::NightLight> m_night_lights;
-    std::vector<render::ScreenGlow> m_screen_glows;
-    /// O1602_WINDOW_LIGHTS=1: the night's light comes from the lit windows (render::WindowLightSource),
-    /// drawn into m_light_canvas where draw_map drew the map, instead of the glows.
-    bool m_window_lights = false;
+    /// The lit windows at night (render::WindowLightSource), drawn into it where draw_map drew the map.
     std::unique_ptr<render::SdlMapCanvas> m_light_canvas;
     std::vector<render::DrawCommand> m_light_commands;
     /// Where draw_map drew this frame's map: the canvas's plan, origin and scale.

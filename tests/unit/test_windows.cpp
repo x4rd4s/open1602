@@ -246,7 +246,7 @@ TEST_CASE("windows: the night's light commands hide light behind sprites and add
     map[4].mode = Mode::Dimmed;
     map[4].cut_bottom = 5;
     std::vector<render::DrawCommand> out{render::DrawCommand{}};
-    render::window_light_commands(map, table, out);
+    render::window_light_commands(map, table, 255, out);
     REQUIRE(out.size() == 5);
     CHECK(out[0].mode == Mode::Shadow);
     CHECK(out[0].sprite == 1);
@@ -263,4 +263,34 @@ TEST_CASE("windows: the night's light commands hide light behind sprites and add
     CHECK(out[3].mode == Mode::Shadow);
     CHECK(out[4].mode == Mode::Normal);
     CHECK(out[4].cut_bottom == 0);
+}
+
+TEST_CASE("windows: the houses light up one after another in the evening, all at night") {
+    const House house;
+    const render::WindowLightSource lights(house, {{1, 1}}, render::WindowRules{});
+    const auto table = lights.table(50);
+    std::vector<render::DrawCommand> map;
+    for (std::int32_t i = 0; i < 200; ++i) {
+        render::DrawCommand c;
+        c.sprite = 1;
+        c.x = (i % 20) * 64;
+        c.y = (i / 20) * 32;
+        map.push_back(c);
+    }
+    std::vector<render::DrawCommand> out;
+    const auto lit = [&](std::uint8_t glow) {
+        render::window_light_commands(map, table, glow, out);
+        return out.size() - map.size();  // one shape per sprite, the rest are windows
+    };
+    CHECK(lit(0) == 0);
+    const std::size_t early = lit(40);
+    const std::size_t later = lit(120);
+    CHECK(early > 0);
+    CHECK(early < later);
+    CHECK(later < 200);
+    CHECK(lit(200) == 200);
+    CHECK(lit(255) == 200);
+    CHECK(render::window_light_strength(0) == 0);
+    CHECK(render::window_light_strength(40) == 80);
+    CHECK(render::window_light_strength(200) == 255);
 }

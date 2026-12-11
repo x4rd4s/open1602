@@ -442,7 +442,6 @@ annokit::core::Result<std::unique_ptr<MapViewer>> MapViewer::create(const assets
     viewer->m_map_canvas = std::make_unique<render::SdlMapCanvas>(viewer->m_window->sdl_renderer());
     viewer->m_day_light = std::make_unique<render::SdlDayLight>(viewer->m_window->sdl_renderer());
     viewer->m_light_canvas = std::make_unique<render::SdlMapCanvas>(viewer->m_window->sdl_renderer());
-    viewer->m_window_lights = annokit::core::environment_variable("O1602_WINDOW_LIGHTS").value_or("") == "1";
     viewer->m_weather = std::make_unique<render::SdlWeather>(viewer->m_window->sdl_renderer());
     viewer->m_software_renderer = viewer->m_window->renderer_name() == "software";
     viewer->load_cursors();
@@ -686,7 +685,7 @@ void MapViewer::start_preloading() {
     options.sprite_redirects = m_sprite_redirects;
     options.package_flags = m_package_flags;
     options.template_sprites = assets::tint_template_sprites(m_own_units, m_figures, m_own_ships);
-    if (m_window_lights) {
+    if (m_app_settings.display.day_night) {
         options.lit_sprites = render::lit_sprites(m_buildings);
     }
     // The thread works on its own copies: nothing it reads changes under it.
@@ -2517,50 +2516,19 @@ void MapViewer::draw_corner_info() {
 }
 
 void MapViewer::draw_day_light(ZoomGraphics& graphics) {
-    // The hour's light over the map; the interface drawn after it stays as it is.
+    // The hour's light over the map, then the lit windows, hidden where something stands before
+    // them, drawn as the map was; the interface drawn after it stays as it is.
     const std::uint64_t now = m_state->simulation.game_time_ms();
+    m_day_light->draw(render::day_light(now));
     const std::uint8_t glow = render::night_glow(now);
-    m_screen_glows.clear();
-    if (glow > 0 && m_window_lights) {
-        m_day_light->draw(render::day_light(now), 0, m_screen_glows);
-        // The lit windows, hidden where something stands before them, drawn as the map was.
-        render::window_light_commands(m_commands, graphics.graphics.window_lights, m_light_commands);
-        if (m_light_canvas->begin(m_map_plan)) {
-            graphics.renderer->draw(m_light_commands, m_map_origin_x, m_map_origin_y, m_map_scale);
-            m_light_canvas->end_added(glow);
-        }
+    if (glow == 0) {
         return;
     }
-    if (glow > 0) {
-        const render::WorldView view = render::fit_view(m_camera.view(), m_state->world);
-        render::night_lights(m_state->world, view, m_building_figures, m_local_player, m_night_lights);
-        std::int32_t w = 0;
-        std::int32_t h = 0;
-        m_window->output_size(w, h);
-        const double scale = m_camera.scale();
-        const auto screen_at = [&](const render::NightLight& l) {
-            double sx = 0.0;
-            double sy = 0.0;
-            m_camera.world_to_screen(l.x, l.y, sx, sy);
-            return std::array<double, 3>{sx, sy, l.radius * scale};
-        };
-        // Only the glows on screen, and those beside it that overlap them, share their light.
-        std::erase_if(m_night_lights, [&](const render::NightLight& l) {
-            const auto [sx, sy, r] = screen_at(l);
-            const double reach = 3.0 * r;
-            return sx + reach < 0.0 || sy + reach < 0.0 || sx - reach > w || sy - reach > h;
-        });
-        render::share_light(m_night_lights);
-        for (const render::NightLight& l : m_night_lights) {
-            const auto [sx, sy, r] = screen_at(l);
-            if (sx + r < 0.0 || sy + r < 0.0 || sx - r > w || sy - r > h) {
-                continue;  // off screen
-            }
-            m_screen_glows.push_back(
-                render::ScreenGlow{static_cast<float>(sx), static_cast<float>(sy), static_cast<float>(r), l.weight});
-        }
+    render::window_light_commands(m_commands, graphics.graphics.window_lights, glow, m_light_commands);
+    if (m_light_canvas->begin(m_map_plan)) {
+        graphics.renderer->draw(m_light_commands, m_map_origin_x, m_map_origin_y, m_map_scale);
+        m_light_canvas->end_added(render::window_light_strength(glow));
     }
-    m_day_light->draw(render::day_light(now), glow, m_screen_glows);
 }
 
 void MapViewer::draw_weather() {
@@ -2676,8 +2644,8 @@ void MapViewer::apply_display(const DisplaySettings& display) {
     if (m_sound) {
         m_sound->set_offscreen_orders(display.offscreen_orders);
     }
-    if (display.classic_graphics != before.classic_graphics) {
-        // The dithered sheets are only in the atlas while they are used.
+    if (display.classic_graphics != before.classic_graphics || display.day_night != before.day_night) {
+        // The dithered sheets and the lit windows are only in the atlas while they are used.
         start_preloading();
         reload_graphics();
     }
@@ -2760,7 +2728,6 @@ void MapViewer::recreate_renderer() {
     m_video->release_texture();
     m_map_canvas->release();
     m_light_canvas->release();
-    m_day_light->release();
     if (auto status = m_window->recreate_renderer(); !status) {
         std::fprintf(stderr, "error: %s\n", status.error().message.c_str());
         m_running = false;
@@ -2796,7 +2763,6 @@ void MapViewer::reload_graphics() {
 void MapViewer::recreate_textures() {
     m_map_canvas->release();
     m_light_canvas->release();
-    m_day_light->release();
     reload_graphics();
     if (m_hud) {
         m_hud->release_textures();

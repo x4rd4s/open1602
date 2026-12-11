@@ -90,10 +90,17 @@ private:
     std::vector<Box> m_boxes;
 };
 
-/// The map's commands drawn for the night's light: every sprite as a black shape (it hides the
-/// light behind it), then the lit windows of a lit building's sprite over it, in one of its
-/// pictures chosen by its place. Figure shadows and overlays cast none.
-void window_light_commands(std::span<const DrawCommand> map, const WindowLightTable& table,
+/// The map's commands drawn for the night's light at strength `glow` (night_glow): every sprite
+/// as a black shape (it hides the light behind it), then the lit windows of a lit building's
+/// sprite over it, in one of its pictures chosen by its place. The windows light up one after
+/// another as `glow` rises in the evening and go out so in the morning; at full night all are lit.
+/// Figure shadows and overlays cast none.
+void window_light_commands(std::span<const DrawCommand> map, const WindowLightTable& table, std::uint8_t glow,
                            std::vector<DrawCommand>& out);
+
+/// How brightly the lit windows shine at `glow`: soon at full strength, since few are lit yet.
+[[nodiscard]] constexpr std::uint8_t window_light_strength(std::uint8_t glow) noexcept {
+    return static_cast<std::uint8_t>(glow >= 128 ? 255 : glow * 2);
+}
 
 }  // namespace o1602::render

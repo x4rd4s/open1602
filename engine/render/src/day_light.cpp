@@ -3,9 +3,7 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstddef>
-#include <numeric>
 
 namespace o1602::render {
 
@@ -58,53 +56,6 @@ std::uint8_t night_glow(std::uint64_t game_time_ms) noexcept {
     constexpr std::uint32_t kNight = 130;
     const std::uint32_t g = std::max<std::uint32_t>(day_light(game_time_ms).g, kNight);
     return static_cast<std::uint8_t>((kDay - g) * 255 / (kDay - kNight));
-}
-
-void night_lights(const sim::World& world, const WorldView& view, std::span<const BuildingFigure> figures,
-                  sim::PlayerId player, std::vector<NightLight>& out) {
-    out.clear();
-    const std::int32_t tw = tile_width(view.zoom);
-    for (const BuildingFigure& f : figures) {
-        if (f.role != BuildingFigureRole::Light || f.island >= world.islands().size() ||
-            (player != sim::kNoPlayer && !world.islands()[f.island].discovered_by(player))) {
-            continue;
-        }
-        const auto [x, y] = text_figure_point(view, f.x, f.y, f.z);
-        // A small spot of light per lit window, so a town at night shows its houses one by one.
-        out.push_back(NightLight{x, y, tw * (1 + f.size) / 5});
-    }
-}
-
-void share_light(std::span<NightLight> lights) {
-    // Added glows would run together into a bright patch over a town: each glow's share falls
-    // with how much its neighbours overlap it (gently, so every house keeps a visible spot).
-    std::vector<std::size_t> order(lights.size());
-    std::iota(order.begin(), order.end(), std::size_t{0});
-    std::ranges::sort(order, {}, [&](std::size_t i) { return lights[i].x; });
-    std::int32_t max_radius = 0;
-    for (const NightLight& l : lights) {
-        max_radius = std::max(max_radius, l.radius);
-    }
-    std::vector<float> overlap(lights.size(), 0.0F);
-    for (std::size_t a = 0; a < order.size(); ++a) {
-        const NightLight& p = lights[order[a]];
-        for (std::size_t b = a + 1; b < order.size(); ++b) {
-            const NightLight& q = lights[order[b]];
-            if (q.x - p.x >= p.radius + max_radius) {
-                break;  // sorted by x: no later glow reaches p
-            }
-            const float reach = static_cast<float>(p.radius + q.radius);
-            const float d = std::hypot(static_cast<float>(q.x - p.x), static_cast<float>(q.y - p.y));
-            if (d < reach) {
-                const float shared = 1.0F - d / reach;
-                overlap[order[a]] += shared;
-                overlap[order[b]] += shared;
-            }
-        }
-    }
-    for (std::size_t i = 0; i < lights.size(); ++i) {
-        lights[i].weight = 1.0F / std::sqrt(1.0F + overlap[i]);
-    }
 }
 
 }  // namespace o1602::render

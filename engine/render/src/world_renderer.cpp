@@ -661,20 +661,6 @@ void collect_island_building_figures(const sim::World& world, const assets::Buil
                     f.origin_y = static_cast<std::uint16_t>(y);
                     out.push_back(f);
                 };
-                if (lit_at_night(b)) {
-                    BuildingFigure f;
-                    f.role = BuildingFigureRole::Light;
-                    attach_point(island, b, x, y, cell.rotation, assets::FigureType{}, f.x, f.y);
-                    // The windows: half way up, a house's on its ground floor (below the tree some
-                    // house pictures have in front).
-                    f.z = b.prod_kind == assets::prod::kHouse ? b.icon_height / 4.0 : b.icon_height / 2.0;
-                    f.owner = cell.owner;
-                    f.island = static_cast<std::uint16_t>(index);
-                    f.origin_x = static_cast<std::uint16_t>(x);
-                    f.origin_y = static_cast<std::uint16_t>(y);
-                    f.size = static_cast<std::uint8_t>(std::min<std::uint32_t>(std::max(b.size_x, b.size_y), 255));
-                    out.push_back(f);
-                }
                 if (b.prod_kind == assets::prod::kMarket || b.prod_kind == assets::prod::kKontor ||
                     b.prod_kind == assets::prod::kTower) {
                     add(BuildingFigureRole::Flag, b.attached_figures[0]);
@@ -772,8 +758,6 @@ bool building_figure_sprites(const BuildingFigure& figure, const sim::World& wor
     double z = figure.z;
     c = DrawCommand{};
     switch (figure.role) {
-        case BuildingFigureRole::Light:
-            return false;  // drawn over the map by night (day_light.hpp)
         case BuildingFigureRole::Flag: {
             // Flag figures have one 8-frame ANIM per original colour (FAHNEMARKT: AnimOffs 0, 8, ...
             // 40 = the same sprites as the ship flags), so the banner's flag images are used directly.
@@ -1339,7 +1323,7 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
         if (layers.building_figures != nullptr) {
             for (const BuildingFigure& bf : *layers.building_figures) {
                 // A known deposit stays in the fog of war; building_figure_sprites keeps it off the unexplored.
-                if (bf.role == BuildingFigureRole::Light || !near_view(bf.x, bf.y, bf.z) ||
+                if (!near_view(bf.x, bf.y, bf.z) ||
                     (bf.role != BuildingFigureRole::Deposit && unseen(bf.owner, bf.x, bf.y))) {
                     continue;
                 }

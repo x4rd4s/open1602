@@ -202,6 +202,8 @@ std::uint32_t mix(std::uint32_t x) noexcept {
 constexpr std::uint32_t kHalo = 2;  ///< pixels of the faint glow on the wall around a lit pane
 /// Share of the panes lit in each picture.
 constexpr std::array<float, kWindowVariants> kLitShare{0.55F, 0.75F, 0.9F};
+/// The night_glow by which every window is lit; the first light up at 1.
+constexpr std::uint32_t kLastLit = 200;
 
 }  // namespace
 
@@ -327,7 +329,7 @@ WindowLightTable WindowLightSource::table(std::uint32_t base) const {
     return out;
 }
 
-void window_light_commands(std::span<const DrawCommand> map, const WindowLightTable& table,
+void window_light_commands(std::span<const DrawCommand> map, const WindowLightTable& table, std::uint8_t glow,
                            std::vector<DrawCommand>& out) {
     out.clear();
     for (const DrawCommand& c : map) {
@@ -346,12 +348,15 @@ void window_light_commands(std::span<const DrawCommand> map, const WindowLightTa
         if (it == table.end()) {
             continue;
         }
+        const std::uint32_t place =
+            mix(static_cast<std::uint32_t>(c.x) * 73856093U ^ static_cast<std::uint32_t>(c.y) * 19349663U);
+        if (glow < 1 + (place >> 8U) % kLastLit) {
+            continue;  // not lit yet in the evening, or out already in the morning
+        }
         DrawCommand light = c;
         light.mode = DrawCommand::Mode::Normal;
         light.cut_bottom = 0;
-        light.sprite = it->second.first +
-                       mix(static_cast<std::uint32_t>(c.x) * 73856093U ^ static_cast<std::uint32_t>(c.y) * 19349663U) %
-                           kWindowVariants;
+        light.sprite = it->second.first + place % kWindowVariants;
         light.x = c.x + it->second.dx;
         light.y = c.y + it->second.dy;
         out.push_back(light);

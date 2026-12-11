@@ -388,8 +388,7 @@ TEST_CASE("world renderer: warehouse flags in the owner's colour") {
     REQUIRE(island.map.place(*buildings->by_id(22102), 7, 7, 0, 0, 1).ok());  // no Rauchfignr
     REQUIRE(world.add_island(std::move(island)).ok());
 
-    auto flags = render::collect_building_figures(world, *buildings, *figures);
-    std::erase_if(flags, [](const auto& f) { return f.role == render::BuildingFigureRole::Light; });  // the windows
+    const auto flags = render::collect_building_figures(world, *buildings, *figures);
     REQUIRE(flags.size() == 2);
     // Centre of the footprint plus Fahnoffs turned with the building.
     CHECK(flags[0].x == 7.5);  // 5 + 1 + 2/2 + 0.5
