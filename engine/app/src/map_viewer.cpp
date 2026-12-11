@@ -441,6 +441,7 @@ annokit::core::Result<std::unique_ptr<MapViewer>> MapViewer::create(const assets
     viewer->m_window = std::move(window).value();
     viewer->m_map_canvas = std::make_unique<render::SdlMapCanvas>(viewer->m_window->sdl_renderer());
     viewer->m_day_light = std::make_unique<render::SdlDayLight>(viewer->m_window->sdl_renderer());
+    viewer->m_weather = std::make_unique<render::SdlWeather>(viewer->m_window->sdl_renderer());
     viewer->m_software_renderer = viewer->m_window->renderer_name() == "software";
     viewer->load_cursors();
     // The viewer's own copy: GameSound keeps a pointer, and `game` may be a temporary (UI-15).
@@ -2031,6 +2032,9 @@ void MapViewer::render() {
         if (m_app_settings.display.day_night && !m_editor) {
             draw_day_light();
         }
+        if (m_app_settings.display.precipitation && !m_editor) {
+            draw_weather();
+        }
         draw_unit_arms();
         draw_editor_marks();
         draw_stock_notes();
@@ -2534,6 +2538,18 @@ void MapViewer::draw_day_light() {
     m_day_light->draw(render::day_light(now), glow, m_screen_glows);
 }
 
+void MapViewer::draw_weather() {
+    // Whether it rains comes from the game time (the same for every player), the drops' fall from
+    // the real time, so they keep falling while the game is paused.
+    const float strength = render::precipitation(m_state->simulation.game_time_ms());
+    const bool snow = wanted_season() == render::Season::Winter;
+    std::int32_t w = 0;
+    std::int32_t h = 0;
+    m_window->output_size(w, h);
+    render::falling_drops(strength, snow, annokit::platform::real_ticks_ms(), w, h, m_drops);
+    m_weather->draw(strength, snow, m_drops);
+}
+
 void MapViewer::draw_map(ZoomGraphics& graphics) {
     // The canvas costs what is drawn into it: at most twice the window's pixels (and 16 million)
     // keeps weak GPUs fluent; just above a whole scale that means the scale below, stretched a
@@ -2718,6 +2734,7 @@ void MapViewer::recreate_renderer() {
     m_video->set_renderer(renderer);
     m_map_canvas->set_renderer(renderer);
     m_day_light->set_renderer(renderer);
+    m_weather->set_renderer(renderer);
     m_software_renderer = m_window->renderer_name() == "software";
     std::fprintf(stderr, "renderer: %s\n", m_window->renderer_name().c_str());
     reload_graphics();

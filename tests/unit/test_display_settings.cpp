@@ -34,6 +34,7 @@ TEST_CASE("display settings: written to settings.cfg and read back") {
     s.display.classic_graphics = true;
     s.display.day_night = true;
     s.display.seasons = true;
+    s.display.precipitation = true;
     s.display.autosave_minutes = 30;
     const std::string text = app::write_settings(s);
     CHECK(text.find("display.window = 1600x900\n") != std::string::npos);
@@ -60,6 +61,7 @@ TEST_CASE("display settings: written to settings.cfg and read back") {
     CHECK(!none.display.classic_graphics);                       // Open1602's look
     CHECK(!none.display.day_night);                              // always day, as in the original
     CHECK(!none.display.seasons);                                // always summer, as in the original
+    CHECK(!none.display.precipitation);                          // always dry, as in the original
     CHECK(none.display.autosave_minutes == app::kAutosaveDefault);
 }
 
@@ -187,6 +189,9 @@ TEST_CASE("display menu: each row chooses its next value") {
     CHECK(app::DisplayMenu::value_text(model, Item::Seasons) == "off");
     CHECK(app::DisplayMenu::choose_next(model, Item::Seasons));
     CHECK(model.settings.seasons);
+    CHECK(app::DisplayMenu::value_text(model, Item::Precipitation) == "off");
+    CHECK(app::DisplayMenu::choose_next(model, Item::Precipitation));
+    CHECK(model.settings.precipitation);
 }
 
 TEST_CASE("display menu: a click on a row changes it, the button closes the window") {
@@ -206,7 +211,7 @@ TEST_CASE("display menu: a click on a row changes it, the button closes the wind
     CHECK(model.settings.fullscreen);
     CHECK(app::DisplayMenu::choose_next(model, Item::Mode));  // back to the window
     // A right click on the window's size takes the previous one.
-    const std::int32_t size_y = 64 + 29 + 15;
+    const std::int32_t size_y = 64 + 28 + 15;
     CHECK(menu.mouse(x, size_y, true, model, ui::MouseButton::Right) == app::DisplayMenu::Result::None);
     CHECK(menu.mouse(x, size_y, false, model, ui::MouseButton::Right) == app::DisplayMenu::Result::Changed);
     CHECK(model.window == (app::WindowSize{1280, 720}));
@@ -250,7 +255,7 @@ TEST_CASE("display menu: the slider of edge scrolling's speed follows the mouse"
     model.sizes = app::window_sizes_for(0, 0);
     (void)menu.draw(model, {});
     // The slider's row; it runs from the value column's left edge.
-    const std::int32_t y = 64 + static_cast<std::int32_t>(Item::EdgeSpeed) * 29 + 15;
+    const std::int32_t y = 64 + static_cast<std::int32_t>(Item::EdgeSpeed) * 28 + 15;
     const std::int32_t left = app::DisplayMenu::kWidth - 24 - 266;
     CHECK(menu.mouse(left + 2, y, true, model) == app::DisplayMenu::Result::None);
     CHECK(menu.mouse(left + 400, y, true, model) == app::DisplayMenu::Result::None);  // dragged past the end
@@ -345,7 +350,7 @@ TEST_CASE("display menu: the autosave slider stops on the intervals offered") {
     model.window = {1280, 800};
     model.sizes = app::window_sizes_for(0, 0);
     (void)menu.draw(model, {});
-    const std::int32_t y = 64 + static_cast<std::int32_t>(Item::Autosave) * 29 + 15;
+    const std::int32_t y = 64 + static_cast<std::int32_t>(Item::Autosave) * 28 + 15;
     const std::int32_t left = app::DisplayMenu::kWidth - 24 - 266;
     CHECK(menu.mouse(left, y, true, model) == app::DisplayMenu::Result::None);
     CHECK(menu.mouse(left, y, false, model) == app::DisplayMenu::Result::Changed);

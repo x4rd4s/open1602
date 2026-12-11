@@ -75,6 +75,9 @@ struct DisplaySettings {
     /// Seasons over the map, from the game time (render::season_at); off: always summer, as in the
     /// original.
     bool seasons = false;
+    /// Rain and snow over the map, from the game time (render::precipitation); snow in winter
+    /// while the seasons are on. Off: always dry, as in the original.
+    bool precipitation = false;
     /// Every so many minutes of game time the game is kept as lastgame by itself (one of
     /// kAutosaveMinutes); 0: never.
     std::int32_t autosave_minutes = kAutosaveDefault;

@@ -70,6 +70,7 @@
 #include "o1602/render/sdl_day_light.hpp"
 #include "o1602/render/sdl_map_canvas.hpp"
 #include "o1602/render/sdl_sprite_renderer.hpp"
+#include "o1602/render/sdl_weather.hpp"
 #include "o1602/render/sprite_atlas.hpp"
 #include "o1602/render/sprite_hit_mask.hpp"
 #include "o1602/render/walker_figures.hpp"
@@ -760,6 +761,8 @@ private:
     void draw_map(ZoomGraphics& graphics);
     /// Day and night over the map just drawn (m_day_light).
     void draw_day_light();
+    /// Rain or snow over the map just drawn (m_weather).
+    void draw_weather();
     /// The season the map should show now (DisplaySettings::seasons; summer in the editor).
     [[nodiscard]] render::Season wanted_season() const;
     /// Applies how the game is shown (the window "Einstellungen", F11): full screen, the window's size,
@@ -941,6 +944,9 @@ private:
     std::unique_ptr<render::SdlDayLight> m_day_light;
     std::vector<render::NightLight> m_night_lights;
     std::vector<render::ScreenGlow> m_screen_glows;
+    /// Rain and snow over the map (DisplaySettings::precipitation), with the scratch of its drops.
+    std::unique_ptr<render::SdlWeather> m_weather;
+    std::vector<render::ScreenDrop> m_drops;
     /// The season the zoom levels are made for (render::Season::Summer without seasons).
     render::Season m_preload_season = render::Season::Summer;
     /// Per zoom level: the next season's graphics while their pages are uploaded, one per frame.

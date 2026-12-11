@@ -25,6 +25,7 @@ add_library(o1602_render
     src/shape_tint.cpp
     src/package_sprites.cpp
     src/seasons.cpp
+    src/weather.cpp
     src/sprite_source.cpp
     src/unit_tint.cpp
     src/variant_tint.cpp

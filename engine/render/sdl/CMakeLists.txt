@@ -3,6 +3,7 @@
 
 add_library(o1602_render_sdl
     src/sdl_day_light.cpp
+    src/sdl_weather.cpp
     src/sdl_map_canvas.cpp
     src/sdl_sprite_renderer.cpp
     src/sdl_ui_renderer.cpp

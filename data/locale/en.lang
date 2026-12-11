@@ -1024,6 +1024,7 @@ display.graphics_classic = as in the original
 display.graphics_modern = modern
 display.day_night = Day and night
 display.seasons = Seasons
+display.precipitation = Rain and snow
 display.autosave = Autosave
 display.minutes = {1} min
 display.on = on
