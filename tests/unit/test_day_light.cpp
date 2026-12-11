@@ -102,3 +102,35 @@ TEST_CASE("day light: lights of the houses on discovered islands, not of worksho
     render::night_lights(world, view, all, sim::kNoPlayer, lights);  // a spectator sees every island
     CHECK(lights.size() == 2);
 }
+
+TEST_CASE("day light: glows of a dense quarter share their light, a lone house shines fully") {
+    const assets::BuildingTable buildings = make_buildings();
+    const assets::FigureTable figures;
+    sim::World world{40, 40};
+    world.set_players({sim::Player{}});
+    sim::WorldIsland island{assets::IslandHeader{}, sim::IslandMap(16, 16), 5, 5};
+    for (std::int32_t y = 1; y <= 5; y += 2) {
+        for (std::int32_t x = 1; x <= 5; x += 2) {
+            REQUIRE(island.map.place(*buildings.by_id(20605), x, y, 0, 0, 0).ok());  // a 3x3 block of houses
+        }
+    }
+    REQUIRE(island.map.place(*buildings.by_id(20605), 13, 13, 0, 0, 0).ok());  // one far away
+    island.discover(0);
+    REQUIRE(world.add_island(std::move(island)).ok());
+
+    const auto all = render::collect_building_figures(world, buildings, figures);
+    const render::WorldView view = render::fit_view(render::WorldView{}, world);
+    std::vector<render::NightLight> lights;
+    render::night_lights(world, view, all, 0, lights);
+    REQUIRE(lights.size() == 10);
+    std::size_t lone = 0;
+    float centre = 1.0F;
+    for (const render::NightLight& l : lights) {
+        CHECK(l.weight > 0.0F);
+        CHECK(l.weight <= 1.0F);
+        lone += l.weight == 1.0F ? 1 : 0;
+        centre = std::min(centre, l.weight);
+    }
+    CHECK(lone == 1);      // only the far house shines fully
+    CHECK(centre < 0.5F);  // the block's middle house shares most of its light
+}

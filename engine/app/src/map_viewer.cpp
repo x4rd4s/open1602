@@ -2532,7 +2532,7 @@ void MapViewer::draw_day_light() {
                 continue;  // off screen
             }
             m_screen_glows.push_back(
-                render::ScreenGlow{static_cast<float>(sx), static_cast<float>(sy), static_cast<float>(r)});
+                render::ScreenGlow{static_cast<float>(sx), static_cast<float>(sy), static_cast<float>(r), l.weight});
         }
     }
     m_day_light->draw(render::day_light(now), glow, m_screen_glows);

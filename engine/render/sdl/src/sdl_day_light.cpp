@@ -12,7 +12,7 @@ namespace {
 
 constexpr int kGlowSize = 64;
 /// The glow's warm colour at full strength (added to the map).
-constexpr SDL_FColor kGlowColour{1.0F, 0.72F, 0.35F, 0.42F};  // weak enough that a dense quarter stays night
+constexpr SDL_FColor kGlowColour{1.0F, 0.72F, 0.35F, 0.42F};
 
 }  // namespace
 
@@ -68,10 +68,10 @@ void SdlDayLight::draw(assets::Rgba light, std::uint8_t glow, std::span<const Sc
         SDL_SetTextureScaleMode(m_glow, SDL_SCALEMODE_LINEAR);
     }
     const float strength = static_cast<float>(glow) / 255.0F;
-    const SDL_FColor colour{kGlowColour.r, kGlowColour.g, kGlowColour.b, kGlowColour.a * strength};
     m_vertices.clear();
     m_indices.clear();
     for (const ScreenGlow& g : glows) {
+        const SDL_FColor colour{kGlowColour.r, kGlowColour.g, kGlowColour.b, kGlowColour.a * strength * g.weight};
         const int base = static_cast<int>(m_vertices.size());
         const float x0 = g.x - g.radius;
         const float y0 = g.y - g.radius;

@@ -21,6 +21,7 @@ struct ScreenGlow {
     float x = 0.0F;
     float y = 0.0F;
     float radius = 0.0F;
+    float weight = 1.0F;  ///< share of the full glow (NightLight::weight)
 };
 
 class SdlDayLight {

@@ -25,15 +25,18 @@ inline constexpr std::uint64_t kDayLengthMs = 20ULL * 60 * 1000;
 /// in the evening and go out in the morning, with the light.
 [[nodiscard]] std::uint8_t night_glow(std::uint64_t game_time_ms) noexcept;
 
-/// A lit window's glow, in world pixels of the view's zoom: its centre and radius.
+/// A lit window's glow, in world pixels of the view's zoom: its centre and radius, and how much
+/// of its full strength it shines with (less where neighbouring glows overlap it).
 struct NightLight {
     std::int32_t x = 0;
     std::int32_t y = 0;
     std::int32_t radius = 0;
+    float weight = 1.0F;
 };
 
 /// The glows of the lit buildings among `figures` (BuildingFigureRole::Light) on the islands
-/// `player` has discovered (all of them for a spectator, kNoPlayer), replacing `out`.
+/// `player` has discovered (all of them for a spectator, kNoPlayer), replacing `out`. Overlapping
+/// glows share their light, so a dense town stays about as bright as a single lit house.
 void night_lights(const sim::World& world, const WorldView& view, std::span<const BuildingFigure> figures,
                   sim::PlayerId player, std::vector<NightLight>& out);
 

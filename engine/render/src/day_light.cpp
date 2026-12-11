@@ -3,7 +3,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
+#include <numeric>
 
 namespace o1602::render {
 
@@ -70,6 +72,35 @@ void night_lights(const sim::World& world, const WorldView& view, std::span<cons
         const auto [x, y] = text_figure_point(view, f.x, f.y, f.z);
         // A house's glow reaches a little beyond its tile, a large building's further.
         out.push_back(NightLight{x, y, tw * (1 + f.size) * 2 / 5});
+    }
+    // Added glows would run together into a bright patch over a town: each glow's share falls
+    // with how much its neighbours overlap it, so the sum stays near one glow's light.
+    std::vector<std::size_t> order(out.size());
+    std::iota(order.begin(), order.end(), std::size_t{0});
+    std::ranges::sort(order, {}, [&](std::size_t i) { return out[i].x; });
+    std::int32_t max_radius = 0;
+    for (const NightLight& l : out) {
+        max_radius = std::max(max_radius, l.radius);
+    }
+    std::vector<float> overlap(out.size(), 0.0F);
+    for (std::size_t a = 0; a < order.size(); ++a) {
+        const NightLight& p = out[order[a]];
+        for (std::size_t b = a + 1; b < order.size(); ++b) {
+            const NightLight& q = out[order[b]];
+            if (q.x - p.x >= p.radius + max_radius) {
+                break;  // sorted by x: no later glow reaches p
+            }
+            const float reach = static_cast<float>(p.radius + q.radius);
+            const float d = std::hypot(static_cast<float>(q.x - p.x), static_cast<float>(q.y - p.y));
+            if (d < reach) {
+                const float shared = 1.0F - d / reach;
+                overlap[order[a]] += shared;
+                overlap[order[b]] += shared;
+            }
+        }
+    }
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        out[i].weight = 1.0F / (1.0F + overlap[i]);
     }
 }
 
