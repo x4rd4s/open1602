@@ -57,6 +57,8 @@ add_executable(o1602_tests
     unit/test_island_shapes.cpp
     unit/test_construction.cpp
     unit/test_build_tool.cpp
+    unit/test_tool_publish.cpp
+    ${PROJECT_SOURCE_DIR}/tools/o1602-tool/publish.cpp
     unit/test_order_questions.cpp
     unit/test_name_edit.cpp
     unit/test_names.cpp
@@ -260,6 +262,14 @@ if(TARGET o1602-tool)
         ARGS set-rules "${_files}/world.gam" "${_files}/set-rules-out.o1602" --more-kontors on)
     o1602_tool_test(set-rules-exists 1 STDERR "^error: [^\\n]*world.gam exists"
         ARGS set-rules "${_files}/haeuser.cod" "${_files}/world.gam" --more-kontors on)
+    # aggressor: a file not of Open1602's, an output that exists (only with --overwrite).
+    o1602_tool_test(aggressor-usage 2 STDERR "^usage:\\n" ARGS aggressor)
+    o1602_tool_test(aggressor-not-own 1 STDERR "^error: [^\\n]*world.gam is no savegame of Open1602"
+        ARGS aggressor "${_files}/world.gam")
+    o1602_tool_test(aggressor-exists 1 STDERR "^error: [^\\n]*world.gam exists; pass --overwrite"
+        ARGS aggressor "${_files}/haeuser.cod" "${_files}/world.gam")
+    o1602_tool_test(aggressor-unknown-option 2 STDERR "^usage:\\n"
+        ARGS aggressor "${_files}/world.gam" "${_files}/aggressor-out.o1602" --plyer 2)
     # Commands that need the installation say so.
     o1602_tool_test(new-world-without-data 1
         STDERR "^error: [^\\n]*does not look like an Anno 1602 installation \\(missing haeuser.cod\\)\\n$"

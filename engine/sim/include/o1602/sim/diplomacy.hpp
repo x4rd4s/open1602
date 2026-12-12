@@ -155,9 +155,10 @@ public:
 
     /// How a feels about b: events, damage, territory, the attitude a
     /// scenario gives a (Player::scenario), tribute and trade. `extra` is tribute being offered
-    /// (scaled like the counter).
+    /// (scaled like the counter). Without `trade` the trade's share is left out (the aggressor's
+    /// targets: trade alone does not spare a rival, tribute and gifts do).
     [[nodiscard]] std::int32_t mood(const World& world, PlayerId a, PlayerId b, std::uint32_t extra,
-                                    std::uint64_t now_ms) const;
+                                    std::uint64_t now_ms, bool trade = true) const;
     /// The 5-second decay of the counters of player a: x 255/256.
     void decay(PlayerId a) noexcept;
 

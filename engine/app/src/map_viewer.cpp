@@ -4165,7 +4165,9 @@ std::unique_ptr<GameState> MapViewer::make_state(sim::World world, const sim::Ru
         return std::make_unique<GameState>(std::move(world), m_buildings, m_figures, rules,
                                            sim::Simulation::ViewOnly{});
     }
-    return std::make_unique<GameState>(std::move(world), m_buildings, m_figures, rules);
+    // A new game takes the rules of a new start; a saved one keeps its own (Simulation).
+    const sim::Rules chosen = world.saved_rules() ? rules : rules.started();
+    return std::make_unique<GameState>(std::move(world), m_buildings, m_figures, chosen);
 }
 
 annokit::core::Status MapViewer::replace_world(sim::World world, const std::filesystem::path& source,

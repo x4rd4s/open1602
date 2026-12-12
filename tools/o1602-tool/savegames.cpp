@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "mod_rules.hpp"
+#include "publish.hpp"
 #include "tool.hpp"
 
 #include "annokit/core/file.hpp"
@@ -950,6 +951,124 @@ int cmd_set_rules(const Args& args) {
         return fail(status.error());
     }
     std::printf("%s: several Kontors per city %s\n", out.string().c_str(), rules.more_kontors ? "on" : "off");
+    return 0;
+}
+
+int cmd_aggressor(const Args& args) {
+    // Only its own options: a mistyped --player would otherwise make every computer an aggressor.
+    const bool known = std::ranges::all_of(args.options, [](const auto& o) {
+        return o.first == "--player" || o.first == "--overwrite" || o.first == "--mods";
+    });
+    if (!known || args.positional.empty() || args.positional.size() > 2 ||
+        (args.options.contains("--player") && !args.number("--player"))) {
+        return usage();
+    }
+    const fs::path in(args.positional[0]);
+    const bool write = args.positional.size() == 2;
+    const fs::path out = write ? fs::path(args.positional[1]) : fs::path();
+    std::error_code ec;
+    if (write && fs::exists(out, ec) && !args.flag("--overwrite")) {
+        std::fprintf(stderr, "error: %s exists; pass --overwrite to replace it\n", out.string().c_str());
+        return 1;
+    }
+    const auto mods = args.options.find("--mods");
+    auto own = read_own_save(in, mods != args.options.end() ? &mods->second : nullptr);
+    if (!own) {
+        std::fprintf(stderr, "error: %s is no savegame of Open1602 (.o1602)\n", in.string().c_str());
+        return 1;
+    }
+    if (!*own) {
+        return fail(own->error());
+    }
+    sim::World& world = (*own)->world;
+    if (!world.saved_rules()) {
+        std::fprintf(stderr, "error: %s keeps no game settings (a new game takes those of its start)\n",
+                     in.string().c_str());
+        return 1;
+    }
+    if (world.saved_rules()->bugs.classic_ai) {
+        std::fprintf(stderr,
+                     "error: %s plays with the original's computers (classic AI); only improved computers have a "
+                     "character\n",
+                     in.string().c_str());
+        return 1;
+    }
+    auto game = assets::GameDirectory::from_environment();
+    if (!game) {
+        return fail(game.error());
+    }
+    auto figures = assets::FigureTable::load(*game);
+    if (!figures) {
+        return fail(figures.error());
+    }
+    // The computers' state lives in the running game: loaded into a simulation (with the saved
+    // rules), changed there and saved with it, without running a tick.
+    sim::Simulation simulation(world, (*own)->buildings, *figures);
+    if (simulation.state_damaged()) {
+        std::fprintf(stderr, "error: the running game's state in %s could not be read\n", in.string().c_str());
+        return 1;
+    }
+    static constexpr std::array<std::string_view, 5> kCharacters = {"none yet", "trader", "conqueror", "settler",
+                                                                    "aggressor"};
+    constexpr std::uint8_t kAggressor = 4;  // ai::character::kAggressor
+    const auto character = [&](sim::PlayerId player) -> std::optional<std::uint8_t> {
+        for (const sim::ComputerPlayers::View& v : simulation.computers().view()) {
+            if (v.player == player) {
+                return v.character;
+            }
+        }
+        return std::nullopt;  // a computer seat without a state yet (a game saved after the host left)
+    };
+    const std::optional<std::size_t> only = args.number("--player");
+    if (only && (*only >= world.players().size() || world.players()[*only].role != sim::PlayerRole::Computer)) {
+        std::fprintf(stderr, "error: player %zu is no computer player\n", *only);
+        return 1;
+    }
+    // A scripted faction's seat is its scripts' (Faction::scripted), not the computers'.
+    const auto scripted = [&](std::size_t i) { return world.faction(world.players()[i]).scripted; };
+    if (only && scripted(*only)) {
+        std::fprintf(stderr, "error: player %zu is played by its faction's scripts\n", *only);
+        return 1;
+    }
+    std::size_t switched = 0;
+    for (std::size_t i = 0; i < world.players().size(); ++i) {
+        const auto id = static_cast<sim::PlayerId>(i);
+        if (world.players()[i].role != sim::PlayerRole::Computer) {
+            continue;
+        }
+        if (scripted(i)) {
+            std::printf("player %zu: scripted, no character\n", i);
+            continue;
+        }
+        const std::optional<std::uint8_t> was = character(id);
+        const bool pick = write && (!only || *only == i) && was != kAggressor;
+        if (pick) {
+            // A seat without a state is taken on first, as the computers' next step would.
+            if (!simulation.computers().set_character(id, kAggressor)) {
+                std::fprintf(stderr, "error: player %zu could not be made an aggressor\n", i);
+                return 1;
+            }
+            ++switched;
+        }
+        std::printf("player %zu: %s%s\n", i,
+                    was ? kCharacters[std::min<std::size_t>(*was, kCharacters.size() - 1)].data() : "no state yet",
+                    pick ? " -> aggressor" : "");
+    }
+    if (!write) {
+        return 0;
+    }
+    auto bytes = sim::write_game(world, (*own)->buildings, &simulation);
+    if (!bytes) {
+        return fail(bytes.error());
+    }
+    // Written whole under a name of its own beside it, then moved in: over a file there only with
+    // --overwrite (the old file or the whole new one, also when out is in).
+    if (auto status = publish_file(out, *bytes, args.flag("--overwrite")); !status) {
+        std::fprintf(stderr, "error: %s%s\n", status.error().message.c_str(),
+                     args.flag("--overwrite") ? "" : "; pass --overwrite to replace it");
+        return 1;
+    }
+    std::printf("%s: %zu computer players made aggressors\n", out.string().c_str(), switched);
     return 0;
 }
 

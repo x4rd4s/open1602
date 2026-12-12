@@ -39,6 +39,7 @@ inline constexpr std::string_view kFlags[] = {
     "--original-limits",
     "--original-flags",
     "--original-sheets",
+    "--overwrite",
     "--owners",
     "--production",
     "--sheet",
@@ -157,6 +158,7 @@ int cmd_islands(const Args& args);
 int cmd_new_world(const Args& args);
 int cmd_export(const Args& args);
 int cmd_set_rules(const Args& args);
+int cmd_aggressor(const Args& args);
 
 // render.cpp
 int cmd_render_island(const Args& args);

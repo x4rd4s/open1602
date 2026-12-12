@@ -109,3 +109,34 @@ kNear | engine/sim/src/ai/ai_settle.cpp | derived from: task_settle_site's windo
 12 | engine/sim/src/ai/ai_settle.cpp | derived from: kNear, task_settle_site's window of 12 tiles around a Kontor site
 kNoKontorSite | engine/sim/src/ai/ai_state.hpp | derived from: the one free bit of a city record's 64-bit flags above the own public buildings (bits 13 to 62), for "no site for a further Kontor"
 63 | engine/sim/src/ai/ai_state.hpp | derived from: kNoKontorSite, the highest bit of the 64-bit city flags, the one the own public buildings (13 + 50 - 1 = 62) leave free
+kAggressor | engine/sim/src/ai/ai_state.hpp | derived from: the next character number after kSettler = 3, for the aggressor the user asked for (computer-players.md, Strategy)
+4 | engine/sim/src/ai/ai_state.hpp | derived from: kAggressor, the next character number after kSettler = 3
+kAggressorCityLimitMost | engine/sim/src/ai/ai_tables.hpp | derived from: the aggressor's city ceiling the user set (25 whatever the difficulty), above kCityLimitMost's 12 of the hardest level
+25 | engine/sim/src/ai/ai_tables.hpp | derived from: kAggressorCityLimitMost, the city ceiling the user set for the aggressor
+kAggressorRoomPauseMs | engine/sim/src/ai/ai_tables.hpp | derived from: the user's shorter settlement pause for the aggressor, four minutes within the agreed three to five, against kRoomPauseMs' ten
+240'000 | engine/sim/src/ai/ai_tables.hpp | derived from: kAggressorRoomPauseMs, four minutes in game milliseconds
+kAggressorColonySpacingMs | engine/sim/src/ai/ai_tables.hpp | derived from: half of kColonySpacingMs (20 minutes between foundings), the halved spacing the user agreed for the aggressor
+10 | engine/sim/src/ai/ai_tables.hpp | derived from: kAggressorColonySpacingMs, half of kColonySpacingMs' 20 minutes
+60'000 | engine/sim/src/ai/ai_tables.hpp | derived from: milliseconds per minute, as kColonySpacingMs (20 * 60'000) writes it
+kAggressorCushionDivisor | engine/sim/src/ai/ai_tables.hpp | derived from: half of Balance::ai_budget_cushion_minutes for the aggressor's colonies, the looser colony budget the user asked for; the budget's now, delivery and horizon checks stay
+2 | engine/sim/src/ai/ai_tables.hpp | derived from: kAggressorCushionDivisor, half the budget's cushion for the aggressor's colonies
+kAggressorWarRestMs | engine/sim/src/ai/ai_tables.hpp | derived from: the user's shorter rest between the aggressor's wars, 20 minutes within the agreed 15 to 20, against kWarRestMs' 30
+1'200'000 | engine/sim/src/ai/ai_tables.hpp | derived from: kAggressorWarRestMs, 20 minutes in game milliseconds
+kAggressorWarOdds | engine/sim/src/ai/ai_tables.hpp | derived from: measured: the supply, gold and army checks before the roll let an aggressor reach it a few times in a game of hours (bench of review round 2), so (difficulty + 1) in 8 gives some surprise wars a game, not one each look
+8 | engine/sim/src/ai/ai_tables.hpp | derived from: kAggressorWarOdds, (difficulty + 1) in 8 at the looks that pass every other check
+kAggressorWarMood | engine/sim/src/ai/ai_tables.hpp | derived from: the mood below which the user's aggressor picks a target (about 30), above kPartnerMood's 20 so that a partner's mood alone does not spare a rival, below the tribute's reach
+30 | engine/sim/src/ai/ai_tables.hpp | derived from: kAggressorWarMood, the agreed target mood
+kAggressorWarStrength | engine/sim/src/ai/ai_tables.hpp | derived from: the user's target strength, about 90 percent of the aggressor's own, the rank's best (aggressor_rank); it ranks the targets, it does not filter them
+90 | engine/sim/src/ai/ai_tables.hpp | derived from: kAggressorWarStrength, the agreed 90 percent
+kAggressorPeaceMood | engine/sim/src/ai/ai_tables.hpp | derived from: the mood at which the user's aggressor is appeased at war (about 40), above kAggressorWarMood so that an appeased rival is no target again at once
+40 | engine/sim/src/ai/ai_tables.hpp | derived from: kAggressorPeaceMood, the agreed appeasement mood
+100 | engine/sim/src/ai/ai_strategy.cpp | derived from: the percent scale of kAggressorWarStrength, in aggressor_rank (theirs * 100 - own * percent)
+kStateWithAggressor | engine/sim/src/ai/ai_state.hpp | derived from: the name of AIST version 21 (kStateWithWithdrawnOffers + 1), written while a computer is an aggressor
+kStateWithAppeasement | engine/sim/src/ai/ai_state.hpp | derived from: the name of AIST version 22 (kStateWithAggressor + 1), written while an aggressor's appeasement waits
+kLookMinutes | engine/sim/src/ai/ai_strategy.cpp | derived from: kWarCheckMs in minutes, the span of one war look
+60'000 | engine/sim/src/ai/ai_strategy.cpp | derived from: the milliseconds of a minute, turning kWarCheckMs into kLookMinutes
+kAggressorFoodRunwayMinutes | engine/sim/src/ai/ai_tables.hpp | derived from: two war looks (kWarCheckMs), the agreed 20-minute home food stock of the aggressor's surprise war
+20 | engine/sim/src/ai/ai_tables.hpp | derived from: kAggressorFoodRunwayMinutes, the agreed 20 minutes
+kAggressorSettleFails | engine/sim/src/ai/ai_tables.hpp | derived from: the agreed second look without progress at which the aggressor's war that cannot settle what it razes ends
+kAggressorLandingMinutes | engine/sim/src/ai/ai_tables.hpp | derived from: two war looks (kWarCheckMs), as kAggressorFoodRunwayMinutes; 30 only moved the holds to war_settles in the benches
+10 | engine/sim/src/ai/ai_settle.cpp | derived from: the nine tenths load_colony_ship sets out with (enough - enough / 10), in continue_colony_load's turn to bricks

@@ -3050,6 +3050,9 @@ void Engine::target_scan(AiPlayer& p) {
     if (o == nullptr || t.owner == p.player || !knows_island(p, t.island)) {
         return;  // improved computers attack only cities on islands they discovered
     }
+    if (appeased_by(p, t.owner)) {
+        return;  // Open1602: an appeased aggressor's peace offer stands (war_plan)
+    }
     const bool at_peace = m_world.diplomacy().relation(p.player, t.owner).peace == Treaty::Signed;
     bool ok = false;
     std::size_t convoy = 1;
@@ -4292,7 +4295,9 @@ void Engine::diplomacy(AiPlayer& p) {
                     st != stance::kHostile) {
                     order(DiplomacyOrder::Kind::Peace, Treaty::Offered);
                     log(p, "offers peace to computer %u (mood %d)", b, m);
-                } else if (!waging && rel.peace == Treaty::Received && m > -20) {
+                } else if (!waging && rel.peace == Treaty::Received && (m > -20 || appeasing(b, p.player))) {
+                    // Open1602: an appeased aggressor's offer is signed whatever the mood: the war
+                    // was its.
                     order(DiplomacyOrder::Kind::Peace, Treaty::Signed);
                     log(p, "signs peace with computer %u (mood %d)", b, m);
                 }

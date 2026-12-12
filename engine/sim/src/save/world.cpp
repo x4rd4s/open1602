@@ -71,6 +71,7 @@ enum RuleKey : std::uint16_t {
     kBugTowersNearEnemies = 61,  // Rules::cities_per_island other than the original's 7 (7 when missing)
     kMapVisibility = 62,         // Rules::map_visibility other than MapVisibility::All
     kMoreKontors = 63,           // 1: a city may have further Kontors (Rules::more_kontors)
+    kAggressors = 64,            // 1: improved computers can be dealt the aggressor (Rules::aggressors)
     // The victory conditions (VictoryConditions).
     kWinInhabitants = 11,
     kWinResidentClass = 12,
@@ -264,6 +265,12 @@ void write_rules(Writer& out, const Rules& r) {
     if (r.large_ship_holds) {
         values.emplace_back(kShipHolds, 1U);
     }
+    // The aggressor only when it can be dealt: the games of the versions before it, which have no
+    // key, dealt three characters (read_rules); the original's computers have no character, so a
+    // classic game keeps its bytes whatever the setting says.
+    if (r.aggressors && !r.bugs.classic_ai) {
+        values.emplace_back(kAggressors, 1U);
+    }
     // Rarer eruptions and outbreaks only when not the original's: the original's way keeps the
     // bytes.
     if (r.volcanoes == Volcanoes::Rare) {
@@ -319,6 +326,7 @@ Rules read_rules(Reader& in) {
     r.revised_bread = false;
     r.wider_hunting = false;                              // the same for the hunter's hut
     r.large_ship_holds = false;                           // and for the large ships' holds
+    r.aggressors = false;                                 // and for the computers' characters
     r.cities_per_island = original::kMaxCitiesPerIsland;  // and for the cities of an island
     bool rare_eruptions = false;                          // applies to the game's way only, whichever key comes first
     const std::uint32_t n = in.in().count(6);
@@ -447,6 +455,9 @@ Rules read_rules(Reader& in) {
                 break;
             case kShipHolds:
                 r.large_ship_holds = v != 0;
+                break;
+            case kAggressors:
+                r.aggressors = v != 0;
                 break;
             case kRareEruptions:
                 rare_eruptions = v != 0;

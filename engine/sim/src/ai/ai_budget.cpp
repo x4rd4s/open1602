@@ -153,18 +153,32 @@ std::int64_t Engine::reserved(const AiPlayer& p) const {
     if (!rivals() || p.pirates) {
         return 0;
     }
-    // G4b: and from when the colony is planned (colony_plan).
-    return p.settle.active || p.settle.ship != 0 || p.settle.plan_crop != 0 ? std::int64_t{colony_money(p)} : 0;
+    // G4b: and from when the colony is planned (colony_plan); the aggressor's room colony while it
+    // saves for it (room_saving).
+    return p.settle.active || p.settle.ship != 0 || p.settle.plan_crop != 0 || room_saving(p)
+               ? std::int64_t{colony_money(p)}
+               : 0;
 }
 
 std::int64_t Engine::planned_colony_gold(const AiPlayer& p) const {
-    // As colony_plan weighs its candidates: the plan's gold is the colony's own.
-    return rivals() && !p.pirates && p.settle.plan_crop != 0 ? std::int64_t{colony_money(p)} : 0;
+    // As colony_plan weighs its candidates: the plan's gold is the colony's own, so is the gold the
+    // aggressor saves for its room colony.
+    return rivals() && !p.pirates && (p.settle.plan_crop != 0 || room_saving(p)) ? std::int64_t{colony_money(p)} : 0;
+}
+
+Budget Engine::spend_budget(const AiPlayer& p, Spend what, std::int64_t own) const {
+    Budget b = gold_budget(p);
+    b.reserved -= own;
+    // Open1602: the aggressor founds its colonies on a thinner cushion; the gold still has to
+    // last now, at the delivery and at the horizon.
+    if (aggressor(p) && (what == Spend::Colony || what == Spend::RoomColony || what == Spend::GoalColony)) {
+        b.cushion_minutes /= kAggressorCushionDivisor;
+    }
+    return b;
 }
 
 bool Engine::can_commit(const AiPlayer& p, const Commitment& c, Spend what, std::int64_t own) const {
-    Budget b = gold_budget(p);
-    b.reserved -= own;
+    const Budget b = spend_budget(p, what, own);
     const Refusal r = b.refusal(c);
     if (r != Refusal::None && logging()) {
         // Logged once a game minute per kind of plan, to measure which check refuses what.

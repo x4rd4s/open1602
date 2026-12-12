@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "ai_engine.hpp"
+#include "ai_tables.hpp"
 #include "ai_view.hpp"
 
 #include "o1602/sim/consumption.hpp"
@@ -163,7 +164,8 @@ std::uint8_t Engine::stance_of(const AiPlayer& p, PlayerId other) const {
 
 std::int32_t Engine::colony_money(const AiPlayer& p) const {
     const std::uint8_t g = p.strategy.goal;
-    if (rivals() && (g == goal::kLand || g == goal::kGold)) {
+    // Open1602: the aggressor goes after land with that gold whatever its goal.
+    if (rivals() && (g == goal::kLand || g == goal::kGold || aggressor(p))) {
         return static_cast<std::int32_t>(std::min<std::uint32_t>(m_world.balance().ai_land_colony_money, 3000));
     }
     return 3000;
@@ -222,9 +224,12 @@ void Engine::plan_strategy(AiPlayer& p) {
                 ++taken[o.strategy.character];
             }
         }
-        const std::uint32_t fewest = *std::min_element(taken.begin() + 1, taken.end());
+        // Open1602: the aggressor only in games that deal it (Rules::aggressors); a game saved before
+        // deals the three it dealt.
+        const std::uint8_t dealt = m_sim.rules().aggressors ? character::kCount : character::kSettler;
+        const std::uint32_t fewest = *std::min_element(taken.begin() + 1, taken.begin() + 1 + dealt);
         std::vector<std::uint8_t> open;
-        for (std::uint8_t c = 1; c <= character::kCount; ++c) {
+        for (std::uint8_t c = 1; c <= dealt; ++c) {
             if (taken[c] == fewest) {
                 open.push_back(c);
             }
@@ -367,7 +372,7 @@ void Engine::plan_strategy(AiPlayer& p) {
     }
     // In debt, or losing gold with little left. Open1602: a war that gets somewhere, or a threat,
     // is worth a deficit for a while and a small debt (war_economy).
-    const bool broke = war_economy(p) ? money < kWarDebt : money < 0 || (net_income(p) < 0 && money < kBrokeCash);
+    const bool broke = short_of_gold(p);
     war_plan(p, broke);
     alliances(p, st.next_ms - now_ms(), broke);
     if (broke) {
@@ -377,7 +382,8 @@ void Engine::plan_strategy(AiPlayer& p) {
         g = goal::kMilitary;
     } else if (aristocrats_near && !p.present[kSlotGoldMine]) {
         g = goal::kGold;
-    } else if (p.cities < city_room(p) && (st.character == character::kSettler || (money >= 8000 && p.cities < 3)) &&
+    } else if (p.cities < city_room(p) &&
+               (st.character == character::kSettler || aggressor(p) || (money >= 8000 && p.cities < 3)) &&
                p.max_stage >= stage::kMain2) {
         g = goal::kLand;
     }
@@ -475,6 +481,16 @@ void Engine::restructure(AiPlayer& p) {
     p.left_islands.emplace_back(worst->island, std::max<std::uint64_t>(now, 1));
     log(p, "in debt (gold %d, income %d): gives up city %u/%u, which costs %d a minute", player(p).money, -deficit,
         worst->island, worst->city, -worst_net);
+}
+
+bool Engine::short_of_gold(const AiPlayer& p) const {
+    const std::int32_t money = player(p).money;
+    return war_economy(p) ? money < kWarDebt : money < 0 || (net_income(p) < 0 && money < kBrokeCash);
+}
+
+bool settle_grace(bool aggressor, std::uint8_t fails, bool carried, bool broke, std::int64_t cash, std::int64_t net,
+                  std::int64_t minutes) noexcept {
+    return aggressor && fails < kAggressorSettleFails && carried && !broke && cash + net * minutes >= 0;
 }
 
 bool Engine::war_economy(const AiPlayer& p) const {
@@ -582,6 +598,10 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
     // progress, or in debt, it offers peace and keeps the peace for half an hour.
     Strategy& st = p.strategy;
     const std::uint8_t level = difficulty();
+    // Open1602: an appeasement holds while the peace the aggressor offered that player stands;
+    // signed, or refused with a declaration of war, it is over.
+    std::erase_if(st.appeased,
+                  [&](PlayerId b) { return m_world.diplomacy().relation(p.player, b).peace != Treaty::Offered; });
     if (st.war_target != kNoPlayer) {
         const Player* t = m_world.player(st.war_target);
         if (t == nullptr || t->status != PlayerStatus::Playing || own_city_count(st.war_target) == 0) {
@@ -591,6 +611,29 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
         if (m_world.diplomacy().relation(p.player, st.war_target).peace == Treaty::Signed) {
             end_war(p, "peace was made");
             return;
+        }
+        // Open1602: the aggressor can be appeased (tribute): it offers peace once it likes its
+        // target well enough, and signs the target's offer then (diplomacy). Its own offer stands
+        // with no attack on the target until it is signed (target_scan); a computer signs it.
+        if (aggressor(p)) {
+            const PlayerId b = st.war_target;
+            const std::int32_t mood = m_world.diplomacy().mood(m_world, p.player, b, 0, now_ms(), false);
+            if (mood >= kAggressorPeaceMood) {
+                log(p, "appeased by player %u (mood %d)", b, mood);
+                end_war(p, "appeased");  // offers peace, unless the target has offered it
+                if (m_world.diplomacy().relation(p.player, b).peace == Treaty::Received) {
+                    DiplomacyOrder o;
+                    o.player = p.player;
+                    o.partner = b;
+                    o.kind = DiplomacyOrder::Kind::Peace;
+                    o.value = Treaty::Signed;
+                    execute(o);
+                }
+                if (m_world.diplomacy().relation(p.player, b).peace == Treaty::Offered && !appeased_by(p, b)) {
+                    st.appeased.push_back(b);
+                }
+                return;
+            }
         }
         if (broke) {
             end_war(p, "out of gold");
@@ -616,12 +659,36 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
                 end_war(p, "no progress");
                 return;
             }
+            // Open1602: the aggressor's home food, made up from its stock, has to last to the next
+            // look; without a home there is none.
+            constexpr std::uint64_t kLookMinutes = kWarCheckMs / 60'000;
+            if (const City* home = home_city(p);
+                aggressor(p) && (home == nullptr || !home_food_lasts(p, *home, kLookMinutes))) {
+                end_war(p, "its home's food runs short");
+                return;
+            }
+            // Open1602: the aggressor in debt by the test of this look (short_of_gold after
+            // war_fails; a look with progress keeps the war's allowance) ends its war, whatever
+            // colony its savings may yet carry (war_colony_affordable).
+            if (aggressor(p) && short_of_gold(p)) {
+                end_war(p, "out of gold");
+                return;
+            }
             // Open1602 (gate f36): the test the war was started with holds at each look. Once the
             // computer could no longer settle what it razes, it stops: of the wars that razed and
             // gained nothing, the attackers' budgets refused a colony within ten minutes of the
-            // razing in 21 of 28 razings.
-            if (rivals() && !war_settles(settle_room(p), colony_affordable(p, kAnyCrop))) {
-                end_war(p, "could not settle what it razes");
+            // razing in 21 of 28 razings. The aggressor goes on while its army is carried and its
+            // cash lasts to the next look, until kAggressorSettleFails looks in a row without
+            // progress: its own mobilising made the colony's budget fail. Solvent now, by the test
+            // of a look without progress (short_of_gold after war_fails).
+            if (rivals() && !war_settles(settle_room(p), war_colony_affordable(p))) {
+                const Budget b = gold_budget(p);
+                if (settle_grace(aggressor(p), st.war_fails, war_carried(p), short_of_gold(p), b.cash, b.net,
+                                 static_cast<std::int64_t>(kLookMinutes))) {
+                    log(p, "war on player %u goes on, though it could not settle what it razes now", st.war_target);
+                } else {
+                    end_war(p, "could not settle what it razes");
+                }
             }
         }
         return;
@@ -629,11 +696,32 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
     // First it arms (the goal military), from its main city on; the war comes once the army and
     // the gold are there.
     st.war_arming = false;
-    const bool willing =
-        st.character == character::kConqueror || (st.character == character::kSettler && level >= 2) || level >= 3;
-    if (!willing || broke || p.max_stage < stage::kMain || !war_supplied(p) ||
-        (st.war_ended_ms != 0 && now_ms() - st.war_ended_ms < kWarRestMs) ||
-        player(p).scenario.has(scenario_flag::kPassive)) {
+    // Open1602: the aggressor wages its surprise wars on any level, after a shorter rest.
+    const bool surprise = aggressor(p);
+    const bool willing = surprise || st.character == character::kConqueror ||
+                         (st.character == character::kSettler && level >= 2) || level >= 3;
+    // The aggressor's look logs the first check that holds its war back (the measurement of the
+    // surprise wars).
+    const auto held = [&](const char* why) {
+        if (surprise) {
+            log(p, "surprise war held back: %s", why);
+        }
+    };
+    const char* blocked = !willing                     ? "unwilling"
+                          : broke                      ? "out of gold"
+                          : p.max_stage < stage::kMain ? "no main city"
+                                                       : nullptr;
+    if (blocked == nullptr) {
+        blocked = war_supply_gap(p);
+    }
+    if (blocked == nullptr) {
+        blocked = st.war_ended_ms != 0 && now_ms() - st.war_ended_ms < (surprise ? kAggressorWarRestMs : kWarRestMs)
+                      ? "rest after a war"
+                  : player(p).scenario.has(scenario_flag::kPassive) ? "passive"
+                                                                    : nullptr;
+    }
+    if (blocked != nullptr) {
+        held(blocked);
         return;
     }
     // Open1602: an improved computer starts a war only when it could found a colony on the island
@@ -643,7 +731,8 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
     // limit.
     // Merlin (2026-11-24): an island its war frees it may settle above its city limit, so with the
     // scaled limit the limit no longer stops the war.
-    if (rivals() && !war_settles(settle_room(p), colony_affordable(p, kAnyCrop))) {
+    if (rivals() && !war_settles(settle_room(p), war_colony_affordable(p))) {
+        held("could not settle what it razes");
         return;
     }
     const Balance& bal = m_world.balance();
@@ -651,13 +740,35 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
     PlayerId best = kNoPlayer;
     std::uint64_t best_ratio = 0;
     bool best_motive = false;
+    const Diplomacy& d = m_world.diplomacy();
+    std::uint32_t far = 0;
+    std::uint32_t liked = 0;
     for (std::size_t bi = 0; bi < st.stances.size(); ++bi) {
         const auto b = static_cast<PlayerId>(bi);
         const Player* pl = m_world.player(b);
-        if (st.stances[bi] != stance::kPressure || pl == nullptr || (pl->role == PlayerRole::Human && level == 0)) {
+        if (pl == nullptr || (pl->role == PlayerRole::Human && level == 0)) {
             continue;
         }
-        const std::uint64_t ratio = std::uint64_t{own} * 1000U / std::max<std::uint32_t>(1, view(p).threat(b));
+        if (!surprise) {
+            if (st.stances[bi] != stance::kPressure) {
+                continue;
+            }
+        } else if (b == p.player || pl->status != PlayerStatus::Playing ||
+                   (pl->role != PlayerRole::Human && pl->role != PlayerRole::Computer) ||
+                   m_world.behaviour(*pl) != FactionBehaviour::Settlers || d.allied(p.player, b) || appeased_by(p, b)) {
+            continue;
+        } else if (const bool near = rival_near(p, b, nullptr);
+                   !aggressor_target(d.mood(m_world, p.player, b, 0, now_ms(), false), near)) {
+            // Open1602: the aggressor's candidates are near rivals it does not like, instead of
+            // those it presses; trade alone does not make it like one, tribute and gifts do.
+            ++(near ? liked : far);
+            continue;
+        }
+        // The aggressor picks the rival nearest to its kind of fight, one about as strong as itself
+        // (aggressor_rank); the others the weakest they press.
+        const std::uint64_t ratio = surprise
+                                        ? aggressor_rank(own, view(p).threat(b))
+                                        : std::uint64_t{own} * 1000U / std::max<std::uint32_t>(1, view(p).threat(b));
         // Open1602 (Merlin, 2026-11-23): an improved computer that has to plant a good on
         // half-fertile land, with no free island to grow it fully, turns its war on a rival that
         // holds such an island (holds_wanted_crop) before any other it presses.
@@ -669,6 +780,9 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
         }
     }
     if (best == kNoPlayer) {
+        if (surprise) {
+            log(p, "surprise war held back: no target (%u far, %u liked)", far, liked);
+        }
         return;
     }
     // An army of soldiers, not the cannons of its ships: the war is won on land.
@@ -679,13 +793,21 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
         if (pays_upkeep(m_world, player(p))) {
             const std::int64_t per_unit = unit_upkeep_estimate(p);
             if (per_unit * std::max<std::uint32_t>(units, bal.ai_war_units) > arming_budget(p)) {
+                held("an army its economy does not carry");
                 return;
             }
         }
+        held("arming");
         st.war_arming = true;
         return;
     }
     if (!war_carried(p)) {
+        held("a war its economy does not carry");
+        return;
+    }
+    // Open1602: the aggressor's war comes as a surprise, at one look of many.
+    if (surprise && !aggressor_roll(rng(), now_ms(), p.player, level)) {
+        held("the roll");
         return;
     }
     log(p, "declares war on player %u (war plan, %u soldiers, strength %u against %u%s)", best, units, own,
@@ -746,6 +868,20 @@ bool Engine::stock_covers(std::uint32_t shortfall, std::uint64_t held, std::uint
     return held >= std::uint64_t{shortfall} * minutes;
 }
 
+bool Engine::war_colony_affordable(const AiPlayer& p) const {
+    const Budget b = spend_budget(p, Spend::Colony, planned_colony_gold(p));
+    const Commitment c = colony_commitment(p, kAnyCrop);
+    if (b.allows(c)) {
+        return true;
+    }
+    // Only the war decision may wait for a room colony's savings until the first war look.
+    // Founding still needs cash now; delivery and horizon retain their original forecasts.
+    constexpr std::uint64_t kLookMinutes = kWarCheckMs / 60'000;
+    return aggressor(p) && room_saving(p) &&
+           b.at(c, 0) + std::int64_t{earned_income(p)} * static_cast<std::int64_t>(kLookMinutes) >= b.cushion() &&
+           b.at(c, std::min(c.delay, b.horizon)) >= b.cushion() && b.at(c, b.horizon) >= b.cushion();
+}
+
 bool Engine::war_settles(bool room, bool affordable) noexcept {
     return room && affordable;
 }
@@ -759,18 +895,35 @@ bool Engine::crop_war_motive(bool lacking, bool settles, bool free) noexcept {
 }
 
 bool Engine::war_supplied(AiPlayer& p) {
+    return war_supply_gap(p) == nullptr;
+}
+
+bool Engine::home_food_lasts(const AiPlayer& p, const City& home, std::uint64_t minutes) const {
+    // The home city grows the food it eats; Open1602: the aggressor's home may make up the rest
+    // from its stock for `minutes`.
+    const std::uint8_t food = m_buildings.food_ware();
+    const std::uint32_t eaten = demand(home, food);
+    const std::uint32_t grown = supply(home, food);
+    const std::uint32_t shortfall = eaten > grown ? eaten - grown : 0;
+    return home_fed(aggressor(p), shortfall, home.stock(food), minutes);
+}
+
+bool Engine::home_fed(bool aggressor, std::uint32_t shortfall, std::uint64_t held, std::uint64_t minutes) noexcept {
+    return aggressor ? stock_covers(shortfall, held, minutes) : shortfall == 0;
+}
+
+const char* Engine::war_supply_gap(AiPlayer& p) {
     // Open1602: an improved computer starts or joins a war only while its own supply holds: its
     // cities make the alcohol and cloth they use, its home city grows the food it eats, and it
     // keeps five times its war reserve in gold. Of the computers that fell into debt on their own
     // in long games, nearly half had started wars with their supply already failing.
     if (!rivals()) {
-        return true;
+        return nullptr;
     }
     const City* home = home_city(p);
     if (home == nullptr) {
-        return false;
+        return "home missing";
     }
-    const std::uint8_t food = m_buildings.food_ware();
     // Open1602 (lever S): a shortfall of alcohol or cloth the cities' stock covers for a war's
     // shortest span (kPartyRunwayMinutes, its kWarFails looks) does not hold the war back; each
     // look weighs it anew. Of the long passive stretches in gate f32, every one was held back here
@@ -782,15 +935,15 @@ bool Engine::war_supplied(AiPlayer& p) {
             held += c.owner == p.player ? c.stock(w) : 0;
         }
         if (!stock_covers(critical_short(p.player, w), held, war_minutes)) {
-            return false;
+            return w == ware::kAlcohol ? "alcohol runway" : "cloth runway";
         }
     }
-    if (supply(*home, food) < demand(*home, food)) {
-        return false;
+    if (!home_food_lasts(p, *home, kAggressorFoodRunwayMinutes)) {
+        return "home food";
     }
     const WarGold g = war_gold_input(p);
     // Each time the floor alone starts to hold it back (only the log).
-    const bool floor_only = g.money < g.reserve && g.money < g.floor && g.net_income >= 0 && ai::war_carried(g);
+    const bool floor_only = !war_gold(g) && g.money < g.reserve && g.net_income >= 0 && ai::war_carried(g);
     if (m_floor_logged.size() <= p.player) {
         m_floor_logged.resize(std::size_t{p.player} + 1, false);
     }
@@ -800,17 +953,17 @@ bool Engine::war_supplied(AiPlayer& p) {
     }
     m_floor_logged[p.player] = floor_only;
     if (g.money >= g.reserve) {
-        return true;
+        return nullptr;
     }
     if (!war_gold(g)) {
-        return false;
+        return "landing gold";
     }
     log(p,
         "gold passes by income (cash %lld of %lld, floor %lld = broke line %d + ship %lld, upkeep %d, income %d, net "
         "%d)",
         static_cast<long long>(g.money), static_cast<long long>(g.reserve), static_cast<long long>(g.floor), kBrokeCash,
         static_cast<long long>(g.floor - kBrokeCash), g.military_cost, g.civil_income, g.net_income);
-    return true;
+    return nullptr;
 }
 
 WarGold Engine::war_gold_input(const AiPlayer& p) const {
@@ -823,6 +976,8 @@ WarGold Engine::war_gold_input(const AiPlayer& p) const {
     g.military_cost = military_cost(p);
     g.arming_budget = arming_budget(p);
     g.net_income = net_income(p);
+    g.window = aggressor(p) ? static_cast<std::int64_t>(kAggressorLandingMinutes) : 0;
+    g.earned_income = earned_income(p);
     // The floor: the broke line, at which a war that has failed a look ends as soon as its gold
     // falls, and the ship of the first landing when it has none to carry it.
     g.floor = g.reserve;
@@ -860,6 +1015,24 @@ bool Engine::war_carried(const AiPlayer& p) const {
     return ai::war_carried(war_gold_input(p));
 }
 
+bool aggressor_target(std::int32_t mood, bool near) noexcept {
+    return near && mood < kAggressorWarMood;
+}
+
+std::uint64_t aggressor_rank(std::uint32_t own, std::uint32_t theirs) noexcept {
+    // Highest for a rival of kAggressorWarStrength percent of its own strength, lower the further
+    // off either way.
+    const std::int64_t gap = std::int64_t{theirs} * 100 - std::int64_t{own} * kAggressorWarStrength;
+    return ~std::uint64_t{0} - static_cast<std::uint64_t>(gap < 0 ? -gap : gap);
+}
+
+bool aggressor_roll(Random rng, std::uint64_t now_ms, PlayerId player, std::uint8_t level) noexcept {
+    // From a copy of the computers' generator, which stays where it was, mixed with the time and
+    // the player: the other computers draw as before.
+    Random draw(rng.next() ^ now_ms, player);
+    return draw.below(kAggressorWarOdds) <= level;
+}
+
 bool war_carried(const WarGold& g) {
     // Open1602: only with an economy that carries the army at war: cities that earn more than they
     // cost, and the army's upkeep within what the war may cost.
@@ -873,7 +1046,15 @@ bool war_gold(const WarGold& g) {
     // declares (war_carried), so a war passed here is carried there too.
     // Open1602: with gold for the first landing above the line at which the war would end at once,
     // and gold that does not fall: the broke test ends a war with its income below 0 under that line.
-    return !g.improved || g.money >= g.reserve || (g.money >= g.floor && g.net_income >= 0 && war_carried(g));
+    // Open1602: the aggressor counts the income of its landing's first `window` minutes too: its
+    // economy spent the gold as it came, and nine in ten of its surprise wars were held back with
+    // the floor out of reach in hand alone, the army carried and the income positive. Its war looks
+    // still end the war once the gold falls (broke).
+    // The window counts the income with the trade (earned_income): purchases that outrun the taxes
+    // make the gold fall whatever the cities earn.
+    return !g.improved || g.money >= g.reserve ||
+           (g.money + std::max<std::int64_t>(g.earned_income, 0) * g.window >= g.floor && g.net_income >= 0 &&
+            war_carried(g));
 }
 
 void Engine::start_war(AiPlayer& p, PlayerId target) {
@@ -1016,7 +1197,8 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
             }
             // Its ally was attacked within the last half hour: it joins that war, unless it rests
             // after a war of its own (as before a war plan).
-            if (st.war_target == kNoPlayer && !broke && !resting && !d.allied(p.player, x) &&
+            // Not on a player that appeased it while its peace offer waits.
+            if (st.war_target == kNoPlayer && !broke && !resting && !d.allied(p.player, x) && !appeased_by(p, x) &&
                 d.relation(p.player, x).peace != Treaty::None && asked(a, x) && war_supplied(p)) {
                 log(p, "joins its ally %u in the war on player %u", a, x);
                 start_war(p, x);
