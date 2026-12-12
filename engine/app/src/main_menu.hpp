@@ -136,7 +136,7 @@ struct MenuEvent {
         Scenario,      ///< start `path` with `name` and the rules of `setup` (none for the tutorial)
         LoadSlot,      ///< savegame `slot`
         ContinueLast,  ///< lastgame
-        NameEntered,   ///< the name is confirmed (Enter): "Wählt Euer Banner" and the like
+        NameEntered,   ///< the name is confirmed (Enter, a click beside it): "Wählt Euer Banner" and the like
         Multiplayer,   ///< the multiplayer menu (Open1602's own, multiplayer_menu.hpp)
         Display,       ///< the History Edition's "Options": the window "Einstellungen" (display_menu.hpp)
         Mods,          ///< the screen "Mods" opened: its model is due (set_mods)
@@ -294,6 +294,7 @@ private:
     /// The colour screen (name and banner), before the settings of the endless game or of a
     /// scenario that lets the human choose the banner.
     void open_colour_screen();
+    void confirm_name();
     /// The start dialog of the chosen scenario, from its own settings where the editor gave it any.
     void open_scenario_settings();
     [[nodiscard]] std::filesystem::path chosen_file() const;

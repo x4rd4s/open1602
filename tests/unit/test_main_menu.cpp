@@ -371,6 +371,39 @@ TEST_CASE("main menu: the endless game lists what sets its chosen level apart") 
     CHECK(!briefing_with("* no pirates"));
 }
 
+TEST_CASE("main menu: a click beside the name confirms it, one on a banner chooses that too") {
+    Game g("o1602-test-menu-name", {"Endlos0.szs"});
+    MainMenu menu(*g.dir, &g.texts);
+    const auto to_colours = [&] {
+        while (menu.back()) {
+        }
+        click(menu, base_layout(), 30002);
+        const auto list = texts(menu);
+        const auto row = std::find(list.begin(), list.end(), "Endlos");
+        REQUIRE(row != list.end());
+        click(menu, host_layout(), 31021 + static_cast<std::int32_t>(row - list.begin()));
+        click(menu, mission_layout(), 32001);
+        REQUIRE(menu.screen() == MainMenu::Screen::Colour);
+        REQUIRE(menu.typing());
+    };
+    to_colours();
+    CHECK(click(menu, colour_layout(), 35002).empty());  // the name itself
+    CHECK(menu.typing());
+    menu.type("Ida");
+    const auto beside = menu.mouse(500, 500, true);
+    CHECK(menu.mouse(500, 500, false).empty());
+    REQUIRE(beside.size() == 1);
+    CHECK(beside[0].kind == MenuEvent::Kind::NameEntered);
+    CHECK(!menu.typing());
+    CHECK(menu.screen() == MainMenu::Screen::Colour);
+
+    to_colours();
+    menu.type("Uwe");
+    CHECK(click(menu, colour_layout(), 35022).empty());
+    CHECK(menu.screen() == MainMenu::Screen::Settings);
+    CHECK(menu.name() == "Uwe");
+}
+
 TEST_CASE("main menu: a long list scrolls by fourteen rows") {
     std::vector<std::string> files;
     for (char c = 'A'; c <= 'T'; ++c) {
