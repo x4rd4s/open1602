@@ -100,6 +100,7 @@ public:
     TintedUnitSource(const SpriteSource& sheet, std::vector<UnitImageGroup> groups,
                      std::vector<assets::Rgba> variant_colours, std::vector<UnitTintColour> colours);
     [[nodiscard]] std::uint32_t count() const override;
+    [[nodiscard]] std::uint32_t colour_group(std::uint32_t i) const override { return m_block == 0 ? 0 : i / m_block; }
     void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override;
     bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override;
 
@@ -137,6 +138,7 @@ public:
     TintedTemplateSource(const SpriteSource& sheet, std::vector<UnitImageGroup> groups,
                          std::vector<assets::Rgba> colours);
     [[nodiscard]] std::uint32_t count() const override;
+    [[nodiscard]] std::uint32_t colour_group(std::uint32_t i) const override { return m_block == 0 ? 0 : i / m_block; }
     void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override;
     bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override;
 

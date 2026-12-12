@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <map>
 #include <thread>
 
 namespace o1602::render {
@@ -31,19 +32,140 @@ annokit::core::Result<SpriteAtlas> SpriteAtlas::build(std::span<const assets::Sp
     return build(std::span<const SpriteSource* const>(pointers), page_size);
 }
 
+namespace {
+
+constexpr std::size_t kPaletteSize = 256;
+
+std::uint32_t colour_key(const std::uint8_t* rgb) noexcept {
+    return std::uint32_t{rgb[0]} << 16 | std::uint32_t{rgb[1]} << 8 | rgb[2];
+}
+
+/// The places of the colours of a palette, by colour: a small open hash table.
+class ColourIndex {
+public:
+    /// The place of an opaque colour, 0 if the palette does not have it.
+    [[nodiscard]] std::uint8_t find(std::uint32_t key) const noexcept {
+        for (std::size_t slot = hash(key); m_slots[slot] != 0; slot = (slot + 1) % m_slots.size()) {
+            if (m_slots[slot] >> 8 == key) {
+                return static_cast<std::uint8_t>(m_slots[slot]);
+            }
+        }
+        return 0;
+    }
+
+    void add(std::uint32_t key, std::size_t place) noexcept {
+        std::size_t slot = hash(key);
+        while (m_slots[slot] != 0) {
+            slot = (slot + 1) % m_slots.size();
+        }
+        m_slots[slot] = key << 8 | static_cast<std::uint32_t>(place);
+    }
+
+private:
+    static std::size_t hash(std::uint32_t key) noexcept { return (key * 2654435761U) >> 22; }
+
+    std::array<std::uint32_t, 1024> m_slots{};  ///< colour << 8 | place (never 0), 0 = free
+};
+
+/// The sprite as places in a palette, if all of it is transparent or opaque in one of its colours.
+bool to_indices(const ColourIndex& colours, const std::vector<std::uint8_t>& rgba, std::size_t count,
+                std::vector<std::uint8_t>& indices) {
+    indices.resize(count);
+    std::uint32_t last = 0;  // the colour before and its place: neighbours mostly share it
+    std::uint8_t last_index = 0;
+    for (std::size_t p = 0; p < count; ++p) {
+        const std::uint8_t* s = &rgba[p * 4];
+        if (s[3] == 0) {
+            indices[p] = 0;
+            continue;
+        }
+        if (s[3] != 255) {
+            return false;
+        }
+        const std::uint32_t key = colour_key(s);
+        if (key != last || last_index == 0) {
+            last = key;
+            last_index = colours.find(key);
+            if (last_index == 0) {
+                return false;
+            }
+        }
+        indices[p] = last_index;
+    }
+    return true;
+}
+
+/// The different colours of a sprite without translucent pixels; false if it has such pixels or
+/// more colours than a palette.
+bool sprite_colours(const std::vector<std::uint8_t>& rgba, std::size_t count, std::vector<std::uint32_t>& colours) {
+    colours.clear();
+    ColourIndex seen;
+    std::uint32_t last = 0;
+    bool any = false;
+    for (std::size_t p = 0; p < count; ++p) {
+        const std::uint8_t* s = &rgba[p * 4];
+        if (s[3] == 0) {
+            continue;
+        }
+        if (s[3] != 255) {
+            return false;
+        }
+        const std::uint32_t key = colour_key(s);
+        if (any && key == last) {
+            continue;
+        }
+        last = key;
+        any = true;
+        if (seen.find(key) == 0) {
+            if (colours.size() + 1 >= kPaletteSize) {
+                return false;
+            }
+            seen.add(key, 1);
+            colours.push_back(key);
+        }
+    }
+    return true;
+}
+
+}  // namespace
+
 annokit::core::Result<SpriteAtlas> SpriteAtlas::build(std::span<const SpriteSource* const> sources,
-                                                      std::uint32_t page_size, const std::atomic<bool>* cancel) {
+                                                      std::uint32_t page_size, const std::atomic<bool>* cancel,
+                                                      std::span<const assets::Rgba> indexed_colours) {
     constexpr std::uint32_t kPad = 1;
     if (page_size == 0 || page_size > 0xFFFF) {
         return make_error(ErrorCode::OutOfRange, "invalid atlas page size");
     }
     SpriteAtlas atlas;
     atlas.m_page_size = page_size;
+    // The palettes' colours by colour. The first palette is complete from the start, so the
+    // threads that decode can look into it; the further ones grow as sprites are placed.
+    std::vector<ColourIndex> colour_index;
+    const auto add_colour = [&](std::size_t palette, std::uint32_t key) {
+        colour_index[palette].add(key, atlas.m_palettes[palette].size());
+        atlas.m_palettes[palette].push_back(assets::Rgba{static_cast<std::uint8_t>(key >> 16),
+                                                         static_cast<std::uint8_t>(key >> 8),
+                                                         static_cast<std::uint8_t>(key), 255});
+    };
+    const auto new_palette = [&] {
+        atlas.m_palettes.push_back({assets::Rgba{0, 0, 0, 0}});
+        colour_index.emplace_back();
+    };
+    if (!indexed_colours.empty()) {
+        new_palette();
+        for (const assets::Rgba& c : indexed_colours) {
+            const std::uint8_t rgb[] = {c.r, c.g, c.b};
+            if (colour_index[0].find(colour_key(rgb)) == 0 && atlas.m_palettes[0].size() < kPaletteSize) {
+                add_colour(0, colour_key(rgb));
+            }
+        }
+    }
 
     struct Entry {
         std::uint32_t index;  ///< global sprite index
         const SpriteSource* source;
         std::uint32_t local;
+        std::uint32_t group;  ///< SpriteSource::colour_group
         std::uint32_t width;
         std::uint32_t height;
     };
@@ -53,7 +175,7 @@ annokit::core::Result<SpriteAtlas> SpriteAtlas::build(std::span<const SpriteSour
         atlas.m_sheet_bases.push_back(total);
         const std::uint32_t n = source->count();
         for (std::uint32_t i = 0; i < n; ++i) {
-            Entry e{total + i, source, i, 0, 0};
+            Entry e{total + i, source, i, source->colour_group(i), 0, 0};
             source->size(i, e.width, e.height);
             entries.push_back(e);
         }
@@ -66,16 +188,64 @@ annokit::core::Result<SpriteAtlas> SpriteAtlas::build(std::span<const SpriteSour
         return a.height != b.height ? a.height > b.height : a.width > b.width;
     });
 
-    std::uint32_t shelf_x = 0;
-    std::uint32_t shelf_y = 0;
-    std::uint32_t shelf_h = 0;
-    const auto new_page = [&] {
-        RgbaImage page;
+    // The RGBA pages and the indexed pages of each palette fill up side by side, each kind with
+    // its own shelves: the RGBA pages' first, then those of the palettes.
+    struct Shelves {
+        std::size_t page = 0;  ///< the page being filled, if `open`
+        bool open = false;
+        std::uint32_t x = 0;
+        std::uint32_t y = 0;
+        std::uint32_t h = 0;
+    };
+    std::vector<Shelves> shelves(1 + atlas.m_palettes.size());
+    const auto new_page = [&](std::size_t kind) {
+        AtlasPage page;
         page.width = page_size;
-        page.height = page_size;
-        page.pixels.assign(std::size_t{page_size} * page_size * 4, 0);
+        page.indexed = kind > 0;
+        page.palette = static_cast<std::uint16_t>(kind > 0 ? kind - 1 : 0);
         atlas.m_pages.push_back(std::move(page));
-        shelf_x = shelf_y = shelf_h = 0;
+        shelves[kind] = Shelves{atlas.m_pages.size() - 1, true, 0, 0, 0};
+    };
+    // A page is as high as its shelves: its rows come as they are needed.
+    const auto grow_page = [&](AtlasPage& page, std::uint32_t height) {
+        if (height <= page.height) {
+            return;
+        }
+        const std::size_t row = std::size_t{page_size} * page.pixel_bytes();
+        if (page.pixels.capacity() < row * height) {
+            page.pixels.reserve(std::min(row * page_size, std::max(row * height, page.pixels.capacity() * 2)));
+        }
+        page.pixels.resize(row * height, 0);
+        page.height = height;
+    };
+    // The palette after the first one for a sprite with these colours: of those of its colour
+    // group the one that lacks the fewest of them and has room for these, else a new one. Sprites
+    // tinted alike so share a palette, and its pages.
+    std::vector<std::uint32_t> own_colours;
+    std::map<std::pair<const SpriteSource*, std::uint32_t>, std::vector<std::size_t>> group_palettes;
+    const auto palette_for = [&](const Entry& e, const std::vector<std::uint32_t>& colours) {
+        std::vector<std::size_t>& palettes = group_palettes[{e.source, e.group}];
+        std::size_t best = atlas.m_palettes.size();
+        std::size_t best_lacking = kPaletteSize;
+        for (std::size_t p : palettes) {
+            const auto lacking = static_cast<std::size_t>(std::count_if(
+                colours.begin(), colours.end(), [&](std::uint32_t key) { return colour_index[p].find(key) == 0; }));
+            if (lacking < best_lacking && atlas.m_palettes[p].size() + lacking <= kPaletteSize) {
+                best = p;
+                best_lacking = lacking;
+            }
+        }
+        if (best == atlas.m_palettes.size()) {
+            new_palette();
+            shelves.emplace_back();
+            palettes.push_back(best);
+        }
+        for (std::uint32_t key : colours) {
+            if (colour_index[best].find(key) == 0) {
+                add_colour(best, key);
+            }
+        }
+        return best;
     };
 
     // The sprites are decoded in parallel, a batch at a time (at most 1024 sprites or 64 MB), and
@@ -85,10 +255,12 @@ annokit::core::Result<SpriteAtlas> SpriteAtlas::build(std::span<const SpriteSour
     constexpr std::size_t kBatchBytes = std::size_t{64} << 20;
     const unsigned workers = std::clamp(std::thread::hardware_concurrency(), 1U, 8U);
     std::vector<std::vector<std::uint8_t>> decoded;
-    std::vector<std::uint8_t> valid;
+    std::vector<std::vector<std::uint8_t>> indices;
+    std::vector<std::uint8_t> valid;  ///< 0 corrupt, 1 RGBA in `decoded`, 2 first palette's places in `indices`
     const auto fits = [&](const Entry& e) { return e.width + kPad <= page_size && e.height + kPad <= page_size; };
     const auto decode_batch = [&](std::size_t first, std::size_t count) {
         decoded.resize(std::max(decoded.size(), count));
+        indices.resize(decoded.size());
         valid.assign(count, 0);
         std::atomic<std::size_t> next{0};
         const auto work = [&] {
@@ -97,10 +269,12 @@ annokit::core::Result<SpriteAtlas> SpriteAtlas::build(std::span<const SpriteSour
                 if (e.width == 0 || e.height == 0 || !fits(e)) {
                     continue;
                 }
+                const std::size_t pixels = std::size_t{e.width} * e.height;
+                if (!e.source->pixels(e.local, decoded[j]) || decoded[j].size() < pixels * 4) {
+                    continue;
+                }
                 valid[j] =
-                    e.source->pixels(e.local, decoded[j]) && decoded[j].size() >= std::size_t{e.width} * e.height * 4
-                        ? 1
-                        : 0;
+                    !atlas.m_palettes.empty() && to_indices(colour_index[0], decoded[j], pixels, indices[j]) ? 2 : 1;
             }
         };
         std::vector<std::thread> threads;
@@ -141,39 +315,52 @@ annokit::core::Result<SpriteAtlas> SpriteAtlas::build(std::span<const SpriteSour
         if (valid[k - batch_first] == 0) {
             continue;  // corrupt sprite: drawn as missing
         }
-        const std::vector<std::uint8_t>& rgba = decoded[k - batch_first];
-        if (atlas.m_pages.empty()) {
-            new_page();
+        std::size_t kind = valid[k - batch_first] == 2 ? 1 : 0;
+        if (kind == 0 && !atlas.m_palettes.empty() &&
+            sprite_colours(decoded[k - batch_first], std::size_t{e.width} * e.height, own_colours)) {
+            kind = 1 + palette_for(e, own_colours);
+            to_indices(colour_index[kind - 1], decoded[k - batch_first], std::size_t{e.width} * e.height,
+                       indices[k - batch_first]);
         }
-        if (shelf_x + e.width + kPad > page_size) {  // next shelf
-            shelf_y += shelf_h;
-            shelf_x = 0;
-            shelf_h = 0;
+        const std::vector<std::uint8_t>& pixels = kind > 0 ? indices[k - batch_first] : decoded[k - batch_first];
+        if (!shelves[kind].open) {
+            new_page(kind);
         }
-        if (shelf_y + e.height + kPad > page_size) {
-            new_page();
+        if (shelves[kind].x + e.width + kPad > page_size) {  // next shelf
+            shelves[kind].y += shelves[kind].h;
+            shelves[kind].x = 0;
+            shelves[kind].h = 0;
         }
-        RgbaImage& page = atlas.m_pages.back();
+        if (shelves[kind].y + e.height + kPad > page_size) {
+            new_page(kind);
+        }
+        Shelves& s = shelves[kind];
+        AtlasPage& page = atlas.m_pages[s.page];
+        grow_page(page, std::min(page_size, s.y + e.height + kPad));
+        const std::size_t bytes = page.pixel_bytes();
         for (std::uint32_t y = 0; y < e.height; ++y) {
-            const std::size_t src = std::size_t{y} * e.width * 4;
-            const std::size_t dst = ((std::size_t{shelf_y} + y) * page_size + shelf_x) * 4;
-            std::copy_n(rgba.begin() + static_cast<std::ptrdiff_t>(src), std::size_t{e.width} * 4,
+            const std::size_t src = std::size_t{y} * e.width * bytes;
+            const std::size_t dst = ((std::size_t{s.y} + y) * page_size + s.x) * bytes;
+            std::copy_n(pixels.begin() + static_cast<std::ptrdiff_t>(src), std::size_t{e.width} * bytes,
                         page.pixels.begin() + static_cast<std::ptrdiff_t>(dst));
         }
-        atlas.m_rects[e.index] = AtlasRect{static_cast<std::uint16_t>(atlas.m_pages.size() - 1),
-                                           static_cast<std::uint16_t>(shelf_x), static_cast<std::uint16_t>(shelf_y),
-                                           static_cast<std::uint16_t>(e.width), static_cast<std::uint16_t>(e.height)};
+        atlas.m_rects[e.index] = AtlasRect{static_cast<std::uint16_t>(s.page), static_cast<std::uint16_t>(s.x),
+                                           static_cast<std::uint16_t>(s.y), static_cast<std::uint16_t>(e.width),
+                                           static_cast<std::uint16_t>(e.height)};
         atlas.m_max_width = std::max(atlas.m_max_width, static_cast<std::int32_t>(e.width));
         atlas.m_max_height = std::max(atlas.m_max_height, static_cast<std::int32_t>(e.height));
-        shelf_x += e.width + kPad;
-        shelf_h = std::max(shelf_h, e.height + kPad);
+        s.x += e.width + kPad;
+        s.h = std::max(s.h, e.height + kPad);
+    }
+    for (AtlasPage& page : atlas.m_pages) {
+        page.pixels.shrink_to_fit();
     }
     return atlas;
 }
 
 void SpriteAtlas::drop_pixels() noexcept {
-    for (RgbaImage& page : m_pages) {
-        page.pixels = {};
+    for (AtlasPage& page : m_pages) {
+        std::vector<std::uint8_t>().swap(page.pixels);  // `= {}` would empty it and keep its memory
     }
 }
 
@@ -257,10 +444,11 @@ void blit_draw_list(const std::vector<DrawCommand>& commands, const SpriteAtlas&
         const std::int32_t x1 = std::min<std::int32_t>(r.width, tw - left);
         const std::int32_t y1 =
             std::min<std::int32_t>(r.height - std::min<std::int32_t>(c.cut_bottom, r.height), th - top);
-        const std::vector<std::uint8_t>& page = atlas.pages()[r.page].pixels;
-        if (page.empty()) {
+        const AtlasPage& page = atlas.pages()[r.page];
+        if (page.pixels.empty()) {
             continue;  // pixels were dropped
         }
+        const std::size_t bytes = page.pixel_bytes();
         const bool shadow = c.mode == DrawCommand::Mode::Shadow;
         const bool translucent = c.mode == DrawCommand::Mode::Translucent;
         const bool dimmed = c.mode == DrawCommand::Mode::Dimmed;
@@ -270,10 +458,17 @@ void blit_draw_list(const std::vector<DrawCommand>& commands, const SpriteAtlas&
         const bool shaded = c.shaded();
         const std::uint32_t alpha = c.tint.a;
         for (std::int32_t y = y0; y < y1; ++y) {
-            const std::uint8_t* src = &page[((std::size_t{r.y} + static_cast<std::size_t>(y)) * ps + r.x) * 4];
+            const std::uint8_t* src =
+                &page.pixels[((std::size_t{r.y} + static_cast<std::size_t>(y)) * ps + r.x) * bytes];
             std::uint8_t* dst = &target.pixels[(static_cast<std::size_t>(top + y) * target.width) * 4];
             for (std::int32_t x = x0; x < x1; ++x) {
-                const std::uint8_t* s = src + static_cast<std::size_t>(x) * 4;
+                const std::uint8_t* s = src + static_cast<std::size_t>(x) * bytes;
+                std::array<std::uint8_t, 4> texel{};
+                if (page.indexed) {
+                    const assets::Rgba& colour = atlas.palettes()[page.palette][*s];
+                    texel = {colour.r, colour.g, colour.b, colour.a};
+                    s = texel.data();
+                }
                 if (s[3] == 0) {
                     continue;
                 }

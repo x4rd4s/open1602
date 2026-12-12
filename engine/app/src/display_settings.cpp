@@ -205,6 +205,9 @@ bool read_display_line(DisplaySettings& s, std::string_view key, std::string_vie
     if (key == "vsync") {
         return read_flag(value, s.vsync);
     }
+    if (key == "indexed_textures") {
+        return read_flag(value, s.indexed_textures);
+    }
     if (key == "edge_scroll") {
         return read_flag(value, s.edge_scroll);
     }
@@ -282,6 +285,8 @@ std::string write_display(const DisplaySettings& s) {
     out += std::string("display.free_zoom = ") + on_off(s.free_zoom) + "\n";
     out += std::string("display.smooth_zoom = ") + on_off(s.smooth_zoom) + "\n";
     out += std::string("display.vsync = ") + on_off(s.vsync) + "\n";
+    out += "# Sprites in the game's palette as 8-bit textures: a quarter of the video memory\n";
+    out += std::string("display.indexed_textures = ") + on_off(s.indexed_textures) + "\n";
     out += "# The map scrolls with the mouse at the screen's edge (full screen, or with grab_mouse)\n";
     out += std::string("display.edge_scroll = ") + on_off(s.edge_scroll) + "\n";
     out += "# Its speed in percent of the arrow keys' (25 to 300)\n";
