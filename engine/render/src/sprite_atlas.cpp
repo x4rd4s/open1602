@@ -173,7 +173,7 @@ annokit::core::Result<SpriteAtlas> SpriteAtlas::build(std::span<const SpriteSour
 
 void SpriteAtlas::drop_pixels() noexcept {
     for (RgbaImage& page : m_pages) {
-        page.pixels = {};
+        std::vector<std::uint8_t>().swap(page.pixels);  // `= {}` would empty it and keep its memory
     }
 }
 
