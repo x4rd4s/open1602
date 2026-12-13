@@ -961,6 +961,7 @@ private:
     std::uint64_t m_weather_real_ms = 0;
     float m_rain_shown = 0.0F;
     float m_snow_shown = 0.0F;
+    float m_storm_shown = 0.0F;  ///< 0 .. 1: how much of a thunderstorm the rain is
     /// The game time the weather last looked for lightning; the last strike's flash (on the
     /// weather's clock) and the thunder still to come after it.
     std::uint64_t m_lightning_checked = 0;

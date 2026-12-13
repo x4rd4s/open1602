@@ -26,8 +26,8 @@ float unit(std::uint32_t x) noexcept {
 constexpr std::uint64_t kFadeMs = 20ULL * 1000;  ///< a shower sets in and stops over this much game time
 constexpr float kShowerChance = 0.3F;
 constexpr float kStormStrength = 0.8F;         ///< showers this hard are thunderstorms
-constexpr std::uint64_t kStrikeSlotMs = 8000;  ///< at most one strike in each slot of game time
-constexpr float kStrikeChance = 0.4F;
+constexpr std::uint64_t kStrikeSlotMs = 6000;  ///< at most one strike in each slot of game time
+constexpr float kStrikeChance = 0.5F;
 constexpr std::int32_t kAreaPerDrop = 1800;   ///< screen pixels per rain drop in the hardest shower
 constexpr std::int32_t kAreaPerFlake = 1000;  ///< the same for snow flakes
 
@@ -54,6 +54,10 @@ float precipitation(std::uint64_t game_time_ms) noexcept {
     return std::clamp(now + carried_in + carried_out, 0.0F, 1.0F);
 }
 
+bool thunderstorm(std::uint64_t game_ms) noexcept {
+    return spell_strength(game_ms / kWeatherSpellMs) >= kStormStrength;
+}
+
 std::optional<Lightning> lightning(std::uint64_t from, std::uint64_t to, bool storm) noexcept {
     if (to <= from) {
         return std::nullopt;
@@ -72,7 +76,7 @@ std::optional<Lightning> lightning(std::uint64_t from, std::uint64_t to, bool st
             continue;
         }
         // Only in the heart of a storm, not while it sets in or stops.
-        const bool stormy = storm || spell_strength(at / kWeatherSpellMs) >= kStormStrength;
+        const bool stormy = storm || thunderstorm(at);
         if (!stormy || (!storm && precipitation(at) < 0.6F)) {
             continue;
         }
@@ -112,7 +116,7 @@ void falling_drops(float strength, bool snow, std::uint64_t ms, const DropView& 
     // Larger drops, fewer of them: the shower covers the screen alike at every size.
     const float area = static_cast<float>(snow ? kAreaPerFlake : kAreaPerDrop) * view.scale * view.scale;
     const auto count = static_cast<std::size_t>(static_cast<float>(view.width) * static_cast<float>(view.height) /
-                                                area * std::min(strength, 1.0F));
+                                                area * std::min(strength, 2.0F));
     out.reserve(count);
     const float w = static_cast<float>(view.width);
     const float h = static_cast<float>(view.height);

@@ -2567,6 +2567,7 @@ void MapViewer::draw_weather() {
         m_weather_ms += delta;
     }
     float strength = render::precipitation(m_state->simulation.game_time_ms());
+    bool storm = render::thunderstorm(m_state->simulation.game_time_ms());
     bool snow = wanted_season() == render::Season::Winter;
     switch (m_weather_cheat) {
         case WeatherCheat::Off:
@@ -2576,6 +2577,7 @@ void MapViewer::draw_weather() {
         case WeatherCheat::Snow:
             strength = 1.0F;
             snow = m_weather_cheat == WeatherCheat::Snow;
+            storm = m_weather_cheat == WeatherCheat::Storm;
             break;
         case WeatherCheat::Dry:
             strength = 0.0F;
@@ -2588,6 +2590,7 @@ void MapViewer::draw_weather() {
     constexpr float kChangePerSecond = 0.4F;
     m_rain_shown = render::approach(m_rain_shown, snow ? 0.0F : strength, kChangePerSecond, step);
     m_snow_shown = render::approach(m_snow_shown, snow ? strength : 0.0F, kChangePerSecond, step);
+    m_storm_shown = render::approach(m_storm_shown, storm && !snow ? 1.0F : 0.0F, kChangePerSecond, step);
     m_sound->set_rain(paused ? 0.0F : m_rain_shown);
     // Lightning in a thunderstorm of rain; its thunder follows the later, the farther it struck.
     const std::uint64_t game_ms = m_state->simulation.game_time_ms();
@@ -2622,9 +2625,9 @@ void MapViewer::draw_weather() {
     view.anchor_x = static_cast<float>(ax);
     view.anchor_y = static_cast<float>(ay);
     view.scale = render::drop_scale(m_camera.magnification(), static_cast<double>(m_display_pixel_scale));
-    render::falling_drops(m_rain_shown, false, m_weather_ms, view, m_drops);
+    render::falling_drops(m_rain_shown * (1.0F + 0.7F * m_storm_shown), false, m_weather_ms, view, m_drops);
     render::falling_drops(m_snow_shown, true, m_weather_ms, view, m_flakes);
-    m_weather->draw(m_rain_shown, m_drops, m_snow_shown, m_flakes);
+    m_weather->draw(m_rain_shown, m_drops, m_snow_shown, m_flakes, m_storm_shown);
     if (m_strike) {
         m_weather->flash(render::lightning_flash(m_weather_ms - m_strike_ms, m_strike->distance));
     }

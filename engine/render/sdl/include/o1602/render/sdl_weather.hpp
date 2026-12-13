@@ -23,9 +23,10 @@ public:
     SdlWeather& operator=(const SdlWeather&) = delete;
 
     /// A shower of rain of strength `rain` with its `drops` and one of snow of strength `snow`
-    /// with its `flakes` (falling_drops), both at once while one turns into the other. The
-    /// renderer's draw colour and blend mode stay as they were.
-    void draw(float rain, std::span<const ScreenDrop> drops, float snow, std::span<const ScreenDrop> flakes);
+    /// with its `flakes` (falling_drops), both at once while one turns into the other; `storm`
+    /// (0 .. 1) darkens the sky further. The renderer's draw colour and blend mode stay as they were.
+    void draw(float rain, std::span<const ScreenDrop> drops, float snow, std::span<const ScreenDrop> flakes,
+              float storm = 0.0F);
 
     /// A lightning's flash of `brightness` (lightning_flash) over everything drawn so far.
     void flash(float brightness);

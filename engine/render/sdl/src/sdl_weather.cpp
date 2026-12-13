@@ -11,7 +11,8 @@ SdlWeather::SdlWeather(SDL_Renderer* renderer) : m_renderer(renderer) {}
 
 SdlWeather::~SdlWeather() = default;
 
-void SdlWeather::draw(float rain, std::span<const ScreenDrop> drops, float snow, std::span<const ScreenDrop> flakes) {
+void SdlWeather::draw(float rain, std::span<const ScreenDrop> drops, float snow, std::span<const ScreenDrop> flakes,
+                      float storm) {
     rain = std::clamp(rain, 0.0F, 1.0F);
     snow = std::clamp(snow, 0.0F, 1.0F);
     if (rain <= 0.0F && snow <= 0.0F) {
@@ -30,7 +31,7 @@ void SdlWeather::draw(float rain, std::span<const ScreenDrop> drops, float snow,
     SDL_SetRenderDrawBlendMode(m_renderer, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(m_renderer, 118, 124, 134, static_cast<Uint8>(std::lround(255.0F * haze)));
     SDL_RenderFillRect(m_renderer, nullptr);
-    const float dim = 0.15F * rain + 0.06F * snow;
+    const float dim = 0.15F * rain + 0.06F * snow + 0.17F * std::clamp(storm, 0.0F, 1.0F) * rain;
     const auto keep = static_cast<Uint8>(std::lround(255.0F * (1.0F - dim)));
     SDL_SetRenderDrawBlendMode(m_renderer, SDL_BLENDMODE_MOD);
     SDL_SetRenderDrawColor(m_renderer, keep, keep, static_cast<Uint8>(std::min(255, keep + 8)), 255);
@@ -69,7 +70,7 @@ void SdlWeather::flash(float brightness) {
 void SdlWeather::draw_drops(bool snow, std::span<const ScreenDrop> drops) {
     // A faint blue-grey shadow below and right of each flake keeps it visible on snowy ground.
     const SDL_FColor shadow{0.45F, 0.52F, 0.65F, 0.45F};
-    const SDL_FColor colour = snow ? SDL_FColor{1.0F, 1.0F, 1.0F, 0.9F} : SDL_FColor{0.74F, 0.78F, 0.86F, 0.45F};
+    const SDL_FColor colour = snow ? SDL_FColor{1.0F, 1.0F, 1.0F, 0.9F} : SDL_FColor{0.78F, 0.82F, 0.9F, 0.65F};
     m_vertices.clear();
     m_indices.clear();
     m_vertices.reserve(drops.size() * (snow ? 8 : 4));

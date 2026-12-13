@@ -60,6 +60,8 @@ TEST_CASE("weather: drops fill the screen by the shower's strength and stay on i
         CHECK(d.alpha > 0.0F);
         CHECK(d.alpha <= 1.0F);
     }
+    render::falling_drops(1.7F, false, 1234, screen(1600, 900), drops);
+    CHECK(drops.size() > hard * 3 / 2);  // a storm pours
     render::falling_drops(0.5F, false, 1234, screen(1600, 900), drops);
     CHECK(drops.size() * 2 <= hard + 1);  // half as many in a light shower
     render::falling_drops(1.0F, false, 1234, screen(800, 450), drops);
@@ -130,6 +132,7 @@ TEST_CASE("weather: thunderstorms strike now and then, the same for everyone") {
             CHECK(s->distance >= 0.0F);
             CHECK(s->distance <= 1.0F);
             CHECK(render::precipitation(s->game_ms) >= 0.6F);  // only in the heart of a hard shower
+            CHECK(render::thunderstorm(s->game_ms));
             last = s->game_ms;
         }
     }

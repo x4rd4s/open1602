@@ -26,6 +26,9 @@ struct Lightning {
     float distance = 0.0F;
 };
 
+/// Whether the shower at `game_ms` is a thunderstorm: darker, denser, with lightning.
+[[nodiscard]] bool thunderstorm(std::uint64_t game_ms) noexcept;
+
 /// The last strike after `from` up to `to` (game time), if any; like the showers, the same for
 /// every player. `storm` makes every shower a thunderstorm (the weather cheat).
 [[nodiscard]] std::optional<Lightning> lightning(std::uint64_t from, std::uint64_t to, bool storm = false) noexcept;
@@ -60,8 +63,8 @@ struct DropView {
 
 /// The drops (or flakes, `snow`) of a shower of `strength` (precipitation) over `view` at `ms` of
 /// the weather's own clock (it runs with the real time, but stops while the game is paused),
-/// replacing `out`. They fall in three layers, the nearer ones larger, faster and moving more
-/// with the map (parallax). Their number grows with the screen's area and the strength.
+/// replacing `out`; a `strength` above 1 (up to 2) is a storm, denser. They fall in three layers, the nearer ones
+/// larger, faster and moving more with the map (parallax). Their number grows with the screen's area and the strength.
 void falling_drops(float strength, bool snow, std::uint64_t ms, const DropView& view, std::vector<ScreenDrop>& out);
 
 /// `current` moved towards `target` by at most `rate` per second over `delta_ms`: the weather
