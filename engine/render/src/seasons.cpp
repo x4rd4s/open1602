@@ -143,7 +143,7 @@ assets::Rgba season_colour(assets::Rgba colour, Season season) noexcept {
         Hsv to = c;
         switch (season) {
             case Season::Spring:  // fresher, a little yellower and brighter
-                to = Hsv{c.h - (c.h - 85.0F) * 0.6F, c.s * 1.3F, c.v * 1.2F};
+                to = Hsv{c.h - (c.h - 85.0F) * 0.6F, c.s * 1.45F, c.v * 1.35F};
                 break;
             case Season::Autumn: {  // dark leaves red-brown, light ones golden
                 const float leaves = band(c.h, 0.0F, 140.0F, 15.0F);
