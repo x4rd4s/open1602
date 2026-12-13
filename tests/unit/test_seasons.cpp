@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Seasons over the map (render::season_at, season_colour, SeasonSource, SeasonSprites).
 
+#include <algorithm>
+#include <cstdlib>
 #include <span>
 #include <vector>
 
@@ -375,4 +377,95 @@ TEST_CASE("seasons: a dock in winter is drawn in the picture of its place, the p
     CHECK(drawn(5, 128, 64) == 100);   // the pattern repeats every kDockPeriod tiles
     CHECK(drawn(5, -32, -16) == 103);  // also before the origin
     CHECK(drawn(6, 32, 16) == 6);      // no dock: as it was
+}
+
+TEST_CASE("seasons: a slate roof lies under snow down to its eaves, deeper than the old cap, the wall below bare") {
+    // 21 x 90, open sky above row 5: slate down to row 40 (36 rows), plaster below, the plate at the foot.
+    constexpr std::uint32_t kW = 21;
+    constexpr std::uint32_t kH = 90;
+    constexpr assets::Rgba kSlate{60, 64, 72, 255};
+    constexpr assets::Rgba kPlaster{220, 210, 180, 255};
+    std::vector<std::uint8_t> rgba(std::size_t{kW} * kH * 4, 0);
+    const auto at = [&](std::uint32_t x, std::uint32_t y) { return (std::size_t{y} * kW + x) * 4; };
+    for (std::uint32_t y = 5; y < kH; ++y) {
+        for (std::uint32_t x = 0; x < kW; ++x) {
+            const assets::Rgba c = y < 41 ? kSlate : kPlaster;
+            rgba[at(x, y)] = c.r;
+            rgba[at(x, y) + 1] = c.g;
+            rgba[at(x, y) + 2] = c.b;
+            rgba[at(x, y) + 3] = 255;
+        }
+    }
+    const std::vector<std::uint8_t> summer = rgba;
+    render::snow_on_roofs(rgba, kW, kH, 0);
+    for (const std::uint32_t y : {6U, 20U, 36U}) {  // evenly white from the sky to near the eaves
+        CHECK(rgba[at(10, y)] > 150);
+        CHECK(rgba[at(10, y)] == rgba[at(10, 6)]);
+    }
+    CHECK(rgba[at(10, 55)] == summer[at(10, 55)]);  // the wall as it was
+}
+
+TEST_CASE("seasons: a blue roof under snow, a green copper roof bare") {
+    // Two roofs side by side under the sky, 10 x 20 each, a column of plaster between them.
+    constexpr std::uint32_t kW = 21;
+    constexpr std::uint32_t kH = 60;
+    constexpr assets::Rgba kBlue{70, 110, 190, 255};
+    constexpr assets::Rgba kCopper{40, 170, 150, 255};
+    constexpr assets::Rgba kPlaster{220, 210, 180, 255};
+    std::vector<std::uint8_t> rgba(std::size_t{kW} * kH * 4, 0);
+    const auto at = [&](std::uint32_t x, std::uint32_t y) { return (std::size_t{y} * kW + x) * 4; };
+    for (std::uint32_t y = 5; y < kH; ++y) {
+        for (std::uint32_t x = 0; x < kW; ++x) {
+            const assets::Rgba c = y >= 25 || x == 10 ? kPlaster : x < 10 ? kBlue : kCopper;
+            rgba[at(x, y)] = c.r;
+            rgba[at(x, y) + 1] = c.g;
+            rgba[at(x, y) + 2] = c.b;
+            rgba[at(x, y) + 3] = 255;
+        }
+    }
+    const std::vector<std::uint8_t> summer = rgba;
+    render::snow_on_roofs(rgba, kW, kH, 0);
+    CHECK(rgba[at(4, 15)] > 180);                   // the blue roof white
+    CHECK(rgba[at(16, 15)] == summer[at(16, 15)]);  // the copper as it was
+    CHECK(rgba[at(16, 15) + 1] == summer[at(16, 15) + 1]);
+}
+
+TEST_CASE("seasons: a dock in winter lies wholly under a thin, even cover of snow, its stone showing through") {
+    // One dock sprite, a tile of 64 x 32 of grey stone.
+    class Dock final : public render::SpriteSource {
+    public:
+        [[nodiscard]] std::uint32_t count() const override { return 1; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override {
+            width = 64;
+            height = 32;
+        }
+        bool pixels(std::uint32_t, std::vector<std::uint8_t>& rgba) const override {
+            rgba.assign(std::size_t{64} * 32 * 4, 100);
+            for (std::size_t p = 3; p < rgba.size(); p += 4) {
+                rgba[p] = 255;
+            }
+            return true;
+        }
+    };
+    const Dock dock;
+    const render::DockSnowSource snow(dock, {{0, 1}}, 0);
+    REQUIRE(snow.count() == render::kDockVariants);
+    std::vector<std::uint8_t> rgba;
+    int lightest = 0;
+    int darkest = 255;
+    for (std::uint32_t i = 0; i < snow.count(); ++i) {
+        REQUIRE(snow.pixels(i, rgba));
+        for (std::uint32_t y = 4; y < 28; ++y) {
+            for (std::uint32_t x = 16; x < 48; ++x) {
+                if (std::abs(static_cast<int>(x) - 32) * 16 + std::abs(static_cast<int>(y) - 16) * 32 <= 400) {
+                    const int r = rgba[(std::size_t{y} * 64 + x) * 4];
+                    lightest = std::max(lightest, r);
+                    darkest = std::min(darkest, r);
+                }
+            }
+        }
+    }
+    CHECK(darkest > 130);            // no bare stone
+    CHECK(lightest < 185);           // nor a thick white patch: the stone shows through everywhere
+    CHECK(lightest - darkest < 40);  // drifts of low contrast
 }
