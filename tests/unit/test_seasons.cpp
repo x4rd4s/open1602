@@ -15,7 +15,7 @@ using namespace o1602;
 namespace {
 
 constexpr assets::Rgba kGrass{60, 140, 40, 255};
-constexpr assets::Rgba kSea{30, 70, 150, 255};
+constexpr assets::Rgba kTurquoise{30, 140, 170, 255};  // the sea in summer
 constexpr assets::Rgba kRoof{170, 40, 30, 255};
 constexpr assets::Rgba kGrey{120, 120, 120, 255};
 constexpr assets::Rgba kRim{110, 120, 40, 255};  // the olive edge of a yard's grass
@@ -61,9 +61,14 @@ TEST_CASE("seasons: greens change, water freezes in winter, roofs and greys stay
     const assets::Rgba spring = render::season_colour(kGrass, Season::Spring);
     CHECK(spring.g >= kGrass.g);  // fresher
     CHECK(spring.a == 255);
-    CHECK(same(render::season_colour(kSea, Season::Autumn), kSea));
-    const assets::Rgba ice = render::season_colour(kSea, Season::Winter);
-    CHECK(ice.b < kSea.b);
+    // The water: summer's (the original's) turquoise, bluer in autumn and deep blue in winter.
+    CHECK(same(render::season_colour(kTurquoise, Season::Spring), kTurquoise));
+    const assets::Rgba cool = render::season_colour(kTurquoise, Season::Autumn);
+    const assets::Rgba ice = render::season_colour(kTurquoise, Season::Winter);
+    const auto blue = [](assets::Rgba c) { return static_cast<float>(c.b) / static_cast<float>(c.g); };
+    CHECK(blue(cool) > blue(kTurquoise));
+    CHECK(blue(ice) > blue(cool));
+    CHECK(ice.b < kTurquoise.b);  // darker too
     const assets::Rgba thatch{140, 100, 50, 255};
     const assets::Rgba slate{90, 100, 95, 255};
     for (const Season s : {Season::Spring, Season::Autumn, Season::Winter}) {

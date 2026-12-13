@@ -108,10 +108,11 @@ Hsv snow(const Hsv& c) noexcept {
     return Hsv{210.0F, c.s * 0.12F, 0.6F + 0.38F * c.v};
 }
 
-/// Cold, grey water in winter, by how blue the colour is.
-Hsv winter_water(const Hsv& c) noexcept {
+/// The water, by how blue the colour is, `cold` of the way (0 .. 1) from the original's summer
+/// turquoise to winter's deep, cold blue.
+Hsv cold_water(const Hsv& c, float cold) noexcept {
     const float coloured = std::clamp((c.s - 0.12F) / 0.15F, 0.0F, 1.0F);
-    return mix(c, Hsv{205.0F, c.s * 0.6F, c.v * 0.92F}, band(c.h, 170.0F, 255.0F, 15.0F) * coloured);
+    return mix(c, Hsv{222.0F, c.s * 0.85F, c.v * 0.85F}, cold * band(c.h, 170.0F, 255.0F, 15.0F) * coloured);
 }
 
 /// Conifer needles (the bluer greens up to teal) in autumn: darker and less blue, so the conifers
@@ -136,13 +137,13 @@ assets::Rgba season_colour(assets::Rgba colour, Season season) noexcept {
     const float green = green_weight(c);
     Hsv out = c;
     if (season == Season::Autumn && green <= 0.0F) {
-        return autumn_needles(colour, c);
+        return autumn_needles(to_rgba(cold_water(c, 0.5F), colour.a), c);  // the water half way to winter
     }
     if (green > 0.0F) {
         Hsv to = c;
         switch (season) {
             case Season::Spring:  // fresher, a little yellower and brighter
-                to = Hsv{c.h - (c.h - 85.0F) * 0.5F, c.s * 1.2F, c.v * 1.12F};
+                to = Hsv{c.h - (c.h - 85.0F) * 0.6F, c.s * 1.3F, c.v * 1.2F};
                 break;
             case Season::Autumn: {  // dark leaves red-brown, light ones golden
                 const float leaves = band(c.h, 0.0F, 140.0F, 15.0F);
@@ -158,7 +159,7 @@ assets::Rgba season_colour(assets::Rgba colour, Season season) noexcept {
         return mix_rgb(colour, to_rgba(to, colour.a), green);
     }
     if (season == Season::Winter) {
-        out = winter_water(c);
+        out = cold_water(c, 1.0F);
     }
     return to_rgba(out, colour.a);
 }
@@ -594,7 +595,7 @@ void SeasonSource::colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba
         if (m_season != Season::Winter) {  // a building's grass in the colours of the season
             put(p, mix_rgb(c, season_colour(c, m_season), t));
         } else {
-            put(p, mix_rgb(nature ? to_rgba(winter_water(h), 255) : c, to_rgba(snow(h), 255), t));
+            put(p, mix_rgb(nature ? to_rgba(cold_water(h, 1.0F), 255) : c, to_rgba(snow(h), 255), t));
         }
     }
 }

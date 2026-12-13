@@ -724,13 +724,16 @@ annokit::core::Status MapViewer::ensure_graphics(render::Zoom zoom) {
     return install_graphics(zoom, std::move(prepared).value());
 }
 
+namespace {
+constexpr std::array<std::string_view, 4> kSeasonNames{"spring", "summer", "autumn", "winter"};  // render::Season
+}  // namespace
+
 render::Season MapViewer::wanted_season() const {
     // O1602_SEASON=spring|summer|autumn|winter: always that season (to look at one), even with the switch off.
     static const std::optional<render::Season> forced = []() -> std::optional<render::Season> {
         const auto value = annokit::core::environment_variable("O1602_SEASON");
-        constexpr std::array<std::string_view, 4> kNames{"spring", "summer", "autumn", "winter"};
-        for (std::size_t i = 0; value && i < kNames.size(); ++i) {
-            if (*value == kNames[i]) {
+        for (std::size_t i = 0; value && i < kSeasonNames.size(); ++i) {
+            if (*value == kSeasonNames[i]) {
                 return static_cast<render::Season>(i);
             }
         }
@@ -3103,7 +3106,8 @@ std::string MapViewer::debug_title(double fps) {
     char scale[32];
     std::snprintf(scale, sizeof scale, " x%.2f%s", m_camera.scale(), m_map_canvas->used() ? " (canvas)" : "");
     std::string title = "Open1602 - " + game_title() + " | " + zoom_name(view.zoom) + scale + " | rotation " +
-                        std::to_string(view.rotation);
+                        std::to_string(view.rotation) + " | " +
+                        std::string(kSeasonNames[static_cast<std::size_t>(wanted_season())]);
     if (const auto tile = m_input->tile_at_mouse()) {
         title += " | tile " + std::to_string(tile->x) + "," + std::to_string(tile->y);
         const auto& cell = m_state->world.cell(tile->x, tile->y);
