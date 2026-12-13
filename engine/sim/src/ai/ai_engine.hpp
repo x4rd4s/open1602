@@ -1798,7 +1798,12 @@ private:
     bool reachable_goals(const AiPlayer& a, std::uint16_t island, const City& hostile,
                          const std::vector<std::uint32_t>& soldiers,
                          std::vector<std::pair<std::int32_t, std::int32_t>>& goals) const;
-    /// Open1602: the tree, field, wall, gate or building of `hostile`'s owner that stands first on
+    /// Open1602 (issue 874): the rotation of a gate in place of `a`'s own wall at (x, y) of
+    /// `island` where it runs straight, so that its soldiers walled in get out; none elsewhere.
+    [[nodiscard]] std::optional<std::uint8_t> own_gate(const AiPlayer& a, std::uint16_t island, std::int32_t x,
+                                                       std::int32_t y) const;
+    /// Open1602: the tree, field, wall, gate or building of `hostile`'s owner (or a wall of `a`'s
+    /// own, own_gate) that stands first on
     /// the cheapest way from the tiles in `reach` to a tile with a goal (`goal_at` >= 0), by its
     /// origin; none if no way leads there.
     [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> way_in(

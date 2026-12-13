@@ -3405,6 +3405,33 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
                 ordered = ordered || felled > 0;
                 continue;
             }
+            if (const auto rotation = own_gate(a, island, goals[g].first, goals[g].second)) {
+                // Open1602 (issue 874): its own wall shuts the soldiers in. The computer builds a gate
+                // into it, as a player would, or else demolishes the piece, and the soldiers go on
+                // at the next pass.
+                bool open = false;
+                if (const assets::BuildingType* gate = by_id(id::kGate)) {
+                    BuildOrder build;
+                    build.player = a.player;
+                    build.island = island;
+                    build.orient_to_road = false;
+                    build.items.push_back(BuildItem{gate->id, goals[g].first, goals[g].second, *rotation, 0});
+                    const CommandResult r = execute(build);
+                    open = r.build && r.build->placed > 0;
+                }
+                if (!open) {
+                    DemolishOrder cut;
+                    cut.player = a.player;
+                    cut.island = island;
+                    cut.from = TilePos{goals[g].first, goals[g].second};
+                    cut.to = cut.from;
+                    open = execute(cut).demolished > 0;
+                }
+                log(a, "opens its own wall at %d,%d on island %u in the way of its soldiers: %s", goals[g].first,
+                    goals[g].second, island, open ? "done" : "refused");
+                ordered = ordered || open;
+                continue;
+            }
             const std::size_t count = tower ? mine.size() : g == 0 ? 4 : 2;
             SoldierOrder order;
             order.player = a.player;
@@ -4026,7 +4053,10 @@ std::optional<std::pair<std::int32_t, std::int32_t>> Engine::way_in(const AiPlay
         // (feedback 22).
         const bool tree =
             t.kind == kind::kForest && (t.owner == kNoPlayer || t.owner == a.player || t.owner == hostile.owner);
-        const bool building = t.owner == hostile.owner && destroyable(*t.type, false);
+        // Open1602 (issue 874): its own wall shut its soldiers in for good; the computer opens a
+        // gate in it (attack_orders), at the cost of breaking an enemy wall, so not for a short cut.
+        const bool own_wall = own_gate(a, island, x, y).has_value();
+        const bool building = (t.owner == hostile.owner && destroyable(*t.type, false)) || own_wall;
         if (!tree && !building) {
             return kBlocked;
         }
@@ -4081,6 +4111,29 @@ std::optional<std::pair<std::int32_t, std::int32_t>> Engine::way_in(const AiPlay
         }
     }
     return std::nullopt;
+}
+
+std::optional<std::uint8_t> Engine::own_gate(const AiPlayer& a, std::uint16_t island, std::int32_t x,
+                                             std::int32_t y) const {
+    if (classic()) {
+        return std::nullopt;
+    }
+    const Tile t = tile(island, x, y);
+    if (!t.valid() || t.type->destroyed || t.owner != a.player || t.kind != kind::kWall) {
+        return std::nullopt;
+    }
+    const auto wall = [&](std::int32_t nx, std::int32_t ny) {
+        const std::int32_t k = tile(island, nx, ny).kind;
+        return k == kind::kWall || k == kind::kWallBeach || k == kind::kGate || k == kind::kTower ||
+               k == kind::kTowerBeach;
+    };
+    const bool along_x = wall(x - 1, y) && wall(x + 1, y);
+    const bool along_y = wall(x, y - 1) && wall(x, y + 1);
+    if (along_x == along_y) {
+        return std::nullopt;  // a corner, a crossing or a lone piece: no gate goes there
+    }
+    // As wall_item's gate on a road: 2 opens the way along x, 1 along y.
+    return static_cast<std::uint8_t>(along_y ? 2 : 1);
 }
 
 bool Engine::defend(AiPlayer& a, std::uint16_t island, const std::vector<PlayerId>& enemies) {

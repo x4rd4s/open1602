@@ -30,7 +30,7 @@ constexpr std::uint32_t kMarket = 20809;
 constexpr std::uint32_t kCastle = 22521;
 constexpr std::uint32_t kSwordsmith = 20511;
 constexpr std::uint32_t kWall = 20902;
-constexpr std::uint32_t kGate = 20904;
+constexpr std::uint32_t kGate = 20304;
 constexpr std::uint32_t kTree = 20202;
 constexpr std::uint32_t kTower = 22601;
 constexpr std::uint32_t kRuin = 22602;
@@ -62,7 +62,7 @@ assets::BuildingTable make_buildings() {
         "  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Ware: 11\n    Rohstoff: 10\n    Radius: 4\n  EndObj\n"  // swords
         "  @Nummer: 6\n  Id: 20902\n  Kind: 4\n  Gfx: 80\n  Size: 1, 1\n  Maxenergy: 20\n  NoShotFlg: 1\n"
         "  Ruinenr: 255\n"  // a stone wall
-        "  @Nummer: 7\n  Id: 20904\n  Kind: 3\n  Gfx: 81\n  Size: 1, 1\n  Maxenergy: 20\n  NoShotFlg: 1\n"
+        "  @Nummer: 7\n  Id: 20304\n  Kind: 3\n  Gfx: 81\n  Size: 1, 1\n  Maxenergy: 20\n  NoShotFlg: 1\n"
         "  Ruinenr: 255\n"  // a gate
         "  @Nummer: 8\n  Id: 20202\n  Kind: 10\n  Gfx: 90\n  Size: 1, 1\n  Maxenergy: 3\n  NoShotFlg: 1\n"
         "  Ruinenr: 255\n"  // a tree
@@ -564,6 +564,43 @@ TEST_CASE("ai military: soldiers kept out by the computer's own forest get a way
     REQUIRE(map.top(70, 8).owner == kHuman);
     run(s, 8 * 60'000);
     CHECK(map.top(70, 8).empty() || map.top(70, 8).owner != kHuman);  // through the forest, the Kontor has fallen
+}
+
+TEST_CASE("ai military: soldiers shut in by the computer's own wall get a gate built into it") {
+    // Issue 874: a computer that walled its city in all round stood at war with its soldiers inside
+    // for good. It builds a gate into its own wall, as a player would, and they march out.
+    Island a;
+    a.build(kKontor, 20, 8, kComputer, 0);
+    a.build(kKontor, 70, 8, kHuman, 1);
+    a.claim(12, 2, 28, 16, kComputer, 0);  // the wall runs along the city's border
+    for (std::int32_t x = 12; x <= 28; ++x) {
+        a.build(kWall, x, 2, kComputer, 0);
+        a.build(kWall, x, 16, kComputer, 0);
+    }
+    for (std::int32_t y = 3; y <= 15; ++y) {
+        a.build(kWall, 12, y, kComputer, 0);
+        a.build(kWall, 28, y, kComputer, 0);
+    }
+    for (std::int32_t k = 0; k < 6; ++k) {
+        a.add(kComputer, 2 * (10 + 16), 2 * (10 + 12) + 2 * k);
+    }
+    a.war();
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    run(s, 60'000);
+    const sim::IslandMap& map = a.world.islands()[0].map;
+    std::size_t gates = 0;
+    for (std::uint32_t y = 2; y <= 16; ++y) {
+        for (std::uint32_t x = 12; x <= 28; ++x) {
+            const auto* b = map.top(x, y).empty() ? nullptr : a.buildings.by_sprite(map.top(x, y).sprite);
+            gates += b != nullptr && b->id == kGate ? 1U : 0U;
+        }
+    }
+    CHECK(gates == 1);
+    std::size_t at_kontor = 0;  // out through the gate
+    for (const sim::Soldier* soldier : a.soldiers(kComputer)) {
+        at_kontor += soldier->target.kind == sim::Target::Kind::Building && soldier->target.x == 70 ? 1U : 0U;
+    }
+    CHECK(at_kontor == 6);
 }
 
 TEST_CASE("ai military: with an enemy city's markets and Kontor gone, improved soldiers cut their way to its tower") {
