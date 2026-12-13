@@ -105,6 +105,8 @@ CheatConsole::Result CheatConsole::key(Key key, char digit, bool cheats, sim::Pl
             // A cannon for the selected ship, else 5 t of cannons into the city.
             return {true, target.ship ? order_for(player, Op::Cannon, target)
                                       : goods(player, assets::ware::kCannons, target)};
+        case Key::ShiftW:
+            return cheats ? Result{true, std::nullopt, true} : Result{};
         default:
             return {};
     }

@@ -2,10 +2,12 @@
 //
 // Rain and snow over the map (Open1602, off by default; DisplaySettings::precipitation): showers
 // come and go with the game time alone, so every player of a multiplayer game sees the same
-// weather and nothing in the simulation changes. Snow falls in winter when the seasons are on.
+// weather and nothing in the simulation changes. Snow falls in winter when the seasons are on;
+// the hardest rain showers are thunderstorms with lightning.
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace o1602::render {
@@ -17,18 +19,53 @@ inline constexpr std::uint64_t kWeatherSpellMs = 4ULL * 60 * 1000;
 /// a few seconds of game time.
 [[nodiscard]] float precipitation(std::uint64_t game_time_ms) noexcept;
 
-/// A drop or flake on the screen: a short line from (x, y) to (x + dx, y + dy), in screen pixels.
+/// A lightning strike of a thunderstorm (the hardest third of the showers): when in game time,
+/// and how far away (0 overhead .. 1 far: a fainter flash, a later, softer thunder).
+struct Lightning {
+    std::uint64_t game_ms = 0;
+    float distance = 0.0F;
+};
+
+/// The last strike after `from` up to `to` (game time), if any; like the showers, the same for
+/// every player. `storm` makes every shower a thunderstorm (the weather cheat).
+[[nodiscard]] std::optional<Lightning> lightning(std::uint64_t from, std::uint64_t to, bool storm = false) noexcept;
+
+/// How bright a strike's flash is `since_ms` after it (0 .. 1): a flicker, then a longer glow.
+[[nodiscard]] float lightning_flash(std::uint64_t since_ms, float distance) noexcept;
+
+/// A drop or flake on the screen: a short line from (x, y) to (x + dx, y + dy), in screen pixels,
+/// at `alpha` times the full colour (the farther layers paler).
 struct ScreenDrop {
     float x = 0.0F;
     float y = 0.0F;
     float dx = 0.0F;
     float dy = 0.0F;
+    float alpha = 1.0F;
 };
 
-/// The drops (or flakes, `snow`) of a shower of `strength` (precipitation) over a screen of
-/// `width` x `height` at `real_ms` (the real time, so they keep falling while the game is paused
-/// or fast), replacing `out`. Their number grows with the screen's area and the strength.
-void falling_drops(float strength, bool snow, std::uint64_t real_ms, std::int32_t width, std::int32_t height,
-                   std::vector<ScreenDrop>& out);
+/// Where the drops fall: the screen, the screen point of a fixed map point (so the drops move
+/// with the map when it scrolls), and how large the drops are drawn (drop_scale).
+struct DropView {
+    std::int32_t width = 0;
+    std::int32_t height = 0;
+    float anchor_x = 0.0F;
+    float anchor_y = 0.0F;
+    float scale = 1.0F;
+};
+
+/// How large the drops are drawn at `magnification` (screen pixels per sprite pixel) when the game
+/// starts at `start` (its whole pixel scale): they grow with the map, but less, so a map twice as
+/// large makes them 1.3 times as large.
+[[nodiscard]] float drop_scale(double magnification, double start) noexcept;
+
+/// The drops (or flakes, `snow`) of a shower of `strength` (precipitation) over `view` at `ms` of
+/// the weather's own clock (it runs with the real time, but stops while the game is paused),
+/// replacing `out`. They fall in three layers, the nearer ones larger, faster and moving more
+/// with the map (parallax). Their number grows with the screen's area and the strength.
+void falling_drops(float strength, bool snow, std::uint64_t ms, const DropView& view, std::vector<ScreenDrop>& out);
+
+/// `current` moved towards `target` by at most `rate` per second over `delta_ms`: the weather
+/// shown changes smoothly also where its cause jumps (a cheat, the season, fast game speed).
+[[nodiscard]] float approach(float current, float target, float rate, std::uint64_t delta_ms) noexcept;
 
 }  // namespace o1602::render

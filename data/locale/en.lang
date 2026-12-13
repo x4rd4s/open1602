@@ -45,6 +45,11 @@ notice.reload_multiplayer = In a game with other people the mods cannot be read 
 notice.screenshot_failed = Screenshot failed: {1}
 notice.gates_closed = City gates closed: foreign soldiers cannot pass.
 notice.gates_opened = City gates open.
+notice.weather_rain = Weather: always rain.
+notice.weather_storm = Weather: always a thunderstorm.
+notice.weather_snow = Weather: always snow.
+notice.weather_dry = Weather: always dry.
+notice.weather_off = Weather: as it comes.
 
 # Menus and savegames
 # {1}: the number of the scenario's variant

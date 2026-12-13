@@ -2057,6 +2057,8 @@ void MapViewer::render() {
         }
         if (m_app_settings.display.precipitation && !m_editor) {
             draw_weather();
+        } else {
+            m_sound->set_rain(0.0F);
         }
         draw_unit_arms();
         draw_editor_marks();
@@ -2236,7 +2238,12 @@ void MapViewer::update_ambient() {
                           island.y + island.map.height() > y0;
     }
     m_ambient.frame(m_state->world, m_buildings, m_figures, view);
-    m_sound->scenery(m_ambient.take_sounds());
+    std::vector<render::AmbientSound> sounds = m_ambient.take_sounds();
+    if (m_app_settings.display.precipitation && !m_editor && m_rain_shown + m_snow_shown > 0.1F) {
+        std::erase_if(sounds,
+                      [](const render::AmbientSound& s) { return s.kind == render::AmbientSound::Kind::Birds; });
+    }
+    m_sound->scenery(sounds);
 }
 
 void MapViewer::place_listener() {
@@ -2552,18 +2559,88 @@ void MapViewer::draw_day_light(ZoomGraphics& graphics) {
 
 void MapViewer::draw_weather() {
     // Whether it rains comes from the game time (the same for every player), the drops' fall from
-    // the real time, so they keep falling while the game is paused.
-    const float strength = render::precipitation(m_state->simulation.game_time_ms());
-    const bool snow = wanted_season() == render::Season::Winter;
-    std::int32_t w = 0;
-    std::int32_t h = 0;
-    m_window->output_size(w, h);
-    if (m_hud) {  // the game view starts at the window's corner; drops under the panel are never seen
-        w = std::min(w, m_hud->game_view().w);
-        h = std::min(h, m_hud->game_view().h);
+    // the weather's clock: the real time, stopped while the game is paused.
+    const std::uint64_t now = annokit::platform::real_ticks_ms();
+    const std::uint64_t delta = m_weather_real_ms == 0 ? 0 : now - m_weather_real_ms;
+    m_weather_real_ms = now;
+    if (!m_state->simulation.paused()) {
+        m_weather_ms += delta;
     }
-    render::falling_drops(strength, snow, annokit::platform::real_ticks_ms(), w, h, m_drops);
-    m_weather->draw(strength, snow, m_drops);
+    float strength = render::precipitation(m_state->simulation.game_time_ms());
+    bool snow = wanted_season() == render::Season::Winter;
+    switch (m_weather_cheat) {
+        case WeatherCheat::Off:
+            break;
+        case WeatherCheat::Rain:
+        case WeatherCheat::Storm:
+        case WeatherCheat::Snow:
+            strength = 1.0F;
+            snow = m_weather_cheat == WeatherCheat::Snow;
+            break;
+        case WeatherCheat::Dry:
+            strength = 0.0F;
+            break;
+    }
+    // Rain and snow ease in and out over a few seconds, also when the season turns one into the
+    // other; they stand while the game is paused.
+    const bool paused = m_state->simulation.paused();
+    const std::uint64_t step = paused ? 0 : delta;
+    constexpr float kChangePerSecond = 0.4F;
+    m_rain_shown = render::approach(m_rain_shown, snow ? 0.0F : strength, kChangePerSecond, step);
+    m_snow_shown = render::approach(m_snow_shown, snow ? strength : 0.0F, kChangePerSecond, step);
+    m_sound->set_rain(paused ? 0.0F : m_rain_shown);
+    // Lightning in a thunderstorm of rain; its thunder follows the later, the farther it struck.
+    const std::uint64_t game_ms = m_state->simulation.game_time_ms();
+    if (m_lightning_checked > game_ms) {
+        m_lightning_checked = game_ms;  // another game
+    }
+    const auto strike = render::lightning(m_lightning_checked, game_ms, m_weather_cheat == WeatherCheat::Storm);
+    m_lightning_checked = game_ms;
+    if (strike && m_rain_shown > 0.5F && m_weather_cheat != WeatherCheat::Dry) {
+        m_strike = strike;
+        m_strike_ms = m_weather_ms;
+        m_thunder_due = m_weather_ms + 300 + static_cast<std::uint64_t>(3500.0F * strike->distance);
+    }
+    if (m_thunder_due && m_strike && m_weather_ms >= *m_thunder_due) {
+        const float far = m_strike->distance;
+        // shortcut: the thunder pans by the strike's game time, not a place on the map; good
+        // enough for a sound with no place.
+        const float pan = 0.6F * (static_cast<float>(m_strike->game_ms % 1000) / 500.0F - 1.0F);
+        m_sound->thunder(far < 0.35F, 1.0F - 0.6F * far, pan);
+        m_thunder_due.reset();
+    }
+    render::DropView view;
+    m_window->output_size(view.width, view.height);
+    if (m_hud) {  // the game view starts at the window's corner; drops under the panel are never seen
+        view.width = std::min(view.width, m_hud->game_view().w);
+        view.height = std::min(view.height, m_hud->game_view().h);
+    }
+    // The drops keep their place over the map: they move with the screen point of the map's corner.
+    double ax = 0.0;
+    double ay = 0.0;
+    m_camera.world_to_screen(0.0, 0.0, ax, ay);
+    view.anchor_x = static_cast<float>(ax);
+    view.anchor_y = static_cast<float>(ay);
+    view.scale = render::drop_scale(m_camera.magnification(), static_cast<double>(m_display_pixel_scale));
+    render::falling_drops(m_rain_shown, false, m_weather_ms, view, m_drops);
+    render::falling_drops(m_snow_shown, true, m_weather_ms, view, m_flakes);
+    m_weather->draw(m_rain_shown, m_drops, m_snow_shown, m_flakes);
+    if (m_strike) {
+        m_weather->flash(render::lightning_flash(m_weather_ms - m_strike_ms, m_strike->distance));
+    }
+}
+
+void MapViewer::cycle_weather() {
+    static constexpr std::array<std::pair<WeatherCheat, const char*>, 5> kNext{{
+        {WeatherCheat::Rain, "notice.weather_rain"},
+        {WeatherCheat::Storm, "notice.weather_storm"},
+        {WeatherCheat::Snow, "notice.weather_snow"},
+        {WeatherCheat::Dry, "notice.weather_dry"},
+        {WeatherCheat::Off, "notice.weather_off"},
+    }};
+    const auto& [next, key] = kNext[static_cast<std::size_t>(m_weather_cheat)];
+    m_weather_cheat = next;
+    notify(ui::tr(key), key);
 }
 
 void MapViewer::draw_map(ZoomGraphics& graphics) {

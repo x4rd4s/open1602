@@ -6,6 +6,7 @@ add_library(o1602_audio
     src/game_audio.cpp
     src/sound_bank.cpp
     src/package_music.cpp
+    src/weather_sounds.cpp
 )
 add_library(o1602::audio ALIAS o1602_audio)
 

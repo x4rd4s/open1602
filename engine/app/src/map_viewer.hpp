@@ -165,6 +165,7 @@ private:
     void toggle_fertility() override;
     void toggle_fullscreen() override;
     void toggle_pause_video() override;
+    void cycle_weather() override;
     void save_template() override;
     void notify(std::string text, std::string_view log) override;
     void editor_key(ui::KeyAction action, std::uint8_t param = 0) override;
@@ -953,6 +954,23 @@ private:
     /// Rain and snow over the map (DisplaySettings::precipitation), with the scratch of its drops.
     std::unique_ptr<render::SdlWeather> m_weather;
     std::vector<render::ScreenDrop> m_drops;
+    std::vector<render::ScreenDrop> m_flakes;
+    /// The weather's clock (real time, stopped while the game is paused) and the real time it last
+    /// moved; the rain and snow shown, eased towards what the weather wants.
+    std::uint64_t m_weather_ms = 0;
+    std::uint64_t m_weather_real_ms = 0;
+    float m_rain_shown = 0.0F;
+    float m_snow_shown = 0.0F;
+    /// The game time the weather last looked for lightning; the last strike's flash (on the
+    /// weather's clock) and the thunder still to come after it.
+    std::uint64_t m_lightning_checked = 0;
+    std::optional<render::Lightning> m_strike;
+    std::uint64_t m_strike_ms = 0;
+    std::optional<std::uint64_t> m_thunder_due;
+    /// Shift+W with the cheats on: the weather as it comes, or always rain, a storm, snow or dry, to
+    /// try it.
+    enum class WeatherCheat : std::uint8_t { Off, Rain, Storm, Snow, Dry };
+    WeatherCheat m_weather_cheat = WeatherCheat::Off;
     /// The season the zoom levels are made for (render::Season::Summer without seasons).
     render::Season m_preload_season = render::Season::Summer;
     /// Per zoom level: the next season's graphics while their pages are uploaded, one per frame.

@@ -5,6 +5,7 @@
 // Each computer plays its own sounds; nothing here changes the game.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -117,6 +118,11 @@ public:
     /// Birds and surf: only within the scenery's reach, and at most one of each per frame, as the
     /// original plays at most one sound per figure type and pass.
     void scenery(const std::vector<render::AmbientSound>& sounds);
+    /// Rain on the roofs (audio::rain_loop) at `strength` (0: silent), at the effects' volume.
+    void set_rain(float strength);
+    /// A thunderclap at `volume` (0 .. 1 of the effects' volume), panned by `pan` (-1 .. 1); a `near`
+    /// one cracks first.
+    void thunder(bool near, float volume, float pan);
     /// Work and animal sounds (AnimSmp) of the figures on screen: once per cycle of an animation
     /// and figure type, at the first figure of that type in view, only at normal speed.
     /// Figures outside `drawn` are passed over unlooked at.
@@ -177,7 +183,12 @@ private:
     std::uint32_t m_queue_ms = 50;  ///< what the device holds now (kQueueMs, more after a slow frame)
     std::vector<annokit::audio::Mixer::VoiceId> m_video_voices;
     bool m_video = false;
-    std::map<std::pair<std::uint16_t, std::uint8_t>, std::uint64_t> m_cycles;  ///< figure, anim -> last cycle heard
+    std::map<std::pair<std::uint16_t, std::uint8_t>, std::uint64_t> m_cycles;
+    /// The weather's sounds, made when first heard; the rain's loop playing (kNoVoice: none).
+    std::shared_ptr<const annokit::audio::Pcm> m_rain;
+    std::array<std::shared_ptr<const annokit::audio::Pcm>, 4> m_thunder;  ///< near, near, far, far
+    annokit::audio::Mixer::VoiceId m_rain_voice = annokit::audio::Mixer::kNoVoice;
+    std::uint32_t m_thunder_variant = 0;  ///< figure, anim -> last cycle heard
 };
 
 }  // namespace o1602::app

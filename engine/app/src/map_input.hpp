@@ -85,6 +85,8 @@ public:
         virtual void toggle_fullscreen() = 0;
         /// The Pause key: the original's pause with its video (without videos the game still stops).
         virtual void toggle_pause_video() = 0;
+        /// Shift+W with the cheats on: the next forced weather (rain, snow, dry, as it comes).
+        virtual void cycle_weather() = 0;
         /// A short note in the status line (EventPresenter::notify).
         virtual void notify(std::string text, std::string_view log) = 0;
         /// A key of the editor (undo, redo, save) while it runs.

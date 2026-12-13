@@ -629,6 +629,8 @@ bool MapInput::cheat_key(int pressed, int scancode, std::uint16_t mod) {
             k = Key::ShiftH;
         } else if (key == SDLK_K) {
             k = Key::ShiftK;
+        } else if (key == SDLK_W) {
+            k = Key::ShiftW;
         }
     }
     if (!k) {
@@ -652,6 +654,9 @@ bool MapInput::cheat_key(int pressed, int scancode, std::uint16_t mod) {
     const CheatConsole::Result r = m_cheats.key(*k, digit, simulation().cheats_allowed(local()), local(), target);
     if (r.order) {
         submit({*r.order}, false, false);
+    }
+    if (r.weather) {
+        m_host.cycle_weather();
     }
     return r.taken;
 }

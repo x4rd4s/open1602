@@ -22,9 +22,13 @@ public:
     SdlWeather(const SdlWeather&) = delete;
     SdlWeather& operator=(const SdlWeather&) = delete;
 
-    /// The shower of `strength` (precipitation) with its `drops` (falling_drops); `snow` draws
-    /// flakes. The renderer's draw colour and blend mode stay as they were.
-    void draw(float strength, bool snow, std::span<const ScreenDrop> drops);
+    /// A shower of rain of strength `rain` with its `drops` and one of snow of strength `snow`
+    /// with its `flakes` (falling_drops), both at once while one turns into the other. The
+    /// renderer's draw colour and blend mode stay as they were.
+    void draw(float rain, std::span<const ScreenDrop> drops, float snow, std::span<const ScreenDrop> flakes);
+
+    /// A lightning's flash of `brightness` (lightning_flash) over everything drawn so far.
+    void flash(float brightness);
 
     /// The renderer was made again.
     void set_renderer(SDL_Renderer* renderer) noexcept { m_renderer = renderer; }

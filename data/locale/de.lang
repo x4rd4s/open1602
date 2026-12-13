@@ -33,6 +33,11 @@ notice.reload_multiplayer = In einem Spiel mit anderen Menschen können die Mods
 notice.screenshot_failed = Bildschirmfoto fehlgeschlagen: {1}
 notice.gates_closed = Stadttore geschlossen: fremde Soldaten kommen nicht hindurch.
 notice.gates_opened = Stadttore geöffnet.
+notice.weather_rain = Wetter: immer Regen.
+notice.weather_storm = Wetter: immer Gewitter.
+notice.weather_snow = Wetter: immer Schnee.
+notice.weather_dry = Wetter: immer trocken.
+notice.weather_off = Wetter: wie es kommt.
 
 # Menus and savegames
 menu.part = Teil {1}

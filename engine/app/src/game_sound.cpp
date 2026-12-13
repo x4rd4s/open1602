@@ -7,6 +7,7 @@
 
 #include "annokit/core/file.hpp"
 
+#include "o1602/audio/weather_sounds.hpp"
 #include "o1602/sim/game_data.hpp"
 
 namespace o1602::app {
@@ -507,6 +508,53 @@ void GameSound::scenery(const std::vector<render::AmbientSound>& sounds) {
         m_effects.request(bird ? static_cast<audio::SampleId>(kWavBirds + s.variant) : kWavSurf, place->first,
                           place->second);
     }
+}
+
+void GameSound::set_rain(float strength) {
+    if (m_output == nullptr) {
+        return;
+    }
+    const audio::AudioSettings on = audible();
+    constexpr float kRainLoudness = 0.5F;  // a background beside the game's own sounds
+    const float volume = on.effects && !m_video
+                             ? std::clamp(strength, 0.0F, 1.0F) * kRainLoudness * audio::setting_gain(on.effect_volume)
+                             : 0.0F;
+    const bool playing = m_rain_voice != annokit::audio::Mixer::kNoVoice && m_mixer.playing(m_rain_voice);
+    if (volume <= 0.001F) {
+        if (playing) {
+            m_mixer.stop(m_rain_voice);
+        }
+        m_rain_voice = annokit::audio::Mixer::kNoVoice;
+        return;
+    }
+    if (playing) {
+        m_mixer.set_volume(m_rain_voice, volume, 0.0F);
+        return;
+    }
+    if (!m_rain) {
+        m_rain = std::make_shared<const annokit::audio::Pcm>(audio::rain_loop());
+    }
+    annokit::audio::PlayOptions o;
+    o.volume = volume;
+    o.loop = true;
+    m_rain_voice = m_mixer.play(m_rain, o);
+}
+
+void GameSound::thunder(bool near, float volume, float pan) {
+    const audio::AudioSettings on = audible();
+    if (m_output == nullptr || !on.effects || m_video) {
+        return;
+    }
+    // Two of each kind, in turn, so two claps in a row differ.
+    const std::size_t slot = (near ? 0U : 2U) + (m_thunder_variant++ % 2U);
+    if (!m_thunder[slot]) {
+        m_thunder[slot] =
+            std::make_shared<const annokit::audio::Pcm>(audio::thunder(static_cast<std::uint32_t>(slot), near));
+    }
+    annokit::audio::PlayOptions o;
+    o.volume = std::clamp(volume, 0.0F, 1.0F) * audio::setting_gain(on.effect_volume);
+    o.pan = std::clamp(pan, -1.0F, 1.0F);
+    m_mixer.play(m_thunder[slot], o);
 }
 
 void GameSound::figures(const std::vector<const std::vector<render::FigureInstance>*>& lists,

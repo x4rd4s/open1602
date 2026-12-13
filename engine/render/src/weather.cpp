@@ -25,6 +25,9 @@ float unit(std::uint32_t x) noexcept {
 
 constexpr std::uint64_t kFadeMs = 20ULL * 1000;  ///< a shower sets in and stops over this much game time
 constexpr float kShowerChance = 0.3F;
+constexpr float kStormStrength = 0.8F;         ///< showers this hard are thunderstorms
+constexpr std::uint64_t kStrikeSlotMs = 8000;  ///< at most one strike in each slot of game time
+constexpr float kStrikeChance = 0.4F;
 constexpr std::int32_t kAreaPerDrop = 1800;   ///< screen pixels per rain drop in the hardest shower
 constexpr std::int32_t kAreaPerFlake = 1000;  ///< the same for snow flakes
 
@@ -51,34 +54,102 @@ float precipitation(std::uint64_t game_time_ms) noexcept {
     return std::clamp(now + carried_in + carried_out, 0.0F, 1.0F);
 }
 
-void falling_drops(float strength, bool snow, std::uint64_t real_ms, std::int32_t width, std::int32_t height,
-                   std::vector<ScreenDrop>& out) {
+std::optional<Lightning> lightning(std::uint64_t from, std::uint64_t to, bool storm) noexcept {
+    if (to <= from) {
+        return std::nullopt;
+    }
+    // After a long jump (a game loaded) only the last minute counts.
+    from = std::max(from, to > 60000 ? to - 60000 : 0);
+    std::optional<Lightning> last;
+    for (std::uint64_t slot = from / kStrikeSlotMs; slot <= to / kStrikeSlotMs; ++slot) {
+        const auto seed = static_cast<std::uint32_t>(slot * 2246822519ULL) ^ 0x51ed27U;
+        if (unit(seed) >= kStrikeChance) {
+            continue;
+        }
+        const std::uint64_t at = slot * kStrikeSlotMs + static_cast<std::uint64_t>(unit(seed ^ 0x3c6ef372U) *
+                                                                                   static_cast<float>(kStrikeSlotMs));
+        if (at <= from || at > to) {
+            continue;
+        }
+        // Only in the heart of a storm, not while it sets in or stops.
+        const bool stormy = storm || spell_strength(at / kWeatherSpellMs) >= kStormStrength;
+        if (!stormy || (!storm && precipitation(at) < 0.6F)) {
+            continue;
+        }
+        last = Lightning{at, unit(seed ^ 0x9b05688cU)};
+    }
+    return last;
+}
+
+float lightning_flash(std::uint64_t since_ms, float distance) noexcept {
+    const float strength = 1.0F - 0.6F * std::clamp(distance, 0.0F, 1.0F);
+    if (since_ms < 70) {
+        return strength;  // the first flicker
+    }
+    if (since_ms < 130) {
+        return 0.15F * strength;
+    }
+    if (since_ms < 450) {  // the second, dying away
+        return 0.8F * strength * (1.0F - static_cast<float>(since_ms - 130) / 320.0F);
+    }
+    return 0.0F;
+}
+
+float drop_scale(double magnification, double start) noexcept {
+    if (!(magnification > 0.0) || !(start > 0.0)) {
+        return 1.0F;
+    }
+    // 1.3 = 2^0.38: the drops grow by the map's zoom to the power 0.38.
+    const double zoom = std::pow(magnification / start, 0.38);
+    return static_cast<float>(std::clamp(start * zoom, 0.5, 4.0 * start));
+}
+
+void falling_drops(float strength, bool snow, std::uint64_t ms, const DropView& view, std::vector<ScreenDrop>& out) {
     out.clear();
-    if (strength <= 0.0F || width <= 0 || height <= 0) {
+    if (strength <= 0.0F || view.width <= 0 || view.height <= 0 || !(view.scale > 0.0F)) {
         return;
     }
-    const auto count =
-        static_cast<std::size_t>(static_cast<float>(width) * static_cast<float>(height) /
-                                 static_cast<float>(snow ? kAreaPerFlake : kAreaPerDrop) * std::min(strength, 1.0F));
+    // Larger drops, fewer of them: the shower covers the screen alike at every size.
+    const float area = static_cast<float>(snow ? kAreaPerFlake : kAreaPerDrop) * view.scale * view.scale;
+    const auto count = static_cast<std::size_t>(static_cast<float>(view.width) * static_cast<float>(view.height) /
+                                                area * std::min(strength, 1.0F));
     out.reserve(count);
-    const float w = static_cast<float>(width);
-    const float h = static_cast<float>(height);
-    const float t = static_cast<float>(real_ms % 3600000ULL) / 1000.0F;  // seconds, wrapped before floats grow coarse
+    const float w = static_cast<float>(view.width);
+    const float h = static_cast<float>(view.height);
+    const float t = static_cast<float>(ms % 3600000ULL) / 1000.0F;  // seconds, wrapped before floats grow coarse
+    // Per layer, far to near: size and speed, colour, and how much it moves with the map.
+    constexpr float kDepth[3] = {0.6F, 0.8F, 1.0F};
+    constexpr float kAlpha[3] = {0.45F, 0.7F, 1.0F};
+    constexpr float kParallax[3] = {1.0F, 1.1F, 1.2F};
+    const auto wrap = [](float v, float span) {
+        const float r = std::fmod(v, span);
+        return r < 0.0F ? r + span : r;
+    };
     for (std::size_t i = 0; i < count; ++i) {
         const auto seed = static_cast<std::uint32_t>(i);
+        const std::size_t layer = i % 3;
+        const float depth = kDepth[layer] * view.scale;
         // Each drop falls at its own speed from its own place, slanted by the wind, and comes in
         // again at the top when it has left the screen.
-        const float speed = snow ? 40.0F + 40.0F * unit(seed ^ 0x1234U) : 700.0F + 400.0F * unit(seed ^ 0x1234U);
-        const float wind = snow ? 15.0F : 0.18F * speed;
-        const float span = h + 40.0F;
-        const float y = std::fmod(unit(seed) * span + speed * t, span) - 20.0F;
-        float x = std::fmod(unit(seed ^ 0xabcdU) * w + wind * t, w);
+        const float speed =
+            depth * (snow ? 40.0F + 40.0F * unit(seed ^ 0x1234U) : 700.0F + 400.0F * unit(seed ^ 0x1234U));
+        const float wind = snow ? 15.0F * depth : 0.18F * speed;
+        const float span = h + 40.0F * view.scale;
+        const float y =
+            wrap(unit(seed) * span + speed * t + kParallax[layer] * view.anchor_y, span) - 20.0F * view.scale;
+        float x = wrap(unit(seed ^ 0xabcdU) * w + wind * t + kParallax[layer] * view.anchor_x, w);
         if (snow) {
-            x += 6.0F * std::sin(t * 1.5F + 6.2832F * unit(seed ^ 0x55aaU));  // flakes drift to and fro
+            x += 6.0F * depth * std::sin(t * 1.5F + 6.2832F * unit(seed ^ 0x55aaU));  // flakes drift to and fro
         }
-        const float length = snow ? (unit(seed ^ 0x77U) < 0.3F ? 2.0F : 3.0F) : 10.0F + 8.0F * unit(seed ^ 0x77U);
-        out.push_back(ScreenDrop{x, y, snow ? length : length * wind / speed, length});
+        const float length =
+            depth * (snow ? (unit(seed ^ 0x77U) < 0.3F ? 2.0F : 3.0F) : 10.0F + 8.0F * unit(seed ^ 0x77U));
+        out.push_back(ScreenDrop{x, y, snow ? length : length * wind / speed, length, kAlpha[layer]});
     }
+}
+
+float approach(float current, float target, float rate, std::uint64_t delta_ms) noexcept {
+    const float step = rate * static_cast<float>(std::min<std::uint64_t>(delta_ms, 1000)) / 1000.0F;
+    return current < target ? std::min(target, current + step) : std::max(target, current - step);
 }
 
 }  // namespace o1602::render
