@@ -30,6 +30,7 @@ set(allowed
     "assets/include/o1602/assets/building_table.hpp=23500"  # the same, BuildingTable::kMaxId
     "audio/src/wav.cpp=20350 22385"               # IMA ADPCM step table
     "audio/include/o1602/audio/wav.hpp=22050"     # sample rate
+    "audio/include/o1602/audio/weather_sounds.hpp=22050"  # sample rate
     "video/src/bink_audio.cpp=22050"              # sample rate
     "sim/src/volcanoes.cpp=21000"                 # eruption times
     "sim/src/ai/ai_planner.cpp=20001"             # gold
