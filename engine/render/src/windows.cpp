@@ -407,7 +407,7 @@ bool WindowLightSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba)
                 out[0] = 255;
                 out[1] = 170;
                 out[2] = 80;
-                out[3] = static_cast<std::uint8_t>(kHaloAlpha * fade * fade + 0.5F);
+                out[3] = static_cast<std::uint8_t>(std::lround(kHaloAlpha * fade * fade));
             }
         }
     }
