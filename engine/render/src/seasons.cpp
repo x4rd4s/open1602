@@ -696,14 +696,6 @@ void SeasonSource::colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba
         }
         patch = around(any, rgba, width, height, 2U);
     }
-    std::vector<float> close;  // autumn, on a building: the grass's colours right around each pixel
-    if (!nature && m_season == Season::Autumn) {
-        std::vector<float> any = seed;
-        for (std::size_t p = 0; p < n; ++p) {
-            any[p] = std::max(any[p], dark[p]);
-        }
-        close = around(any, rgba, width, height, 1U);
-    }
     std::vector<float> covered(n, 0.0F);
     for (std::size_t p = 0; p < n; ++p) {
         if (rgba[p * 4 + 3] == 0) {
@@ -715,13 +707,6 @@ void SeasonSource::colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba
             const bool sandy = c.h >= 15.0F && c.h <= 42.0F && c.s > 0.35F;
             const bool spreads = seed[p] > 0.0F || c.v < 0.35F || near[p] >= (sandy ? 0.3F : 0.25F);
             covered[p] = spreads ? std::min(1.0F, 2.0F * std::max(seed[p], near[p])) : 0.0F;
-        } else if (m_season == Season::Autumn && (seed[p] > 0.0F || dark[p] > 0.0F)) {
-            // Dry olive is no snow: the thin rims of grass at a building's foot dry as well (a line of
-            // the grass's colours, its shade beside it), a lone pixel of them in a roof keeps its colour.
-            covered[p] = std::clamp((close[p] - 0.25F) / 0.1F, 0.0F, 1.0F);
-            if (seed[p] == 0.0F) {  // its shade only beside the bright grass: slate has dark greens too
-                covered[p] = std::min(covered[p], std::clamp((near[p] - 0.1F) / 0.1F, 0.0F, 1.0F));
-            }
         } else if (seed[p] > 0.0F) {  // the grass, if not a few pixels in a dark roof
             covered[p] = std::min(std::clamp((patch[p] - 0.3F) / 0.2F, 0.0F, 1.0F),
                                   std::clamp((near[p] - 0.1F) / 0.15F, 0.0F, 1.0F));

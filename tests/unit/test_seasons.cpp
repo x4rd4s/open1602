@@ -204,34 +204,6 @@ TEST_CASE("seasons: a building's patch of the ground's grass changes, its roof d
     CHECK(same(at(rgba, 6, 4), kGrass));   // the roof's pixel does not
 }
 
-TEST_CASE("seasons: in autumn a thin rim of grass at a building's foot dries, a lone pixel in its roof does not") {
-    class Verge final : public render::SpriteSource {  // 0: a roof with a grass line on its left, 1: the ground
-    public:
-        [[nodiscard]] std::uint32_t count() const override { return 2; }
-        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override { width = height = 8; }
-        bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
-            rgba.clear();
-            for (int y = 0; y < 8; ++y) {
-                for (int x = 0; x < 8; ++x) {
-                    const assets::Rgba c = i == 1 || x == 0 || (x == 5 && y == 4) ? kGrass : kRoof;
-                    rgba.insert(rgba.end(), {c.r, c.g, c.b, c.a});
-                }
-            }
-            return true;
-        }
-    };
-    const Verge verge;
-    std::vector<std::uint8_t> rgba;
-    REQUIRE(render::SeasonSource(verge, render::Season::Autumn, {false, true}, {false, true}).pixels(0, rgba));
-    const auto at = [&](int x, int y) {
-        const auto p = static_cast<std::size_t>((y * 8 + x) * 4);
-        return assets::Rgba{rgba[p], rgba[p + 1], rgba[p + 2], 255};
-    };
-    CHECK(!same(at(0, 4), kGrass));  // the rim dries
-    CHECK(same(at(5, 4), kGrass));   // the lone pixel keeps its colour
-    CHECK(same(at(3, 4), kRoof));
-}
-
 TEST_CASE("seasons: in autumn the forest turns golden, meadows dry to olive and the water cools") {
     struct Row final : render::SpriteSource {
         [[nodiscard]] std::uint32_t count() const override { return 1; }
