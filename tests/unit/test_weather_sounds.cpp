@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The weather's sounds, made in code (audio::rain_loop, audio::thunder).
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -52,4 +53,20 @@ TEST_CASE("weather sounds: thunder rolls and dies away, a near one cracks first"
     CHECK(rms(near, 0, crack) > rms(far, 0, crack));
     CHECK(rms(near, n - audio::kWeatherRate / 20, n) < 200.0);  // silent at the end: a cut never clicks
     CHECK(rms(far, 0, n) > 1000.0);
+}
+
+TEST_CASE("weather sounds: a near thunder's crack is no click and leaves the rumble loud") {
+    const std::size_t r = audio::kWeatherRate;
+    for (const std::uint32_t v : {0U, 1U}) {
+        const annokit::audio::Pcm near = audio::thunder(v, true);
+        const annokit::audio::Pcm far = audio::thunder(v + 2, false);
+        // A snap that jumps across most of the range in one sample is heard as a click.
+        int largest = 0;
+        for (std::size_t i = 1; i < near.samples.size(); ++i) {
+            largest = std::max(largest, std::abs(near.samples[i] - near.samples[i - 1]));
+        }
+        CHECK(largest < 24000);
+        // The crack is not so loud that the rumble after it is scaled down to a murmur.
+        CHECK(rms(near, 3 * r / 10, r) > 0.5 * rms(far, 3 * r / 10, r));
+    }
 }
