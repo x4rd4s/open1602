@@ -1423,6 +1423,22 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
         want_colony(p, 3, false, false)) {
         return;
     }
+    // Open1602: the aggressor asks for its room colony at every look of its home city, after the
+    // food it lacks and before its routine construction; the budget, the city limit, the spacing,
+    // the load, the coast and the ship are want_colony's as for any colony.
+    if (&c == home_city(p) && aggressor(p)) {
+        const char* hold = room_hold(p);
+        // Food as the load only while the home keeps its own (spare_food), else bricks.
+        if (hold == nullptr && want_colony(p, 0, false, colony_load_in_stock(p, true))) {
+            if (logging()) {
+                log_room(p, "under way");
+            }
+            return;
+        }
+        if (logging()) {
+            log_room(p, hold != nullptr ? hold : room_blocker());
+        }
+    }
     // Open1602: a farm without room for its fields moves (move_farm_later).
     if (r.move_x >= 0 && !classic() && relocate_farm(p, c, r)) {
         return;
@@ -2756,9 +2772,10 @@ std::int64_t Engine::colony_savings(AiPlayer& p) {
     if (p.settle.active || p.settle.ship != 0) {
         return colony_money(p);
     }
-    // G4b: an improved rival from when the colony is planned (colony_plan); its ship is kept.
+    // G4b: an improved rival from when the colony is planned (colony_plan); its ship is kept. The
+    // aggressor too while it saves for a room colony (room_saving).
     if (rivals() && !p.pirates) {
-        return p.settle.plan_crop != 0 ? colony_money(p) : 0;
+        return p.settle.plan_crop != 0 || room_saving(p) ? colony_money(p) : 0;
     }
     // Only with a ship to sail: without one the gold lay idle (update_fleet_target orders one).
     return colony_crop_missing(p) && colony_ship_candidate(p) != 0 ? colony_money(p) : 0;

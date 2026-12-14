@@ -98,6 +98,17 @@ TEST_CASE("diplomacy: war, offers and treaties as the original's commands") {
     CHECK(d.may_trade(0, 5));
 }
 
+TEST_CASE("diplomacy: a mood without trade keeps tribute and leaves the trade out (the aggressor's)") {
+    sim::World world(64, 64);
+    world.set_players(original_players());
+    sim::Diplomacy& d = world.diplomacy();
+    d.relation(1, 0).trade_mood = 4000;
+    CHECK(d.mood(world, 1, 0, 0, 0) > 30);
+    CHECK(d.mood(world, 1, 0, 0, 0, false) == 0);
+    d.relation(1, 0).tribute = 4000;
+    CHECK(d.mood(world, 1, 0, 0, 0, false) > 30);
+}
+
 TEST_CASE("diplomacy: events fade and weigh in the mood") {
     sim::World world(64, 64);
     world.set_players(original_players());

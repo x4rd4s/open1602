@@ -664,6 +664,29 @@ game. The characters are dealt out: each computer gets one the fewest others hav
 - **Conqueror:** military might. A larger army (`conqueror_army_percent`), presses weaker
   neighbours sooner and arms to do so.
 - **Settler:** land. Goes after new colonies with less gold in hand (`land_colony_money`).
+- **Aggressor:** land and surprise wars. Settles like a settler, but up to 25 cities whatever the
+  level (still the world's islands shared among the players, at least four; the scaled city
+  limit only), with four minutes instead of ten between settlements, ten minutes instead of
+  twenty between two foundings, a colony for room from its main city's second stage on (not
+  only from the citizens), asked for at every look of its home city before its routine
+  construction (`room colony: ...` in the log), and a looser colony budget: the land gold (`land_colony_money`)
+  in hand whatever its goal and half the budget's cushion (`cushion_minutes`), while the
+  gold must still last now, at the delivery and at the horizon. For the war decision only,
+  a room colony it is saving for may count ten minutes of income including trade towards
+  the cash needed now; delivery and horizon must still pass their unchanged forecasts.
+  Actually founding the colony still needs all three checks. Once only the gold holds its room colony back
+  (below its city limit, with an island to found it on, and its income with its trade
+  positive), it keeps the colony's gold back from its other spending, houses
+  included, until the colony can be founded. Its stances come about as everyone's, but its
+  wars do not follow them (below). Dealt in every new game of improved computers, whatever
+  preset the other settings come from (`Rules::aggressors`, set when the game starts): a game
+  saved before deals the three characters it dealt, and a game of the original's computers
+  (`classic_ai`) saves no such setting. `o1602-tool aggressor` lists a savegame's computers and
+  makes them aggressors (not a scripted faction's seats, which its scripts play); a game with an
+  aggressor saves the computers' state in a version (21, or 22 while an appeasement waits) that
+  an Open1602 from before does not read: its computers then look at the world anew, as after
+  loading a game of the original. Made a trader, conqueror or settler again, it forgets the
+  appeasements that wait.
 
 Every minute on the easiest level, ten seconds sooner per level (`[computer_strategy]` in
 [balance.md](balance.md)), a computer looks at every rival, human or computer:
@@ -694,6 +717,28 @@ anywhere: the target has lost a twentieth of its inhabitants (a city counts as f
 of its landed since the last look. After three
 looks without progress, in debt, or once the target is gone, it offers peace; the other side signs
 it as long as its mood is above -20. The original's computers never fight each other.
+
+The aggressor plans its wars otherwise: whom it presses does not matter. Once twenty minutes
+have passed since its last war ended (from the start of the game it need not wait), at each look
+a chance of one in 8 on the easiest level up to four in 8 on the hardest that it attacks a near
+rival it likes less than 30, first the one nearest to 90% of its own strength (humans are spared
+on the easiest level); its supply, the army, the gold and the colony it could found come first,
+as above, except that its home city need not grow all the food it eats: a home stock that covers
+the shortfall for 20 minutes will do, and towards its first landing's gold it counts its cash
+and 20 minutes of its income with its trade (never a falling one). Its mood here leaves trade out: trading with it does not
+spare a rival, tribute and gifts do. At each ten-minute look of its war its home's food must
+still last to the next look, else it offers peace; and a look that finds the colony unaffordable
+ends its war only from the second look in a row without progress, or when its army is no longer
+carried or its cash would not last to the next look. Tribute appeases it: a rival it likes from
+30 on is no target, and at war it ends the war once its mood towards the target reaches 40: it
+signs the target's offer of peace, or offers peace itself, which a human accepts in the diplomacy
+window and a computer signs whatever its mood, unless it wages its own war on the aggressor.
+While its offer waits it attacks that rival no more, nor joins an ally's war on it, for every
+rival that appeased it. Until the peace is signed both sides are still at war: towers and ships
+fire on each other. With `O1602_AI_LOG` each look that holds its war back logs the first reason
+(`surprise war held back: ...`; its supply split into home missing, alcohol runway, cloth
+runway, home food and landing gold). A room colony refused by `want_colony` logs the check that
+refused it, and a scenario that forbids colonies logs `room colony: no colonies`.
 
 **Alliances.** With improved computers (not `classic_ai`) players at peace can make an alliance:
 the diplomacy window's tribute page (and the strip of coats of arms) has a line below the
