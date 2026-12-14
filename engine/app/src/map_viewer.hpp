@@ -973,9 +973,9 @@ private:
     /// try it.
     enum class WeatherCheat : std::uint8_t { Off, Rain, Storm, Snow, Dry };
     WeatherCheat m_weather_cheat = WeatherCheat::Off;
-    /// Shift+N with the cheats on: the hour as it comes, or always evening, night or dawn, to see
-    /// day and night without waiting for them.
-    enum class HourCheat : std::uint8_t { Off, Evening, Night, Dawn };
+    /// Shift+N with the cheats on: the hour as it comes, or always day, evening, night or dawn, to
+    /// see day and night without waiting for them.
+    enum class HourCheat : std::uint8_t { Off, Day, Evening, Night, Dawn };
     HourCheat m_hour_cheat = HourCheat::Off;
     /// The season the zoom levels are made for (render::Season::Summer without seasons).
     render::Season m_preload_season = render::Season::Summer;

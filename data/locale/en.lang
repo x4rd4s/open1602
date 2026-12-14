@@ -50,6 +50,7 @@ notice.weather_storm = Weather: always a thunderstorm.
 notice.weather_snow = Weather: always snow.
 notice.weather_dry = Weather: always dry.
 notice.weather_off = Weather: as it comes.
+notice.hour_day = Time of day: always day.
 notice.hour_evening = Time of day: always evening.
 notice.hour_night = Time of day: always night.
 notice.hour_dawn = Time of day: always dawn.

@@ -2563,8 +2563,9 @@ void MapViewer::draw_corner_info() {
 void MapViewer::draw_day_light(ZoomGraphics& graphics) {
     // The hour's light over the map, then the lit windows, hidden where something stands before
     // them, drawn as the map was; the interface drawn after it stays as it is.
-    // The forced hours (Shift+N) in thousandths of the day: the orange hour, deep night, the dawn.
-    static constexpr std::array<std::uint64_t, 4> kHour{0, 620, 780, 960};
+    // The forced hours (Shift+N) in thousandths of the day: full day, the orange hour, deep night,
+    // the dawn.
+    static constexpr std::array<std::uint64_t, 5> kHour{0, 300, 620, 780, 960};
     const std::uint64_t now = m_hour_cheat == HourCheat::Off
                                   ? m_state->simulation.game_time_ms()
                                   : kHour[static_cast<std::size_t>(m_hour_cheat)] * render::kDayLengthMs / 1000;
@@ -2671,7 +2672,8 @@ void MapViewer::cycle_weather() {
 }
 
 void MapViewer::cycle_hour() {
-    static constexpr std::array<std::pair<HourCheat, const char*>, 4> kNext{{
+    static constexpr std::array<std::pair<HourCheat, const char*>, 5> kNext{{
+        {HourCheat::Day, "notice.hour_day"},
         {HourCheat::Evening, "notice.hour_evening"},
         {HourCheat::Night, "notice.hour_night"},
         {HourCheat::Dawn, "notice.hour_dawn"},
