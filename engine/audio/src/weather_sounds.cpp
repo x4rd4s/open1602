@@ -114,38 +114,6 @@ annokit::audio::Pcm thunder(std::uint32_t variant, bool near) {
         env *= std::min(1.0F, (6.0F - t) / 0.5F);
         s[i] = lp2 * env;
     }
-    if (near) {
-        // The crack of a close strike: a tearing crackle, not a single snap (a snap of bright noise
-        // sounds like a click). Mid-range noise, gated by a level that jumps every few milliseconds
-        // and is smoothed so no gate edge clicks, rising over 15 ms and dying within half a second.
-        const float band_low = low_pass(2500.0F);
-        const float band_high = low_pass(200.0F);
-        const float gate_smooth = low_pass(400.0F);
-        float loudest = 0.0F;
-        for (const float v : s) {
-            loudest = std::max(loudest, std::fabs(v));
-        }
-        float lo = 0.0F;
-        float lo2 = 0.0F;
-        float hi = 0.0F;
-        float gate = 0.0F;
-        float target = 0.0F;
-        std::size_t next_jump = 0;
-        for (std::size_t i = 0; i < kWeatherRate / 2; ++i) {
-            const float t = static_cast<float>(i) / static_cast<float>(kWeatherRate);
-            if (i == next_jump) {
-                const float u = unit(random);
-                target = i == 0 ? 1.0F : u * u;  // the strike itself is the loudest
-                next_jump += kWeatherRate / 400 + static_cast<std::size_t>(unit(random) * kWeatherRate / 60);
-            }
-            gate += gate_smooth * (target - gate);
-            lo += band_low * (white(random) - lo);
-            lo2 += band_low * (lo - lo2);
-            hi += band_high * (lo2 - hi);
-            const float env = std::exp(-t / 0.12F) * std::min(1.0F, t / 0.015F);
-            s[i] += 3.0F * loudest * (lo2 - hi) * gate * env;
-        }
-    }
     return to_pcm(s, 0.9F);
 }
 

@@ -18,7 +18,7 @@ inline constexpr std::uint32_t kWeatherRate = 22050;
 [[nodiscard]] annokit::audio::Pcm rain_loop();
 
 /// One thunderclap, different for each `variant`: a rumble that rolls a few times and dies away;
-/// `near` adds the sharp crack of a close strike in front, a far one is duller.
+/// a `near` one is brighter, a far one duller. No crack in front: a short burst sounds like a click.
 [[nodiscard]] annokit::audio::Pcm thunder(std::uint32_t variant, bool near);
 
 }  // namespace o1602::audio

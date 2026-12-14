@@ -42,20 +42,18 @@ TEST_CASE("weather sounds: the rain loops without a click and the same every tim
     CHECK(std::fabs(first - second) < 0.25 * first);
 }
 
-TEST_CASE("weather sounds: thunder rolls and dies away, a near one cracks first") {
+TEST_CASE("weather sounds: thunder rolls and dies away") {
     const annokit::audio::Pcm near = audio::thunder(0, true);
     const annokit::audio::Pcm far = audio::thunder(2, false);
     REQUIRE(near.samples.size() > audio::kWeatherRate);
     CHECK(near.samples == audio::thunder(0, true).samples);
     CHECK(near.samples != audio::thunder(1, true).samples);  // variants differ
     const std::size_t n = near.samples.size();
-    const std::size_t crack = audio::kWeatherRate / 10;
-    CHECK(rms(near, 0, crack) > rms(far, 0, crack));
     CHECK(rms(near, n - audio::kWeatherRate / 20, n) < 200.0);  // silent at the end: a cut never clicks
     CHECK(rms(far, 0, n) > 1000.0);
 }
 
-TEST_CASE("weather sounds: a near thunder's crack is no click and leaves the rumble loud") {
+TEST_CASE("weather sounds: a near thunder has no click and its rumble is as loud as a far one's") {
     const std::size_t r = audio::kWeatherRate;
     for (const std::uint32_t v : {0U, 1U}) {
         const annokit::audio::Pcm near = audio::thunder(v, true);
@@ -66,7 +64,7 @@ TEST_CASE("weather sounds: a near thunder's crack is no click and leaves the rum
             largest = std::max(largest, std::abs(near.samples[i] - near.samples[i - 1]));
         }
         CHECK(largest < 24000);
-        // The crack is not so loud that the rumble after it is scaled down to a murmur.
+        // Nothing in front of the rumble so loud that the rumble is scaled down to a murmur.
         CHECK(rms(near, 3 * r / 10, r) > 0.5 * rms(far, 3 * r / 10, r));
     }
 }
