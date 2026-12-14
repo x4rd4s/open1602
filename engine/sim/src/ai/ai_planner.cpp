@@ -1127,6 +1127,9 @@ bool Engine::first_need(AiPlayer& p, const City& c, const CityPlan& r, std::int3
         }
         return count(n);
     };
+    if (!classic() && tailor_for_cloth(p, c, r)) {
+        return true;
+    }
     const auto holds = [&](StageNeed::When w) {
         switch (w) {
             case StageNeed::When::Never:
@@ -3344,24 +3347,24 @@ bool Engine::processing(AiPlayer& p) {
             }
         }
     }
-    return !classic() && tailor_for_cloth(p);
+    return false;
 }
 
-bool Engine::tailor_for_cloth(AiPlayer& p) {
+bool Engine::tailor_for_cloth(AiPlayer& p, const City& c, const CityPlan& r) {
     // Open1602: the tailor comes with the aristocrats' stage, so a city whose merchants wear clothes
-    // bought them while its cloth store ran full. A full store sells nothing more, so here the
-    // tailor costs no sale.
-    const City* c = current_city(p);
-    const CityPlan* r = current_plan(p);
-    if (c == nullptr || r == nullptr || r->slots[kSlotTailor].count != 0 || !stock_full(*c, ware::kCloth) ||
-        demand(*c, ware::kClothes) == 0) {
+    // bought them while its cloth store ran full. A full store sells no more cloth, so here the
+    // tailor costs no sale. Asked before every order's first entry, which would else find other
+    // work first; it counts only once a task is pushed, so a tailor waiting for gold holds nothing.
+    if (r.slots[kSlotTailor].count != 0 || !stock_full(c, ware::kCloth) || demand(c, ware::kClothes) == 0) {
         return false;
     }
-    const bool asked = need(p, kSlotTailor, 1);
-    if (asked) {
-        log(p, "city %u/%u: a tailor for the full cloth store", c->island, c->index);
+    const std::size_t before = p.stack.size();
+    (void)need(p, kSlotTailor, 1);
+    if (p.stack.size() == before) {
+        return false;
     }
-    return asked;
+    log(p, "city %u/%u: a tailor for the full cloth store", c.island, c.index);
+    return true;
 }
 
 bool Engine::iron_tools(AiPlayer& p) {
