@@ -43,6 +43,11 @@ notice.hour_evening = Tageszeit: immer Abend.
 notice.hour_night = Tageszeit: immer Nacht.
 notice.hour_dawn = Tageszeit: immer Morgengrauen.
 notice.hour_off = Tageszeit: wie sie kommt.
+notice.season_spring = Jahreszeit: immer Frühling.
+notice.season_summer = Jahreszeit: immer Sommer.
+notice.season_autumn = Jahreszeit: immer Herbst.
+notice.season_winter = Jahreszeit: immer Winter.
+notice.season_off = Jahreszeit: wie sie kommt.
 
 # Menus and savegames
 menu.part = Teil {1}

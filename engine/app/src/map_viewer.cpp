@@ -755,6 +755,9 @@ render::Season MapViewer::wanted_season() const {
         }
         return std::nullopt;
     }();
+    if (m_season_cheat && !m_editor && m_state) {
+        return *m_season_cheat;
+    }
     if (forced && !m_editor && m_state) {
         return *forced;
     }
@@ -2693,6 +2696,16 @@ void MapViewer::cycle_hour() {
     notify(ui::tr(key), key);
 }
 
+void MapViewer::cycle_season() {
+    // As it comes, then spring, summer, autumn, winter (render::Season's order), then as it comes again.
+    static constexpr std::array<const char*, 4> kNotice{"notice.season_spring", "notice.season_summer",
+                                                        "notice.season_autumn", "notice.season_winter"};
+    const std::size_t next = m_season_cheat ? static_cast<std::size_t>(*m_season_cheat) + 1 : 0;
+    m_season_cheat = next < kNotice.size() ? std::optional(static_cast<render::Season>(next)) : std::nullopt;
+    const char* key = m_season_cheat ? kNotice[next] : "notice.season_off";
+    notify(ui::tr(key), key);
+}
+
 void MapViewer::draw_map(ZoomGraphics& graphics) {
     // The canvas costs what is drawn into it: at most twice the window's pixels (and 16 million)
     // keeps weak GPUs fluent; just above a whole scale that means the scale below, stretched a
@@ -2929,7 +2942,7 @@ Hud::Resources MapViewer::resources() const {
         const std::uint64_t now = m_state->simulation.game_time_ms();
         const render::CalendarDay day = render::calendar_day(now);
         r.date = ui::tr("date.day", {std::to_string(day.day), ui::tr("date.month." + std::to_string(day.month))});
-        r.season = ui::tr("season." + std::string(kSeasonNames[static_cast<std::size_t>(render::season_at(now))]));
+        r.season = ui::tr("season." + std::string(kSeasonNames[static_cast<std::size_t>(wanted_season())]));
     }
     // The city on the tile under the mouse.
     const auto tile = m_input->tile_at_mouse();

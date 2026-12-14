@@ -55,6 +55,11 @@ notice.hour_evening = Time of day: always evening.
 notice.hour_night = Time of day: always night.
 notice.hour_dawn = Time of day: always dawn.
 notice.hour_off = Time of day: as it comes.
+notice.season_spring = Season: always spring.
+notice.season_summer = Season: always summer.
+notice.season_autumn = Season: always autumn.
+notice.season_winter = Season: always winter.
+notice.season_off = Season: as it comes.
 
 # Menus and savegames
 # {1}: the number of the scenario's variant

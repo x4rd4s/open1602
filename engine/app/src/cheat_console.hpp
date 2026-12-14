@@ -6,8 +6,8 @@
 // ware's number 5 t of that ware. With the cheats on also Shift+M (500 gold), Shift+Z, Shift+T and
 // Shift+H (5 t of bricks, tools, wood), Shift+K (a cannon for the selected ship, else 5 t of
 // cannons) and "v" (the volcano under the mouse erupts). Open1602 adds Shift+W: the next forced
-// weather, and Shift+N: the next forced hour of the day, both only on this computer (they change
-// nothing in the game). Everything goes to the selected ship,
+// weather, Shift+N: the next forced hour of the day, and Shift+J: the next forced season, all
+// only on this computer (they change nothing in the game). Everything goes to the selected ship,
 // else to the city under the mouse, whoever's it is. The orders are commands (sim::CheatOrder):
 // every computer of a game carries them out alike, and Rules::cheats decides whether they may.
 #pragma once
@@ -41,6 +41,7 @@ public:
         ShiftK,
         ShiftW,
         ShiftN,
+        ShiftJ,
         Other,  ///< any other key
     };
 
@@ -58,6 +59,7 @@ public:
         std::optional<sim::CheatOrder> order;
         bool weather = false;  ///< the next forced weather (Shift+W)
         bool hour = false;     ///< the next forced hour of the day (Shift+N)
+        bool season = false;   ///< the next forced season (Shift+J)
     };
     Result key(Key key, char digit, bool cheats, sim::PlayerId player, const Target& target);
 

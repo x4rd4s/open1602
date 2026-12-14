@@ -167,6 +167,7 @@ private:
     void toggle_pause_video() override;
     void cycle_weather() override;
     void cycle_hour() override;
+    void cycle_season() override;
     void save_template() override;
     void notify(std::string text, std::string_view log) override;
     void editor_key(ui::KeyAction action, std::uint8_t param = 0) override;
@@ -981,6 +982,9 @@ private:
     /// see day and night without waiting for them.
     enum class HourCheat : std::uint8_t { Off, Day, Evening, Night, Dawn };
     HourCheat m_hour_cheat = HourCheat::Off;
+    /// Shift+J with the cheats on: the season as it comes, or always one of them, to see each
+    /// without waiting a year.
+    std::optional<render::Season> m_season_cheat;
     /// The season the zoom levels are made for (render::Season::Summer without seasons).
     render::Season m_preload_season = render::Season::Summer;
     /// Per zoom level: the next season's graphics while their pages are uploaded, one per frame.

@@ -89,6 +89,8 @@ public:
         virtual void cycle_weather() = 0;
         /// Shift+N with the cheats on: the next forced hour (evening, night, dawn, as it comes).
         virtual void cycle_hour() = 0;
+        /// Shift+J with the cheats on: the next forced season (spring to winter, as it comes).
+        virtual void cycle_season() = 0;
         /// A short note in the status line (EventPresenter::notify).
         virtual void notify(std::string text, std::string_view log) = 0;
         /// A key of the editor (undo, redo, save) while it runs.
