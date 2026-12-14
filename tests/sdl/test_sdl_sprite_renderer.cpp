@@ -80,6 +80,9 @@ TEST_CASE("sdl sprite renderer: a sprite lands with its bottom left corner at th
 }
 
 TEST_CASE("sdl sprite renderer: sprites on indexed pages look as on RGBA ones") {
+#if !SDL_VERSION_ATLEAST(3, 4, 0)
+    SKIP("indexed textures need SDL 3.4");
+#endif
     const auto first = test::make_sheet({{4, 3}}, 50);
     const auto second = test::make_sheet({{2, 2}}, 90);
     const auto palette = test::make_palette();
