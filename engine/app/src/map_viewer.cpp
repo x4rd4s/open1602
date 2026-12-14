@@ -2071,13 +2071,17 @@ void MapViewer::render() {
         }
         preview.restore();
         draw_map(*graphics);
-        if (m_app_settings.display.day_night && !m_editor) {
-            draw_day_light(*graphics);
+        const bool day_night = m_app_settings.display.day_night && !m_editor;
+        if (day_night) {
+            draw_day_light();
         }
         if (m_app_settings.display.precipitation && !m_editor) {
             draw_weather();
         } else {
             m_sound->set_rain(0.0F);
+        }
+        if (day_night) {  // after the weather: the lit windows keep their full colour in rain and snow
+            draw_window_lights(*graphics);
         }
         draw_unit_arms();
         draw_editor_marks();
@@ -2560,17 +2564,22 @@ void MapViewer::draw_corner_info() {
     m_hud->draw_over_map(items);
 }
 
-void MapViewer::draw_day_light(ZoomGraphics& graphics) {
-    // The hour's light over the map, then the lit windows, hidden where something stands before
-    // them, drawn as the map was; the interface drawn after it stays as it is.
+std::uint64_t MapViewer::day_light_time() const {
     // The forced hours (Shift+N) in thousandths of the day: full day, the orange hour, deep night,
     // the dawn.
     static constexpr std::array<std::uint64_t, 5> kHour{0, 300, 620, 780, 960};
-    const std::uint64_t now = m_hour_cheat == HourCheat::Off
-                                  ? m_state->simulation.game_time_ms()
-                                  : kHour[static_cast<std::size_t>(m_hour_cheat)] * render::kDayLengthMs / 1000;
-    m_day_light->draw(render::day_light(now));
-    const std::uint8_t glow = render::night_glow(now);
+    return m_hour_cheat == HourCheat::Off ? m_state->simulation.game_time_ms()
+                                          : kHour[static_cast<std::size_t>(m_hour_cheat)] * render::kDayLengthMs / 1000;
+}
+
+void MapViewer::draw_day_light() {
+    // The hour's light over the map; the interface drawn after it stays as it is.
+    m_day_light->draw(render::day_light(day_light_time()));
+}
+
+void MapViewer::draw_window_lights(ZoomGraphics& graphics) {
+    // The lit windows, hidden where something stands before them, drawn as the map was.
+    const std::uint8_t glow = render::night_glow(day_light_time());
     if (glow == 0) {
         return;
     }

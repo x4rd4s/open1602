@@ -761,8 +761,12 @@ private:
     /// The map's sprites of this frame onto the screen: straight, or through m_map_canvas at a
     /// scale that is no whole number.
     void draw_map(ZoomGraphics& graphics);
+    /// The game time the day's light shows: the game's, or the hour forced with Shift+N.
+    [[nodiscard]] std::uint64_t day_light_time() const;
     /// Day and night over the map just drawn (m_day_light).
-    void draw_day_light(ZoomGraphics& graphics);
+    void draw_day_light();
+    /// The lit windows at night, added after the weather so rain and snow do not dim them.
+    void draw_window_lights(ZoomGraphics& graphics);
     /// Rain or snow over the map just drawn (m_weather).
     void draw_weather();
     /// The season the map should show now (DisplaySettings::seasons; summer in the editor).
