@@ -1277,3 +1277,34 @@ TEST_CASE("ai landing: a ship fetches soldiers stranded across a river from the 
     CHECK(a.soldiers_on(kComputer, 1) == 0);
     CHECK(a.soldiers_on(kComputer, 0) == 4);
 }
+
+TEST_CASE("ai settle: an improved computer loads its colony ship from the home's Kontor, not another in reach") {
+    // #872: with two own Kontors in the ship's reach the transfer took the first in world order,
+    // empty here, and the colony waited for wood that lay at home.
+    Coast a;
+    REQUIRE(a.world.island(0).map.place(*a.buildings.by_id(kKontor), 28, 18, 0, 0, kComputer, 1).ok());
+    sim::City other;
+    other.island = 0;
+    other.index = 1;
+    other.owner = kComputer;
+    other.warehouse_x = 28;
+    other.warehouse_y = 18;
+    a.world.add_city(other);  // first in world order
+    a.build(kKontor, 28, 14, kComputer, 0);
+    a.world.add_ship(sim::make_ship("Ship", 41, 25, kShipFigure, kComputer, 2));
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    sim::City& home = *a.world.city(0, 0);
+    const std::uint8_t wood = a.buildings.materials().wood;
+    home.ensure_ware(wood);
+    constexpr std::uint32_t kAtHome = 40 * 32;
+    home.goods[wood] = kAtHome;
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p;
+    p.player = kComputer;
+    sim::Ship& ship = a.world.ships().front();
+    REQUIRE(sim::city_kontor_in_reach(a.world, a.buildings, *a.world.city(0, 1), ship.x, ship.y));
+    engine.load_colony_ship_for(p, home, ship, false);
+    CHECK(ship.load(wood) != 0);
+    CHECK(home.stock(wood) < kAtHome);
+}
