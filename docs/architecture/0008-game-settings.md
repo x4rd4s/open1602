@@ -30,7 +30,7 @@ if they change during a game, then only via a command
 | Ships per player (`max_ships_per_player`, L-001) | number, 0 = unlimited | 33 | 100 |
 | Units per player (`max_army`, L-008) | number, 0 = unlimited | 100 | 250 |
 | Guarantee raw materials (`guarantee_resources`, S-019) | yes/no | no | yes |
-| Highest game speed (`max_game_speed`, L-004) | factor | 4 | 8 |
+| Highest game speed (`max_game_speed`, L-004) | factor (the dialog offers 4, 8, 16 and 32) | 4 | 8 |
 | Droughts (`droughts`) | as the game (difficulty), off, rare, normal, frequent | as the game | as the game |
 | Volcanoes (`volcanoes`) | as the game (setting), off, on, rare (as the game, but twice the time between eruptions) | as the game | as the game |
 | Plague and fire outbreaks (`plagues`, `fires`) | as the original; rare (half as likely each time a town is checked); off (no plague or fire breaks out in a town by itself; fires from lava and spreading to neighbours go on) | as the original | as the original |

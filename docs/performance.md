@@ -5,13 +5,15 @@ measurement on 2026-10-22 and are an estimate, not a guarantee.
 
 ## The budget
 
-A tick is 50 ms of game time (`Simulation::kTickMs`), and the game runs at most at speed 8
-(`Rules::max_game_speed`), so at full speed 160 ticks fall into a second: **a tick has
+A tick is 50 ms of game time (`Simulation::kTickMs`), and the game runs by default at most at
+speed 8 (`Rules::max_game_speed`), so at that speed 160 ticks fall into a second: **a tick has
 1000 / (20 × 8) = 6.25 ms**, everything included. The frame budget (16.7 ms at 60 fps) holds the
 drawing and the ticks of that frame together. Means say little about it: a tick that takes 40 ms
 once makes the game stutter however fast the others are. So the minimum machine below is judged by
 the 99th percentile and the share of ticks over 6.25 ms (`o1602-tool bench` prints both), measured
-with `--repeat` so that other programs do not count (see the end of this page).
+with `--repeat` so that other programs do not count (see the end of this page). The game setup
+also offers speeds 16 and 32 (3.1 and 1.6 ms a tick); a computer that cannot keep up runs the
+game slower instead of stuttering (`Simulation::kMaxTicksPerAdvance` and the frame's time).
 
 ### Targets and the default rules
 
