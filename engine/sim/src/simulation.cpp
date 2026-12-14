@@ -646,7 +646,7 @@ CommandResult Simulation::execute(const Command& command) {
     } else if (const auto* castle = std::get_if<CastleOrder>(&command)) {
         result.accepted = m_military.castle(*castle);
     } else if (const auto* unload = std::get_if<UnloadOrder>(&command)) {
-        result.accepted = m_military.unload(*unload);
+        result.accepted = m_military.unload(*unload, m_construction_events.sink());
     } else if (const auto* sw = std::get_if<ProductionSwitch>(&command)) {
         result.accepted = switch_production(*sw);
     } else if (const auto* city = std::get_if<CityOrder>(&command)) {
