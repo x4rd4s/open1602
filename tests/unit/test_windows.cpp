@@ -377,6 +377,25 @@ TEST_CASE("windows: smaller zoom levels light the windows found in the largest p
     CHECK(lit);
 }
 
+TEST_CASE("windows: a smaller picture that keeps none of the panes has no lights") {
+    class Empty final : public render::SpriteSource {
+    public:
+        [[nodiscard]] std::uint32_t count() const override { return 2; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override {
+            width = 6;
+            height = 4;
+        }
+        bool pixels(std::uint32_t, std::vector<std::uint8_t>& rgba) const override {
+            rgba.assign(std::size_t{6} * 4 * 4, 0);  // transparent: no pane keeps a pixel
+            return true;
+        }
+    };
+    const House house;
+    const Empty empty;
+    const render::WindowLightSource lights(empty, {{1, 1}}, {}, render::WindowRules{}, &house, 4);
+    CHECK(lights.count() == 0);
+}
+
 TEST_CASE("windows: a building keeps its lit windows when zooming") {
     const House house;
     const render::WindowLightSource lights(house, {{1, 1}}, {}, render::WindowRules{});

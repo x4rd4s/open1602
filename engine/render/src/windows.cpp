@@ -329,6 +329,9 @@ WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& 
                     }
                 }
             }
+            if (x1 < x0) {
+                continue;  // the smaller picture kept none of the panes
+            }
             Box box;
             box.sprite = sprite;
             box.x = x0 > m_halo ? x0 - m_halo : 0;
