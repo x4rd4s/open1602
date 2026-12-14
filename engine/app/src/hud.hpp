@@ -138,6 +138,10 @@ public:
         /// Own city only: the scarcest good whose supply keeps falling (its icon left of the coat of
         /// arms), 0 for none.
         std::uint8_t shortage = 0;
+        /// The day of the year at the right of the bar (empty: none), and the season the status
+        /// line names while the mouse is on it.
+        std::string date;
+        std::string season;
     };
     void set_resources(Resources r) { m_resources = std::move(r); }
     /// The local player's points for the info panel, and whether its "Bewertung" may be pressed.
@@ -715,6 +719,9 @@ private:
     std::unique_ptr<InfoPanel> m_info;
     BuildPanel::Available m_available;
     Resources m_resources;
+    ui::Rect m_date_rect;         ///< where the date is drawn, in window pixels (empty: none)
+    std::int32_t m_mouse_x = -1;  ///< the mouse's last place, for the date's status text
+    std::int32_t m_mouse_y = -1;
     std::unique_ptr<SelectionPanels> m_selection_panels;
     Selection m_selection;
     std::uint32_t m_selection_serial = 0;

@@ -106,6 +106,17 @@ constexpr std::int32_t kArmsLabelHeight = 22;
 constexpr std::uint32_t kTutorial = 0;
 constexpr std::uint32_t kEndless = 1;
 
+/// The banner a gadget of the colour screen chooses, none for the others.
+std::optional<sim::BannerId> banner_of(std::int32_t id) {
+    if (id >= kBanner && id < kBanner + static_cast<std::int32_t>(sim::kOriginalPlayers)) {
+        return static_cast<sim::BannerId>(id - kBanner);
+    }
+    if (id >= kMoreArms && id < kMoreArms + static_cast<std::int32_t>(kMoreBanners)) {
+        return static_cast<sim::BannerId>(sim::kFirstExtraBanner + (id - kMoreArms));
+    }
+    return std::nullopt;
+}
+
 /// The first digits of a scenario's files, in order: the choices of the mission screen.
 std::vector<std::uint8_t> choice_digits(const MenuScenario& s) {
     std::vector<std::uint8_t> digits;
@@ -1042,8 +1053,7 @@ void MainMenu::refresh_colour() {
     p.set_mark(kNameBox, mark);
     // The further colours' coats of arms, golden under the mouse; the banner in the hall with the
     // same pattern shows the colour (render/shape_tint.hpp).
-    // While the name is typed the mouse does not choose (mouse()): no coat of arms lights up.
-    const std::optional<std::int32_t> hovered = m_typing ? std::nullopt : p.hovered();
+    const std::optional<std::int32_t> hovered = p.hovered();
     const render::Banner* preview = nullptr;
     for (std::size_t n = 0; n < kMoreBanners; ++n) {
         const std::int32_t id = kMoreArms + static_cast<std::int32_t>(n);
@@ -1052,7 +1062,7 @@ void MainMenu::refresh_colour() {
         if (g == nullptr) {
             continue;
         }
-        const bool lit = hovered == id || (!m_typing && p.held() == id);
+        const bool lit = hovered == id || p.held() == id;
         set_banner_graphic(p, id, render::BannerArt::arms_at(lit ? g->gfx + kGfxArmsGold : g->gfx), banner,
                            lit ? 0 : kGfxArmsGold);
         if (lit) {
@@ -1256,12 +1266,16 @@ std::vector<MenuEvent> MainMenu::mouse(std::int32_t x, std::int32_t y, bool down
     if (p == nullptr || button != ui::MouseButton::Left) {
         return out;
     }
-    if (m_screen == Screen::Colour && m_typing) {
-        // The name first: banners and coats of arms answer only once Enter confirmed it, which
-        // also brings "Unter welcher Flagge wollt Ihr segeln?" (MenuEvent::Kind::NameEntered).
-        return out;
+    const std::vector<ui::PanelEvent> events = p->mouse(x, y, down);
+    if (m_screen == Screen::Colour && m_typing && down && p->hovered() != kNameBox) {
+        // A click elsewhere keeps the name, as with ships and cities. The question for the flag
+        // (MenuEvent::Kind::NameEntered) is not asked where the click already answers it.
+        confirm_name();
+        if (!p->hovered() || !banner_of(*p->hovered())) {
+            out.push_back(MenuEvent{MenuEvent::Kind::NameEntered});
+        }
     }
-    for (const ui::PanelEvent& e : p->mouse(x, y, down)) {
+    for (const ui::PanelEvent& e : events) {
         if (e.kind == ui::PanelEvent::Kind::Slid && m_screen == Screen::Mission && e.id == kBriefingSlider &&
             m_briefing_last > 0) {
             const std::int32_t range = briefing_slider_range();
@@ -1372,13 +1386,9 @@ std::vector<MenuEvent> MainMenu::mouse(std::int32_t x, std::int32_t y, bool down
                         m_caret.reset();
                     }
                     m_typing = true;
-                } else if ((e.id >= kBanner && e.id < kBanner + static_cast<std::int32_t>(sim::kOriginalPlayers)) ||
-                           (e.id >= kMoreArms && e.id < kMoreArms + static_cast<std::int32_t>(kMoreBanners))) {
+                } else if (const auto banner = banner_of(e.id)) {
                     // Then the game's settings (Open1602's own dialog; the original starts here).
-                    m_typing = false;
-                    m_banner = e.id < kMoreArms
-                                   ? static_cast<sim::BannerId>(e.id - kBanner)
-                                   : static_cast<sim::BannerId>(sim::kFirstExtraBanner + (e.id - kMoreArms));
+                    m_banner = *banner;
                     if (m_colour_for_scenario) {
                         open_scenario_settings();
                         break;
@@ -1505,6 +1515,14 @@ std::string MainMenu::selected_text() const {
     return m_name.substr(first, last - first);
 }
 
+void MainMenu::confirm_name() {
+    m_typing = false;
+    m_caret.reset();
+    if (m_name.empty()) {
+        m_name = default_name();
+    }
+}
+
 std::optional<MenuEvent> MainMenu::key(int key) {
     if (!m_typing) {
         return std::nullopt;
@@ -1513,11 +1531,7 @@ std::optional<MenuEvent> MainMenu::key(int key) {
         return std::nullopt;
     }
     if (key == 13) {
-        m_typing = false;
-        m_caret.reset();
-        if (m_name.empty()) {
-            m_name = default_name();
-        }
+        confirm_name();
         return MenuEvent{MenuEvent::Kind::NameEntered};
     } else if (key == 27) {
         back();  // straight back to the choice of the game, as Escape outside the field

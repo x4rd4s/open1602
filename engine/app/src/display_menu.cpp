@@ -16,12 +16,13 @@ using Tone = ui::Form::Tone;
 using ui::Align;
 using ui::Rect;
 
-constexpr Id kItem = 1;  // + Item
-constexpr Id kClose = 20;
-constexpr Id kKeysButton = 21;
+constexpr Id kItem = 1;     // + Item (fewer than 99 rows)
+constexpr Id kClose = 100;  // after the rows
+constexpr Id kKeysButton = 101;
+static_assert(kItem + DisplayMenu::kItems <= kClose);
 
 constexpr std::int32_t kRowY = 64;
-constexpr std::int32_t kRowH = 28;
+constexpr std::int32_t kRowH = 27;
 constexpr std::int32_t kPercentW = 96;  ///< the value beside a slider
 constexpr std::int32_t kLabelW = 310;
 constexpr std::int32_t kValueW = 266;
@@ -43,6 +44,7 @@ constexpr std::array<std::string_view, DisplayMenu::kItems> kLabels = {"display.
                                                                        "display.graphics",
                                                                        "display.day_night",
                                                                        "display.seasons",
+                                                                       "display.show_date",
                                                                        "display.precipitation",
                                                                        "display.autosave"};
 
@@ -99,6 +101,8 @@ std::string DisplayMenu::value_text(const DisplayModel& model, Item item) {
             return on_off(s.day_night);
         case Item::Seasons:
             return on_off(s.seasons);
+        case Item::ShowDate:
+            return on_off(s.show_date);
         case Item::Precipitation:
             return on_off(s.precipitation);
         case Item::Autosave:
@@ -185,6 +189,12 @@ bool DisplayMenu::choose(DisplayModel& model, Item item, bool forward) {
         case Item::Seasons:
             s.seasons = !s.seasons;
             return true;
+        case Item::ShowDate:
+            if (!s.seasons) {
+                return false;  // no date without the seasons
+            }
+            s.show_date = !s.show_date;
+            return true;
         case Item::Precipitation:
             s.precipitation = !s.precipitation;
             return true;
@@ -247,7 +257,8 @@ void DisplayMenu::layout(const DisplayModel& model) {
         const std::int32_t y = kRowY + static_cast<std::int32_t>(i) * kRowH;
         const bool used = !(item == Item::WindowSize && model.settings.fullscreen) &&
                           !(item == Item::ZoomDrawing && !model.settings.free_zoom) &&
-                          !(item == Item::EdgeSpeed && !model.settings.edge_scroll);
+                          !(item == Item::EdgeSpeed && !model.settings.edge_scroll) &&
+                          !(item == Item::ShowDate && !model.settings.seasons);
         f.label(Rect{24, y, kLabelW, kRowH - 4}, ui::tr(kLabels[i]), Align::Left, used ? Tone::Normal : Tone::Dim);
         const Id id = kItem + static_cast<Id>(i);
         const Rect value{kWidth - 24 - kValueW, y, kValueW, kRowH - 6};

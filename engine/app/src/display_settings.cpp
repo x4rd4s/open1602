@@ -205,6 +205,9 @@ bool read_display_line(DisplaySettings& s, std::string_view key, std::string_vie
     if (key == "vsync") {
         return read_flag(value, s.vsync);
     }
+    if (key == "indexed_textures") {
+        return read_flag(value, s.indexed_textures);
+    }
     if (key == "edge_scroll") {
         return read_flag(value, s.edge_scroll);
     }
@@ -258,6 +261,9 @@ bool read_display_line(DisplaySettings& s, std::string_view key, std::string_vie
     if (key == "seasons") {
         return read_flag(value, s.seasons);
     }
+    if (key == "show_date") {
+        return read_flag(value, s.show_date);
+    }
     if (key == "precipitation") {
         return read_flag(value, s.precipitation);
     }
@@ -282,6 +288,8 @@ std::string write_display(const DisplaySettings& s) {
     out += std::string("display.free_zoom = ") + on_off(s.free_zoom) + "\n";
     out += std::string("display.smooth_zoom = ") + on_off(s.smooth_zoom) + "\n";
     out += std::string("display.vsync = ") + on_off(s.vsync) + "\n";
+    out += "# Sprites in the game's palette as 8-bit textures: a quarter of the video memory\n";
+    out += std::string("display.indexed_textures = ") + on_off(s.indexed_textures) + "\n";
     out += "# The map scrolls with the mouse at the screen's edge (full screen, or with grab_mouse)\n";
     out += std::string("display.edge_scroll = ") + on_off(s.edge_scroll) + "\n";
     out += "# Its speed in percent of the arrow keys' (25 to 300)\n";
@@ -304,6 +312,8 @@ std::string write_display(const DisplaySettings& s) {
     out += std::string("display.day_night = ") + on_off(s.day_night) + "\n";
     out += "# Spring, summer, autumn and winter over the map (off: always summer, original)\n";
     out += std::string("display.seasons = ") + on_off(s.seasons) + "\n";
+    out += "# The date at the top right of the map while the seasons are on\n";
+    out += std::string("display.show_date = ") + on_off(s.show_date) + "\n";
     out += "# Rain and snow over the map (off: always dry, original)\n";
     out += std::string("display.precipitation = ") + on_off(s.precipitation) + "\n";
     out += "# Keep the game as lastgame every so many minutes of game time (off, 5, 10, 15, 20, 30, 60)\n";

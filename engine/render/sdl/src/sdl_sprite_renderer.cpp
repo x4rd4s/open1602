@@ -19,6 +19,10 @@ void SdlSpriteRenderer::release() {
         SDL_DestroyTexture(texture);
     }
     m_pages.clear();
+    for (SDL_Palette* palette : m_palettes) {
+        SDL_DestroyPalette(palette);
+    }
+    m_palettes.clear();
     if (m_hatch != nullptr) {
         SDL_DestroyTexture(m_hatch);
         m_hatch = nullptr;
@@ -49,17 +53,45 @@ annokit::core::Status SdlSpriteRenderer::upload_step(const SpriteAtlas& atlas, b
     if (done) {
         return annokit::core::Ok{};  // all there already
     }
+    if (m_pages.empty() && m_palettes.size() < atlas.palettes().size()) {
+#if !SDL_VERSION_ATLEAST(3, 4, 0)
+        return annokit::core::make_error(annokit::core::ErrorCode::Unsupported, "indexed textures need SDL 3.4");
+#else
+        for (const std::vector<assets::Rgba>& palette : atlas.palettes()) {
+            std::array<SDL_Color, 256> colours{};
+            for (std::size_t i = 0; i < palette.size() && i < colours.size(); ++i) {
+                colours[i] = SDL_Color{palette[i].r, palette[i].g, palette[i].b, palette[i].a};
+            }
+            m_palettes.push_back(SDL_CreatePalette(static_cast<int>(colours.size())));
+            if (m_palettes.back() == nullptr ||
+                !SDL_SetPaletteColors(m_palettes.back(), colours.data(), 0, static_cast<int>(colours.size()))) {
+                release();
+                return annokit::core::make_error(annokit::core::ErrorCode::PlatformError,
+                                                 std::string("SDL_CreatePalette: ") + SDL_GetError());
+            }
+        }
+#endif
+    }
     if (m_pages.size() < atlas.pages().size()) {
-        const RgbaImage& page = atlas.pages()[m_pages.size()];
-        SDL_Texture* texture = SDL_CreateTexture(m_renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC,
-                                                 static_cast<int>(page.width), static_cast<int>(page.height));
+        const AtlasPage& page = atlas.pages()[m_pages.size()];
+        SDL_Texture* texture =
+            SDL_CreateTexture(m_renderer, page.indexed ? SDL_PIXELFORMAT_INDEX8 : SDL_PIXELFORMAT_RGBA32,
+                              SDL_TEXTUREACCESS_STATIC, static_cast<int>(page.width), static_cast<int>(page.height));
         if (texture == nullptr) {
             release();
             return annokit::core::make_error(annokit::core::ErrorCode::PlatformError,
                                              std::string("SDL_CreateTexture: ") + SDL_GetError());
         }
         m_pages.push_back(texture);
-        if (!SDL_UpdateTexture(texture, nullptr, page.pixels.data(), static_cast<int>(page.width * 4))) {
+#if SDL_VERSION_ATLEAST(3, 4, 0)
+        if (page.indexed && !SDL_SetTexturePalette(texture, m_palettes[page.palette])) {
+            release();
+            return annokit::core::make_error(annokit::core::ErrorCode::PlatformError,
+                                             std::string("SDL_SetTexturePalette: ") + SDL_GetError());
+        }
+#endif
+        if (!SDL_UpdateTexture(texture, nullptr, page.pixels.data(),
+                               static_cast<int>(page.width * page.pixel_bytes()))) {
             release();
             return annokit::core::make_error(annokit::core::ErrorCode::PlatformError,
                                              std::string("SDL_UpdateTexture: ") + SDL_GetError());
@@ -271,9 +303,10 @@ std::size_t SdlSpriteRenderer::draw(const std::vector<DrawCommand>& commands, do
         const float x1 = x0 + static_cast<float>(r.width) * s;
         const float y1 = y0 + static_cast<float>(height) * s;
         const float u0 = static_cast<float>(r.x) * inv_page;
-        const float v0 = static_cast<float>(r.y) * inv_page;
+        const float inv_height = 1.0F / static_cast<float>(m_atlas->pages()[r.page].height);
+        const float v0 = static_cast<float>(r.y) * inv_height;
         const float u1 = static_cast<float>(r.x + r.width) * inv_page;
-        const float v1 = static_cast<float>(r.y + height) * inv_page;
+        const float v1 = static_cast<float>(r.y + height) * inv_height;
         // Shadows: the texture colour multiplied by the (black, translucent) vertex colour;
         // translucent sprites: white with the opacity as alpha; dimmed ones: a grey vertex colour.
         SDL_FColor colour = white;

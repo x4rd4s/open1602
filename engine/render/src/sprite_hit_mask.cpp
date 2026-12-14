@@ -26,15 +26,17 @@ SpriteHitMask SpriteHitMask::build(const SpriteAtlas& atlas, std::uint32_t first
         if (r.empty() || r.page >= atlas.pages().size()) {
             continue;
         }
-        const std::vector<std::uint8_t>& page = atlas.pages()[r.page].pixels;
-        if (page.empty()) {
+        const AtlasPage& page = atlas.pages()[r.page];
+        if (page.pixels.empty()) {
             continue;
         }
+        const std::size_t bytes = page.pixel_bytes();
         std::uint64_t bit = mask.m_entries[s - mask.m_first].bit;
         for (std::uint32_t y = 0; y < r.height; ++y) {
-            const std::uint8_t* src = &page[((std::size_t{r.y} + y) * ps + r.x) * 4];
+            const std::uint8_t* src = &page.pixels[((std::size_t{r.y} + y) * ps + r.x) * bytes];
             for (std::uint32_t x = 0; x < r.width; ++x, ++bit) {
-                if (src[std::size_t{x} * 4 + 3] != 0) {
+                // the first colour of an indexed page is the transparent one
+                if (src[std::size_t{x} * bytes + bytes - 1] != 0) {
                     mask.m_bits[static_cast<std::size_t>(bit / 64)] |= std::uint64_t{1} << (bit % 64);
                 }
             }

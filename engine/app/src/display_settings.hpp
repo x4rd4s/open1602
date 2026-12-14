@@ -39,6 +39,9 @@ struct DisplaySettings {
     /// off: straight with uneven pixels (cheapest).
     bool smooth_zoom = true;
     bool vsync = true;  ///< frames wait for the screen
+    /// The sprites in the game's palette as textures of one byte per pixel, where the renderer has
+    /// them: a quarter of the video memory, for a computer with little of it.
+    bool indexed_textures = false;
     /// The map scrolls while the mouse rests at the edge of the screen, as in the original. Only
     /// where the mouse cannot leave the window: in full screen (which then keeps the mouse) or
     /// with grab_mouse.
@@ -75,6 +78,9 @@ struct DisplaySettings {
     /// Seasons over the map, from the game time (render::season_at); off: always summer, as in the
     /// original.
     bool seasons = false;
+    /// The day of the year (render::calendar_day) at the right of the resource bar while the
+    /// seasons are on.
+    bool show_date = true;
     /// Rain and snow over the map, from the game time (render::precipitation); snow in winter
     /// while the seasons are on. Off: always dry, as in the original.
     bool precipitation = false;

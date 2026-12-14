@@ -115,6 +115,13 @@ Hsv cold_water(const Hsv& c, float cold) noexcept {
     return mix(c, Hsv{222.0F, c.s * 0.85F, c.v * 0.85F}, cold * band(c.h, 170.0F, 255.0F, 15.0F) * coloured);
 }
 
+/// Grass in autumn: the greens less saturated, darker and a little brownish (dry olive).
+assets::Rgba dry_grass(assets::Rgba colour) noexcept {
+    const Hsv c = to_hsv(colour);
+    const Hsv dry{55.0F + (c.h - 100.0F) * 0.5F, c.s * 0.62F, c.v * 0.75F};
+    return mix_rgb(colour, to_rgba(dry, colour.a), green_weight(c));
+}
+
 /// Conifer needles (the bluer greens up to teal) in autumn: darker and less blue, so the conifers
 /// stand dark green among the golden leaves instead of bright teal.
 assets::Rgba autumn_needles(assets::Rgba colour, const Hsv& c) noexcept {
@@ -127,6 +134,35 @@ assets::Rgba autumn_needles(assets::Rgba colour, const Hsv& c) noexcept {
 
 Season season_at(std::uint64_t game_time_ms) noexcept {
     return static_cast<Season>(game_time_ms / kSeasonLengthMs % 4);
+}
+
+CalendarDay calendar_day(std::uint64_t game_time_ms) noexcept {
+    struct Month {
+        std::uint8_t number;
+        std::uint32_t days;
+    };
+    // Three months to a season, spring's first.
+    static constexpr std::array<Month, 12> kMonths{{{3, 31},
+                                                    {4, 30},
+                                                    {5, 31},
+                                                    {6, 30},
+                                                    {7, 31},
+                                                    {8, 31},
+                                                    {9, 30},
+                                                    {10, 31},
+                                                    {11, 30},
+                                                    {12, 31},
+                                                    {1, 31},
+                                                    {2, 28}}};
+    const std::span<const Month> months(&kMonths[game_time_ms / kSeasonLengthMs % 4 * 3], 3);
+    const std::uint64_t days = std::uint64_t{months[0].days} + months[1].days + months[2].days;
+    auto day = static_cast<std::uint32_t>(game_time_ms % kSeasonLengthMs * days / kSeasonLengthMs);
+    std::size_t m = 0;
+    while (m < 2 && day >= months[m].days) {
+        day -= months[m].days;
+        ++m;
+    }
+    return CalendarDay{months[m].number, static_cast<std::uint8_t>(day + 1)};
 }
 
 assets::Rgba season_colour(assets::Rgba colour, Season season) noexcept {
@@ -592,9 +628,35 @@ void SeasonSource::colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba
         rgba[p * 4 + 2] = c.b;
     };
     if (nature && m_season != Season::Winter) {
+        // In autumn the trees turn golden; meadows and fields dry to olive, the water cools.
+        const bool autumn = m_season == Season::Autumn;
+        // In the forest the ground between the trees dries as the meadow does: a wide patch almost
+        // wholly in the meadow's own grass colours (the crowns share some of them, mixed with others).
+        std::vector<float> ground;
+        std::vector<float> grass;
+        if (autumn && forest && !m_grass.empty()) {
+            std::uint32_t width = 0;
+            std::uint32_t height = 0;
+            m_source.size(i, width, height);
+            if (std::size_t{width} * height * 4 == rgba.size()) {
+                grass.assign(std::size_t{width} * height, 0.0F);
+                for (std::size_t p = 0; p < grass.size(); ++p) {
+                    grass[p] =
+                        rgba[p * 4 + 3] != 0 && std::binary_search(m_grass.begin(), m_grass.end(), rgb_key(colour(p)))
+                            ? 1.0F
+                            : 0.0F;
+                }
+                ground = around(grass, rgba, width, height, 3U);
+            }
+        }
         for (std::size_t p = 0; p * 4 + 3 < rgba.size(); ++p) {
+            const assets::Rgba c{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], rgba[p * 4 + 3]};
+            if (!ground.empty() && grass[p] > 0.0F && ground[p] >= 0.8F) {
+                put(p, dry_grass(c));  // the forest's grass
+                continue;
+            }
             put(p,
-                season_colour(assets::Rgba{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], rgba[p * 4 + 3]}, m_season));
+                autumn && !forest ? dry_grass(to_rgba(cold_water(to_hsv(c), 0.5F), c.a)) : season_colour(c, m_season));
         }
         return;
     }
@@ -653,6 +715,30 @@ void SeasonSource::colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba
                                   std::clamp((near[p] - 0.15F) / 0.15F, 0.0F, 1.0F));
         }
     }
+    if (!nature && m_season == Season::Autumn) {
+        // The building's own greens that touch its grass (the dark band at a farm's foot) dry with
+        // it: spread from the grass through the strong greens next to it. Slate and grey roofs are
+        // no strong green, and a roof's green speck touches no grass.
+        std::vector<std::size_t> todo;
+        for (std::size_t p = 0; p < n; ++p) {
+            if (covered[p] >= 0.5F) {
+                todo.push_back(p);
+            }
+        }
+        while (!todo.empty()) {
+            const std::size_t p = todo.back();
+            todo.pop_back();
+            const std::size_t x = p % width;
+            const std::array<std::size_t, 4> next{x > 0 ? p - 1 : p, x + 1 < width ? p + 1 : p,
+                                                  p >= width ? p - width : p, p + width < n ? p + width : p};
+            for (const std::size_t q : next) {
+                if (q != p && covered[q] < 1.0F && rgba[q * 4 + 3] != 0 && green_weight(to_hsv(colour(q))) >= 0.5F) {
+                    covered[q] = 1.0F;
+                    todo.push_back(q);
+                }
+            }
+        }
+    }
     // A few pixels left in the middle of the change (flowers, leaves) go with their neighbours.
     const std::vector<float> filled = around(covered, rgba, width, height, 1U);
     for (std::size_t p = 0; p < n; ++p) {
@@ -667,7 +753,7 @@ void SeasonSource::colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba
             t = std::min(t, 0.45F + 0.55F * std::clamp((h.v - 0.2F) / 0.25F, 0.0F, 1.0F));
         }
         if (m_season != Season::Winter) {  // a building's grass in the colours of the season
-            put(p, mix_rgb(c, season_colour(c, m_season), t));
+            put(p, mix_rgb(c, m_season == Season::Autumn ? dry_grass(c) : season_colour(c, m_season), t));
         } else {
             put(p, mix_rgb(nature ? to_rgba(cold_water(h, 1.0F), 255) : c, to_rgba(snow(h), 255), t));
         }

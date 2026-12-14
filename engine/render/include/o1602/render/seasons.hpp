@@ -29,6 +29,17 @@ inline constexpr std::uint64_t kSeasonLengthMs = 30ULL * 60 * 1000;
 
 [[nodiscard]] Season season_at(std::uint64_t game_time_ms) noexcept;
 
+/// A day of the calendar the seasons follow: spring is March to May, summer June to August, autumn
+/// September to November and winter December to February (no leap years); a game starts on 1 March.
+struct CalendarDay {
+    std::uint8_t month = 3;  ///< 1 (January) .. 12
+    std::uint8_t day = 1;    ///< 1 .. 31
+};
+
+/// The day at `game_time_ms`: a season's days are spread evenly over its game time, so a new
+/// season begins on the first of its first month.
+[[nodiscard]] CalendarDay calendar_day(std::uint64_t game_time_ms) noexcept;
+
 /// A colour of the original's summer in `season`: greens and blues change, everything else stays
 /// (roofs, walls, roads, rock and sand keep their colours).
 [[nodiscard]] assets::Rgba season_colour(assets::Rgba colour, Season season) noexcept;

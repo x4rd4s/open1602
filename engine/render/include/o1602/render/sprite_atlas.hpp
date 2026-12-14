@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// All sprites of a sheet decoded once and packed into a few large RGBA pages. The GPU backend
-// uploads the pages as textures; the software rasterizer blits from them. Packing is done on the
-// CPU without any platform dependency, so it is covered by the tests.
+// All sprites of a sheet decoded once and packed into a few large pages. The GPU backend uploads
+// the pages as textures; the software rasterizer blits from them. Packing is done on the CPU
+// without any platform dependency, so it is covered by the tests.
+//
+// A page is RGBA8, or, where the caller asks for it, one byte per pixel with a palette: the
+// sprites of the original use nothing but the game's palette, tinted ones a few colours more, and
+// such a page takes a quarter of the memory, in main memory and as a texture.
 #pragma once
 
 #include <atomic>
@@ -29,6 +33,19 @@ struct AtlasRect {
     [[nodiscard]] bool empty() const noexcept { return width == 0 || height == 0; }
 };
 
+/// A page of the atlas: as wide as SpriteAtlas::page_size() and as high as its sprites need, that
+/// size at most. An indexed page holds one byte per pixel, the place of the pixel's colour in its
+/// palette.
+struct AtlasPage {
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    bool indexed = false;
+    std::uint16_t palette = 0;         ///< of an indexed page: which of SpriteAtlas::palettes()
+    std::vector<std::uint8_t> pixels;  ///< row major, RGBA8 or one index per pixel
+
+    [[nodiscard]] std::size_t pixel_bytes() const noexcept { return indexed ? 1 : 4; }
+};
+
 class SpriteAtlas {
 public:
     /// Decodes every sprite and packs them with a shelf packer (tallest first) into square pages
@@ -42,10 +59,15 @@ public:
                                                     const assets::Palette& palette, std::uint32_t page_size = 2048);
 
     /// General form: sprites from any sources (original sheets, reduced sheets, mod images). Stops
-    /// with an error once `cancel` is set.
+    /// with an error once `cancel` is set. With `indexed_colours` (e.g. the game's palette, the
+    /// first 255 different ones count) the sprites go to indexed pages: one that is opaque in
+    /// these colours only to a page of the first palette, one with other colours to a page of a
+    /// further palette that has or takes them. Only a sprite with translucent pixels or more than
+    /// 255 colours goes to an RGBA page, as every sprite does without `indexed_colours`.
     static annokit::core::Result<SpriteAtlas> build(std::span<const SpriteSource* const> sources,
                                                     std::uint32_t page_size = 2048,
-                                                    const std::atomic<bool>* cancel = nullptr);
+                                                    const std::atomic<bool>* cancel = nullptr,
+                                                    std::span<const assets::Rgba> indexed_colours = {});
 
     /// First sprite index of a sheet given to build().
     [[nodiscard]] std::uint32_t sheet_base(std::size_t sheet) const noexcept {
@@ -56,7 +78,10 @@ public:
     [[nodiscard]] const AtlasRect& rect(std::uint32_t sprite) const noexcept {
         return sprite < m_rects.size() ? m_rects[sprite] : m_missing;
     }
-    [[nodiscard]] const std::vector<RgbaImage>& pages() const noexcept { return m_pages; }
+    [[nodiscard]] const std::vector<AtlasPage>& pages() const noexcept { return m_pages; }
+    /// The palettes of the indexed pages, 256 colours at most each; the first colour of each is
+    /// the transparent one. Empty without such pages.
+    [[nodiscard]] const std::vector<std::vector<assets::Rgba>>& palettes() const noexcept { return m_palettes; }
     [[nodiscard]] std::uint32_t page_size() const noexcept { return m_page_size; }
     [[nodiscard]] std::int32_t max_sprite_width() const noexcept { return m_max_width; }
     [[nodiscard]] std::int32_t max_sprite_height() const noexcept { return m_max_height; }
@@ -66,7 +91,8 @@ public:
 
 private:
     std::vector<AtlasRect> m_rects;
-    std::vector<RgbaImage> m_pages;
+    std::vector<AtlasPage> m_pages;
+    std::vector<std::vector<assets::Rgba>> m_palettes;
     std::vector<std::uint32_t> m_sheet_bases;
     AtlasRect m_missing{};
     std::uint32_t m_page_size = 0;
