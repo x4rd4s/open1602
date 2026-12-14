@@ -107,6 +107,8 @@ CheatConsole::Result CheatConsole::key(Key key, char digit, bool cheats, sim::Pl
                                       : goods(player, assets::ware::kCannons, target)};
         case Key::ShiftW:
             return cheats ? Result{true, std::nullopt, true} : Result{};
+        case Key::ShiftN:
+            return cheats ? Result{true, std::nullopt, false, true} : Result{};
         default:
             return {};
     }

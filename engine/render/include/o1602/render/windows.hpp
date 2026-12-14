@@ -17,7 +17,8 @@
 
 namespace o1602::render {
 
-/// What a window looks like in a sprite of one zoom level.
+/// What a window looks like in a sprite of the largest zoom level (the smaller ones take its
+/// windows, WindowLightSource).
 struct WindowRules {
     float max_dark_value = 0.075F;      ///< the glass: near black (HSV value, 0 .. 1), any hue
     float max_dark_blue_value = 0.11F;  ///< or a little lighter if bluish
@@ -29,13 +30,18 @@ struct WindowRules {
     std::uint32_t max_area = 40;
     std::uint32_t min_side = 2;   ///< its width and height at least
     std::uint32_t max_side = 12;  ///< and at most
-    float min_fill = 0.6F;        ///< share of its bounding box it fills: a pane, not scattered specks
+    /// A pane stands upright, at least this high and as high as wide: flat dark gaps lie in roofs,
+    /// chimneys, stalls and paving.
+    std::uint32_t min_height = 3;
+    float min_fill = 0.6F;  ///< share of its bounding box it fills: a pane, not scattered specks
     /// Opaque pixels above the pane in each of its columns at least: a window has its wall and roof
     /// above it, a chimney's mouth only the sky.
     std::uint32_t min_cover = 3;
-
-    /// The rules for zoom level `zoom` (0: the largest pictures, 1: half, 2: a quarter).
-    [[nodiscard]] static WindowRules for_zoom(std::uint32_t zoom) noexcept;
+    /// Whether clear blue counts as sunlit glass. Not on buildings whose blue is banners, awnings
+    /// and roofs (dark_glass_sprites).
+    bool blue_glass = true;
+    /// Rows of the sprite below sunlit glass at least: blue paving in front of a wall is none.
+    std::uint32_t min_blue_below = 12;
 };
 
 /// The window panes of an RGBA sprite (`width` x `height`, alpha 0 or 255): for each pixel the
@@ -48,6 +54,11 @@ struct WindowRules {
 /// The sprites of the buildings whose windows are lit at night (lit_at_night), in ranges (first
 /// sprite, count) like nature_sprites.
 [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> lit_sprites(const assets::BuildingTable& buildings);
+
+/// The lit sprites whose blue is no glass (WindowRules::blue_glass): the markets' awnings and the
+/// towers' banners and roofs.
+[[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> dark_glass_sprites(
+    const assets::BuildingTable& buildings);
 
 /// Where the lit windows of a terrain sprite lie in the atlas: the first of its kWindowVariants
 /// pictures and their place relative to the sprite (x from its left, y from its bottom, both
@@ -64,13 +75,17 @@ using WindowLightTable = std::unordered_map<std::uint32_t, WindowLight>;
 inline constexpr std::uint32_t kWindowVariants = 3;
 
 /// The lit windows of the lit buildings' sprites (lit_sprites) as pictures of their own, cut to
-/// the box around the panes: warm light in the lit panes and a faint glow on the wall right
-/// beside them, the rest transparent. Sprites without panes have none. Reads every lit sprite of
+/// the box around the panes: warm light in the lit panes and a soft glow on the wall around
+/// them, the rest transparent. Sprites without panes have none. Reads every lit sprite of
 /// `terrain` once, when made.
+///
+/// The panes are found in `large`, the same sprites `scale` (2 or 4) times as large, if given: so
+/// every zoom level lights the same windows, also where the smaller pictures blur them away.
 class WindowLightSource final : public SpriteSource {
 public:
-    WindowLightSource(const SpriteSource& terrain, const std::vector<std::pair<std::uint32_t, std::uint32_t>>& lit,
-                      const WindowRules& rules);
+    using Ranges = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
+    WindowLightSource(const SpriteSource& terrain, const Ranges& lit, const Ranges& dark_glass,
+                      const WindowRules& rules, const SpriteSource* large = nullptr, std::uint32_t scale = 1);
     [[nodiscard]] std::uint32_t count() const override {
         return static_cast<std::uint32_t>(m_boxes.size()) * kWindowVariants;
     }
@@ -91,15 +106,17 @@ private:
         std::vector<std::uint16_t> cells;
     };
     std::vector<Box> m_boxes;
+    std::uint32_t m_halo = 0;  ///< pixels of the glow around a lit pane at this zoom level
 };
 
 /// The map's commands drawn for the night's light at strength `glow` (night_glow): every sprite
 /// as a black shape (it hides the light behind it), then the lit windows of a lit building's
-/// sprite over it, in one of its pictures chosen by its place. The windows light up one after
+/// sprite over it, in one of its pictures chosen by its place. `zoom`: the map's zoom level, so a
+/// building keeps its lit windows when zooming. The windows light up one after
 /// another as `glow` rises in the evening and go out so in the morning; at full night all are lit.
 /// Figure shadows and overlays cast none.
 void window_light_commands(std::span<const DrawCommand> map, const WindowLightTable& table, std::uint8_t glow,
-                           std::vector<DrawCommand>& out);
+                           Zoom zoom, std::vector<DrawCommand>& out);
 
 /// How brightly the lit windows shine at `glow`: soon at full strength, since few are lit yet.
 [[nodiscard]] constexpr std::uint8_t window_light_strength(std::uint8_t glow) noexcept {

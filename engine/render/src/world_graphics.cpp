@@ -77,25 +77,32 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
         }
         pointers.push_back(sources.back().get());
     }
-    // The packages' images join the terrain at their sprite numbers, after STADTFLD's.
+    // The packages' images join the terrain at their sprite numbers, after STADTFLD's, then the
+    // packages' redirects; `placed`, `own` and `redirected` keep what the result refers to.
+    const auto with_packages = [&options](const SpriteSource& base, Zoom z, PlacedSources& placed,
+                                          std::vector<std::unique_ptr<PackageImageSource>>& own,
+                                          std::optional<RedirectedSprites>& redirected) -> const SpriteSource* {
+        if (options.package_images.empty() || base.count() > assets::kFirstPackageSprite) {
+            return &base;
+        }
+        placed.place(0, base);
+        for (const assets::PackageImage& image : options.package_images) {
+            own.push_back(std::make_unique<PackageImageSource>(image, static_cast<std::size_t>(z)));
+            if (!own.back()->error().empty()) {
+                std::fprintf(stderr, "mods: %s: %s\n", image.id.c_str(), own.back()->error().c_str());
+            }
+            placed.place(image.first, *own.back());
+        }
+        if (options.sprite_redirects.empty()) {
+            return &placed;
+        }
+        redirected.emplace(placed, options.sprite_redirects);
+        return &*redirected;
+    };
     std::vector<std::unique_ptr<PackageImageSource>> package_sources;
     PlacedSources terrain_with_packages;
-    if (!options.package_images.empty() && pointers.front()->count() <= assets::kFirstPackageSprite) {
-        terrain_with_packages.place(0, *pointers.front());
-        for (const assets::PackageImage& image : options.package_images) {
-            package_sources.push_back(std::make_unique<PackageImageSource>(image, static_cast<std::size_t>(zoom)));
-            if (!package_sources.back()->error().empty()) {
-                std::fprintf(stderr, "mods: %s: %s\n", image.id.c_str(), package_sources.back()->error().c_str());
-            }
-            terrain_with_packages.place(image.first, *package_sources.back());
-        }
-        pointers.front() = &terrain_with_packages;
-    }
     std::optional<RedirectedSprites> redirected;
-    if (!options.sprite_redirects.empty() && pointers.front() == &terrain_with_packages) {
-        redirected.emplace(terrain_with_packages, options.sprite_redirects);
-        pointers.front() = &*redirected;
-    }
+    pointers.front() = with_packages(*pointers.front(), zoom, terrain_with_packages, package_sources, redirected);
     // Tinted player flags after all sheets: one block of frames per banner with a tinted flag.
     std::vector<std::optional<std::uint32_t>> flag_slot;  // block index per banner
     std::size_t flag_source = pointers.size();
@@ -312,9 +319,24 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
     // The lit windows, found in the summer colours: snow could hide the panes.
     const WindowLightSource* window_lights = nullptr;
     std::size_t window_source = pointers.size();
+    // The windows are found in the largest pictures, so every zoom level lights the same ones.
+    std::optional<assets::SpriteSheet> large_sheet;
+    std::optional<SheetSource> large_terrain;
+    std::vector<std::unique_ptr<PackageImageSource>> large_packages;
+    PlacedSources large_with_packages;
+    std::optional<RedirectedSprites> large_redirected;
+    const SpriteSource* large = nullptr;
+    if (!options.lit_sprites.empty() && zoom != Zoom::Large) {
+        large_sheet = load(assets::FigureSheet::Stadtfld, Zoom::Large);
+        if (large_sheet) {
+            large_terrain.emplace(*large_sheet, palette);
+            large = with_packages(*large_terrain, Zoom::Large, large_with_packages, large_packages, large_redirected);
+        }
+    }
     if (!options.lit_sprites.empty()) {
         auto source = std::make_unique<WindowLightSource>(*pointers.front(), options.lit_sprites,
-                                                          WindowRules::for_zoom(static_cast<std::uint32_t>(zoom)));
+                                                          options.dark_glass_sprites, WindowRules{}, large,
+                                                          large != nullptr ? 1U << static_cast<unsigned>(zoom) : 1U);
         window_lights = source.get();
         sources.push_back(std::move(source));
         pointers.push_back(sources.back().get());

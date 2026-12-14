@@ -73,6 +73,8 @@ struct GraphicsOptions {
     /// The sprites of the buildings lit at night (lit_sprites): their lit windows join the atlas
     /// (WorldGraphics::window_lights), found in the summer colours.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> lit_sprites{};
+    /// Those of them whose blue is no glass (dark_glass_sprites).
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> dark_glass_sprites{};
 };
 
 struct WorldGraphics {

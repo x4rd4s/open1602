@@ -631,6 +631,8 @@ bool MapInput::cheat_key(int pressed, int scancode, std::uint16_t mod) {
             k = Key::ShiftK;
         } else if (key == SDLK_W) {
             k = Key::ShiftW;
+        } else if (key == SDLK_N) {
+            k = Key::ShiftN;
         }
     }
     if (!k) {
@@ -657,6 +659,9 @@ bool MapInput::cheat_key(int pressed, int scancode, std::uint16_t mod) {
     }
     if (r.weather) {
         m_host.cycle_weather();
+    }
+    if (r.hour) {
+        m_host.cycle_hour();
     }
     return r.taken;
 }

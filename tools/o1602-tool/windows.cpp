@@ -38,8 +38,8 @@ int cmd_window_sheet(const Args& args) {
     if (!buildings) {
         return fail(buildings.error());
     }
-    const auto zoom = static_cast<std::uint32_t>(std::min<std::size_t>(args.number("--zoom").value_or(0), 2));
-    const auto sheet_path = game->resolve(render::terrain_sheet_path(static_cast<render::Zoom>(zoom)));
+    // The windows are found in the largest pictures; the smaller zoom levels take them from there.
+    const auto sheet_path = game->resolve(render::terrain_sheet_path(render::Zoom::Large));
     const auto palette_path = game->resolve(render::kTerrainPalettePath);
     if (!sheet_path || !palette_path) {
         return fail(annokit::core::make_error(annokit::core::ErrorCode::NotFound, "stadtfld.bsh or .col not found"));
@@ -53,7 +53,10 @@ int cmd_window_sheet(const Args& args) {
         return fail(palette.error());
     }
     const render::SheetSource source(*sheet, *palette);
-    const render::WindowRules rules = render::WindowRules::for_zoom(zoom);
+    render::WindowRules rules;
+    render::WindowRules dark_rules;
+    dark_rules.blue_glass = false;
+    const auto dark_glass = render::dark_glass_sprites(*buildings);
     const fs::path out_dir(args.positional[0]);
     std::error_code ec;
     fs::create_directories(out_dir, ec);
@@ -95,7 +98,10 @@ int cmd_window_sheet(const Args& args) {
                 continue;
             }
             std::uint16_t panes = 0;
-            const auto ids = render::find_windows(rgba, w, h, rules, panes);
+            const bool dark = std::any_of(dark_glass.begin(), dark_glass.end(), [&](const auto& r) {
+                return sprite >= r.first && std::uint64_t{sprite} < std::uint64_t{r.first} + r.second;
+            });
+            const auto ids = render::find_windows(rgba, w, h, dark ? dark_rules : rules, panes);
             windows += panes;
             for (std::uint32_t y = 0; y < h; ++y) {
                 for (std::uint32_t x = 0; x < w; ++x) {

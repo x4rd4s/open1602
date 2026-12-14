@@ -76,6 +76,13 @@ TEST_CASE("cheat console: with the cheats on, gold, goods, cannons and the volca
     CHECK(weather.taken);
     CHECK(weather.weather);
     CHECK(!weather.order.has_value());
+    // Shift+N: the hour of the day on this computer only, likewise.
+    CHECK(!c.key(Key::ShiftN, 0, false, 0, city).taken);
+    const auto hour = c.key(Key::ShiftN, 0, true, 0, city);
+    CHECK(hour.taken);
+    CHECK(hour.hour);
+    CHECK(!hour.weather);
+    CHECK(!hour.order.has_value());
 
     // A ware's number, then "a": 5 t of it; 0: gold.
     c.key(Key::Open, 0, true, 0, city);

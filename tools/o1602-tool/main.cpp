@@ -134,7 +134,7 @@ int usage() {
         "                          images instead of the tinted generic flag; --original-data: without the\n"
         "                          corrections of the original's data, D-001 ...; --mods: with the pictures of\n"
         "                          the packages of that folder)\n"
-        "  o1602-tool window-sheet <out dir> [--zoom 0|1|2]  (a picture per lit building: its sprites, and below\n"
+        "  o1602-tool window-sheet <out dir>  (a picture per lit building: its sprites, and below\n"
         "                       them the windows found, in magenta; needs ANNO1602_DIR)\n"
         "  o1602-tool season-sheet <out dir> [--zoom 0|1|2] [--season 0-3] [--nature]  (a picture per\n"
         "                       building, with --nature per field, forest and coast: its sprites in summer,\n"

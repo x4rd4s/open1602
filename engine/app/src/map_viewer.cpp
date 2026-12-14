@@ -688,6 +688,7 @@ void MapViewer::start_preloading() {
     options.template_sprites = assets::tint_template_sprites(m_own_units, m_figures, m_own_ships);
     if (m_app_settings.display.day_night) {
         options.lit_sprites = render::lit_sprites(m_buildings);
+        options.dark_glass_sprites = render::dark_glass_sprites(m_buildings);
     }
     // The thread works on its own copies: nothing it reads changes under it.
     m_preloader = std::make_unique<render::GraphicsPreloader>(
@@ -2544,13 +2545,18 @@ void MapViewer::draw_corner_info() {
 void MapViewer::draw_day_light(ZoomGraphics& graphics) {
     // The hour's light over the map, then the lit windows, hidden where something stands before
     // them, drawn as the map was; the interface drawn after it stays as it is.
-    const std::uint64_t now = m_state->simulation.game_time_ms();
+    // The forced hours (Shift+N) in thousandths of the day: the orange hour, deep night, the dawn.
+    static constexpr std::array<std::uint64_t, 4> kHour{0, 620, 780, 960};
+    const std::uint64_t now = m_hour_cheat == HourCheat::Off
+                                  ? m_state->simulation.game_time_ms()
+                                  : kHour[static_cast<std::size_t>(m_hour_cheat)] * render::kDayLengthMs / 1000;
     m_day_light->draw(render::day_light(now));
     const std::uint8_t glow = render::night_glow(now);
     if (glow == 0) {
         return;
     }
-    render::window_light_commands(m_commands, graphics.graphics.window_lights, glow, m_light_commands);
+    render::window_light_commands(m_commands, graphics.graphics.window_lights, glow, m_camera.view().zoom,
+                                  m_light_commands);
     if (m_light_canvas->begin(m_map_plan)) {
         graphics.renderer->draw(m_light_commands, m_map_origin_x, m_map_origin_y, m_map_scale);
         m_light_canvas->end_added(render::window_light_strength(glow));
@@ -2643,6 +2649,18 @@ void MapViewer::cycle_weather() {
     }};
     const auto& [next, key] = kNext[static_cast<std::size_t>(m_weather_cheat)];
     m_weather_cheat = next;
+    notify(ui::tr(key), key);
+}
+
+void MapViewer::cycle_hour() {
+    static constexpr std::array<std::pair<HourCheat, const char*>, 4> kNext{{
+        {HourCheat::Evening, "notice.hour_evening"},
+        {HourCheat::Night, "notice.hour_night"},
+        {HourCheat::Dawn, "notice.hour_dawn"},
+        {HourCheat::Off, "notice.hour_off"},
+    }};
+    const auto& [next, key] = kNext[static_cast<std::size_t>(m_hour_cheat)];
+    m_hour_cheat = next;
     notify(ui::tr(key), key);
 }
 

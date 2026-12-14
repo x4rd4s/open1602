@@ -38,6 +38,10 @@ notice.weather_storm = Wetter: immer Gewitter.
 notice.weather_snow = Wetter: immer Schnee.
 notice.weather_dry = Wetter: immer trocken.
 notice.weather_off = Wetter: wie es kommt.
+notice.hour_evening = Tageszeit: immer Abend.
+notice.hour_night = Tageszeit: immer Nacht.
+notice.hour_dawn = Tageszeit: immer Morgengrauen.
+notice.hour_off = Tageszeit: wie sie kommt.
 
 # Menus and savegames
 menu.part = Teil {1}
