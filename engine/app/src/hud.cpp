@@ -531,6 +531,23 @@ void Hud::draw_resources() {
         }
         text(std::to_string(*r.inhabitants), 696);
     }
+    m_date_rect = {};
+    if (!r.date.empty()) {
+        // At the right of the map; where the map is too narrow for it beside the inhabitants (a
+        // 4:3 window), below them instead.
+        const double width = ui::text_width(m_renderer->fonts(s)[0], r.date);
+        const auto right = static_cast<std::int32_t>(v.w / s - 16.0);
+        const bool beside = right - width >= 800.0;
+        text(r.date, right);
+        items.back().align = ui::Align::Right;
+        if (!beside) {
+            items.back().y = ui::to_pixels(54, s);
+        }
+        const std::int32_t bottom = beside ? 30 : 54;
+        m_date_rect = ui::Rect{x0 + ui::to_pixels(right - static_cast<std::int32_t>(width), s),
+                               v.y + ui::to_pixels(bottom - 24, s), ui::to_pixels(static_cast<std::int32_t>(width), s),
+                               ui::to_pixels(24, s)};
+    }
     m_renderer->draw(items, x0, v.y, s);
 }
 
@@ -1698,6 +1715,8 @@ bool Hud::goods_to_stock(std::int32_t x, std::int32_t y, ui::MouseButton button)
 }
 
 std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down, ui::MouseButton button) {
+    m_mouse_x = x;
+    m_mouse_y = y;
     std::optional<Action> action;
     // Over the main menu too: open_menu() closes the game's, so one open there came from its
     // "Options".
@@ -2344,6 +2363,8 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
         if (const auto line = help_line(*id); line && *line < m_leiste.size()) {
             status = m_leiste[*line];
         }
+    } else if (m_date_rect.contains(m_mouse_x, m_mouse_y)) {
+        status = m_resources.season;
     }
     // Message icons: expired ones go, the others show their type in the player's colour.
     std::erase_if(m_events, [&](const Event& e) { return now_ms > e.time_ms + kEventMs; });

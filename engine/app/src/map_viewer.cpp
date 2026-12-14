@@ -2896,6 +2896,12 @@ Hud::Resources MapViewer::resources() const {
     if (m_pending_bill) {
         r.money_cost = m_pending_bill->money;
     }
+    if (m_app_settings.display.seasons && m_app_settings.display.show_date && !m_editor) {
+        const std::uint64_t now = m_state->simulation.game_time_ms();
+        const render::CalendarDay day = render::calendar_day(now);
+        r.date = ui::tr("date.day", {std::to_string(day.day), ui::tr("date.month." + std::to_string(day.month))});
+        r.season = ui::tr("season." + std::string(kSeasonNames[static_cast<std::size_t>(render::season_at(now))]));
+    }
     // The city on the tile under the mouse.
     const auto tile = m_input->tile_at_mouse();
     if (!tile || tile->x >= m_state->world.width() || tile->y >= m_state->world.height()) {

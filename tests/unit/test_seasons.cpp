@@ -50,6 +50,33 @@ TEST_CASE("seasons: spring first, then summer, autumn and winter, year after yea
     CHECK(render::season_at(4 * render::kSeasonLengthMs) == Season::Spring);
 }
 
+TEST_CASE("seasons: the calendar begins each season on the first of its first month") {
+    using render::calendar_day;
+    const auto is = [](render::CalendarDay d, int month, int day) { return d.month == month && d.day == day; };
+    const std::uint64_t season = render::kSeasonLengthMs;
+    CHECK(is(calendar_day(0), 3, 1));
+    CHECK(is(calendar_day(season - 1), 5, 31));
+    CHECK(is(calendar_day(season), 6, 1));
+    CHECK(is(calendar_day(2 * season), 9, 1));
+    CHECK(is(calendar_day(3 * season), 12, 1));
+    CHECK(is(calendar_day(4 * season - 1), 2, 28));
+    CHECK(is(calendar_day(4 * season), 3, 1));  // the next year
+    // Every day of the year once, in order: 365 days of equal length within each season.
+    int days = 0;
+    render::CalendarDay last{2, 28};
+    for (std::uint64_t t = 0; t < 4 * season; t += 1000) {
+        const render::CalendarDay d = calendar_day(t);
+        if (d.month != last.month || d.day != last.day) {
+            const bool next_day = d.month == last.month && d.day == last.day + 1;
+            const bool next_month = d.day == 1 && d.month == last.month % 12 + 1;
+            CHECK((next_day || next_month));
+            ++days;
+            last = d;
+        }
+    }
+    CHECK(days == 365);
+}
+
 TEST_CASE("seasons: greens change, water freezes in winter, roofs and greys stay") {
     using render::Season;
     CHECK(same(render::season_colour(kGrass, Season::Summer), kGrass));

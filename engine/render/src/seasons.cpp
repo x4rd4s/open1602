@@ -129,6 +129,35 @@ Season season_at(std::uint64_t game_time_ms) noexcept {
     return static_cast<Season>(game_time_ms / kSeasonLengthMs % 4);
 }
 
+CalendarDay calendar_day(std::uint64_t game_time_ms) noexcept {
+    struct Month {
+        std::uint8_t number;
+        std::uint32_t days;
+    };
+    // Three months to a season, spring's first.
+    static constexpr std::array<Month, 12> kMonths{{{3, 31},
+                                                    {4, 30},
+                                                    {5, 31},
+                                                    {6, 30},
+                                                    {7, 31},
+                                                    {8, 31},
+                                                    {9, 30},
+                                                    {10, 31},
+                                                    {11, 30},
+                                                    {12, 31},
+                                                    {1, 31},
+                                                    {2, 28}}};
+    const std::span<const Month> months(&kMonths[game_time_ms / kSeasonLengthMs % 4 * 3], 3);
+    const std::uint64_t days = std::uint64_t{months[0].days} + months[1].days + months[2].days;
+    auto day = static_cast<std::uint32_t>(game_time_ms % kSeasonLengthMs * days / kSeasonLengthMs);
+    std::size_t m = 0;
+    while (m < 2 && day >= months[m].days) {
+        day -= months[m].days;
+        ++m;
+    }
+    return CalendarDay{months[m].number, static_cast<std::uint8_t>(day + 1)};
+}
+
 assets::Rgba season_colour(assets::Rgba colour, Season season) noexcept {
     if (season == Season::Summer || colour.a == 0) {
         return colour;

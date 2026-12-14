@@ -75,6 +75,9 @@ struct DisplaySettings {
     /// Seasons over the map, from the game time (render::season_at); off: always summer, as in the
     /// original.
     bool seasons = false;
+    /// The day of the year (render::calendar_day) at the right of the resource bar while the
+    /// seasons are on.
+    bool show_date = true;
     /// Rain and snow over the map, from the game time (render::precipitation); snow in winter
     /// while the seasons are on. Off: always dry, as in the original.
     bool precipitation = false;
