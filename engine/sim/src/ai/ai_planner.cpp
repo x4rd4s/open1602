@@ -3344,7 +3344,24 @@ bool Engine::processing(AiPlayer& p) {
             }
         }
     }
-    return false;
+    return !classic() && tailor_for_cloth(p);
+}
+
+bool Engine::tailor_for_cloth(AiPlayer& p) {
+    // Open1602: the tailor comes with the aristocrats' stage, so a city whose merchants wear clothes
+    // bought them while its cloth store ran full. A full store sells nothing more, so here the
+    // tailor costs no sale.
+    const City* c = current_city(p);
+    const CityPlan* r = current_plan(p);
+    if (c == nullptr || r == nullptr || r->slots[kSlotTailor].count != 0 || !stock_full(*c, ware::kCloth) ||
+        demand(*c, ware::kClothes) == 0) {
+        return false;
+    }
+    const bool asked = need(p, kSlotTailor, 1);
+    if (asked) {
+        log(p, "city %u/%u: a tailor for the full cloth store", c->island, c->index);
+    }
+    return asked;
 }
 
 bool Engine::iron_tools(AiPlayer& p) {

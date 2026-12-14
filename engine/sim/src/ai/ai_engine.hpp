@@ -1268,6 +1268,8 @@ private:
     [[nodiscard]] bool service_gap(const City& c, const ComputerSlot& def) const;
     bool need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool cov);
     bool processing(AiPlayer& p);
+    /// Improved computers: a tailor where the cloth store is full and the people wear clothes.
+    bool tailor_for_cloth(AiPlayer& p);
     bool iron_tools(AiPlayer& p);
     bool weapons(AiPlayer& p);
     bool luxury(AiPlayer& p, std::uint32_t n, bool exclusive);
