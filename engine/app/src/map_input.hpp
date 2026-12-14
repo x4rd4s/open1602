@@ -85,7 +85,7 @@ public:
         virtual void toggle_fullscreen() = 0;
         /// The Pause key: the original's pause with its video (without videos the game still stops).
         virtual void toggle_pause_video() = 0;
-        /// Shift+W with the cheats on: the next forced weather (rain, snow, dry, as it comes).
+        /// Shift+W with the cheats on: the next forced weather (rain, storm, snow, sunshine, as it comes).
         virtual void cycle_weather() = 0;
         /// Shift+N with the cheats on: the next forced hour (evening, night, dawn, as it comes).
         virtual void cycle_hour() = 0;
