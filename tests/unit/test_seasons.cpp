@@ -18,6 +18,8 @@ namespace {
 
 constexpr assets::Rgba kGrass{60, 140, 40, 255};
 constexpr assets::Rgba kTurquoise{30, 140, 170, 255};  // the sea in summer
+constexpr assets::Rgba kBand{22, 49, 12, 255};         // a dark green of a building's own
+constexpr assets::Rgba kSpeck{133, 187, 58, 255};      // a bright green in a roof
 constexpr assets::Rgba kRoof{170, 40, 30, 255};
 constexpr assets::Rgba kGrey{120, 120, 120, 255};
 constexpr assets::Rgba kRim{110, 120, 40, 255};  // the olive edge of a yard's grass
@@ -202,6 +204,35 @@ TEST_CASE("seasons: a building's patch of the ground's grass changes, its roof d
     REQUIRE(render::SeasonSource(yard, render::Season::Autumn, nature, nature).pixels(0, rgba));
     CHECK(!same(at(rgba, 1, 4), kGrass));  // the grass dries
     CHECK(same(at(rgba, 6, 4), kGrass));   // the roof's pixel does not
+}
+
+TEST_CASE("seasons: in autumn a building's dark green band at the grass dries with it, a roof's green speck does not") {
+    class Farm final : public render::SpriteSource {  // 0: grass, a band, a roof with a speck; 1: the ground
+    public:
+        [[nodiscard]] std::uint32_t count() const override { return 2; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override { width = height = 8; }
+        bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
+            rgba.clear();
+            for (int y = 0; y < 8; ++y) {
+                for (int x = 0; x < 8; ++x) {
+                    const assets::Rgba c = i == 1 || x < 3 ? kGrass : x < 5 ? kBand : x == 6 && y == 4 ? kSpeck : kRoof;
+                    rgba.insert(rgba.end(), {c.r, c.g, c.b, c.a});
+                }
+            }
+            return true;
+        }
+    };
+    const Farm farm;
+    std::vector<std::uint8_t> rgba;
+    REQUIRE(render::SeasonSource(farm, render::Season::Autumn, {false, true}, {false, true}).pixels(0, rgba));
+    const auto at = [&](int x, int y) {
+        const auto p = static_cast<std::size_t>((y * 8 + x) * 4);
+        return assets::Rgba{rgba[p], rgba[p + 1], rgba[p + 2], 255};
+    };
+    CHECK(!same(at(1, 4), kGrass));  // the grass dries
+    CHECK(!same(at(4, 4), kBand));   // the band beside it too
+    CHECK(same(at(6, 4), kSpeck));   // the roof's speck keeps its colour
+    CHECK(same(at(5, 4), kRoof));
 }
 
 TEST_CASE("seasons: in autumn the forest turns golden, meadows dry to olive and the water cools") {

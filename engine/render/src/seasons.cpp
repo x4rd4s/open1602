@@ -715,6 +715,30 @@ void SeasonSource::colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba
                                   std::clamp((near[p] - 0.15F) / 0.15F, 0.0F, 1.0F));
         }
     }
+    if (!nature && m_season == Season::Autumn) {
+        // The building's own greens that touch its grass (the dark band at a farm's foot) dry with
+        // it: spread from the grass through the strong greens next to it. Slate and grey roofs are
+        // no strong green, and a roof's green speck touches no grass.
+        std::vector<std::size_t> todo;
+        for (std::size_t p = 0; p < n; ++p) {
+            if (covered[p] >= 0.5F) {
+                todo.push_back(p);
+            }
+        }
+        while (!todo.empty()) {
+            const std::size_t p = todo.back();
+            todo.pop_back();
+            const std::size_t x = p % width;
+            const std::array<std::size_t, 4> next{x > 0 ? p - 1 : p, x + 1 < width ? p + 1 : p,
+                                                  p >= width ? p - width : p, p + width < n ? p + width : p};
+            for (const std::size_t q : next) {
+                if (q != p && covered[q] < 1.0F && rgba[q * 4 + 3] != 0 && green_weight(to_hsv(colour(q))) >= 0.5F) {
+                    covered[q] = 1.0F;
+                    todo.push_back(q);
+                }
+            }
+        }
+    }
     // A few pixels left in the middle of the change (flowers, leaves) go with their neighbours.
     const std::vector<float> filled = around(covered, rgba, width, height, 1U);
     for (std::size_t p = 0; p < n; ++p) {
