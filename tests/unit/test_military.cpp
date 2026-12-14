@@ -47,10 +47,10 @@ constexpr std::uint32_t kVillageHut = 20112;
 constexpr std::uint16_t kSword = 1;
 constexpr std::uint16_t kMusket = 9;
 
-/// A tree of 3 HP to shoot down, only in the tables that ask for it (the golden hashes stay).
+/// A (ripe) tree of 3 HP to shoot down, only in the tables that ask for it (the golden hashes stay).
 constexpr const char* kTreeRecord =
     "  @Nummer: 9\n  Id: 20111\n  Kind: 10\n  Gfx: 60\n  Size: 1, 1\n  Maxenergy: 3\n  NoShotFlg: 1\n"
-    "  Ruinenr: 255\n";
+    "  Ruinenr: 255\n  Objekt: HAUS_PRODTYP\n    Kind: 9\n    Ware: 53\n  EndObj\n";
 
 /// A hut of the natives (PIRATWOHN) and its ruin for the tables that ask for a village (the golden
 /// hashes stay).
@@ -710,6 +710,32 @@ TEST_CASE("military: soldiers do not land behind another player's wall along the
             }
         }
     }
+}
+
+TEST_CASE("military: soldiers land on a tree by the coast, which falls") {
+    Field f(true);
+    // Trees along the island's west coast, the ship of player 0 at sea before them.
+    for (std::int32_t y = 0; y < 20; ++y) {
+        REQUIRE(f.world.island(0).map.place(*f.buildings.by_id(kTree), 0, y, 0, 0).ok());
+    }
+    f.start();
+    sim::Ship ship = sim::make_ship("Boat", 8, 15, 21, 0);
+    ship.cargo.resize(4);
+    ship.cargo[0] = sim::CargoSlot{25, 1600, 0};
+    ship.cargo[1] = sim::CargoSlot{25, 1600, 0};
+    f.world.add_ship(ship);
+    REQUIRE(f.military->unload(sim::UnloadOrder{0, f.world.ships().back().id}, &f.construction));
+    REQUIRE(f.world.soldiers().size() == 2);
+    const sim::Soldier& first = f.world.soldiers()[0];
+    CHECK(first.cell_x() / 2 == 10);  // on the coast's tree, not behind it
+    const auto tile_y = static_cast<std::uint32_t>(first.cell_y() / 2 - 10);
+    CHECK(f.world.islands()[0].map.top(0, tile_y).sprite != f.buildings.by_id(kTree)->gfx);
+    // Only the tree landed on falls.
+    std::size_t trees = 0;
+    for (std::uint32_t y = 0; y < 20; ++y) {
+        trees += f.world.islands()[0].map.top(0, y).sprite == f.buildings.by_id(kTree)->gfx ? 1U : 0U;
+    }
+    CHECK(trees == 19);
 }
 
 TEST_CASE("military: a package's unit trains in a castle's place, goes on board and lands as itself") {

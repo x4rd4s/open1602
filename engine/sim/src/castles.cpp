@@ -4,6 +4,7 @@
 #include <span>
 
 #include "o1602/sim/game_data.hpp"
+#include "o1602/sim/growth.hpp"
 #include "o1602/sim/logistics.hpp"
 #include "o1602/sim/military.hpp"
 #include "o1602/sim/sea_paths.hpp"
@@ -495,8 +496,9 @@ std::optional<std::pair<std::int32_t, std::int32_t>> Military::landing_cell(cons
 std::optional<std::pair<std::int32_t, std::int32_t>> Military::landing_cell_at(std::int32_t x, std::int32_t y,
                                                                                PlayerId owner) const {
     // Land within 6 tiles of the ship (Balance::castle_unload_range): the nearest cell
-    // soldiers can stand on. Open1602: not behind a wall of another player that stands between
-    // the ship and the cell; the original lands them there too (OriginalBugs::land_behind_walls).
+    // soldiers can stand on or with a tree on it, which falls as they land (as in the original).
+    // Open1602: not behind a wall of another player that stands between the ship and the cell;
+    // the original lands them there too (OriginalBugs::land_behind_walls).
     const auto range = static_cast<std::int32_t>(m_world->balance().castle_unload_range);
     const std::int32_t sx = 2 * x + 1;
     const std::int32_t sy = 2 * y + 1;
@@ -505,7 +507,7 @@ std::optional<std::pair<std::int32_t, std::int32_t>> Military::landing_cell_at(s
     std::int32_t best = 0;
     for (std::int32_t cy = sy - 2 * range; cy <= sy + 2 * range; ++cy) {
         for (std::int32_t cx = sx - 2 * range; cx <= sx + 2 * range; ++cx) {
-            if (m_combat->land().cell(cx, cy, 0) != LandMap::Cell::Walk) {
+            if (m_combat->land().cell(cx, cy, 0) != LandMap::Cell::Walk && !tree_at(cx, cy)) {
                 continue;
             }
             const std::int32_t d = sea_distance(cx - sx, cy - sy);
@@ -519,7 +521,15 @@ std::optional<std::pair<std::int32_t, std::int32_t>> Military::landing_cell_at(s
     return landing;
 }
 
-bool Military::unload(const UnloadOrder& o) {
+bool Military::tree_at(std::int32_t cx, std::int32_t cy) const {
+    if (cx < 0 || cy < 0) {
+        return false;
+    }
+    const assets::BuildingType* b = m_combat->land().building(cx / 2, cy / 2);
+    return b != nullptr && b->kind == building_kind::kForest && crop_ware(*m_buildings, *b) == ware::kTree;
+}
+
+bool Military::unload(const UnloadOrder& o, std::vector<ConstructionEvent>* construction) {
     Ship* ship = m_world->ship(o.ship);
     if (ship == nullptr || ship->sinking || (o.player != kNoPlayer && ship->owner != o.player)) {
         return false;
@@ -539,6 +549,15 @@ bool Military::unload(const UnloadOrder& o) {
         const assets::FigureType* type = m_figures->get(figure);
         if (type == nullptr) {
             continue;
+        }
+        if (!any && tree_at(landing->first, landing->second)) {
+            // The tree they land on falls (as in the original).
+            const WorldIsland& isl = m_world->islands()[island];
+            const TilePos at{landing->first / 2 - static_cast<std::int32_t>(isl.x),
+                             landing->second / 2 - static_cast<std::int32_t>(isl.y)};
+            if (destroy_building(*m_world, *m_buildings, island, at, construction)) {
+                m_combat->island_changed(island);
+            }
         }
         Soldier s;
         s.place_cell(landing->first, landing->second);

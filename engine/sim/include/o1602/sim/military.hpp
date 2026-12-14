@@ -157,7 +157,8 @@ public:
     bool declare_war_by_attack(PlayerId self, const Target& target);
     bool command(const SoldierCommand& command);
     bool castle(const CastleOrder& order);
-    bool unload(const UnloadOrder& order);
+    /// Sets the soldiers of `order`'s ship down at landing_cell(); a tree there falls into `construction`.
+    bool unload(const UnloadOrder& order, std::vector<ConstructionEvent>* construction = nullptr);
     /// The cell where `ship`'s soldiers would land if it unloaded now (unload()), if any.
     [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> landing_cell(const Ship& ship) const;
     /// The same for a ship of `owner` on world tile (x, y).
@@ -243,6 +244,8 @@ public:
     annokit::core::Status load(annokit::core::ByteReader& in, std::uint16_t version);
 
 private:
+    /// Whether a tree soldiers can land on (and fell) stands on cell (cx, cy).
+    [[nodiscard]] bool tree_at(std::int32_t cx, std::int32_t cy) const;
     /// A unit or building on another island than the unit stands on (a melee unit cannot reach it).
     [[nodiscard]] bool on_other_island(const Soldier& s, const Target& t) const;
     // Soldiers (soldiers.cpp)
