@@ -224,12 +224,13 @@ std::vector<std::string> read_pad_text(std::string_view text, std::vector<PadBin
                 b.shift = true;
                 chord.remove_prefix(3);
             }
-            const auto* it = std::find(kFileNames.begin(), kFileNames.end(), chord);
-            if (it == kFileNames.end() || !pad_assignable(static_cast<PadButton>(it - kFileNames.begin()), b.shift)) {
+            const auto found =
+                static_cast<std::size_t>(std::find(kFileNames.begin(), kFileNames.end(), chord) - kFileNames.begin());
+            if (found == kFileNames.size() || !pad_assignable(static_cast<PadButton>(found), b.shift)) {
                 ok = false;
                 break;
             }
-            b.button = static_cast<PadButton>(it - kFileNames.begin());
+            b.button = static_cast<PadButton>(found);
             chords.push_back(b);
         }
         if (!ok) {
