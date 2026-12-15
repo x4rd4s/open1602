@@ -280,7 +280,8 @@ constexpr std::array<float, kWindowVariants> kLitShare{0.55F, 0.75F, 0.9F};
 constexpr std::uint32_t kLastLit = 200;
 
 /// The panes `ids` (count `panes`) found in the resting picture `rest` that the working picture
-/// `work` of the same size paints lit, numbered anew; `panes` becomes their count.
+/// `work` of the same size paints lit, numbered anew, and one more for the warm glow it paints
+/// elsewhere (a forge); `panes` becomes their count.
 std::vector<std::uint16_t> painted_panes(const std::vector<std::uint16_t>& ids, std::uint16_t& panes,
                                          std::span<const std::uint8_t> rest, std::span<const std::uint8_t> work) {
     std::vector<std::uint64_t> lift(std::size_t{panes} + 1, 0);
@@ -303,6 +304,18 @@ std::vector<std::uint16_t> painted_panes(const std::vector<std::uint16_t>& ids, 
     }
     std::vector<std::uint16_t> out(ids.size());
     std::transform(ids.begin(), ids.end(), out.begin(), [&](std::uint16_t id) { return renumber[id]; });
+    // And what glows only at work, such as an open forge: painted warm and much brighter than at rest.
+    std::uint16_t glow = 0;
+    for (std::size_t p = 0; p < out.size(); ++p) {
+        const Pixel w = pixel_at(work, p);
+        if (out[p] == 0 && rest[p * 4 + 3] != 0 && w.opaque && value(work, p) >= value(rest, p) + kPaintedLift &&
+            in_hue(w, 15.0F, 65.0F) && w.s >= 0.4F && w.v >= 0.6F && panes < 0xFFFF) {
+            if (glow == 0) {
+                glow = ++panes;
+            }
+            out[p] = glow;
+        }
+    }
     return out;
 }
 
