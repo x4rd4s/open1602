@@ -4,8 +4,8 @@
 // sim::Vision). An unexplored tile is drawn black; between the tiles the brightness runs smoothly
 // (the world renderer shades each tile's corners), so the edge is soft. Of an island the player sees what their ships
 // and units saw; once they know it as a whole (explored it, sim::Vision::knows), the darkness withdraws over the rest
-// as a wave from their nearest ship, within about two seconds. With the fog of war an explored tile the player does not
-// see now is drawn half dark.
+// and the sea along its coast (sim::Vision::shore_island) as a wave from their nearest ship, within about two seconds.
+// With the fog of war an explored tile the player does not see now is drawn half dark.
 #pragma once
 
 #include <cstdint>
