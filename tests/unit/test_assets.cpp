@@ -773,9 +773,13 @@ TEST_CASE("assets: the candidates below a home folder include Wine, CrossOver an
         std::filesystem::create_directories(folder);
     }
     {
+        // Backslashes escaped, as Steam writes a Windows path.
+        std::string card_text;
+        for (const char c : annokit::core::path_to_utf8(card)) {
+            card_text += c == '\\' ? std::string("\\\\") : std::string(1, c);
+        }
         std::ofstream vdf(home / ".local" / "share" / "Steam" / "steamapps" / "libraryfolders.vdf");
-        vdf << "\"libraryfolders\"\n{\n\t\"1\"\n\t{\n\t\t\"path\"\t\t\"" << annokit::core::path_to_utf8(card)
-            << "\"\n\t}\n}\n";
+        vdf << "\"libraryfolders\"\n{\n\t\"1\"\n\t{\n\t\t\"path\"\t\t\"" << card_text << "\"\n\t}\n}\n";
     }
     const auto found = assets::GameDirectory::home_candidates(home);
     for (const auto& folder : steam_installs) {
