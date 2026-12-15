@@ -8,12 +8,14 @@
 #include <vector>
 
 #include "../test_framework.hpp"
+#include "keys_menu.hpp"
 #include "selection.hpp"
 
 #include "o1602/assets/gad.hpp"
 #include "o1602/assets/game_directory.hpp"
 #include "o1602/assets/palette.hpp"
 #include "o1602/ui/font.hpp"
+#include "o1602/ui/localization.hpp"
 #include "o1602/ui/panel.hpp"
 #include "o1602/ui/resources.hpp"
 
@@ -192,4 +194,54 @@ TEST_CASE("data: the accents of the capitals stand above them in every font that
     auto plain = ui::Font::load(game, "TOOLGFX/ZEI16V.ZEI");  // its accents fit
     REQUIRE(plain.ok());
     CHECK(plain->fix_accents() == 0);
+}
+
+TEST_CASE("data: every tab, action and button name of the window of the keys fits, in German and English") {
+    const auto game = game_or_skip("TOOLGFX/ZEI20V.ZEI");
+    // Every action once (the editor's in their context), so that every page shows all it can.
+    app::KeysModel m;
+    for (std::uint16_t i = 0; !ui::KeyBindings::name(static_cast<ui::KeyAction>(i)).empty(); ++i) {
+        const auto a = static_cast<ui::KeyAction>(i);
+        const bool editor = ui::KeyBindings::name(a).starts_with("editor");
+        m.defaults.bind(editor ? ui::KeyContext::Editor : ui::KeyContext::General,
+                        {static_cast<std::int32_t>(1000 + i)}, a);
+    }
+    m.keys = m.defaults;
+    m.key_label = [](const ui::KeyChord&) { return std::string("X"); };
+    bool all_fit = true;
+    for (auto size : {ui::ArtSize::Small, ui::ArtSize::Medium, ui::ArtSize::Large}) {
+        auto font = ui::Font::load(game, ui::font_file(0, size));
+        if (!font.ok()) {
+            continue;  // the History Edition has only the large screen's fonts
+        }
+        const std::array<const ui::Font*, ui::kFontSlots> fonts = {&*font, nullptr, nullptr, nullptr};
+        for (const std::string_view code : {"de", "en"}) {
+            ui::set_language(code);
+            for (const app::PadStyle style :
+                 {app::PadStyle::Xbox, app::PadStyle::PlayStation, app::PadStyle::Nintendo, app::PadStyle::SteamDeck}) {
+                m.pad_style = style;
+                for (const bool pad : {false, true}) {
+                    app::KeysMenu menu;
+                    menu.open(pad);
+                    for (std::size_t page = 0; page < app::KeysMenu::kPages; ++page) {
+                        // The tabs: 6 of 148 design units from x 24, 8 apart, at y 60.
+                        const auto x = static_cast<std::int32_t>(24 + page * 156 + 70);
+                        (void)menu.mouse(x, 78, true, m);
+                        (void)menu.mouse(x, 78, false, m);
+                        REQUIRE(menu.page() == page);
+                        for (const ui::DrawItem& d : menu.draw(m, fonts)) {
+                            if (d.kind == ui::DrawItem::Kind::Text && d.text.ends_with("...")) {
+                                std::fprintf(stderr, "cut (%.*s, size %d, %s, page %zu): %s\n",
+                                             static_cast<int>(code.size()), code.data(), static_cast<int>(size),
+                                             pad ? "controller" : "keys", page, d.text.c_str());
+                                all_fit = false;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    ui::set_language(ui::kFallbackLanguage);
+    CHECK(all_fit);
 }
