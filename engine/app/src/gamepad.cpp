@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <utility>
 
 namespace o1602::app {
@@ -56,28 +57,34 @@ const std::vector<PadBinding>& default_pad_bindings() {
 std::optional<std::pair<std::int32_t, std::int32_t>> pad_navigate(std::int32_t x, std::int32_t y,
                                                                   PadDirection direction,
                                                                   const std::vector<ui::Rect>& targets) {
-    std::optional<std::pair<std::int32_t, std::int32_t>> best;
-    std::int64_t best_score = 0;
-    for (const ui::Rect& r : targets) {
-        if (r.contains(x, y)) {
-            continue;  // the one under the pointer
+    const bool vertical = direction == PadDirection::Up || direction == PadDirection::Down;
+    const bool forward = direction == PadDirection::Down || direction == PadDirection::Right;
+    // First within 45 degrees of the direction; only when nothing lies there, anything that way.
+    for (const bool cone : {true, false}) {
+        std::optional<std::pair<std::int32_t, std::int32_t>> best;
+        std::int64_t best_score = 0;
+        for (const ui::Rect& r : targets) {
+            if (r.contains(x, y)) {
+                continue;  // the one under the pointer
+            }
+            const std::int64_t cx = r.x + r.w / 2;
+            const std::int64_t cy = r.y + r.h / 2;
+            const std::int64_t along = (vertical ? cy - y : cx - x) * (forward ? 1 : -1);
+            const std::int64_t aside = std::abs(vertical ? cx - x : cy - y);
+            if (along <= 0 || (cone && aside > along)) {
+                continue;
+            }
+            const std::int64_t score = along + 2 * aside;
+            if (!best || score < best_score) {
+                best = std::pair{static_cast<std::int32_t>(cx), static_cast<std::int32_t>(cy)};
+                best_score = score;
+            }
         }
-        const std::int64_t cx = r.x + r.w / 2;
-        const std::int64_t cy = r.y + r.h / 2;
-        const bool vertical = direction == PadDirection::Up || direction == PadDirection::Down;
-        const bool forward = direction == PadDirection::Down || direction == PadDirection::Right;
-        const std::int64_t along = (vertical ? cy - y : cx - x) * (forward ? 1 : -1);
-        if (along <= 0) {
-            continue;
-        }
-        const std::int64_t aside = vertical ? cx - x : cy - y;
-        const std::int64_t score = along + 2 * (aside < 0 ? -aside : aside);
-        if (!best || score < best_score) {
-            best = std::pair{static_cast<std::int32_t>(cx), static_cast<std::int32_t>(cy)};
-            best_score = score;
+        if (best) {
+            return best;
         }
     }
-    return best;
+    return std::nullopt;
 }
 
 std::pair<double, double> pad_dead_zone(double x, double y) noexcept {

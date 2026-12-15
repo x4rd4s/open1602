@@ -35,10 +35,13 @@ public:
 private:
     void apply(const std::vector<PadOutput>& outputs, const MapInput& input, SDL_Window* window);
     [[nodiscard]] SDL_Joystick* virtual_pad();
+    /// The D-pad's step, once the windows have seen the mouse where it is (their buttons now).
+    void navigate(PadDirection direction, SDL_Window* window);
 
     bool m_ready = false;  ///< SDL's gamepad subsystem runs
     std::vector<SDL_Gamepad*> m_pads;
-    SDL_Joystick* m_virtual = nullptr;  ///< the scripted input's controller
+    SDL_Joystick* m_virtual = nullptr;   ///< the scripted input's controller
+    std::uint32_t m_navigate_event = 0;  ///< our event that carries a D-pad step (0: none registered)
     GamepadMapper m_mapper;
 };
 

@@ -192,3 +192,11 @@ TEST_CASE("gamepad: a form's buttons as targets on the screen, from the mouse's 
     ui::begin_pointer_targets(0, 0);
     CHECK(ui::pointer_targets().empty());
 }
+
+TEST_CASE("gamepad: the D-pad keeps to its direction before it takes a button further aside") {
+    // Right of the pointer at (100, 100): one a little to the right but far down, one far right in the row.
+    const std::vector<ui::Rect> buttons{{110, 290, 20, 20}, {490, 90, 20, 20}};
+    CHECK((app::pad_navigate(100, 100, app::PadDirection::Right, buttons) == std::pair{500, 100}));
+    // Only the one far aside: taken when nothing lies within 45 degrees.
+    CHECK((app::pad_navigate(100, 100, app::PadDirection::Right, {buttons[0]}) == std::pair{120, 300}));
+}

@@ -26,6 +26,7 @@
 #include "o1602/ui/form.hpp"
 #include "o1602/ui/localization.hpp"
 #include "o1602/ui/package_icons.hpp"
+#include "o1602/ui/pointer_targets.hpp"
 #include "o1602/ui/text_format.hpp"
 
 namespace o1602::app {
@@ -1834,6 +1835,11 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
     }
     // Mouse motion also comes here with down == false: only a release after a press is a click.
     if (m_help) {
+        // Over everything: only its tabs are the D-pad's targets.
+        ui::begin_pointer_targets(x, y);
+        for (std::size_t p = 0; p < kKeyHelpPages; ++p) {
+            ui::add_pointer_target(x, y, help_tab(help_box(), p));
+        }
         // The key overview takes the click: on a tab it turns to that page, outside the window it
         // closes, elsewhere in it nothing happens (a click just beside a tab must not close it).
         if (down) {

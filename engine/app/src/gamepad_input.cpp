@@ -81,6 +81,7 @@ GamepadInput::GamepadInput() : m_ready(SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
     if (!m_ready) {
         std::fprintf(stderr, "warning: no gamepads: %s\n", SDL_GetError());
     }
+    m_navigate_event = SDL_RegisterEvents(1);
 }
 
 GamepadInput::~GamepadInput() {
@@ -98,6 +99,10 @@ GamepadInput::~GamepadInput() {
 }
 
 bool GamepadInput::handle(const SDL_Event& event, const MapInput& input, SDL_Window* window) {
+    if (m_navigate_event != 0 && event.type == m_navigate_event) {
+        navigate(static_cast<PadDirection>(event.user.code), window);
+        return true;
+    }
     switch (event.type) {
         case SDL_EVENT_GAMEPAD_ADDED:
             if (std::any_of(m_pads.begin(), m_pads.end(),
@@ -229,6 +234,20 @@ void GamepadInput::script_axis(std::int32_t axis, std::int16_t value) {
     }
 }
 
+void GamepadInput::navigate(PadDirection direction, SDL_Window* window) {
+    // The targets are in output pixels (as the mouse's events reach the windows), the pointer is
+    // warped in window coordinates.
+    const float density = std::max(SDL_GetWindowPixelDensity(window), 0.01F);
+    float x = 0.0F;
+    float y = 0.0F;
+    SDL_GetMouseState(&x, &y);
+    if (const auto to = pad_navigate(static_cast<std::int32_t>(x * density), static_cast<std::int32_t>(y * density),
+                                     direction, ui::pointer_targets())) {
+        SDL_WarpMouseInWindow(window, static_cast<float>(to->first) / density,
+                              static_cast<float>(to->second) / density);
+    }
+}
+
 void GamepadInput::apply(const std::vector<PadOutput>& outputs, const MapInput& input, SDL_Window* window) {
     for (const PadOutput& o : outputs) {
         SDL_Event e{};
@@ -247,17 +266,18 @@ void GamepadInput::apply(const std::vector<PadOutput>& outputs, const MapInput& 
                 break;
             }
             case PadOutput::Kind::Navigate: {
-                // The targets are in output pixels (as the mouse's events reach the windows), the
-                // pointer is warped in window coordinates.
-                const float density = std::max(SDL_GetWindowPixelDensity(window), 0.01F);
-                float x = 0.0F;
-                float y = 0.0F;
-                SDL_GetMouseState(&x, &y);
-                if (const auto to =
-                        pad_navigate(static_cast<std::int32_t>(x * density), static_cast<std::int32_t>(y * density),
-                                     o.direction, ui::pointer_targets())) {
-                    SDL_WarpMouseInWindow(window, static_cast<float>(to->first) / density,
-                                          static_cast<float>(to->second) / density);
+                // A window may have opened since the mouse last moved: a move where it is lets the
+                // windows tell their buttons first, then our event takes the step.
+                e.type = SDL_EVENT_MOUSE_MOTION;
+                e.motion.timestamp = SDL_GetTicksNS();
+                e.motion.windowID = SDL_GetWindowID(window);
+                SDL_GetMouseState(&e.motion.x, &e.motion.y);
+                SDL_PushEvent(&e);
+                if (m_navigate_event != 0) {
+                    SDL_Event step{};
+                    step.type = m_navigate_event;
+                    step.user.code = static_cast<Sint32>(o.direction);
+                    SDL_PushEvent(&step);
                 }
                 break;
             }
