@@ -305,6 +305,32 @@ TEST_CASE("seasons: in autumn the ground between the trees dries as the meadow d
     CHECK(at(4, 1).r > at(4, 1).g);  // the leaves yellow
 }
 
+TEST_CASE("seasons: in autumn grass-coloured leaves at the top of a turning crown turn, only the foot is ground") {
+    // 0: a meadow; 1: a tree 40 pixels high, wholly in the grass's colour.
+    struct Tall final : render::SpriteSource {
+        [[nodiscard]] std::uint32_t count() const override { return 2; }
+        void size(std::uint32_t, std::uint32_t& w, std::uint32_t& h) const override {
+            w = 8;
+            h = 40;
+        }
+        bool pixels(std::uint32_t, std::vector<std::uint8_t>& rgba) const override {
+            rgba.clear();
+            for (int p = 0; p < 8 * 40; ++p) {
+                rgba.insert(rgba.end(), {kGrass.r, kGrass.g, kGrass.b, kGrass.a});
+            }
+            return true;
+        }
+    };
+    const Tall tall;
+    std::vector<std::uint8_t> rgba;
+    const std::vector<render::Leaves> leaves{render::Leaves::Green, render::Leaves::Yellow};
+    REQUIRE(
+        render::SeasonSource(tall, render::Season::Autumn, {true, true}, {true, false}, {false, true}, 0, {}, leaves)
+            .pixels(1, rgba));
+    CHECK(rgba[(1 * 8 + 4) * 4] > rgba[(1 * 8 + 4) * 4 + 1]);    // the crown's top: yellow
+    CHECK(rgba[(38 * 8 + 4) * 4] < rgba[(38 * 8 + 4) * 4 + 1]);  // the foot: green grass
+}
+
 TEST_CASE("seasons: in autumn a turning tree's bluish highlights turn with its leaves") {
     struct Highlight final : render::SpriteSource {
         [[nodiscard]] std::uint32_t count() const override { return 1; }

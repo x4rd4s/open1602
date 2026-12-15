@@ -683,7 +683,10 @@ void SeasonSource::colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba
             m_source.size(i, width, height);
             if (std::size_t{width} * height * 4 == rgba.size()) {
                 grass.assign(std::size_t{width} * height, 0.0F);
-                for (std::size_t p = 0; p < grass.size(); ++p) {
+                // Only on the tile at the foot: a crown's grass-coloured leaves at its top are no ground.
+                const std::uint32_t tile = 32U >> std::min(m_zoom, 2U);
+                const std::size_t first = std::size_t{height > tile ? height - tile : 0} * width;
+                for (std::size_t p = first; p < grass.size(); ++p) {
                     grass[p] =
                         rgba[p * 4 + 3] != 0 && std::binary_search(m_grass.begin(), m_grass.end(), rgb_key(colour(p)))
                             ? 1.0F
