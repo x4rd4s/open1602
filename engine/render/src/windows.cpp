@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 
 #include "o1602/render/seasons.hpp"
 #include "o1602/render/world_renderer.hpp"
@@ -426,21 +427,32 @@ WindowLightTable WindowLightSource::table(std::uint32_t base) const {
     return out;
 }
 
-void window_light_commands(std::span<const DrawCommand> map, const WindowLightTable& table, std::uint8_t glow,
-                           Zoom zoom, std::vector<DrawCommand>& out) {
+void window_light_commands(std::span<const DrawCommand> map, const WindowLightTable& table, const SpriteAtlas& atlas,
+                           assets::Rgba light, std::uint8_t glow, Zoom zoom, std::vector<DrawCommand>& out) {
+    out.clear();
+    if (glow == 0) {
+        return;
+    }
     // The place on the smallest zoom level's grid: the same at every zoom level.
     const int to_small = 2 - static_cast<int>(zoom);
-    out.clear();
-    for (const DrawCommand& c : map) {
-        if (c.overlay() || c.mode == DrawCommand::Mode::Shadow) {
+    const std::uint8_t strength = window_light_strength(glow);
+    // What shines, with the index of the command it is drawn after.
+    std::vector<std::pair<std::size_t, DrawCommand>> lights;
+    for (std::size_t i = 0; i < map.size(); ++i) {
+        const DrawCommand& c = map[i];
+        if (c.overlay() || (c.mode != DrawCommand::Mode::Normal && c.mode != DrawCommand::Mode::Dimmed)) {
             continue;
         }
-        DrawCommand shape = c;
-        shape.mode = DrawCommand::Mode::Shadow;
-        const bool see_through = c.mode == DrawCommand::Mode::Translucent || c.mode == DrawCommand::Mode::Tinted;
-        shape.tint = assets::Rgba{0, 0, 0, see_through ? c.tint.a : std::uint8_t{255}};
-        out.push_back(shape);
-        if (c.mode != DrawCommand::Mode::Normal && c.mode != DrawCommand::Mode::Dimmed) {
+        if (c.self_lit != 0) {
+            // The sprite again with what the night took from it, so it adds up to its day's colours;
+            // against the strength the whole light is drawn with.
+            const auto back = [&](std::uint8_t l) {
+                return static_cast<std::uint8_t>(std::min<std::uint32_t>(255, (255U - l) * c.self_lit / strength));
+            };
+            DrawCommand lit = c;
+            lit.mode = DrawCommand::Mode::Dimmed;
+            lit.tint = assets::Rgba{back(light.r), back(light.g), back(light.b), 255};
+            lights.emplace_back(i, lit);
             continue;
         }
         const auto it = table.find(c.sprite);
@@ -452,13 +464,77 @@ void window_light_commands(std::span<const DrawCommand> map, const WindowLightTa
         if (glow < 1 + (place >> 8U) % kLastLit) {
             continue;  // not lit yet in the evening, or out already in the morning
         }
-        DrawCommand light = c;
-        light.mode = DrawCommand::Mode::Normal;
-        light.cut_bottom = 0;
-        light.sprite = it->second.first + place % kWindowVariants;
-        light.x = c.x + it->second.dx;
-        light.y = c.y + it->second.dy;
-        out.push_back(light);
+        DrawCommand lit = c;
+        lit.mode = DrawCommand::Mode::Normal;
+        lit.cut_bottom = 0;
+        lit.sprite = it->second.first + place % kWindowVariants;
+        lit.x = c.x + it->second.dx;
+        lit.y = c.y + it->second.dy;
+        lights.emplace_back(i, lit);
+    }
+    if (lights.empty()) {
+        return;
+    }
+    // The canvas is black: a sprite's black shape matters only over a light drawn before it. A
+    // coarse grid over the lights marks where they are.
+    constexpr std::int32_t kCell = 16;
+    std::int32_t left = INT32_MAX;
+    std::int32_t top = INT32_MAX;
+    std::int32_t right = INT32_MIN;
+    std::int32_t bottom = INT32_MIN;
+    for (const auto& [i, c] : lights) {
+        const AtlasRect& r = atlas.rect(c.sprite);
+        left = std::min(left, c.x);
+        top = std::min(top, c.y - r.height);
+        right = std::max(right, c.x + r.width);
+        bottom = std::max(bottom, c.y);
+    }
+    const std::int32_t columns = (right - left) / kCell + 1;
+    const std::int32_t rows = (bottom - top) / kCell + 1;
+    std::vector<std::uint8_t> lit_cells(static_cast<std::size_t>(columns) * static_cast<std::size_t>(rows), 0);
+    // Calls `f` on every cell of the box (x0, y0) .. (x1, y1) inside the grid until it returns true.
+    const auto any_cell = [&](std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1, auto&& f) {
+        if (x1 < left || y1 < top || x0 > right || y0 > bottom) {
+            return false;
+        }
+        const std::int32_t cx0 = (std::max(x0, left) - left) / kCell;
+        const std::int32_t cy0 = (std::max(y0, top) - top) / kCell;
+        const std::int32_t cx1 = (std::min(x1, right) - left) / kCell;
+        const std::int32_t cy1 = (std::min(y1, bottom) - top) / kCell;
+        for (std::int32_t cy = cy0; cy <= cy1; ++cy) {
+            for (std::int32_t cx = cx0; cx <= cx1; ++cx) {
+                if (f(lit_cells[static_cast<std::size_t>(cy) * static_cast<std::size_t>(columns) +
+                                static_cast<std::size_t>(cx)])) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    std::size_t next = 0;
+    for (std::size_t i = lights.front().first; i < map.size(); ++i) {
+        const DrawCommand& c = map[i];
+        if (!c.overlay() && c.mode != DrawCommand::Mode::Shadow) {
+            const AtlasRect& r = atlas.rect(c.sprite);
+            if (!r.empty() &&
+                any_cell(c.x, c.y - r.height, c.x + r.width, c.y, [](std::uint8_t cell) { return cell != 0; })) {
+                DrawCommand shape = c;
+                shape.mode = DrawCommand::Mode::Shadow;
+                const bool see_through =
+                    c.mode == DrawCommand::Mode::Translucent || c.mode == DrawCommand::Mode::Tinted;
+                shape.tint = assets::Rgba{0, 0, 0, see_through ? c.tint.a : std::uint8_t{255}};
+                out.push_back(shape);
+            }
+        }
+        for (; next < lights.size() && lights[next].first == i; ++next) {
+            const DrawCommand& l = lights[next].second;
+            const AtlasRect& r = atlas.rect(l.sprite);
+            any_cell(l.x, l.y - r.height, l.x + r.width, l.y, [](std::uint8_t& cell) {
+                cell = 1;
+                return false;
+            });
+            out.push_back(l);
+        }
     }
 }
 

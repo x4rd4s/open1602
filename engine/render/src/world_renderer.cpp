@@ -538,6 +538,9 @@ constexpr std::uint16_t kFigureBrandMarkt = assets::figure::kMarketFire;
 constexpr std::uint16_t kFigureSensenmann = assets::figure::kReaper;
 constexpr std::uint16_t kFigureShowEisen = assets::figure::kShowOre;
 constexpr std::uint16_t kFigureShowGold = assets::figure::kShowGold;
+/// DrawCommand::self_lit of flames, which shine by themselves, and of units, so they can be seen in the dark.
+constexpr std::uint8_t kFireSelfLit = 255;
+constexpr std::uint8_t kUnitSelfLit = 128;
 
 const sim::CostBuilding* shipyard_at(const sim::World& world, std::uint16_t island, std::uint16_t x, std::uint16_t y) {
     const auto& yards = world.cost_buildings();
@@ -607,7 +610,9 @@ bool lit_at_night(const assets::BuildingType& b) noexcept {
     }
     return b.prod_kind == prod::kHouse || b.prod_kind == prod::kMarket || b.prod_kind == prod::kKontor ||
            b.prod_kind == prod::kTower || b.prod_kind == prod::kSchloss ||
-           (b.prod_kind >= prod::kWirt && b.prod_kind <= prod::kHochschule);
+           (b.prod_kind >= prod::kWirt && b.prod_kind <= prod::kHochschule) ||
+           (b.prod_kind == prod::kWorkshop && (b.ware == assets::ware::kTools || b.ware == assets::ware::kSwords ||
+                                               b.ware == assets::ware::kMuskets || b.ware == assets::ware::kCannons));
 }
 
 std::vector<BuildingFigure> collect_building_figures(const sim::World& world, const assets::BuildingTable& buildings,
@@ -840,6 +845,7 @@ bool building_figure_sprites(const BuildingFigure& figure, const sim::World& wor
                 frame = static_cast<std::uint32_t>((time_ms / speed + figure.phase) % a->count);
             }
             c.sprite = *base + assets::figure_sprite(*fig, anim, frame, 0, view.rotation);
+            c.self_lit = anim != 0 ? kFireSelfLit : 0;  // the flames, not the reaper
             break;
         }
         case BuildingFigureRole::Smoke:
@@ -909,6 +915,7 @@ bool building_figure_sprites(const BuildingFigure& figure, const sim::World& wor
                 frame = static_cast<std::uint32_t>((time_ms / speed + figure.phase) % a->count);
             }
             c.sprite = *base + assets::figure_sprite(*fig, anim, frame, 0, view.rotation);
+            c.self_lit = figure.role == BuildingFigureRole::Status && anim == 2 ? kFireSelfLit : 0;  // on fire
             break;
         }
     }
@@ -1004,6 +1011,7 @@ bool land_figure_sprites(const FigureInstance& figure, const sim::World& world, 
     body.sprite = tinted_body ? *tinted_body
                               : *base + assets::figure_sprite(*body_type, figure.anim, figure.frame, figure.direction,
                                                               view.rotation);
+    body.self_lit = layers.figures->unit_of(figure.figure) ? kUnitSelfLit : 0;
     const AtlasRect& r = layers.atlas->rect(body.sprite);
     if (r.empty()) {
         out.count = 0;
@@ -1082,6 +1090,7 @@ bool effect_figure_sprites(const EffectFigure& figure, const sim::World& world, 
     DrawCommand& c = out.parts[out.count];
     c = DrawCommand{};
     c.sprite = *base + assets::figure_sprite(*fig, figure.anim, frame, figure.direction, view.rotation);
+    c.self_lit = figure.figure == assets::figure::kVolcano || figure.figure == assets::figure::kLava ? kFireSelfLit : 0;
     const AtlasRect& r = layers.atlas->rect(c.sprite);
     if (r.empty()) {
         out.count = 0;

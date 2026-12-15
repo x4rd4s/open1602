@@ -13,6 +13,7 @@
 
 #include "o1602/assets/building_table.hpp"
 #include "o1602/render/island_renderer.hpp"
+#include "o1602/render/sprite_atlas.hpp"
 #include "o1602/render/sprite_source.hpp"
 
 namespace o1602::render {
@@ -109,14 +110,16 @@ private:
     std::uint32_t m_halo = 0;  ///< pixels of the glow around a lit pane at this zoom level
 };
 
-/// The map's commands drawn for the night's light at strength `glow` (night_glow): every sprite
-/// as a black shape (it hides the light behind it), then the lit windows of a lit building's
-/// sprite over it, in one of its pictures chosen by its place. `zoom`: the map's zoom level, so a
-/// building keeps its lit windows when zooming. The windows light up one after
-/// another as `glow` rises in the evening and go out so in the morning; at full night all are lit.
-/// Figure shadows and overlays cast none.
-void window_light_commands(std::span<const DrawCommand> map, const WindowLightTable& table, std::uint8_t glow,
-                           Zoom zoom, std::vector<DrawCommand>& out);
+/// The map's commands drawn for the night's light at strength `glow` (night_glow) under the hour's
+/// `light` (day_light): the lit windows of a lit building's sprite, in one of its pictures chosen by
+/// its place, and the self-lit sprites (DrawCommand::self_lit) with what the night took from them,
+/// each after the black shapes of the sprites drawn before it that hide light drawn earlier (the
+/// canvas is black, so other shapes change nothing). `zoom`: the map's zoom level, so a building
+/// keeps its lit windows when zooming. The windows light up one after another as `glow` rises in
+/// the evening and go out so in the morning; at full night all are lit. Figure shadows and
+/// overlays cast none. Nothing at `glow` 0.
+void window_light_commands(std::span<const DrawCommand> map, const WindowLightTable& table, const SpriteAtlas& atlas,
+                           assets::Rgba light, std::uint8_t glow, Zoom zoom, std::vector<DrawCommand>& out);
 
 /// How brightly the lit windows shine at `glow`: soon at full strength, since few are lit yet.
 [[nodiscard]] constexpr std::uint8_t window_light_strength(std::uint8_t glow) noexcept {

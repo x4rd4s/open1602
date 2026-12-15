@@ -117,6 +117,10 @@ struct DrawCommand {
     /// mode: the soft edge of the map veil. Neighbouring tiles share their corners, so it runs on
     /// without a seam.
     std::array<std::uint8_t, 4> shade{255, 255, 255, 255};
+    /// How much of the light the night takes from the sprite it gives back, 0 .. 255 (Open1602's
+    /// day and night, window_light_commands): fire shines by itself (255), units keep some, so
+    /// they can be seen in the dark.
+    std::uint8_t self_lit = 0;
 
     /// Whether this is an untextured overlay, not a sprite.
     [[nodiscard]] bool overlay() const noexcept { return sprite >= kOverlayHatch; }

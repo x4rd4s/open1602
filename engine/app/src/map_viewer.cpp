@@ -2609,9 +2609,9 @@ void MapViewer::draw_window_lights(ZoomGraphics& graphics) {
     if (glow == 0) {
         return;
     }
-    render::window_light_commands(m_commands, graphics.graphics.window_lights, glow, m_camera.view().zoom,
-                                  m_light_commands);
-    if (m_light_canvas->begin(m_map_plan)) {
+    render::window_light_commands(m_commands, graphics.graphics.window_lights, graphics.graphics.atlas,
+                                  render::day_light(day_light_time()), glow, m_camera.view().zoom, m_light_commands);
+    if (!m_light_commands.empty() && m_light_canvas->begin(m_map_plan)) {
         graphics.renderer->draw(m_light_commands, m_map_origin_x, m_map_origin_y, m_map_scale);
         m_light_canvas->end_added(render::window_light_strength(glow));
     }
