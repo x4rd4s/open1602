@@ -353,9 +353,12 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
                 }
                 return out;
             };
+        // No snow on roofs: the docks (theirs is in pictures of their own) and the roads.
+        auto bare = options.road_sprites;
+        bare.insert(bare.end(), options.dock_sprites.begin(), options.dock_sprites.end());
         sources.push_back(std::make_unique<SeasonSource>(
             *pointers.front(), options.season, flags(options.nature_sprites), flags(options.ground_sprites),
-            flags(options.forest_sprites), static_cast<std::uint32_t>(zoom), flags(options.dock_sprites)));
+            flags(options.forest_sprites), static_cast<std::uint32_t>(zoom), flags(bare), flags(options.wall_sprites)));
         pointers.front() = sources.back().get();
     }
     // The docks' snow, in pictures of their own (winter only).
