@@ -118,7 +118,7 @@ Hsv cold_water(const Hsv& c, float cold) noexcept {
 /// Grass in autumn: still green, a little muted, darker and yellower.
 assets::Rgba dry_grass(assets::Rgba colour) noexcept {
     const Hsv c = to_hsv(colour);
-    const Hsv dry{c.h - (c.h - 75.0F) * 0.3F, c.s * 0.8F, c.v * 0.9F};
+    const Hsv dry{c.h - (c.h - 75.0F) * 0.15F, c.s * 0.9F, c.v * 0.95F};
     return mix_rgb(colour, to_rgba(dry, colour.a), green_weight(c));
 }
 
@@ -130,7 +130,7 @@ assets::Rgba turned_leaf(assets::Rgba colour, Leaves leaves) noexcept {
         float s;  ///< saturation, times the leaf's
         float v;  ///< value, times the leaf's
     };
-    static constexpr std::array<Look, 3> kLooks{{{48.0F, 1.1F, 1.05F}, {12.0F, 1.0F, 0.85F}, {28.0F, 0.8F, 0.7F}}};
+    static constexpr std::array<Look, 3> kLooks{{{48.0F, 1.1F, 1.05F}, {16.0F, 0.85F, 1.0F}, {28.0F, 0.8F, 0.7F}}};
     if (leaves == Leaves::Green) {
         return colour;
     }
@@ -275,11 +275,11 @@ std::array<std::vector<std::pair<std::uint32_t, std::uint32_t>>, 3> autumn_trees
         const assets::BuildingType* palm = buildings.by_record(b->record + std::uint32_t{b->rand_count} * b->rand_add);
         return palm != nullptr && palm->kind == assets::kind::kForest;
     };
-    // Which variant (kind of tree) turns to which colour: three of the purely deciduous ones (the
-    // others are conifers, mixed or bare), so most of the forest keeps its green.
-    static constexpr std::array<Leaves, 11> kTurns{Leaves::Green,  Leaves::Green, Leaves::Green, Leaves::Green,
-                                                   Leaves::Yellow, Leaves::Green, Leaves::Red,   Leaves::Brown,
-                                                   Leaves::Green,  Leaves::Green, Leaves::Green};
+    // Which variant (kind of tree) turns to which colour: two stands of conifers with one deciduous
+    // tree among them and one deciduous kind, so single trees turn and most of the forest stays green.
+    static constexpr std::array<Leaves, 11> kTurns{Leaves::Green, Leaves::Green, Leaves::Green, Leaves::Yellow,
+                                                   Leaves::Green, Leaves::Red,   Leaves::Green, Leaves::Brown,
+                                                   Leaves::Green, Leaves::Green, Leaves::Green};
     const auto turns = [&](const assets::BuildingType& b) {
         if (!north_tree(&b)) {
             return Leaves::Green;

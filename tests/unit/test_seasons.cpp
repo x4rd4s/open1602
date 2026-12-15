@@ -350,7 +350,7 @@ TEST_CASE("seasons: ground, forest and fields are nature, buildings and roads ar
     CHECK(ground[0].first == 10);  // the meadow alone
 }
 
-TEST_CASE("seasons: in autumn three kinds of the north's trees turn, conifers, palms and fields do not") {
+TEST_CASE("seasons: in autumn three kinds of the north's trees turn, the others, palms and fields do not") {
     const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
     // The north's 11 kinds of trees (RandAnz variants), their palms after them, then a field.
     const auto doc = assets::cod::parse(
@@ -386,8 +386,8 @@ TEST_CASE("seasons: in autumn three kinds of the north's trees turn, conifers, p
     const auto one = [](const std::vector<std::pair<std::uint32_t, std::uint32_t>>& ranges, std::uint32_t gfx) {
         return ranges.size() == 1 && ranges[0].first == gfx && ranges[0].second == 1;
     };
-    CHECK(one(trees[0], 104));  // yellow
-    CHECK(one(trees[1], 106));  // red
+    CHECK(one(trees[0], 103));  // yellow
+    CHECK(one(trees[1], 105));  // red
     CHECK(one(trees[2], 107));  // brown
 }
 
