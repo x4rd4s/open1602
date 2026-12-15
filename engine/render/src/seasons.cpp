@@ -275,11 +275,11 @@ std::array<std::vector<std::pair<std::uint32_t, std::uint32_t>>, 3> autumn_trees
         const assets::BuildingType* palm = buildings.by_record(b->record + std::uint32_t{b->rand_count} * b->rand_add);
         return palm != nullptr && palm->kind == assets::kind::kForest;
     };
-    // Which variant (kind of tree) turns to which colour: two stands of conifers with one deciduous
-    // tree among them and one deciduous kind, so single trees turn and most of the forest stays green.
+    // Which variant (kind of tree) turns to which colour: only stands of conifers with a deciduous
+    // tree among them, so single trees turn and most of the forest stays green.
     static constexpr std::array<Leaves, 11> kTurns{Leaves::Green, Leaves::Green, Leaves::Green, Leaves::Yellow,
-                                                   Leaves::Green, Leaves::Red,   Leaves::Green, Leaves::Brown,
-                                                   Leaves::Green, Leaves::Green, Leaves::Green};
+                                                   Leaves::Green, Leaves::Red,   Leaves::Green, Leaves::Green,
+                                                   Leaves::Green, Leaves::Brown, Leaves::Green};
     const auto turns = [&](const assets::BuildingType& b) {
         if (!north_tree(&b)) {
             return Leaves::Green;

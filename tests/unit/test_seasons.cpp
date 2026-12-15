@@ -388,7 +388,7 @@ TEST_CASE("seasons: in autumn three kinds of the north's trees turn, the others,
     };
     CHECK(one(trees[0], 103));  // yellow
     CHECK(one(trees[1], 105));  // red
-    CHECK(one(trees[2], 107));  // brown
+    CHECK(one(trees[2], 109));  // brown
 }
 
 TEST_CASE("seasons: orange flowers in a winter meadow go under the snow, a sandy beach does not") {
