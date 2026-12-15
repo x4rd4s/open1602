@@ -60,6 +60,10 @@ struct PadBinding {
     friend bool operator==(const PadBinding&, const PadBinding&) = default;
 };
 
+/// The keyboard and mouse id of the key and click events the controller sends, to tell them from a
+/// real keyboard's (which X11 sends with id 0) and a real mouse's.
+inline constexpr std::uint32_t kPadDeviceId = 0x0160'2000U;
+
 /// The default buttons (docs/architecture/0010-controls-and-interface.md, "Gamepad").
 [[nodiscard]] const std::vector<PadBinding>& default_pad_bindings();
 

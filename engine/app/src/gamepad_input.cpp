@@ -290,6 +290,7 @@ void GamepadInput::apply(const std::vector<PadOutput>& outputs, MapInput& input,
                 e.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
                 e.button.timestamp = SDL_GetTicksNS();
                 e.button.windowID = SDL_GetWindowID(window);
+                e.button.which = kPadDeviceId;
                 e.button.button = o.right ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT;
                 e.button.down = down;
                 e.button.clicks = o.clicks;
@@ -336,6 +337,7 @@ void GamepadInput::apply(const std::vector<PadOutput>& outputs, MapInput& input,
                 e.type = SDL_EVENT_KEY_DOWN;
                 e.key.timestamp = SDL_GetTicksNS();
                 e.key.windowID = SDL_GetWindowID(window);
+                e.key.which = kPadDeviceId;
                 if (c.physical) {
                     e.key.scancode = static_cast<SDL_Scancode>(c.key);
                     e.key.key = SDL_GetKeyFromScancode(e.key.scancode, SDL_KMOD_NONE, false);

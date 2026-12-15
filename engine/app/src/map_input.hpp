@@ -373,7 +373,8 @@ private:
     std::vector<PadBinding> m_pad = default_pad_bindings();
     std::uint32_t m_pad_revision = 0;
     PadStyle m_pad_style = PadStyle::Xbox;
-    bool m_pad_used = false;  ///< a controller's button came after the keyboard's last key
+    bool m_pad_used = false;   ///< a controller's button came after the keyboard's last key
+    bool m_pad_click = false;  ///< the controller clicked while its keyboard on the screen was hidden
     void save_pad_settings() const;
     ui::UnitSelection m_units;  ///< the selected ships or land units
     CheatConsole m_cheats;

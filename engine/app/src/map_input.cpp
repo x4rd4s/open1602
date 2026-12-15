@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 
 #include "key_help.hpp"
 #include "order_questions.hpp"
@@ -1203,8 +1204,8 @@ void MapInput::run_action(const ui::KeyBinding& b) {
 void MapInput::handle_event(const SDL_Event& event) {
     switch (event.type) {
         case SDL_EVENT_KEY_DOWN:
-            if (event.key.which != 0) {
-                m_pad_used = false;  // a real keyboard's key (the controller's come without one)
+            if (event.key.which != kPadDeviceId) {
+                m_pad_used = false;  // a real keyboard's key, not one the controller sent
                 if (m_hud) {
                     m_hud->show_keyboard(false);
                 }
@@ -1330,6 +1331,8 @@ void MapInput::handle_event(const SDL_Event& event) {
             }
             break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            // The controller's click into a field brings the keyboard on the screen back (once hidden).
+            m_pad_click = event.button.which == kPadDeviceId && m_hud && !m_hud->keyboard_shown();
             if (event.button.button == SDL_BUTTON_LEFT) {
                 m_left_down = true;
             }
@@ -1567,9 +1570,13 @@ void MapInput::handle_event(const SDL_Event& event) {
 void MapInput::sync_text_input() {
     // SDL sends no text (SDL_EVENT_TEXT_INPUT) without it.
     const bool typing = m_hud && m_hud->typing();
+    if (typing && m_text_input && std::exchange(m_pad_click, false)) {
+        m_hud->show_keyboard(!SDL_HasScreenKeyboardSupport());
+    }
     if (typing == m_text_input) {
         return;
     }
+    m_pad_click = false;
     m_text_input = typing;
     if (typing) {
         // With a controller in hand and no keyboard of the system's (Steam's comes by itself): ours.
