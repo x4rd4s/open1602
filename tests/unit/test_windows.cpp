@@ -127,8 +127,9 @@ TEST_CASE("windows: the dark glass rules take no half grey gap at a roof's edge,
     s.fill(10, 7, 3, 2, 18, 18, 18);  // ... half dark grey
     s.fill(9, 6, 1, 2, 21, 15, 10);   // and beside it dark wood, no wall
     std::uint16_t count = 0;
-    render::find_windows(s.rgba, s.width, s.height, render::WindowRules{}, count);
+    const auto all = render::find_windows(s.rgba, s.width, s.height, render::WindowRules{}, count);
     CHECK(count == 2);
+    CHECK(s.at(all, 11, 5) != 0);  // the gap counts as glass by default
     const auto ids = render::find_windows(s.rgba, s.width, s.height, render::dark_glass_rules({}), count);
     CHECK(count == 1);
     CHECK(s.at(ids, 3, 6) == 1);
