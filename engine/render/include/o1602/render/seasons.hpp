@@ -146,4 +146,34 @@ private:
 /// The docks of the map's commands drawn in the picture of their place (DockSnowTable).
 void dock_snow_commands(std::span<DrawCommand> map, const DockSnowTable& table);
 
+/// The southern islands in winter (Open1602): no snow lies in the tropics, so their tiles are
+/// drawn from a copy of the terrain in summer's colours with winter's cold water
+/// (SouthWinterSource), which meets the sea around them without a seam.
+class SouthWinterSource final : public SpriteSource {
+public:
+    /// `summer`: the terrain in summer's colours; `nature` as for SeasonSource.
+    SouthWinterSource(const SpriteSource& summer, std::vector<bool> nature);
+    [[nodiscard]] std::uint32_t count() const override { return m_summer.count(); }
+    void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override {
+        m_summer.size(i, width, height);
+    }
+    bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override;
+
+private:
+    const SpriteSource& m_summer;
+    std::vector<bool> m_nature;
+};
+
+/// Where the southern islands' copy of the terrain (SouthWinterSource) lies in the atlas: terrain
+/// sprite `first + k` (k < count) is drawn as `copy + k` on them. count 0: none (not winter).
+struct SouthTerrain {
+    std::uint32_t first = 0;
+    std::uint32_t count = 0;
+    std::uint32_t copy = 0;
+
+    [[nodiscard]] std::uint32_t sprite(std::uint32_t s) const noexcept {
+        return s - first < count ? copy + (s - first) : s;  // below `first` wraps past `count`
+    }
+};
+
 }  // namespace o1602::render

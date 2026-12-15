@@ -836,6 +836,28 @@ DockSnowTable DockSnowSource::table(std::uint32_t base) const {
     return out;
 }
 
+SouthWinterSource::SouthWinterSource(const SpriteSource& summer, std::vector<bool> nature)
+    : m_summer(summer), m_nature(std::move(nature)) {}
+
+bool SouthWinterSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const {
+    if (!m_summer.pixels(i, rgba)) {
+        return false;
+    }
+    if (i < m_nature.size() && m_nature[i]) {  // the water as cold as the sea around (greens keep theirs)
+        for (std::size_t p = 0; p * 4 + 3 < rgba.size(); ++p) {
+            if (rgba[p * 4 + 3] == 0) {
+                continue;
+            }
+            const assets::Rgba c = to_rgba(
+                cold_water(to_hsv(assets::Rgba{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], 255}), 1.0F), 255);
+            rgba[p * 4] = c.r;
+            rgba[p * 4 + 1] = c.g;
+            rgba[p * 4 + 2] = c.b;
+        }
+    }
+    return true;
+}
+
 void dock_snow_commands(std::span<DrawCommand> map, const DockSnowTable& table) {
     if (table.first.empty()) {
         return;

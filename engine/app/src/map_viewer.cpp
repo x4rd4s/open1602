@@ -1557,6 +1557,7 @@ render::WorldLayers MapViewer::world_layers(const ZoomGraphics& graphics) const 
     layers.production_phases = &m_production_phases;
     layers.ship_smoke = &m_combat.ship_smoke();
     layers.dither = graphics.graphics.dither.sheets.empty() ? nullptr : &graphics.graphics.dither;
+    layers.south = graphics.graphics.south;
     return layers;
 }
 

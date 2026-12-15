@@ -107,6 +107,8 @@ struct WorldGraphics {
     WindowLightTable window_lights;
     /// The docks' snowy pictures in winter (GraphicsOptions::dock_sprites), else empty.
     DockSnowTable dock_snow;
+    /// The southern islands' terrain without snow in winter (SouthWinterSource), else none.
+    SouthTerrain south;
 
     [[nodiscard]] std::optional<std::uint32_t> sheet_base(assets::FigureSheet sheet) const noexcept {
         return base[static_cast<std::size_t>(sheet)];

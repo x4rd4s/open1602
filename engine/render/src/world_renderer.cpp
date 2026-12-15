@@ -1627,6 +1627,12 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                 if (commands.size() == first) {
                     continue;
                 }
+                if (layers.south.count != 0 && map != nullptr &&
+                    (world.islands()[wc.island].header.climate & 1U) == assets::climate::kSouth) {
+                    for (std::size_t k = first; k < commands.size(); ++k) {
+                        commands[k].sprite = layers.south.sprite(commands[k].sprite);
+                    }
+                }
                 dim();
                 if (const std::int32_t near = layers.veil != nullptr ? veil_near(vx, vy) : kLit; near != kLit) {
                     // Darker by the veil, smoothly from corner to corner of the diamond, over what
