@@ -284,13 +284,19 @@ their own (`app::GamepadMapper` in `gamepad.hpp`, SDL's side in `gamepad_input.h
 | RB / LB+RB | rotate view right / left; while building: rotate building / the other way |
 | LT / RT | zoom out / in |
 | D-pad up / down / left / right | goods balance / military mode / ship list / city list |
+| LB+D-pad; the D-pad alone in a menu or a window that takes the input | the pointer to the next button that way |
 | Start | game menu |
 | Back / LB+Back | pause / the key overview (F1) |
 | Left stick press / right stick press | jump to the last message / centre on the selection |
 
+The D-pad's next button is the nearest clickable widget of a `ui::Form` or `ui::Panel` in that
+direction (sideways counting twice); the windows tell where theirs are when they see the mouse
+(`ui::pointer_targets`), so every window has it without code of its own. On the Steam Deck SDL opens
+Steam's keyboard while a name or a chat line is typed.
+
 The key overview (F1) has a page "Controller" with these buttons. Not yet: buttons of their own in
-the settings, moving between a menu's elements with the D-pad, an on-screen keyboard for names and
-the chat, the controller's button pictures.
+the settings, an on-screen keyboard of our own (other platforms than the Steam Deck), the
+controller's button pictures.
 
 ## Consequences
 - Input runs through an action → key table (settings file), not through fixed keys in the

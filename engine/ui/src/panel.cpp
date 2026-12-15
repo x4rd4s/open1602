@@ -6,6 +6,7 @@
 
 #include "o1602/ui/form.hpp"
 #include "o1602/ui/package_icons.hpp"
+#include "o1602/ui/pointer_targets.hpp"
 
 namespace o1602::ui {
 
@@ -257,6 +258,18 @@ void Panel::slide(std::size_t index, std::int32_t gx, std::int32_t gy) {
 
 std::vector<PanelEvent> Panel::mouse(std::int32_t x, std::int32_t y, bool down) {
     std::vector<PanelEvent> events;
+    for (std::size_t i = 0; i < m_layout.gadgets.size(); ++i) {
+        const assets::Gadget& g = m_layout.gadgets[i];
+        const State& s = m_state[i];
+        if (g.kind != GadgetKind::Unused && !g.no_select && !s.no_select && !s.hidden && !s.disabled && !s.hover_only) {
+            const double scale = m_scale > 0.0 ? m_scale : 1.0;
+            const std::int32_t left = to_pixels(g.pos[0], scale);
+            const std::int32_t top = to_pixels(g.pos[1], scale);
+            add_pointer_target(x, y,
+                               Rect{left, top, to_pixels(g.pos[0] + g.size[0], scale) - left,
+                                    to_pixels(g.pos[1] + g.size[1], scale) - top});
+        }
+    }
     const std::int32_t gx = m_scale > 0.0 ? trunc_scaled(x / m_scale) : x;
     const std::int32_t gy = m_scale > 0.0 ? trunc_scaled(y / m_scale) : y;
     const std::optional<std::size_t> over = hit(gx, gy);

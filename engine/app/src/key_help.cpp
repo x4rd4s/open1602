@@ -75,6 +75,12 @@ std::array<std::vector<KeyHelpLine>, 2> pad_lines(const std::function<std::strin
             case PadDoes::Key:
                 lines[1].push_back(KeyHelpLine{keys, label(b.action)});
                 break;
+            case PadDoes::Navigate:
+                if (b.button == PadButton::DpadUp) {  // one line for the four directions
+                    lines[0].push_back(KeyHelpLine{ui::tr("keys.pad.lb") + "+" + ui::tr("keys.pad.dpad"),
+                                                   ui::tr("keys.pad.navigate")});
+                }
+                break;
         }
     }
     return lines;

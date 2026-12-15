@@ -10,6 +10,7 @@ game draws its draw lists through `o1602::render_sdl`.
 | `resources.hpp` | The interface's sprite sheets and fonts per screen size |
 | `build_menu.hpp` | The build menu: categories, pop-ups, availability and costs |
 | `form.hpp` | Open1602's own windows without a layout in the original (the multiplayer menu) |
+| `pointer_targets.hpp` | Where the clickable widgets of the windows that saw the mouse last are on the screen, for the D-pad of a controller |
 | `unit_selection.hpp` | Selected ships and units, groups, the orders a click gives |
 | `key_bindings.hpp` | Freely assignable keys (`keys.cfg`, [ADR 0010](../../docs/architecture/0010-controls-and-interface.md)) |
 | `localization.hpp` | Open1602's own texts in the installation's language (`data/locale/*.lang`, embedded) |

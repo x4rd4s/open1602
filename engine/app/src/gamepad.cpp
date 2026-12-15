@@ -35,6 +35,11 @@ const std::vector<PadBinding>& default_pad_bindings() {
         {PadButton::RightShoulder, PadDoes::Key, KeyAction::RotateBuildingBack, KeyContext::Building, true},
         {PadButton::LeftTrigger, PadDoes::Key, KeyAction::ZoomOut},
         {PadButton::RightTrigger, PadDoes::Key, KeyAction::ZoomIn},
+        // LB+D-pad: from button to button also in the game (the side panel); in a menu without LB.
+        {PadButton::DpadUp, PadDoes::Navigate, KeyAction::Cancel, KeyContext::General, true},
+        {PadButton::DpadDown, PadDoes::Navigate, KeyAction::Cancel, KeyContext::General, true},
+        {PadButton::DpadLeft, PadDoes::Navigate, KeyAction::Cancel, KeyContext::General, true},
+        {PadButton::DpadRight, PadDoes::Navigate, KeyAction::Cancel, KeyContext::General, true},
         {PadButton::DpadUp, PadDoes::Key, KeyAction::GoodsStatistics},
         {PadButton::DpadDown, PadDoes::Key, KeyAction::ModeMilitary},
         {PadButton::DpadLeft, PadDoes::Key, KeyAction::ShipList},
@@ -46,6 +51,33 @@ const std::vector<PadBinding>& default_pad_bindings() {
         {PadButton::RightStick, PadDoes::Key, KeyAction::CentreOnSelection},
     };
     return bindings;
+}
+
+std::optional<std::pair<std::int32_t, std::int32_t>> pad_navigate(std::int32_t x, std::int32_t y,
+                                                                  PadDirection direction,
+                                                                  const std::vector<ui::Rect>& targets) {
+    std::optional<std::pair<std::int32_t, std::int32_t>> best;
+    std::int64_t best_score = 0;
+    for (const ui::Rect& r : targets) {
+        if (r.contains(x, y)) {
+            continue;  // the one under the pointer
+        }
+        const std::int64_t cx = r.x + r.w / 2;
+        const std::int64_t cy = r.y + r.h / 2;
+        const bool vertical = direction == PadDirection::Up || direction == PadDirection::Down;
+        const bool forward = direction == PadDirection::Down || direction == PadDirection::Right;
+        const std::int64_t along = (vertical ? cy - y : cx - x) * (forward ? 1 : -1);
+        if (along <= 0) {
+            continue;
+        }
+        const std::int64_t aside = vertical ? cx - x : cy - y;
+        const std::int64_t score = along + 2 * (aside < 0 ? -aside : aside);
+        if (!best || score < best_score) {
+            best = std::pair{static_cast<std::int32_t>(cx), static_cast<std::int32_t>(cy)};
+            best_score = score;
+        }
+    }
+    return best;
 }
 
 std::pair<double, double> pad_dead_zone(double x, double y) noexcept {
@@ -74,7 +106,8 @@ std::optional<PadBinding> GamepadMapper::find(PadButton button, KeyContext conte
     return std::nullopt;
 }
 
-std::vector<PadOutput> GamepadMapper::button(PadButton button, bool down, KeyContext context, std::uint64_t now_ms) {
+std::vector<PadOutput> GamepadMapper::button(PadButton button, bool down, KeyContext context, std::uint64_t now_ms,
+                                             bool menu) {
     std::vector<PadOutput> out;
     std::optional<PadDoes>& held = m_held[index(button)];
     if (!down) {
@@ -89,7 +122,10 @@ std::vector<PadOutput> GamepadMapper::button(PadButton button, bool down, KeyCon
     if (held) {
         return out;  // pressed again without a release in between (a lost event): once is enough
     }
-    const std::optional<PadBinding> b = find(button, context, m_shift_held > 0);
+    const bool dpad = button == PadButton::DpadUp || button == PadButton::DpadDown || button == PadButton::DpadLeft ||
+                      button == PadButton::DpadRight;
+    // In a menu the D-pad moves between the buttons as with LB held.
+    const std::optional<PadBinding> b = find(button, context, m_shift_held > 0 || (menu && dpad));
     if (!b) {
         return out;
     }
@@ -115,6 +151,16 @@ std::vector<PadOutput> GamepadMapper::button(PadButton button, bool down, KeyCon
             out.push_back({PadOutput::Kind::Key, false, 1, b->action});
             held = PadDoes::Key;
             break;
+        case PadDoes::Navigate: {
+            PadOutput o{PadOutput::Kind::Navigate};
+            o.direction = button == PadButton::DpadUp     ? PadDirection::Up
+                          : button == PadButton::DpadDown ? PadDirection::Down
+                          : button == PadButton::DpadLeft ? PadDirection::Left
+                                                          : PadDirection::Right;
+            out.push_back(o);
+            held = PadDoes::Navigate;
+            break;
+        }
     }
     return out;
 }

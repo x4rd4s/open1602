@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Where the clickable parts of the windows that saw the mouse's last move are, in screen pixels: a
+// controller's D-pad moves the pointer from one to the next (app::GamepadInput). Forms and panels
+// know their widgets only in the pixels of their own region; they add them in mouse(), and the
+// mouse's place there and on the screen gives the region's place on the screen.
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+#include "o1602/ui/panel.hpp"
+
+namespace o1602::ui {
+
+/// The mouse moved to (x, y) on the screen: the targets are collected anew.
+void begin_pointer_targets(std::int32_t screen_x, std::int32_t screen_y) noexcept;
+/// A clickable part `rect` of a window that sees the mouse at (x, y), both in its region's pixels.
+void add_pointer_target(std::int32_t x, std::int32_t y, const Rect& rect);
+/// The targets since the last begin_pointer_targets(), each once.
+[[nodiscard]] const std::vector<Rect>& pointer_targets() noexcept;
+
+}  // namespace o1602::ui

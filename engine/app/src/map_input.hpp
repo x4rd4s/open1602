@@ -172,6 +172,9 @@ public:
     /// Every frame: the map scrolls by a gamepad's stick (`x`, `y` each -1..1) at the keys' speed,
     /// faster with Shift, unless a menu, a window over the map or typing takes the input.
     void scroll_with_pad(double x, double y, std::uint32_t delta_ms);
+    /// A menu, a question or a window over the map takes the input (the D-pad moves between its
+    /// buttons).
+    [[nodiscard]] bool window_takes_input() const noexcept;
     /// Where the game is for the keys now (building, units selected, the editor or else).
     [[nodiscard]] ui::KeyContext key_context() const;
     [[nodiscard]] const ui::KeyBindings& keys() const noexcept { return m_keys; }

@@ -7,6 +7,8 @@
 
 #include "map_input.hpp"
 
+#include "o1602/ui/pointer_targets.hpp"
+
 namespace o1602::app {
 
 namespace {
@@ -129,7 +131,9 @@ bool GamepadInput::handle(const SDL_Event& event, const MapInput& input, SDL_Win
             const auto button =
                 pad ? pad_button(pad, static_cast<SDL_GamepadButton>(event.gbutton.button)) : std::nullopt;
             if (button) {
-                apply(m_mapper.button(*button, event.gbutton.down, input.key_context(), now_ms()), input, window);
+                apply(m_mapper.button(*button, event.gbutton.down, input.key_context(), now_ms(),
+                                      input.window_takes_input()),
+                      input, window);
             }
             return true;
         }
@@ -240,6 +244,21 @@ void GamepadInput::apply(const std::vector<PadOutput>& outputs, const MapInput& 
                 e.button.clicks = o.clicks;
                 SDL_GetMouseState(&e.button.x, &e.button.y);
                 SDL_PushEvent(&e);
+                break;
+            }
+            case PadOutput::Kind::Navigate: {
+                // The targets are in output pixels (as the mouse's events reach the windows), the
+                // pointer is warped in window coordinates.
+                const float density = std::max(SDL_GetWindowPixelDensity(window), 0.01F);
+                float x = 0.0F;
+                float y = 0.0F;
+                SDL_GetMouseState(&x, &y);
+                if (const auto to =
+                        pad_navigate(static_cast<std::int32_t>(x * density), static_cast<std::int32_t>(y * density),
+                                     o.direction, ui::pointer_targets())) {
+                    SDL_WarpMouseInWindow(window, static_cast<float>(to->first) / density,
+                                          static_cast<float>(to->second) / density);
+                }
                 break;
             }
             case PadOutput::Kind::ShiftDown:

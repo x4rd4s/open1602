@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "o1602/ui/key_bindings.hpp"
+#include "o1602/ui/panel.hpp"
 
 namespace o1602::app {
 
@@ -40,9 +41,11 @@ enum class PadButton : std::uint8_t {
 };
 inline constexpr std::size_t kPadButtons = 16;
 
-/// What a button does: a mouse button (held as long as the button), Shift (held as long), or the
-/// key of an action.
-enum class PadDoes : std::uint8_t { LeftClick, RightClick, Shift, Key };
+/// What a button does: a mouse button (held as long as the button), Shift (held as long), the key of
+/// an action, or the pointer to the next button of a window in the D-pad's direction.
+enum class PadDoes : std::uint8_t { LeftClick, RightClick, Shift, Key, Navigate };
+
+enum class PadDirection : std::uint8_t { Up, Down, Left, Right };
 
 /// A button's meaning in a context (ui::KeyContext::General applies where no other does), with
 /// Shift held (`shift`, the left shoulder) or without.
@@ -59,11 +62,12 @@ struct PadBinding {
 
 /// What a button change asks of the platform layer.
 struct PadOutput {
-    enum class Kind : std::uint8_t { MouseDown, MouseUp, ShiftDown, ShiftUp, Key };
+    enum class Kind : std::uint8_t { MouseDown, MouseUp, ShiftDown, ShiftUp, Key, Navigate };
     Kind kind = Kind::Key;
     bool right = false;                            ///< MouseDown, MouseUp: the right button
     std::uint8_t clicks = 1;                       ///< MouseDown: 2 for a double click
     ui::KeyAction action = ui::KeyAction::Cancel;  ///< Key
+    PadDirection direction = PadDirection::Up;     ///< Navigate
 };
 
 /// The pointer's move in whole pixels and the map's scrolling (each -1..1) of a frame.
@@ -79,9 +83,10 @@ public:
     explicit GamepadMapper(std::vector<PadBinding> bindings = default_pad_bindings());
 
     /// A button went down or up at `now_ms` while the game is in `context`. A button's release
-    /// lets go of what its press held (a mouse button, Shift), whatever the context is by then.
+    /// lets go of what its press held (a mouse button, Shift), whatever the context is by then. In
+    /// a menu or a window that takes the input (`menu`), the D-pad moves between its buttons.
     [[nodiscard]] std::vector<PadOutput> button(PadButton button, bool down, ui::KeyContext context,
-                                                std::uint64_t now_ms);
+                                                std::uint64_t now_ms, bool menu = false);
     /// A stick's position (each axis -1..1, down and right positive).
     void stick(bool right, double x, double y) noexcept;
     /// A trigger's position (0..1): a button once pulled more than half, let go below a third.
@@ -112,6 +117,12 @@ private:
     std::uint8_t m_clicks = 0;
     std::int32_t m_shift_held = 0;  ///< buttons holding Shift
 };
+
+/// Where the D-pad sends the pointer at (x, y): the middle of the nearest target in `direction`
+/// (sideways counting twice), none under the pointer; nothing when there is none that way.
+[[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> pad_navigate(std::int32_t x, std::int32_t y,
+                                                                                PadDirection direction,
+                                                                                const std::vector<ui::Rect>& targets);
 
 /// A stick's position past the dead zone (a radius of 0.15), scaled back to 0..1.
 [[nodiscard]] std::pair<double, double> pad_dead_zone(double x, double y) noexcept;

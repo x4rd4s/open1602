@@ -24,6 +24,7 @@
 #include "o1602/ui/build_menu.hpp"
 #include "o1602/ui/form.hpp"
 #include "o1602/ui/localization.hpp"
+#include "o1602/ui/pointer_targets.hpp"
 
 namespace o1602::app {
 
@@ -708,6 +709,10 @@ void MapInput::scroll_with_keys(std::uint32_t delta_ms) {
     }
 }
 
+bool MapInput::window_takes_input() const noexcept {
+    return m_hud != nullptr && (m_hud->menu_active() || m_hud->modal());
+}
+
 void MapInput::scroll_with_pad(double x, double y, std::uint32_t delta_ms) {
     if ((x == 0.0 && y == 0.0) || (m_hud && (m_hud->menu_active() || m_hud->modal() || m_hud->typing()))) {
         return;
@@ -1248,6 +1253,8 @@ void MapInput::handle_event(const SDL_Event& event) {
             }
             break;
         case SDL_EVENT_MOUSE_MOTION:
+            ui::begin_pointer_targets(static_cast<std::int32_t>(event.motion.x),
+                                      static_cast<std::int32_t>(event.motion.y));
             m_mouse_x = static_cast<double>(event.motion.x);
             m_mouse_y = static_cast<double>(event.motion.y);
             if (m_hud) {

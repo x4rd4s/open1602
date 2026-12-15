@@ -6,6 +6,8 @@
 #include <string_view>
 #include <utility>
 
+#include "o1602/ui/pointer_targets.hpp"
+
 namespace o1602::ui {
 
 namespace {
@@ -336,6 +338,14 @@ std::optional<Form::Id> Form::hit(std::int32_t x, std::int32_t y, MouseButton bu
 }
 
 std::optional<Form::Id> Form::mouse(std::int32_t x, std::int32_t y, bool down, MouseButton button) {
+    for (const Widget& w : m_widgets) {
+        if (w.id >= 0 && w.enabled) {
+            add_pointer_target(
+                x, y,
+                Rect{static_cast<std::int32_t>(w.rect.x * m_scale), static_cast<std::int32_t>(w.rect.y * m_scale),
+                     static_cast<std::int32_t>(w.rect.w * m_scale), static_cast<std::int32_t>(w.rect.h * m_scale)});
+        }
+    }
     m_hovered = hit(x, y, MouseButton::Left);
     m_released = false;
     if (m_pressed && button != m_pressed_with) {

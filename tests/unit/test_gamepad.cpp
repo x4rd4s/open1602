@@ -7,6 +7,9 @@
 #include "../test_framework.hpp"
 #include "gamepad.hpp"
 
+#include "o1602/ui/form.hpp"
+#include "o1602/ui/pointer_targets.hpp"
+
 using namespace o1602;
 using app::PadButton;
 using app::PadOutput;
@@ -70,8 +73,7 @@ TEST_CASE("gamepad: the right shoulder turns the view, while building the buildi
     CHECK(key(PadButton::RightShoulder, KeyContext::Building) == KeyAction::RotateBuildingBack);
     CHECK(key(PadButton::RightShoulder, KeyContext::General) == KeyAction::RotateViewLeft);
     CHECK(key(PadButton::Back, KeyContext::General) == KeyAction::Help);
-    CHECK(key(PadButton::DpadUp, KeyContext::General) ==
-          KeyAction::GoodsStatistics);  // no Shift binding: the plain one
+    CHECK(key(PadButton::Y, KeyContext::General) == KeyAction::ModeBuild);  // no Shift binding: the plain one
     out = pad.button(PadButton::LeftShoulder, false, KeyContext::General, 0);
     REQUIRE(out.size() == 1);
     CHECK(out[0].kind == PadOutput::Kind::ShiftUp);
@@ -138,4 +140,55 @@ TEST_CASE("gamepad: a controller gone lets go of everything it held") {
     const app::PadMotion m = pad.frame(100, 720);
     CHECK(m.pointer_dx == 0);
     CHECK(m.pointer_dy == 0);
+}
+
+TEST_CASE("gamepad: the D-pad moves between buttons in a menu, with LB also in the game") {
+    app::GamepadMapper pad;
+    auto out = pad.button(PadButton::DpadDown, true, KeyContext::General, 0, true);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].kind == PadOutput::Kind::Navigate);
+    CHECK(out[0].direction == app::PadDirection::Down);
+    (void)pad.button(PadButton::DpadDown, false, KeyContext::General, 0, true);
+    out = pad.button(PadButton::DpadDown, true, KeyContext::General, 0, false);  // the game: a window's key
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].kind == PadOutput::Kind::Key);
+    CHECK(out[0].action == KeyAction::ModeMilitary);
+    (void)pad.button(PadButton::DpadDown, false, KeyContext::General, 0);
+    (void)pad.button(PadButton::LeftShoulder, true, KeyContext::General, 0);
+    out = pad.button(PadButton::DpadLeft, true, KeyContext::Units, 0);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].kind == PadOutput::Kind::Navigate);
+    CHECK(out[0].direction == app::PadDirection::Left);
+}
+
+TEST_CASE("gamepad: the D-pad takes the pointer to the nearest button that way") {
+    // Three buttons in a column, one beside the middle one.
+    const std::vector<ui::Rect> buttons{
+        {100, 100, 200, 40}, {100, 160, 200, 40}, {100, 220, 200, 40}, {400, 160, 100, 40}};
+    using app::PadDirection;
+    // The pointer on the middle button.
+    CHECK((app::pad_navigate(200, 180, PadDirection::Down, buttons) == std::pair{200, 240}));
+    CHECK((app::pad_navigate(200, 180, PadDirection::Up, buttons) == std::pair{200, 120}));
+    CHECK((app::pad_navigate(200, 180, PadDirection::Right, buttons) == std::pair{450, 180}));
+    CHECK(!app::pad_navigate(200, 180, PadDirection::Left, buttons));
+    // From the one beside, left goes to the nearest in its row rather than one above or below.
+    CHECK((app::pad_navigate(450, 180, PadDirection::Left, buttons) == std::pair{200, 180}));
+    CHECK(!app::pad_navigate(0, 0, PadDirection::Up, buttons));
+    CHECK(!app::pad_navigate(0, 0, PadDirection::Down, {}));
+}
+
+TEST_CASE("gamepad: a form's buttons as targets on the screen, from the mouse's place in its region") {
+    ui::Form form;
+    form.set_scale(2.0);
+    form.button(1, ui::Rect{10, 20, 30, 10}, "OK");
+    form.button(2, ui::Rect{50, 20, 30, 10}, "Off", false);  // disabled: no target
+    form.label(ui::Rect{0, 0, 100, 10}, "Title");            // no id: no target
+    // The form's region starts at (300, 200) on the screen; the mouse is at (310, 205) there.
+    ui::begin_pointer_targets(310, 205);
+    (void)form.mouse(10, 5, false);
+    (void)form.mouse(10, 5, false);  // seen twice: once in the list
+    REQUIRE(ui::pointer_targets().size() == 1);
+    CHECK((ui::pointer_targets()[0] == ui::Rect{320, 240, 60, 20}));
+    ui::begin_pointer_targets(0, 0);
+    CHECK(ui::pointer_targets().empty());
 }
