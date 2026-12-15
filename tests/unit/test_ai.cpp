@@ -399,6 +399,97 @@ TEST_CASE("ai: an improved computer upgrades its shipyard after its home city ch
     }
 }
 
+TEST_CASE("ai: an improved computer's shipyard keeps off its roads, the original's builds over them") {
+    for (const bool classic : {false, true}) {
+        struct {
+            assets::BuildingTable buildings;
+            assets::FigureTable figures = make_figures();
+            sim::World world{120, 150};
+        } g;
+        g.buildings = make_buildings(
+            "  @Nummer: 13\n  Id: 22115\n  Kind: 36\n  Gfx: 40\n  Size: 2, 3\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 14\n    Radius: 60\n    Figurnr: 80\n  EndObj\n"
+            "  Objekt: HAUS_BAUKOST\n    Money: 100\n  EndObj\n");
+        g.figures = make_figures("  Nummer: 80\n  Blocknr: 3\n  Speed: 300\n  Speedtyp: 2\n  Rotate: 8\n  Gfx: 496\n");
+        // An island 40 x 60: ground, a beach facing east (column 36), sea beyond; all of it the
+        // computer's city. A road along the beach (column 35, rows 8..40), the only way to a mine,
+        // and a spur ending two tiles short of the beach (row 50).
+        sim::IslandMap map(40, 60);
+        for (std::int32_t y = 0; y < 60; ++y) {
+            for (std::int32_t x = 0; x < 40; ++x) {
+                const std::uint32_t id = x > 36 ? kSea : x == 36 ? kBeach : kGround;
+                REQUIRE(map.place(*g.buildings.by_id(id), x, y, id == kBeach ? 3 : 0, 0).ok());
+            }
+        }
+        map.capture_ground();
+        for (std::uint32_t y = 0; y < 60; ++y) {
+            for (std::uint32_t x = 0; x < 40; ++x) {
+                map.set_city(x, y, 0, kComputer);
+            }
+        }
+        std::vector<std::pair<std::int32_t, std::int32_t>> road;
+        for (std::int32_t y = 8; y <= 40; ++y) {
+            road.emplace_back(35, y);
+        }
+        for (std::int32_t x = 20; x <= 33; ++x) {
+            road.emplace_back(x, 50);
+        }
+        for (const auto& [x, y] : road) {
+            REQUIRE(map.place(*g.buildings.by_id(20401), x, y, 0, 0, kComputer, 0).ok());
+        }
+        sim::WorldIsland island{assets::IslandHeader{}, std::move(map), 30, 20};
+        island.header.width = 40;
+        island.header.height = 60;
+        REQUIRE(g.world.add_island(std::move(island)).ok());
+        std::vector<sim::Player> players(4);
+        players[kHuman].role = sim::PlayerRole::Human;
+        players[kComputer].role = sim::PlayerRole::Computer;
+        players[kComputer].money = 10000;
+        sim::make_neutral(players[kTrader], sim::faction::kTrader);
+        sim::make_neutral(players[kNatives], sim::faction::kNatives);
+        g.world.set_players(players);
+        sim::City c;
+        c.island = 0;
+        c.owner = kComputer;
+        g.world.add_city(c);
+        REQUIRE(g.world.island(0).map.place(*g.buildings.by_id(kKontor), 35, 2, 3, 0, kComputer, 0).ok());
+        g.world.city(0, 0)->warehouse_x = 35;
+        g.world.city(0, 0)->warehouse_y = 2;
+        sim::Balance balance = g.world.balance();
+        balance.computer_orders = {{sim::ComputerList::Aristocrats2, {{sim::ComputerNeed::Kind::Shipyard}}}};
+        g.world.set_balance(balance);
+        sim::Rules rules;
+        rules.bugs.classic_ai = classic;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        sim::ai::State state;
+        state.initialised = true;
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.cities = p.surveyed = 1;
+        p.has_city = true;
+        p.home_valid = true;
+        p.stack = {sim::ai::kDevelop, sim::ai::kLayout};
+        p.budget = 1;
+        sim::ai::CityPlan plan;
+        plan.stage = sim::ai::stage::kAristocrats2;
+        plan.slots[sim::ai::kSlotWebstube].count = 1;
+        p.plans.push_back(plan);
+        state.players.push_back(p);
+        sim::ai::Engine engine(s, state);
+        for (std::uint32_t t = 0; t < 2000 && !state.players.front().yard_valid; t += 10) {
+            engine.tick(10);
+        }
+        const auto& after = state.players.front();
+        REQUIRE(after.yard_valid);
+        std::size_t lost = 0;
+        for (const auto& [x, y] : road) {
+            const auto t = sim::building_at(g.world, g.buildings, 0, {x, y});
+            lost += !t || t->type == nullptr || t->type->kind != assets::kind::kRoad ? 1U : 0U;
+        }
+        CHECK((lost != 0) == classic);
+    }
+}
+
 TEST_CASE("ai: a computer founds its first city on the island the scenario chose, the search passes it over") {
     // A small island of some 800 tiles of land: the search wants 1800 and takes the large one;
     // chosen by the scenario, the computer founds on it. The choice is spent then.
