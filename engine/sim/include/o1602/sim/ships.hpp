@@ -245,6 +245,11 @@ struct TradeSlots {
 bool apply_trade_setting(const World& world, const assets::BuildingTable& buildings, City& city,
                          const TradeSetting& setting, std::uint32_t room);
 
+/// What the Kontor of `city` takes of `ware` from another player's ship now, in 1/32 t: up to its
+/// buy limit and storage room and no more than its owner can pay at its price (natives pay in
+/// goodwill); in whole tons. The trade window greys the sell arrow on 0.
+[[nodiscard]] std::uint32_t kontor_buys(const World& world, const City& city, std::uint8_t ware);
+
 /// The offer of a native village, as a new game gives it: it sells tobacco goods (north) or
 /// spices (south) and buys alcohol and cloth up to 10 t, all for goodwill; every other ware off.
 void native_village_offer(const World& world, const WorldIsland& island, City& village);

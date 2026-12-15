@@ -1814,3 +1814,32 @@ TEST_CASE("ships: a ship sent onto the tile of another one does not stop on top 
     const sim::Ship* s = sea.world.ship(coming);
     CHECK(!(s->x == 60 && s->y == 30));
 }
+
+TEST_CASE("ships: a foreign Kontor takes only what its owner can pay; the sell arrow shows it") {
+    Sea sea(true);
+    sim::City& city = *sea.world.city(0, 0);
+    city.owner = 1;  // the computer's Kontor
+    sea.world.diplomacy().relation(0, 1).trade = sim::Treaty::Signed;
+    sea.world.diplomacy().relation(1, 0).trade = sim::Treaty::Signed;
+    sim::Fleet fleet(sea.world, sea.buildings, sea.figures, sea.rules);
+    REQUIRE(
+        fleet.set_trade(sim::TradeSetting{1, 0, 0, kWood, sim::TradeSetting::Mode::Buy, std::uint16_t{20}, 10 * kTon}));
+    sim::Ship& ship = sea.add(38, 25);
+    const std::uint32_t id = ship.id;
+    ship.cargo[0] = sim::CargoSlot{kWood, 10 * kTon, 0};
+    sim::Player& computer = *sea.world.player(1);
+
+    computer.money = 19;  // not even 1 t at 20 gold
+    CHECK(sim::kontor_buys(sea.world, city, kWood) == 0);
+    CHECK(fleet.transfer(sim::CargoTransfer{0, id, kWood, false, 10 * kTon}) == 0);
+    computer.money = -500;
+    CHECK(sim::kontor_buys(sea.world, city, kWood) == 0);
+
+    computer.money = 70;  // 3 t
+    CHECK(sim::kontor_buys(sea.world, city, kWood) == 3 * kTon);
+    CHECK(fleet.transfer(sim::CargoTransfer{0, id, kWood, false, 10 * kTon}) == 3 * kTon);
+    CHECK(computer.money == 10);
+
+    computer.money = 10000;  // then the limit counts
+    CHECK(sim::kontor_buys(sea.world, city, kWood) == 7 * kTon);
+}

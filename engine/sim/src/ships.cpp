@@ -2118,6 +2118,21 @@ bool apply_trade_setting(const World& world, const assets::BuildingTable& buildi
     return false;
 }
 
+std::uint32_t kontor_buys(const World& world, const City& city, std::uint8_t ware) {
+    const City::Trade* t = city.trade_of(ware);
+    if (t == nullptr || !t->buy) {
+        return 0;
+    }
+    // Up to the limit and never above the storage room, as Fleet::move_goods takes it.
+    std::int64_t n = std::min<std::int64_t>(std::int64_t{t->limit} - city.stock(ware) + city.reserved_of(ware),
+                                            city.free_space(ware));
+    const Player* owner = world.player(city.owner);
+    if (owner != nullptr && t->buy_price != 0 && world.behaviour(*owner) != FactionBehaviour::Natives) {
+        n = std::min<std::int64_t>(n, std::max<std::int64_t>(0, owner->money) * kTon / t->buy_price);
+    }
+    return n < kTon ? 0 : static_cast<std::uint32_t>(n - n % kTon);  // whole tons
+}
+
 void native_village_offer(const World& world, const WorldIsland& island, City& village) {
     // A native village sells tobacco goods (north) or spices (south) and buys alcohol and cloth
     // up to 10 t, all for goodwill instead of gold; everything else is off.
