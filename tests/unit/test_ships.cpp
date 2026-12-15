@@ -665,6 +665,30 @@ TEST_CASE("ships: the free trader buys cheap goods and comes back with tools") {
     CHECK(sea.world.players()[4].money == 0);  // his own money never changes
 }
 
+TEST_CASE("ships: the free trader leaves an improved computer gold for the players' sales") {
+    const auto tools_bought = [](sim::PlayerRole role, bool classic, std::int32_t money) {
+        Sea sea(true);
+        sim::Player& player = *sea.world.player(0);
+        player.role = role;
+        player.money = money;
+        sea.rules.bugs.classic_ai = classic;
+        sim::City& city = *sea.world.city(0, 0);
+        city.trade[kTools] = sim::City::Trade{false, true, 0, 120, 0, 20 * kTon};  // buys tools at 120
+        sim::Ship& trader = sea.add(30, 25, 29, 4);
+        trader.trader = true;
+        trader.trader_goods.resize(25);
+        trader.trader_goods[kTools] = sim::TraderGood{70, 0, 4 * kTon};
+        sea.rules.trader_reach = sim::TraderReach::Original;
+        sim::Fleet fleet(sea.world, sea.buildings, sea.figures, sea.rules);
+        run(fleet, sea.world, 30000);
+        return city.goods[kTools] / kTon;
+    };
+    const auto money = static_cast<std::int32_t>(sim::kComputerTradeReserve) + 2 * 120;
+    CHECK(tools_bought(sim::PlayerRole::Computer, false, money) == 2);  // keeps the reserve
+    CHECK(tools_bought(sim::PlayerRole::Computer, true, money) == 4);   // the original's computers do not
+    CHECK(tools_bought(sim::PlayerRole::Human, false, 4 * 120) == 4);   // nor do humans
+}
+
 TEST_CASE("ships: at the only Kontor of the world the free trader sails out and comes back") {
     Sea sea(true);
     sim::City& city = *sea.world.city(0, 0);

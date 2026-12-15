@@ -621,6 +621,9 @@ private:
     [[nodiscard]] std::uint32_t trader_buy_amount(const Ship& ship, const City& city, std::uint8_t ware) const;
     [[nodiscard]] std::uint32_t trader_sell_amount(const Ship& ship, const City& city, std::uint8_t ware) const;
     void spawn_trader();
+    /// The gold `p` may pay for goods bought from the free trader or with its own ships: an
+    /// improved computer's less kComputerTradeReserve.
+    [[nodiscard]] std::int64_t trade_money(const Player& p) const;
 
     // Shipyards (shipyards.cpp)
     void yards_tick(std::uint32_t dt_ms);

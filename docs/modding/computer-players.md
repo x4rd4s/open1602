@@ -972,6 +972,9 @@ Only the original's computers (`classic_ai`, computer opponents "as in the origi
 from nowhere. Improved computers live from their taxes and trade, as a player does: no steady money,
 no founding money or bricks, no subsidy, droughts as long as on a player's island, and no small
 veins of ore kept for them.
+So that a player can still sell to their Kontors, an improved computer keeps 1000 gold that the
+free trader and its own ships' purchases do not touch; a player's ship selling to its Kontor is paid
+from all of its gold.
 
 The original gives its computer players money and goods on every difficulty: steady money while
 they are poor, money and bricks for a new city, and money, wood, tools, food and bricks while they are

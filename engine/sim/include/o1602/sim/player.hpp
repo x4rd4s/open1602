@@ -276,6 +276,11 @@ constexpr void make_neutral(Player& player, FactionId faction) noexcept {
                                                 : PlayerStatus::Playing;
 }
 
+/// Open1602: the gold an improved computer (not Rules::bugs.classic_ai) keeps from the free trader
+/// and from its own ships' purchases, so that a player can still sell to its Kontors; the original's
+/// computers get gold topped up instead (steady money) and never run dry.
+inline constexpr std::int64_t kComputerTradeReserve = 1000;
+
 /// Money a player gets from or pays for a trade with a Kontor: it
 /// counts in the trade statistics, unlike taxes, costs or tributes.
 /// Money after adding `value`, held within the range of the original's 32-bit field.

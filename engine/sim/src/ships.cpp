@@ -1852,7 +1852,7 @@ std::uint32_t Fleet::move_goods(Ship& ship, City& city, std::uint8_t ware, bool 
             Player* buyer = m_world->player(ship.owner);
             if (buyer != nullptr && ship.owner != city.owner) {
                 // Routes check the money too (the original only in the window, S-074).
-                const std::int64_t money = std::max<std::int64_t>(0, buyer->money);
+                const std::int64_t money = trade_money(*buyer);
                 const auto affordable = static_cast<std::uint32_t>(std::min<std::int64_t>(n, money * kTon / price));
                 n = affordable - affordable % kTon;
                 if (n == 0) {
