@@ -119,6 +119,23 @@ TEST_CASE("windows: the blue panes of a sunlit side are windows, a blue awning i
     CHECK(s.at(ids, 13, 3) == 0);
 }
 
+TEST_CASE("windows: the dark glass rules take no half grey gap at a roof's edge, a black pane they do") {
+    Sprite s(24, 16);
+    s.wall(0, 0, 24, 16);
+    s.pane(3, 6, 2, 3);               // a window: black, in the wall
+    s.pane(10, 5, 3, 2);              // a gap: half black ...
+    s.fill(10, 7, 3, 2, 18, 18, 18);  // ... half dark grey
+    s.fill(9, 6, 1, 2, 21, 15, 10);   // and beside it dark wood, no wall
+    std::uint16_t count = 0;
+    render::find_windows(s.rgba, s.width, s.height, render::WindowRules{}, count);
+    CHECK(count == 2);
+    const auto ids = render::find_windows(s.rgba, s.width, s.height, render::dark_glass_rules({}), count);
+    CHECK(count == 1);
+    CHECK(s.at(ids, 3, 6) == 1);
+    CHECK(s.at(ids, 11, 5) == 0);
+    CHECK(!render::dark_glass_rules({}).blue_glass);
+}
+
 TEST_CASE("windows: a pane cut by the sprite's edge is still one") {
     Sprite s(12, 10);
     s.wall(0, 0, 12, 10);

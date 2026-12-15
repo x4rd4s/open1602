@@ -186,6 +186,10 @@ std::vector<std::uint16_t> find_windows(std::span<const std::uint8_t> rgba, std:
         if (around == 0 || static_cast<float>(wall) < rules.min_wall_share * static_cast<float>(around)) {
             continue;  // in a shadow or among more dark pixels: no window
         }
+        if (!sunlit && static_cast<float>(wall) < rules.full_wall_share * static_cast<float>(around) &&
+            static_cast<float>(black) < rules.min_black_share * static_cast<float>(pane.size())) {
+            continue;  // a dark gap at a roof's edge, half in the wall
+        }
         ++count;
         for (const std::size_t p : pane) {
             out[p] = count;
@@ -278,8 +282,7 @@ WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& 
         scale = 1;
     }
     m_halo = (kHalo + scale - 1) / scale;
-    WindowRules dark_rules = rules;
-    dark_rules.blue_glass = false;
+    const WindowRules dark_rules = dark_glass_rules(rules);
     const auto in = [](const Ranges& ranges, std::uint32_t sprite) {
         return std::any_of(ranges.begin(), ranges.end(), [&](const auto& r) {
             return sprite >= r.first && std::uint64_t{sprite} < std::uint64_t{r.first} + r.second;
@@ -544,8 +547,16 @@ std::vector<std::pair<std::uint32_t, std::uint32_t>> lit_sprites(const assets::B
 
 std::vector<std::pair<std::uint32_t, std::uint32_t>> dark_glass_sprites(const assets::BuildingTable& buildings) {
     return building_sprite_ranges(buildings, [](const assets::BuildingType& b) {
-        return lit_at_night(b) && (b.prod_kind == assets::prod::kMarket || b.prod_kind == assets::prod::kTower);
+        return lit_at_night(b) && (b.prod_kind == assets::prod::kMarket || b.prod_kind == assets::prod::kTower ||
+                                   b.prod_kind == assets::prod::kWorkshop);
     });
+}
+
+WindowRules dark_glass_rules(WindowRules rules) noexcept {
+    rules.blue_glass = false;
+    rules.full_wall_share = 0.96F;
+    rules.min_area = 6;
+    return rules;
 }
 
 }  // namespace o1602::render

@@ -27,7 +27,11 @@ struct WindowRules {
     float min_wall_share = 0.75F;       ///< and most of the pixels around it are wall, not more glass or shadow
     float max_black_value = 0.035F;     ///< the black core of dark glass (HSV value)
     std::uint32_t min_black = 4;        ///< dark glass has this many core pixels: slate gaps are dark grey-blue
-    std::uint32_t min_area = 4;         ///< pixels of one pane
+    /// Dark glass with less wall around it than this share is mostly black core (min_black_share): the
+    /// dark gaps at the edges of roofs and gables are partly grey. 0: no such check (dark_glass_rules).
+    float full_wall_share = 0.0F;
+    float min_black_share = 0.8F;
+    std::uint32_t min_area = 4;  ///< pixels of one pane
     std::uint32_t max_area = 40;
     std::uint32_t min_side = 2;   ///< its width and height at least
     std::uint32_t max_side = 12;  ///< and at most
@@ -56,10 +60,14 @@ struct WindowRules {
 /// sprite, count) like nature_sprites.
 [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> lit_sprites(const assets::BuildingTable& buildings);
 
-/// The lit sprites whose blue is no glass (WindowRules::blue_glass): the markets' awnings and the
-/// towers' banners and roofs.
+/// The lit sprites whose blue is no glass (WindowRules::blue_glass): the markets' awnings, the
+/// towers' banners and roofs and the workshops' painted walls. They take dark_glass_rules.
 [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> dark_glass_sprites(
     const assets::BuildingTable& buildings);
+
+/// The rules for the dark glass sprites: no blue glass, and the many dark gaps at the edges of
+/// their roofs and gables (the workshops') are no windows.
+[[nodiscard]] WindowRules dark_glass_rules(WindowRules rules) noexcept;
 
 /// Where the lit windows of a terrain sprite lie in the atlas: the first of its kWindowVariants
 /// pictures and their place relative to the sprite (x from its left, y from its bottom, both
