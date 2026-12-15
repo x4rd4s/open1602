@@ -73,6 +73,10 @@ struct GraphicsOptions {
     std::vector<std::pair<std::uint32_t, std::uint32_t>> forest_sprites{};
     /// The docks among them (dock_sprites): in winter in pictures of their own (DockSnowSource).
     std::vector<std::pair<std::uint32_t, std::uint32_t>> dock_sprites{};
+    /// The roads and squares among them (road_sprites): no snow on roofs.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> road_sprites{};
+    /// The walls among them (wall_sprites): snow only on their tops.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> wall_sprites{};
     /// The sprites of the buildings lit at night (lit_sprites): their lit windows join the atlas
     /// (WorldGraphics::window_lights), found in the summer colours.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> lit_sprites{};

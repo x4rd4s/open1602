@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdlib>
+#include <tuple>
 #include <utility>
 
 #include "ai_engine.hpp"
@@ -433,6 +434,40 @@ bool Engine::pirate_threat(bool at_nest, std::int32_t distance) noexcept {
     // a ship held near the nest kept its white flag for good.
     constexpr std::int32_t kPirateNear = 24;  // tiles
     return !at_nest && distance <= kPirateNear;
+}
+
+Ship* Engine::raid_transport(AiPlayer& p, std::uint32_t ready) {
+    // A full party comes first. Otherwise preserve supply and scouting before gaining
+    // a third seat. Neither job yields until a raid can board.
+    Ship* best = nullptr;
+    std::tuple<bool, bool, bool, bool, std::uint32_t, std::uint32_t> most{};
+    for (Ship* s : own_ships(p)) {
+        if (s->held || s->repairing || s->for_sale || !healthy(*s) || s->id == p.settle.ship ||
+            s->id == p.settle.plan_ship || carries_goods(*s)) {
+            continue;
+        }
+        const auto it = std::ranges::find(p.ships, s->id, &ShipNote::id);
+        static const ShipNote idle{};
+        const ShipNote& n = it == p.ships.end() ? idle : *it;
+        const bool supply = n.supply;
+        const bool scout = n.mission == 10;
+        const auto aboard = soldiers_aboard(*s);
+        if ((n.mission != 0 && !scout) || (supply && supply_run_urgent(p, *s)) ||
+            (!supply && !n.patrol && (s->route.active || (!scout && ship_moving(*s) && aboard == 0)))) {
+            continue;
+        }
+        const auto capacity = aboard + free_holds(*s);
+        if (capacity < kRaidParty || ((scout || supply) && (ready < kRaidParty || aboard != 0))) {
+            continue;
+        }
+        const auto fit = std::min({capacity, ready + aboard, kExpedition});
+        const auto score = std::tuple{fit >= kRaidParty, fit == kExpedition, !supply, !scout, fit, aboard};
+        if (!best || score > most) {
+            best = s;
+            most = score;
+        }
+    }
+    return best;
 }
 
 void Engine::guard_idle_ship(AiPlayer& p, bool healthy) {

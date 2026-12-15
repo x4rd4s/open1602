@@ -171,11 +171,16 @@ std::uint32_t Fleet::trader_sell_amount(const Ship& ship, const City& city, std:
         return 0;
     }
     const Player* owner = m_world->player(city.owner);
-    const std::int64_t money = owner != nullptr ? std::max<std::int64_t>(0, owner->money) : 0;
+    const std::int64_t money = owner != nullptr ? trade_money(*owner) : 0;
     if (std::int64_t{t->buy_price} * want / kTon > money) {
         want = static_cast<std::uint32_t>(money * kTon / t->buy_price);
     }
     return want;
+}
+
+std::int64_t Fleet::trade_money(const Player& p) const {
+    const bool keeps = p.role == PlayerRole::Computer && !m_rules->bugs.classic_ai;
+    return std::max<std::int64_t>(0, std::int64_t{p.money} - (keeps ? kComputerTradeReserve : 0));
 }
 
 void Fleet::trader_leave(Ship& ship) {

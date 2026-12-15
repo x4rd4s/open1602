@@ -665,6 +665,30 @@ TEST_CASE("ships: the free trader buys cheap goods and comes back with tools") {
     CHECK(sea.world.players()[4].money == 0);  // his own money never changes
 }
 
+TEST_CASE("ships: the free trader leaves an improved computer gold for the players' sales") {
+    const auto tools_bought = [](sim::PlayerRole role, bool classic, std::int32_t money) {
+        Sea sea(true);
+        sim::Player& player = *sea.world.player(0);
+        player.role = role;
+        player.money = money;
+        sea.rules.bugs.classic_ai = classic;
+        sim::City& city = *sea.world.city(0, 0);
+        city.trade[kTools] = sim::City::Trade{false, true, 0, 120, 0, 20 * kTon};  // buys tools at 120
+        sim::Ship& trader = sea.add(30, 25, 29, 4);
+        trader.trader = true;
+        trader.trader_goods.resize(25);
+        trader.trader_goods[kTools] = sim::TraderGood{70, 0, 4 * kTon};
+        sea.rules.trader_reach = sim::TraderReach::Original;
+        sim::Fleet fleet(sea.world, sea.buildings, sea.figures, sea.rules);
+        run(fleet, sea.world, 30000);
+        return city.goods[kTools] / kTon;
+    };
+    const auto money = static_cast<std::int32_t>(sim::kComputerTradeReserve) + 2 * 120;
+    CHECK(tools_bought(sim::PlayerRole::Computer, false, money) == 2);  // keeps the reserve
+    CHECK(tools_bought(sim::PlayerRole::Computer, true, money) == 4);   // the original's computers do not
+    CHECK(tools_bought(sim::PlayerRole::Human, false, 4 * 120) == 4);   // nor do humans
+}
+
 TEST_CASE("ships: at the only Kontor of the world the free trader sails out and comes back") {
     Sea sea(true);
     sim::City& city = *sea.world.city(0, 0);
@@ -1813,4 +1837,33 @@ TEST_CASE("ships: a ship sent onto the tile of another one does not stop on top 
     run(fleet, sea.world, 60000);
     const sim::Ship* s = sea.world.ship(coming);
     CHECK(!(s->x == 60 && s->y == 30));
+}
+
+TEST_CASE("ships: a foreign Kontor takes only what its owner can pay; the sell arrow shows it") {
+    Sea sea(true);
+    sim::City& city = *sea.world.city(0, 0);
+    city.owner = 1;  // the computer's Kontor
+    sea.world.diplomacy().relation(0, 1).trade = sim::Treaty::Signed;
+    sea.world.diplomacy().relation(1, 0).trade = sim::Treaty::Signed;
+    sim::Fleet fleet(sea.world, sea.buildings, sea.figures, sea.rules);
+    REQUIRE(
+        fleet.set_trade(sim::TradeSetting{1, 0, 0, kWood, sim::TradeSetting::Mode::Buy, std::uint16_t{20}, 10 * kTon}));
+    sim::Ship& ship = sea.add(38, 25);
+    const std::uint32_t id = ship.id;
+    ship.cargo[0] = sim::CargoSlot{kWood, 10 * kTon, 0};
+    sim::Player& computer = *sea.world.player(1);
+
+    computer.money = 19;  // not even 1 t at 20 gold
+    CHECK(sim::kontor_buys(sea.world, city, kWood) == 0);
+    CHECK(fleet.transfer(sim::CargoTransfer{0, id, kWood, false, 10 * kTon}) == 0);
+    computer.money = -500;
+    CHECK(sim::kontor_buys(sea.world, city, kWood) == 0);
+
+    computer.money = 70;  // 3 t
+    CHECK(sim::kontor_buys(sea.world, city, kWood) == 3 * kTon);
+    CHECK(fleet.transfer(sim::CargoTransfer{0, id, kWood, false, 10 * kTon}) == 3 * kTon);
+    CHECK(computer.money == 10);
+
+    computer.money = 10000;  // then the limit counts
+    CHECK(sim::kontor_buys(sea.world, city, kWood) == 7 * kTon);
 }

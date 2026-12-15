@@ -873,6 +873,112 @@ TEST_CASE("ai military: soldiers defend their own city before they go for an ene
     CHECK(a.soldiers(kHuman).empty());
 }
 
+TEST_CASE("ai military: routine guards leave four at a boarding port without a castle") {
+    Island a;
+    a.build(kKontor, 10, 8, kComputer, 0);
+    a.claim(0, 0, 30, 19, kComputer, 0);
+    a.build(kMarket, 24, 5, kComputer, 0);
+    a.world.city(0, 0)->inhabitants = {200};
+    for (int i = 0; i < 6; ++i) {
+        a.add(kComputer, 40 + i, 40);
+        a.world.soldiers().back().target = sim::Target::spot(41, 37);
+    }
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p;
+    p.player = kComputer;
+    p.home_valid = true;
+    p.max_stage = sim::ai::stage::kMain;
+    p.strategy.character = sim::ai::character::kAggressor;
+    p.plans.emplace_back();
+    p.plans.front().slots[sim::ai::kSlotMarket].count = 1;
+    p.ships.emplace_back();
+    p.ships.front().mission = sim::ai::kMissionStage;
+    const auto at_post = [&] {
+        engine.recruit_for(p);
+        return std::ranges::count(a.world.soldiers(), sim::Target::spot(69, 31), &sim::Soldier::target);
+    };
+    CHECK(at_post() == 2);
+    p.ships.front().mission = 0;
+    CHECK(at_post() == 6);
+}
+
+TEST_CASE("ai military: an aggressor replaces its fourth soldier without a target or ship") {
+    Island a;
+    a.build(kKontor, 10, 8, kComputer, 0);
+    a.claim(0, 0, 30, 19, kComputer, 0);
+    a.build(kMarket, 3, 5, kComputer, 0);
+    a.build(kCastle, 20, 8, kComputer, 0);
+    a.world.city(0, 0)->inhabitants = {96};
+    for (int i = 0; i < 4; ++i) {
+        a.add(kComputer, 40 + i, 40);
+    }
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p;
+    p.player = kComputer;
+    p.home_valid = true;
+    p.max_stage = sim::ai::stage::kMain;
+    p.castle_island = 0;
+    p.castles.push_back({20, 8, 10, 8});
+    p.plans.emplace_back();
+    p.plans.front().slots[sim::ai::kSlotSwords].count = 1;
+    p.plans.front().slots[sim::ai::kSlotMarket].count = 1;
+    p.strategy.character = sim::ai::character::kAggressor;
+    engine.war_plan_for(p);
+    CHECK(!p.strategy.war_arming);
+
+    // One deployed elsewhere still counts towards the ordinary army target.
+    a.world.soldiers().back().island = 1;
+    a.world.player(kComputer)->scenario.flags = sim::scenario_flag::kPassive;
+    engine.war_plan_for(p);
+    CHECK(!p.strategy.war_arming);
+    a.world.player(kComputer)->scenario.flags = 0;
+    a.world.player(kComputer)->money = 500;
+    engine.war_plan_for(p);
+    CHECK(!p.strategy.war_arming);
+    p.settle.active = true;
+    a.world.player(kComputer)->money = static_cast<std::int32_t>(engine.reserved_for(p)) + 500;
+    engine.war_plan_for(p);
+    CHECK(!p.strategy.war_arming);
+    p.settle.active = false;
+    a.world.player(kComputer)->money = 20000;
+    a.world.set_time_ms(60'000);
+    p.strategy.war_ended_ms = 1;
+    engine.war_plan_for(p);
+    REQUIRE(p.strategy.war_arming);
+    const auto recruit = [&] {
+        p.castle_cursor = 2;
+        engine.recruit_for(p);
+    };
+    p.ships.emplace_back().mission = sim::ai::kMissionStage;
+    engine.war_plan_for(p);
+    CHECK(!p.strategy.war_arming);
+    recruit();
+    CHECK(a.world.cost_buildings().front().slots.empty());
+    p.ships.clear();
+    engine.war_plan_for(p);
+    REQUIRE(p.strategy.war_arming);
+    recruit();
+    auto& slots = a.world.cost_buildings().front().slots;
+    REQUIRE(slots.size() == 1);
+    CHECK(slots.front().training);
+    engine.war_plan_for(p);
+    CHECK(!p.strategy.war_arming);
+    slots.front().training = false;
+    a.world.city(0, 0)->inhabitants = {80};  // the trained fourth has filled the population cap
+    recruit();
+    CHECK(slots.empty());
+    REQUIRE(a.world.soldiers().size() == 5);
+    a.world.city(0, 0)->inhabitants = {96};
+    engine.war_plan_for(p);
+    CHECK(!p.strategy.war_arming);  // still walking to the port
+    recruit();
+    CHECK(slots.empty());
+}
+
 TEST_CASE("ai military: trained units leave the castle at once to meet intruders in the city") {
     // Feedback 19 (K6): with its army at its cap the recruiting kept the trained units inside, and
     // the defence used only soldiers already out, while enemy cavalry burnt the city.
@@ -927,7 +1033,8 @@ TEST_CASE("ai military: a computer keeps an army by its inhabitants with nobody 
 }
 
 TEST_CASE("ai military: a computer arms against the army of another computer at peace, short of its whole strength") {
-    const auto trained = [](bool rivals, bool seen = true) {
+    // Without the aggressor among the characters (Rules::aggressors): it is dealt to this computer.
+    const auto trained = [](bool rivals, bool seen = true, bool aggressors = false) {
         Island a;
         std::vector<sim::Player> players = a.world.players();
         players.push_back(players[kComputer]);  // a second computer, its army on the islet
@@ -952,6 +1059,7 @@ TEST_CASE("ai military: a computer arms against the army of another computer at 
         a.world.set_balance(balance);
         sim::Rules rules;
         rules.bugs.classic_ai = !rivals;
+        rules.aggressors = aggressors;
         sim::Simulation s(a.world, a.buildings, a.figures, rules);
         run(s, 15 * 60'000);
         return a.soldiers(kComputer).size();
@@ -965,6 +1073,8 @@ TEST_CASE("ai military: a computer arms against the army of another computer at 
     const std::size_t unseen = trained(true, false);
     CHECK(unseen < rivals);
     CHECK(unseen >= 8);
+    // The aggressor arms beyond it: 1.5 times the strongest rival's army of either role, by level.
+    CHECK(trained(true, true, true) > rivals);
 }
 
 TEST_CASE("ai military: soldiers ashore go for the enemy city they stand by before a natives' village") {

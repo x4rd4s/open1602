@@ -277,3 +277,11 @@ TEST_CASE("ai tables: a building the city has no use for comes down as the refun
     CHECK(worth_demolishing(5, 500, 0, false));
     CHECK(!worth_demolishing(1, 500, 0, false));
 }
+
+TEST_CASE("ai tables: the aggressor rests 30, 20, 15 and 10 minutes after a war, easiest to hardest") {
+    using o1602::sim::ai::kAggressorRestMinutes;
+    CHECK(kAggressorRestMinutes[0] == 30);
+    CHECK(kAggressorRestMinutes[1] == 20);
+    CHECK(kAggressorRestMinutes[2] == 15);
+    CHECK(kAggressorRestMinutes[3] == 10);
+}

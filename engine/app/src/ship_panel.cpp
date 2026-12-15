@@ -615,7 +615,7 @@ public:
             if (slot.ware == 0 || slot.amount == 0 || sim::is_soldier_ware(slot.ware)) {
                 return hold_text(h);
             }
-            const std::uint32_t wanted = buyable(*city, slot.ware);
+            const std::uint32_t wanted = sim::kontor_buys(c.world(), *city, slot.ware);
             const sim::City::Trade* t = city->trade_of(slot.ware);
             if (wanted == 0) {
                 return ui::format_text(c.text("GAME", t != nullptr && t->buy ? 67 : 68),
@@ -1349,17 +1349,6 @@ private:
         const std::int64_t n = std::int64_t{city.stock(w)} - t->keep - city.reserved_of(w);
         return n < 32 ? 0 : static_cast<std::uint32_t>(n);
     }
-    [[nodiscard]] static std::uint32_t buyable(const sim::City& city, std::uint8_t w) {
-        const sim::City::Trade* t = city.trade_of(w);
-        if (t == nullptr || !t->buy) {
-            return 0;
-        }
-        // Up to the limit and never above the storage room, as the simulation takes it.
-        const std::int64_t n =
-            std::min<std::int64_t>(std::int64_t{t->limit} - city.stock(w) + city.reserved_of(w), city.free_space(w));
-        return n < 32 ? 0 : static_cast<std::uint32_t>(n);
-    }
-
     void refresh_trade(const sim::Ship& ship, const Context&, const PanelContext& c) {
         const sim::City* city = m_city ? c.world().city(m_city->first, m_city->second) : nullptr;
         if (city == nullptr) {
@@ -1417,7 +1406,7 @@ private:
         }
         const auto h = static_cast<std::size_t>(m_hold);
         const std::uint8_t hw = h < ship.cargo.size() && ship.cargo[h].amount != 0 ? ship.cargo[h].ware : 0;
-        const bool wanted = c.world().goods().is_trade(hw) && buyable(*city, hw) >= 32;
+        const bool wanted = c.world().goods().is_trade(hw) && sim::kontor_buys(c.world(), *city, hw) >= 32;
         m_trade.set_visible(33114, wanted);
         m_trade.set_visible(33115, wanted && !natives);
         m_trade.set_visible(33116, wanted && !natives);

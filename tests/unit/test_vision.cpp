@@ -441,3 +441,57 @@ TEST_CASE("vision: explored + fog of war knows the whole map from the start, see
     CHECK(v.visible(s.world, 0, 10, 10));
     CHECK(!v.visible(s.world, 0, 90, 50));
 }
+
+TEST_CASE("vision: knowing an island reveals its land and a wobbling strip of sea along the coast, not its rectangle") {
+    // An island of 40 x 30 at (30, 15) with land only in its corner: (32..34, 17..19).
+    assets::BuildingTable buildings = make_buildings();
+    sim::World world{100, 60};
+    std::vector<sim::Player> players(1);
+    players[0].role = sim::PlayerRole::Human;
+    world.set_players(players);
+    sim::IslandMap map(40, 30);
+    for (std::int32_t y = 2; y < 5; ++y) {
+        for (std::int32_t x = 2; x < 5; ++x) {
+            REQUIRE(map.place(*buildings.by_id(20101), x, y, 0, 0, 1, 0).ok());
+        }
+    }
+    map.capture_ground();
+    assets::IslandHeader header;
+    header.width = 40;
+    header.height = 30;
+    REQUIRE(world.add_island(sim::WorldIsland{header, std::move(map), 30, 15}).ok());
+    world.island(0).discover(0);
+    world.island(0).explore(0);
+
+    sim::Vision v;
+    v.reset(world, sim::MapVisibility::Explored, false, nullptr, &buildings);
+    REQUIRE(v.knows(0, 0));
+    CHECK(v.explored(world, 0, 33, 18));  // land
+    // At least 2 tiles of sea all around, also outside the rectangle.
+    for (const auto& [x, y] : {std::pair{30, 18}, std::pair{36, 18}, std::pair{33, 15}, std::pair{33, 21},
+                               std::pair{29, 18}, std::pair{33, 14}, std::pair{30, 15}}) {
+        CHECK(v.explored(world, 0, static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)));
+        CHECK(v.shore_island(world, static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)) == 0);
+    }
+    // Nothing farther than 8 tiles from the coast, though inside the rectangle.
+    for (std::uint32_t y = 15; y < 45; ++y) {
+        for (std::uint32_t x = 30; x < 70; ++x) {
+            if (x > 34 + 8 || y > 19 + 8) {
+                CHECK(!v.explored(world, 0, x, y));
+            }
+        }
+    }
+    CHECK(!v.explored(world, 0, 20, 18));  // open sea far west
+    // The strip's width varies along the coast and is the same for a second vision of the same world.
+    sim::Vision again;
+    again.reset(world, sim::MapVisibility::Explored, false, nullptr, &buildings);
+    std::uint32_t revealed = 0;
+    for (std::uint32_t y = 0; y < 60; ++y) {
+        for (std::uint32_t x = 0; x < 100; ++x) {
+            CHECK(v.explored(world, 0, x, y) == again.explored(world, 0, x, y));
+            revealed += v.explored(world, 0, x, y) ? 1U : 0U;
+        }
+    }
+    CHECK(revealed > 7 * 7);    // more than a fixed ring of 2
+    CHECK(revealed < 19 * 19);  // less than a fixed square ring of 8
+}

@@ -146,9 +146,11 @@ void Vision::reset(const World& world, MapVisibility mode, bool crops_known, con
     m_width = world.width();
     m_height = world.height();
     m_layers.clear();
+    m_shore.clear();
     if (!active()) {
         return;
     }
+    map_shores(world, buildings);
     const std::size_t words = (std::size_t{m_width} * m_height + 63) / 64;
     m_layers.resize(world.players().size());
     for (std::size_t p = 0; p < m_layers.size(); ++p) {
@@ -180,10 +182,120 @@ void Vision::learn(const World& world, Layer& layer, PlayerId player, std::vecto
             continue;
         }
         layer.known[i] = true;
-        for (std::uint32_t y = isl.y; y < std::min(isl.y + isl.map.height(), m_height); ++y) {
+        const auto [first, last] = island_rows(isl);
+        for (std::uint32_t y = first; y <= last; ++y) {
             rows[y] = true;
         }
     }
+}
+
+namespace {
+
+/// Smooth noise over squares of `cell` tiles, 0 to 1023: the same on every computer, integers only.
+std::int32_t shore_noise(std::uint32_t x, std::uint32_t y, std::uint32_t cell) {
+    const auto corner = [cell](std::uint32_t cx, std::uint32_t cy) {
+        std::uint32_t h = cx * 0x9E3779B1U ^ cy * 0x85EBCA77U ^ cell * 0xC2B2AE3DU;
+        h ^= h >> 15;
+        h *= 0x2C1B3C6DU;
+        h ^= h >> 12;
+        return static_cast<std::int32_t>(h & 1023U);
+    };
+    const auto smooth = [cell](std::uint32_t at) {  // 0 to 1024, flat at the corners
+        const auto t = static_cast<std::int32_t>(at % cell * 1024 / cell);
+        return t * t / 1024 * (3 * 1024 - 2 * t) / 1024;
+    };
+    const std::uint32_t cx = x / cell;
+    const std::uint32_t cy = y / cell;
+    const std::int32_t sx = smooth(x);
+    const std::int32_t sy = smooth(y);
+    const std::int32_t top = corner(cx, cy) + (corner(cx + 1, cy) - corner(cx, cy)) * sx / 1024;
+    const std::int32_t bottom = corner(cx, cy + 1) + (corner(cx + 1, cy + 1) - corner(cx, cy + 1)) * sx / 1024;
+    return top + (bottom - top) * sy / 1024;
+}
+
+}  // namespace
+
+void Vision::map_shores(const World& world, const assets::BuildingTable* buildings) {
+    m_shore.clear();
+    if (buildings == nullptr) {
+        return;
+    }
+    // Distance to the nearest land of an island in thirds of a tile (3 straight, 4 diagonal), and that island.
+    const std::size_t tiles = std::size_t{m_width} * m_height;
+    constexpr std::uint16_t kFar = 0xFFFF;
+    std::vector<std::uint16_t> dist(tiles, kFar);
+    m_shore.assign(tiles, World::kSea);
+    for (std::size_t i = 0; i < world.islands().size(); ++i) {
+        const WorldIsland& isl = world.islands()[i];
+        for (std::uint32_t ly = 0; ly < isl.map.height(); ++ly) {
+            for (std::uint32_t lx = 0; lx < isl.map.width(); ++lx) {
+                const MapCell& c = isl.map.top(lx, ly);
+                const assets::BuildingType* b = c.empty() ? nullptr : buildings->by_sprite(c.sprite);
+                const std::uint32_t x = isl.x + lx;
+                const std::uint32_t y = isl.y + ly;
+                // Where two rectangles overlap the land belongs to one of them (World::add_island).
+                if (b != nullptr && b->kind != assets::kind::kSea && world.cell(x, y).island == i) {
+                    const std::size_t k = std::size_t{y} * m_width + x;
+                    dist[k] = 0;
+                    m_shore[k] = static_cast<std::uint16_t>(i);
+                }
+            }
+        }
+    }
+    const auto w = static_cast<std::int64_t>(m_width);
+    const auto h = static_cast<std::int64_t>(m_height);
+    const auto relax = [&](std::int64_t x, std::int64_t y, std::int64_t dx, std::int64_t dy, std::uint16_t cost) {
+        if (x + dx < 0 || y + dy < 0 || x + dx >= w || y + dy >= h) {
+            return;
+        }
+        const auto to = static_cast<std::size_t>(y * w + x);
+        const auto from = static_cast<std::size_t>((y + dy) * w + x + dx);
+        if (dist[from] != kFar && dist[from] + cost < dist[to]) {
+            dist[to] = static_cast<std::uint16_t>(dist[from] + cost);
+            m_shore[to] = m_shore[from];
+        }
+    };
+    for (std::int64_t y = 0; y < h; ++y) {
+        for (std::int64_t x = 0; x < w; ++x) {
+            relax(x, y, -1, 0, 3);
+            relax(x, y, -1, -1, 4);
+            relax(x, y, 0, -1, 3);
+            relax(x, y, 1, -1, 4);
+        }
+    }
+    for (std::int64_t y = h - 1; y >= 0; --y) {
+        for (std::int64_t x = w - 1; x >= 0; --x) {
+            relax(x, y, 1, 0, 3);
+            relax(x, y, 1, 1, 4);
+            relax(x, y, 0, 1, 3);
+            relax(x, y, -1, 1, 4);
+        }
+    }
+    // The strip is 2 to kShoreMax tiles wide: a broad wobble along the coast and a finer one on top.
+    constexpr std::int32_t kMin = 2 * 3;
+    constexpr std::int32_t kSpan = static_cast<std::int32_t>(kShoreMax) * 3 - kMin;
+    for (std::uint32_t y = 0; y < m_height; ++y) {
+        for (std::uint32_t x = 0; x < m_width; ++x) {
+            const std::size_t k = std::size_t{y} * m_width + x;
+            if (dist[k] <= kMin) {
+                continue;
+            }
+            if (dist[k] > kMin + kSpan) {
+                m_shore[k] = World::kSea;
+                continue;
+            }
+            const std::int32_t wide = kMin + (shore_noise(x, y, 9) * 3 + shore_noise(x, y, 3)) * kSpan / (4 * 1023);
+            if (dist[k] > wide) {
+                m_shore[k] = World::kSea;
+            }
+        }
+    }
+}
+
+std::pair<std::uint32_t, std::uint32_t> Vision::island_rows(const WorldIsland& island) const noexcept {
+    const std::uint32_t first = island.y > kShoreMax ? island.y - kShoreMax : 0;
+    const std::uint32_t last = std::min(island.y + island.map.height() + kShoreMax, m_height) - 1;
+    return {first, last};
 }
 
 void Vision::reveal(const World& world, std::uint16_t island) {
@@ -203,7 +315,7 @@ void Vision::reveal(const World& world, std::uint16_t island) {
     }
     if (changed) {
         ++m_revision;
-        m_changed_spans = {{isl.y, std::min(isl.y + isl.map.height(), m_height) - 1}};
+        m_changed_spans = {island_rows(isl)};
     }
 }
 
@@ -435,7 +547,7 @@ bool Vision::explored(const World& world, PlayerId player, std::uint32_t x, std:
     if (!tracks(player) || !world.contains(x, y)) {
         return true;
     }
-    const std::uint16_t island = world.cell(x, y).island;
+    const std::uint16_t island = shore_island(world, x, y);
     return (island != World::kSea && knows(player, island)) || bit(m_layers[player].explored, x, y);
 }
 
@@ -560,6 +672,7 @@ annokit::core::Status Vision::load(annokit::core::ByteReader& in, std::uint16_t 
     m_width = *width;
     m_height = *height;
     m_layers = std::move(layers);
+    map_shores(world, &buildings);
     if (fog()) {
         // A savegame without remembered tiles (version 1): the discovered islands as they are.
         for (std::size_t p = 0; p < m_layers.size(); ++p) {

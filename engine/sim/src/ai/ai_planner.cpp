@@ -1430,6 +1430,11 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
     // food it lacks and before its routine construction; the budget, the city limit, the spacing,
     // the load, the coast and the ship are want_colony's as for any colony.
     if (&c == home_city(p) && aggressor(p)) {
+        // Provide a recruiting base before expanding for room, after urgent supplies.
+        if (at.ai_castle_inhabitants != 0 && r.stage >= stage::kSettlers && p.castles.empty() && !p.pirates &&
+            need_castle(p, true)) {
+            return;
+        }
         const char* hold = room_hold(p);
         // Food as the load only while the home keeps its own (spare_food), else bricks.
         if (hold == nullptr && want_colony(p, 0, false, colony_load_in_stock(p, true))) {
@@ -2151,14 +2156,10 @@ bool Engine::ascent_ready(AiPlayer& p, const City& c, std::size_t k) {
     if (food_short(c)) {
         return false;
     }
-    for (const assets::ResidentClass::Need& n : classes[k].needs) {
-        const std::uint8_t w = n.ware;
-        if (w == food) {
-            continue;
-        }
+    const auto ready = [&](std::uint8_t w) {
         const std::uint64_t use = std::uint64_t{demand(c, w)} + ascent_extra(c, k, w);
-        if (use == 0) {
-            continue;
+        if (w == food || use == 0) {
+            return true;
         }
         const std::uint64_t cap = c.capacity / 4;
         const std::uint64_t store =
@@ -2183,8 +2184,21 @@ bool Engine::ascent_ready(AiPlayer& p, const City& c, std::size_t k) {
                 return false;
             }
         }
-    }
-    return true;
+        return true;
+    };
+    // Open1602: a good that is not ready holds the rise only where the class would not be content
+    // without it (counted as none at all): citizens are with three of their four goods, and a
+    // city whose spices no partner sold and no island grew waited at the settlers for hours with
+    // nine thousand gold.
+    const auto missing = static_cast<std::size_t>(
+        std::ranges::count_if(classes[k].needs, [&](const assets::ResidentClass::Need& n) { return !ready(n.ware); }));
+    return missing == 0 || content_without(c, classes[k], k, missing);
+}
+
+bool Engine::content_without(const City& c, const assets::ResidentClass& rc, std::size_t k, std::size_t missing) {
+    const std::uint64_t goods = std::uint64_t{kFullSupply} * (rc.needs.size() - std::min(missing, rc.needs.size()));
+    const std::uint8_t rate = k < c.tax_rate.size() ? c.tax_rate[k] : kFullSupply;
+    return satisfaction_for(goods, c, rc, rate) >= kFullSupply;
 }
 
 std::uint8_t Engine::source_missing(AiPlayer& p, const City& c, std::size_t k) {
@@ -3108,7 +3122,7 @@ bool Engine::citizens_rise(bool citizens, bool gold, bool earning) noexcept {
     return citizens && (gold || earning);
 }
 
-bool Engine::need_castle(AiPlayer& p) {
+bool Engine::need_castle(AiPlayer& p, bool priority) {
     // A castle in the home city while the computer trails the leading human. Open1602 (rivals): also
     // as the home city grows, a castle for every so many inhabitants while the army is short of its
     // target (Balance's [computer_military]).
@@ -3120,7 +3134,9 @@ bool Engine::need_castle(AiPlayer& p) {
     if (!(p.home_valid && p.home_island == p.island && p.home_city == p.city)) {
         return false;
     }
-    if (p.castles.size() >= 3 || r->slots[kSlotCastle].attempts >= 2) {
+    const auto& slot = r->slots[kSlotCastle];
+    // Leave further site searches to the normal orders after a failed early attempt.
+    if (p.castles.size() >= 3 || slot.attempts >= 2 || (priority && (slot.attempts != 0 || slot.fail_level != 0))) {
         return false;
     }
     const Balance& bal = m_world.balance();
@@ -3142,36 +3158,41 @@ bool Engine::need_castle(AiPlayer& p) {
             return false;
         }
     }
+    const auto* square = by_id(id::kSquare);
+    const auto& m = m_buildings.materials();
     const assets::BuildingType* b = nullptr;
+    std::uint32_t ring = 0;
     for (const std::uint32_t id : {id::kCastle3, id::kCastle2, id::kCastle1}) {
-        const assets::BuildingType* t = by_id(id);
-        if (t != nullptr && unlocked(p, *t)) {
+        const auto* t = by_id(id);
+        if (t == nullptr || !unlocked(p, *t)) {
+            continue;
+        }
+        ring = square != nullptr ? (t->size_x + t->size_y + 2) * 2 * square->build_cost.bricks : 0;
+        if (priority && (army_cash(p) < std::int64_t{t->build_cost.money} + bal.ai_castle_reserve ||
+                         std::min<std::int64_t>(net_income(p), gold_budget(p).net) < t->running_cost)) {
+            continue;
+        }
+        if (affordable(p, *c, *t) && c->stock(m.bricks) >= t->build_cost.bricks + ring) {
             b = t;
             break;
         }
+        if (!priority) {
+            return false;
+        }
     }
-    if (b == nullptr || !affordable(p, *c, *b)) {
+    if (b == nullptr) {
         return false;
     }
-    // Open1602 (t64): an improved computer's first castle also while a near rival not at peace
-    // shows the stronger army, without the reserve, as the behind() one: in a game without humans
-    // behind() never held, and pressed computers were landed on with no soldier.
-    const bool first_castle = rivals() && !p.pirates && castles == 0 && outmatched(p);
-    if (!first_castle) {
+    // Preserve the usual defensive exception at the castle's normal place in the orders.
+    const bool first_castle = !priority && rivals() && !p.pirates && castles == 0 && outmatched(p);
+    if (!priority && !first_castle) {
         if (grown) {
-            // Gold to spare after the castle, as a player keeps some for running costs.
-            if (player(p).money < std::int64_t{b->build_cost.money} + std::int64_t{bal.ai_castle_reserve}) {
+            if (player(p).money < std::int64_t{b->build_cost.money} + bal.ai_castle_reserve) {
                 return false;
             }
         } else if (!behind(p)) {
             return false;
         }
-    }
-    const assets::BuildingType* square = by_id(id::kSquare);
-    const std::uint32_t ring = square != nullptr ? (b->size_x + b->size_y + 2) * 2 * square->build_cost.bricks : 0;
-    const auto& m = m_buildings.materials();
-    if (c->stock(m.bricks) < b->build_cost.bricks + ring) {
-        return false;
     }
     if (plan_building(p, kCastle, *b, kSlotCastle, false)) {
         if (first_castle) {
