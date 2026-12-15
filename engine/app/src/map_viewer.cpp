@@ -1617,7 +1617,18 @@ void MapViewer::render() {
     SDL_Renderer* r = m_window->sdl_renderer();
     SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
     SDL_RenderClear(r);
-    if (m_hud && m_hud->menu_active()) {
+    // The rain is heard only over a running game's map: not behind the menus (the main menu after
+    // leaving a game), not in the editor, not with the precipitation off. A thunder still due stays
+    // with the game it belongs to.
+    const bool in_menu = m_hud && m_hud->menu_active();
+    const bool map_weather = !in_menu && !m_editor && m_app_settings.display.precipitation && m_state;
+    if (m_sound) {
+        m_sound->set_rain(render::rain_heard(m_rain_shown, map_weather, m_state && m_state->simulation.paused()));
+    }
+    if (!map_weather) {
+        m_thunder_due.reset();
+    }
+    if (in_menu) {
         m_hud->draw_menu();
         if (m_video->in_frame()) {
             m_video->draw_in(m_hud->menu_video_rect());
@@ -2091,8 +2102,6 @@ void MapViewer::render() {
         }
         if (m_app_settings.display.precipitation && !m_editor) {
             draw_weather();
-        } else {
-            m_sound->set_rain(0.0F);
         }
         if (day_night) {  // after the weather: the lit windows keep their full colour in rain and snow
             draw_window_lights(*graphics);
@@ -2639,7 +2648,6 @@ void MapViewer::draw_weather() {
     m_rain_shown = render::approach(m_rain_shown, snow ? 0.0F : strength, kChangePerSecond, step);
     m_snow_shown = render::approach(m_snow_shown, snow ? strength : 0.0F, kChangePerSecond, step);
     m_storm_shown = render::approach(m_storm_shown, storm && !snow ? 1.0F : 0.0F, kChangePerSecond, step);
-    m_sound->set_rain(paused ? 0.0F : m_rain_shown);
     // Lightning in a thunderstorm of rain; its thunder follows the later, the farther it struck.
     const std::uint64_t game_ms = m_state->simulation.game_time_ms();
     if (m_lightning_checked > game_ms) {

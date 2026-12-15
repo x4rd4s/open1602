@@ -119,6 +119,14 @@ TEST_CASE("weather: what is shown eases towards what the weather wants") {
     CHECK(render::approach(0.4F, 1.0F, 0.5F, 0) == 0.4F);
 }
 
+TEST_CASE("weather: the rain is heard only over a running game's map") {
+    CHECK(render::rain_heard(0.7F, true, false) == 0.7F);
+    CHECK(render::rain_heard(0.7F, false, false) == 0.0F);  // the main menu after leaving a game in the rain
+    CHECK(render::rain_heard(0.7F, true, true) == 0.0F);    // paused
+    CHECK(render::rain_heard(0.0F, true, false) == 0.0F);
+    CHECK(render::rain_heard(1.5F, true, false) == 1.0F);
+}
+
 TEST_CASE("weather: thunderstorms strike now and then, the same for everyone") {
     int strikes = 0;
     std::uint64_t last = 0;

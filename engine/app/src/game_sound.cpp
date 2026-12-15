@@ -635,6 +635,7 @@ void GameSound::start_video(const std::vector<std::shared_ptr<const annokit::aud
     if (m_output == nullptr) {
         return;
     }
+    set_rain(0.0F);  // the rain falls silent under a video (set_rain hears nothing while one plays)
     // The original stops the music; a voice already speaking goes on.
     if (m_music) {
         m_music->stop();

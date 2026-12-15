@@ -71,4 +71,9 @@ void falling_drops(float strength, bool snow, std::uint64_t ms, const DropView& 
 /// shown changes smoothly also where its cause jumps (a cheat, the season, fast game speed).
 [[nodiscard]] float approach(float current, float target, float rate, std::uint64_t delta_ms) noexcept;
 
+/// How loud the rain is heard (0 .. 1) when `shown` is the rain on the map: only while a game's map
+/// is `on_screen` (not behind a menu, not in the editor, precipitation shown) and the game runs
+/// (not `paused`); otherwise silent, so the rain never goes on in the main menu.
+[[nodiscard]] float rain_heard(float shown, bool on_screen, bool paused) noexcept;
+
 }  // namespace o1602::render

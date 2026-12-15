@@ -156,4 +156,8 @@ float approach(float current, float target, float rate, std::uint64_t delta_ms) 
     return current < target ? std::min(target, current + step) : std::max(target, current - step);
 }
 
+float rain_heard(float shown, bool on_screen, bool paused) noexcept {
+    return on_screen && !paused ? std::clamp(shown, 0.0F, 1.0F) : 0.0F;
+}
+
 }  // namespace o1602::render
