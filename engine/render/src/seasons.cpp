@@ -122,22 +122,22 @@ assets::Rgba dry_grass(assets::Rgba colour) noexcept {
     return mix_rgb(colour, to_rgba(dry, colour.a), green_weight(c));
 }
 
-/// The leaves of a tree that turns in autumn in `leaves`' colour, their shading kept; conifer
-/// needles (the bluer greens) and the trunk stay.
+/// The leaves of a deciduous tree that turns in autumn in `leaves`' colour, their shading kept: its
+/// greens and their bluish highlights; the trunk stays.
 assets::Rgba turned_leaf(assets::Rgba colour, Leaves leaves) noexcept {
     struct Look {
         float h;  ///< hue
         float s;  ///< saturation, times the leaf's
         float v;  ///< value, times the leaf's
     };
-    static constexpr std::array<Look, 3> kLooks{{{48.0F, 1.1F, 1.05F}, {16.0F, 0.85F, 1.0F}, {28.0F, 0.8F, 0.7F}}};
+    static constexpr std::array<Look, 3> kLooks{{{48.0F, 1.1F, 1.05F}, {16.0F, 0.85F, 1.0F}, {30.0F, 0.9F, 0.85F}}};
     if (leaves == Leaves::Green) {
         return colour;
     }
     const Hsv c = to_hsv(colour);
     const Look& look = kLooks[static_cast<std::size_t>(leaves) - 1];
     return mix_rgb(colour, to_rgba(Hsv{look.h, c.s * look.s, c.v * look.v}, colour.a),
-                   green_weight(c) * band(c.h, 0.0F, 140.0F, 15.0F));
+                   std::clamp((c.s - 0.1F) / 0.15F, 0.0F, 1.0F) * band(c.h, 45.0F, 200.0F, 12.0F));
 }
 
 }  // namespace
@@ -275,11 +275,11 @@ std::array<std::vector<std::pair<std::uint32_t, std::uint32_t>>, 3> autumn_trees
         const assets::BuildingType* palm = buildings.by_record(b->record + std::uint32_t{b->rand_count} * b->rand_add);
         return palm != nullptr && palm->kind == assets::kind::kForest;
     };
-    // Which variant (kind of tree) turns to which colour: only stands of conifers with a deciduous
-    // tree among them, so single trees turn and most of the forest stays green.
-    static constexpr std::array<Leaves, 11> kTurns{Leaves::Green, Leaves::Green, Leaves::Green, Leaves::Yellow,
-                                                   Leaves::Green, Leaves::Red,   Leaves::Green, Leaves::Green,
-                                                   Leaves::Green, Leaves::Brown, Leaves::Green};
+    // Which variant (kind of tree) turns to which colour: the three purely deciduous ones, each its
+    // own colour; conifers, mixed stands (needles and leaves share their greens) and the bare tree stay.
+    static constexpr std::array<Leaves, 11> kTurns{Leaves::Green,  Leaves::Green, Leaves::Green, Leaves::Green,
+                                                   Leaves::Yellow, Leaves::Green, Leaves::Red,   Leaves::Brown,
+                                                   Leaves::Green,  Leaves::Green, Leaves::Green};
     const auto turns = [&](const assets::BuildingType& b) {
         if (!north_tree(&b)) {
             return Leaves::Green;

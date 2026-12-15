@@ -305,20 +305,20 @@ TEST_CASE("seasons: in autumn the ground between the trees dries as the meadow d
     CHECK(at(4, 1).r > at(4, 1).g);  // the leaves yellow
 }
 
-TEST_CASE("seasons: in autumn a turning tree's conifer needles stay as they were") {
-    struct Needle final : render::SpriteSource {
+TEST_CASE("seasons: in autumn a turning tree's bluish highlights turn with its leaves") {
+    struct Highlight final : render::SpriteSource {
         [[nodiscard]] std::uint32_t count() const override { return 1; }
         void size(std::uint32_t, std::uint32_t& w, std::uint32_t& h) const override { w = h = 1; }
         bool pixels(std::uint32_t, std::vector<std::uint8_t>& rgba) const override {
-            rgba = {40, 160, 140, 255};  // teal
+            rgba = {150, 220, 210, 255};  // pale cyan
             return true;
         }
     };
-    const Needle needle;
+    const Highlight highlight;
     std::vector<std::uint8_t> rgba;
-    REQUIRE(render::SeasonSource(needle, render::Season::Autumn, {true}, {}, {true}, 0, {}, {render::Leaves::Brown})
+    REQUIRE(render::SeasonSource(highlight, render::Season::Autumn, {true}, {}, {true}, 0, {}, {render::Leaves::Brown})
                 .pixels(0, rgba));
-    CHECK((rgba == std::vector<std::uint8_t>{40, 160, 140, 255}));
+    CHECK(rgba[0] > rgba[2]);  // warm, no cyan speck on the brown
 }
 
 TEST_CASE("seasons: ground, forest and fields are nature, buildings and roads are not") {
@@ -386,9 +386,9 @@ TEST_CASE("seasons: in autumn three kinds of the north's trees turn, the others,
     const auto one = [](const std::vector<std::pair<std::uint32_t, std::uint32_t>>& ranges, std::uint32_t gfx) {
         return ranges.size() == 1 && ranges[0].first == gfx && ranges[0].second == 1;
     };
-    CHECK(one(trees[0], 103));  // yellow
-    CHECK(one(trees[1], 105));  // red
-    CHECK(one(trees[2], 109));  // brown
+    CHECK(one(trees[0], 104));  // yellow
+    CHECK(one(trees[1], 106));  // red
+    CHECK(one(trees[2], 107));  // brown
 }
 
 TEST_CASE("seasons: orange flowers in a winter meadow go under the snow, a sandy beach does not") {
