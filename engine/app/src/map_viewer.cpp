@@ -180,6 +180,20 @@ constexpr assets::Rgba kBlueprintMark{90, 150, 255, 100};
 constexpr int kTickBudgetMs = 25;
 /// The status line under a still mouse is worked out again this often (FB-1).
 constexpr std::uint64_t kTileStatusMs = 100;
+/// The renderer draws textures of one byte per pixel with a palette.
+bool indexed_textures([[maybe_unused]] SDL_Renderer* renderer) {
+#if SDL_VERSION_ATLEAST(3, 4, 0)
+    const auto* formats = static_cast<const SDL_PixelFormat*>(SDL_GetPointerProperty(
+        SDL_GetRendererProperties(renderer), SDL_PROP_RENDERER_TEXTURE_FORMATS_POINTER, nullptr));
+    for (; formats != nullptr && *formats != SDL_PIXELFORMAT_UNKNOWN; ++formats) {
+        if (*formats == SDL_PIXELFORMAT_INDEX8) {
+            return true;
+        }
+    }
+#endif
+    return false;
+}
+
 const char* zoom_name(render::Zoom zoom) {
     switch (zoom) {
         case render::Zoom::Large:
@@ -672,6 +686,7 @@ MapViewer::~MapViewer() {
 void MapViewer::start_preloading() {
     render::GraphicsOptions options;
     options.page_size = m_window->max_texture_size() >= 4096 ? 4096U : 2048U;
+    options.indexed_pages = m_app_settings.display.indexed_textures && indexed_textures(m_window->sdl_renderer());
     options.derive_missing_sheets = m_options.derive_small_figures;
     options.dither = m_app_settings.display.classic_graphics;
     m_preload_season = wanted_season();
@@ -740,6 +755,9 @@ render::Season MapViewer::wanted_season() const {
         }
         return std::nullopt;
     }();
+    if (m_season_cheat && !m_editor && m_state) {
+        return *m_season_cheat;
+    }
     if (forced && !m_editor && m_state) {
         return *forced;
     }
@@ -816,11 +834,14 @@ annokit::core::Status MapViewer::install_graphics(render::Zoom zoom, render::Pre
         slot.reset();
         return status;
     }
+    const auto& pages = slot->graphics.atlas.pages();
+    const auto indexed = std::count_if(pages.begin(), pages.end(), [](const auto& page) { return page.indexed; });
     slot->graphics.atlas.drop_pixels();
     std::fprintf(stderr,
-                 "%s: %zu sprites in %zu page(s) of %u px, figure masks %zu KB, made in %u ms, upload %llu ms\n",
-                 zoom_name(zoom), slot->graphics.atlas.sprite_count(), slot->graphics.atlas.pages().size(),
-                 slot->graphics.atlas.page_size(), slot->hit_mask.bytes() / 1024, made_ms,
+                 "%s: %zu sprites in %zu page(s) of %u px, %td of them indexed, figure masks %zu KB, made in %u ms, "
+                 "upload %llu ms\n",
+                 zoom_name(zoom), slot->graphics.atlas.sprite_count(), pages.size(), slot->graphics.atlas.page_size(),
+                 indexed, slot->hit_mask.bytes() / 1024, made_ms,
                  static_cast<unsigned long long>(annokit::platform::real_ticks_ms() - start));
     return annokit::core::Ok{};
 }
@@ -2053,13 +2074,17 @@ void MapViewer::render() {
         }
         preview.restore();
         draw_map(*graphics);
-        if (m_app_settings.display.day_night && !m_editor) {
-            draw_day_light(*graphics);
+        const bool day_night = m_app_settings.display.day_night && !m_editor;
+        if (day_night) {
+            draw_day_light();
         }
         if (m_app_settings.display.precipitation && !m_editor) {
             draw_weather();
         } else {
             m_sound->set_rain(0.0F);
+        }
+        if (day_night) {  // after the weather: the lit windows keep their full colour in rain and snow
+            draw_window_lights(*graphics);
         }
         draw_unit_arms();
         draw_editor_marks();
@@ -2542,16 +2567,22 @@ void MapViewer::draw_corner_info() {
     m_hud->draw_over_map(items);
 }
 
-void MapViewer::draw_day_light(ZoomGraphics& graphics) {
-    // The hour's light over the map, then the lit windows, hidden where something stands before
-    // them, drawn as the map was; the interface drawn after it stays as it is.
-    // The forced hours (Shift+N) in thousandths of the day: the orange hour, deep night, the dawn.
-    static constexpr std::array<std::uint64_t, 4> kHour{0, 620, 780, 960};
-    const std::uint64_t now = m_hour_cheat == HourCheat::Off
-                                  ? m_state->simulation.game_time_ms()
-                                  : kHour[static_cast<std::size_t>(m_hour_cheat)] * render::kDayLengthMs / 1000;
-    m_day_light->draw(render::day_light(now));
-    const std::uint8_t glow = render::night_glow(now);
+std::uint64_t MapViewer::day_light_time() const {
+    // The forced hours (Shift+N) in thousandths of the day: full day, the orange hour, deep night,
+    // the dawn.
+    static constexpr std::array<std::uint64_t, 5> kHour{0, 300, 620, 780, 960};
+    return m_hour_cheat == HourCheat::Off ? m_state->simulation.game_time_ms()
+                                          : kHour[static_cast<std::size_t>(m_hour_cheat)] * render::kDayLengthMs / 1000;
+}
+
+void MapViewer::draw_day_light() {
+    // The hour's light over the map; the interface drawn after it stays as it is.
+    m_day_light->draw(render::day_light(day_light_time()));
+}
+
+void MapViewer::draw_window_lights(ZoomGraphics& graphics) {
+    // The lit windows, hidden where something stands before them, drawn as the map was.
+    const std::uint8_t glow = render::night_glow(day_light_time());
     if (glow == 0) {
         return;
     }
@@ -2653,7 +2684,8 @@ void MapViewer::cycle_weather() {
 }
 
 void MapViewer::cycle_hour() {
-    static constexpr std::array<std::pair<HourCheat, const char*>, 4> kNext{{
+    static constexpr std::array<std::pair<HourCheat, const char*>, 5> kNext{{
+        {HourCheat::Day, "notice.hour_day"},
         {HourCheat::Evening, "notice.hour_evening"},
         {HourCheat::Night, "notice.hour_night"},
         {HourCheat::Dawn, "notice.hour_dawn"},
@@ -2661,6 +2693,16 @@ void MapViewer::cycle_hour() {
     }};
     const auto& [next, key] = kNext[static_cast<std::size_t>(m_hour_cheat)];
     m_hour_cheat = next;
+    notify(ui::tr(key), key);
+}
+
+void MapViewer::cycle_season() {
+    // As it comes, then spring, summer, autumn, winter (render::Season's order), then as it comes again.
+    static constexpr std::array<const char*, 4> kNotice{"notice.season_spring", "notice.season_summer",
+                                                        "notice.season_autumn", "notice.season_winter"};
+    const std::size_t next = m_season_cheat ? static_cast<std::size_t>(*m_season_cheat) + 1 : 0;
+    m_season_cheat = next < kNotice.size() ? std::optional(static_cast<render::Season>(next)) : std::nullopt;
+    const char* key = m_season_cheat ? kNotice[next] : "notice.season_off";
     notify(ui::tr(key), key);
 }
 
@@ -2900,7 +2942,7 @@ Hud::Resources MapViewer::resources() const {
         const std::uint64_t now = m_state->simulation.game_time_ms();
         const render::CalendarDay day = render::calendar_day(now);
         r.date = ui::tr("date.day", {std::to_string(day.day), ui::tr("date.month." + std::to_string(day.month))});
-        r.season = ui::tr("season." + std::string(kSeasonNames[static_cast<std::size_t>(render::season_at(now))]));
+        r.season = ui::tr("season." + std::string(kSeasonNames[static_cast<std::size_t>(wanted_season())]));
     }
     // The city on the tile under the mouse.
     const auto tile = m_input->tile_at_mouse();
@@ -4273,7 +4315,9 @@ std::unique_ptr<GameState> MapViewer::make_state(sim::World world, const sim::Ru
         return std::make_unique<GameState>(std::move(world), m_buildings, m_figures, rules,
                                            sim::Simulation::ViewOnly{});
     }
-    return std::make_unique<GameState>(std::move(world), m_buildings, m_figures, rules);
+    // A new game takes the rules of a new start; a saved one keeps its own (Simulation).
+    const sim::Rules chosen = world.saved_rules() ? rules : rules.started();
+    return std::make_unique<GameState>(std::move(world), m_buildings, m_figures, chosen);
 }
 
 annokit::core::Status MapViewer::replace_world(sim::World world, const std::filesystem::path& source,

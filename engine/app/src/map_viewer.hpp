@@ -167,6 +167,7 @@ private:
     void toggle_pause_video() override;
     void cycle_weather() override;
     void cycle_hour() override;
+    void cycle_season() override;
     void save_template() override;
     void notify(std::string text, std::string_view log) override;
     void editor_key(ui::KeyAction action, std::uint8_t param = 0) override;
@@ -761,8 +762,12 @@ private:
     /// The map's sprites of this frame onto the screen: straight, or through m_map_canvas at a
     /// scale that is no whole number.
     void draw_map(ZoomGraphics& graphics);
+    /// The game time the day's light shows: the game's, or the hour forced with Shift+N.
+    [[nodiscard]] std::uint64_t day_light_time() const;
     /// Day and night over the map just drawn (m_day_light).
-    void draw_day_light(ZoomGraphics& graphics);
+    void draw_day_light();
+    /// The lit windows at night, added after the weather so rain and snow do not dim them.
+    void draw_window_lights(ZoomGraphics& graphics);
     /// Rain or snow over the map just drawn (m_weather).
     void draw_weather();
     /// The season the map should show now (DisplaySettings::seasons; summer in the editor).
@@ -973,10 +978,13 @@ private:
     /// try it.
     enum class WeatherCheat : std::uint8_t { Off, Rain, Storm, Snow, Dry };
     WeatherCheat m_weather_cheat = WeatherCheat::Off;
-    /// Shift+N with the cheats on: the hour as it comes, or always evening, night or dawn, to see
-    /// day and night without waiting for them.
-    enum class HourCheat : std::uint8_t { Off, Evening, Night, Dawn };
+    /// Shift+N with the cheats on: the hour as it comes, or always day, evening, night or dawn, to
+    /// see day and night without waiting for them.
+    enum class HourCheat : std::uint8_t { Off, Day, Evening, Night, Dawn };
     HourCheat m_hour_cheat = HourCheat::Off;
+    /// Shift+J with the cheats on: the season as it comes, or always one of them, to see each
+    /// without waiting a year.
+    std::optional<render::Season> m_season_cheat;
     /// The season the zoom levels are made for (render::Season::Summer without seasons).
     render::Season m_preload_season = render::Season::Summer;
     /// Per zoom level: the next season's graphics while their pages are uploaded, one per frame.

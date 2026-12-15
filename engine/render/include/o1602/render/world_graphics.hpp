@@ -41,6 +41,9 @@ struct GraphicsOptions {
     /// visible when zoomed out.
     bool derive_missing_sheets = true;
     std::uint32_t page_size = 2048;
+    /// Sprites in the palette's colours go to indexed atlas pages (SpriteAtlas::build): a quarter
+    /// of the memory for nearly all of them. Only for a renderer that draws such pages.
+    bool indexed_pages = false;
     /// Checked while the sprites are decoded: once set, loading stops with an error (the game is
     /// quitting and waits for the thread that loads).
     const std::atomic<bool>* cancel = nullptr;

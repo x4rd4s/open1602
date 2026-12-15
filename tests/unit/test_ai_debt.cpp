@@ -246,6 +246,14 @@ TEST_CASE("ai war plan: a shortfall the stock covers for the war's span does not
     CHECK(!Engine::stock_covers(32, 32 * 29, 30));  // a ton short
 }
 
+TEST_CASE("ai war plan: an aggressor's home food may come from its stock for 20 minutes, a settler's may not") {
+    // Gap A: the home food gate held the aggressor's surprise wars back with full warehouses.
+    CHECK(Engine::home_fed(true, 32, 32 * 20, 20));    // a ton a minute short, twenty tons held
+    CHECK(!Engine::home_fed(true, 32, 32 * 19, 20));   // a ton too few
+    CHECK(!Engine::home_fed(false, 32, 32 * 20, 20));  // the others grow what they eat
+    CHECK(Engine::home_fed(false, 0, 0, 20));
+}
+
 TEST_CASE("ai settle: more cities than the limit only where the victory asks for them") {
     // Merlin (2026-11-24): the islands share counts as victory.cpp does (rounded up), and only when
     // computers can win; a mission's city count counts for its player.

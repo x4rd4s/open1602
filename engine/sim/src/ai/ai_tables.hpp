@@ -155,6 +155,39 @@ inline constexpr std::int32_t kRoomMoney = 20'000;
 inline constexpr std::int32_t kRoomIncome = 100;
 inline constexpr std::uint64_t kRoomPauseMs = 600'000;
 
+/// Open1602, the aggressor (character::kAggressor): it settles on to kAggressorCityLimitMost cities
+/// whatever the difficulty (still the world's islands shared among the players, at least four),
+/// kAggressorRoomPauseMs after its last settlement event instead of kRoomPauseMs and with
+/// kAggressorColonySpacingMs between two foundings instead of twenty minutes.
+inline constexpr std::uint32_t kAggressorCityLimitMost = 25;
+inline constexpr std::uint64_t kAggressorRoomPauseMs = 240'000;
+inline constexpr std::uint64_t kAggressorColonySpacingMs = 10 * 60'000;
+/// Its budget (spend_budget) keeps a cushion of Balance::ai_budget_cushion_minutes divided by this
+/// for a colony, and it founds one with Balance::ai_land_colony_money in hand whatever its goal
+/// (colony_money).
+inline constexpr std::uint32_t kAggressorCushionDivisor = 2;
+/// Its wars come as a surprise, not from pressure: after kAggressorWarRestMs of peace, at each look
+/// of its strategy a chance of (difficulty + 1) in kAggressorWarOdds that it attacks a near rival it
+/// likes less than kAggressorWarMood, first the one nearest to kAggressorWarStrength percent of its
+/// own strength (aggressor_target, aggressor_rank). Its moods leave trade out: tribute and gifts
+/// appease it, trade alone does not. Before the war the mood rises above kAggressorWarMood, at war
+/// it offers peace once the mood reaches kAggressorPeaceMood.
+inline constexpr std::uint64_t kAggressorWarRestMs = 1'200'000;
+inline constexpr std::uint32_t kAggressorWarOdds = 8;
+inline constexpr std::int32_t kAggressorWarMood = 30;
+inline constexpr std::uint32_t kAggressorWarStrength = 90;
+inline constexpr std::int32_t kAggressorPeaceMood = 40;
+/// Its wars need no home food production of its own: a home stock that covers the shortfall for
+/// kAggressorFoodRunwayMinutes passes (home_food_lasts), and at each look of a war (every ten
+/// minutes) the stock must still cover the next look's. At a look that finds the colony
+/// unaffordable (war_settles) it goes on while its army is carried and its cash lasts to the next
+/// look, until kAggressorSettleFails looks in a row without progress.
+inline constexpr std::uint64_t kAggressorFoodRunwayMinutes = 20;
+inline constexpr std::uint8_t kAggressorSettleFails = 2;
+/// Its surprise war's gold (war_gold) counts cash and the net income of this many minutes, two of
+/// its war looks, towards the floor of its first landing.
+inline constexpr std::uint64_t kAggressorLandingMinutes = 20;
+
 /// The free land a colony's island must have (tiles): the search starts at kColonyNeed and lowers
 /// it down to kColonyFloor.
 inline constexpr std::int32_t kColonyNeed = 1800;

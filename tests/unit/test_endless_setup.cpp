@@ -1050,7 +1050,7 @@ TEST_CASE("endless setup: a multiplayer game runs at most the dialog's speed, pi
     app::read_setup(s, "endless.game_speed = 64\nendless.victory.class = 0\n");
     CHECK(s.rules.max_game_speed == 64);         // alone it may
     CHECK(s.rules.victory.resident_class == 4);  // pioneers are refused, the default stays
-    CHECK(app::multiplayer_setup(s, 6).rules.max_game_speed == 8);
+    CHECK(app::multiplayer_setup(s, 6).rules.max_game_speed == 32);
     app::read_setup(s, "endless.victory.class = 1\n");
     CHECK(s.rules.victory.resident_class == 1);
 }

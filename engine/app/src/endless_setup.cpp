@@ -36,7 +36,7 @@ constexpr std::array<std::uint8_t, 3> kRefundPercents = {25, 50, 75};  // betwee
 constexpr std::array<std::uint32_t, 4> kShips = {33, 100, 200, 0};     // 0: unlimited
 constexpr std::array<std::uint32_t, 4> kUnits = {100, 250, 500, 0};
 constexpr std::array<std::uint32_t, 5> kCitiesPerIsland = {7, 12, 16, 24, sim::kMaxCitiesPerIsland};
-constexpr std::array<std::uint32_t, 2> kSpeeds = {4, 8};
+constexpr std::array<std::uint32_t, 4> kSpeeds = {4, 8, 16, 32};
 /// Map sizes: smaller than the original's, its 500 x 350, then larger ones of the same shape, then
 /// the generator's largest (sim::WorldSettings::kMaxSide).
 constexpr std::array<std::pair<std::uint32_t, std::uint32_t>, 9> kSizes = {{{350, 250},
@@ -1246,8 +1246,8 @@ EndlessSetup multiplayer_setup(EndlessSetup setup, std::uint8_t players) {
     if (setup.world.players > sim::kOriginalPlayers) {
         setup.own_world = true;
     }
-    // Every computer runs every tick in step with the slowest: no more than the dialog offers, for
-    // which the tick budget holds (LC-8). A game alone may go faster through settings.cfg.
+    // Every computer runs every tick in step with the slowest: no more than the dialog offers (LC-8);
+    // a computer too slow for it lets the game run slower. A game alone may go faster through settings.cfg.
     setup.rules.max_game_speed = std::clamp<std::uint32_t>(setup.rules.max_game_speed, 1, kSpeeds.back());
     return setup;
 }

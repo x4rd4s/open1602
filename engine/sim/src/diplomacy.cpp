@@ -491,8 +491,8 @@ std::uint32_t city_development(const City& city) noexcept {
     return kStep * static_cast<std::uint32_t>(top) + share;
 }
 
-std::int32_t Diplomacy::mood(const World& world, PlayerId a, PlayerId b, std::uint32_t extra,
-                             std::uint64_t now_ms) const {
+std::int32_t Diplomacy::mood(const World& world, PlayerId a, PlayerId b, std::uint32_t extra, std::uint64_t now_ms,
+                             bool trade) const {
     if (a >= m_count || b >= m_count) {
         return 0;
     }
@@ -610,7 +610,9 @@ std::int32_t Diplomacy::mood(const World& world, PlayerId a, PlayerId b, std::ui
     const auto f = static_cast<std::uint64_t>(
         interpolate({{0, 254}, {1, 213}, {4, 128}, {8, 96}, {12, 64}, {20, 51}, {40, 38}, {70, 25}, {127, 12}}, x));
     m += static_cast<std::int32_t>(std::min<std::uint64_t>(110, (std::uint64_t{r.tribute} + extra) * f >> 12U));
-    m += static_cast<std::int32_t>(std::min<std::uint64_t>(70, std::uint64_t{r.trade_mood} * f >> 12U));
+    if (trade) {
+        m += static_cast<std::int32_t>(std::min<std::uint64_t>(70, std::uint64_t{r.trade_mood} * f >> 12U));
+    }
     return m;
 }
 

@@ -5,9 +5,20 @@
 #include <cmath>
 #include <cstddef>
 #include <random>
+#include <span>
+#include <string_view>
 #include <vector>
 
+#include "annokit/audio/sound_file.hpp"
+#include "annokit/core/embedded_file.hpp"
+
 namespace o1602::audio {
+
+// data/sounds/*.ogg, compiled in (engine/audio/CMakeLists.txt).
+namespace sounds {
+extern const annokit::core::EmbeddedFile kEmbeddedFiles[];
+extern const std::size_t kEmbeddedFileCount;
+}  // namespace sounds
 
 namespace {
 
@@ -78,55 +89,42 @@ annokit::audio::Pcm rain_loop() {
 }
 
 annokit::audio::Pcm thunder(std::uint32_t variant, bool near) {
-    constexpr std::size_t kFrames = kWeatherRate * 6;
-    std::mt19937 random(7 + variant * 31 + (near ? 1U : 0U));
-    std::uniform_real_distribution<float> white(-1.0F, 1.0F);
-    std::uniform_real_distribution<float> unit(0.0F, 1.0F);
-    std::vector<float> s(kFrames, 0.0F);
-    // The rumble: deep noise (white noise summed up, leaking slowly), duller from afar.
-    const float rumble_low = low_pass(near ? 260.0F : 140.0F);
-    // It rolls: a few swells at their own times and loudness over a slow decay.
-    struct Swell {
-        float at;
-        float width;
-        float loud;
-    };
-    std::vector<Swell> swells;
-    const int count = 3 + static_cast<int>(unit(random) * 3.0F);
-    for (int i = 0; i < count; ++i) {
-        swells.push_back(
-            Swell{0.15F + 3.0F * unit(random) * unit(random), 0.15F + 0.5F * unit(random), 0.4F + 0.6F * unit(random)});
-    }
-    float brown = 0.0F;
-    float lp = 0.0F;
-    float lp2 = 0.0F;
-    for (std::size_t i = 0; i < kFrames; ++i) {
-        const float t = static_cast<float>(i) / static_cast<float>(kWeatherRate);
-        brown = 0.995F * brown + 0.1F * white(random);
-        lp += rumble_low * (brown - lp);
-        lp2 += rumble_low * (lp - lp2);
-        float env = std::exp(-t / 1.6F) * std::min(1.0F, t / 0.08F);
-        for (const Swell& w : swells) {
-            const float d = (t - w.at) / w.width;
-            env += w.loud * std::exp(-d * d);
+    // The recording of one strike at medium distance: a clap, then the rumble rolling away.
+    annokit::audio::Pcm out;
+    out.rate = kWeatherRate;
+    const annokit::core::EmbeddedFile* file = nullptr;
+    for (std::size_t i = 0; i < sounds::kEmbeddedFileCount; ++i) {
+        if (std::string_view(sounds::kEmbeddedFiles[i].name) == "thunder") {
+            file = &sounds::kEmbeddedFiles[i];
         }
-        // Silence at the very end, so a cut never clicks.
-        env *= std::min(1.0F, (6.0F - t) / 0.5F);
-        s[i] = lp2 * env;
     }
-    if (near) {
-        // The crack of a close strike: a burst of bright noise in the first fraction of a second.
-        const float crack_low = low_pass(4000.0F);
-        float f = 0.0F;
-        float loudest = 0.0F;
-        for (const float v : s) {
-            loudest = std::max(loudest, std::fabs(v));
-        }
-        const float level = 3.0F * loudest;  // filtered noise peaks at about a third of its level
-        for (std::size_t i = 0; i < kWeatherRate / 4; ++i) {
-            const float t = static_cast<float>(i) / static_cast<float>(kWeatherRate);
-            f += crack_low * (white(random) - f);
-            s[i] += level * f * std::exp(-t / 0.05F) * std::min(1.0F, t / 0.003F);
+    if (file == nullptr) {
+        return out;
+    }
+    auto decoded = annokit::audio::decode_sound(std::span(file->data, file->size));
+    if (!decoded || decoded->channels != 1 || decoded->rate != kWeatherRate || decoded->samples.empty()) {
+        return out;  // the file is part of the build; a test catches a broken one
+    }
+    const std::vector<std::int16_t>& in = decoded->samples;
+    // Every other variant a tenth deeper and longer, so two claps in a row differ.
+    const float step = variant % 2U == 0U ? 1.0F : 0.9F;
+    const auto frames = static_cast<std::size_t>(static_cast<float>(in.size() - 1) / step);
+    std::vector<float> s(frames);
+    for (std::size_t i = 0; i < frames; ++i) {
+        const float at = static_cast<float>(i) * step;
+        const auto j = static_cast<std::size_t>(at);
+        const float f = at - static_cast<float>(j);
+        s[i] = static_cast<float>(in[j]) * (1.0F - f) + static_cast<float>(in[j + 1]) * f;
+    }
+    if (!near) {
+        // From afar only the deep rumble arrives: the clap's highs are filtered away.
+        const float dull = low_pass(400.0F);
+        float lp = 0.0F;
+        float lp2 = 0.0F;
+        for (float& v : s) {
+            lp += dull * (v - lp);
+            lp2 += dull * (lp - lp2);
+            v = lp2;
         }
     }
     return to_pcm(s, 0.9F);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The sounds of the weather (Open1602; the original has none): rain and thunder, made from noise
-// in code rather than taken from files, so the game needs no new sound files for them.
+// The sounds of the weather (Open1602; the original has none): rain made from noise in code, and
+// thunder from a recording compiled into the game (data/sounds/thunder.ogg).
 #pragma once
 
 #include <cstdint>
@@ -17,8 +17,8 @@ inline constexpr std::uint32_t kWeatherRate = 22050;
 /// (its end runs into its start without a click).
 [[nodiscard]] annokit::audio::Pcm rain_loop();
 
-/// One thunderclap, different for each `variant`: a rumble that rolls a few times and dies away;
-/// `near` adds the sharp crack of a close strike in front, a far one is duller.
+/// One thunderclap from the recording, a little deeper for odd `variant`s: a `near` one with its
+/// clap, a far one only the dull rumble. Empty if the recording cannot be decoded.
 [[nodiscard]] annokit::audio::Pcm thunder(std::uint32_t variant, bool near);
 
 }  // namespace o1602::audio

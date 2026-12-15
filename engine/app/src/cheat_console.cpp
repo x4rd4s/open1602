@@ -109,6 +109,8 @@ CheatConsole::Result CheatConsole::key(Key key, char digit, bool cheats, sim::Pl
             return cheats ? Result{true, std::nullopt, true} : Result{};
         case Key::ShiftN:
             return cheats ? Result{true, std::nullopt, false, true} : Result{};
+        case Key::ShiftJ:
+            return cheats ? Result{true, std::nullopt, false, false, true} : Result{};
         default:
             return {};
     }

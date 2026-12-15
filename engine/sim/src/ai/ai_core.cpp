@@ -517,9 +517,8 @@ void Engine::reset() {
     m_budgets.clear();
     for (std::size_t i = 0; i < m_world.players().size(); ++i) {
         const Player& pl = m_world.players()[i];
-        if ((pl.role != PlayerRole::Computer && m_world.behaviour(pl) != FactionBehaviour::Pirates) ||
-            m_world.faction(pl).scripted) {
-            continue;  // a scripted faction's players are its scripts' (Faction::scripted)
+        if (!built_in(pl)) {
+            continue;
         }
         AiPlayer p;
         p.player = static_cast<PlayerId>(i);
@@ -537,11 +536,54 @@ void Engine::reset() {
     m_state.initialised = true;
 }
 
+bool Engine::aggressor(const AiPlayer& p) const {
+    return rivals() && p.strategy.character == character::kAggressor;
+}
+
+bool Engine::built_in(const Player& pl) const {
+    // A scripted faction's players are its scripts' (Faction::scripted).
+    return (pl.role == PlayerRole::Computer || m_world.behaviour(pl) == FactionBehaviour::Pirates) &&
+           !m_world.faction(pl).scripted;
+}
+
+bool Engine::appeased_by(const AiPlayer& p, PlayerId b) const {
+    return std::ranges::find(p.strategy.appeased, b) != p.strategy.appeased.end();
+}
+
+bool Engine::appeasing(PlayerId aggressor, PlayerId by) const {
+    return std::ranges::any_of(
+        m_state.players, [&](const AiPlayer& p) { return p.player == aggressor && !p.pirates && appeased_by(p, by); });
+}
+
+bool Engine::set_character(PlayerId player, std::uint8_t character) {
+    const Player* pl = m_world.player(player);  // ai-view: Regel: a player's role is public
+    // A seat the computer plays: not a person's, whose computer state waits for a later takeover.
+    if (!rivals() || pl == nullptr || pl->role != PlayerRole::Computer || !built_in(*pl) ||
+        character == character::kNone || character > character::kCount) {
+        return false;
+    }
+    if (!m_state.initialised) {
+        reset();
+    }
+    adopt_new_computers();
+    for (AiPlayer& p : m_state.players) {
+        if (p.player == player && !p.pirates) {
+            p.strategy.character = character;
+            if (character != character::kAggressor) {
+                p.strategy.appeased.clear();  // only the aggressor is appeased (war_plan)
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
 void Engine::adopt_new_computers() {
     // A slot the computer did not play before (a person's seat in a game saved after the host
     // left): it takes the slot on from what it finds there, as after loading a game of the original.
     for (std::size_t i = 0; i < m_world.players().size(); ++i) {
-        if (m_world.players()[i].role != PlayerRole::Computer) {
+        const Player& pl = m_world.players()[i];
+        if (pl.role != PlayerRole::Computer || !built_in(pl)) {
             continue;
         }
         const auto id = static_cast<PlayerId>(i);
@@ -594,6 +636,8 @@ bool Engine::accepts(const State& state) const {
         if (st.character > character::kCount || st.goal > goal::kLand || st.stances.size() > seen.size() ||
             std::any_of(st.stances.begin(), st.stances.end(), [](std::uint8_t x) { return x > stance::kHostile; }) ||
             (st.war_target != kNoPlayer && (st.war_target >= seen.size() || st.war_target == p.player)) ||
+            st.appeased.size() > seen.size() ||
+            std::ranges::any_of(st.appeased, [&](PlayerId x) { return x >= seen.size() || x == p.player; }) ||
             std::ranges::any_of(st.help_asks, [&](const auto& h) {
                 return h.first / kHelpKey >= seen.size() || h.first % kHelpKey >= seen.size();
             })) {
@@ -1467,6 +1511,16 @@ std::uint16_t ComputerPlayers::state_version() const noexcept {
     // a game writes the bytes it wrote before.
     constexpr std::uint64_t kNarrow = 0xFFFFFFFFU;
     for (const ai::AiPlayer& p : m_state->players) {
+        if (!p.strategy.appeased.empty()) {
+            return static_cast<std::uint16_t>(ai::kStateWithAppeasement);
+        }
+    }
+    for (const ai::AiPlayer& p : m_state->players) {
+        if (p.strategy.character == ai::character::kAggressor) {
+            return static_cast<std::uint16_t>(ai::kStateWithAggressor);
+        }
+    }
+    for (const ai::AiPlayer& p : m_state->players) {
         if (!p.strategy.offers_withdrawn.empty()) {
             return static_cast<std::uint16_t>(ai::kStateWithWithdrawnOffers);
         }
@@ -1579,6 +1633,10 @@ bool ComputerPlayers::directs(std::uint32_t ship) const {
 
 std::uint32_t ComputerPlayers::city_limit() const {
     return m_engine->city_limit();
+}
+
+bool ComputerPlayers::set_character(PlayerId player, std::uint8_t character) {
+    return m_engine->set_character(player, character);
 }
 
 void ComputerPlayers::city_founded(std::uint16_t island, std::uint8_t city) {

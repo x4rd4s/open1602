@@ -2,7 +2,7 @@
 //
 // Rain and snow over the map drawn (weather.hpp): the map a little greyer while it rains, then
 // the drops as thin pale streaks or the flakes as small white dots, in one batch. Drawn after the
-// map (and its light) and before the interface.
+// map and its day light, below the lit windows, and before the interface.
 #pragma once
 
 #include <span>

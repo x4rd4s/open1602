@@ -983,24 +983,30 @@ TEST_CASE("ai: two runs of the same game stay the same, tick by tick") {
 // CI (GCC, Clang, MSVC, Apple Clang), so a difference between compilers or standard libraries shows
 // here. A change that alters the game on purpose updates the number, and says why in its PR.
 TEST_CASE("ai: a computer's first minutes give the same state on every platform") {
-    Game g;
-    sim::Simulation s(g.world, g.buildings, g.figures);
-    run(s, 90'000);
-    const std::uint64_t hash = s.state_hash();
-    // Names left empty without Text.cod (MD-10); SIMU in parts (DS-3); tiles by blocks (TB-26); a ship
-    // whose goods do not fit at home is free again; the computers' state version 4 (a search's target);
-    // the revised bread chain by default; the computers' state version 5 (the slots counted).
-    // The wider hunter's hut by default. The military's state version 4 (the unit that goes first).
-    // Up to 16 cities on an island by default (only the rules' bytes); improved computers without
-    // the original's gifts, setting their own taxes, seeing only what their ships saw; the
-    // computers' state version 9 (fleet target hold, left islands). Improved computers' cities
-    // keep the figures of the statistics windows (their overview).
-    constexpr std::uint64_t kExpected = 0xe5bb67b33e28d788ULL;
-    if (hash != kExpected) {
-        std::printf("  state hash after 90 s: 0x%016llx\n", static_cast<unsigned long long>(hash));
+    // Rules::aggressors off: the three characters of the games saved before the aggressor.
+    for (const bool aggressors : {false, true}) {
+        sim::Rules rules;
+        rules.aggressors = aggressors;
+        Game g;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        run(s, 90'000);
+        const std::uint64_t hash = s.state_hash();
+        // Names left empty without Text.cod (MD-10); SIMU in parts (DS-3); tiles by blocks (TB-26); a ship
+        // whose goods do not fit at home is free again; the computers' state version 4 (a search's target);
+        // the revised bread chain by default; the computers' state version 5 (the slots counted).
+        // The wider hunter's hut by default. The military's state version 4 (the unit that goes first).
+        // Up to 16 cities on an island by default (only the rules' bytes); improved computers without
+        // the original's gifts, setting their own taxes, seeing only what their ships saw; the
+        // computers' state version 9 (fleet target hold, left islands). Improved computers' cities
+        // keep the figures of the statistics windows (their overview). With
+        // Rules::aggressors (its key in the rules) the aggressor dealt out among the characters.
+        const std::uint64_t kExpected = aggressors ? 0xd00ed856223276cbULL : 0xe5bb67b33e28d788ULL;
+        if (hash != kExpected) {
+            std::printf("  state hash after 90 s: 0x%016llx\n", static_cast<unsigned long long>(hash));
+        }
+        CHECK(hash == kExpected);
+        CHECK(g.cities_of(kComputer) == 1);
     }
-    CHECK(hash == kExpected);
-    CHECK(g.cities_of(kComputer) == 1);
 }
 
 TEST_CASE("ai: the fingerprint with the blocks' hashes kept is the one taken anew while the computer builds (TB-26)") {
@@ -2871,6 +2877,33 @@ TEST_CASE("ai: how many cities a computer founds, four as in the original or sca
     CHECK(limit(30, 3, sim::Rules::original()) == 4);
 }
 
+TEST_CASE("ai: the aggressor founds up to 25 cities whatever the difficulty, still by the islands share") {
+    const auto limit = [](std::uint32_t islands, std::uint8_t difficulty) {
+        Game g(false);  // a big island and a rock: one island counts; two players
+        for (std::uint32_t i = 1; i < islands; ++i) {
+            sim::IslandMap map(1, 1);
+            sim::WorldIsland island{assets::IslandHeader{}, std::move(map), i, 85};
+            island.header.number = static_cast<std::uint8_t>(g.world.islands().size());
+            island.header.width = 31;
+            island.header.height = 31;
+            REQUIRE(g.world.add_island(std::move(island)).ok());
+        }
+        sim::World::GameSettings settings = g.world.game_settings();
+        settings.difficulty = difficulty;
+        g.world.set_game_settings(settings);
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        const std::uint32_t others = engine.city_limit();
+        return std::pair{engine.city_limit(true), others};
+    };
+    CHECK((limit(60, 0) == std::pair{25U, 6U}));  // 30 islands each: 25 on the easiest level too
+    CHECK((limit(60, 3) == std::pair{25U, 12U}));
+    CHECK((limit(40, 0) == std::pair{20U, 6U}));  // the islands share
+    CHECK((limit(10, 1) == std::pair{5U, 5U}));
+    CHECK((limit(1, 3) == std::pair{4U, 4U}));  // few islands: four
+}
+
 namespace {
 
 /// Stone walls (a family of straight, curve, T and cross) and a gate, numbered on from the Kontor.
@@ -4259,6 +4292,34 @@ TEST_CASE("ai: an improved computer keeps pressing a rival until it likes it, th
     }
 }
 
+TEST_CASE("ai: the aggressor attacks a near rival it does not like, first one about as strong, now and then") {
+    // A near rival with a mood below 30 (trade left out); a farther or liked (tribute) one is spared.
+    // Of several, first the one nearest to 90% of its strength.
+    CHECK(sim::ai::aggressor_target(0, true));
+    CHECK(sim::ai::aggressor_target(29, true));
+    CHECK(!sim::ai::aggressor_target(30, true));
+    CHECK(!sim::ai::aggressor_target(0, false));
+    // Ranked by strength: first a rival of 90 percent of its own, then the nearer to that.
+    CHECK(sim::ai::aggressor_rank(100, 90) > sim::ai::aggressor_rank(100, 100));
+    CHECK(sim::ai::aggressor_rank(100, 100) > sim::ai::aggressor_rank(100, 60));
+    CHECK(sim::ai::aggressor_rank(100, 80) == sim::ai::aggressor_rank(100, 100));
+    // The war comes at one look of many, more often on harder levels, the same for the same game.
+    const auto wars = [](std::uint8_t level) {
+        std::uint32_t n = 0;
+        for (std::uint64_t t = 0; t < 8000; ++t) {
+            n += sim::ai::aggressor_roll(sim::Random(1602, 8), t * 30'000, 1, level) ? 1U : 0U;
+        }
+        return n;
+    };
+    const std::uint32_t easy = wars(0);
+    const std::uint32_t hard = wars(3);
+    CHECK(easy > 700);  // 1 in 8: about 1000
+    CHECK(easy < 1300);
+    CHECK(hard > 2 * easy);  // 4 in 8: about 4000
+    CHECK(hard < 4600);
+    CHECK(wars(3) == hard);
+}
+
 TEST_CASE("ai: an improved computer goes to war below its gold reserve only on an income that carries the war") {
     // war_supplied's gold term: the reserve in hand, or an income that carries the army's upkeep at
     // war, the test war_plan makes before it declares, with gold for the first landing. The original's computers pass
@@ -4306,6 +4367,39 @@ TEST_CASE("ai: an improved computer goes to war below its gold reserve only on a
         g.pays_upkeep = true;
         g.military_cost = 20;
     }
+}
+
+TEST_CASE("ai: the aggressor counts its landing's income towards the floor, never a falling one") {
+    // Gap A, lever 1: nine in ten of its surprise wars were held back with the floor out of reach in
+    // hand alone, the army carried and the income positive.
+    sim::ai::WarGold g;
+    g.improved = true;
+    g.money = 300;
+    g.reserve = 5000;
+    g.floor = 3300;
+    g.civil_income = 150;
+    g.arming_budget = 30;
+    g.net_income = 150;
+    g.earned_income = 150;
+    CHECK(!sim::ai::war_gold(g));  // the others: cash alone
+    g.window = 20;
+    CHECK(sim::ai::war_gold(g));  // 300 + 20 x 150 = 3300
+    g.money = 299;
+    CHECK(!sim::ai::war_gold(g));
+    g.money = 300;
+    g.earned_income = -1;  // review round 5: purchases beyond the taxes, the gold falls
+    CHECK(!sim::ai::war_gold(g));
+    g.earned_income = 100;  // the window counts the income with the trade
+    CHECK(!sim::ai::war_gold(g));
+    g.money = 1300;
+    CHECK(sim::ai::war_gold(g));
+    g.money = 300;
+    g.earned_income = 150;
+    g.net_income = -1;  // a falling income counts for nothing, and holds the war back
+    CHECK(!sim::ai::war_gold(g));
+    g.net_income = 150;
+    g.military_cost = 31;  // nor without the army carried
+    CHECK(!sim::ai::war_gold(g));
 }
 
 TEST_CASE("ai view: own cities, and the others' only on islands the viewer discovered") {

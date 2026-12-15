@@ -19,7 +19,7 @@
 //                           [--tile X,Y] [--size WxH] [--owners]
 //                                                        render the world map or a part of it
 //   o1602-tool export, new-world, bench, scenario, smk, bk2, webm, state, check-mod,
-//   export-island, window-sheet, season-sheet see usage()
+//   export-island, window-sheet, season-sheet, aggressor see usage()
 //
 // The palette defaults to $ANNO1602_DIR/TOOLGFX/STADTFLD.COL.
 //
@@ -57,6 +57,11 @@ int usage() {
         "  o1602-tool set-rules <in.o1602> <out.o1602> --more-kontors on|off [--mods FOLDER]\n"
         "                       (a copy of a savegame with a game setting changed, otherwise as saved;\n"
         "                        out must not exist; needs ANNO1602_DIR; --mods: a game with packages)\n"
+        "  o1602-tool aggressor <in.o1602> [<out.o1602>] [--player N] [--overwrite] [--mods FOLDER]\n"
+        "                       (lists the computer players and their characters; with out, a copy of the\n"
+        "                        savegame with every computer, or player N, an aggressor; improved computers\n"
+        "                        only, not a scripted faction's; out must not exist unless --overwrite;\n"
+        "                        needs ANNO1602_DIR)\n"
         "  o1602-tool new-world <out.gam|out.o1602> [--level 0-3] [--seed N] [--world WxH] [--players N]\n"
         "                       [--island-count C] [--villages C] [--volcano-islands C] [--island-sizes S]\n"
         "                       [--gold-islands N] [--together] [--island-shapes templates|mixed|own]\n"
@@ -224,6 +229,9 @@ int main(int argc, char** argv) {
     }
     if (command == "set-rules") {
         return cmd_set_rules(args);
+    }
+    if (command == "aggressor") {
+        return cmd_aggressor(args);
     }
     if (command == "state") {
         return cmd_state(args);

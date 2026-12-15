@@ -239,6 +239,34 @@ void Engine::colony_load_timeout(AiPlayer& p) {
     }
     log(p, "colony ship %u: no load after %llu min, back to work", s.ship,
         static_cast<unsigned long long>((now_ms() - s.load_ms) / 60'000));
+    drop_colony_load(p, "timeout");
+}
+
+void Engine::cancel_colony_load(AiPlayer& p, const char* why, bool clear_timer) {
+    // A pending loading given up before its timeout. Open1602: the aggressor's frees its plan and
+    // gold the same way (drop_colony_load); every other computer only lets the ship go.
+    Settlement& s = p.settle;
+    if (aggressor(p) && s.load_ms != 0 && !s.active) {
+        drop_colony_load(p, why);
+        return;
+    }
+    s.ship = 0;
+    if (clear_timer) {
+        s.load_ms = 0;
+    }
+}
+
+void Engine::drop_colony_load(AiPlayer& p, const char* why) {
+    // The ship goes back to work and the next colony starts over after the pause (last_ms). Open1602:
+    // the aggressor's plan goes with it, its kept ship and the gold reserved for it included; a plan
+    // that held them kept the ship from every job and the gold from every build.
+    Settlement& s = p.settle;
+    if (aggressor(p) && (s.plan_crop != 0 || s.plan_ship != 0)) {
+        log(p, "colony plan dropped (crop %u): %s", unsigned{s.plan_crop}, why);
+        s.plan_crop = 0;
+        s.plan_ms = 0;
+        s.plan_ship = 0;
+    }
     s.ship = 0;
     s.load_ms = 0;
     s.last_ms = now_ms();
@@ -247,6 +275,10 @@ void Engine::colony_load_timeout(AiPlayer& p) {
 void Engine::logistics(AiPlayer& p) {
     // A scenario can keep the computer's ships out of supply and patrols.
     if (p.pirates || player(p).scenario.has(scenario_flag::kNoFleet)) {
+        // Open1602: the aggressor's colony ship, which want_colony books there too, still times out.
+        if (aggressor(p)) {
+            colony_load_timeout(p);
+        }
         return;
     }
     forget_ships(p);
@@ -1587,7 +1619,7 @@ void Engine::update_fleet_target(AiPlayer& p) {
     const auto n = static_cast<std::int32_t>(p.cities);
     p.ships_per_city = n > 1 ? std::max(1, ships / n + 1) : ships;
     // At most four as in the original, or as many as the computer may found (Rules::computer_cities).
-    std::int32_t t = std::min(n, static_cast<std::int32_t>(city_limit()));
+    std::int32_t t = std::min(n, static_cast<std::int32_t>(city_limit(aggressor(p))));
     std::int32_t supply = 0;
     if (rivals()) {
         // Open1602: an improved computer keeps one ship to guard each city and as many more as its
