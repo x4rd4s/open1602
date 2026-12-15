@@ -166,16 +166,10 @@ inline constexpr std::uint64_t kAggressorColonySpacingMs = 10 * 60'000;
 /// for a colony, and it founds one with Balance::ai_land_colony_money in hand whatever its goal
 /// (colony_money).
 inline constexpr std::uint32_t kAggressorCushionDivisor = 2;
-/// Its wars come as a surprise, not from pressure: after kAggressorWarRestMs of peace, at each look
-/// of its strategy a chance of (difficulty + 1) in kAggressorWarOdds that it attacks a near rival it
-/// likes less than kAggressorWarMood, first the one nearest to kAggressorWarStrength percent of its
-/// own strength (aggressor_target, aggressor_rank). Its moods leave trade out: tribute and gifts
-/// appease it, trade alone does not. Before the war the mood rises above kAggressorWarMood, at war
-/// it offers peace once the mood reaches kAggressorPeaceMood.
-inline constexpr std::uint64_t kAggressorWarRestMs = 1'200'000;
-inline constexpr std::uint32_t kAggressorWarOdds = 8;
+/// Surprise expeditions rest longer on easier levels. Tribute and gifts count, trade alone does not.
+inline constexpr std::array<std::uint64_t, 4> kAggressorRestMinutes{30, 20, 15, 10};
+inline constexpr std::uint32_t kAggressorWarOdds = 4;
 inline constexpr std::int32_t kAggressorWarMood = 30;
-inline constexpr std::uint32_t kAggressorWarStrength = 90;
 inline constexpr std::int32_t kAggressorPeaceMood = 40;
 /// Its wars need no home food production of its own: a home stock that covers the shortfall for
 /// kAggressorFoodRunwayMinutes passes (home_food_lasts), and at each look of a war (every ten

@@ -129,7 +129,7 @@ std::uint32_t View::strength(PlayerId owner) const {
 }
 
 std::uint32_t View::threat(PlayerId owner) const {
-    return m_engine.threat_of(m_viewer.player, owner);
+    return m_engine.aggressor(m_viewer) ? strength(owner) : m_engine.threat_of(m_viewer.player, owner);
 }
 
 std::uint32_t View::seen_soldiers_on(PlayerId owner, std::uint16_t island) const {

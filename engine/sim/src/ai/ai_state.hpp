@@ -77,7 +77,10 @@ inline constexpr std::uint32_t kStateWithAggressor = kStateWithWithdrawnOffers +
 /// Version 22: whom an aggressor was appeased by while its peace offers wait (Strategy::appeased),
 /// written only while one waits.
 inline constexpr std::uint32_t kStateWithAppeasement = kStateWithAggressor + 1;
-inline constexpr std::uint32_t kStateVersion = kStateWithAppeasement;
+inline constexpr std::uint32_t kStateWithRaid =
+    kStateWithAppeasement + 1;  ///< version 23, staged attacks and short raids
+inline constexpr std::uint32_t kStateWithRaidDeadline = kStateWithRaid + 1;
+inline constexpr std::uint32_t kStateVersion = kStateWithRaidDeadline;
 /// A help ask's key: the ally times this plus the enemy, one byte each (PlayerId).
 inline constexpr std::uint32_t kHelpKey = 256;
 inline constexpr std::uint32_t kFirstStateVersion = 1;
@@ -434,6 +437,9 @@ struct AttackPlan {
 inline constexpr std::uint8_t kMissionLanding = 7;  ///< troops aboard, sailing to the beach
 inline constexpr std::uint8_t kMissionBreach = 11;  ///< shooting a gap into a walled coast
 inline constexpr std::uint8_t kMissionFetch = 12;   ///< fetching soldiers stranded on an island (param)
+// A surprise mission remembers the original owner in the high byte above the city key.
+inline constexpr std::uint8_t kMissionStage = 13;
+inline constexpr std::uint8_t kMissionSurprise = 14;
 /// An attack sails with more soldiers aboard than this, else it is called off.
 inline constexpr std::uint32_t kFewSoldiers = 3;
 
@@ -508,8 +514,10 @@ struct Strategy {
     std::uint64_t war_check_ms = 0;
     std::uint8_t war_fails = 0;
     std::uint32_t war_measure = 0;
-    std::uint64_t war_ended_ms = 0;  ///< when its last war ended: no new one for a while
-    bool war_arming = false;         ///< it arms for a war (state 13)
+    std::uint64_t war_ended_ms = 0;   ///< when its last war ended: no new one for a while
+    std::uint64_t raid_until_ms = 0;  ///< one window for a cash-backed raid, including staging and travel
+    bool raid = false;                ///< one landing, offer peace at the first war review
+    bool war_arming = false;          ///< it arms for a war (state 13)
     /// Open1602 (Merlin, 2026-11-24): the islands a city of which dissolved while the computer's
     /// soldiers fought there; it may settle them above its city limit (state 16).
     std::vector<std::uint16_t> freed_islands;
