@@ -101,7 +101,8 @@ inline constexpr std::uint32_t kWindowVariants = 3;
 /// The panes are found in `large`, the same sprites `scale` (2 or 4) times as large, if given: so
 /// every zoom level lights the same windows, also where the smaller pictures blur them away.
 /// The sprites in `painted` (painted_light_sprites) light the panes of their resting picture that
-/// they paint lit, if any, all of them and all night (WindowLight::always).
+/// they paint lit, if any, all of them and all night (WindowLight::always), and what they paint
+/// warm and bright outside the panes, like an open forge.
 class WindowLightSource final : public SpriteSource {
 public:
     using Ranges = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
@@ -126,7 +127,8 @@ private:
         std::uint32_t sprite_height = 0;
         /// Per pixel of the box: 0 transparent, 1 opaque, 2 + n pane n.
         std::vector<std::uint16_t> cells;
-        bool painted = false;  ///< the panes are painted lit (`painted`): all of them shine
+        bool painted = false;    ///< the panes are painted lit (`painted`): all of them shine
+        std::uint16_t glow = 0;  ///< the cell of what glows at work (`painted`), always lit; 0 none
     };
     std::vector<Box> m_boxes;
     std::uint32_t m_halo = 0;  ///< pixels of the glow around a lit pane at this zoom level

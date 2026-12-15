@@ -611,8 +611,9 @@ bool lit_at_night(const assets::BuildingType& b) noexcept {
     return b.prod_kind == prod::kHouse || b.prod_kind == prod::kMarket || b.prod_kind == prod::kKontor ||
            b.prod_kind == prod::kTower || b.prod_kind == prod::kSchloss ||
            (b.prod_kind >= prod::kWirt && b.prod_kind <= prod::kHochschule) ||
-           (b.prod_kind == prod::kWorkshop && (b.ware == assets::ware::kTools || b.ware == assets::ware::kSwords ||
-                                               b.ware == assets::ware::kMuskets || b.ware == assets::ware::kCannons));
+           (b.prod_kind == prod::kWorkshop &&
+            (b.ware == assets::ware::kTools || b.ware == assets::ware::kSwords || b.ware == assets::ware::kMuskets ||
+             b.ware == assets::ware::kCannons || b.ware == assets::ware::kIron));
 }
 
 std::vector<BuildingFigure> collect_building_figures(const sim::World& world, const assets::BuildingTable& buildings,

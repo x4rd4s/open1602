@@ -399,8 +399,8 @@ TEST_CASE("windows: fire glows around its flames, the glow drawn before them") {
 }
 
 TEST_CASE("windows: a workshop at work lights the panes it paints lit, all night") {
-    // Sprite 0 at rest, sprite 1 at work with two of its four panes painted yellow, sprite 2 at
-    // work with none.
+    // Sprite 0 at rest, sprite 1 at work with two of its four panes painted yellow and its forge
+    // and a single speck painted glowing, sprite 2 at work with none.
     class Workshop final : public render::SpriteSource {
     public:
         Workshop() {
@@ -410,9 +410,13 @@ TEST_CASE("windows: a workshop at work lights the panes it paints lit, all night
                 s->pane(10, 4, 2, 3);
                 s->pane(3, 10, 2, 3);
                 s->pane(16, 10, 2, 3);
+                s->fill(8, 12, 4, 3, 110, 80, 50);  // the forge
+                s->fill(21, 2, 1, 1, 110, 80, 50);
             }
             m_work.fill(3, 4, 2, 3, 240, 200, 80);
             m_work.fill(16, 10, 2, 3, 200, 150, 60);
+            m_work.fill(8, 12, 4, 3, 250, 160, 40);
+            m_work.fill(21, 2, 1, 1, 250, 160, 40);
         }
         [[nodiscard]] std::uint32_t count() const override { return 3; }
         void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override {
@@ -450,6 +454,9 @@ TEST_CASE("windows: a workshop at work lights the panes it paints lit, all night
     CHECK(at(16, 10)[3] == 255);  // painted: lit
     CHECK(at(10, 4)[3] < 255);    // dark at work too: no light, at most the glow around the others
     CHECK(at(3, 10)[3] < 255);
+    CHECK(at(8, 12)[3] == 255);  // the forge glows at work
+    CHECK(at(10, 13)[3] == 255);
+    CHECK(at(21, 2)[3] < 255);  // a single speck does not
 }
 
 TEST_CASE("windows: self-lit sprites keep their share of the day's colours, also at dusk") {

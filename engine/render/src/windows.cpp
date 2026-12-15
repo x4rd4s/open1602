@@ -272,6 +272,8 @@ constexpr float kHaloAlpha = 120.0F;
 /// How much brighter (0..255, the brightest channel) a pane of the resting picture is painted on
 /// average in a working one to count as lit.
 constexpr std::uint32_t kPaintedLift = 64;
+/// Warm neighbours (of 8) a pixel that glows at work needs: single specks stay dark.
+constexpr int kGlowNear = 3;
 /// Opacity of the fire's glow in its middle (FireGlowSource).
 constexpr float kFireGlowAlpha = 220.0F;
 /// Share of the panes lit in each picture.
@@ -280,8 +282,7 @@ constexpr std::array<float, kWindowVariants> kLitShare{0.55F, 0.75F, 0.9F};
 constexpr std::uint32_t kLastLit = 200;
 
 /// The panes `ids` (count `panes`) found in the resting picture `rest` that the working picture
-/// `work` of the same size paints lit, numbered anew, and one more for the warm glow it paints
-/// elsewhere (a forge); `panes` becomes their count.
+/// `work` of the same size paints lit, numbered anew; `panes` becomes their count.
 std::vector<std::uint16_t> painted_panes(const std::vector<std::uint16_t>& ids, std::uint16_t& panes,
                                          std::span<const std::uint8_t> rest, std::span<const std::uint8_t> work) {
     std::vector<std::uint64_t> lift(std::size_t{panes} + 1, 0);
@@ -304,19 +305,54 @@ std::vector<std::uint16_t> painted_panes(const std::vector<std::uint16_t>& ids, 
     }
     std::vector<std::uint16_t> out(ids.size());
     std::transform(ids.begin(), ids.end(), out.begin(), [&](std::uint16_t id) { return renumber[id]; });
-    // And what glows only at work, such as an open forge: painted warm and much brighter than at rest.
-    std::uint16_t glow = 0;
-    for (std::size_t p = 0; p < out.size(); ++p) {
-        const Pixel w = pixel_at(work, p);
-        if (out[p] == 0 && rest[p * 4 + 3] != 0 && w.opaque && value(work, p) >= value(rest, p) + kPaintedLift &&
-            in_hue(w, 15.0F, 65.0F) && w.s >= 0.4F && w.v >= 0.6F && panes < 0xFFFF) {
-            if (glow == 0) {
-                glow = ++panes;
+    return out;
+}
+
+/// Marks in `ids` (width `width`) as one new pane the pixels outside the panes that the working
+/// picture `work` paints warm and lit where the resting picture `rest` is dark, like an open forge.
+/// Returns that pane's id, 0 if there are none.
+std::uint16_t add_work_glow(std::vector<std::uint16_t>& ids, std::uint16_t& panes, std::uint32_t width,
+                            std::span<const std::uint8_t> rest, std::span<const std::uint8_t> work) {
+    const std::size_t n = ids.size();
+    std::vector<std::uint8_t> warm(n, 0);
+    for (std::size_t p = 0; p < n; ++p) {
+        if (ids[p] != 0) {
+            continue;
+        }
+        const Pixel was = pixel_at(rest, p);
+        const Pixel is = pixel_at(work, p);
+        const auto value = [](std::span<const std::uint8_t> rgba, std::size_t q) -> std::uint32_t {
+            return std::max({rgba[q * 4], rgba[q * 4 + 1], rgba[q * 4 + 2]});
+        };
+        warm[p] = was.opaque && is.opaque && value(work, p) >= value(rest, p) + kPaintedLift &&
+                  in_hue(is, 15.0F, 65.0F) && is.s >= 0.4F && is.v >= 0.6F;
+    }
+    const std::size_t height = width == 0 ? 0 : n / width;
+    std::vector<std::size_t> glowing;
+    for (std::size_t y = 0; y < height; ++y) {
+        for (std::size_t x = 0; x < width; ++x) {
+            if (warm[y * width + x] == 0) {
+                continue;
             }
-            out[p] = glow;
+            int near = 0;
+            for (std::size_t yy = y > 0 ? y - 1 : 0; yy <= std::min(y + 1, height - 1); ++yy) {
+                for (std::size_t xx = x > 0 ? x - 1 : 0; xx <= std::min<std::size_t>(x + 1, width - 1); ++xx) {
+                    near += warm[yy * width + xx];
+                }
+            }
+            if (near >= kGlowNear + 1) {  // counts the pixel itself
+                glowing.push_back(y * width + x);
+            }
         }
     }
-    return out;
+    if (glowing.empty() || panes == 0xFFFE) {
+        return 0;
+    }
+    const std::uint16_t glow = ++panes;
+    for (const std::size_t p : glowing) {
+        ids[p] = glow;
+    }
+    return glow;
 }
 
 }  // namespace
@@ -362,12 +398,14 @@ WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& 
             const std::span<const std::uint8_t> found_in = scale > 1 ? large_rgba : rgba;
             const WindowRules& r = in(dark_glass, sprite) ? dark_rules : rules;
             std::vector<std::uint16_t> ids;
+            bool at_work = false;
             // A workshop at work paints the panes of its resting picture lit: those shine.
             if (const auto rest = painted.find(sprite); rest != painted.end() && rest->second < large->count()) {
                 std::uint32_t rw = 0;
                 std::uint32_t rh = 0;
                 large->size(rest->second, rw, rh);
-                if (rw == lw && rh == lh && large->pixels(rest->second, rest_rgba)) {
+                at_work = rw == lw && rh == lh && large->pixels(rest->second, rest_rgba);
+                if (at_work) {
                     ids = painted_panes(find_windows(rest_rgba, lw, lh, r, panes), panes, rest_rgba, found_in);
                 }
             }
@@ -375,6 +413,7 @@ WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& 
             if (!lit_by_picture) {
                 ids = find_windows(found_in, lw, lh, r, panes);
             }
+            const std::uint16_t glow = at_work ? add_work_glow(ids, panes, lw, rest_rgba, found_in) : 0;
             if (panes == 0) {
                 continue;
             }
@@ -406,6 +445,7 @@ WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& 
             box.height = std::min(y1 + m_halo, h - 1) - box.y + 1;
             box.sprite_height = h;
             box.painted = lit_by_picture;
+            box.glow = glow != 0 ? static_cast<std::uint16_t>(glow + 1) : 0;
             box.cells.resize(std::size_t{box.width} * box.height);
             for (std::uint32_t y = 0; y < box.height; ++y) {
                 for (std::uint32_t x = 0; x < box.width; ++x) {
@@ -439,7 +479,7 @@ bool WindowLightSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba)
         if (cell < 2) {
             return false;
         }
-        if (box.painted) {
+        if (box.painted || cell == box.glow) {
             return true;  // the picture shows them all lit
         }
         const std::uint32_t h = mix(box.sprite * 2654435761U ^ (cell * 40503U) ^ (variant * 0x9e3779b9U));
@@ -491,7 +531,7 @@ WindowLightTable WindowLightSource::table(std::uint32_t base) const {
         out.emplace(b.sprite,
                     WindowLight{base + static_cast<std::uint32_t>(k) * kWindowVariants, static_cast<std::int32_t>(b.x),
                                 static_cast<std::int32_t>(b.y + b.height) - static_cast<std::int32_t>(b.sprite_height),
-                                b.painted});
+                                b.painted || b.glow != 0});
     }
     return out;
 }
