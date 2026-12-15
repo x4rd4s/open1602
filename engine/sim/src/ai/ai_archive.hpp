@@ -446,6 +446,12 @@ void io(A& a, AiPlayer& p) {
     if (a.version() >= kStateWithAppeasement) {
         a(p.strategy.appeased);
     }
+    if (a.version() >= kStateWithRaid) {
+        a(p.strategy.raid);
+    }
+    if (a.version() >= kStateWithRaidDeadline) {
+        a(p.strategy.raid_until_ms);
+    }
 }
 
 template <class A>

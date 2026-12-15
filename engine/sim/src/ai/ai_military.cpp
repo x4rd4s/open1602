@@ -28,6 +28,10 @@ namespace o1602::sim::ai {
 
 namespace {
 
+Target port_rally(const WorldIsland& island, const City& port) {
+    return Target::spot(2 * (island.x + *port.warehouse_x) + 1, 2 * (island.y + *port.warehouse_y) + 1);
+}
+
 /// Whether `t` is a tower, as the survey counts them (task_survey).
 bool is_tower(const Tile& t) {
     return t.kind == kind::kTower || t.kind == kind::kTowerBeach || t.prod == prod::kTower;
@@ -68,7 +72,6 @@ constexpr std::uint64_t kLandingLogMs = 60'000;
 /// Open1602 (feedback 17, K2): an improved computer leaves a city be after kAttackTries attacks on it
 /// that landed no soldier, the war's kWarFails looks without progress, for kAttackTriesMs, the time
 /// it leaves an island it turned back from (kLeftIslandMs).
-constexpr std::size_t kAttackTries = 3;
 constexpr std::uint64_t kAttackTriesMs = 2'700'000;
 
 /// Guard posts kept per city.
@@ -250,10 +253,17 @@ std::uint32_t Engine::army_target(const AiPlayer& p, bool whole) const {
     if (player(p).scenario.has(scenario_flag::kFixedArmy)) {
         return unit_weights()[3] * 100;
     }
-    // 1.5 times the strongest human army, more on harder levels.
+    // 1.5 times the strongest human army, more on harder levels. Open1602: the aggressor's is the
+    // strongest settler rival's of either role, by the same multipliers, while it is solvent
+    // (aggressor_solvent); in debt or with a falling income it keeps the rivals' share below, so
+    // that two aggressors do not outbid each other into debt.
     std::uint32_t best = 0;
-    for (std::size_t h = 0; h < m_world.players().size(); ++h) {
-        if (m_world.players()[h].role != PlayerRole::Human) {
+    const bool scaled = !aggressor(p) || aggressor_solvent(p);
+    for (std::size_t h = 0; h < m_world.players().size() && scaled; ++h) {
+        const Player& pl = m_world.players()[h];
+        if (aggressor(p) ? h == p.player || (pl.role != PlayerRole::Human && pl.role != PlayerRole::Computer) ||
+                               pl.status != PlayerStatus::Playing || m_world.behaviour(pl) != FactionBehaviour::Settlers
+                         : pl.role != PlayerRole::Human) {
             continue;
         }
         const auto human = static_cast<PlayerId>(h);
@@ -317,8 +327,8 @@ std::uint32_t Engine::rival_army_target(const AiPlayer& p, bool whole) const {
     for (std::size_t i = 0; i < m_world.players().size(); ++i) {
         const auto other = static_cast<PlayerId>(i);
         const Player& pl = m_world.players()[i];
-        if (other == p.player || pl.role != PlayerRole::Computer || pl.status != PlayerStatus::Playing ||
-            m_world.behaviour(pl) != FactionBehaviour::Settlers) {
+        if (other == p.player || (pl.role != PlayerRole::Computer && !(aggressor(p) && pl.role == PlayerRole::Human)) ||
+            pl.status != PlayerStatus::Playing || m_world.behaviour(pl) != FactionBehaviour::Settlers) {
             continue;
         }
         rival = std::max(rival, whole ? seen_army(other, other) : view(p).seen_army(other));  // whole: log only
@@ -730,7 +740,12 @@ bool Engine::guard_takes(const Soldier& s, const Target& post) const {
 void Engine::guard(AiPlayer& p, City& c, std::int32_t x, std::int32_t y, std::uint32_t n, bool castle_island) {
     // Soldiers beyond the reserve at the Kontor go to the post.
     std::vector<Soldier*> near = soldiers_near(p.player, c, 8, 16);
-    const std::size_t reserve = castle_island ? 8 : 0;
+    // A home port without a castle otherwise sends the entire boarding party to a guard post.
+    const bool boarding =
+        !castle_island && aggressor(p) && c.owner == p.player &&
+        std::ranges::any_of(p.ships, [](const ShipNote& ship) { return ship.mission == kMissionStage; }) &&
+        staging_city(p) == &c;
+    const std::size_t reserve = castle_island ? 8 : boarding ? kExpedition : 0;
     if (near.size() <= reserve) {
         return;
     }
@@ -877,7 +892,8 @@ void Engine::recruit(AiPlayer& p) {
     if (p.castles.empty()) {
         p.castle_island.reset();
     }
-    if ((cap != 0 && army >= cap) || army >= pop / 16) {
+    const bool full = (cap != 0 && army >= cap) || army >= pop / 16;
+    if (full) {
         // Room for better units: a swordsman goes when muskets are there (op 5 value 7).
         if (r.slots[kSlotMuskets].count != 0 && c->stock(ware::kMuskets) != 0) {
             for (const Soldier& s : m_world.soldiers()) {
@@ -892,8 +908,11 @@ void Engine::recruit(AiPlayer& p) {
                 }
             }
         }
-    } else {
-        // Trained units leave the castles for the Kontor.
+    }
+    const bool expedition = aggressor(p) && p.max_stage >= stage::kMain &&
+                            !player(p).scenario.has(scenario_flag::kPassive) && c == staging_city(p);
+    if (!full || (expedition && expedition_size(p, *c, false) < kExpedition)) {
+        // A trained unit already counts against the cap. Releasing it costs no army space.
         for (const CastleEntry& e : p.castles) {
             const std::uint16_t island = p.castle_island.value_or(0);
             for (const CostBuilding& b : m_world.cost_buildings()) {
@@ -984,27 +1003,33 @@ void Engine::recruit(AiPlayer& p) {
         }
     }
     const std::uint32_t target = army_target(p);
-    if (target == 0) {
+    // Strength elsewhere cannot board here. Count recruits and returning troops once,
+    // even between strategy updates, and keep the normal army and emergency orders separate.
+    const bool reinforce =
+        expedition && !full && p.strategy.war_arming && p.strategy.war_target == kNoPlayer && reinforce_port(p, *c);
+    if (target == 0 && !reinforce) {
         return;
     }
     p.castle_cursor = static_cast<std::uint8_t>((p.castle_cursor + 1) % 3);
     if (p.castle_island && *p.castle_island == c->island) {
-        if (can_add && p.castle_cursor < p.castles.size() && weighted_army(p.player) <= target) {
+        const bool normal = target != 0 && weighted_army(p.player) <= target;
+        if (can_add && p.castle_cursor < p.castles.size() && (normal || reinforce)) {
             const CastleEntry& e = p.castles[p.castle_cursor];
             // Open1602: a computer that pays upkeep orders one unit a look, so that the budget is
             // checked for each; the original's order up to four at once.
-            const bool one = rivals() && pays_upkeep(m_world, player(p));
+            const bool one = pays || !normal;
             bool queued = false;
             const auto order = [&](std::uint32_t family) {
                 if (!(one && queued)) {
                     queued = queue_unit(p, e, family) || queued;
-                    if (queued && one) {
+                    if (queued && one && logging()) {
                         log(p,
                             "recruits unit family %u (upkeep %d + %d, budget %d, civil %d, trade %d, gold %d, "
-                            "goal %u, war %u, army %u core %u)",
+                            "goal %u, war %u, army %u core %u)%s",
                             family, upkeep, unit_upkeep_estimate(p), army_budget(p), civil_income(p),
                             trade_balance(player(p)), player(p).money, unsigned{p.strategy.goal},
-                            unsigned{p.strategy.war_target}, weighted_army(p.player), core);
+                            unsigned{p.strategy.war_target}, weighted_army(p.player), core,
+                            !normal && reinforce ? " for the expedition" : "");
                         if (party) {
                             log(p, "recruits for the war party (%u lacked, %u in training, gold %d)", lacking, training,
                                 player(p).money);
@@ -1181,7 +1206,7 @@ std::optional<Target> Engine::target_landing_water(const AiPlayer& p, const Ship
     return std::nullopt;
 }
 
-void Engine::mission_end(AiPlayer& p, Ship& s, ShipNote& n) {
+void Engine::mission_end(AiPlayer& p, Ship& s, ShipNote& n, const char* why) {
     // Home with the troops, or stop.
     if (n.mission == 3 || n.mission == 4) {
         ShipOrder stop;
@@ -1192,6 +1217,15 @@ void Engine::mission_end(AiPlayer& p, Ship& s, ShipNote& n) {
         n.param = 0;
         n.counter = 0;
         return;
+    }
+    if (n.mission == kMissionStage || n.mission == kMissionSurprise) {
+        log(p, "ship %u withdraws from surprise attack on player %u: %s (mission %u, %u aboard)", s.id, n.param >> 24,
+            why != nullptr ? why : "called off", n.mission, soldiers_aboard(s));
+        // Back to where the next party boards (staging_city), the castle port as the case may be.
+        if (const City* port = staging_city(p)) {
+            ship_send(p, s, Target::city_of(port->island, port->index), 2, 0);
+            return;
+        }
     }
     if (n.mission >= 5 && n.mission <= 9) {
         log(p, "ship %u calls its attack off (mission %u, %u soldiers aboard)", s.id, n.mission, soldiers_aboard(s));
@@ -1233,7 +1267,7 @@ void Engine::board(AiPlayer& p, Ship& s, const City& at, std::uint32_t max) {
             const Ship* other = m_world.ship(u->target.ship);
             const auto on = std::ranges::find(p.ships, u->target.ship, &ShipNote::id);
             if (other != nullptr && !other->sinking && other->owner == p.player && on != p.ships.end() &&
-                (on->mission == 1 || on->mission == 5)) {
+                (on->mission == 1 || on->mission == 5 || on->mission == kMissionStage)) {
                 continue;
             }
         }
@@ -1268,7 +1302,8 @@ void Engine::troops_home(AiPlayer& p, ShipNote& n) {
     // with too few, an unload that failed) takes them home and unloads them there; before, it was
     // taken for supply runs with the soldiers aboard. Boarding happens only in missions 1 and 5.
     Ship* s = m_world.ship(n.id);
-    const City* home = home_city(p);
+    const City* home =
+        aggressor(p) && !player(p).scenario.has(scenario_flag::kPassive) ? staging_city(p) : home_city(p);
     if (s == nullptr || home == nullptr || s->held || s->repairing || ship_moving(*s) || s->id == p.settle.ship ||
         s->id == p.settle.plan_ship || soldiers_aboard(*s) == 0) {
         return;
@@ -1293,10 +1328,23 @@ void Engine::missions(AiPlayer& p) {
             continue;
         }
         Ship* s = m_world.ship(n.id);
-        if (s == nullptr || s->held || s->repairing) {
+        const bool surprise = n.mission == kMissionStage || n.mission == kMissionSurprise;
+        if (s == nullptr || ((s->held || s->repairing) && !(surprise && p.strategy.raid_until_ms != 0))) {
             continue;
         }
-        if (ship_moving(*s)) {
+        if (surprise) {
+            const City* t = param_city(n.param);
+            const char* why = t == nullptr || t->owner != n.param >> 24 || !city_known(p, *t) ? "target lost"
+                              : !surprise_target(p, t->owner)                                 ? "no longer a target"
+                              : p.strategy.war_target != kNoPlayer                            ? "at war elsewhere"
+                              : !healthy(*s)                                                  ? "ship damaged"
+                                             : raid_stop(p, n.mission == kMissionStage);
+            if (why != nullptr) {
+                mission_end(p, *s, n, why);
+                continue;
+            }
+        }
+        if (s->held || s->repairing || ship_moving(*s)) {
             continue;
         }
         const Target target = s->order;
@@ -1359,9 +1407,10 @@ void Engine::missions(AiPlayer& p) {
                 n.counter = 0;
                 break;
             }
+            case kMissionStage:
             case 5: {
                 // Troops for an attack.
-                const City* home = home_city(p);
+                const City* home = surprise ? staging_city(p) : home_city(p);
                 const std::uint32_t aboard = soldiers_aboard(*s);
                 if (home != nullptr && n.counter != 0 && free_holds(*s) != 0) {
                     if (rivals() && move_to_board(p, *s, n, *home)) {
@@ -1374,9 +1423,15 @@ void Engine::missions(AiPlayer& p) {
                     // moved to where they can board it (move_to_board) they leave the Kontor's
                     // reach, and the ship called its attack off with the first three aboard, ten
                     // times in a row (probe p5).
+                    // A stage ship can arrive before the gathering order reaches the port.
+                    // Only wait for this rally or this ship, within the same boarding counter.
+                    const Target rally = surprise && home->warehouse_x && home->warehouse_y
+                                             ? port_rally(island_of(home->island), *home)
+                                             : Target{};
                     const bool walking = rivals() && std::ranges::any_of(m_world.soldiers(), [&](const Soldier& u) {
                                              return u.owner == p.player && !u.away() &&
-                                                    u.target.kind == Target::Kind::Ship && u.target.ship == s->id;
+                                                    ((u.target.kind == Target::Kind::Ship && u.target.ship == s->id) ||
+                                                     (!rally.empty() && u.island == home->island && u.target == rally));
                                          });
                     if (before == 0 && walking) {
                         log(p, "ship %u waits for the soldiers walking aboard (%u aboard, %u tries left)", s->id,
@@ -1387,6 +1442,48 @@ void Engine::missions(AiPlayer& p) {
                     }
                 }
                 const City* t = param_city(n.param);
+                if (surprise) {
+                    const auto beach = surprise_beach(p, *t);
+                    const char* why = aboard < kRaidParty                                       ? "too few aboard"
+                                      : view(p).seen_soldiers_on(t->owner, t->island) >= aboard ? "defenders"
+                                      : !beach                                                  ? "no open beach"
+                                                                                                : nullptr;
+                    if (logging() && aboard < kRaidParty && home) {
+                        unsigned spots = 0, buildings = 0, enemies = 0, ships = 0, other = 0;
+                        for (const Soldier& u : m_world.soldiers()) {
+                            if (u.owner != p.player || u.island != home->island || u.away()) {
+                                continue;
+                            }
+                            switch (u.target.kind) {
+                                case Target::Kind::Spot:
+                                    ++spots;
+                                    break;
+                                case Target::Kind::Building:
+                                    ++buildings;
+                                    break;
+                                case Target::Kind::Soldier:
+                                    ++enemies;
+                                    break;
+                                case Target::Kind::Ship:
+                                    ++ships;
+                                    break;
+                                default:
+                                    ++other;
+                                    break;
+                            }
+                        }
+                        log(p, "surprise ship %u short at %u: spot %u building %u soldier %u ship %u other %u", s->id,
+                            home->island, spots, buildings, enemies, ships, other);
+                    }
+                    if (why != nullptr) {
+                        mission_end(p, *s, n, why);
+                        break;
+                    }
+                    log(p, "ship %u stages surprise landing against player %u with %u soldiers", s->id, t->owner,
+                        aboard);
+                    ship_send(p, *s, *beach, kMissionSurprise, n.param);
+                    break;
+                }
                 // Open1602: a ship of a convoy (start_attack) is judged with the others: their
                 // soldiers together (shell_towers).
                 const bool convoy = rivals() && std::ranges::any_of(p.ships, [&](const ShipNote& o) {
@@ -1407,10 +1504,30 @@ void Engine::missions(AiPlayer& p) {
             case 6:
                 plan_landing(p, *s, n);
                 break;
+            case kMissionSurprise:
             case 7:
             case 8:
             case 9: {
-                const PlayerId owner = static_cast<PlayerId>(n.param & 0xFF);
+                const PlayerId owner = static_cast<PlayerId>(surprise ? n.param >> 24 : n.param & 0xFF);
+                if (surprise) {
+                    const City& t = *param_city(n.param);
+                    const auto cell = m_sim.military().landing_cell(*s);
+                    const auto aboard = soldiers_aboard(*s);
+                    const char* why = !cell                                                 ? "no landing cell"
+                                      : aboard < kRaidParty                                 ? "too few aboard"
+                                      : view(p).seen_soldiers_on(owner, t.island) >= aboard ? "defenders"
+                                      // A raid goes for markets only (attack_orders): none left, nothing to raid.
+                                      : market_count(t, false) == 0 && !conquest_ready(p)               ? "no market"
+                                      : !towers_over_way(p, t, cell->first, cell->second, true).empty() ? "towers"
+                                      : !lands_toward(p, s->x, s->y,
+                                                      {{t.island, attack_reach(p, t.island, owner, attack_targets(t))}})
+                                          ? "cut off"
+                                          : nullptr;
+                    if (why != nullptr) {
+                        mission_end(p, *s, n, why);
+                        break;
+                    }
+                }
                 // Open1602: a convoy's ships (shell_towers) unload together, once none of them is
                 // still under way to the beach, after their tries (every 10 s) only when the
                 // soldiers aboard storm the towers alone; else the whole convoy calls it off, no
@@ -1459,12 +1576,11 @@ void Engine::missions(AiPlayer& p) {
                     }
                     break;
                 }
-                if (m_world.diplomacy().relation(p.player, owner).peace != Treaty::Signed) {
+                if (surprise || m_world.diplomacy().relation(p.player, owner).peace != Treaty::Signed) {
                     log(p, "ship %u lands %u soldiers against player %u", s->id, soldiers_aboard(*s), owner);
                     if (p.strategy.war_target == owner) {
                         p.strategy.war_fails = 0;  // a landing is progress: the fight takes its time
                     }
-                    forget_attack_tries(p, owner);
                     UnloadOrder order;
                     order.player = p.player;
                     order.ship = s->id;
@@ -1474,7 +1590,27 @@ void Engine::missions(AiPlayer& p) {
                             first_id = std::max(first_id, u.id + 1);
                         }
                     }
-                    execute(order);
+                    const bool raid = surprise && (p.strategy.raid_until_ms != 0 || !conquest_ready(p));
+                    const bool open = m_world.diplomacy().relation(p.player, owner).peace != Treaty::Signed;
+                    const bool landed = execute(order).accepted;
+                    if (surprise) {
+                        if (!landed) {
+                            mission_end(p, *s, n, "unload refused");
+                            break;
+                        }
+                        // Open1602: against a rival already at war (one that declared, or ignores its
+                        // peace offer) it takes the war up without a declaration (start_war).
+                        log(p,
+                            open ? "takes up the open war on player %u (%s, ship %u)"
+                                 : "declares war on player %u (surprise %s, ship %u)",
+                            owner, raid ? "raid" : "conquest", s->id);
+                        start_war(p, owner);
+                        p.strategy.raid = raid;
+                        if (p.strategy.raid_until_ms != 0) {
+                            p.strategy.war_check_ms = p.strategy.raid_until_ms;
+                        }
+                    }
+                    forget_attack_tries(p, owner);
                     if (logging() && rivals()) {
                         log_landing(p, *s, first_id, owner);
                     }
@@ -1563,6 +1699,21 @@ void Engine::missions(AiPlayer& p) {
                 break;
         }
     }
+}
+
+std::optional<Target> Engine::surprise_beach(const AiPlayer& p, const City& t) const {
+    // Check the actual unload cell and every objective before committing a ship to a defended coast.
+    const auto beach = landing_beach(p, t);
+    if (!beach) {
+        return std::nullopt;
+    }
+    const Target water = water_near(t.island, beach->first, beach->second);
+    const auto cell = m_sim.military().landing_cell_at(static_cast<std::int32_t>(water.x),
+                                                       static_cast<std::int32_t>(water.y), p.player);
+    if (!cell || !towers_over_way(p, t, cell->first, cell->second, true).empty()) {
+        return std::nullopt;
+    }
+    return water;
 }
 
 void Engine::plan_landing(AiPlayer& p, Ship& s, ShipNote& n) {
@@ -1690,7 +1841,8 @@ std::vector<Engine::TowerCover> Engine::towers_over_way(const AiPlayer& p, const
     }
     std::vector<std::pair<std::int32_t, TowerCover>> found;  // distance, tower
     for (const Tower& tw : m_world.towers()) {
-        if (tw.island != c.island || !m_world.diplomacy().hostile(p.player, tw.owner)) {
+        if (tw.island != c.island ||
+            (!m_world.diplomacy().hostile(p.player, tw.owner) && !(aggressor(p) && tw.owner == c.owner))) {
             continue;
         }
         const auto f = combat.fighter(Target::building(tw.island, tw.x, tw.y));
@@ -1723,7 +1875,7 @@ std::vector<Engine::TowerCover> Engine::towers_over_way(const AiPlayer& p, const
 
 Engine::Shelling Engine::plan_shelling(const AiPlayer& p, const City& t, const std::vector<TowerCover>& towers,
                                        const std::vector<Ship*>& fleet, const Ship* troops) const {
-    // Merlin's rule (plan "Landungstruppen und Türme", 2026-11-19): a fleet big enough to wreck
+    // Merlin's rule (plan "Landungstruppen und TÃ¼rme", 2026-11-19): a fleet big enough to wreck
     // the towers, so that the landing loses no soldiers; ships may be lost while the damage is
     // worth more than the own losses. In gold from the game's data: the towers' build value and the
     // soldiers aboard `troops`, whom the towers would shoot (their cost by the Soldat: line),
@@ -2908,11 +3060,70 @@ bool Engine::attack_ok(AiPlayer& p, const City& t, std::size_t& convoy) {
     return true;
 }
 
-void Engine::start_attack(AiPlayer& p, const City& t, std::size_t convoy) {
-    if (m_world.diplomacy().relation(p.player, t.owner).peace == Treaty::Signed) {
+std::uint32_t Engine::expedition_size(const AiPlayer& p, const City& port, bool include_incoming) {
+    if (!port.warehouse_x || !port.warehouse_y) {
+        return 0;
+    }
+    const WorldIsland& isl = island_of(port.island);
+    const Target rally = port_rally(isl, port);
+    // A recruit walks to a Spot. It belongs to the reserve on the way, but can board
+    // only inside the same radius and selection window as board().
+    const auto near = soldiers_near(p.player, port, 8, 16);
+    std::uint32_t count = 0;
+    for (const Soldier* s : near) {
+        if (s->target.empty() || s->target == rally || s->target.kind == Target::Kind::Position) {
+            ++count;
+        }
+    }
+    if (include_incoming) {
+        for (Soldier& s : m_world.soldiers()) {
+            if (s.owner == p.player && s.island == port.island && !s.away() && s.target == rally &&
+                std::ranges::find(near, &s) == near.end()) {
+                ++count;
+            }
+        }
+        for (const CostBuilding& b : m_world.cost_buildings()) {
+            if (b.kind == CostBuilding::Kind::Castle && b.island == port.island &&
+                isl.map.top(b.x, b.y).owner == p.player && isl.map.top(b.x, b.y).city == port.index) {
+                for (const CastleSlot& slot : b.slots) {
+                    count += slot.figure != 0 ? 1U : 0U;
+                }
+            }
+        }
+        for (const Ship* s : own_ships(p)) {
+            const auto it = std::ranges::find(p.ships, s->id, &ShipNote::id);
+            if (s->held || s->repairing || s->id == p.settle.ship || s->id == p.settle.plan_ship) {
+                continue;
+            }
+            if (it == p.ships.end() || it->mission == 0 ||
+                (it->mission == 2 && s->order == Target::city_of(port.island, port.index))) {
+                count += soldiers_aboard(*s);
+            }
+        }
+    }
+    return count;
+}
+
+City* Engine::staging_city(AiPlayer& p) {
+    // Recruits rally at the castle city's Kontor, even if a different city is now home.
+    if (p.castle_island && *p.castle_island != p.home_island && !p.castles.empty()) {
+        const auto& e = p.castles.front();
+        const Tile castle = tile(*p.castle_island, e.x, e.y);
+        if (castle.valid() && castle.owner == p.player && castle.prod == prod::kMilitary) {
+            City* port = city(*p.castle_island, castle.city);
+            if (port && port->owner == p.player && port->warehouse_x && port->warehouse_y) {
+                return port;
+            }
+        }
+    }
+    return home_city(p);
+}
+
+void Engine::start_attack(AiPlayer& p, const City& t, std::size_t convoy, Ship* staging) {
+    if (!staging && m_world.diplomacy().relation(p.player, t.owner).peace == Treaty::Signed) {
         return;
     }
-    City* home = home_city(p);
+    City* home = staging ? staging_city(p) : home_city(p);
     if (home == nullptr) {
         return;
     }
@@ -2923,14 +3134,14 @@ void Engine::start_attack(AiPlayer& p, const City& t, std::size_t convoy) {
         return;
     }
     const Target ref = Target::city_of(home->island, home->index);
-    Ship* ship = best_armed_ship(p, ref, 1);
+    Ship* ship = staging ? staging : best_armed_ship(p, ref, 1);
     if (ship == nullptr) {
         return;
     }
     // Open1602: a ship alone sails on only with more than kFewSoldiers aboard (missions(), case 5),
     // so one that takes no more never attacks alone: it boarded three, called it off and was taken
     // again seconds later, 14 times in a row for one ship (probe p6). It goes in a convoy only.
-    if (rivals() && convoy <= 1 && free_holds(*ship) + soldiers_aboard(*ship) <= kFewSoldiers) {
+    if (!staging && rivals() && convoy <= 1 && free_holds(*ship) + soldiers_aboard(*ship) <= kFewSoldiers) {
         Ship* bigger = nullptr;
         for (Ship* o : landing_ships(p)) {
             if (bigger == nullptr && free_holds(*o) + soldiers_aboard(*o) > kFewSoldiers) {
@@ -2941,6 +3152,9 @@ void Engine::start_attack(AiPlayer& p, const City& t, std::size_t convoy) {
             return;
         }
         ship = bigger;
+    }
+    if (staging && home->island != p.home_island) {
+        log(p, "ship %u stages at castle port %u instead of home %u", ship->id, home->island, p.home_island);
     }
     log(p, "attack on city %u/%u of player %u with ship %u", t.island, t.index, t.owner, ship->id);
     if (rivals()) {
@@ -2985,7 +3199,8 @@ void Engine::start_attack(AiPlayer& p, const City& t, std::size_t convoy) {
     }
     std::uint32_t holds = 0;
     for (Ship* o : ships) {
-        ship_send(p, *o, ref, 5, city_param(t));
+        const auto key = staging ? (std::uint32_t{t.owner} << 24) | city_param(t) : city_param(t);
+        ship_send(p, *o, ref, staging ? kMissionStage : 5, key);
         note(p, o->id).counter = 80;
         holds += free_holds(*o);
     }
@@ -2993,7 +3208,7 @@ void Engine::start_attack(AiPlayer& p, const City& t, std::size_t convoy) {
         const WorldIsland& isl = island_of(home->island);
         SoldierOrder gather;
         gather.player = p.player;
-        gather.target = Target::spot(2 * (isl.x + *home->warehouse_x) + 1, 2 * (isl.y + *home->warehouse_y) + 1);
+        gather.target = port_rally(isl, *home);
         for (const Soldier& s : m_world.soldiers()) {
             if (gather.soldiers.size() >= std::max<std::size_t>(8, holds)) {
                 break;
@@ -3056,7 +3271,10 @@ void Engine::target_scan(AiPlayer& p) {
     const bool at_peace = m_world.diplomacy().relation(p.player, t.owner).peace == Treaty::Signed;
     bool ok = false;
     std::size_t convoy = 1;
-    if (o->role == PlayerRole::Human) {
+    if (aggressor(p) && m_world.behaviour(*o) == FactionBehaviour::Settlers) {
+        // Only a conquest sends follow-up ships, under the same rules against either role.
+        ok = !at_peace && !p.strategy.raid && p.strategy.war_target == t.owner && attack_ok(p, t, convoy);
+    } else if (o->role == PlayerRole::Human) {
         const City* own = nullptr;
         for (const City& c : cities) {
             if (c.owner == p.player && c.island == t.island) {
@@ -3188,7 +3406,7 @@ void Engine::peacetime_orders(AiPlayer& a, std::uint16_t island) {
     }
     const CityPlan& r = plan_of(a, own->island, own->index);
     const WorldIsland& isl = island_of(island);
-    const Target kontor = Target::spot(2 * (isl.x + *own->warehouse_x) + 1, 2 * (isl.y + *own->warehouse_y) + 1);
+    const Target kontor = port_rally(isl, *own);
     SoldierOrder to_kontor;
     to_kontor.player = a.player;
     to_kontor.target = kontor;
@@ -3304,19 +3522,37 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
         };
         std::ranges::stable_sort(hostiles, [&](const City* l, const City* r) { return rank(l) < rank(r); });
     }
+    const bool home_island =
+        std::ranges::any_of(m_world.cities(), [&](const City& o) { return o.island == island && o.owner == a.player; });
     for (const City* hc : hostiles) {
         const City& c = *hc;
         goals.clear();
+        // Open1602: an aggressor's raid (or its party left after one) goes for the markets only: no
+        // Kontor, towers or houses. Ending a raid clears the war target, but the party remains
+        // hostile until peace is signed. A pending offer is no licence to raze a shared island.
+        const Player* owner = m_world.player(c.owner);  // ai-view: Regel: the public faction
+        const bool defending = home_island && m_world.diplomacy().relation(a.player, c.owner).peace == Treaty::None;
+        const bool limited = aggressor(a) && owner != nullptr &&
+                             m_world.behaviour(*owner) == FactionBehaviour::Settlers &&
+                             (a.strategy.war_target == c.owner ? a.strategy.raid : !defending);
         const IslandMap& map = island_of(island).map;
         for (const Production& pr : m_world.productions()) {
             if (!pr.used || pr.island != island || !map.contains(pr.x, pr.y)) {
                 continue;
             }
             const Tile t = tile(island, pr.x, pr.y);
-            if (t.valid() && t.city == c.index && (t.prod == prod::kMarket || t.prod == prod::kKontor) &&
+            if (t.valid() && t.city == c.index && (t.prod == prod::kMarket || (!limited && t.prod == prod::kKontor)) &&
                 !t.type->destroyed) {
                 goals.emplace_back(pr.x, pr.y);
             }
+        }
+        if (limited) {
+            if (reachable_goals(a, island, c, mine, goals)) {
+                hostile = &c;
+                break;
+            }
+            goals.clear();
+            continue;
         }
         if (rivals() && !goals.empty()) {
             // Open1602: a tower whose reach covers the way from the soldiers to the market shoots
@@ -4373,7 +4609,11 @@ void Engine::diplomacy(AiPlayer& p) {
             case Treaty::Offered:
             case Treaty::Signed:
                 if (m < -90 || prev - m > 60) {
+                    // Open1602: the aggressor declares no war from mood (stage_attack), it still bribes.
                     if (stronger(p, b)) {
+                        if (aggressor(p)) {
+                            break;
+                        }
                         log(p, "declares war on player %u (mood %d)", b, m);
                         order(DiplomacyOrder::Kind::Peace, Treaty::None);
                         subsidy(p, 3);
@@ -4405,10 +4645,13 @@ void Engine::diplomacy(AiPlayer& p) {
                             continue;
                         }
                         const City* c = param_city(n.param);
-                        const bool against = (n.mission >= 7 && (n.param & 0xFF) == b) ||
-                                             (n.mission != 2 && n.mission < 7 && c != nullptr && c->owner == b);
+                        const bool against =
+                            (n.mission == kMissionStage || n.mission == kMissionSurprise)
+                                ? n.param >> 24 == b
+                                : (n.mission >= 7 && (n.param & 0xFF) == b) ||
+                                      (n.mission != 2 && n.mission < 7 && c != nullptr && c->owner == b);
                         if (Ship* s = m_world.ship(n.id); against && s != nullptr) {
-                            mission_end(p, *s, n);
+                            mission_end(p, *s, n, "peace signed");
                         }
                     }
                 }

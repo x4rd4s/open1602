@@ -414,9 +414,21 @@ strongest human one (more on harder levels), and a castle only while they trail 
 in inhabitants or units. Improved computers (not `classic_ai`) reckon with every other player as a
 rival. They also keep an army by their own inhabitants and at least a share of the strongest army
 of another computer, at peace with them or not; the share stays below the whole, so that two computers
-arming against each other settle at their inhabitants' army. Their home city builds its first
-castle once it is grown and gold is left after the cost, and further ones as it grows on while the
-army is short of its target. The numbers are the table `[computer_military]` of
+arming against each other settle at their inhabitants' army. An Aggressor arms like the original
+against the human, but against the strongest settler rival of either role: half again as strong,
+more on harder levels, while it is solvent: its cash above the gold kept for a colony under way is
+at least the war reserve (1000) and its income does not fall. Otherwise it keeps only the share
+above, so that two Aggressors do not outbid each other into debt. Its army budgets, its war gold
+and the gold a conquest needs (`ai_war_money`) do not count the gold kept for a colony under way.
+Normally a home city builds its first castle once it has grown and can spare the gold.
+From the settlers stage an improved Aggressor tries for its first castle before seeking
+a colony for extra room, after urgent food and crop needs. It needs no threat. It tries
+unlocked castles from largest to smallest until it can supply the materials and paving,
+pay upkeep from both pre-trade and projected income and keep `castle_reserve` after
+colony commitments.
+The normal building budget and placement rules still apply. Setting `castle_inhabitants`
+to zero disables this priority. Existing defensive exceptions still apply in the usual
+building orders. Further castles depend on growth and a shortfall in the army. The numbers are the table `[computer_military]` of
 [`balance.toml`](balance.md#the-values):
 
 ```toml
@@ -683,10 +695,11 @@ game. The characters are dealt out: each computer gets one the fewest others hav
   saved before deals the three characters it dealt, and a game of the original's computers
   (`classic_ai`) saves no such setting. `o1602-tool aggressor` lists a savegame's computers and
   makes them aggressors (not a scripted faction's seats, which its scripts play); a game with an
-  aggressor saves the computers' state in a version (21, or 22 while an appeasement waits) that
-  an Open1602 from before does not read: its computers then look at the world anew, as after
-  loading a game of the original. Made a trader, conqueror or settler again, it forgets the
-  appeasements that wait.
+  aggressor saves the computers' state in version 21, 22 while an appeasement waits, or 23
+  while staging or raiding. Version 24 stores a cash-backed raid's deadline, including
+  the remaining wait after a withdrawal. An older build that cannot read the version skips the AI state
+  and lets its computers look at the world anew, as after loading a game of the original.
+  Made a trader, conqueror or settler again, it forgets the appeasements that wait.
 
 Every minute on the easiest level, ten seconds sooner per level (`[computer_strategy]` in
 [balance.md](balance.md)), a computer looks at every rival, human or computer:
@@ -697,7 +710,8 @@ Every minute on the easiest level, ten seconds sooner per level (`[computer_stra
   rival it presses it keeps pressing while the mood stays up to a partner's, and while the rival is near and weaker: a
   sale at the rival's Kontor lifts the mood a little above 0 for a while, and the pressure, with the war plan, came and
   went with the trade. A computer offers no peace to one it presses or is hostile to. On the harder levels a human
-  counts as stronger than its army (`human_threat_percent`).
+  counts as stronger than its army (`human_threat_percent`) except to an Aggressor, which
+  compares the visible strength of both roles directly.
 - **Goal.** The economy in debt or with a falling income; military against a stronger rival
   nearby that is hostile or at war with it, or as a conqueror that presses someone (a larger army,
   `military_army_percent`); gold when a city nears the aristocrats without a gold mine; land as a
@@ -718,27 +732,78 @@ of its landed since the last look. After three
 looks without progress, in debt, or once the target is gone, it offers peace; the other side signs
 it as long as its mood is above -20. The original's computers never fight each other.
 
-The aggressor plans its wars otherwise: whom it presses does not matter. Once twenty minutes
-have passed since its last war ended (from the start of the game it need not wait), at each look
-a chance of one in 8 on the easiest level up to four in 8 on the hardest that it attacks a near
-rival it likes less than 30, first the one nearest to 90% of its own strength (humans are spared
-on the easiest level); its supply, the army, the gold and the colony it could found come first,
-as above, except that its home city need not grow all the food it eats: a home stock that covers
-the shortfall for 20 minutes will do, and towards its first landing's gold it counts its cash
-and 20 minutes of its income with its trade (never a falling one). Its mood here leaves trade out: trading with it does not
-spare a rival, tribute and gifts do. At each ten-minute look of its war its home's food must
-still last to the next look, else it offers peace; and a look that finds the colony unaffordable
-ends its war only from the second look in a row without progress, or when its army is no longer
-carried or its cash would not last to the next look. Tribute appeases it: a rival it likes from
+An Aggressor can stage an expedition once it has a main city. After a war it rests for
+30, 20, 15 or 10 minutes from easiest to hardest; the same rest holds before it joins an ally's
+war. During the rest it can already replace its expedition. When its supply and army budget
+allow, it keeps four soldiers at the castle port even without a ship or a known target.
+Recruits in the castle, soldiers on their way to the Kontor and troops returning by ship
+reduce the shortfall. Only soldiers within boarding range and those aboard the selected ship
+count for departure. Two can still raid an exposed market. The normal army may be larger.
+
+When four can board, the Aggressor prefers a ship that can take all four. This can delay
+exploration or a non-urgent delivery. Otherwise it keeps a free ship ahead of a scout and
+a scout ahead of a supply ship, even for one fewer seat. Only an empty scout or non-urgent
+supply ship can be recalled, and only with at least two ready. Colony ships, other missions
+and urgent supply runs keep their ships. Enemy troops in its cities take priority.
+During boarding, routine guard assignments leave up to four soldiers at a staging port
+without a castle. The ship waits for soldiers walking to that port or to the ship itself
+within the existing boarding limit. With a transport and troops ready, its chance to look
+for a landing at each strategy update rises from one in four to four in four.
+It considers nearby known settlements of both humans and computers, at peace with it or
+already at war: one that declared war on it, or ignores its offer of peace after a raid. It
+spares allies, players that appeased it while its offer waits, players it likes at least 30
+without counting trade, and on easy humans at peace with it. Passive scenarios prevent new
+expeditions. It prefers lightly defended coasts within four minutes of the boarding port,
+known resources, large cities and rivals with many known cities, and avoids rivals much stronger
+than itself: a quarter of the four minutes for each multiple of its own visible strength. It
+prefers a dominant rival: by the power it knows of each settler rival (the inhabitants of its
+known cities and fifty per known city), one above the average gets sailing time in proportion to
+its lead over that average, the whole four minutes from a lead of half the average on, human or
+computer alike. Near-equal rivals get next to nothing, so distance and guards decide between them.
+The distance, guards and beach of each city still decide which cities can be attacked at all. A recent
+request for help against a rival or troops seen abroad suggests that rival is distracted.
+
+The ship boards where recruits gather, at the castle city's Kontor or the home port, and
+sails under signed peace. The Aggressor checks the target,
+its own budget, and diplomacy on the way. It returns if the landing is cut off, the route
+or objectives are covered by towers, or the party no longer outnumbers visible defenders.
+A successful hostile unload starts ordinary war in the same tick; against a rival already at
+war it takes that war up without a declaration. The Aggressor uses the same rules against either
+role and gives neither an advance declaration based on mood; a human it hates and cannot beat it
+may still set the pirates on, as other computers do.
+
+A raid uses one existing transport and at least two soldiers. It needs twenty minutes of
+food at home, cloth and alcohol. The usual budget requires the economy to carry the
+army and cover twenty minutes of projected losses. If that fails, an Aggressor can still
+send an existing party when it can cover ten minutes of losses and keep 2,000 gold
+for emergencies. Both checks set aside colony commitments and use the lower of income
+before and after trade. This exception cannot authorize recruitment, replacements,
+purchases or conquest. On this exception the ten minutes start with the order and
+include gathering, sailing and combat. The ship turns back if it is still gathering
+after four minutes. After withdrawal the Aggressor can launch a fully funded attack
+immediately, but must wait out the original window to use the exception again.
+At each mission check, and at strategy checks after landing, free cash must still
+cover the remaining losses rounded up to whole minutes and the emergency reserve.
+A raid needs no replacement colony.
+Its soldiers go for the markets only, not the Kontor, houses or towers, so a rival's outpost
+without a market is left to a conquest; a raid whose target has lost its markets by the landing is
+called off. Even on a shared island the raid targets only markets. Soldiers can still raze an
+outpost there in defence against a rival that declared war. It offers peace at its first ten-minute review or
+earlier if its cash runs out. Peace still needs acceptance; the soldiers it landed stay
+until then and go on taking markets only, even if the offer is ignored. A landing that also meets the
+full army, money, supply and replacement-colony checks opens a conquest instead. This can
+send reinforcements and uses the normal progress reviews, including the Aggressor's
+two-review settlement grace. Tribute appeases it: a rival it likes from
 30 on is no target, and at war it ends the war once its mood towards the target reaches 40: it
 signs the target's offer of peace, or offers peace itself, which a human accepts in the diplomacy
 window and a computer signs whatever its mood, unless it wages its own war on the aggressor.
 While its offer waits it attacks that rival no more, nor joins an ally's war on it, for every
 rival that appeased it. Until the peace is signed both sides are still at war: towers and ships
-fire on each other. With `O1602_AI_LOG` each look that holds its war back logs the first reason
-(`surprise war held back: ...`; its supply split into home missing, alcohol runway, cloth
-runway, home food and landing gold). A room colony refused by `want_colony` logs the check that
-refused it, and a scenario that forbids colonies logs `room colony: no colonies`.
+fire on each other. With `O1602_AI_LOG` the Aggressor logs missing transports or troops, staging,
+the target it picks with its score and dominance, withdrawals with their reason, declarations
+marked as a raid or conquest, open wars taken up, and
+how each raid ended. A room colony refused by
+`want_colony` logs the check that refused it, and a scenario that forbids colonies logs `room colony: no colonies`.
 
 **Alliances.** With improved computers (not `classic_ai`) players at peace can make an alliance:
 the diplomacy window's tribute page (and the strip of coats of arms) has a line below the

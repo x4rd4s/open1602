@@ -80,6 +80,9 @@ struct StanceStep {
 
 /// The holds, free or with soldiers aboard, of a ship that takes a landing party (best_armed_ship).
 inline constexpr std::uint32_t kLandingHolds = 3;
+inline constexpr std::size_t kAttackTries = 3;
+inline constexpr std::uint32_t kExpedition = 4;  ///< standing party at the boarding port
+inline constexpr std::uint32_t kRaidParty = 2;   ///< enough against an exposed outpost
 
 /// What war_supplied's gold term and war_carried read.
 struct WarGold {
@@ -110,12 +113,7 @@ struct WarGold {
 /// The stance towards a rival (ai_strategy.cpp).
 [[nodiscard]] StanceStep stance_step(const StanceInput& in);
 
-/// Open1602, the aggressor's surprise war (war_plan, ai_tables.hpp): whether a rival is one it
-/// would attack (near, a mood without trade below kAggressorWarMood), how it ranks one by its
-/// threat (first the one nearest to kAggressorWarStrength percent of its own strength), and
-/// whether this look's chance, (level + 1) in kAggressorWarOdds, came up; drawn from a copy of `rng`.
-[[nodiscard]] bool aggressor_target(std::int32_t mood, bool near) noexcept;
-[[nodiscard]] std::uint64_t aggressor_rank(std::uint32_t own, std::uint32_t theirs) noexcept;
+/// Surprise eligibility and difficulty roll, drawn from a copy of the generator.
 [[nodiscard]] bool aggressor_roll(Random rng, std::uint64_t now_ms, PlayerId player, std::uint8_t level) noexcept;
 
 /// What the survey of a city (task 8) found to clear away: exhausted mines, and sheep farms and
@@ -630,6 +628,8 @@ public:
     [[nodiscard]] std::uint32_t army_target_for(const AiPlayer& p) const { return army_target(p); }
     /// The war plan's step for tests (war_plan).
     void war_plan_for(AiPlayer& p) { war_plan(p, false); }
+    /// One recruitment step for tests.
+    void recruit_for(AiPlayer& p) { recruit(p); }
     /// Loading a colony ship from city `c` for tests (load_colony_ship).
     void load_colony_ship_for(AiPlayer& p, City& c, Ship& ship, bool food) { load_colony_ship(p, c, ship, food, 0); }
     /// The diplomacy step for tests (diplomacy).
@@ -646,6 +646,11 @@ public:
     void logistics_for(AiPlayer& p) { logistics(p); }
     /// The gold the budget keeps back (reserved); for tests.
     [[nodiscard]] std::int64_t reserved_for(const AiPlayer& p) const { return reserved(p); }
+    [[nodiscard]] bool conquest_ready_for(AiPlayer& p) { return conquest_ready(p); }
+    [[nodiscard]] std::int64_t dominance_bonus_for(const AiPlayer& p, PlayerId b) const {
+        return dominance_bonus(p, b);
+    }
+    [[nodiscard]] WarGold war_gold_for(const AiPlayer& p) const { return war_gold_input(p); }
     /// Whether `p`'s budget carries a colony for room now (wants_room's test); for tests.
     [[nodiscard]] bool room_colony_affordable_for(const AiPlayer& p) const {
         return can_commit(p, colony_commitment(p, 0), Spend::RoomColony, planned_colony_gold(p));
@@ -660,6 +665,11 @@ public:
     }
     /// Sends `p`'s attack on city `t` (start_attack); for tests.
     void start_attack_for(AiPlayer& p, const City& t, std::size_t convoy = 1) { start_attack(p, t, convoy); }
+    /// One step of `p`'s look for a city to attack (target_scan); for tests.
+    void target_scan_for(AiPlayer& p) { target_scan(p); }
+    bool attack_orders_for(AiPlayer& a, std::uint16_t island, const std::vector<PlayerId>& enemies) {
+        return attack_orders(a, island, enemies);
+    }
     /// `p`'s attack tries on city `t` (attack_tries) and their end on a landing; for tests.
     [[nodiscard]] std::size_t attack_tries_for(AiPlayer& p, const City& t) { return attack_tries(p, t); }
     void forget_attack_tries_for(AiPlayer& p, PlayerId owner) { forget_attack_tries(p, owner); }
@@ -975,8 +985,8 @@ private:
     [[nodiscard]] std::uint32_t kontor_level(const City& c) const;
     /// Tiles of the city's Kontor each way (its record's size).
     [[nodiscard]] std::int32_t kontor_size(const City& c) const;
-    /// Markets and Kontors of a city and all its buildings.
-    [[nodiscard]] std::uint32_t market_count(const City& c) const;
+    /// Markets and Kontors of a city (markets alone without `kontors`: a raid's goals) and all its buildings.
+    [[nodiscard]] std::uint32_t market_count(const City& c, bool kontors = true) const;
     [[nodiscard]] std::uint32_t building_count(const City& c) const;
     /// Usable land of a city: the island's tiles minus those of other cities, coast, rock and
     /// rivers; `percent` out.
@@ -1265,7 +1275,7 @@ private:
     [[nodiscard]] bool war_supplied(AiPlayer& p);
     /// What holds war_supplied back, nullptr for nothing: "home missing", "alcohol runway", "cloth
     /// runway", "home food" or "landing gold" (the aggressor's log of its surprise wars).
-    [[nodiscard]] const char* war_supply_gap(AiPlayer& p);
+    [[nodiscard]] const char* war_supply_gap(AiPlayer& p, bool raid = false);
     /// Whether the home city grows the food it eats; Open1602: the aggressor's while its stock
     /// covers the shortfall for `minutes` (kAggressorFoodRunwayMinutes).
     [[nodiscard]] bool home_food_lasts(const AiPlayer& p, const City& home, std::uint64_t minutes) const;
@@ -1340,7 +1350,7 @@ private:
     bool need_shipyard(AiPlayer& p);
     bool need_tower(AiPlayer& p, std::uint8_t type, std::uint32_t n);
     bool need_denkmal(AiPlayer& p);
-    bool need_castle(AiPlayer& p);
+    bool need_castle(AiPlayer& p, bool priority = false);
     bool need_iron_mine(AiPlayer& p, std::uint32_t n);
     bool need_gold_mine(AiPlayer& p);
     /// Whether the current city can mine deposit `d` from its land; one it could claim first
@@ -1753,7 +1763,7 @@ private:
     void ship_send(AiPlayer& p, Ship& s, const Target& t, std::uint8_t mission, std::uint32_t param);
     /// The city a mission's parameter names (island << 8 | city).
     [[nodiscard]] City* param_city(std::uint32_t param);
-    void mission_end(AiPlayer& p, Ship& s, ShipNote& n);
+    void mission_end(AiPlayer& p, Ship& s, ShipNote& n, const char* why = nullptr);
     /// The soldiers board() orders aboard at `at`: those near its Kontor not headed into a building.
     [[nodiscard]] std::vector<std::uint32_t> boarders(const AiPlayer& p, const City& at);
     void board(AiPlayer& p, Ship& s, const City& at, std::uint32_t max);
@@ -1832,7 +1842,7 @@ private:
     /// Drops `p`'s attack tries on the cities of `owner` (and of cities gone): it landed against them.
     void forget_attack_tries(AiPlayer& p, PlayerId owner);
     bool attack_ok(AiPlayer& p, const City& t, std::size_t& convoy);
-    void start_attack(AiPlayer& p, const City& t, std::size_t convoy);
+    void start_attack(AiPlayer& p, const City& t, std::size_t convoy, Ship* staging = nullptr);
     /// Open1602: the ships that take a party, as best_armed_ship picks one (takes_landing, well
     /// armed), the strongest first.
     [[nodiscard]] std::vector<Ship*> landing_ships(AiPlayer& p);
@@ -1926,6 +1936,26 @@ private:
     /// The war plan: starts a war on a rival it presses, looks every ten minutes whether it gets
     /// anywhere and makes peace when it does not.
     void war_plan(AiPlayer& p, bool broke);
+    void stage_attack(AiPlayer& p);
+    [[nodiscard]] std::uint32_t expedition_size(const AiPlayer& p, const City& port, bool include_incoming);
+    [[nodiscard]] bool reinforce_port(AiPlayer& p, const City& port);
+    [[nodiscard]] Ship* raid_transport(AiPlayer& p, std::uint32_t ready);
+    [[nodiscard]] City* staging_city(AiPlayer& p);
+    [[nodiscard]] std::optional<Target> surprise_beach(const AiPlayer& p, const City& t) const;
+    [[nodiscard]] bool surprise_target(const AiPlayer& p, PlayerId b) const;
+    /// The peace after a war before the next: kWarRestMs, the aggressor's by level (kAggressorRestMinutes).
+    [[nodiscard]] std::uint64_t war_rest_ms(const AiPlayer& p) const;
+    /// Once under way, a raid still withdraws for passivity or a cash emergency.
+    [[nodiscard]] const char* raid_stop(const AiPlayer& p, bool staging = false) const;
+    /// Whether the aggressor's cash above the gold kept for a colony is above the war reserve and
+    /// its income does not fall: only then it arms beyond the rivals' share (army_target).
+    [[nodiscard]] bool aggressor_solvent(const AiPlayer& p) const;
+    /// The gold its army budgets count on: the aggressor's without the gold kept for a colony (reserved).
+    [[nodiscard]] std::int64_t army_cash(const AiPlayer& p) const;
+    /// What `p` sees of `b`'s power (war_measure: known inhabitants and known cities), and the
+    /// bounded preference in sailing seconds (at most kNearSeconds) stage_attack gives a rival above the average.
+    [[nodiscard]] std::int64_t dominance_bonus(const AiPlayer& p, PlayerId b) const;
+    [[nodiscard]] bool conquest_ready(AiPlayer& p);
     /// Declares war on `target` with a war plan (its checks and its end).
     void start_war(AiPlayer& p, PlayerId target);
     /// Alliances: offers, answers and ends them; asks allies for help and helps them.
