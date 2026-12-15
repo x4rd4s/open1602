@@ -385,7 +385,7 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
     if (!atlas) {
         return atlas.error();
     }
-    WorldGraphics g{std::move(atlas).value(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}};
+    WorldGraphics g{std::move(atlas).value(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}};
     for (std::size_t i = 0; i < loaded.size(); ++i) {
         const auto k = static_cast<std::size_t>(loaded[i].id);
         g.base[k] = g.atlas.sheet_base(i);
