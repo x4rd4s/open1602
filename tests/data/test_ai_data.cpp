@@ -492,7 +492,12 @@ TEST_CASE("data: no ship of the computers in game10 lies idle for long (America,
     REQUIRE(file.ok());
     auto world = sim::load_world(*file, s.buildings, s.game);
     REQUIRE(world.ok());
-    sim::Simulation sim(*world, s.buildings, s.figures);
+    // The computers' characters as when this case was written: with the aggressor dealt (#884) the
+    // draw changes for every computer, and player 1, a trader before, becomes a settler whose
+    // supply ships rightly wait at home while its cities lack nothing.
+    sim::Rules rules = sim::Rules::open1602();
+    rules.aggressors = false;
+    sim::Simulation sim(*world, s.buildings, s.figures, rules);
     sim.offer_names(s.text.section("STAEDTE"), s.text.section("SHIPS"));
     // The longest time each computer ship stayed on one tile, sampled every second. Before, America
     // lay 17 minutes at its full home warehouse with goods that did not fit, and a new ship at a
