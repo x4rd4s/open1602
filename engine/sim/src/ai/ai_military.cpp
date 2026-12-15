@@ -260,7 +260,7 @@ std::uint32_t Engine::army_target(const AiPlayer& p, bool whole) const {
     std::uint32_t best = 0;
     const bool scaled = !aggressor(p) || aggressor_solvent(p);
     for (std::size_t h = 0; h < m_world.players().size() && scaled; ++h) {
-        const Player& pl = m_world.players()[h];
+        const Player& pl = m_world.players()[h];  // ai-view: Regel: public role, status and faction
         if (aggressor(p) ? h == p.player || (pl.role != PlayerRole::Human && pl.role != PlayerRole::Computer) ||
                                pl.status != PlayerStatus::Playing || m_world.behaviour(pl) != FactionBehaviour::Settlers
                          : pl.role != PlayerRole::Human) {
@@ -1450,7 +1450,7 @@ void Engine::missions(AiPlayer& p) {
                                                                                                 : nullptr;
                     if (logging() && aboard < kRaidParty && home) {
                         unsigned spots = 0, buildings = 0, enemies = 0, ships = 0, other = 0;
-                        for (const Soldier& u : m_world.soldiers()) {
+                        for (const Soldier& u : m_world.soldiers()) {  // ai-view: Buchung: log only
                             if (u.owner != p.player || u.island != home->island || u.away()) {
                                 continue;
                             }
@@ -1875,7 +1875,7 @@ std::vector<Engine::TowerCover> Engine::towers_over_way(const AiPlayer& p, const
 
 Engine::Shelling Engine::plan_shelling(const AiPlayer& p, const City& t, const std::vector<TowerCover>& towers,
                                        const std::vector<Ship*>& fleet, const Ship* troops) const {
-    // Merlin's rule (plan "Landungstruppen und TÃ¼rme", 2026-11-19): a fleet big enough to wreck
+    // Merlin's rule (plan "Landungstruppen und Türme", 2026-11-19): a fleet big enough to wreck
     // the towers, so that the landing loses no soldiers; ships may be lost while the damage is
     // worth more than the own losses. In gold from the game's data: the towers' build value and the
     // soldiers aboard `troops`, whom the towers would shoot (their cost by the Soldat: line),
@@ -3076,7 +3076,7 @@ std::uint32_t Engine::expedition_size(const AiPlayer& p, const City& port, bool 
         }
     }
     if (include_incoming) {
-        for (Soldier& s : m_world.soldiers()) {
+        for (Soldier& s : m_world.soldiers()) {  // ai-view: eigen: own soldiers walking to the rally
             if (s.owner == p.player && s.island == port.island && !s.away() && s.target == rally &&
                 std::ranges::find(near, &s) == near.end()) {
                 ++count;
@@ -3522,8 +3522,9 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
         };
         std::ranges::stable_sort(hostiles, [&](const City* l, const City* r) { return rank(l) < rank(r); });
     }
-    const bool home_island =
-        std::ranges::any_of(m_world.cities(), [&](const City& o) { return o.island == island && o.owner == a.player; });
+    const bool home_island = std::ranges::any_of(m_world.cities(), [&](const City& o) {  // ai-view: eigen: own cities
+        return o.island == island && o.owner == a.player;
+    });
     for (const City* hc : hostiles) {
         const City& c = *hc;
         goals.clear();

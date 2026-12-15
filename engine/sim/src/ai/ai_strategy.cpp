@@ -1159,7 +1159,7 @@ void Engine::stage_attack(AiPlayer& p) {
                 [&](const auto& h) { return h.first % kHelpKey == b && h.second + kHelpMs > now_ms(); }) ||
             std::ranges::any_of(m_world.cities(), [&](const City& other) {  // ai-view: gesehen: city_known below
                 return city_known(p, other) && other.owner != b && view(p).seen_soldiers_on(b, other.island) != 0 &&
-                       std::ranges::none_of(cities, [&](const City* own) { return own->island == other.island; });
+                       std::ranges::none_of(cities, [&](const City* mine) { return mine->island == other.island; });
             });
         for (const City* c : cities) {
             const auto travel = sail_seconds(p, from, city_point(*c));
@@ -1380,9 +1380,9 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
             // after a war of its own (as before a war plan).
             // Not on a player that appeased it while its peace offer waits.
             if (aggressor(p)) {
-                const auto role = m_world.player(x)->role;  // ai-view: Regel: public role
-                if (player(p).scenario.has(scenario_flag::kPassive) ||
-                    (difficulty() == 0 && role == PlayerRole::Human)) {
+                const Player* xp = m_world.player(x);  // ai-view: Regel: public role
+                if (player(p).scenario.has(scenario_flag::kPassive) || xp == nullptr ||
+                    (difficulty() == 0 && xp->role == PlayerRole::Human)) {
                     continue;
                 }
             }
