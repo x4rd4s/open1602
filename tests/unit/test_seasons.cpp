@@ -83,14 +83,16 @@ TEST_CASE("seasons: greens change, water freezes in winter, roofs and greys stay
     using render::Season;
     CHECK(same(render::season_colour(kGrass, Season::Summer), kGrass));
     const assets::Rgba autumn = render::season_colour(kGrass, Season::Autumn);
-    CHECK(autumn.r > autumn.g);  // brown and orange
+    CHECK(autumn.g > autumn.r);  // still green
     CHECK(autumn.g > autumn.b);
+    CHECK(autumn.g - autumn.b < kGrass.g - kGrass.b);  // a little muted
     const assets::Rgba winter = render::season_colour(kGrass, Season::Winter);
     CHECK(winter.r > 180);  // snow
     CHECK(winter.g > 180);
     CHECK(winter.b > 180);
     const assets::Rgba spring = render::season_colour(kGrass, Season::Spring);
-    CHECK(spring.g >= kGrass.g);  // fresher
+    CHECK(spring.g >= kGrass.g);       // fresher
+    CHECK(spring.g <= kGrass.g + 15);  // but only a touch: no neon
     CHECK(spring.a == 255);
     // The water: summer's (the original's) turquoise, bluer in autumn and deep blue in winter.
     CHECK(same(render::season_colour(kTurquoise, Season::Spring), kTurquoise));
@@ -235,7 +237,7 @@ TEST_CASE("seasons: in autumn a building's dark green band at the grass dries wi
     CHECK(same(at(5, 4), kRoof));
 }
 
-TEST_CASE("seasons: in autumn the forest turns golden, meadows dry to olive and the water cools") {
+TEST_CASE("seasons: in autumn meadows dry a little, the forest keeps its green and the water cools") {
     struct Row final : render::SpriteSource {
         [[nodiscard]] std::uint32_t count() const override { return 1; }
         void size(std::uint32_t, std::uint32_t& w, std::uint32_t& h) const override {
@@ -250,14 +252,17 @@ TEST_CASE("seasons: in autumn the forest turns golden, meadows dry to olive and 
     const Row row;
     std::vector<std::uint8_t> meadow;
     std::vector<std::uint8_t> forest;
+    std::vector<std::uint8_t> turned;
     REQUIRE(render::SeasonSource(row, render::Season::Autumn, {true}).pixels(0, meadow));
     REQUIRE(render::SeasonSource(row, render::Season::Autumn, {true}, {}, {true}).pixels(0, forest));
+    REQUIRE(render::SeasonSource(row, render::Season::Autumn, {true}, {}, {true}, 0, {}, {render::Leaves::Red})
+                .pixels(0, turned));
     const assets::Rgba dry{meadow[0], meadow[1], meadow[2], 255};
-    CHECK(std::max({dry.r, dry.g, dry.b}) < kGrass.g);  // darker
-    CHECK(dry.g - dry.b < kGrass.g - kGrass.b);         // less saturated
-    CHECK(dry.r > kGrass.r);                            // brownish olive, not golden like the leaves
-    CHECK(forest[0] > dry.r);
-    CHECK(forest[0] > forest[1]);  // leaves golden and red
+    CHECK(dry.g < kGrass.g);                                                  // darker
+    CHECK(dry.g - dry.b < kGrass.g - kGrass.b);                               // less saturated
+    CHECK(dry.g > dry.r);                                                     // but green
+    CHECK(same(assets::Rgba{forest[0], forest[1], forest[2], 255}, kGrass));  // a tree that does not turn
+    CHECK(turned[0] > turned[1]);                                             // one that does: red
     const assets::Rgba cool = render::season_colour(kTurquoise, render::Season::Autumn);
     CHECK(same(assets::Rgba{meadow[4], meadow[5], meadow[6], 255}, cool));  // the sea as everywhere in autumn
 }
@@ -284,8 +289,10 @@ TEST_CASE("seasons: in autumn the ground between the trees dries as the meadow d
     };
     const Wood wood;
     std::vector<std::uint8_t> rgba;
+    const std::vector<render::Leaves> leaves{render::Leaves::Green, render::Leaves::Yellow};
     REQUIRE(
-        render::SeasonSource(wood, render::Season::Autumn, {true, true}, {true, false}, {false, true}).pixels(1, rgba));
+        render::SeasonSource(wood, render::Season::Autumn, {true, true}, {true, false}, {false, true}, 0, {}, leaves)
+            .pixels(1, rgba));
     const auto at = [&](int x, int y) {
         const auto p = static_cast<std::size_t>((y * 12 + x) * 4);
         return assets::Rgba{rgba[p], rgba[p + 1], rgba[p + 2], 255};
@@ -295,15 +302,23 @@ TEST_CASE("seasons: in autumn the ground between the trees dries as the meadow d
                 .pixels(0, meadow));
     CHECK(same(at(6, 6), assets::Rgba{meadow[0], meadow[1], meadow[2], 255}));  // the ground as the meadow
     CHECK(!same(at(5, 1), kGrass));  // a leaf of the grass's colour in the crown turns with the others
-    CHECK(at(4, 1).r > at(4, 1).g);  // the leaves golden
+    CHECK(at(4, 1).r > at(4, 1).g);  // the leaves yellow
 }
 
-TEST_CASE("seasons: in autumn conifer needles darken among the leaves, they keep no bright teal") {
-    const assets::Rgba teal{40, 160, 140, 255};
-    const assets::Rgba out = render::season_colour(teal, render::Season::Autumn);
-    CHECK(out.g > out.r);   // still green
-    CHECK(out.b < teal.b);  // less blue
-    CHECK(out.g < teal.g);  // and darker
+TEST_CASE("seasons: in autumn a turning tree's conifer needles stay as they were") {
+    struct Needle final : render::SpriteSource {
+        [[nodiscard]] std::uint32_t count() const override { return 1; }
+        void size(std::uint32_t, std::uint32_t& w, std::uint32_t& h) const override { w = h = 1; }
+        bool pixels(std::uint32_t, std::vector<std::uint8_t>& rgba) const override {
+            rgba = {40, 160, 140, 255};  // teal
+            return true;
+        }
+    };
+    const Needle needle;
+    std::vector<std::uint8_t> rgba;
+    REQUIRE(render::SeasonSource(needle, render::Season::Autumn, {true}, {}, {true}, 0, {}, {render::Leaves::Brown})
+                .pixels(0, rgba));
+    CHECK((rgba == std::vector<std::uint8_t>{40, 160, 140, 255}));
 }
 
 TEST_CASE("seasons: ground, forest and fields are nature, buildings and roads are not") {
@@ -333,6 +348,47 @@ TEST_CASE("seasons: ground, forest and fields are nature, buildings and roads ar
     const auto ground = render::ground_sprites(*table);
     REQUIRE(ground.size() == 1);
     CHECK(ground[0].first == 10);  // the meadow alone
+}
+
+TEST_CASE("seasons: in autumn three kinds of the north's trees turn, conifers, palms and fields do not") {
+    const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
+    // The north's 11 kinds of trees (RandAnz variants), their palms after them, then a field.
+    const auto doc = assets::cod::parse(
+        "Objekt: HAUS\n"
+        "  @Nummer: 0\n  Id: 21304\n  Gfx: 100\n  Size: 1, 1\n  Kind: 10\n  RandAnz: 11\n  RandAdd: 1\n"
+        "  @Nummer: +1\n  Id: 21306\n  Gfx: 101\n  Size: 1, 1\n  Kind: 10\n  RandAnz: 11\n  RandAdd: 1\n"
+        "  @Nummer: +1\n  Id: 21308\n  Gfx: 102\n  Size: 1, 1\n  Kind: 10\n  RandAnz: 11\n  RandAdd: 1\n"
+        "  @Nummer: +1\n  Id: 21310\n  Gfx: 103\n  Size: 1, 1\n  Kind: 10\n  RandAnz: 11\n  RandAdd: 1\n"
+        "  @Nummer: +1\n  Id: 21312\n  Gfx: 104\n  Size: 1, 1\n  Kind: 10\n  RandAnz: 11\n  RandAdd: 1\n"
+        "  @Nummer: +1\n  Id: 21314\n  Gfx: 105\n  Size: 1, 1\n  Kind: 10\n  RandAnz: 11\n  RandAdd: 1\n"
+        "  @Nummer: +1\n  Id: 21316\n  Gfx: 106\n  Size: 1, 1\n  Kind: 10\n  RandAnz: 11\n  RandAdd: 1\n"
+        "  @Nummer: +1\n  Id: 21318\n  Gfx: 107\n  Size: 1, 1\n  Kind: 10\n  RandAnz: 11\n  RandAdd: 1\n"
+        "  @Nummer: +1\n  Id: 21320\n  Gfx: 108\n  Size: 1, 1\n  Kind: 10\n  RandAnz: 11\n  RandAdd: 1\n"
+        "  @Nummer: +1\n  Id: 21322\n  Gfx: 109\n  Size: 1, 1\n  Kind: 10\n  RandAnz: 11\n  RandAdd: 1\n"
+        "  @Nummer: +1\n  Id: 21324\n  Gfx: 110\n  Size: 1, 1\n  Kind: 10\n  RandAnz: 11\n  RandAdd: 1\n"
+        "  @Nummer: +1\n  Id: 22802\n  Gfx: 200\n  Size: 1, 1\n  Kind: 10\n  RandAnz: 11\n  RandAdd: 1\n"
+        "  @Nummer: +1\n  Id: 22804\n  Gfx: 201\n  Size: 1, 1\n  Kind: 10\n  RandAnz: 11\n  RandAdd: 1\n"
+        "  @Nummer: +1\n  Id: 22806\n  Gfx: 202\n  Size: 1, 1\n  Kind: 10\n  RandAnz: 11\n  RandAdd: 1\n"
+        "  @Nummer: +1\n  Id: 22808\n  Gfx: 203\n  Size: 1, 1\n  Kind: 10\n  RandAnz: 11\n  RandAdd: 1\n"
+        "  @Nummer: +1\n  Id: 22810\n  Gfx: 204\n  Size: 1, 1\n  Kind: 10\n  RandAnz: 11\n  RandAdd: 1\n"
+        "  @Nummer: +1\n  Id: 22812\n  Gfx: 205\n  Size: 1, 1\n  Kind: 10\n  RandAnz: 11\n  RandAdd: 1\n"
+        "  @Nummer: +1\n  Id: 22814\n  Gfx: 206\n  Size: 1, 1\n  Kind: 10\n  RandAnz: 11\n  RandAdd: 1\n"
+        "  @Nummer: +1\n  Id: 22816\n  Gfx: 207\n  Size: 1, 1\n  Kind: 10\n  RandAnz: 11\n  RandAdd: 1\n"
+        "  @Nummer: +1\n  Id: 22818\n  Gfx: 208\n  Size: 1, 1\n  Kind: 10\n  RandAnz: 11\n  RandAdd: 1\n"
+        "  @Nummer: +1\n  Id: 22820\n  Gfx: 209\n  Size: 1, 1\n  Kind: 10\n  RandAnz: 11\n  RandAdd: 1\n"
+        "  @Nummer: +1\n  Id: 22822\n  Gfx: 210\n  Size: 1, 1\n  Kind: 10\n  RandAnz: 11\n  RandAdd: 1\n"
+        "  @Nummer: +1\n  Id: 21301\n  Gfx: 300\n  Size: 1, 1\n  Kind: 10\n"
+        "EndObj\n",
+        types);
+    auto table = assets::BuildingTable::from_cod(doc);
+    REQUIRE(table.ok());
+    const auto trees = render::autumn_trees(*table);
+    const auto one = [](const std::vector<std::pair<std::uint32_t, std::uint32_t>>& ranges, std::uint32_t gfx) {
+        return ranges.size() == 1 && ranges[0].first == gfx && ranges[0].second == 1;
+    };
+    CHECK(one(trees[0], 104));  // yellow
+    CHECK(one(trees[1], 106));  // red
+    CHECK(one(trees[2], 107));  // brown
 }
 
 TEST_CASE("seasons: orange flowers in a winter meadow go under the snow, a sandy beach does not") {

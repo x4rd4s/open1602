@@ -353,9 +353,17 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
                 }
                 return out;
             };
+        std::vector<Leaves> leaves(pointers.front()->count(), Leaves::Green);
+        for (std::size_t k = 0; k < options.autumn_trees.size(); ++k) {
+            const std::vector<bool> turns = flags(options.autumn_trees[k]);
+            for (std::size_t i = 0; i < leaves.size(); ++i) {
+                leaves[i] = turns[i] ? static_cast<Leaves>(k + 1) : leaves[i];
+            }
+        }
         sources.push_back(std::make_unique<SeasonSource>(
             *pointers.front(), options.season, flags(options.nature_sprites), flags(options.ground_sprites),
-            flags(options.forest_sprites), static_cast<std::uint32_t>(zoom), flags(options.dock_sprites)));
+            flags(options.forest_sprites), static_cast<std::uint32_t>(zoom), flags(options.dock_sprites),
+            std::move(leaves)));
         pointers.front() = sources.back().get();
     }
     // The docks' snow, in pictures of their own (winter only).

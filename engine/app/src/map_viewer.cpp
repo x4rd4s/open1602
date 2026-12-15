@@ -695,6 +695,7 @@ void MapViewer::start_preloading() {
         options.nature_sprites = render::nature_sprites(m_buildings);
         options.ground_sprites = render::ground_sprites(m_buildings);
         options.forest_sprites = render::forest_sprites(m_buildings);
+        options.autumn_trees = render::autumn_trees(m_buildings);
         options.dock_sprites = render::dock_sprites(m_buildings);
     }
     options.package_images = m_package_images;

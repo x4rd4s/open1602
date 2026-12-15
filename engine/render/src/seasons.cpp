@@ -115,19 +115,29 @@ Hsv cold_water(const Hsv& c, float cold) noexcept {
     return mix(c, Hsv{222.0F, c.s * 0.85F, c.v * 0.85F}, cold * band(c.h, 170.0F, 255.0F, 15.0F) * coloured);
 }
 
-/// Grass in autumn: the greens less saturated, darker and a little brownish (dry olive).
+/// Grass in autumn: still green, a little muted, darker and yellower.
 assets::Rgba dry_grass(assets::Rgba colour) noexcept {
     const Hsv c = to_hsv(colour);
-    const Hsv dry{55.0F + (c.h - 100.0F) * 0.5F, c.s * 0.62F, c.v * 0.75F};
+    const Hsv dry{c.h - (c.h - 75.0F) * 0.3F, c.s * 0.8F, c.v * 0.9F};
     return mix_rgb(colour, to_rgba(dry, colour.a), green_weight(c));
 }
 
-/// Conifer needles (the bluer greens up to teal) in autumn: darker and less blue, so the conifers
-/// stand dark green among the golden leaves instead of bright teal.
-assets::Rgba autumn_needles(assets::Rgba colour, const Hsv& c) noexcept {
-    const float coloured = std::clamp((c.s - 0.2F) / 0.15F, 0.0F, 1.0F);
-    const float needles = band(c.h, 135.0F, 178.0F, 8.0F) * coloured;
-    return mix_rgb(colour, to_rgba(Hsv{125.0F, c.s * 0.75F, c.v * 0.8F}, colour.a), needles);
+/// The leaves of a tree that turns in autumn in `leaves`' colour, their shading kept; conifer
+/// needles (the bluer greens) and the trunk stay.
+assets::Rgba turned_leaf(assets::Rgba colour, Leaves leaves) noexcept {
+    struct Look {
+        float h;  ///< hue
+        float s;  ///< saturation, times the leaf's
+        float v;  ///< value, times the leaf's
+    };
+    static constexpr std::array<Look, 3> kLooks{{{48.0F, 1.1F, 1.05F}, {12.0F, 1.0F, 0.85F}, {28.0F, 0.8F, 0.7F}}};
+    if (leaves == Leaves::Green) {
+        return colour;
+    }
+    const Hsv c = to_hsv(colour);
+    const Look& look = kLooks[static_cast<std::size_t>(leaves) - 1];
+    return mix_rgb(colour, to_rgba(Hsv{look.h, c.s * look.s, c.v * look.v}, colour.a),
+                   green_weight(c) * band(c.h, 0.0F, 140.0F, 15.0F));
 }
 
 }  // namespace
@@ -172,24 +182,20 @@ assets::Rgba season_colour(assets::Rgba colour, Season season) noexcept {
     const Hsv c = to_hsv(colour);
     const float green = green_weight(c);
     Hsv out = c;
-    if (season == Season::Autumn && green <= 0.0F) {
-        return autumn_needles(to_rgba(cold_water(c, 0.5F), colour.a), c);  // the water half way to winter
+    if (season == Season::Autumn) {  // the greens drier, the water half way to winter
+        return green > 0.0F ? dry_grass(colour) : to_rgba(cold_water(c, 0.5F), colour.a);
     }
     if (green > 0.0F) {
         Hsv to = c;
         switch (season) {
-            case Season::Spring:  // fresher, a little yellower and brighter
-                to = Hsv{c.h - (c.h - 85.0F) * 0.6F, c.s * 1.45F, c.v * 1.35F};
+            case Season::Spring:  // a barely visible touch fresher and brighter
+                to = Hsv{c.h - (c.h - 90.0F) * 0.2F, c.s * 1.08F, c.v * 1.06F};
                 break;
-            case Season::Autumn: {  // dark leaves red-brown, light ones golden
-                const float leaves = band(c.h, 0.0F, 140.0F, 15.0F);
-                to = Hsv{22.0F + 22.0F * c.v, c.s * 1.1F, c.v * 0.95F};
-                return mix_rgb(autumn_needles(colour, c), to_rgba(to, colour.a), green * leaves);
-            }
             case Season::Winter:
                 to = snow(c);
                 break;
             case Season::Summer:
+            case Season::Autumn:
                 break;
         }
         return mix_rgb(colour, to_rgba(to, colour.a), green);
@@ -257,6 +263,40 @@ std::vector<std::pair<std::uint32_t, std::uint32_t>> dock_sprites(const assets::
 std::vector<std::pair<std::uint32_t, std::uint32_t>> ground_sprites(const assets::BuildingTable& buildings) {
     return building_sprite_ranges(buildings,
                                   [](const assets::BuildingType& b) { return b.kind == assets::kind::kGround; });
+}
+
+std::array<std::vector<std::pair<std::uint32_t, std::uint32_t>>, 3> autumn_trees(
+    const assets::BuildingTable& buildings) {
+    // The north's trees: their palm (the south's look of the tree) follows their RandAnz variants.
+    const auto north_tree = [&](const assets::BuildingType* b) {
+        if (b == nullptr || b->kind != assets::kind::kForest || b->rand_count <= 1 || b->rand_add == 0) {
+            return false;
+        }
+        const assets::BuildingType* palm = buildings.by_record(b->record + std::uint32_t{b->rand_count} * b->rand_add);
+        return palm != nullptr && palm->kind == assets::kind::kForest;
+    };
+    // Which variant (kind of tree) turns to which colour: three of the purely deciduous ones (the
+    // others are conifers, mixed or bare), so most of the forest keeps its green.
+    static constexpr std::array<Leaves, 11> kTurns{Leaves::Green,  Leaves::Green, Leaves::Green, Leaves::Green,
+                                                   Leaves::Yellow, Leaves::Green, Leaves::Red,   Leaves::Brown,
+                                                   Leaves::Green,  Leaves::Green, Leaves::Green};
+    const auto turns = [&](const assets::BuildingType& b) {
+        if (!north_tree(&b)) {
+            return Leaves::Green;
+        }
+        std::uint32_t variant = 0;
+        while (variant < b.record / b.rand_add &&
+               north_tree(buildings.by_record(b.record - (variant + 1) * b.rand_add))) {
+            ++variant;
+        }
+        return variant < kTurns.size() ? kTurns[variant] : Leaves::Green;
+    };
+    std::array<std::vector<std::pair<std::uint32_t, std::uint32_t>>, 3> out;
+    for (std::size_t k = 0; k < out.size(); ++k) {
+        out[k] = building_sprite_ranges(
+            buildings, [&](const assets::BuildingType& b) { return turns(b) == static_cast<Leaves>(k + 1); });
+    }
+    return out;
 }
 
 namespace {
@@ -563,13 +603,14 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
 
 SeasonSource::SeasonSource(const SpriteSource& source, Season season, std::vector<bool> nature,
                            const std::vector<bool>& ground, std::vector<bool> forest, std::uint32_t zoom,
-                           std::vector<bool> docks)
+                           std::vector<bool> docks, std::vector<Leaves> leaves)
     : m_source(source),
       m_season(season),
       m_zoom(zoom),
       m_nature(std::move(nature)),
       m_forest(std::move(forest)),
-      m_docks(std::move(docks)) {
+      m_docks(std::move(docks)),
+      m_leaves(std::move(leaves)) {
     std::vector<std::uint8_t> rgba;
     for (std::uint32_t i = 0; i < ground.size() && i < source.count(); ++i) {
         if (!ground[i] || !source.pixels(i, rgba)) {
@@ -618,6 +659,7 @@ bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) cons
 void SeasonSource::colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba) const {
     const bool nature = i < m_nature.size() && m_nature[i];
     const bool forest = i < m_forest.size() && m_forest[i];
+    const Leaves turns = i < m_leaves.size() ? m_leaves[i] : Leaves::Green;
     if (!nature && m_grass.empty()) {
         return;  // no grass known: buildings and roads keep their colours
     }
@@ -628,7 +670,8 @@ void SeasonSource::colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba
         rgba[p * 4 + 2] = c.b;
     };
     if (nature && m_season != Season::Winter) {
-        // In autumn the trees turn golden; meadows and fields dry to olive, the water cools.
+        // In autumn meadows and fields dry a little, the water cools and some of the north's trees
+        // turn (leaves); the others keep the summer's colours.
         const bool autumn = m_season == Season::Autumn;
         // In the forest the ground between the trees dries as the meadow does: a wide patch almost
         // wholly in the meadow's own grass colours (the crowns share some of them, mixed with others).
@@ -655,8 +698,7 @@ void SeasonSource::colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba
                 put(p, dry_grass(c));  // the forest's grass
                 continue;
             }
-            put(p,
-                autumn && !forest ? dry_grass(to_rgba(cold_water(to_hsv(c), 0.5F), c.a)) : season_colour(c, m_season));
+            put(p, autumn && forest ? turned_leaf(c, turns) : season_colour(c, m_season));
         }
         return;
     }

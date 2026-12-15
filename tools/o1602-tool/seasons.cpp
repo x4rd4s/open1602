@@ -66,8 +66,16 @@ int cmd_season_sheet(const Args& args) {
     };
     const std::vector<bool> nature = flags(render::nature_sprites(*buildings));
     const auto docks = render::dock_sprites(*buildings);
+    std::vector<render::Leaves> leaves(source.count(), render::Leaves::Green);
+    const auto trees = render::autumn_trees(*buildings);
+    for (std::size_t k = 0; k < trees.size(); ++k) {
+        const std::vector<bool> turns = flags(trees[k]);
+        for (std::size_t i = 0; i < leaves.size(); ++i) {
+            leaves[i] = turns[i] ? static_cast<render::Leaves>(k + 1) : leaves[i];
+        }
+    }
     const render::SeasonSource seasoned(source, season, nature, flags(render::ground_sprites(*buildings)),
-                                        flags(render::forest_sprites(*buildings)), zoom, flags(docks));
+                                        flags(render::forest_sprites(*buildings)), zoom, flags(docks), leaves);
     const bool only_nature = args.flag("--nature");  // the nature's sprites instead (fields, forest, coast)
     const fs::path out_dir(args.positional[0]);
     std::error_code ec;
