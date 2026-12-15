@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <unordered_map>
 #include <utility>
@@ -65,6 +66,13 @@ struct WindowRules {
 [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> dark_glass_sprites(
     const assets::BuildingTable& buildings);
 
+/// Per sprite, the sprite of the same tile in the resting picture.
+using RestFrames = std::unordered_map<std::uint32_t, std::uint32_t>;
+
+/// The working pictures of the lit buildings that paint their windows lit while they work (the
+/// workshops), each to its resting picture (WindowLightSource's `painted`).
+[[nodiscard]] RestFrames painted_light_sprites(const assets::BuildingTable& buildings);
+
 /// The rules for the dark glass sprites: no blue glass, and the many dark gaps at the edges of
 /// their roofs and gables (the workshops') are no windows.
 [[nodiscard]] WindowRules dark_glass_rules(WindowRules rules) noexcept;
@@ -76,6 +84,8 @@ struct WindowLight {
     std::uint32_t first = 0;
     std::int32_t dx = 0;
     std::int32_t dy = 0;
+    /// Painted lit in the sprite (a workshop at work): lit from dusk to dawn, every pane.
+    bool always = false;
 };
 using WindowLightTable = std::unordered_map<std::uint32_t, WindowLight>;
 
@@ -90,11 +100,14 @@ inline constexpr std::uint32_t kWindowVariants = 3;
 ///
 /// The panes are found in `large`, the same sprites `scale` (2 or 4) times as large, if given: so
 /// every zoom level lights the same windows, also where the smaller pictures blur them away.
+/// The sprites in `painted` (painted_light_sprites) light the panes of their resting picture that
+/// they paint lit, if any, all of them and all night (WindowLight::always).
 class WindowLightSource final : public SpriteSource {
 public:
     using Ranges = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
     WindowLightSource(const SpriteSource& terrain, const Ranges& lit, const Ranges& dark_glass,
-                      const WindowRules& rules, const SpriteSource* large = nullptr, std::uint32_t scale = 1);
+                      const WindowRules& rules, const SpriteSource* large = nullptr, std::uint32_t scale = 1,
+                      const RestFrames& painted = {});
     [[nodiscard]] std::uint32_t count() const override {
         return static_cast<std::uint32_t>(m_boxes.size()) * kWindowVariants;
     }
@@ -113,21 +126,37 @@ private:
         std::uint32_t sprite_height = 0;
         /// Per pixel of the box: 0 transparent, 1 opaque, 2 + n pane n.
         std::vector<std::uint16_t> cells;
+        bool painted = false;  ///< the panes are painted lit (`painted`): all of them shine
     };
     std::vector<Box> m_boxes;
     std::uint32_t m_halo = 0;  ///< pixels of the glow around a lit pane at this zoom level
 };
 
+/// The soft light fire casts around it at night, one picture for a zoom level: warm, fading from
+/// its middle, wider than high as it falls on the ground.
+class FireGlowSource final : public SpriteSource {
+public:
+    explicit FireGlowSource(Zoom zoom) noexcept : m_width(static_cast<std::uint32_t>(tile_width(zoom)) * 4) {}
+    [[nodiscard]] std::uint32_t count() const override { return 1; }
+    void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override;
+    bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override;
+
+private:
+    std::uint32_t m_width;
+};
+
 /// The map's commands drawn for the night's light at strength `glow` (night_glow) under the hour's
 /// `light` (day_light): the lit windows of a lit building's sprite, in one of its pictures chosen by
 /// its place, and the self-lit sprites (DrawCommand::self_lit) with what the night took from them,
+/// fire (self_lit 255) over the picture `fire_glow` (FireGlowSource), flickering with its frames,
 /// each after the black shapes of the sprites drawn before it that hide light drawn earlier (the
 /// canvas is black, so other shapes change nothing). `zoom`: the map's zoom level, so a building
 /// keeps its lit windows when zooming. The windows light up one after another as `glow` rises in
 /// the evening and go out so in the morning; at full night all are lit. Figure shadows and
 /// overlays cast none. Nothing at `glow` 0.
-void window_light_commands(std::span<const DrawCommand> map, const WindowLightTable& table, const SpriteAtlas& atlas,
-                           assets::Rgba light, std::uint8_t glow, Zoom zoom, std::vector<DrawCommand>& out);
+void window_light_commands(std::span<const DrawCommand> map, const WindowLightTable& table,
+                           std::optional<std::uint32_t> fire_glow, const SpriteAtlas& atlas, assets::Rgba light,
+                           std::uint8_t glow, Zoom zoom, std::vector<DrawCommand>& out);
 
 /// How brightly the lit windows shine at `glow`: soon at full strength, since few are lit yet.
 [[nodiscard]] constexpr std::uint8_t window_light_strength(std::uint8_t glow) noexcept {

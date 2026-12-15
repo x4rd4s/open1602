@@ -706,6 +706,7 @@ void MapViewer::start_preloading() {
     if (m_app_settings.display.day_night) {
         options.lit_sprites = render::lit_sprites(m_buildings);
         options.dark_glass_sprites = render::dark_glass_sprites(m_buildings);
+        options.painted_light_sprites = render::painted_light_sprites(m_buildings);
     }
     // The thread works on its own copies: nothing it reads changes under it.
     m_preloader = std::make_unique<render::GraphicsPreloader>(
@@ -2609,8 +2610,9 @@ void MapViewer::draw_window_lights(ZoomGraphics& graphics) {
     if (glow == 0) {
         return;
     }
-    render::window_light_commands(m_commands, graphics.graphics.window_lights, graphics.graphics.atlas,
-                                  render::day_light(day_light_time()), glow, m_camera.view().zoom, m_light_commands);
+    render::window_light_commands(m_commands, graphics.graphics.window_lights, graphics.graphics.fire_glow,
+                                  graphics.graphics.atlas, render::day_light(day_light_time()), glow,
+                                  m_camera.view().zoom, m_light_commands);
     if (!m_light_commands.empty() && m_light_canvas->begin(m_map_plan)) {
         graphics.renderer->draw(m_light_commands, m_map_origin_x, m_map_origin_y, m_map_scale);
         m_light_canvas->end_added(render::window_light_strength(glow));

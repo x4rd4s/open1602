@@ -287,9 +287,10 @@ namespace {
 struct LitHouse {
     House house;
     render::WindowLightSource lights{house, {{1, 1}}, {}, render::WindowRules{}};
+    render::FireGlowSource fire{render::Zoom::Large};
     render::SpriteAtlas atlas = [this] {
-        const std::array<const render::SpriteSource*, 2> sources{&house, &lights};
-        return std::move(render::SpriteAtlas::build(sources, 256)).value();
+        const std::array<const render::SpriteSource*, 3> sources{&house, &lights, &fire};
+        return std::move(render::SpriteAtlas::build(sources, 512)).value();
     }();
     render::WindowLightTable table = lights.table(atlas.sheet_base(1));
 };
@@ -336,7 +337,7 @@ TEST_CASE("windows: the night's light commands add the lit windows and hide only
     map[7].x = 104;
     map[7].y = 210;
     std::vector<render::DrawCommand> out{render::DrawCommand{}};
-    render::window_light_commands(map, h.table, h.atlas, kNight, 255, render::Zoom::Large, out);
+    render::window_light_commands(map, h.table, std::nullopt, h.atlas, kNight, 255, render::Zoom::Large, out);
     REQUIRE(out.size() == 5);
     CHECK(out[0].mode == Mode::Normal);
     CHECK(out[0].sprite >= first);
@@ -359,8 +360,96 @@ TEST_CASE("windows: the night's light commands add the lit windows and hide only
     CHECK(out[4].mode == Mode::Normal);
     CHECK(out[4].cut_bottom == 0);
     CHECK(out[4].x == 104);
-    render::window_light_commands(map, h.table, h.atlas, kNight, 0, render::Zoom::Large, out);
+    render::window_light_commands(map, h.table, std::nullopt, h.atlas, kNight, 0, render::Zoom::Large, out);
     CHECK(out.empty());  // by day
+}
+
+TEST_CASE("windows: fire glows around its flames, the glow drawn before them") {
+    const LitHouse h;
+    const std::uint32_t glow = h.atlas.sheet_base(2);
+    std::vector<render::DrawCommand> map(1);
+    map[0].sprite = 1;  // 24 x 16
+    map[0].self_lit = 255;
+    map[0].x = 300;
+    map[0].y = 200;
+    std::vector<render::DrawCommand> out;
+    render::window_light_commands(map, h.table, glow, h.atlas, kNight, 255, render::Zoom::Large, out);
+    REQUIRE(out.size() == 2);
+    CHECK(out[0].sprite == glow);
+    CHECK(out[0].mode == render::DrawCommand::Mode::Dimmed);
+    CHECK(out[0].tint.r >= 200);
+    CHECK(out[0].x == 300 + (24 - 256) / 2);  // centred on the flames' foot
+    CHECK(out[0].y == 200 + 85);
+    CHECK(out[1].sprite == 1);
+    map[0].self_lit = 128;  // a unit casts none
+    render::window_light_commands(map, h.table, glow, h.atlas, kNight, 255, render::Zoom::Large, out);
+    CHECK(out.size() == 1);
+    // The glow fades from its middle to nothing at its edge.
+    std::vector<std::uint8_t> rgba;
+    REQUIRE(h.fire.pixels(0, rgba));
+    std::uint32_t w = 0;
+    std::uint32_t gh = 0;
+    h.fire.size(0, w, gh);
+    CHECK(w == 256);
+    CHECK(gh == 170);
+    CHECK(pixel(rgba, w, w / 2, gh / 2)[3] > 140);
+    CHECK(pixel(rgba, w, w / 2 + 40, gh / 2)[3] < pixel(rgba, w, w / 2, gh / 2)[3]);
+    CHECK(pixel(rgba, w, 0, 0)[3] == 0);
+    CHECK(!h.fire.pixels(1, rgba));
+}
+
+TEST_CASE("windows: a workshop at work lights the panes it paints lit, all night") {
+    // Sprite 0 at rest, sprite 1 at work with two of its four panes painted yellow, sprite 2 at
+    // work with none.
+    class Workshop final : public render::SpriteSource {
+    public:
+        Workshop() {
+            for (Sprite* s : {&m_rest, &m_work}) {
+                s->wall(0, 0, 24, 16);
+                s->pane(3, 4, 2, 3);
+                s->pane(10, 4, 2, 3);
+                s->pane(3, 10, 2, 3);
+                s->pane(16, 10, 2, 3);
+            }
+            m_work.fill(3, 4, 2, 3, 240, 200, 80);
+            m_work.fill(16, 10, 2, 3, 200, 150, 60);
+        }
+        [[nodiscard]] std::uint32_t count() const override { return 3; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override {
+            width = 24;
+            height = 16;
+        }
+        bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
+            rgba = i == 1 ? m_work.rgba : m_rest.rgba;
+            return true;
+        }
+
+    private:
+        Sprite m_rest{24, 16};
+        Sprite m_work{24, 16};
+    };
+    const Workshop workshop;
+    const render::WindowLightSource lights(workshop, {{0, 3}}, {}, render::WindowRules{}, nullptr, 1, {{1, 0}, {2, 0}});
+    const auto table = lights.table(0);
+    REQUIRE(table.size() == 3);
+    CHECK(!table.at(0).always);
+    CHECK(table.at(1).always);
+    CHECK(!table.at(2).always);  // nothing painted: the panes light as at rest
+    const render::WindowLight& l = table.at(1);
+    std::uint32_t w = 0;
+    std::uint32_t h = 0;
+    lights.size(l.first, w, h);
+    std::vector<std::uint8_t> rgba;
+    REQUIRE(lights.pixels(l.first, rgba));
+    const auto at = [&](std::uint32_t x, std::uint32_t y) {
+        return pixel(
+            rgba, w, static_cast<std::uint32_t>(static_cast<std::int32_t>(x) - l.dx),
+            static_cast<std::uint32_t>(static_cast<std::int32_t>(y) - (l.dy + 16 - static_cast<std::int32_t>(h))));
+    };
+    CHECK(at(3, 4)[3] == 255);    // painted: lit
+    CHECK(at(16, 10)[3] == 255);  // painted: lit
+    CHECK(at(10, 4)[3] < 255);    // dark at work too: no light, at most the glow around the others
+    CHECK(at(3, 10)[3] < 255);
 }
 
 TEST_CASE("windows: self-lit sprites keep their share of the day's colours, also at dusk") {
@@ -369,12 +458,12 @@ TEST_CASE("windows: self-lit sprites keep their share of the day's colours, also
     map[0].sprite = 0;
     map[0].self_lit = 128;  // a unit
     std::vector<render::DrawCommand> out;
-    render::window_light_commands(map, h.table, h.atlas, kNight, 255, render::Zoom::Large, out);
+    render::window_light_commands(map, h.table, std::nullopt, h.atlas, kNight, 255, render::Zoom::Large, out);
     REQUIRE(out.size() == 1);
     CHECK(out[0].tint.r == 70);  // 140 * 128 / 255
     // At dusk the light is drawn weaker (window_light_strength): the colour makes up for it.
-    render::window_light_commands(map, h.table, h.atlas, assets::Rgba{255, 200, 145, 255}, 40, render::Zoom::Large,
-                                  out);
+    render::window_light_commands(map, h.table, std::nullopt, h.atlas, assets::Rgba{255, 200, 145, 255}, 40,
+                                  render::Zoom::Large, out);
     REQUIRE(out.size() == 1);
     CHECK(out[0].tint.r == 0);
     CHECK(out[0].tint.g == 88);   // 55 * 128 / 80
@@ -393,7 +482,7 @@ TEST_CASE("windows: the houses light up one after another in the evening, all at
     }
     std::vector<render::DrawCommand> out;
     const auto lit = [&](std::uint8_t glow) {
-        render::window_light_commands(map, h.table, h.atlas, kNight, glow, render::Zoom::Large, out);
+        render::window_light_commands(map, h.table, std::nullopt, h.atlas, kNight, glow, render::Zoom::Large, out);
         return count_lit(out);
     };
     CHECK(lit(0) == 0);
@@ -494,8 +583,10 @@ TEST_CASE("windows: a building keeps its lit windows when zooming") {
     std::vector<render::DrawCommand> out_large;
     std::vector<render::DrawCommand> out_small;
     for (const std::uint8_t glow : {std::uint8_t{60}, std::uint8_t{255}}) {
-        render::window_light_commands(large, h.table, h.atlas, kNight, glow, render::Zoom::Large, out_large);
-        render::window_light_commands(small, h.table, h.atlas, kNight, glow, render::Zoom::Small, out_small);
+        render::window_light_commands(large, h.table, std::nullopt, h.atlas, kNight, glow, render::Zoom::Large,
+                                      out_large);
+        render::window_light_commands(small, h.table, std::nullopt, h.atlas, kNight, glow, render::Zoom::Small,
+                                      out_small);
         // The same pictures in the same order (the shapes between them differ with the spacing).
         std::erase_if(out_large, [](const auto& c) { return c.mode != render::DrawCommand::Mode::Normal; });
         std::erase_if(out_small, [](const auto& c) { return c.mode != render::DrawCommand::Mode::Normal; });
