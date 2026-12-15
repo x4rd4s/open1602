@@ -920,6 +920,13 @@ int MapViewer::run() {
                     e.type = SDL_EVENT_TEXT_INPUT;
                     e.text.text = in.text.c_str();  // the options outlive the event
                     break;
+                case ViewerOptions::ScriptedInput::Kind::PadDown:
+                case ViewerOptions::ScriptedInput::Kind::PadUp:
+                    m_gamepad.script_button(in.key, in.kind == ViewerOptions::ScriptedInput::Kind::PadDown);
+                    continue;  // the controller sends its own events
+                case ViewerOptions::ScriptedInput::Kind::PadAxis:
+                    m_gamepad.script_axis(in.key, static_cast<std::int16_t>(in.x));
+                    continue;
                 case ViewerOptions::ScriptedInput::Kind::Wheel:
                     e.type = SDL_EVENT_MOUSE_WHEEL;
                     e.wheel.y = static_cast<float>(in.key);

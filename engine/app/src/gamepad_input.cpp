@@ -85,6 +85,11 @@ GamepadInput::~GamepadInput() {
     for (SDL_Gamepad* pad : m_pads) {
         SDL_CloseGamepad(pad);
     }
+    if (m_virtual != nullptr) {
+        const SDL_JoystickID id = SDL_GetJoystickID(m_virtual);
+        SDL_CloseJoystick(m_virtual);
+        SDL_DetachVirtualJoystick(id);
+    }
     if (m_ready) {
         SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
     }
@@ -180,6 +185,36 @@ void GamepadInput::frame(std::uint32_t delta_ms, MapInput& input, SDL_Window* wi
                               std::clamp(y + static_cast<float>(m.pointer_dy), 0.0F, static_cast<float>(h - 1)));
     }
     input.scroll_with_pad(m.scroll_x, m.scroll_y, delta_ms);
+}
+
+SDL_Joystick* GamepadInput::virtual_pad() {
+    if (m_virtual != nullptr || !m_ready) {
+        return m_virtual;
+    }
+    SDL_VirtualJoystickDesc desc;
+    SDL_INIT_INTERFACE(&desc);
+    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    desc.name = "Open1602 scripted controller";
+    const SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
+    m_virtual = id != 0 ? SDL_OpenJoystick(id) : nullptr;
+    if (m_virtual == nullptr) {
+        std::fprintf(stderr, "warning: no virtual controller for --input: %s\n", SDL_GetError());
+    }
+    return m_virtual;
+}
+
+void GamepadInput::script_button(std::int32_t button, bool down) {
+    if (SDL_Joystick* pad = virtual_pad()) {
+        (void)SDL_SetJoystickVirtualButton(pad, button, down);
+    }
+}
+
+void GamepadInput::script_axis(std::int32_t axis, std::int16_t value) {
+    if (SDL_Joystick* pad = virtual_pad()) {
+        (void)SDL_SetJoystickVirtualAxis(pad, axis, value);
+    }
 }
 
 void GamepadInput::apply(const std::vector<PadOutput>& outputs, const MapInput& input, SDL_Window* window) {

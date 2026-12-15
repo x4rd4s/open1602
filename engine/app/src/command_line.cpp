@@ -65,6 +65,20 @@ bool parse_input(std::string_view text, std::vector<ViewerOptions::ScriptedInput
             if (!parse_number(key, in.key)) {
                 return false;
             }
+        } else if (verb == "pad" || verb == "padup") {
+            in.kind = verb == "pad" ? Input::Kind::PadDown : Input::Kind::PadUp;
+            if (!parse_number(args, in.key) || in.key < 0) {
+                return false;
+            }
+        } else if (verb == "axis") {
+            in.kind = Input::Kind::PadAxis;
+            const std::size_t comma = args.find(',');
+            std::int32_t value = 0;
+            if (comma == std::string_view::npos || !parse_number(args.substr(0, comma), in.key) || in.key < 0 ||
+                !parse_number(args.substr(comma + 1), value) || value < -32768 || value > 32767) {
+                return false;
+            }
+            in.x = static_cast<float>(value);
         } else if (verb == "wheel") {
             in.kind = Input::Kind::Wheel;
             const std::size_t c1 = args.find(',');

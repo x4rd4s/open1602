@@ -73,14 +73,17 @@ struct ViewerOptions {
     /// The player's name given on the command line (--name, Windows-1252): the multiplayer menu
     /// starts with it for this run, until the person types another; empty: the name in the settings.
     std::string player_name;
-    /// Mouse input played at given frames (smoke tests of the interface without a person).
+    /// Mouse, key and controller input played at given frames (smoke tests of the interface without
+    /// a person); the controller is a virtual one of SDL's, inside the program.
     struct ScriptedInput {
-        enum class Kind : std::uint8_t { Move, Down, Up, Key, Wheel, Text };
+        enum class Kind : std::uint8_t { Move, Down, Up, Key, Wheel, Text, PadDown, PadUp, PadAxis };
         Kind kind = Kind::Move;
         std::uint32_t frame = 0;
         float x = 0.0F;
         float y = 0.0F;
-        std::int32_t key = 0;   ///< Key: SDL key code; Wheel: notches (up: zoom in)
+        /// Key: SDL key code; Wheel: notches (up: zoom in); PadDown, PadUp: SDL_GamepadButton;
+        /// PadAxis: SDL_GamepadAxis, its value in `x` (-32768..32767)
+        std::int32_t key = 0;
         std::uint16_t mod = 0;  ///< Key, Down/Up: SDL_KMOD_CTRL, SDL_KMOD_SHIFT
         bool right = false;     ///< Down/Up: the right button
         std::string text;       ///< Text: typed as the platform's text input (UTF-8)

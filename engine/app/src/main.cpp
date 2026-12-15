@@ -119,6 +119,8 @@ int usage() {
         "                     rdown/rup: the right button; \"wheel X,Y,N@F\": N notches (up zooms in)\n"
         "                     \"down+shift X,Y@F\" (also +ctrl, up, rdown, rup): with the key held\n"
         "                     \"text T@F\": T typed (a name)\n"
+        "                     \"pad B@F\", \"padup B@F\", \"axis A,V@F\": a virtual controller's SDL button B,\n"
+        "                     axis A at V (-32768..32767)\n"
         "  --select I,X,Y     select the building at tile X,Y of island I (index) and look at it\n"
         "  --select ship:N    select the N-th ship of the game (index) and look at it; unit:N a land unit\n"
         "  --load FILE        open a savegame of Open1602 (.o1602) or a file of the original by its path\n"

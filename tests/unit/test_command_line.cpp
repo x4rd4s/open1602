@@ -191,7 +191,18 @@ TEST_CASE("command line: scripted input") {
     CHECK(chord[0].mod == (app::kModCtrl | app::kModShift | app::kModAlt));
     CHECK(chord[1].kind == Kind::Down);
     CHECK(chord[1].mod == (app::kModCtrl | app::kModAlt));
+    // A virtual controller: button 0 (A) down and up, the left stick's x axis (0) at full right.
+    std::vector<app::ViewerOptions::ScriptedInput> pad;
+    REQUIRE(app::parse_input("pad 0@1;padup 0@2;axis 0,32767@3", pad));
+    REQUIRE(pad.size() == 3);
+    CHECK(pad[0].kind == Kind::PadDown);
+    CHECK(pad[1].kind == Kind::PadUp);
+    CHECK(pad[2].kind == Kind::PadAxis);
+    CHECK(pad[2].key == 0);
+    CHECK(pad[2].x == 32767.0F);
     std::vector<app::ViewerOptions::ScriptedInput> bad;
+    CHECK(!app::parse_input("axis 0,40000@1", bad));
+    CHECK(!app::parse_input("pad -1@1", bad));
     CHECK(!app::parse_input("jump 1,2@3", bad));
     CHECK(!app::parse_input("jump+shift 1,2@3", bad));
     CHECK(!app::parse_input("move 1,2@x", bad));
