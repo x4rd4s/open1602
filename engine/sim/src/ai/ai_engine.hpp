@@ -1447,6 +1447,9 @@ private:
     bool search_fisher(AiPlayer& p);
     /// The shoals, markets and other huts around a fishing hut's site (search_fisher).
     [[nodiscard]] Acc fisher_site(AiPlayer& p, std::int32_t cx, std::int32_t cy);
+    /// Whether the rectangle covers a road or bridge of the player's city.
+    [[nodiscard]] bool covers_road(const AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t w,
+                                   std::int32_t h) const;
     bool search_shipyard(AiPlayer& p);
     bool search_mine(AiPlayer& p, std::uint8_t ware);
     bool search_mine_wide(AiPlayer& p, std::uint8_t ware);

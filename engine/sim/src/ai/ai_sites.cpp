@@ -2095,6 +2095,18 @@ bool Engine::yard_reaches(const AiPlayer& p, const assets::BuildingType& b, std:
     return yard_reaches_store(m_reach_finder, m_world, m_buildings, p.island, yard, fig->speed_type);
 }
 
+bool Engine::covers_road(const AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t w, std::int32_t h) const {
+    for (std::int32_t y = y0; y < y0 + h; ++y) {
+        for (std::int32_t x = x0; x < x0 + w; ++x) {
+            const Tile t = tile(p.island, x, y);
+            if (t.valid() && t.city == p.city && (t.kind == kind::kRoad || t.kind == kind::kBridge)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 bool Engine::search_shipyard(AiPlayer& p) {
     // The coast nearest to a road, with room for the yard; in Open1602 only at the open
     // sea.
@@ -2148,6 +2160,12 @@ bool Engine::search_shipyard(AiPlayer& p) {
                         std::uint32_t fh = 0;
                         rotated_size(*b, item.rotation, fw, fh);
                         if (!open_sea_ahead(p.island, item.x, item.y, fw, fh, item.rotation)) {
+                            continue;
+                        }
+                        // Open1602: the yard keeps off the city's roads; the original also takes sites
+                        // over them and can cut the only road to a mine or a farm.
+                        if (covers_road(p, item.x, item.y, static_cast<std::int32_t>(fw),
+                                        static_cast<std::int32_t>(fh))) {
                             continue;
                         }
                     }
