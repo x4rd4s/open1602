@@ -2,6 +2,7 @@
 // The keyboard on the screen (engine/app/src/screen_keyboard.hpp).
 
 #include <array>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <utility>
@@ -19,14 +20,15 @@ namespace {
 constexpr std::array<const ui::Font*, ui::kFontSlots> kNoFonts = {nullptr, nullptr, nullptr};
 
 std::optional<ScreenKeyboard::Press> press(ScreenKeyboard& keyboard, const std::string& text) {
+    std::optional<std::pair<std::int32_t, std::int32_t>> at;
     for (const ui::DrawItem& d : keyboard.draw(kNoFonts)) {
         if (d.kind == ui::DrawItem::Kind::Text && d.text == text) {
-            (void)keyboard.mouse(d.x, d.y - 4, true);
-            return keyboard.mouse(d.x, d.y - 4, false);
+            at = std::pair{d.x, d.y - 4};
         }
     }
-    REQUIRE(!"no such key");
-    return std::nullopt;
+    REQUIRE(at.has_value());
+    (void)keyboard.mouse(at->first, at->second, true);
+    return keyboard.mouse(at->first, at->second, false);
 }
 
 }  // namespace
