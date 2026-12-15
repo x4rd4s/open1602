@@ -21,7 +21,8 @@ Open1602 finds a GOG or Ubisoft installation on its own: on Windows through the 
 installer and Ubisoft Connect record and in `C:\GOG Games`, `GOG Galaxy\Games` and
 `Ubisoft\Ubisoft Game Launcher\games` under Program Files, on Linux and macOS in `~/GOG Games`,
 `~/Games/Heroic`, `~/Games`, the default Wine prefix and the prefixes of Heroic, Bottles and
-CrossOver (a folder whose name contains "1602"). The game files are only read, so the installation can stay under Program Files. If it
+CrossOver, and in Steam's libraries and their Proton prefixes, also a library on another drive or a
+Steam Deck's microSD card (a folder whose name contains "1602"). The game files are only read, so the installation can stay under Program Files. If it
 finds none, Open1602 asks for the folder of the installation with the system's folder dialog and
 remembers it (`game_folder` in `settings.cfg` in the user's data folder); it asks again only when
 that folder is moved or deleted. On Linux the dialog needs the desktop portal or `zenity`.
@@ -40,6 +41,14 @@ and ends. To set the variable:
 
 To keep it set, add the line to `~/.bashrc` / `~/.zshrc`, use `set -Ux` once in fish, or `setx ANNO1602_DIR "..."`
 on Windows. Quotes around the path are ignored, so `set ANNO1602_DIR="C:\GOG Games\Anno 1602"` works too.
+
+### Steam Deck
+
+The Linux x86-64 package runs on the Steam Deck. In desktop mode, unpack it and add `open1602` to
+Steam as a non-Steam game; it then starts in game mode too. Open1602 finds the game installed
+through Steam (History Edition), through Heroic or a GOG installer run with Proton, also on the
+microSD card. The controller works as described in [playing.md](playing.md#running), and Steam's
+keyboard opens while a name or a chat line is typed.
 
 ### GOG installer without Windows (macOS, Linux)
 

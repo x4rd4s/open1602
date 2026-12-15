@@ -45,8 +45,12 @@ public:
 
     /// The candidates below a home folder (macOS, Linux): GOG, Heroic and Lutris (~/Games), the
     /// Applications folders, and the Windows folders (GOG's, Ubisoft Connect's, the CD's) in the
-    /// prefixes of Wine, CrossOver, Bottles and Heroic.
+    /// prefixes of Wine, CrossOver, Bottles and Heroic; Steam's libraries (also those its
+    /// libraryfolders.vdf names elsewhere, a Steam Deck's microSD card) and their Proton prefixes.
     [[nodiscard]] static std::vector<std::filesystem::path> home_candidates(const std::filesystem::path& home);
+
+    /// The folders of the "path" entries of Steam's libraryfolders.vdf, in their order.
+    [[nodiscard]] static std::vector<std::filesystem::path> steam_library_paths(std::string_view vdf);
 
     /// The folders directly in `parent` whose name contains "1602", sorted by name.
     [[nodiscard]] static std::vector<std::filesystem::path> folders_named_1602(const std::filesystem::path& parent);

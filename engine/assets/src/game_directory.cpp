@@ -72,6 +72,19 @@ void add_prefixes_below(std::vector<fs::path>& out, const fs::path& parent) {
     }
 }
 
+/// A Steam library: the game's folder in steamapps/common, and a game in the Windows folders of a
+/// Proton prefix (steamapps/compatdata/<app>/pfx: a GOG installer run through Steam).
+void add_steam_library(std::vector<fs::path>& out, const fs::path& library) {
+    add_named_below(out, library / "steamapps" / "common");
+    std::error_code ec;
+    for (fs::directory_iterator it(library / "steamapps" / "compatdata", ec), last; !ec && it != last;
+         it.increment(ec)) {
+        if (it->is_directory(ec)) {
+            add_windows_drive(out, it->path() / "pfx" / "drive_c");
+        }
+    }
+}
+
 std::optional<fs::path> environment_path(const char* name) {
     const auto value = annokit::core::environment_variable(name);
     if (!value) {
@@ -307,12 +320,59 @@ std::vector<fs::path> GameDirectory::home_candidates(const fs::path& home) {
     // Heroic's prefixes are one per game in Prefixes/default (e.g. "Ubisoft Connect" for the
     // History Edition installed through it).
     add_prefixes_below(out, home / "Games" / "Heroic" / "Prefixes" / "default");
+    // Steam (native, the old link ~/.steam/steam, Flatpak) and the libraries it knows elsewhere.
+    std::vector<fs::path> libraries;
+    for (const fs::path& steam : {home / ".local" / "share" / "Steam", home / ".steam" / "steam",
+                                  home / ".var" / "app" / "com.valvesoftware.Steam" / ".local" / "share" / "Steam"}) {
+        add_if_folder(libraries, steam);
+        if (const auto vdf = annokit::core::read_file(steam / "steamapps" / "libraryfolders.vdf")) {
+            const std::string text(vdf->begin(), vdf->end());
+            for (const fs::path& library : steam_library_paths(text)) {
+                add_if_folder(libraries, library);
+            }
+        }
+    }
+    std::vector<fs::path> real;  // ~/.steam/steam is usually a link to ~/.local/share/Steam: once
+    for (const fs::path& library : libraries) {
+        std::error_code ec;
+        const fs::path r = fs::weakly_canonical(library, ec);
+        if (!ec && std::find(real.begin(), real.end(), r) == real.end()) {
+            real.push_back(r);
+            add_steam_library(out, library);
+        }
+    }
     // Lutris: a prefix per game, in the game's folder.
     std::error_code ec;
     for (fs::directory_iterator it(home / "Games", ec), last; !ec && it != last; it.increment(ec)) {
         if (it->is_directory(ec) && it->path().filename() != "Heroic") {
             add_windows_drive(out, it->path() / "drive_c");
         }
+    }
+    return out;
+}
+
+std::vector<fs::path> GameDirectory::steam_library_paths(std::string_view vdf) {
+    // Lines like `"path"		"/run/media/mmcblk0p1"`; backslashes are escaped ("D:\\Steam").
+    std::vector<fs::path> out;
+    constexpr std::string_view kKey = "\"path\"";
+    for (std::size_t at = vdf.find(kKey); at != std::string_view::npos; at = vdf.find(kKey, at)) {
+        at += kKey.size();
+        const std::size_t open = vdf.find_first_not_of(" \t", at);
+        if (open == std::string_view::npos || vdf[open] != '"') {
+            continue;
+        }
+        std::string value;
+        std::size_t i = open + 1;
+        for (; i < vdf.size() && vdf[i] != '"' && vdf[i] != '\n'; ++i) {
+            if (vdf[i] == '\\' && i + 1 < vdf.size()) {
+                ++i;
+            }
+            value.push_back(vdf[i]);
+        }
+        if (i < vdf.size() && vdf[i] == '"' && !value.empty()) {
+            out.push_back(annokit::core::path_from_utf8(value));
+        }
+        at = i;
     }
     return out;
 }

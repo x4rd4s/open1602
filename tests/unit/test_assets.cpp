@@ -728,6 +728,20 @@ TEST_CASE("assets: the History Edition's files of a language come from its folde
     std::filesystem::remove_all(root);
 }
 
+TEST_CASE("assets: the libraries of Steam's libraryfolders.vdf") {
+    const std::string vdf =
+        "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"/home/deck/.local/share/Steam\"\n"
+        "\t\t\"label\"\t\t\"\"\n\t}\n\t\"1\"\n\t{\n\t\t\"path\"\t\t\"D:\\\\SteamLibrary\"\n\t}\n"
+        "\t\"2\"\n\t{\n\t\t\"path\"\t\t\"/run/media/mmcblk0p1\"\n\t}\n\t\"path\" broken\n}\n";
+    const auto paths = assets::GameDirectory::steam_library_paths(vdf);
+    REQUIRE(paths.size() == 3);
+    CHECK(paths[0] == std::filesystem::path("/home/deck/.local/share/Steam"));
+    CHECK(annokit::core::path_to_utf8(paths[1]) == "D:\\SteamLibrary");
+    CHECK(paths[2] == std::filesystem::path("/run/media/mmcblk0p1"));
+    CHECK(assets::GameDirectory::steam_library_paths("").empty());
+    CHECK(assets::GameDirectory::steam_library_paths("\"path\"").empty());
+}
+
 TEST_CASE("assets: the candidates below a home folder include Wine, CrossOver and Bottles prefixes") {
     const auto home = test::temp_path("o1602-test-home-candidates");
     std::filesystem::remove_all(home);
@@ -747,7 +761,26 @@ TEST_CASE("assets: the candidates below a home folder include Wine, CrossOver an
     for (const auto& folder : installs) {
         std::filesystem::create_directories(folder);
     }
+    // Steam: the History Edition in a library on a microSD card (named by libraryfolders.vdf), a GOG
+    // installer run in a Proton prefix of the native Steam.
+    const auto card = home / "card";
+    const std::vector<std::filesystem::path> steam_installs{
+        card / "steamapps" / "common" / "Anno 1602 History Edition",
+        home / ".local" / "share" / "Steam" / "steamapps" / "compatdata" / "3141592" / "pfx" / "drive_c" / "GOG Games" /
+            "Anno 1602",
+    };
+    for (const auto& folder : steam_installs) {
+        std::filesystem::create_directories(folder);
+    }
+    {
+        std::ofstream vdf(home / ".local" / "share" / "Steam" / "steamapps" / "libraryfolders.vdf");
+        vdf << "\"libraryfolders\"\n{\n\t\"1\"\n\t{\n\t\t\"path\"\t\t\"" << annokit::core::path_to_utf8(card)
+            << "\"\n\t}\n}\n";
+    }
     const auto found = assets::GameDirectory::home_candidates(home);
+    for (const auto& folder : steam_installs) {
+        CHECK(std::find(found.begin(), found.end(), folder) != found.end());
+    }
     for (const auto& folder : installs) {
         CHECK(std::find(found.begin(), found.end(), folder) != found.end());
     }
