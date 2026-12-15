@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <utility>
 
+#include "gamepad.hpp"
+
 #include "o1602/ui/localization.hpp"
 
 namespace o1602::app {
@@ -14,15 +16,63 @@ namespace {
 using ui::KeyAction;
 
 /// Pages and their sections, text keys of the localization.
-constexpr std::array<const char*, kKeyHelpPages> kPageTitles = {
-    "keys.page.map_game", "keys.page.windows", "keys.page.building", "keys.page.units", "keys.page.view"};
+constexpr std::array<const char*, kKeyHelpPages> kPageTitles = {"keys.page.map_game", "keys.page.windows",
+                                                                "keys.page.building", "keys.page.units",
+                                                                "keys.page.view",     "keys.page.gamepad"};
 constexpr std::array<std::array<const char*, 2>, kKeyHelpPages> kSectionHeadings = {{
     {"keys.heading.map", "keys.heading.game"},
     {"keys.heading.windows", nullptr},
     {"keys.heading.building", nullptr},
     {"keys.heading.groups", "keys.heading.units"},
     {"keys.heading.view", nullptr},
+    {"keys.heading.pad_pointer", "keys.heading.pad_buttons"},
 }};
+/// The gamepad's page.
+constexpr std::size_t kPadPage = 5;
+
+/// A button's name in the overview ("RB", "D-pad up"), text keys keys.pad.<name>.
+constexpr std::array<const char*, kPadButtons> kPadButtonNames = {"keys.pad.a",
+                                                                  "keys.pad.b",
+                                                                  "keys.pad.x",
+                                                                  "keys.pad.y",
+                                                                  "keys.pad.back",
+                                                                  "keys.pad.start",
+                                                                  "keys.pad.left_stick_press",
+                                                                  "keys.pad.right_stick_press",
+                                                                  "keys.pad.lb",
+                                                                  "keys.pad.rb",
+                                                                  "keys.pad.lt",
+                                                                  "keys.pad.rt",
+                                                                  "keys.pad.dpad_up",
+                                                                  "keys.pad.dpad_down",
+                                                                  "keys.pad.dpad_left",
+                                                                  "keys.pad.dpad_right"};
+
+/// The gamepad's default buttons: the sticks, clicks and Shift (section 0), the keys (section 1).
+std::array<std::vector<KeyHelpLine>, 2> pad_lines(const std::function<std::string(ui::KeyAction)>& label) {
+    std::array<std::vector<KeyHelpLine>, 2> lines;
+    lines[0].push_back(KeyHelpLine{ui::tr("keys.pad.left_stick"), ui::tr("keys.pad.pointer")});
+    lines[0].push_back(KeyHelpLine{ui::tr("keys.pad.right_stick"), ui::tr("keys.pad.scroll")});
+    for (const PadBinding& b : default_pad_bindings()) {
+        std::string keys = b.shift ? ui::tr("keys.pad.lb") + "+" : std::string{};
+        keys += ui::tr(kPadButtonNames[static_cast<std::size_t>(b.button)]);
+        switch (b.does) {
+            case PadDoes::LeftClick:
+                lines[0].push_back(KeyHelpLine{keys, ui::tr("keys.pad.left_click")});
+                break;
+            case PadDoes::RightClick:
+                lines[0].push_back(KeyHelpLine{keys, ui::tr("keys.pad.right_click")});
+                break;
+            case PadDoes::Shift:
+                lines[0].push_back(KeyHelpLine{keys, ui::tr("keys.pad.shift")});
+                break;
+            case PadDoes::Key:
+                lines[1].push_back(KeyHelpLine{keys, label(b.action)});
+                break;
+        }
+    }
+    return lines;
+}
 
 /// The page and section of the clicks of add_click_lines(): ships and units selected.
 constexpr KeyHelpPlace kClickPlace{3, 1};
@@ -196,6 +246,7 @@ std::array<KeyHelpPage, kKeyHelpPages> key_help_pages(const std::vector<KeyHelpE
         const KeyHelpPlace p = key_help_place(action);
         lines[p.page][p.section].push_back(KeyHelpLine{keys, label(action)});
     }
+    lines[kPadPage] = pad_lines(label);
     for (std::size_t p = 0; p < kKeyHelpPages; ++p) {
         pages[p].title = ui::tr(kPageTitles[p]);
         for (std::size_t s = 0; s < 2; ++s) {

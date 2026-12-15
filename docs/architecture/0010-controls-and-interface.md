@@ -259,6 +259,39 @@ game look and answer the same: title in the heading tone, buttons 44 design unit
 button highlighted, Enter and Escape for the default and cancel. The rules for new windows are in
 [CONTRIBUTING.md](../../CONTRIBUTING.md#user-interface).
 
+## Gamepad (2026-12-15)
+
+Controllers (an Xbox or PlayStation controller on the PC, the Steam Deck's own) play the game
+through the mouse and the keys, so every window, the map and the menus take them without code of
+their own (`app::GamepadMapper` in `gamepad.hpp`, SDL's side in `gamepad_input.hpp`):
+
+- The **left stick moves the mouse pointer** (the platform's cursor is warped, so hovering, tooltips
+  and the status line follow it). The tilt counts squared: slow and exact near the middle; at full
+  tilt the pointer crosses the screen's height in about a second. The **right stick scrolls the
+  map** at the speed of the keys.
+- **A** is the left button and **X** the right one, held as long as the button is held (a frame is
+  drawn by holding A and moving), twice within half a second a double click. The face buttons go by
+  their printed label: A confirms also where it is on the right (Nintendo); PlayStation's cross,
+  circle, square and triangle count as A, B, X, Y.
+- **LB held is Shift** (keep building, add to the selection, append orders, faster scrolling) and
+  picks a button's second meaning.
+- The other buttons press the key of an action, as `keys.cfg` binds it now:
+
+| Button | Action |
+|---|---|
+| B | cancel, back (Escape) |
+| Y | build menu |
+| RB / LB+RB | rotate view right / left; while building: rotate building / the other way |
+| LT / RT | zoom out / in |
+| D-pad up / down / left / right | goods balance / military mode / ship list / city list |
+| Start | game menu |
+| Back / LB+Back | pause / the key overview (F1) |
+| Left stick press / right stick press | jump to the last message / centre on the selection |
+
+The key overview (F1) has a page "Controller" with these buttons. Not yet: buttons of their own in
+the settings, moving between a menu's elements with the D-pad, an on-screen keyboard for names and
+the chat, the controller's button pictures.
+
 ## Consequences
 - Input runs through an action → key table (settings file), not through fixed keys in the
   code. The game's default keys are entries of that table (done, `keys.cfg`).

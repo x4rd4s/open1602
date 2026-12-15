@@ -42,12 +42,14 @@ TEST_CASE("key help: every action has its page, and every page its actions (Hist
     }
     const auto pages = app::key_help_pages(entries, label);
     std::size_t lines = 0;
-    for (const app::KeyHelpPage& page : pages) {
-        CHECK(!page.title.empty());
-        CHECK(!page.sections.empty());
-        for (const app::KeyHelpSection& s : page.sections) {
+    for (std::size_t p = 0; p < pages.size(); ++p) {
+        CHECK(!pages[p].title.empty());
+        CHECK(!pages[p].sections.empty());
+        for (const app::KeyHelpSection& s : pages[p].sections) {
             CHECK(!s.heading.empty());
-            lines += s.lines.size();
+            if (p + 1 < pages.size()) {  // the last page: the gamepad's buttons
+                lines += s.lines.size();
+            }
         }
     }
     CHECK(lines == all.size());  // none left out, none twice
@@ -55,6 +57,19 @@ TEST_CASE("key help: every action has its page, and every page its actions (Hist
     CHECK((app::key_help_place(KeyAction::RotateBuildingBack) == app::KeyHelpPlace{2, 0}));
     CHECK((app::key_help_place(KeyAction::SelectCannoneers) == app::KeyHelpPlace{3, 0}));
     CHECK((app::key_help_place(KeyAction::ShowCoordinates) == app::KeyHelpPlace{4, 0}));
+}
+
+TEST_CASE("key help: the last page lists the gamepad's sticks and clicks, then the keys its buttons press") {
+    const auto pages = app::key_help_pages({}, label);
+    const app::KeyHelpPage& pad = pages.back();
+    REQUIRE(pad.sections.size() == 2);
+    REQUIRE(pad.sections[0].lines.size() == 5);  // both sticks, A, X, LB
+    CHECK(pad.sections[0].lines[0].text == "Move the mouse pointer");
+    bool rotate_back = false;
+    for (const app::KeyHelpLine& l : pad.sections[1].lines) {
+        rotate_back |= l.text == "rotate_building_back" && l.keys == "LB+RB";
+    }
+    CHECK(rotate_back);
 }
 
 TEST_CASE("key help: the keys of an action on one line, each once, in the order of the actions") {

@@ -708,6 +708,15 @@ void MapInput::scroll_with_keys(std::uint32_t delta_ms) {
     }
 }
 
+void MapInput::scroll_with_pad(double x, double y, std::uint32_t delta_ms) {
+    if ((x == 0.0 && y == 0.0) || (m_hud && (m_hud->menu_active() || m_hud->modal() || m_hud->typing()))) {
+        return;
+    }
+    const bool fast = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
+    const double distance = kScrollSpeed * (fast ? 3.0 : 1.0) * delta_ms / 1000.0;
+    m_camera.scroll(x * distance, y * distance);
+}
+
 bool MapInput::edge_scroll_paused() const noexcept {
     return m_hud != nullptr && (m_hud->modal() || m_hud->typing() || m_hud->menu_active());
 }

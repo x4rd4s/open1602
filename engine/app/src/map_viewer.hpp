@@ -25,6 +25,7 @@
 #include "event_presenter.hpp"
 #include "game_sound.hpp"
 #include "game_state.hpp"
+#include "gamepad_input.hpp"
 #include "hud.hpp"
 #include "map_input.hpp"
 #include "mods_menu.hpp"
@@ -1145,6 +1146,7 @@ private:
     std::unique_ptr<Hud> m_hud;                     ///< panel and status bar (after the window), may be null
     /// Mouse and keys on the map, the selection (after the window, the sound and the panel).
     std::unique_ptr<MapInput> m_input;
+    GamepadInput m_gamepad;                      ///< controllers as mouse and keys (gamepad.hpp)
     std::vector<render::TileMark> m_tile_marks;  ///< red ground under what cannot be built, a dragged field
     render::SpriteTints m_sprite_tints;          ///< the blueprints and the blueprint preview, this frame
     render::SpriteTints m_sprite_checker;        ///< buildings being placed or moved, this frame

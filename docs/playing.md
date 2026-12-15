@@ -34,7 +34,8 @@ open1602 --load path/to/game.o1602                 # a savegame of Open1602
 An option the game does not know, for example `--help`, prints every option and the default keys
 (and exits with code 2).
 
-In the game **F1** shows the keys (they can be changed in `keys.cfg`). W A S D, Q, E and the group
+In the game **F1** shows the keys (they can be changed in `keys.cfg`). A controller works too: the left stick moves the
+pointer, A and X click, the right stick scrolls; its page in the F1 overview lists every button. W A S D, Q, E and the group
 digits work by their place on the keyboard, so they lie the same on QWERTY, QWERTZ and AZERTY; the
 other letters go by what is printed on the key (B builds). **F12** saves a screenshot in
 `screenshots/` of the data folder. Savegames, settings and key settings are kept in the user's data

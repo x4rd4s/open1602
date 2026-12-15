@@ -169,6 +169,12 @@ public:
     void release_left() noexcept { m_left_down = false; }
     /// Every frame: the map scrolls while its keys are held.
     void scroll_with_keys(std::uint32_t delta_ms);
+    /// Every frame: the map scrolls by a gamepad's stick (`x`, `y` each -1..1) at the keys' speed,
+    /// faster with Shift, unless a menu, a window over the map or typing takes the input.
+    void scroll_with_pad(double x, double y, std::uint32_t delta_ms);
+    /// Where the game is for the keys now (building, units selected, the editor or else).
+    [[nodiscard]] ui::KeyContext key_context() const;
+    [[nodiscard]] const ui::KeyBindings& keys() const noexcept { return m_keys; }
     /// Every frame with edge scrolling on: the map scrolls at `speed_percent` of the keys' speed
     /// while the mouse rests at the screen's edge, where it cannot leave the window
     /// (Window::mouse_confined), and no window or menu takes the mouse.
@@ -259,7 +265,6 @@ private:
     /// Writes the key settings file: the defaults as comments, what differs from them as lines.
     void save_key_settings() const;
     void handle_key(int key, int scancode, std::uint16_t mod);
-    [[nodiscard]] ui::KeyContext key_context() const;
     void run_action(const ui::KeyBinding& binding);
     /// Switches the panel to a mode (and what that asks of the viewer).
     void set_mode(std::int32_t mode);

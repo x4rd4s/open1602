@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// What a gamepad does in the game (Steam Deck, controllers on the PC): the left stick moves the
+// mouse pointer, the right stick scrolls the map, the buttons click or press the keys of
+// ui::KeyBindings, so everything a key or a click can do, a button can do the same way. Needs no
+// platform, so that the tests have it; GamepadInput feeds it SDL's gamepad events.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <utility>
+#include <vector>
+
+#include "o1602/ui/key_bindings.hpp"
+
+namespace o1602::app {
+
+/// A button by its printed label, not its place: A confirms on every controller, also on those
+/// that print it on the right (Nintendo). PlayStation's cross, circle, square and triangle count
+/// as A, B, X and Y. The triggers count as buttons once pulled halfway.
+enum class PadButton : std::uint8_t {
+    A,
+    B,
+    X,
+    Y,
+    Back,
+    Start,
+    LeftStick,
+    RightStick,
+    LeftShoulder,
+    RightShoulder,
+    LeftTrigger,
+    RightTrigger,
+    DpadUp,
+    DpadDown,
+    DpadLeft,
+    DpadRight,
+};
+inline constexpr std::size_t kPadButtons = 16;
+
+/// What a button does: a mouse button (held as long as the button), Shift (held as long), or the
+/// key of an action.
+enum class PadDoes : std::uint8_t { LeftClick, RightClick, Shift, Key };
+
+/// A button's meaning in a context (ui::KeyContext::General applies where no other does), with
+/// Shift held (`shift`, the left shoulder) or without.
+struct PadBinding {
+    PadButton button = PadButton::A;
+    PadDoes does = PadDoes::Key;
+    ui::KeyAction action = ui::KeyAction::Cancel;
+    ui::KeyContext context = ui::KeyContext::General;
+    bool shift = false;
+};
+
+/// The default buttons (docs/architecture/0010-controls-and-interface.md, "Gamepad").
+[[nodiscard]] const std::vector<PadBinding>& default_pad_bindings();
+
+/// What a button change asks of the platform layer.
+struct PadOutput {
+    enum class Kind : std::uint8_t { MouseDown, MouseUp, ShiftDown, ShiftUp, Key };
+    Kind kind = Kind::Key;
+    bool right = false;                            ///< MouseDown, MouseUp: the right button
+    std::uint8_t clicks = 1;                       ///< MouseDown: 2 for a double click
+    ui::KeyAction action = ui::KeyAction::Cancel;  ///< Key
+};
+
+/// The pointer's move in whole pixels and the map's scrolling (each -1..1) of a frame.
+struct PadMotion {
+    std::int32_t pointer_dx = 0;
+    std::int32_t pointer_dy = 0;
+    double scroll_x = 0.0;
+    double scroll_y = 0.0;
+};
+
+class GamepadMapper {
+public:
+    explicit GamepadMapper(std::vector<PadBinding> bindings = default_pad_bindings());
+
+    /// A button went down or up at `now_ms` while the game is in `context`. A button's release
+    /// lets go of what its press held (a mouse button, Shift), whatever the context is by then.
+    [[nodiscard]] std::vector<PadOutput> button(PadButton button, bool down, ui::KeyContext context,
+                                                std::uint64_t now_ms);
+    /// A stick's position (each axis -1..1, down and right positive).
+    void stick(bool right, double x, double y) noexcept;
+    /// A trigger's position (0..1): a button once pulled more than half, let go below a third.
+    [[nodiscard]] std::vector<PadOutput> trigger(bool right, double value, ui::KeyContext context,
+                                                 std::uint64_t now_ms);
+    /// The motion of a frame of `delta_ms` on a screen `screen_height` pixels high: at full tilt the
+    /// pointer crosses the screen's height in about a second; the fraction of a pixel is kept for
+    /// the next frame.
+    [[nodiscard]] PadMotion frame(std::uint32_t delta_ms, std::int32_t screen_height) noexcept;
+    /// The controller is gone: everything it held is let go.
+    [[nodiscard]] std::vector<PadOutput> release_all();
+
+    /// The binding a button has in `context` with or without Shift: the context's own first, then
+    /// the general one; with Shift and no binding for it, the one without.
+    [[nodiscard]] std::optional<PadBinding> find(PadButton button, ui::KeyContext context, bool shift) const;
+    [[nodiscard]] const std::vector<PadBinding>& bindings() const noexcept { return m_bindings; }
+
+private:
+    std::vector<PadBinding> m_bindings;
+    /// What each held button did at its press, to be let go at its release.
+    std::array<std::optional<PadDoes>, kPadButtons> m_held{};
+    std::array<bool, 2> m_trigger_down{};
+    std::array<double, 4> m_stick{};  ///< left x, y, right x, y
+    double m_rest_x = 0.0;            ///< the fraction of a pixel not moved yet
+    double m_rest_y = 0.0;
+    std::uint64_t m_last_click_ms = 0;
+    bool m_last_click_right = false;
+    std::uint8_t m_clicks = 0;
+    std::int32_t m_shift_held = 0;  ///< buttons holding Shift
+};
+
+/// A stick's position past the dead zone (a radius of 0.15), scaled back to 0..1.
+[[nodiscard]] std::pair<double, double> pad_dead_zone(double x, double y) noexcept;
+
+}  // namespace o1602::app

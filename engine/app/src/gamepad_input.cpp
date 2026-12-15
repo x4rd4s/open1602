@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "gamepad_input.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <optional>
+
+#include "map_input.hpp"
+
+namespace o1602::app {
+
+namespace {
+
+/// A face button by its label (A confirms also where it is printed on the right), the others by
+/// their place.
+std::optional<PadButton> pad_button(SDL_Gamepad* pad, SDL_GamepadButton button) {
+    switch (button) {
+        case SDL_GAMEPAD_BUTTON_SOUTH:
+        case SDL_GAMEPAD_BUTTON_EAST:
+        case SDL_GAMEPAD_BUTTON_WEST:
+        case SDL_GAMEPAD_BUTTON_NORTH:
+            switch (SDL_GetGamepadButtonLabel(pad, button)) {
+                case SDL_GAMEPAD_BUTTON_LABEL_A:
+                case SDL_GAMEPAD_BUTTON_LABEL_CROSS:
+                    return PadButton::A;
+                case SDL_GAMEPAD_BUTTON_LABEL_B:
+                case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE:
+                    return PadButton::B;
+                case SDL_GAMEPAD_BUTTON_LABEL_X:
+                case SDL_GAMEPAD_BUTTON_LABEL_SQUARE:
+                    return PadButton::X;
+                case SDL_GAMEPAD_BUTTON_LABEL_Y:
+                case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE:
+                    return PadButton::Y;
+                case SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN:
+                    break;
+            }
+            // No label known: where an Xbox controller has them.
+            return button == SDL_GAMEPAD_BUTTON_SOUTH  ? PadButton::A
+                   : button == SDL_GAMEPAD_BUTTON_EAST ? PadButton::B
+                   : button == SDL_GAMEPAD_BUTTON_WEST ? PadButton::X
+                                                       : PadButton::Y;
+        case SDL_GAMEPAD_BUTTON_BACK:
+            return PadButton::Back;
+        case SDL_GAMEPAD_BUTTON_START:
+            return PadButton::Start;
+        case SDL_GAMEPAD_BUTTON_LEFT_STICK:
+            return PadButton::LeftStick;
+        case SDL_GAMEPAD_BUTTON_RIGHT_STICK:
+            return PadButton::RightStick;
+        case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:
+            return PadButton::LeftShoulder;
+        case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER:
+            return PadButton::RightShoulder;
+        case SDL_GAMEPAD_BUTTON_DPAD_UP:
+            return PadButton::DpadUp;
+        case SDL_GAMEPAD_BUTTON_DPAD_DOWN:
+            return PadButton::DpadDown;
+        case SDL_GAMEPAD_BUTTON_DPAD_LEFT:
+            return PadButton::DpadLeft;
+        case SDL_GAMEPAD_BUTTON_DPAD_RIGHT:
+            return PadButton::DpadRight;
+        default:
+            return std::nullopt;  // the guide button, paddles, touchpads: nothing
+    }
+}
+
+double axis_value(Sint16 v) {
+    return std::clamp(static_cast<double>(v) / 32767.0, -1.0, 1.0);
+}
+
+std::uint64_t now_ms() {
+    return SDL_GetTicks();
+}
+
+}  // namespace
+
+GamepadInput::GamepadInput() : m_ready(SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
+    if (!m_ready) {
+        std::fprintf(stderr, "warning: no gamepads: %s\n", SDL_GetError());
+    }
+}
+
+GamepadInput::~GamepadInput() {
+    for (SDL_Gamepad* pad : m_pads) {
+        SDL_CloseGamepad(pad);
+    }
+    if (m_ready) {
+        SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+    }
+}
+
+bool GamepadInput::handle(const SDL_Event& event, const MapInput& input, SDL_Window* window) {
+    switch (event.type) {
+        case SDL_EVENT_GAMEPAD_ADDED:
+            if (SDL_Gamepad* pad = SDL_OpenGamepad(event.gdevice.which)) {
+                std::fprintf(stderr, "gamepad connected: %s\n", SDL_GetGamepadName(pad));
+                m_pads.push_back(pad);
+            } else {
+                std::fprintf(stderr, "warning: a gamepad could not be opened: %s\n", SDL_GetError());
+            }
+            return true;
+        case SDL_EVENT_GAMEPAD_REMOVED: {
+            const auto gone = std::find_if(m_pads.begin(), m_pads.end(), [&](SDL_Gamepad* pad) {
+                return SDL_GetGamepadID(pad) == event.gdevice.which;
+            });
+            if (gone != m_pads.end()) {
+                SDL_CloseGamepad(*gone);
+                m_pads.erase(gone);
+                std::fprintf(stderr, "gamepad disconnected\n");
+            }
+            if (m_pads.empty()) {
+                apply(m_mapper.release_all(), input, window);  // no button stays held
+            }
+            return true;
+        }
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        case SDL_EVENT_GAMEPAD_BUTTON_UP: {
+            SDL_Gamepad* pad = SDL_GetGamepadFromID(event.gbutton.which);
+            const auto button =
+                pad ? pad_button(pad, static_cast<SDL_GamepadButton>(event.gbutton.button)) : std::nullopt;
+            if (button) {
+                apply(m_mapper.button(*button, event.gbutton.down, input.key_context(), now_ms()), input, window);
+            }
+            return true;
+        }
+        case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
+            SDL_Gamepad* pad = SDL_GetGamepadFromID(event.gaxis.which);
+            if (pad == nullptr) {
+                return true;
+            }
+            const auto axis = [&](SDL_GamepadAxis a) { return axis_value(SDL_GetGamepadAxis(pad, a)); };
+            switch (event.gaxis.axis) {
+                case SDL_GAMEPAD_AXIS_LEFTX:
+                case SDL_GAMEPAD_AXIS_LEFTY:
+                    m_mapper.stick(false, axis(SDL_GAMEPAD_AXIS_LEFTX), axis(SDL_GAMEPAD_AXIS_LEFTY));
+                    break;
+                case SDL_GAMEPAD_AXIS_RIGHTX:
+                case SDL_GAMEPAD_AXIS_RIGHTY:
+                    m_mapper.stick(true, axis(SDL_GAMEPAD_AXIS_RIGHTX), axis(SDL_GAMEPAD_AXIS_RIGHTY));
+                    break;
+                case SDL_GAMEPAD_AXIS_LEFT_TRIGGER:
+                case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER: {
+                    const bool right = event.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
+                    apply(m_mapper.trigger(right, axis_value(event.gaxis.value), input.key_context(), now_ms()), input,
+                          window);
+                    break;
+                }
+                default:
+                    break;
+            }
+            return true;
+        }
+        case SDL_EVENT_GAMEPAD_REMAPPED:
+        case SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN:
+        case SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION:
+        case SDL_EVENT_GAMEPAD_TOUCHPAD_UP:
+        case SDL_EVENT_GAMEPAD_SENSOR_UPDATE:
+        case SDL_EVENT_GAMEPAD_UPDATE_COMPLETE:
+        case SDL_EVENT_GAMEPAD_STEAM_HANDLE_UPDATED:
+            return true;
+        default:
+            return false;
+    }
+}
+
+void GamepadInput::frame(std::uint32_t delta_ms, MapInput& input, SDL_Window* window) {
+    if (m_pads.empty()) {
+        return;
+    }
+    int w = 0;
+    int h = 0;
+    SDL_GetWindowSize(window, &w, &h);
+    const PadMotion m = m_mapper.frame(delta_ms, h);
+    if ((m.pointer_dx != 0 || m.pointer_dy != 0) && SDL_GetKeyboardFocus() == window) {
+        float x = 0.0F;
+        float y = 0.0F;
+        SDL_GetMouseState(&x, &y);
+        SDL_WarpMouseInWindow(window, std::clamp(x + static_cast<float>(m.pointer_dx), 0.0F, static_cast<float>(w - 1)),
+                              std::clamp(y + static_cast<float>(m.pointer_dy), 0.0F, static_cast<float>(h - 1)));
+    }
+    input.scroll_with_pad(m.scroll_x, m.scroll_y, delta_ms);
+}
+
+void GamepadInput::apply(const std::vector<PadOutput>& outputs, const MapInput& input, SDL_Window* window) {
+    for (const PadOutput& o : outputs) {
+        SDL_Event e{};
+        switch (o.kind) {
+            case PadOutput::Kind::MouseDown:
+            case PadOutput::Kind::MouseUp: {
+                const bool down = o.kind == PadOutput::Kind::MouseDown;
+                e.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+                e.button.timestamp = SDL_GetTicksNS();
+                e.button.windowID = SDL_GetWindowID(window);
+                e.button.button = o.right ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT;
+                e.button.down = down;
+                e.button.clicks = o.clicks;
+                SDL_GetMouseState(&e.button.x, &e.button.y);
+                SDL_PushEvent(&e);
+                break;
+            }
+            case PadOutput::Kind::ShiftDown:
+                SDL_SetModState(SDL_GetModState() | SDL_KMOD_LSHIFT);
+                break;
+            case PadOutput::Kind::ShiftUp:
+                SDL_SetModState(static_cast<SDL_Keymod>(SDL_GetModState() & ~SDL_KMOD_SHIFT));
+                break;
+            case PadOutput::Kind::Key: {
+                const ui::KeyBindings& keys = input.keys();
+                std::vector<ui::KeyChord> chords = keys.keys(input.key_context(), o.action);
+                if (chords.empty()) {
+                    chords = keys.keys(ui::KeyContext::General, o.action);
+                }
+                if (chords.empty()) {
+                    break;  // shortcut: an action without a key has none on the gamepad either, until the buttons are
+                            // set apart from the keys
+                }
+                const ui::KeyChord& c = chords.front();
+                e.type = SDL_EVENT_KEY_DOWN;
+                e.key.timestamp = SDL_GetTicksNS();
+                e.key.windowID = SDL_GetWindowID(window);
+                if (c.physical) {
+                    e.key.scancode = static_cast<SDL_Scancode>(c.key);
+                    e.key.key = SDL_GetKeyFromScancode(e.key.scancode, SDL_KMOD_NONE, false);
+                } else {
+                    e.key.key = static_cast<SDL_Keycode>(c.key);
+                    e.key.scancode = SDL_GetScancodeFromKey(e.key.key, nullptr);
+                }
+                e.key.mod = static_cast<SDL_Keymod>((c.ctrl ? SDL_KMOD_LCTRL : 0) | (c.shift ? SDL_KMOD_LSHIFT : 0) |
+                                                    (c.alt ? SDL_KMOD_LALT : 0));
+                e.key.down = true;
+                SDL_PushEvent(&e);
+                break;
+            }
+        }
+    }
+}
+
+}  // namespace o1602::app

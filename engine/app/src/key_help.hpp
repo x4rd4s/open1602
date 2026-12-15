@@ -34,9 +34,10 @@ struct KeyHelpPage {
     std::vector<KeyHelpSection> sections;
 };
 
-inline constexpr std::size_t kKeyHelpPages = 5;
+inline constexpr std::size_t kKeyHelpPages = 6;
 
 /// Where an action is listed: page 0 map and game, 1 windows, 2 building, 3 units and ships, 4 view.
+/// Page 5 lists the gamepad's buttons (gamepad.hpp), whatever keys are bound.
 struct KeyHelpPlace {
     std::uint8_t page = 0;
     std::uint8_t section = 0;
@@ -52,7 +53,8 @@ struct KeyHelpEntry {
 
 /// The pages, titles and headings in the player's language, `label` the text of an action. The
 /// keys of an action are joined (each once), the actions keep the order of ui::KeyAction; a
-/// section without keys is left out, a page without sections stays (its tab is still there).
+/// section without keys is left out, a page without sections stays (its tab is still there). The
+/// gamepad's page holds the default buttons: the sticks and clicks, then the keys they press.
 [[nodiscard]] std::array<KeyHelpPage, kKeyHelpPages> key_help_pages(
     const std::vector<KeyHelpEntry>& entries, const std::function<std::string(ui::KeyAction)>& label);
 

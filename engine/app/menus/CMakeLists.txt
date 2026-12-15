@@ -29,6 +29,7 @@ add_library(o1602_menus
     ../src/endless_setup.cpp
     ../src/event_presenter.cpp
     ../src/game_folder.cpp
+    ../src/gamepad.cpp
     ../src/game_settings_menu.cpp
     ../src/goods_tabs.cpp
     ../src/goods_window.cpp
