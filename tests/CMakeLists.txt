@@ -79,6 +79,7 @@ add_executable(o1602_tests
     unit/test_key_help.cpp
     unit/test_gamepad.cpp
     unit/test_keys_menu.cpp
+    unit/test_screen_keyboard.cpp
     unit/test_selection.cpp
     unit/test_minimap_sweep.cpp
     unit/test_selection_panels.cpp

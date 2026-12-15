@@ -35,7 +35,9 @@ An option the game does not know, for example `--help`, prints every option and 
 (and exits with code 2).
 
 In the game **F1** shows the keys (they can be changed in `keys.cfg`). A controller works too: the left stick moves the
-pointer, A and X click, the right stick scrolls; its page in the F1 overview lists every button. W A S D, Q, E and the group
+pointer, A and X click, the right stick scrolls; its page in the F1 overview lists every button, and the button
+"Controller" in the window of the keys (Options, "Tastenbelegung") changes them (kept in `pad.cfg`). Typing a name
+with a controller brings a keyboard on the screen where the system has none (Steam's comes by itself on the Steam Deck). W A S D, Q, E and the group
 digits work by their place on the keyboard, so they lie the same on QWERTY, QWERTZ and AZERTY; the
 other letters go by what is printed on the key (B builds). **F12** saves a screenshot in
 `screenshots/` of the data folder. Savegames, settings and key settings are kept in the user's data

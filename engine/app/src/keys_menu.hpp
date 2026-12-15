@@ -6,6 +6,9 @@
 // Backspace takes every key from the action, Escape keeps what it had. A key another action of the
 // same context had moves over, and the window says so. Opened from the window "Einstellungen"; it only
 // edits a KeysModel, the input applies and keeps what changed (keys.cfg).
+//
+// The button "Controller" shows the controller's buttons in place of the keys: a click waits for
+// the next button pressed on the controller (with LB held or not), the same way (pad.cfg).
 #pragma once
 
 #include <array>
@@ -15,6 +18,8 @@
 #include <optional>
 #include <string>
 #include <vector>
+
+#include "gamepad.hpp"
 
 #include "o1602/ui/form.hpp"
 #include "o1602/ui/key_bindings.hpp"
@@ -26,12 +31,17 @@ struct KeysModel {
     ui::KeyBindings defaults;  ///< Open1602's
     /// A key as the window shows it (the key overview's names); empty: the names of keys.cfg.
     std::function<std::string(const ui::KeyChord&)> key_label;
+    std::vector<PadBinding> pad = default_pad_bindings();           ///< the controller's buttons now
+    std::vector<PadBinding> pad_defaults = default_pad_bindings();  ///< Open1602's
+    PadStyle pad_style = PadStyle::Xbox;                            ///< how the buttons are named
 };
 
-/// An action of the window: its keys in one context.
+/// An action of the window: its keys in one context. On the controller's pages also a click
+/// (`does`: the left or the right one; `action` means nothing then).
 struct KeyRow {
     ui::KeyContext context = ui::KeyContext::General;
     ui::KeyAction action = ui::KeyAction::Cancel;
+    PadDoes does = PadDoes::Key;
     friend bool operator==(const KeyRow&, const KeyRow&) = default;
 };
 
@@ -59,22 +69,29 @@ public:
     void set_scale(double scale) { m_form.set_scale(scale); }
     [[nodiscard]] double scale() const noexcept { return m_form.scale(); }
 
-    /// Opens on the first page, waiting for nothing.
-    void open() noexcept {
+    /// Opens on the first page, waiting for nothing, with the keys (or with the controller's
+    /// buttons: `pad`).
+    void open(bool pad = false) noexcept {
         m_page = 0;
+        m_pad = pad;
         m_wait.reset();
         m_notice.clear();
     }
+    /// The controller's buttons are shown in place of the keys.
+    [[nodiscard]] bool pad() const noexcept { return m_pad; }
     [[nodiscard]] std::size_t page() const noexcept { return m_page; }
     /// The action waiting for its key, if any (the keys pressed meanwhile belong to the window).
     [[nodiscard]] std::optional<KeyRow> waiting() const noexcept {
         return m_wait ? std::optional<KeyRow>(m_wait->row) : std::nullopt;
     }
+    /// An action waits for a button of the controller (the controller's presses belong to the window).
+    [[nodiscard]] bool waiting_for_pad() const noexcept { return m_wait && m_wait->pad; }
     /// What the last change said: which action lost the key.
     [[nodiscard]] const std::string& notice() const noexcept { return m_notice; }
 
-    /// The actions of a page, in the order of ui::KeyAction (rows of `defaults` and of `keys`).
-    [[nodiscard]] static std::vector<KeyRow> rows(const KeysModel& model, std::size_t page);
+    /// The actions of a page, in the order of ui::KeyAction (rows of `defaults` and of `keys`); on the
+    /// controller's first page (`pad`) the two clicks before them.
+    [[nodiscard]] static std::vector<KeyRow> rows(const KeysModel& model, std::size_t page, bool pad = false);
     /// The page an action of a context is on.
     [[nodiscard]] static std::size_t page_of(const KeyRow& row) noexcept;
 
@@ -86,9 +103,13 @@ public:
                  ui::MouseButton button = ui::MouseButton::Left);
     /// A key pressed while the window is open.
     Result key(const ui::KeyPress& press, KeyKind kind, KeysModel& model);
+    /// A button of the controller pressed (with LB held: `shift`) while an action waits for one.
+    Result pad_button(PadButton button, bool shift, KeysModel& model);
 
     /// The text of a row's keys (for the buttons and the tests).
     [[nodiscard]] static std::string keys_text(const KeysModel& model, const KeyRow& row);
+    /// The text of a row's buttons on the controller.
+    [[nodiscard]] static std::string pad_text(const KeysModel& model, const KeyRow& row);
     /// The text of a row's action.
     [[nodiscard]] static std::string action_text(const KeysModel& model, const KeyRow& row, std::size_t page);
 
@@ -96,11 +117,13 @@ private:
     struct Wait {
         KeyRow row;
         bool add = false;  ///< the key goes with the action's keys instead of replacing them
+        bool pad = false;  ///< a button of the controller, not a key
     };
     void layout(const KeysModel& model);
 
     ui::Form m_form;
     std::size_t m_page = 0;
+    bool m_pad = false;
     std::optional<Wait> m_wait;
     std::string m_notice;
 };

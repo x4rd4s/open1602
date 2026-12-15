@@ -382,6 +382,18 @@ void MapInput::load_key_settings(const std::filesystem::path& default_file) {
     const std::filesystem::path path = m_keys_file.empty() ? default_file : m_keys_file;
     m_keys_path = path;
     std::error_code ec;
+    m_pad_path = path.parent_path() / "pad.cfg";
+    if (std::filesystem::exists(m_pad_path, ec)) {
+        if (auto bytes = annokit::core::read_file(m_pad_path)) {
+            const std::string_view text(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+            for (const std::string& w : read_pad_text(text, m_pad)) {
+                std::fprintf(stderr, "pad: %s: %s\n", annokit::core::path_to_utf8(m_pad_path).c_str(), w.c_str());
+            }
+            ++m_pad_revision;
+        } else {
+            std::fprintf(stderr, "pad: %s\n", bytes.error().message.c_str());
+        }
+    }
     if (!std::filesystem::exists(path, ec)) {
         if (!m_keys_file.empty()) {
             std::fprintf(stderr, "keys: %s not found, defaults used\n", annokit::core::path_to_utf8(path).c_str());
@@ -413,11 +425,36 @@ void MapInput::update_key_settings() {
         return;
     }
     if (m_hud->take_keys_request()) {
-        m_hud->open_keys(KeysModel{m_keys, default_keys(), key_label});
+        m_hud->open_keys(KeysModel{m_keys, default_keys(), key_label, m_pad, default_pad_bindings(), m_pad_style},
+                         m_pad_used);
     }
-    if (auto keys = m_hud->take_keys_change()) {
-        m_keys = std::move(*keys);
+    if (auto model = m_hud->take_keys_change()) {
+        m_keys = std::move(model->keys);
         save_key_settings();
+        if (model->pad != m_pad) {
+            m_pad = std::move(model->pad);
+            ++m_pad_revision;
+            save_pad_settings();
+        }
+    }
+}
+
+void MapInput::save_pad_settings() const {
+    if (m_pad_path.empty()) {
+        return;
+    }
+    const std::string text =
+        "# The controller's buttons where they differ from Open1602's (the window of the keys writes them):\n"
+        "# context action = buttons, e.g. \"general zoom_in = rt\", \"general rotate_view_left = lb+rb\",\n"
+        "# \"general left_click = a\", \"= none\". Buttons: a b x y back start ls rs lb rb lt rt up down left "
+        "right.\n" +
+        write_pad_changes(m_pad, default_pad_bindings());
+    std::error_code ec;
+    std::filesystem::create_directories(m_pad_path.parent_path(), ec);
+    const auto* data = reinterpret_cast<const std::uint8_t*>(text.data());
+    if (auto status = annokit::core::write_file_atomic(m_pad_path, std::span<const std::uint8_t>(data, text.size()));
+        !status) {
+        std::fprintf(stderr, "pad: %s\n", status.error().message.c_str());
     }
 }
 
@@ -458,7 +495,7 @@ void MapInput::show_key_help() {
         }
         entries.push_back(KeyHelpEntry{b.action, std::move(key)});
     }
-    auto pages = key_help_pages(entries, [](KeyAction a) { return action_label(a); });
+    auto pages = key_help_pages(entries, [](KeyAction a) { return action_label(a); }, m_pad, m_pad_style);
     add_click_lines(pages);
     m_hud->show_help(std::move(pages));
 }
@@ -710,7 +747,7 @@ void MapInput::scroll_with_keys(std::uint32_t delta_ms) {
 }
 
 bool MapInput::window_takes_input() const noexcept {
-    return m_hud != nullptr && (m_hud->menu_active() || m_hud->modal());
+    return m_hud != nullptr && (m_hud->menu_active() || m_hud->modal() || m_hud->keyboard_shown());
 }
 
 void MapInput::scroll_with_pad(double x, double y, std::uint32_t delta_ms) {
@@ -1166,6 +1203,12 @@ void MapInput::run_action(const ui::KeyBinding& b) {
 void MapInput::handle_event(const SDL_Event& event) {
     switch (event.type) {
         case SDL_EVENT_KEY_DOWN:
+            if (event.key.which != 0) {
+                m_pad_used = false;  // a real keyboard's key (the controller's come without one)
+                if (m_hud) {
+                    m_hud->show_keyboard(false);
+                }
+            }
             if (m_hud && m_hud->typing()) {
                 // A savegame's name is typed: the keys go there, not to the key table.
                 const bool ctrl = (event.key.mod & SDL_KMOD_CTRL) != 0;
@@ -1529,6 +1572,10 @@ void MapInput::sync_text_input() {
     }
     m_text_input = typing;
     if (typing) {
+        // With a controller in hand and no keyboard of the system's (Steam's comes by itself): ours.
+        if (m_hud) {
+            m_hud->show_keyboard(m_pad_used && !SDL_HasScreenKeyboardSupport());
+        }
         SDL_StartTextInput(m_window.sdl_window());
     } else {
         SDL_StopTextInput(m_window.sdl_window());

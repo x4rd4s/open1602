@@ -2,9 +2,13 @@
 #include "gamepad.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
+#include <string>
 #include <utility>
+
+#include "o1602/ui/localization.hpp"
 
 namespace o1602::app {
 
@@ -21,7 +25,240 @@ std::size_t index(PadButton b) noexcept {
     return static_cast<std::size_t>(b);
 }
 
+bool is_dpad(PadButton b) noexcept {
+    return b == PadButton::DpadUp || b == PadButton::DpadDown || b == PadButton::DpadLeft || b == PadButton::DpadRight;
+}
+
+/// The buttons' names in pad.cfg, in the order of PadButton.
+constexpr std::array<std::string_view, kPadButtons> kFileNames = {
+    "a", "b", "x", "y", "back", "start", "ls", "rs", "lb", "rb", "lt", "rt", "up", "down", "left", "right"};
+
+/// The names of the buttons (text keys) as each style prints them, in the order of PadButton.
+using NameKeys = std::array<std::string_view, kPadButtons>;
+constexpr NameKeys kXboxNames = {"keys.pad.a",
+                                 "keys.pad.b",
+                                 "keys.pad.x",
+                                 "keys.pad.y",
+                                 "keys.pad.back",
+                                 "keys.pad.start",
+                                 "keys.pad.left_stick_press",
+                                 "keys.pad.right_stick_press",
+                                 "keys.pad.lb",
+                                 "keys.pad.rb",
+                                 "keys.pad.lt",
+                                 "keys.pad.rt",
+                                 "keys.pad.dpad_up",
+                                 "keys.pad.dpad_down",
+                                 "keys.pad.dpad_left",
+                                 "keys.pad.dpad_right"};
+constexpr NameKeys kPlayStationNames = {
+    "keys.pad.ps.cross", "keys.pad.ps.circle",  "keys.pad.ps.square", "keys.pad.ps.triangle",
+    "keys.pad.ps.share", "keys.pad.ps.options", "keys.pad.l3",        "keys.pad.r3",
+    "keys.pad.l1",       "keys.pad.r1",         "keys.pad.l2",        "keys.pad.r2",
+    "keys.pad.dpad_up",  "keys.pad.dpad_down",  "keys.pad.dpad_left", "keys.pad.dpad_right"};
+constexpr NameKeys kNintendoNames = {"keys.pad.a",
+                                     "keys.pad.b",
+                                     "keys.pad.x",
+                                     "keys.pad.y",
+                                     "keys.pad.nintendo.minus",
+                                     "keys.pad.nintendo.plus",
+                                     "keys.pad.left_stick_press",
+                                     "keys.pad.right_stick_press",
+                                     "keys.pad.nintendo.l",
+                                     "keys.pad.nintendo.r",
+                                     "keys.pad.nintendo.zl",
+                                     "keys.pad.nintendo.zr",
+                                     "keys.pad.dpad_up",
+                                     "keys.pad.dpad_down",
+                                     "keys.pad.dpad_left",
+                                     "keys.pad.dpad_right"};
+constexpr NameKeys kSteamDeckNames = {
+    "keys.pad.a",         "keys.pad.b",         "keys.pad.x",         "keys.pad.y",
+    "keys.pad.deck.view", "keys.pad.deck.menu", "keys.pad.l3",        "keys.pad.r3",
+    "keys.pad.l1",        "keys.pad.r1",        "keys.pad.l2",        "keys.pad.r2",
+    "keys.pad.dpad_up",   "keys.pad.dpad_down", "keys.pad.dpad_left", "keys.pad.dpad_right"};
+
+/// A row's action in pad.cfg: the clicks have their own names, the keys those of keys.cfg.
+std::string_view row_name(const PadBinding& b) {
+    if (b.does == PadDoes::LeftClick) {
+        return "left_click";
+    }
+    if (b.does == PadDoes::RightClick) {
+        return "right_click";
+    }
+    return ui::KeyBindings::name(b.action);
+}
+
+bool editable(const PadBinding& b) noexcept {
+    return b.does == PadDoes::LeftClick || b.does == PadDoes::RightClick || b.does == PadDoes::Key;
+}
+
+std::string_view trim(std::string_view s) {
+    const auto first = s.find_first_not_of(" \t\r");
+    if (first == std::string_view::npos) {
+        return {};
+    }
+    return s.substr(first, s.find_last_not_of(" \t\r") - first + 1);
+}
+
+std::string chord_file_text(const PadBinding& b) {
+    return (b.shift ? std::string("lb+") : std::string{}) + std::string(kFileNames[index(b.button)]);
+}
+
 }  // namespace
+
+bool pad_assignable(PadButton button, bool shift) noexcept {
+    return button != PadButton::LeftShoulder && !(shift && is_dpad(button));
+}
+
+bool pad_same_row(const PadBinding& a, const PadBinding& b) noexcept {
+    return editable(a) && a.context == b.context && a.does == b.does &&
+           (a.does != PadDoes::Key || a.action == b.action);
+}
+
+std::optional<PadBinding> pad_bind(std::vector<PadBinding>& bindings, const PadBinding& binding) {
+    std::optional<PadBinding> taken;
+    std::erase_if(bindings, [&](const PadBinding& b) {
+        const bool same = b.button == binding.button && b.shift == binding.shift && b.context == binding.context;
+        if (same) {
+            taken = b;
+        }
+        return same;
+    });
+    bindings.push_back(binding);
+    return taken;
+}
+
+void pad_unbind(std::vector<PadBinding>& bindings, const PadBinding& row) {
+    std::erase_if(bindings, [&](const PadBinding& b) { return pad_same_row(b, row); });
+}
+
+std::string write_pad_changes(const std::vector<PadBinding>& bindings, const std::vector<PadBinding>& defaults) {
+    // The rows of both, each once, in the order they come.
+    std::vector<PadBinding> rows;
+    for (const std::vector<PadBinding>* table : {&defaults, &bindings}) {
+        for (const PadBinding& b : *table) {
+            if (editable(b) &&
+                std::none_of(rows.begin(), rows.end(), [&](const PadBinding& r) { return pad_same_row(r, b); })) {
+                rows.push_back(b);
+            }
+        }
+    }
+    const auto chords = [](const std::vector<PadBinding>& table, const PadBinding& row) {
+        std::vector<std::string> out;
+        for (const PadBinding& b : table) {
+            if (pad_same_row(b, row)) {
+                out.push_back(chord_file_text(b));
+            }
+        }
+        std::sort(out.begin(), out.end());
+        return out;
+    };
+    std::string text;
+    for (const PadBinding& row : rows) {
+        const std::vector<std::string> now = chords(bindings, row);
+        if (now == chords(defaults, row)) {
+            continue;
+        }
+        text += std::string(ui::KeyBindings::context_name(row.context)) + " " + std::string(row_name(row)) + " = ";
+        if (now.empty()) {
+            text += "none";
+        }
+        for (std::size_t i = 0; i < now.size(); ++i) {
+            text += (i == 0 ? "" : ", ") + now[i];
+        }
+        text += "\n";
+    }
+    return text;
+}
+
+std::vector<std::string> read_pad_text(std::string_view text, std::vector<PadBinding>& bindings) {
+    std::vector<std::string> problems;
+    std::vector<PadBinding> seen;  // rows the file named: their defaults are gone
+    std::size_t number = 0;
+    while (!text.empty()) {
+        const std::size_t end = std::min(text.find('\n'), text.size());
+        std::string_view line = text.substr(0, end);
+        text.remove_prefix(std::min(end + 1, text.size()));
+        ++number;
+        line = trim(line.substr(0, std::min(line.find('#'), line.size())));
+        if (line.empty()) {
+            continue;
+        }
+        const auto fail = [&](std::string_view why) {
+            problems.push_back("line " + std::to_string(number) + ": " + std::string(why) + ": " + std::string(line));
+        };
+        const std::size_t eq = line.find('=');
+        const std::string_view left = trim(line.substr(0, std::min(eq, line.size())));
+        const std::size_t space = left.find(' ');
+        if (eq == std::string_view::npos || space == std::string_view::npos) {
+            fail("expected \"context action = buttons\"");
+            continue;
+        }
+        const auto context = ui::KeyBindings::context_named(left.substr(0, space));
+        const std::string_view name = trim(left.substr(space + 1));
+        PadBinding row;
+        if (name == "left_click" || name == "right_click") {
+            row.does = name == "left_click" ? PadDoes::LeftClick : PadDoes::RightClick;
+        } else if (const auto action = ui::KeyBindings::action_named(name)) {
+            row.action = *action;
+        } else {
+            fail("unknown action");
+            continue;
+        }
+        if (!context) {
+            fail("unknown context");
+            continue;
+        }
+        row.context = *context;
+        // Every button first, so that a line with a mistake changes nothing.
+        std::vector<PadBinding> chords;
+        std::string_view rest = trim(line.substr(eq + 1));
+        bool ok = true;
+        while (rest != "none" && !rest.empty()) {
+            const std::size_t comma = std::min(rest.find(','), rest.size());
+            std::string_view chord = trim(rest.substr(0, comma));
+            rest = trim(rest.substr(std::min(comma + 1, rest.size())));
+            PadBinding b = row;
+            if (chord.starts_with("lb+")) {
+                b.shift = true;
+                chord.remove_prefix(3);
+            }
+            const auto* it = std::find(kFileNames.begin(), kFileNames.end(), chord);
+            if (it == kFileNames.end() || !pad_assignable(static_cast<PadButton>(it - kFileNames.begin()), b.shift)) {
+                ok = false;
+                break;
+            }
+            b.button = static_cast<PadButton>(it - kFileNames.begin());
+            chords.push_back(b);
+        }
+        if (!ok) {
+            fail("unknown or reserved button");
+            continue;
+        }
+        if (std::none_of(seen.begin(), seen.end(), [&](const PadBinding& r) { return pad_same_row(r, row); })) {
+            pad_unbind(bindings, row);
+            seen.push_back(row);
+        }
+        for (const PadBinding& b : chords) {
+            (void)pad_bind(bindings, b);
+        }
+    }
+    return problems;
+}
+
+std::string pad_button_name(PadButton button, PadStyle style) {
+    const NameKeys& keys = style == PadStyle::PlayStation ? kPlayStationNames
+                           : style == PadStyle::Nintendo  ? kNintendoNames
+                           : style == PadStyle::SteamDeck ? kSteamDeckNames
+                                                          : kXboxNames;
+    return ui::tr(keys[index(button)]);
+}
+
+std::string pad_chord_name(PadButton button, bool shift, PadStyle style) {
+    return (shift ? pad_button_name(PadButton::LeftShoulder, style) + "+" : std::string{}) +
+           pad_button_name(button, style);
+}
 
 const std::vector<PadBinding>& default_pad_bindings() {
     static const std::vector<PadBinding> bindings = {
@@ -129,10 +366,18 @@ std::vector<PadOutput> GamepadMapper::button(PadButton button, bool down, KeyCon
     if (held) {
         return out;  // pressed again without a release in between (a lost event): once is enough
     }
-    const bool dpad = button == PadButton::DpadUp || button == PadButton::DpadDown || button == PadButton::DpadLeft ||
-                      button == PadButton::DpadRight;
+    if (m_capture) {
+        const std::optional<PadBinding> plain = find(button, context, false);
+        if (!(plain && plain->does == PadDoes::Shift)) {
+            PadOutput o{PadOutput::Kind::Captured};
+            o.button = button;
+            o.shift = m_shift_held > 0;
+            out.push_back(o);
+            return out;  // nothing held: its release does nothing
+        }
+    }
     // In a menu the D-pad moves between the buttons as with LB held.
-    const std::optional<PadBinding> b = find(button, context, m_shift_held > 0 || (menu && dpad));
+    const std::optional<PadBinding> b = find(button, context, m_shift_held > 0 || (menu && is_dpad(button)));
     if (!b) {
         return out;
     }

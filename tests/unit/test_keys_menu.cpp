@@ -19,6 +19,8 @@
 using namespace o1602;
 using app::KeyRow;
 using app::KeysMenu;
+using app::PadButton;
+using app::PadDoes;
 using ui::KeyAction;
 using ui::KeyContext;
 
@@ -207,13 +209,75 @@ TEST_CASE("keys window: every page fits the window with Open1602's keys, in Engl
     m.keys = m.defaults;
     for (std::size_t p = 0; p < KeysMenu::kPages; ++p) {
         CHECK(KeysMenu::rows(m, p).size() <= 2 * KeysMenu::kColumnRows);
+        CHECK(KeysMenu::rows(m, p, true).size() <= 2 * KeysMenu::kColumnRows);  // and the two clicks
     }
     for (const std::string_view code : {"de", "en"}) {
         ui::set_language(code);
         for (const char* key : {"keys.page.editor", "keys.settings.title", "keys.settings.hint", "keys.settings.moved",
-                                "keys.context.units", "display.keys"}) {
+                                "keys.context.units", "display.keys", "keys.settings.hint.pad",
+                                "keys.settings.pad_reserved", "keys.settings.show_pad", "keys.pad.ps.cross"}) {
             CHECK(ui::tr(key) != key);
         }
     }
     ui::set_language(ui::kFallbackLanguage);
+}
+
+TEST_CASE("keys window: the controller's buttons, a click waits for one, LB held makes LB+button") {
+    ui::set_language(ui::kFallbackLanguage);
+    app::KeysModel m = model();
+    m.pad = {{PadButton::A, PadDoes::LeftClick},
+             {PadButton::LeftShoulder, PadDoes::Shift},
+             {PadButton::Y, PadDoes::Key, KeyAction::ModeBuild},
+             {PadButton::Back, PadDoes::Key, KeyAction::Pause}};
+    m.pad_defaults = m.pad;
+    KeysMenu menu;
+    menu.open();
+    CHECK(click(menu, m, ui::tr("keys.settings.show_pad")) == KeysMenu::Result::None);
+    CHECK(menu.pad());
+    // The clicks lead the first page; the keys' texts are the buttons'.
+    const std::vector<KeyRow> rows = KeysMenu::rows(m, 0, true);
+    REQUIRE(rows.size() >= 2);
+    CHECK(rows[0].does == PadDoes::LeftClick);
+    CHECK(rows[1].does == PadDoes::RightClick);
+    CHECK(find_text(menu, m, ui::tr("keys.settings.left_click")).has_value());
+    CHECK(KeysMenu::pad_text(m, rows[1]) == ui::tr("keys.settings.no_button"));
+    // Pause: Back becomes LB+Start; a key of the keyboard meanwhile does nothing.
+    CHECK(click(menu, m, "Back") == KeysMenu::Result::None);
+    CHECK(menu.waiting_for_pad());
+    CHECK(find_text(menu, m, ui::tr("keys.settings.press_pad")).has_value());
+    CHECK(menu.key(press('q', 20), KeysMenu::KeyKind::Other, m) == KeysMenu::Result::None);
+    CHECK(menu.pad_button(PadButton::Start, true, m) == KeysMenu::Result::Changed);
+    CHECK(!menu.waiting());
+    CHECK(KeysMenu::pad_text(m, KeyRow{KeyContext::General, KeyAction::Pause}) == "LB+Start");
+    CHECK(m.keys.keys(KeyContext::General, KeyAction::Pause) == (std::vector<ui::KeyChord>{{'p'}}));  // untouched
+    // LB with the D-pad stays the D-pad's steps: refused, still waiting.
+    (void)click(menu, m, "LB+Start");
+    CHECK(menu.pad_button(PadButton::DpadUp, true, m) == KeysMenu::Result::None);
+    CHECK(menu.notice() == ui::tr("keys.settings.pad_reserved"));
+    CHECK(menu.waiting_for_pad());
+    // Y, which Build had, moves over and the window says so.
+    CHECK(menu.pad_button(PadButton::Y, false, m) == KeysMenu::Result::Changed);
+    CHECK(KeysMenu::pad_text(m, KeyRow{KeyContext::General, KeyAction::ModeBuild}) ==
+          ui::tr("keys.settings.no_button"));
+    CHECK(menu.notice() == ui::tr("keys.settings.moved", {"Y", ui::tr("keys.action.mode_build")}));
+    // The right click gets X; Backspace takes it again.
+    (void)click(menu, m, ui::tr("keys.settings.no_button"));
+    REQUIRE(menu.waiting().has_value());
+    CHECK(menu.waiting()->does == PadDoes::RightClick);
+    CHECK(menu.pad_button(PadButton::X, false, m) == KeysMenu::Result::Changed);
+    CHECK(KeysMenu::pad_text(m, rows[1]) == "X");
+    (void)click(menu, m, "X");
+    CHECK(menu.key(press(8, 42), KeysMenu::KeyKind::Backspace, m) == KeysMenu::Result::Changed);
+    CHECK(KeysMenu::pad_text(m, rows[1]) == ui::tr("keys.settings.no_button"));
+    // The names follow the controller in hand.
+    m.pad_style = app::PadStyle::PlayStation;
+    CHECK(KeysMenu::pad_text(m, rows[0]) == ui::tr("keys.pad.ps.cross"));
+    // "Defaults" brings the buttons back, not the keys.
+    m.keys.unbind(KeyAction::Help);
+    CHECK(click(menu, m, ui::tr("keys.settings.defaults")) == KeysMenu::Result::Changed);
+    CHECK(m.pad == m.pad_defaults);
+    CHECK(m.keys.keys(KeyContext::General, KeyAction::Help).empty());
+    CHECK(menu.notice() == ui::tr("keys.settings.reset_pad"));
+    CHECK(click(menu, m, ui::tr("keys.settings.show_keys")) == KeysMenu::Result::None);
+    CHECK(!menu.pad());
 }

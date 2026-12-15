@@ -22,7 +22,8 @@ The game executable `open1602` (`Open1602.app` on macOS) and the wiring of all m
   key twice) and the build tool are in `o1602::menus`.
 - `gamepad.*`, `gamepad_input.*`: controllers as mouse and keys (`GamepadMapper` in `o1602::menus`,
   ADR 0010 "Gamepad"); `GamepadInput` feeds it SDL's gamepad events, warps the pointer and pushes
-  the clicks and keys as SDL events.
+  the clicks and keys as SDL events, or hands a button to the window of the keys while it waits
+  for one. `screen_keyboard.*`: Open1602's keyboard on the screen for typing with a controller.
 - `event_presenter.*`: `EventPresenter` turns the simulation's events into the original's
   messages, videos and high score updates (the viewer plays them), keeps the end screen that
   follows a decided game, the notes of the status line and the chat's length. In `o1602::menus`.

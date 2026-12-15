@@ -10,6 +10,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -55,19 +57,52 @@ struct PadBinding {
     ui::KeyAction action = ui::KeyAction::Cancel;
     ui::KeyContext context = ui::KeyContext::General;
     bool shift = false;
+    friend bool operator==(const PadBinding&, const PadBinding&) = default;
 };
 
 /// The default buttons (docs/architecture/0010-controls-and-interface.md, "Gamepad").
 [[nodiscard]] const std::vector<PadBinding>& default_pad_bindings();
 
+/// Whether the player may give a button (with LB held: `shift`) to an action: not LB, which is
+/// Shift, nor LB with the D-pad, which moves between the buttons of a window.
+[[nodiscard]] bool pad_assignable(PadButton button, bool shift) noexcept;
+/// Whether two bindings are the same row of the window of the keys: an action (or a click) in a
+/// context. Shift and the D-pad's steps are no row (they keep their buttons).
+[[nodiscard]] bool pad_same_row(const PadBinding& a, const PadBinding& b) noexcept;
+/// Gives `binding` its button in its context, after the bindings of `bindings`; the one that had the
+/// button there (with Shift or not alike) is gone and returned.
+std::optional<PadBinding> pad_bind(std::vector<PadBinding>& bindings, const PadBinding& binding);
+/// Takes every button from a row (`row` names it: context, does, action).
+void pad_unbind(std::vector<PadBinding>& bindings, const PadBinding& row);
+
+/// The settings file of the buttons (pad.cfg beside keys.cfg, UTF-8): one line per row whose
+/// buttons differ from `defaults`, "context action = buttons" ("general zoom_in = rt",
+/// "general rotate_view_left = lb+rb", "general left_click = a", "= none": no button), "#" starts a
+/// comment. Rows not in the file keep their defaults.
+[[nodiscard]] std::string write_pad_changes(const std::vector<PadBinding>& bindings,
+                                            const std::vector<PadBinding>& defaults);
+/// Applies a settings file over `bindings`; returns what it could not read (line by line).
+std::vector<std::string> read_pad_text(std::string_view text, std::vector<PadBinding>& bindings);
+
+/// The way a controller prints its buttons: their names in the key overview and the window of the
+/// keys follow the controller in hand.
+enum class PadStyle : std::uint8_t { Xbox, PlayStation, Nintendo, SteamDeck };
+/// A button's name as printed on controllers of `style` ("RB", "R1", "R"), in the player's language.
+[[nodiscard]] std::string pad_button_name(PadButton button, PadStyle style);
+/// A button with LB held or not ("LB+RB").
+[[nodiscard]] std::string pad_chord_name(PadButton button, bool shift, PadStyle style);
+
 /// What a button change asks of the platform layer.
 struct PadOutput {
-    enum class Kind : std::uint8_t { MouseDown, MouseUp, ShiftDown, ShiftUp, Key, Navigate };
+    /// Captured: a button pressed while the window of the keys waits for one (capture()).
+    enum class Kind : std::uint8_t { MouseDown, MouseUp, ShiftDown, ShiftUp, Key, Navigate, Captured };
     Kind kind = Kind::Key;
     bool right = false;                            ///< MouseDown, MouseUp: the right button
     std::uint8_t clicks = 1;                       ///< MouseDown: 2 for a double click
     ui::KeyAction action = ui::KeyAction::Cancel;  ///< Key
     PadDirection direction = PadDirection::Up;     ///< Navigate
+    PadButton button = PadButton::A;               ///< Captured
+    bool shift = false;                            ///< Captured: with Shift (LB) held
 };
 
 /// The pointer's move in whole pixels and the map's scrolling (each -1..1) of a frame.
@@ -81,6 +116,13 @@ struct PadMotion {
 class GamepadMapper {
 public:
     explicit GamepadMapper(std::vector<PadBinding> bindings = default_pad_bindings());
+
+    /// The player's buttons (the window of the keys changed them). Held buttons let go of what
+    /// they held as before.
+    void set_bindings(std::vector<PadBinding> bindings) { m_bindings = std::move(bindings); }
+    /// While on, a button pressed (other than Shift) does nothing but come back as Captured: the
+    /// window of the keys waits for it.
+    void capture(bool on) noexcept { m_capture = on; }
 
     /// A button went down or up at `now_ms` while the game is in `context`. A button's release
     /// lets go of what its press held (a mouse button, Shift), whatever the context is by then. In
@@ -116,6 +158,7 @@ private:
     bool m_last_click_right = false;
     std::uint8_t m_clicks = 0;
     std::int32_t m_shift_held = 0;  ///< buttons holding Shift
+    bool m_capture = false;
 };
 
 /// Where the D-pad sends the pointer at (x, y): the middle of the nearest target in `direction`

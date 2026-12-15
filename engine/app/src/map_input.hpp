@@ -178,6 +178,23 @@ public:
     /// Where the game is for the keys now (building, units selected, the editor or else).
     [[nodiscard]] ui::KeyContext key_context() const;
     [[nodiscard]] const ui::KeyBindings& keys() const noexcept { return m_keys; }
+    /// The controller's buttons (the window of the keys changes them, pad.cfg keeps them), and a
+    /// number that changes with them.
+    [[nodiscard]] const std::vector<PadBinding>& pad_bindings() const noexcept { return m_pad; }
+    [[nodiscard]] std::uint32_t pad_revision() const noexcept { return m_pad_revision; }
+    /// A button of a controller printed in `style` was pressed: the names of the buttons follow it,
+    /// and a name typed next gets the keyboard on the screen (where the system has none).
+    void pad_used(PadStyle style) noexcept {
+        m_pad_style = style;
+        m_pad_used = true;
+    }
+    /// The window of the keys waits for a button of the controller; `pad_captured` brings it.
+    [[nodiscard]] bool pad_capture() const noexcept { return m_hud != nullptr && m_hud->keys_capture_pad(); }
+    void pad_captured(PadButton button, bool shift) {
+        if (m_hud != nullptr) {
+            m_hud->keys_pad(button, shift);
+        }
+    }
     /// Every frame with edge scrolling on: the map scrolls at `speed_percent` of the keys' speed
     /// while the mouse rests at the screen's edge, where it cannot leave the window
     /// (Window::mouse_confined), and no window or menu takes the mouse.
@@ -352,6 +369,12 @@ private:
     std::filesystem::path m_keys_path;  ///< the key settings file read (or written) at the start
 
     ui::KeyBindings m_keys;
+    std::filesystem::path m_pad_path;  ///< pad.cfg beside the key settings file
+    std::vector<PadBinding> m_pad = default_pad_bindings();
+    std::uint32_t m_pad_revision = 0;
+    PadStyle m_pad_style = PadStyle::Xbox;
+    bool m_pad_used = false;  ///< a controller's button came after the keyboard's last key
+    void save_pad_settings() const;
     ui::UnitSelection m_units;  ///< the selected ships or land units
     CheatConsole m_cheats;
     Pick m_pick = Pick::None;

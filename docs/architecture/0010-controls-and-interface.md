@@ -294,9 +294,27 @@ direction (sideways counting twice); the windows tell where theirs are when they
 (`ui::pointer_targets`), so every window has it without code of its own. On the Steam Deck SDL opens
 Steam's keyboard while a name or a chat line is typed.
 
-The key overview (F1) has a page "Controller" with these buttons. Not yet: buttons of their own in
-the settings, an on-screen keyboard of our own (other platforms than the Steam Deck), the
-controller's button pictures.
+The key overview (F1) has a page "Controller" with the buttons as they are now, named as the
+controller in hand prints them (`app::PadStyle`, from SDL's gamepad type): Xbox (A, RB, LT),
+PlayStation (Cross, R1, L2, Options), Nintendo (L, ZR, Plus) and the Steam Deck (L1, R2, View,
+Menu; Steam sets `SteamDeck=1`). Names, not pictures: the original's fonts have no symbols for
+them, and pictures of our own would need artwork for every style.
+
+**Buttons of the player's own.** The window "Tastenbelegung" has a button "Controller" that shows
+the buttons in place of the keys, page by page, the two clicks first. A click on an action's buttons
+waits for the next button pressed on the controller (`GamepadMapper::capture`: the press does
+nothing else), with LB held as LB+button; a right click adds a button, Backspace takes all, a button
+another action had moves over. LB stays Shift and LB with the D-pad stays the step between buttons,
+so the window refuses them. What differs from the defaults is kept in `pad.cfg` beside `keys.cfg`,
+one line per action and context ("general zoom_in = lb+y", "general right_click = none"); an action
+missing there keeps its defaults.
+
+**Keyboard on the screen.** Where the system has none (`SDL_HasScreenKeyboardSupport`, true with
+Steam on the Steam Deck), a name typed right after a controller's button gets Open1602's own
+(`screen_keyboard.hpp`): the menus' buttons, letters of the player's language (`keyboard.row1..4`
+of the catalogue), Shift for one capital, Space, Delete, Enter and Hide. It stands in the half of
+the window away from the pointer, where the field is, and the D-pad moves between its keys as in a
+window. A key of a real keyboard hides it.
 
 ## Consequences
 - Input runs through an action → key table (settings file), not through fixed keys in the

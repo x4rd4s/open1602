@@ -34,6 +34,7 @@
 #include "multiplayer_menu.hpp"
 #include "name_edit.hpp"
 #include "options_panel.hpp"
+#include "screen_keyboard.hpp"
 #include "selection.hpp"
 #include "selection_panels.hpp"
 #include "side_panels.hpp"
@@ -414,14 +415,14 @@ public:
     void close_display() noexcept { m_display_open = false; }
     /// Whether the window "Einstellungen" asked for the window of the keys since the last call.
     [[nodiscard]] bool take_keys_request() noexcept { return std::exchange(m_keys_requested, false); }
-    /// The window of the keys (keys_menu.hpp) in place of the window "Einstellungen", showing `model`;
-    /// closed, the window "Einstellungen" is back.
-    void open_keys(KeysModel model) {
+    /// The window of the keys (keys_menu.hpp) in place of the window "Einstellungen", showing `model`
+    /// (the controller's buttons first: `pad`); closed, the window "Einstellungen" is back.
+    void open_keys(KeysModel model, bool pad = false) {
         m_keys_model = std::move(model);
         m_keys_open = m_keys != nullptr && m_display_open;
         m_keys_changed = false;
         if (m_keys_open) {
-            m_keys->open();
+            m_keys->open(pad);
         }
     }
     [[nodiscard]] bool keys_open() const noexcept { return m_keys_open && m_display_open && m_keys != nullptr; }
@@ -431,12 +432,21 @@ public:
             keys_result(m_keys->key(press, kind, m_keys_model));
         }
     }
-    /// The keys as the window of the keys changed them since the last call, if it changed them.
-    [[nodiscard]] std::optional<ui::KeyBindings> take_keys_change() {
+    /// The window of the keys waits for a button of the controller: the controller's presses go there.
+    [[nodiscard]] bool keys_capture_pad() const noexcept { return keys_open() && m_keys->waiting_for_pad(); }
+    /// A button of the controller pressed (with LB held: `shift`) while the window of the keys waits.
+    void keys_pad(PadButton button, bool shift) {
+        if (keys_open()) {
+            keys_result(m_keys->pad_button(button, shift, m_keys_model));
+        }
+    }
+    /// The keys and buttons as the window of the keys changed them since the last call, if it changed
+    /// them.
+    [[nodiscard]] std::optional<KeysModel> take_keys_change() {
         if (!std::exchange(m_keys_changed, false)) {
             return std::nullopt;
         }
-        return m_keys_model.keys;
+        return m_keys_model;
     }
     /// The goods trend under the stock of a Kontor (DisplaySettings::goods_trend).
     void set_goods_trend(bool on) noexcept { m_goods_trend = on; }
@@ -509,6 +519,10 @@ public:
         }
         return m_options && m_mode == kModeOptions && m_options->editing();
     }
+    /// Open1602's keyboard on the screen while a name is typed (screen_keyboard.hpp), on or off. It
+    /// stands in the half of the window away from the pointer, where the field typed in is.
+    void show_keyboard(bool on);
+    [[nodiscard]] bool keyboard_shown() const noexcept { return m_keyboard_on && m_keyboard != nullptr && typing(); }
     /// The text selected in the field being typed in (Ctrl+C, Ctrl+X), Windows-1252; empty if
     /// nothing is, or the field shows its text as stars.
     [[nodiscard]] std::string selected_text() const {
@@ -794,6 +808,12 @@ private:
     }
     /// The window "Einstellungen" or in its place the window of the keys, at `ox`, `oy`.
     void draw_display();
+    std::unique_ptr<ScreenKeyboard> m_keyboard;
+    bool m_keyboard_on = false;
+    bool m_keyboard_top = false;  ///< over the upper half of the window (the field is below)
+    [[nodiscard]] double keyboard_scale() const noexcept;
+    [[nodiscard]] ui::Rect keyboard_rect() const;
+    void draw_keyboard();
     std::unique_ptr<KeysMenu> m_keys;
     KeysModel m_keys_model;
     bool m_keys_open = false;

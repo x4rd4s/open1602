@@ -24,7 +24,7 @@ public:
     GamepadInput& operator=(const GamepadInput&) = delete;
 
     /// A gamepad's event (connected, gone, a button, a stick): true when it was one.
-    bool handle(const SDL_Event& event, const MapInput& input, SDL_Window* window);
+    bool handle(const SDL_Event& event, MapInput& input, SDL_Window* window);
     /// Every frame: the pointer follows the left stick, the map the right one.
     void frame(std::uint32_t delta_ms, MapInput& input, SDL_Window* window);
     /// Scripted input (--input): a button or an axis of a virtual controller, attached at its
@@ -33,7 +33,9 @@ public:
     void script_axis(std::int32_t axis, std::int16_t value);
 
 private:
-    void apply(const std::vector<PadOutput>& outputs, const MapInput& input, SDL_Window* window);
+    void apply(const std::vector<PadOutput>& outputs, MapInput& input, SDL_Window* window);
+    /// The player's buttons, and whether the window of the keys waits for one, before a button counts.
+    void sync(const MapInput& input);
     [[nodiscard]] SDL_Joystick* virtual_pad();
     /// The D-pad's step, once the windows have seen the mouse where it is (their buttons now).
     void navigate(PadDirection direction, SDL_Window* window);
@@ -43,6 +45,7 @@ private:
     SDL_Joystick* m_virtual = nullptr;   ///< the scripted input's controller
     std::uint32_t m_navigate_event = 0;  ///< our event that carries a D-pad step (0: none registered)
     GamepadMapper m_mapper;
+    std::uint32_t m_revision = 0;  ///< of the player's buttons in m_mapper (MapInput::pad_revision)
 };
 
 }  // namespace o1602::app

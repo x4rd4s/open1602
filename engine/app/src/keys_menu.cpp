@@ -26,7 +26,8 @@ using ui::Rect;
 constexpr Id kTab = 1;  // + page
 constexpr Id kDefaults = 10;
 constexpr Id kClose = 11;
-constexpr Id kRow = 100;  // + the row's place on the page
+constexpr Id kSwitch = 12;  // keys or the controller's buttons
+constexpr Id kRow = 100;    // + the row's place on the page
 
 constexpr std::array<std::string_view, KeysMenu::kPages> kPageTitles = {"keys.page.map_game", "keys.page.windows",
                                                                         "keys.page.building", "keys.page.units",
@@ -60,6 +61,25 @@ std::string action_label(KeyAction action) {
     return ui::tr("keys.action." + std::string(ui::KeyBindings::name(action)));
 }
 
+/// The row as a binding of the controller (what pad_same_row() compares).
+PadBinding pad_row(const KeyRow& row) {
+    PadBinding b;
+    b.context = row.context;
+    b.does = row.does;
+    b.action = row.action;
+    return b;
+}
+
+std::string row_label(const KeyRow& row) {
+    if (row.does == PadDoes::LeftClick) {
+        return ui::tr("keys.settings.left_click");
+    }
+    if (row.does == PadDoes::RightClick) {
+        return ui::tr("keys.settings.right_click");
+    }
+    return action_label(row.action);
+}
+
 }  // namespace
 
 std::size_t KeysMenu::page_of(const KeyRow& row) noexcept {
@@ -69,7 +89,7 @@ std::size_t KeysMenu::page_of(const KeyRow& row) noexcept {
     return key_help_place(row.action).page;
 }
 
-std::vector<KeyRow> KeysMenu::rows(const KeysModel& model, std::size_t page) {
+std::vector<KeyRow> KeysMenu::rows(const KeysModel& model, std::size_t page, bool pad) {
     std::vector<KeyRow> out;
     for (const ui::KeyBindings* table : {&model.defaults, &model.keys}) {
         for (const ui::KeyBinding& b : table->all()) {
@@ -84,7 +104,22 @@ std::vector<KeyRow> KeysMenu::rows(const KeysModel& model, std::size_t page) {
     std::stable_sort(out.begin(), out.end(), [](const KeyRow& a, const KeyRow& b) {
         return a.action != b.action ? a.action < b.action : a.context < b.context;
     });
+    if (pad && page == 0) {
+        const KeyRow left{KeyContext::General, KeyAction::Cancel, PadDoes::LeftClick};
+        const KeyRow right{KeyContext::General, KeyAction::Cancel, PadDoes::RightClick};
+        out.insert(out.begin(), {left, right});
+    }
     return out;
+}
+
+std::string KeysMenu::pad_text(const KeysModel& model, const KeyRow& row) {
+    std::string out;
+    for (const PadBinding& b : model.pad) {
+        if (pad_same_row(b, pad_row(row))) {
+            out += (out.empty() ? "" : ", ") + pad_chord_name(b.button, b.shift, model.pad_style);
+        }
+    }
+    return out.empty() ? ui::tr("keys.settings.no_button") : out;
 }
 
 std::string KeysMenu::keys_text(const KeysModel& model, const KeyRow& row) {
@@ -99,7 +134,10 @@ std::string KeysMenu::keys_text(const KeysModel& model, const KeyRow& row) {
 }
 
 std::string KeysMenu::action_text(const KeysModel& model, const KeyRow& row, std::size_t page) {
-    std::string text = action_label(row.action);
+    std::string text = row_label(row);
+    if (row.does != PadDoes::Key) {
+        return text;
+    }
     // An action with keys in two contexts names the context of each.
     const std::vector<KeyRow> all = rows(model, page);
     const auto same = std::count_if(all.begin(), all.end(), [&](const KeyRow& r) { return r.action == row.action; });
@@ -129,10 +167,20 @@ KeysMenu::Result KeysMenu::mouse(std::int32_t x, std::int32_t y, bool down, Keys
         return Result::Close;
     }
     if (*id == kDefaults) {
-        model.keys = model.defaults;
+        if (m_pad) {
+            model.pad = model.pad_defaults;
+        } else {
+            model.keys = model.defaults;
+        }
         m_wait.reset();
-        m_notice = ui::tr("keys.settings.reset");
+        m_notice = ui::tr(m_pad ? "keys.settings.reset_pad" : "keys.settings.reset");
         return Result::Changed;
+    }
+    if (*id == kSwitch) {
+        m_pad = !m_pad;
+        m_wait.reset();
+        m_notice.clear();
+        return Result::None;
     }
     if (*id >= kTab && *id < kTab + static_cast<Id>(kPages)) {
         m_page = static_cast<std::size_t>(*id - kTab);
@@ -140,13 +188,13 @@ KeysMenu::Result KeysMenu::mouse(std::int32_t x, std::int32_t y, bool down, Keys
         m_notice.clear();
         return Result::None;
     }
-    const std::vector<KeyRow> page = rows(model, m_page);
+    const std::vector<KeyRow> page = rows(model, m_page, m_pad);
     if (*id >= kRow && *id < kRow + static_cast<Id>(page.size())) {
         const KeyRow row = page[static_cast<std::size_t>(*id - kRow)];
         if (m_wait && m_wait->row == row) {
             m_wait.reset();  // clicked again: as it was
         } else {
-            m_wait = Wait{row, m_form.clicked_with() == ui::MouseButton::Right};
+            m_wait = Wait{row, m_form.clicked_with() == ui::MouseButton::Right, m_pad};
         }
         m_notice.clear();
     }
@@ -164,11 +212,18 @@ KeysMenu::Result KeysMenu::key(const ui::KeyPress& press, KeyKind kind, KeysMode
             m_wait.reset();
             return Result::None;
         case KeyKind::Backspace:
-            model.keys.unbind(m_wait->row.context, m_wait->row.action);
+            if (m_wait->pad) {
+                pad_unbind(model.pad, pad_row(m_wait->row));
+            } else {
+                model.keys.unbind(m_wait->row.context, m_wait->row.action);
+            }
             m_wait.reset();
             m_notice.clear();
             return Result::Changed;
         case KeyKind::Other:
+            if (m_wait->pad) {
+                return Result::None;  // the controller's button is waited for
+            }
             break;
     }
     const KeyRow row = m_wait->row;
@@ -194,6 +249,31 @@ KeysMenu::Result KeysMenu::key(const ui::KeyPress& press, KeyKind kind, KeysMode
     return Result::Changed;
 }
 
+KeysMenu::Result KeysMenu::pad_button(PadButton button, bool shift, KeysModel& model) {
+    if (!m_wait || !m_wait->pad) {
+        return Result::None;
+    }
+    if (!pad_assignable(button, shift)) {
+        m_notice = ui::tr("keys.settings.pad_reserved");  // still waiting
+        return Result::None;
+    }
+    const KeyRow row = m_wait->row;
+    PadBinding b = pad_row(row);
+    b.button = button;
+    b.shift = shift;
+    if (!m_wait->add) {
+        pad_unbind(model.pad, b);
+    }
+    const std::optional<PadBinding> taken = pad_bind(model.pad, b);
+    m_wait.reset();
+    m_notice.clear();
+    if (taken && !pad_same_row(*taken, b)) {
+        const KeyRow lost{taken->context, taken->action, taken->does};
+        m_notice = ui::tr("keys.settings.moved", {pad_chord_name(button, shift, model.pad_style), row_label(lost)});
+    }
+    return Result::Changed;
+}
+
 void KeysMenu::layout(const KeysModel& model) {
     ui::Form& f = m_form;
     f.clear();
@@ -207,7 +287,7 @@ void KeysMenu::layout(const KeysModel& model) {
                  Rect{kMargin + static_cast<std::int32_t>(p) * (kTabW + kTabGap), kTabY, kTabW, 36},
                  ui::tr(kPageTitles[p]), true, p == m_page);
     }
-    const std::vector<KeyRow> page = rows(model, m_page);
+    const std::vector<KeyRow> page = rows(model, m_page, m_pad);
     for (std::size_t i = 0; i < page.size() && i < 2 * kColumnRows; ++i) {
         const KeyRow& row = page[i];
         const std::int32_t x = kMargin + (i < kColumnRows ? 0 : kColumnW + kColumnGap);
@@ -216,9 +296,11 @@ void KeysMenu::layout(const KeysModel& model) {
         const Rect key{x + kColumnW - kKeyW, y, kKeyW, kRowH - 4};
         const Id id = kRow + static_cast<Id>(i);
         if (m_wait && m_wait->row == row) {
-            f.button(id, key, ui::tr(m_wait->add ? "keys.settings.press_add" : "keys.settings.press"), true, true);
+            const char* text = m_pad ? (m_wait->add ? "keys.settings.press_pad_add" : "keys.settings.press_pad")
+                                     : (m_wait->add ? "keys.settings.press_add" : "keys.settings.press");
+            f.button(id, key, ui::tr(text), true, true);
         } else {
-            f.cycle_button(id, key, keys_text(model, row));
+            f.cycle_button(id, key, m_pad ? pad_text(model, row) : keys_text(model, row));
         }
     }
     const std::int32_t below = kRowY + static_cast<std::int32_t>(kColumnRows) * kRowH + 4;
@@ -226,9 +308,13 @@ void KeysMenu::layout(const KeysModel& model) {
     if (!m_notice.empty()) {
         f.paragraph(hint, m_notice, Tone::Warning);
     } else {
-        f.paragraph(hint, ui::tr(m_wait ? "keys.settings.hint.wait" : "keys.settings.hint"), Tone::Dim);
+        const char* text = m_pad ? (m_wait ? "keys.settings.hint.wait_pad" : "keys.settings.hint.pad")
+                                 : (m_wait ? "keys.settings.hint.wait" : "keys.settings.hint");
+        f.paragraph(hint, ui::tr(text), Tone::Dim);
     }
     f.button(kDefaults, Rect{kMargin, kBottomY, 240, 40}, ui::tr("keys.settings.defaults"));
+    f.button(kSwitch, Rect{(kWidth - 240) / 2, kBottomY, 240, 40},
+             ui::tr(m_pad ? "keys.settings.show_keys" : "keys.settings.show_pad"));
     f.button(kClose, Rect{kWidth - kMargin - 180, kBottomY, 180, 40}, ui::tr("display.close"));
 }
 

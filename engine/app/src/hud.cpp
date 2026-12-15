@@ -319,6 +319,7 @@ Hud::Hud(SDL_Renderer* renderer, const assets::GameDirectory& game, const assets
         m_multiplayer->set_preview_colours(preview);
         m_display = std::make_unique<DisplayMenu>(style);
         m_keys = std::make_unique<KeysMenu>(style);
+        m_keyboard = std::make_unique<ScreenKeyboard>(style);
         m_question_form.set_style(style);
         m_chat = std::make_unique<ChatWindow>(style);
         m_blueprint = std::make_unique<BlueprintWindow>(style);
@@ -992,6 +993,9 @@ bool Hud::covers(std::int32_t x, std::int32_t y) const noexcept {
     if (m_editing && m_editor && m_editor->dialog()) {
         return true;  // a dialog of the editor takes every click
     }
+    if (keyboard_shown() && keyboard_rect().contains(x, y)) {
+        return true;
+    }
     return m_menu_active || m_question.has_value() || m_display_open || m_goods_open ||
            (chat_open() && chat_rect().contains(x, y)) || (m_blueprint_at && blueprint_rect().contains(x, y)) ||
            (templates_open() && templates_rect().contains(x, y)) || m_regions.side_panel.contains(x, y) ||
@@ -1257,6 +1261,37 @@ ui::Rect Hud::keys_rect() const {
     return {v.x + std::max(0, (v.w - w) / 2), v.y + std::max(0, (v.h - h) / 2), w, h};
 }
 
+void Hud::show_keyboard(bool on) {
+    m_keyboard_on = on && m_keyboard != nullptr;
+    if (m_keyboard_on) {
+        m_keyboard->open();
+        m_keyboard_top = m_mouse_y >= m_regions.full.y + m_regions.full.h / 2;
+    }
+}
+
+double Hud::keyboard_scale() const noexcept {
+    return m_menu_active ? m_menu_scale : m_regions.scale;
+}
+
+ui::Rect Hud::keyboard_rect() const {
+    // Over the middle of the map (of the window in the menu), at its top or bottom edge.
+    const double s = keyboard_scale();
+    const auto w = static_cast<std::int32_t>(ScreenKeyboard::kWidth * s);
+    const auto h = static_cast<std::int32_t>(ScreenKeyboard::kHeight * s);
+    const auto gap = static_cast<std::int32_t>(8 * s);
+    const ui::Rect& v = m_menu_active ? m_regions.full : m_regions.game_view;
+    return {v.x + std::max(0, (v.w - w) / 2), m_keyboard_top ? v.y + gap : std::max(v.y, v.y + v.h - h - gap), w, h};
+}
+
+void Hud::draw_keyboard() {
+    if (!keyboard_shown()) {
+        return;
+    }
+    const ui::Rect r = keyboard_rect();
+    m_keyboard->set_scale(keyboard_scale());
+    m_renderer->draw(m_keyboard->draw(m_renderer->fonts(m_keyboard->scale())), r.x, r.y, m_keyboard->scale());
+}
+
 void Hud::draw_display() {
     if (keys_open()) {
         const ui::Rect r = keys_rect();
@@ -1343,6 +1378,7 @@ void Hud::draw_menu() {
     }
     draw_question();
     draw_help();
+    draw_keyboard();
 }
 
 void Hud::open_end_screen(sim::EndScreenSummary summary, bool view_only, bool every_player) {
@@ -1721,6 +1757,27 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
     std::optional<Action> action;
     // Over the main menu too: open_menu() closes the game's, so one open there came from its
     // "Options".
+    if (keyboard_shown() && button == ui::MouseButton::Left) {
+        // The keyboard on the screen over everything: its keys type into the field.
+        const ui::Rect r = keyboard_rect();
+        m_keyboard->set_scale(keyboard_scale());
+        if (const auto press = m_keyboard->mouse(x - r.x, y - r.y, down)) {
+            switch (press->kind) {
+                case ScreenKeyboard::Press::Kind::Text:
+                    type_text(press->text);
+                    break;
+                case ScreenKeyboard::Press::Kind::Key:
+                    type_key(press->key);
+                    break;
+                case ScreenKeyboard::Press::Kind::Hide:
+                    m_keyboard_on = false;
+                    break;
+            }
+        }
+        if (r.contains(x, y)) {
+            return std::nullopt;
+        }
+    }
     if (m_display_open && !m_end_active && !multiplayer_open() && !m_question && !m_help && keys_open()) {
         const ui::Rect r = keys_rect();
         keys_result(m_keys->mouse(x - r.x, y - r.y, down, m_keys_model, button));
@@ -2629,6 +2686,7 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
         m_renderer->draw(m_chrome->draw(m_editor_model, chrome, active, m_renderer->fonts(s)), 0, 0, s);
         draw_question();
         draw_help();
+        draw_keyboard();
         return;
     }
     // A status bar wider than its art (wide windows): the art widened, the line at its right end.
@@ -2682,6 +2740,7 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
     }
     draw_question();
     draw_help();
+    draw_keyboard();
 }
 
 }  // namespace o1602::app

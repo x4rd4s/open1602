@@ -31,56 +31,45 @@ constexpr std::array<std::array<const char*, 2>, kKeyHelpPages> kSectionHeadings
 /// The gamepad's page.
 constexpr std::size_t kPadPage = 5;
 
-/// A button's name in the overview ("RB", "D-pad up"), text keys keys.pad.<name>.
-constexpr std::array<const char*, kPadButtons> kPadButtonNames = {"keys.pad.a",
-                                                                  "keys.pad.b",
-                                                                  "keys.pad.x",
-                                                                  "keys.pad.y",
-                                                                  "keys.pad.back",
-                                                                  "keys.pad.start",
-                                                                  "keys.pad.left_stick_press",
-                                                                  "keys.pad.right_stick_press",
-                                                                  "keys.pad.lb",
-                                                                  "keys.pad.rb",
-                                                                  "keys.pad.lt",
-                                                                  "keys.pad.rt",
-                                                                  "keys.pad.dpad_up",
-                                                                  "keys.pad.dpad_down",
-                                                                  "keys.pad.dpad_left",
-                                                                  "keys.pad.dpad_right"};
-
-/// The gamepad's default buttons: the sticks, clicks and Shift (section 0), the keys (section 1).
-std::array<std::vector<KeyHelpLine>, 2> pad_lines(const std::function<std::string(ui::KeyAction)>& label) {
+/// The controller's buttons by button (as printed on a controller of `style`): the sticks, clicks
+/// and Shift (section 0), the keys (section 1).
+std::array<std::vector<KeyHelpLine>, 2> pad_lines(const std::function<std::string(ui::KeyAction)>& label,
+                                                  const std::vector<PadBinding>& bindings, PadStyle style) {
     std::array<std::vector<KeyHelpLine>, 2> lines;
     lines[0].push_back(KeyHelpLine{ui::tr("keys.pad.left_stick"), ui::tr("keys.pad.pointer")});
     lines[0].push_back(KeyHelpLine{ui::tr("keys.pad.right_stick"), ui::tr("keys.pad.scroll")});
-    for (const PadBinding& b : default_pad_bindings()) {
-        std::string keys = b.shift ? ui::tr("keys.pad.lb") + "+" : std::string{};
-        keys += ui::tr(kPadButtonNames[static_cast<std::size_t>(b.button)]);
-        if (b.context != ui::KeyContext::General) {  // "RB (while building)"
-            keys += " (";
-            keys += ui::tr("keys.context." + std::string(ui::KeyBindings::context_name(b.context)));
-            keys += ")";
-        }
-        switch (b.does) {
-            case PadDoes::LeftClick:
-                lines[0].push_back(KeyHelpLine{keys, ui::tr("keys.pad.left_click")});
-                break;
-            case PadDoes::RightClick:
-                lines[0].push_back(KeyHelpLine{keys, ui::tr("keys.pad.right_click")});
-                break;
-            case PadDoes::Shift:
-                lines[0].push_back(KeyHelpLine{keys, ui::tr("keys.pad.shift")});
-                break;
-            case PadDoes::Key:
-                lines[1].push_back(KeyHelpLine{keys, label(b.action)});
-                break;
-            case PadDoes::Navigate:
-                if (b.button == PadButton::DpadUp) {  // one line for the four directions
-                    lines[0].push_back(KeyHelpLine{ui::tr("keys.pad.lb") + "+" + ui::tr("keys.pad.dpad"),
-                                                   ui::tr("keys.pad.navigate")});
-                }
-                break;
+    for (std::size_t button = 0; button < kPadButtons; ++button) {
+        for (const PadBinding& b : bindings) {
+            if (static_cast<std::size_t>(b.button) != button) {
+                continue;
+            }
+            std::string keys = pad_chord_name(b.button, b.shift, style);
+            if (b.context != ui::KeyContext::General) {  // "RB (while building)"
+                keys += " (";
+                keys += ui::tr("keys.context." + std::string(ui::KeyBindings::context_name(b.context)));
+                keys += ")";
+            }
+            switch (b.does) {
+                case PadDoes::LeftClick:
+                    lines[0].push_back(KeyHelpLine{keys, ui::tr("keys.pad.left_click")});
+                    break;
+                case PadDoes::RightClick:
+                    lines[0].push_back(KeyHelpLine{keys, ui::tr("keys.pad.right_click")});
+                    break;
+                case PadDoes::Shift:
+                    lines[0].push_back(KeyHelpLine{keys, ui::tr("keys.pad.shift")});
+                    break;
+                case PadDoes::Key:
+                    lines[1].push_back(KeyHelpLine{keys, label(b.action)});
+                    break;
+                case PadDoes::Navigate:
+                    if (b.button == PadButton::DpadUp) {  // one line for the four directions
+                        lines[0].push_back(
+                            KeyHelpLine{pad_button_name(PadButton::LeftShoulder, style) + "+" + ui::tr("keys.pad.dpad"),
+                                        ui::tr("keys.pad.navigate")});
+                    }
+                    break;
+            }
         }
     }
     return lines;
@@ -229,7 +218,8 @@ KeyHelpPlace key_help_place(KeyAction action) noexcept {
 }
 
 std::array<KeyHelpPage, kKeyHelpPages> key_help_pages(const std::vector<KeyHelpEntry>& entries,
-                                                      const std::function<std::string(ui::KeyAction)>& label) {
+                                                      const std::function<std::string(ui::KeyAction)>& label,
+                                                      const std::vector<PadBinding>& pad, PadStyle style) {
     // One line per action, its keys joined in the order they come.
     std::vector<std::pair<KeyAction, std::string>> actions;
     for (const KeyHelpEntry& e : entries) {
@@ -258,7 +248,7 @@ std::array<KeyHelpPage, kKeyHelpPages> key_help_pages(const std::vector<KeyHelpE
         const KeyHelpPlace p = key_help_place(action);
         lines[p.page][p.section].push_back(KeyHelpLine{keys, label(action)});
     }
-    lines[kPadPage] = pad_lines(label);
+    lines[kPadPage] = pad_lines(label, pad, style);
     for (std::size_t p = 0; p < kKeyHelpPages; ++p) {
         pages[p].title = ui::tr(kPageTitles[p]);
         for (std::size_t s = 0; s < 2; ++s) {

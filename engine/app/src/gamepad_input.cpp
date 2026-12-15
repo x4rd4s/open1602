@@ -67,6 +67,25 @@ std::optional<PadButton> pad_button(SDL_Gamepad* pad, SDL_GamepadButton button) 
     }
 }
 
+/// How the controller prints its buttons; a Steam Deck (Steam tells it) is an Xbox controller to SDL.
+PadStyle pad_style(SDL_Gamepad* pad) {
+    switch (SDL_GetGamepadType(pad)) {
+        case SDL_GAMEPAD_TYPE_PS3:
+        case SDL_GAMEPAD_TYPE_PS4:
+        case SDL_GAMEPAD_TYPE_PS5:
+            return PadStyle::PlayStation;
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+            return PadStyle::Nintendo;
+        default:
+            break;
+    }
+    const char* deck = SDL_getenv("SteamDeck");
+    return deck != nullptr && SDL_strcmp(deck, "1") == 0 ? PadStyle::SteamDeck : PadStyle::Xbox;
+}
+
 double axis_value(Sint16 v) {
     return std::clamp(static_cast<double>(v) / 32767.0, -1.0, 1.0);
 }
@@ -98,7 +117,7 @@ GamepadInput::~GamepadInput() {
     }
 }
 
-bool GamepadInput::handle(const SDL_Event& event, const MapInput& input, SDL_Window* window) {
+bool GamepadInput::handle(const SDL_Event& event, MapInput& input, SDL_Window* window) {
     if (m_navigate_event != 0 && event.type == m_navigate_event) {
         navigate(static_cast<PadDirection>(event.user.code), window);
         return true;
@@ -136,6 +155,10 @@ bool GamepadInput::handle(const SDL_Event& event, const MapInput& input, SDL_Win
             const auto button =
                 pad ? pad_button(pad, static_cast<SDL_GamepadButton>(event.gbutton.button)) : std::nullopt;
             if (button) {
+                if (event.gbutton.down) {
+                    input.pad_used(pad_style(pad));
+                }
+                sync(input);
                 apply(m_mapper.button(*button, event.gbutton.down, input.key_context(), now_ms(),
                                       input.window_takes_input()),
                       input, window);
@@ -160,6 +183,7 @@ bool GamepadInput::handle(const SDL_Event& event, const MapInput& input, SDL_Win
                 case SDL_GAMEPAD_AXIS_LEFT_TRIGGER:
                 case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER: {
                     const bool right = event.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
+                    sync(input);
                     apply(m_mapper.trigger(right, axis_value(event.gaxis.value), input.key_context(), now_ms()), input,
                           window);
                     break;
@@ -248,7 +272,15 @@ void GamepadInput::navigate(PadDirection direction, SDL_Window* window) {
     }
 }
 
-void GamepadInput::apply(const std::vector<PadOutput>& outputs, const MapInput& input, SDL_Window* window) {
+void GamepadInput::sync(const MapInput& input) {
+    if (input.pad_revision() != m_revision) {
+        m_mapper.set_bindings(input.pad_bindings());
+        m_revision = input.pad_revision();
+    }
+    m_mapper.capture(input.pad_capture());
+}
+
+void GamepadInput::apply(const std::vector<PadOutput>& outputs, MapInput& input, SDL_Window* window) {
     for (const PadOutput& o : outputs) {
         SDL_Event e{};
         switch (o.kind) {
@@ -281,6 +313,9 @@ void GamepadInput::apply(const std::vector<PadOutput>& outputs, const MapInput& 
                 }
                 break;
             }
+            case PadOutput::Kind::Captured:
+                input.pad_captured(o.button, o.shift);
+                break;
             case PadOutput::Kind::ShiftDown:
                 SDL_SetModState(SDL_GetModState() | SDL_KMOD_LSHIFT);
                 break;

@@ -2,12 +2,14 @@
 // What a gamepad's buttons and sticks do in the game (engine/app/src/gamepad.hpp).
 
 #include <cmath>
+#include <string>
 #include <vector>
 
 #include "../test_framework.hpp"
 #include "gamepad.hpp"
 
 #include "o1602/ui/form.hpp"
+#include "o1602/ui/localization.hpp"
 #include "o1602/ui/pointer_targets.hpp"
 
 using namespace o1602;
@@ -199,4 +201,78 @@ TEST_CASE("gamepad: the D-pad keeps to its direction before it takes a button fu
     CHECK((app::pad_navigate(100, 100, app::PadDirection::Right, buttons) == std::pair{500, 100}));
     // Only the one far aside: taken when nothing lies within 45 degrees.
     CHECK((app::pad_navigate(100, 100, app::PadDirection::Right, {buttons[0]}) == std::pair{120, 300}));
+}
+
+TEST_CASE("gamepad: the player's buttons in pad.cfg, what differs from the defaults, read back over them") {
+    using app::PadBinding;
+    using app::PadDoes;
+    const std::vector<PadBinding>& defaults = app::default_pad_bindings();
+    std::vector<PadBinding> pad = defaults;
+    CHECK(app::write_pad_changes(pad, defaults).empty());
+    // Zoom in on LB+Y instead of RT (Y's build menu moves over), no right click, Pause added to RS.
+    app::pad_unbind(pad, PadBinding{PadButton::A, PadDoes::Key, KeyAction::ZoomIn});
+    const auto taken =
+        app::pad_bind(pad, PadBinding{PadButton::Y, PadDoes::Key, KeyAction::ZoomIn, KeyContext::General, true});
+    CHECK(!taken);  // LB+Y was free: Y alone keeps the build menu
+    app::pad_unbind(pad, PadBinding{PadButton::A, PadDoes::RightClick});
+    const auto moved = app::pad_bind(pad, PadBinding{PadButton::RightStick, PadDoes::Key, KeyAction::Pause});
+    REQUIRE(moved.has_value());
+    CHECK(moved->action == KeyAction::CentreOnSelection);
+    const std::string text = app::write_pad_changes(pad, defaults);
+    CHECK(text.find("general zoom_in = lb+y\n") != std::string::npos);
+    CHECK(text.find("general right_click = none\n") != std::string::npos);
+    CHECK(text.find("general pause = back, rs\n") != std::string::npos);
+    CHECK(text.find("general centre_on_selection = none\n") != std::string::npos);
+    CHECK(text.find("mode_build") == std::string::npos);  // unchanged
+    std::vector<PadBinding> read = defaults;
+    CHECK(app::read_pad_text("# a comment\n\n" + text, read).empty());
+    CHECK(app::write_pad_changes(read, defaults) == text);
+    app::GamepadMapper mapper(read);
+    CHECK(mapper.find(PadButton::Y, KeyContext::General, true)->action == KeyAction::ZoomIn);
+    CHECK(mapper.find(PadButton::Y, KeyContext::General, false)->action == KeyAction::ModeBuild);
+    CHECK(!mapper.find(PadButton::RightTrigger, KeyContext::General, false));
+    CHECK(!mapper.find(PadButton::X, KeyContext::General, false));
+    // LB stays Shift, LB+D-pad the steps; an unknown name or button changes nothing.
+    std::vector<PadBinding> bad = defaults;
+    CHECK(app::read_pad_text("general pause = lb\ngeneral pause = lb+up\ngeneral nothing = a\n"
+                             "general pause = q\nnowhere pause = a\ngeneral pause\n",
+                             bad)
+              .size() == 6);
+    CHECK(bad == defaults);
+    CHECK(!app::pad_assignable(PadButton::LeftShoulder, false));
+    CHECK(!app::pad_assignable(PadButton::DpadLeft, true));
+    CHECK(app::pad_assignable(PadButton::DpadLeft, false));
+}
+
+TEST_CASE("gamepad: while the window of the keys waits, a button comes back as itself, LB as Shift") {
+    app::GamepadMapper pad;
+    pad.capture(true);
+    CHECK(pad.button(PadButton::LeftShoulder, true, KeyContext::General, 0).front().kind == PadOutput::Kind::ShiftDown);
+    const auto out = pad.button(PadButton::A, true, KeyContext::General, 10, true);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].kind == PadOutput::Kind::Captured);
+    CHECK(out[0].button == PadButton::A);
+    CHECK(out[0].shift);
+    pad.capture(false);
+    CHECK(pad.button(PadButton::A, false, KeyContext::General, 20).empty());  // nothing was held
+    const auto trigger = [&] {
+        pad.capture(true);
+        return pad.trigger(true, 1.0, KeyContext::General, 30);
+    }();
+    REQUIRE(trigger.size() == 1);
+    CHECK(trigger[0].button == PadButton::RightTrigger);
+}
+
+TEST_CASE("gamepad: the buttons' names as each controller prints them") {
+    ui::set_language(ui::kFallbackLanguage);
+    using app::PadStyle;
+    CHECK(app::pad_button_name(PadButton::RightShoulder, PadStyle::Xbox) == "RB");
+    CHECK(app::pad_button_name(PadButton::RightShoulder, PadStyle::PlayStation) == "R1");
+    CHECK(app::pad_button_name(PadButton::RightTrigger, PadStyle::Nintendo) == "ZR");
+    CHECK(app::pad_button_name(PadButton::Start, PadStyle::SteamDeck) == "Menu");
+    CHECK(app::pad_button_name(PadButton::A, PadStyle::PlayStation) == "Cross");
+    CHECK(app::pad_chord_name(PadButton::Y, true, PadStyle::Nintendo) == "L+Y");
+    ui::set_language("de");
+    CHECK(app::pad_button_name(PadButton::Y, PadStyle::PlayStation) == "Dreieck");
+    ui::set_language(ui::kFallbackLanguage);
 }
