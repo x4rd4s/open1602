@@ -701,6 +701,10 @@ public:
     [[nodiscard]] static bool citizens_rise(bool citizens, bool gold, bool earning) noexcept;
     [[nodiscard]] static bool may_add_unit(bool below_core, std::int64_t money, std::int32_t next, std::int32_t civil,
                                            std::int32_t budget) noexcept;
+    /// Whether class `k` of `c` is fully content (satisfaction_of at its tax rate) with `missing`
+    /// of its goods not supplied at all and the rest fully: a house rises only so.
+    [[nodiscard]] static bool content_without(const City& c, const assets::ResidentClass& rc, std::size_t k,
+                                              std::size_t missing);
     using WareSet = std::array<bool, 256>;
     /// The wares `player`'s cities sold in the last hour, by their goods statistics (GoodsLedger,
     /// the window "Warenbilanz" a player reads): a buyer takes them, so in debt they earn gold.

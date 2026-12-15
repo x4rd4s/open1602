@@ -2156,14 +2156,10 @@ bool Engine::ascent_ready(AiPlayer& p, const City& c, std::size_t k) {
     if (food_short(c)) {
         return false;
     }
-    for (const assets::ResidentClass::Need& n : classes[k].needs) {
-        const std::uint8_t w = n.ware;
-        if (w == food) {
-            continue;
-        }
+    const auto ready = [&](std::uint8_t w) {
         const std::uint64_t use = std::uint64_t{demand(c, w)} + ascent_extra(c, k, w);
-        if (use == 0) {
-            continue;
+        if (w == food || use == 0) {
+            return true;
         }
         const std::uint64_t cap = c.capacity / 4;
         const std::uint64_t store =
@@ -2188,8 +2184,21 @@ bool Engine::ascent_ready(AiPlayer& p, const City& c, std::size_t k) {
                 return false;
             }
         }
-    }
-    return true;
+        return true;
+    };
+    // Open1602: a good that is not ready holds the rise only where the class would not be content
+    // without it (counted as none at all): citizens are with three of their four goods, and a
+    // city whose spices no partner sold and no island grew waited at the settlers for hours with
+    // nine thousand gold.
+    const auto missing = static_cast<std::size_t>(
+        std::ranges::count_if(classes[k].needs, [&](const assets::ResidentClass::Need& n) { return !ready(n.ware); }));
+    return missing == 0 || content_without(c, classes[k], k, missing);
+}
+
+bool Engine::content_without(const City& c, const assets::ResidentClass& rc, std::size_t k, std::size_t missing) {
+    const std::uint64_t goods = std::uint64_t{kFullSupply} * (rc.needs.size() - std::min(missing, rc.needs.size()));
+    const std::uint8_t rate = k < c.tax_rate.size() ? c.tax_rate[k] : kFullSupply;
+    return satisfaction_for(goods, c, rc, rate) >= kFullSupply;
 }
 
 std::uint8_t Engine::source_missing(AiPlayer& p, const City& c, std::size_t k) {

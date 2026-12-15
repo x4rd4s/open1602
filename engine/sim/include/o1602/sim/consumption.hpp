@@ -85,6 +85,9 @@ void remind_material_lock(const World& world, City& city, std::vector<CityEvent>
 /// against curve[tax] * Prozent * number of goods / 128. 128 for classes that want nothing.
 [[nodiscard]] std::uint8_t satisfaction_of(const City& city, const assets::ResidentClass& resident_class,
                                            std::uint8_t tax_rate);
+/// satisfaction_of from `goods`, the sum of the supply levels of the class's goods.
+[[nodiscard]] std::uint8_t satisfaction_for(std::uint64_t goods, const City& city,
+                                            const assets::ResidentClass& resident_class, std::uint8_t tax_rate);
 
 /// One tick of a city of settlers (human or computer player): consumption, supply levels,
 /// satisfaction, new demand, decay.

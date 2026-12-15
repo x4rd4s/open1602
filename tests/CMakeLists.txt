@@ -143,6 +143,7 @@ add_executable(o1602_tests
     unit/test_ai_sheet.cpp
     unit/test_ai_budget.cpp
     unit/test_ai_debt.cpp
+    unit/test_ai_ascent.cpp
     unit/test_ai_tables.cpp
     unit/test_save_fuzz.cpp
     unit/test_save_format.cpp
