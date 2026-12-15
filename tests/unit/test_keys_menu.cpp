@@ -281,3 +281,12 @@ TEST_CASE("keys window: the controller's buttons, a click waits for one, LB held
     CHECK(click(menu, m, ui::tr("keys.settings.show_keys")) == KeysMenu::Result::None);
     CHECK(!menu.pad());
 }
+
+TEST_CASE("keys window: the editor's page names its actions without \"Editor: \"") {
+    ui::set_language(ui::kFallbackLanguage);
+    const app::KeysModel m = model();
+    const KeyRow undo{KeyContext::Editor, KeyAction::EditorUndo};
+    const std::string text = KeysMenu::action_text(m, undo, 5);
+    CHECK(!text.starts_with(ui::tr("keys.page.editor") + ":"));
+    CHECK(ui::tr("keys.action.editor_undo").ends_with(text));
+}

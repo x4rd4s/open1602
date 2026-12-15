@@ -77,7 +77,13 @@ std::string row_label(const KeyRow& row) {
     if (row.does == PadDoes::RightClick) {
         return ui::tr("keys.settings.right_click");
     }
-    return action_label(row.action);
+    std::string text = action_label(row.action);
+    // On the editor's own page "Editor: " before its actions says nothing.
+    const std::string prefix = ui::tr("keys.page.editor") + ": ";
+    if (row.context == KeyContext::Editor && text.starts_with(prefix)) {
+        text.erase(0, prefix.size());
+    }
+    return text;
 }
 
 }  // namespace
