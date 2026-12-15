@@ -98,6 +98,10 @@ GamepadInput::~GamepadInput() {
 bool GamepadInput::handle(const SDL_Event& event, const MapInput& input, SDL_Window* window) {
     switch (event.type) {
         case SDL_EVENT_GAMEPAD_ADDED:
+            if (std::any_of(m_pads.begin(), m_pads.end(),
+                            [&](SDL_Gamepad* pad) { return SDL_GetGamepadID(pad) == event.gdevice.which; })) {
+                return true;  // the scripted controller, opened when it was attached
+            }
             if (SDL_Gamepad* pad = SDL_OpenGamepad(event.gdevice.which)) {
                 std::fprintf(stderr, "gamepad connected: %s\n", SDL_GetGamepadName(pad));
                 m_pads.push_back(pad);
@@ -199,9 +203,13 @@ SDL_Joystick* GamepadInput::virtual_pad() {
     desc.name = "Open1602 scripted controller";
     const SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
     m_virtual = id != 0 ? SDL_OpenJoystick(id) : nullptr;
-    if (m_virtual == nullptr) {
+    // Opened as a gamepad at once: its first button would be lost before SDL's "added" event.
+    SDL_Gamepad* pad = m_virtual != nullptr ? SDL_OpenGamepad(id) : nullptr;
+    if (pad == nullptr) {
         std::fprintf(stderr, "warning: no virtual controller for --input: %s\n", SDL_GetError());
+        return m_virtual;
     }
+    m_pads.push_back(pad);
     return m_virtual;
 }
 

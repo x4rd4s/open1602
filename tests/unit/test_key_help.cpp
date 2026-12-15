@@ -67,7 +67,7 @@ TEST_CASE("key help: the last page lists the gamepad's sticks and clicks, then t
     CHECK(pad.sections[0].lines[0].text == "Move the mouse pointer");
     bool rotate_back = false;
     for (const app::KeyHelpLine& l : pad.sections[1].lines) {
-        rotate_back |= l.text == "rotate_building_back" && l.keys == "LB+RB";
+        rotate_back |= l.text == "rotate_building_back" && l.keys == "LB+RB (while building)";
     }
     CHECK(rotate_back);
 }

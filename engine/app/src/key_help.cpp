@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <string>
 #include <utility>
 
 #include "gamepad.hpp"
@@ -56,6 +57,11 @@ std::array<std::vector<KeyHelpLine>, 2> pad_lines(const std::function<std::strin
     for (const PadBinding& b : default_pad_bindings()) {
         std::string keys = b.shift ? ui::tr("keys.pad.lb") + "+" : std::string{};
         keys += ui::tr(kPadButtonNames[static_cast<std::size_t>(b.button)]);
+        if (b.context != ui::KeyContext::General) {  // "RB (while building)"
+            keys += " (";
+            keys += ui::tr("keys.context." + std::string(ui::KeyBindings::context_name(b.context)));
+            keys += ")";
+        }
         switch (b.does) {
             case PadDoes::LeftClick:
                 lines[0].push_back(KeyHelpLine{keys, ui::tr("keys.pad.left_click")});
