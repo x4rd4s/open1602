@@ -1842,4 +1842,10 @@ TEST_CASE("ships: a foreign Kontor takes only what its owner can pay; the sell a
 
     computer.money = 10000;  // then the limit counts
     CHECK(sim::kontor_buys(sea.world, city, kWood) == 7 * kTon);
+    // What it wants, whoever pays: the limit less the stock, never below nothing.
+    computer.money = 0;
+    CHECK(sim::kontor_wants(city, kWood) == 7 * kTon);
+    city.goods[kWood] = 12 * kTon;
+    CHECK(sim::kontor_wants(city, kWood) == 0);
+    CHECK(sim::kontor_wants(city, kTools) == 0);  // not bought
 }

@@ -92,8 +92,10 @@ struct Budget {
     std::int64_t reliable = 0;  ///< taxes of the cities whose inhabitants have their food
     std::uint32_t horizon = 0;  ///< minutes ahead
     std::uint32_t cushion_minutes = 0;
+    std::int64_t trade = 0;  ///< what its Kontors' open buy offers would cost
     /// The gold kept at all times: cushion_minutes of what the outflow takes beyond the reliable
-    /// taxes, the risk that the net turns negative.
+    /// taxes, the risk that the net turns negative, and the gold for what its Kontors offer to buy
+    /// (so a ship that sells there is paid, as with the original's computers, which never run dry).
     [[nodiscard]] std::int64_t cushion() const noexcept;
     /// The gold left `minute` minutes from now with the plan made now.
     [[nodiscard]] std::int64_t at(const Commitment& c, std::uint32_t minute) const noexcept;

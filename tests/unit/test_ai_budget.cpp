@@ -37,6 +37,16 @@ TEST_CASE("ai budget: the cushion covers only what the outflow takes beyond the 
     CHECK(b.cushion() == 0);
 }
 
+TEST_CASE("ai budget: the gold for what its Kontors offer to buy is kept on top of the cushion") {
+    Commitment church;
+    church.cost = 2000;
+    Budget b = budget(2500, 100, 0);
+    CHECK(b.allows(church));
+    b.trade = 600;  // a ship selling there must be paid
+    CHECK(b.cushion() == 600);
+    CHECK(!b.allows(church));
+}
+
 TEST_CASE("ai budget: a building is paid now and costs its running costs over the horizon") {
     Commitment church;
     church.cost = 2000;

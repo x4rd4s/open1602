@@ -12,11 +12,12 @@
 
 #include "o1602/sim/consumption.hpp"
 #include "o1602/sim/goods_statistics.hpp"
+#include "o1602/sim/ships.hpp"
 
 namespace o1602::sim::ai {
 
 std::int64_t Budget::cushion() const noexcept {
-    return std::int64_t{cushion_minutes} * std::max<std::int64_t>(0, outflow - reliable);
+    return std::int64_t{cushion_minutes} * std::max<std::int64_t>(0, outflow - reliable) + trade;
 }
 
 std::int64_t Budget::at(const Commitment& c, std::uint32_t minute) const noexcept {
@@ -58,6 +59,7 @@ Budget Engine::gold_budget(const AiPlayer& p) const {
         cache.net = earned_income(p);
         cache.outflow = outflow(p);
         cache.reliable = reliable_income(p);
+        cache.trade = trade_reserve(p);
         // A young colony's expected costs stay in the projection until its statistics show them.
         const std::int64_t young = young_colonies_gap(p);
         cache.net -= young;
@@ -66,7 +68,24 @@ Budget Engine::gold_budget(const AiPlayer& p) const {
     b.net = cache.net;
     b.outflow = cache.outflow;
     b.reliable = cache.reliable;
+    b.trade = cache.trade;
     return b;
+}
+
+std::int64_t Engine::trade_reserve(const AiPlayer& p) const {
+    // The gold for what its Kontors still offer to buy, at their prices.
+    std::int64_t sum = 0;
+    for (const City& c : m_world.cities()) {  // ai-view: eigen: its own Kontors' buy offers
+        if (c.owner != p.player) {
+            continue;
+        }
+        for (const std::uint8_t w : m_world.goods().trade_wares()) {
+            if (const City::Trade* t = c.trade_of(w); t != nullptr && t->buy) {
+                sum += std::int64_t{kontor_wants(c, w)} * t->buy_price / kStockUnitsPerTon;
+            }
+        }
+    }
+    return sum;
 }
 
 std::int64_t Engine::outflow(const AiPlayer& p) const {

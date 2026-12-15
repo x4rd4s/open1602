@@ -245,6 +245,10 @@ struct TradeSlots {
 bool apply_trade_setting(const World& world, const assets::BuildingTable& buildings, City& city,
                          const TradeSetting& setting, std::uint32_t room);
 
+/// What the Kontor of `city` still wants to buy of `ware`, in 1/32 t: up to its buy limit and its
+/// storage room, whoever pays; 0 when it does not buy the ware.
+[[nodiscard]] std::uint32_t kontor_wants(const City& city, std::uint8_t ware);
+
 /// What the Kontor of `city` takes of `ware` from another player's ship now, in 1/32 t: up to its
 /// buy limit and storage room and no more than its owner can pay at its price (natives pay in
 /// goodwill); in whole tons. The trade window greys the sell arrow on 0.

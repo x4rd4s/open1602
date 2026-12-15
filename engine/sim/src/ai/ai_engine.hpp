@@ -1620,6 +1620,8 @@ private:
     [[nodiscard]] std::int64_t outflow(const AiPlayer& p) const;
     /// The taxes it can count on: those of its cities whose inhabitants have their food.
     [[nodiscard]] std::int64_t reliable_income(const AiPlayer& p) const;
+    /// The gold its Kontors' open buy offers would cost (kontor_wants at their buy prices).
+    [[nodiscard]] std::int64_t trade_reserve(const AiPlayer& p) const;
     /// Whether a city's statistics do not yet cover the budget's horizon.
     [[nodiscard]] bool young_colony(const City& c) const;
     /// What the young colonies will cost a minute beyond what they cost now.
@@ -2111,6 +2113,7 @@ private:
         std::int64_t net = 0;
         std::int64_t outflow = 0;
         std::int64_t reliable = 0;
+        std::int64_t trade = 0;
     };
     mutable std::vector<BudgetCache> m_budgets;
     /// cart_reach() of the last city asked, and its finder.
