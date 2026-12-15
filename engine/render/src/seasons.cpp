@@ -122,24 +122,6 @@ assets::Rgba dry_grass(assets::Rgba colour) noexcept {
     return mix_rgb(colour, to_rgba(dry, colour.a), green_weight(c));
 }
 
-/// The leaves of a deciduous tree that turns in autumn in `leaves`' colour, their shading kept: its
-/// greens and their bluish highlights; the trunk stays.
-assets::Rgba turned_leaf(assets::Rgba colour, Leaves leaves) noexcept {
-    struct Look {
-        float h;  ///< hue
-        float s;  ///< saturation, times the leaf's
-        float v;  ///< value, times the leaf's
-    };
-    static constexpr std::array<Look, 3> kLooks{{{48.0F, 1.1F, 1.05F}, {16.0F, 0.85F, 1.0F}, {30.0F, 0.9F, 0.85F}}};
-    if (leaves == Leaves::Green) {
-        return colour;
-    }
-    const Hsv c = to_hsv(colour);
-    const Look& look = kLooks[static_cast<std::size_t>(leaves) - 1];
-    return mix_rgb(colour, to_rgba(Hsv{look.h, c.s * look.s, c.v * look.v}, colour.a),
-                   std::clamp((c.s - 0.1F) / 0.15F, 0.0F, 1.0F) * band(c.h, 45.0F, 200.0F, 12.0F));
-}
-
 }  // namespace
 
 Season season_at(std::uint64_t game_time_ms) noexcept {
@@ -344,6 +326,35 @@ float grid_noise(float u, float v, std::int64_t period, std::uint32_t seed) noex
     const float tu = (u - fu) * (u - fu) * (3.0F - 2.0F * (u - fu));  // smoothstep: no creases
     const float tv = (v - fv) * (v - fv) * (3.0F - 2.0F * (v - fv));
     return mix(mix(corner(cu, cv), corner(cu + 1, cv), tu), mix(corner(cu, cv + 1), corner(cu + 1, cv + 1), tu), tv);
+}
+
+/// The leaves of a deciduous tree that turns in autumn in `leaves`' colour, their shading kept: its
+/// greens and their bluish highlights; the trunk stays. Mottled, as real crowns turn: over patches a
+/// few leaves across (pixel (x, y) of a picture of zoom level `zoom`) the hue wanders between its
+/// neighbours and some of the green stays.
+assets::Rgba turned_leaf(assets::Rgba colour, Leaves leaves, std::uint32_t x, std::uint32_t y,
+                         std::uint32_t zoom) noexcept {
+    struct Look {
+        float h;  ///< hue
+        float s;  ///< saturation, times the leaf's
+        float v;  ///< value, times the leaf's
+    };
+    static constexpr std::array<Look, 3> kLooks{{{48.0F, 1.1F, 1.05F}, {16.0F, 0.85F, 1.0F}, {30.0F, 0.9F, 0.85F}}};
+    if (leaves == Leaves::Green) {
+        return colour;
+    }
+    const Hsv c = to_hsv(colour);
+    const Look& look = kLooks[static_cast<std::size_t>(leaves) - 1];
+    const float cell = 5.0F / static_cast<float>(1U << std::min(zoom, 2U));
+    const float u = static_cast<float>(x) / cell;
+    const float v = static_cast<float>(y) / cell;
+    constexpr std::int64_t kPeriod = 1 << 20;  // no repeat within a picture
+    const float hue = grid_noise(u, v, kPeriod, static_cast<std::uint32_t>(leaves));
+    const float turned = grid_noise(u * 0.7F, v * 0.7F, kPeriod, 7U + static_cast<std::uint32_t>(leaves));
+    const float leaf = std::clamp((c.s - 0.1F) / 0.15F, 0.0F, 1.0F) * band(c.h, 45.0F, 200.0F, 12.0F);
+    return mix_rgb(
+        colour, to_rgba(Hsv{look.h + 30.0F * (hue - 0.5F), c.s * look.s, c.v * look.v * (0.9F + 0.2F * hue)}, colour.a),
+        leaf * std::clamp(0.5F + 0.7F * turned, 0.0F, 1.0F));
 }
 
 /// How much snow lies at the world pixel (x, y) of zoom level `zoom` on a dock, 0 .. 1: a thin, even
@@ -695,13 +706,18 @@ void SeasonSource::colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba
                 ground = around(grass, rgba, width, height, 3U);
             }
         }
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+        m_source.size(i, width, height);
         for (std::size_t p = 0; p * 4 + 3 < rgba.size(); ++p) {
             const assets::Rgba c{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], rgba[p * 4 + 3]};
             if (!ground.empty() && grass[p] > 0.0F && ground[p] >= 0.8F) {
                 put(p, dry_grass(c));  // the forest's grass
                 continue;
             }
-            put(p, autumn && forest ? turned_leaf(c, turns) : season_colour(c, m_season));
+            const auto x = static_cast<std::uint32_t>(width > 0 ? p % width : 0);
+            const auto y = static_cast<std::uint32_t>(width > 0 ? p / width : 0);
+            put(p, autumn && forest ? turned_leaf(c, turns, x, y, m_zoom) : season_colour(c, m_season));
         }
         return;
     }
