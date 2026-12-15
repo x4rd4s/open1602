@@ -17,6 +17,7 @@
 
 #include "o1602/assets/building_table.hpp"
 #include "o1602/assets/chunk_file.hpp"
+#include "o1602/assets/game_data.hpp"
 #include "o1602/assets/palette.hpp"
 #include "o1602/assets/sprite_sheet.hpp"
 #include "o1602/render/animation_clock.hpp"
@@ -251,6 +252,40 @@ TEST_CASE("world renderer: islands replace the sea, buildings use their elevatio
     render::world_tile_center(view, 10, 20, cx, cy);
     CHECK(cx == it->x + 8);
     CHECK(cy == 30 * 4 + 4);
+}
+
+TEST_CASE("world renderer: in winter the southern islands are drawn from their copy of the terrain") {
+    const auto table = make_table();
+    sim::World world;
+    auto north = make_island(10, 20, 2, 2);
+    REQUIRE(north.map.place(*table.by_id(20100), 0, 0, 0, 0).ok());
+    auto south = make_island(30, 20, 2, 2);
+    south.header.climate = assets::climate::kSouth;
+    REQUIRE(south.map.place(*table.by_id(20100), 0, 0, 0, 0).ok());
+    REQUIRE(world.add_island(std::move(north)).ok());
+    REQUIRE(world.add_island(std::move(south)).ok());
+    const render::AnimationClock clock(table);
+    render::WorldView view;
+    view.zoom = render::Zoom::Small;
+    render::Viewport all;
+    render::world_pixel_size(view, all.width, all.height);
+    render::WorldLayers layers;
+    layers.extent = render::SpriteExtent{16, 8};
+    layers.south = render::SouthTerrain{0, 1000, 5000};
+    std::vector<render::DrawCommand> commands;
+    render::build_world_draw_list(world, table, clock, view, all, layers, commands);
+    std::size_t summer = 0;
+    std::size_t winter = 0;
+    std::size_t sea_copies = 0;
+    for (const auto& c : commands) {
+        summer += c.sprite >= 5100 && c.sprite < 5104 ? 1U : 0U;
+        winter += c.sprite >= 100 && c.sprite < 104 ? 1U : 0U;
+        sea_copies += c.sprite >= 5010 && c.sprite < 5014 ? 1U : 0U;
+    }
+    CHECK(summer == 4);                        // the southern house
+    CHECK(winter == 4);                        // the northern one as it was
+    CHECK(sea_copies == 0);                    // the open sea stays winter's
+    CHECK(layers.south.sprite(1000) == 1000);  // beyond the terrain: not a copy
 }
 
 TEST_CASE("world renderer: an island the local player has not discovered shows only its ground") {

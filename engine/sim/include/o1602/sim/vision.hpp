@@ -6,7 +6,8 @@
 // added to what they have explored. Of an island a player sees only what their ships and units saw,
 // until they know it as a whole: once they explored it with a ship (WorldIsland::explored_by), have
 // a city there, or the settings show it to them (Rules::reveal; with Rules::reveal_resources, once
-// discovered).
+// discovered). Knowing an island reveals its land and a strip of sea along its coast, 2 to 8 tiles
+// wide and wobbling along it (shore_island()), not the whole rectangle of the island.
 // With the fog of war each player also remembers the islands' tiles as they last saw them, and sees
 // another player's buildings in the fog as they were then.
 //
@@ -87,12 +88,18 @@ public:
     /// explored, 1 explored but not seen now (the fog of war), 2 seen. Every tile of a frame asks.
     [[nodiscard]] int sight(const World& world, PlayerId player, std::uint32_t x, std::uint32_t y) const noexcept {
         const Layer& layer = m_layers[player];
-        const std::uint16_t island = world.cell(x, y).island;
+        const std::uint16_t island = shore_island(world, x, y);
         const bool known = island != World::kSea && island < layer.known.size() && layer.known[island];
         if (!known && !bit(layer.explored, x, y)) {
             return 0;
         }
         return !fog() || bit(layer.visible, x, y) ? 2 : 1;
+    }
+
+    /// The island whose knowing reveals world tile (x, y): its land, or sea along its coast; World::kSea
+    /// for open sea. Without the buildings at reset() or load(): the island whose rectangle holds the tile.
+    [[nodiscard]] std::uint16_t shore_island(const World& world, std::uint32_t x, std::uint32_t y) const noexcept {
+        return m_shore.empty() ? world.cell(x, y).island : m_shore[std::size_t{y} * m_width + x];
     }
 
     /// The tile (lx, ly) of `island` as `player` last saw it, while it lies in their fog of war;
@@ -126,6 +133,12 @@ private:
         std::vector<std::vector<MapCell>> seen;
         std::vector<bool> known;  ///< by island: known as a whole
     };
+    static constexpr std::uint32_t kShoreMax = 8;  ///< the widest strip of sea knowing an island reveals
+
+    /// Works out shore_island() for every tile of `world` (m_shore); nothing without `buildings`.
+    void map_shores(const World& world, const assets::BuildingTable* buildings);
+    /// The rows from `island`'s first to its last, with the sea knowing it reveals.
+    [[nodiscard]] std::pair<std::uint32_t, std::uint32_t> island_rows(const WorldIsland& island) const noexcept;
     /// Marks the islands `player` now knows as a whole, and the rows they cover as changed.
     void learn(const World& world, Layer& layer, PlayerId player, std::vector<bool>& rows) const;
     /// Every tile of the buildings `bits` holds a tile of.
@@ -149,7 +162,8 @@ private:
     std::uint64_t m_revision = 0;        ///< not saved: a picture made after loading starts anew
     std::uint64_t m_sight_revision = 0;  ///< not saved either
     std::vector<std::pair<std::uint32_t, std::uint32_t>> m_changed_spans;
-    Bits m_before;  ///< scratch: the visible bits before an update
+    Bits m_before;                       ///< scratch: the visible bits before an update
+    std::vector<std::uint16_t> m_shore;  ///< by world tile: shore_island(); not saved, follows from the world
 };
 
 }  // namespace o1602::sim

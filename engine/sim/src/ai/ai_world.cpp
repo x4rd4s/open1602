@@ -184,7 +184,7 @@ std::uint32_t Engine::kontor_level(const City& c) const {
     return level != 0 ? level : 1;
 }
 
-std::uint32_t Engine::market_count(const City& c) const {
+std::uint32_t Engine::market_count(const City& c, bool kontors) const {
     std::uint32_t n = 0;
     const IslandMap& map = m_world.islands()[c.island].map;
     for (const Production& pr : m_world.productions()) {
@@ -196,7 +196,8 @@ std::uint32_t Engine::market_count(const City& c) const {
             continue;
         }
         const assets::BuildingType* b = m_buildings.by_sprite(cell.sprite);
-        if (b != nullptr && (b->prod_kind == prod::kMarket || b->prod_kind == prod::kKontor) && !b->destroyed) {
+        if (b != nullptr && (b->prod_kind == prod::kMarket || (kontors && b->prod_kind == prod::kKontor)) &&
+            !b->destroyed) {
             ++n;
         }
     }

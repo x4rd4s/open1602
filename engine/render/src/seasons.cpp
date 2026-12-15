@@ -91,6 +91,9 @@ assets::Rgba mix_rgb(assets::Rgba a, assets::Rgba b, float t) noexcept {
     return assets::Rgba{m(a.r, b.r), m(a.g, b.g), m(a.b, b.b), a.a};
 }
 
+/// The yellowest hue of the grass that changes on buildings (SeasonSource::m_grass).
+constexpr float kGrassHue = 58.0F;
+
 /// How much of a green the colour is, 0 .. 1: greys, roofs, rock and sand are none.
 float green_weight(const Hsv& c) noexcept {
     const float coloured = std::clamp((c.s - 0.2F) / 0.15F, 0.0F, 1.0F);  // slate and stone stay
@@ -242,6 +245,19 @@ std::vector<std::pair<std::uint32_t, std::uint32_t>> dock_sprites(const assets::
                                   [](const assets::BuildingType& b) { return b.kind == assets::kind::kPier; });
 }
 
+std::vector<std::pair<std::uint32_t, std::uint32_t>> road_sprites(const assets::BuildingTable& buildings) {
+    return building_sprite_ranges(buildings, [](const assets::BuildingType& b) {
+        return b.kind == assets::kind::kRoad || b.kind == assets::kind::kSquare;
+    });
+}
+
+std::vector<std::pair<std::uint32_t, std::uint32_t>> wall_sprites(const assets::BuildingTable& buildings) {
+    namespace kind = assets::kind;
+    return building_sprite_ranges(buildings, [](const assets::BuildingType& b) {
+        return (b.kind >= kind::kGate && b.kind <= kind::kTowerBeach) || b.kind == kind::kBridge || b.native;
+    });
+}
+
 std::vector<std::pair<std::uint32_t, std::uint32_t>> ground_sprites(const assets::BuildingTable& buildings) {
     return building_sprite_ranges(buildings,
                                   [](const assets::BuildingType& b) { return b.kind == assets::kind::kGround; });
@@ -365,7 +381,7 @@ float snow_patch(std::int64_t x, std::int64_t y, std::uint32_t zoom) noexcept {
     return 0.55F + 0.3F * std::clamp((noise - 0.3F) / 0.4F, 0.0F, 1.0F);
 }
 
-/// The colours a roof is made of: red tiles (in shade a dark red-brown), wooden shingles and boards,
+/// The colours a roof is made of: red tiles (in shade a dark red-brown), wooden shingles, thatch and boards,
 /// slate (dark grey, a little blue or green; known by little colour at all, since the dark
 /// palette's slate is strongly saturated) and blue (painted roofs, near white where lit). Tiles are
 /// told by a pixel's own colour, the others by the colour around it (their pixels are noisy).
@@ -379,6 +395,9 @@ std::uint8_t roof_colours(const Hsv& c) noexcept {
     std::uint8_t out = 0;
     if (c.h >= 15.0F && c.h <= 40.0F && c.s >= 0.3F && c.v >= 0.12F && c.v <= 0.6F) {
         out |= kShingles;
+    }
+    if (c.h > 40.0F && c.h <= 55.0F && c.s >= 0.45F && c.v >= 0.3F && c.v <= 0.85F) {
+        out |= kShingles;  // thatch
     }
     if (c.s * c.v <= 0.12F && c.v <= 0.4F) {
         out |= kSlate;
@@ -396,7 +415,8 @@ bool blue_seed(const Hsv& c) noexcept {
 
 }  // namespace
 
-void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint32_t height, std::uint32_t zoom) {
+void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint32_t height, std::uint32_t zoom,
+                   bool tops_only) {
     const std::size_t n = std::size_t{width} * height;
     if (n == 0 || rgba.size() < n * 4) {
         return;
@@ -408,8 +428,11 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
     const float wide = px(4.0F);   // along this many columns at least (not a wall's edge under an eave)
     const float deep = px(40.0F);  // slate and blue take snow down to this far below the sky
     const float fade = px(6.0F);   // thinning over the last pixels of it
-    const float wood = px(26.0F);  // shingles and boards (walls of planks, palisades too): only their tops
-    const float wood_fade = px(6.0F);
+    // Shingles and boards (walls of planks, palisades too): only their tops; on walls only the stakes' tips.
+    const float wood = px(tops_only ? 5.0F : 26.0F);
+    const float wood_fade = px(tops_only ? 3.0F : 6.0F);
+    const float stake = px(10.0F);  // wood narrower than this in its row (a lone stake or pole): only its tip
+    const float tip = px(5.0F);
     const auto big = static_cast<std::size_t>(px(60.0F * scale));   // red tiles this many: a roof
     const auto hole = static_cast<std::size_t>(px(12.0F * scale));  // a gap in a roof (a window, a few pixels)
     const auto ground = static_cast<std::uint32_t>(px(24.0F));      // the rows of the plate at the foot
@@ -462,6 +485,19 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
         }
     }
     const auto opaque = [&](std::size_t p) { return rgba[p * 4 + 3] != 0; };
+    std::vector<std::uint32_t> run_width(n, 0);  // the opaque run in its row each pixel is part of
+    for (std::uint32_t y = 0; y < height; ++y) {
+        const std::size_t row = std::size_t{y} * width;
+        for (std::uint32_t x = 0; x < width;) {
+            std::uint32_t end = x;
+            while (end < width && opaque(row + end)) {
+                ++end;
+            }
+            std::fill(run_width.begin() + static_cast<std::ptrdiff_t>(row + x),
+                      run_width.begin() + static_cast<std::ptrdiff_t>(row + end), end - x);
+            x = end + 1;
+        }
+    }
     // The colour around each pixel and what roof it is of.
     for (std::vector<float>& c : channel) {
         c = around(c, rgba, width, height, 2U);
@@ -525,12 +561,17 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
     // The others: from where they meet the sky down over the colour of the roof there, as far as it
     // goes on smoothly, thinning towards the depth of their kind.
     for (const std::uint8_t colour : {kSlate, kBlue, kShingles}) {
-        const float most = colour == kShingles ? wood : deep;
+        const auto most = [&](std::size_t q) {
+            if (colour != kShingles) {
+                return deep;
+            }
+            return static_cast<float>(run_width[q]) < stake ? std::min(wood, tip) : wood;
+        };
         const float thin = colour == kShingles ? wood_fade : fade;
         // Blue runs from white to dark blue, wood from light to shade: only slate keeps to one colour.
         const float range = colour == kSlate ? kRange : 1.0F;
         const auto is = [&](std::size_t q) {
-            return (colours[q] & colour) != 0 && static_cast<float>(depth[q]) <= most;
+            return (colours[q] & colour) != 0 && static_cast<float>(depth[q]) <= most(q);
         };
         const auto seed = [&](std::size_t q) {
             return is(q) && static_cast<float>(depth[q]) <= sky && (colour != kBlue || blue_seeds[q] != 0);
@@ -559,7 +600,7 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
                 return is(q) && !apart(from, q, kStep) && !apart(p, q, range);
             });
             for (const std::size_t q : patch) {
-                roof[q] = std::max(roof[q], std::clamp((most - static_cast<float>(depth[q])) / thin, 0.0F, 1.0F));
+                roof[q] = std::max(roof[q], std::clamp((most(q) - static_cast<float>(depth[q])) / thin, 0.0F, 1.0F));
             }
         }
     }
@@ -608,13 +649,15 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
 
 SeasonSource::SeasonSource(const SpriteSource& source, Season season, std::vector<bool> nature,
                            const std::vector<bool>& ground, std::vector<bool> forest, std::uint32_t zoom,
-                           std::vector<bool> docks, std::vector<Leaves> leaves)
+                           std::vector<bool> bare, std::vector<bool> walls, std::vector<Leaves> leaves)
     : m_source(source),
       m_season(season),
       m_zoom(zoom),
       m_nature(std::move(nature)),
       m_forest(std::move(forest)),
-      m_docks(std::move(docks)),
+      m_ground(ground),
+      m_bare(std::move(bare)),
+      m_walls(std::move(walls)),
       m_leaves(std::move(leaves)) {
     std::vector<std::uint8_t> rgba;
     for (std::uint32_t i = 0; i < ground.size() && i < source.count(); ++i) {
@@ -625,9 +668,10 @@ SeasonSource::SeasonSource(const SpriteSource& source, Season season, std::vecto
             const assets::Rgba c{rgba[p], rgba[p + 1], rgba[p + 2], 255};
             // Only the clearly coloured greens: slate, green-grey walls and paving share the
             // meadow's greyish ones. Its dark greens (the verges at roads and yards) apart: slate
-            // and walls have some of them too, so they change only beside the bright ones.
+            // and walls have some of them too, so they change only beside the bright ones. Not
+            // its yellows: clay walls and a forge's fire share them.
             const Hsv h = to_hsv(c);
-            if (rgba[p + 3] != 0 && h.s > 0.3F && meadow_weight(h) > 0.0F) {
+            if (rgba[p + 3] != 0 && h.s > 0.3F && h.h >= kGrassHue && meadow_weight(h) > 0.0F) {
                 (h.v > 0.35F ? m_grass : m_dark_grass).push_back(rgb_key(c));
             }
         }
@@ -652,9 +696,8 @@ bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) cons
         std::uint32_t height = 0;
         m_source.size(i, width, height);
         if (std::size_t{width} * height * 4 == rgba.size()) {
-            const bool dock = i < m_docks.size() && m_docks[i];
-            if (!dock) {  // the docks' snow is in their pictures of their own (DockSnowSource)
-                snow_on_roofs(rgba, width, height, m_zoom);
+            if (!(i < m_bare.size() && m_bare[i])) {
+                snow_on_roofs(rgba, width, height, m_zoom, i < m_walls.size() && m_walls[i]);
             }
         }
     }
@@ -665,6 +708,7 @@ void SeasonSource::colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba
     const bool nature = i < m_nature.size() && m_nature[i];
     const bool forest = i < m_forest.size() && m_forest[i];
     const Leaves turns = i < m_leaves.size() ? m_leaves[i] : Leaves::Green;
+    const bool plain = i < m_ground.size() && m_ground[i];
     if (!nature && m_grass.empty()) {
         return;  // no grass known: buildings and roads keep their colours
     }
@@ -765,9 +809,10 @@ void SeasonSource::colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba
         } else if (seed[p] > 0.0F) {  // the grass, if not a few pixels in a dark roof
             covered[p] = std::min(std::clamp((patch[p] - 0.3F) / 0.2F, 0.0F, 1.0F),
                                   std::clamp((near[p] - 0.1F) / 0.15F, 0.0F, 1.0F));
-        } else if (dark[p] > 0.0F) {  // its shade and verges
-            covered[p] = std::min(std::clamp((patch[p] - 0.3F) / 0.2F, 0.0F, 1.0F),
-                                  std::clamp((near[p] - 0.15F) / 0.15F, 0.0F, 1.0F));
+        } else if (dark[p] > 0.0F) {  // its shade and verges, or a patch of grass all in shade
+            covered[p] = std::max(std::min(std::clamp((patch[p] - 0.3F) / 0.2F, 0.0F, 1.0F),
+                                           std::clamp((near[p] - 0.15F) / 0.15F, 0.0F, 1.0F)),
+                                  std::clamp((patch[p] - 0.8F) / 0.15F, 0.0F, 1.0F));
         }
     }
     if (!nature && m_season == Season::Autumn) {
@@ -803,7 +848,17 @@ void SeasonSource::colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba
         float t = filled[p] >= 0.6F ? std::max(covered[p], filled[p]) : covered[p];
         const assets::Rgba c = colour(p);
         const Hsv h = to_hsv(c);
-        if (forest && m_season == Season::Winter) {
+        const auto x = static_cast<float>(p % width) + 0.5F;
+        const auto y = static_cast<float>(p / width) + 0.5F;
+        const float half = static_cast<float>(width) / 2.0F;  // the tile's diamond at the sprite's foot
+        const bool on_ground =
+            std::fabs(x - half) / half + std::fabs(y - static_cast<float>(height) + half / 2.0F) / (half / 2.0F) <=
+            1.0F;
+        if (plain && m_season == Season::Winter) {
+            // The plain ground lies evenly under snow, its sand too (else the same patches of
+            // it showed on every tile); what stands on it (a cactus, a rock) as a tree does.
+            t = on_ground ? 1.0F : std::min(t, 0.45F + 0.55F * std::clamp((h.v - 0.2F) / 0.25F, 0.0F, 1.0F));
+        } else if (forest && m_season == Season::Winter) {
             // The dark branches and trunks show through the snow, so a tree is not wholly white.
             t = std::min(t, 0.45F + 0.55F * std::clamp((h.v - 0.2F) / 0.25F, 0.0F, 1.0F));
         }
@@ -889,6 +944,28 @@ DockSnowTable DockSnowSource::table(std::uint32_t base) const {
         out.first.emplace(m_docks[k], base + static_cast<std::uint32_t>(k) * kDockVariants);
     }
     return out;
+}
+
+SouthWinterSource::SouthWinterSource(const SpriteSource& summer, std::vector<bool> nature)
+    : m_summer(summer), m_nature(std::move(nature)) {}
+
+bool SouthWinterSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const {
+    if (!m_summer.pixels(i, rgba)) {
+        return false;
+    }
+    if (i < m_nature.size() && m_nature[i]) {  // the water as cold as the sea around (greens keep theirs)
+        for (std::size_t p = 0; p * 4 + 3 < rgba.size(); ++p) {
+            if (rgba[p * 4 + 3] == 0) {
+                continue;
+            }
+            const assets::Rgba c = to_rgba(
+                cold_water(to_hsv(assets::Rgba{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], 255}), 1.0F), 255);
+            rgba[p * 4] = c.r;
+            rgba[p * 4 + 1] = c.g;
+            rgba[p * 4 + 2] = c.b;
+        }
+    }
+    return true;
 }
 
 void dock_snow_commands(std::span<DrawCommand> map, const DockSnowTable& table) {

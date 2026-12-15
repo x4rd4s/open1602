@@ -570,6 +570,7 @@ bool Engine::set_character(PlayerId player, std::uint8_t character) {
         if (p.player == player && !p.pirates) {
             p.strategy.character = character;
             if (character != character::kAggressor) {
+                p.strategy.raid = false;
                 p.strategy.appeased.clear();  // only the aggressor is appeased (war_plan)
             }
             return true;
@@ -1510,6 +1511,16 @@ std::uint16_t ComputerPlayers::state_version() const noexcept {
     // Without public buildings of a kind of their own past the 19th bit the state fits version 5, and
     // a game writes the bytes it wrote before.
     constexpr std::uint64_t kNarrow = 0xFFFFFFFFU;
+    if (std::ranges::any_of(m_state->players, [](const auto& p) { return p.strategy.raid_until_ms != 0; })) {
+        return static_cast<std::uint16_t>(ai::kStateWithRaidDeadline);
+    }
+    for (const ai::AiPlayer& p : m_state->players) {
+        if (p.strategy.raid || std::ranges::any_of(p.ships, [](const ai::ShipNote& n) {
+                return n.mission == ai::kMissionStage || n.mission == ai::kMissionSurprise;
+            })) {
+            return static_cast<std::uint16_t>(ai::kStateWithRaid);
+        }
+    }
     for (const ai::AiPlayer& p : m_state->players) {
         if (!p.strategy.appeased.empty()) {
             return static_cast<std::uint16_t>(ai::kStateWithAppeasement);

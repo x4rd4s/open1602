@@ -5,7 +5,9 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 
+#include "o1602/assets/building_looks.hpp"
 #include "o1602/render/seasons.hpp"
 #include "o1602/render/world_renderer.hpp"
 
@@ -185,6 +187,10 @@ std::vector<std::uint16_t> find_windows(std::span<const std::uint8_t> rgba, std:
         if (around == 0 || static_cast<float>(wall) < rules.min_wall_share * static_cast<float>(around)) {
             continue;  // in a shadow or among more dark pixels: no window
         }
+        if (!sunlit && static_cast<float>(wall) < rules.full_wall_share * static_cast<float>(around) &&
+            static_cast<float>(black) < rules.min_black_share * static_cast<float>(pane.size())) {
+            continue;  // a dark gap at a roof's edge, half in the wall
+        }
         ++count;
         for (const std::size_t p : pane) {
             out[p] = count;
@@ -263,22 +269,103 @@ std::vector<std::uint16_t> shrink_windows(const std::vector<std::uint16_t>& ids,
 constexpr std::uint32_t kHalo = 6;
 /// Opacity of the glow right beside a pane; it fades with the square of the distance.
 constexpr float kHaloAlpha = 120.0F;
+/// How much brighter (0..255, the brightest channel) a pane of the resting picture is painted on
+/// average in a working one to count as lit.
+constexpr std::uint32_t kPaintedLift = 64;
+/// Warm neighbours (of 8) a pixel that glows at work needs: single specks stay dark.
+constexpr int kGlowNear = 3;
+/// Opacity of the fire's glow in its middle (FireGlowSource).
+constexpr float kFireGlowAlpha = 220.0F;
 /// Share of the panes lit in each picture.
 constexpr std::array<float, kWindowVariants> kLitShare{0.55F, 0.75F, 0.9F};
 /// The night_glow by which every window is lit; the first light up at 1.
 constexpr std::uint32_t kLastLit = 200;
 
+/// The panes `ids` (count `panes`) found in the resting picture `rest` that the working picture
+/// `work` of the same size paints lit, numbered anew; `panes` becomes their count.
+std::vector<std::uint16_t> painted_panes(const std::vector<std::uint16_t>& ids, std::uint16_t& panes,
+                                         std::span<const std::uint8_t> rest, std::span<const std::uint8_t> work) {
+    std::vector<std::uint64_t> lift(std::size_t{panes} + 1, 0);
+    std::vector<std::uint64_t> size(std::size_t{panes} + 1, 0);
+    const auto value = [](std::span<const std::uint8_t> rgba, std::size_t p) -> std::uint32_t {
+        return std::max({rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2]});
+    };
+    for (std::size_t p = 0; p < ids.size(); ++p) {
+        if (ids[p] != 0) {
+            lift[ids[p]] += value(work, p) > value(rest, p) ? value(work, p) - value(rest, p) : 0U;
+            ++size[ids[p]];
+        }
+    }
+    std::vector<std::uint16_t> renumber(std::size_t{panes} + 1, 0);
+    panes = 0;
+    for (std::size_t k = 1; k < renumber.size(); ++k) {
+        if (lift[k] >= kPaintedLift * size[k]) {
+            renumber[k] = ++panes;
+        }
+    }
+    std::vector<std::uint16_t> out(ids.size());
+    std::transform(ids.begin(), ids.end(), out.begin(), [&](std::uint16_t id) { return renumber[id]; });
+    return out;
+}
+
+/// Marks in `ids` (width `width`) as one new pane the pixels outside the panes that the working
+/// picture `work` paints warm and lit where the resting picture `rest` is dark, like an open forge.
+/// Returns that pane's id, 0 if there are none.
+std::uint16_t add_work_glow(std::vector<std::uint16_t>& ids, std::uint16_t& panes, std::uint32_t width,
+                            std::span<const std::uint8_t> rest, std::span<const std::uint8_t> work) {
+    const std::size_t n = ids.size();
+    std::vector<std::uint8_t> warm(n, 0);
+    for (std::size_t p = 0; p < n; ++p) {
+        if (ids[p] != 0) {
+            continue;
+        }
+        const Pixel was = pixel_at(rest, p);
+        const Pixel is = pixel_at(work, p);
+        const auto value = [](std::span<const std::uint8_t> rgba, std::size_t q) -> std::uint32_t {
+            return std::max({rgba[q * 4], rgba[q * 4 + 1], rgba[q * 4 + 2]});
+        };
+        warm[p] = was.opaque && is.opaque && value(work, p) >= value(rest, p) + kPaintedLift &&
+                  in_hue(is, 15.0F, 65.0F) && is.s >= 0.4F && is.v >= 0.6F;
+    }
+    const std::size_t height = width == 0 ? 0 : n / width;
+    std::vector<std::size_t> glowing;
+    for (std::size_t y = 0; y < height; ++y) {
+        for (std::size_t x = 0; x < width; ++x) {
+            if (warm[y * width + x] == 0) {
+                continue;
+            }
+            int near = 0;
+            for (std::size_t yy = y > 0 ? y - 1 : 0; yy <= std::min(y + 1, height - 1); ++yy) {
+                for (std::size_t xx = x > 0 ? x - 1 : 0; xx <= std::min<std::size_t>(x + 1, width - 1); ++xx) {
+                    near += warm[yy * width + xx];
+                }
+            }
+            if (near >= kGlowNear + 1) {  // counts the pixel itself
+                glowing.push_back(y * width + x);
+            }
+        }
+    }
+    if (glowing.empty() || panes == 0xFFFE) {
+        return 0;
+    }
+    const std::uint16_t glow = ++panes;
+    for (const std::size_t p : glowing) {
+        ids[p] = glow;
+    }
+    return glow;
+}
+
 }  // namespace
 
 WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& lit, const Ranges& dark_glass,
-                                     const WindowRules& rules, const SpriteSource* large, std::uint32_t scale) {
+                                     const WindowRules& rules, const SpriteSource* large, std::uint32_t scale,
+                                     const RestFrames& painted) {
     if (large == nullptr || scale < 2 || scale > 4) {  // the zoom levels are 2 and 4 times smaller
         large = &terrain;
         scale = 1;
     }
     m_halo = (kHalo + scale - 1) / scale;
-    WindowRules dark_rules = rules;
-    dark_rules.blue_glass = false;
+    const WindowRules dark_rules = dark_glass_rules(rules);
     const auto in = [](const Ranges& ranges, std::uint32_t sprite) {
         return std::any_of(ranges.begin(), ranges.end(), [&](const auto& r) {
             return sprite >= r.first && std::uint64_t{sprite} < std::uint64_t{r.first} + r.second;
@@ -286,6 +373,7 @@ WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& 
     };
     std::vector<std::uint8_t> rgba;
     std::vector<std::uint8_t> large_rgba;
+    std::vector<std::uint8_t> rest_rgba;
     for (const auto& [first, n] : lit) {
         for (std::uint64_t i = first; i < std::uint64_t{first} + n && i < terrain.count(); ++i) {
             const auto sprite = static_cast<std::uint32_t>(i);
@@ -307,8 +395,25 @@ WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& 
                 }
             }
             std::uint16_t panes = 0;
+            const std::span<const std::uint8_t> found_in = scale > 1 ? large_rgba : rgba;
             const WindowRules& r = in(dark_glass, sprite) ? dark_rules : rules;
-            auto ids = find_windows(scale > 1 ? large_rgba : rgba, lw, lh, r, panes);
+            std::vector<std::uint16_t> ids;
+            bool at_work = false;
+            // A workshop at work paints the panes of its resting picture lit: those shine.
+            if (const auto rest = painted.find(sprite); rest != painted.end() && rest->second < large->count()) {
+                std::uint32_t rw = 0;
+                std::uint32_t rh = 0;
+                large->size(rest->second, rw, rh);
+                at_work = rw == lw && rh == lh && large->pixels(rest->second, rest_rgba);
+                if (at_work) {
+                    ids = painted_panes(find_windows(rest_rgba, lw, lh, r, panes), panes, rest_rgba, found_in);
+                }
+            }
+            const bool lit_by_picture = panes != 0;
+            if (!lit_by_picture) {
+                ids = find_windows(found_in, lw, lh, r, panes);
+            }
+            const std::uint16_t glow = at_work ? add_work_glow(ids, panes, lw, rest_rgba, found_in) : 0;
             if (panes == 0) {
                 continue;
             }
@@ -339,6 +444,8 @@ WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& 
             box.width = std::min(x1 + m_halo, w - 1) - box.x + 1;
             box.height = std::min(y1 + m_halo, h - 1) - box.y + 1;
             box.sprite_height = h;
+            box.painted = lit_by_picture;
+            box.glow = glow != 0 ? static_cast<std::uint16_t>(glow + 1) : 0;
             box.cells.resize(std::size_t{box.width} * box.height);
             for (std::uint32_t y = 0; y < box.height; ++y) {
                 for (std::uint32_t x = 0; x < box.width; ++x) {
@@ -371,6 +478,9 @@ bool WindowLightSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba)
     const auto lit = [&](std::uint16_t cell) {
         if (cell < 2) {
             return false;
+        }
+        if (box.painted || cell == box.glow) {
+            return true;  // the picture shows them all lit
         }
         const std::uint32_t h = mix(box.sprite * 2654435761U ^ (cell * 40503U) ^ (variant * 0x9e3779b9U));
         return static_cast<float>(h >> 8U) / static_cast<float>(1U << 24U) < kLitShare[variant];
@@ -418,29 +528,87 @@ WindowLightTable WindowLightSource::table(std::uint32_t base) const {
     WindowLightTable out;
     for (std::size_t k = 0; k < m_boxes.size(); ++k) {
         const Box& b = m_boxes[k];
-        out.emplace(
-            b.sprite,
-            WindowLight{base + static_cast<std::uint32_t>(k) * kWindowVariants, static_cast<std::int32_t>(b.x),
-                        static_cast<std::int32_t>(b.y + b.height) - static_cast<std::int32_t>(b.sprite_height)});
+        out.emplace(b.sprite,
+                    WindowLight{base + static_cast<std::uint32_t>(k) * kWindowVariants, static_cast<std::int32_t>(b.x),
+                                static_cast<std::int32_t>(b.y + b.height) - static_cast<std::int32_t>(b.sprite_height),
+                                b.painted || b.glow != 0});
     }
     return out;
 }
 
-void window_light_commands(std::span<const DrawCommand> map, const WindowLightTable& table, std::uint8_t glow,
-                           Zoom zoom, std::vector<DrawCommand>& out) {
+void FireGlowSource::size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const {
+    width = i == 0 ? m_width : 0;
+    height = i == 0 ? m_width * 2 / 3 : 0;
+}
+
+bool FireGlowSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const {
+    std::uint32_t w = 0;
+    std::uint32_t h = 0;
+    size(i, w, h);
+    if (w == 0) {
+        return false;
+    }
+    rgba.assign(std::size_t{w} * h * 4, 0);
+    for (std::uint32_t y = 0; y < h; ++y) {
+        for (std::uint32_t x = 0; x < w; ++x) {
+            const float dx = (static_cast<float>(x) + 0.5F) / static_cast<float>(w) * 2.0F - 1.0F;
+            const float dy = (static_cast<float>(y) + 0.5F) / static_cast<float>(h) * 2.0F - 1.0F;
+            const float fade = 1.0F - std::sqrt(dx * dx + dy * dy);
+            if (fade <= 0.0F) {
+                continue;
+            }
+            std::uint8_t* out = &rgba[(std::size_t{y} * w + x) * 4];
+            out[0] = 255;
+            out[1] = 150;
+            out[2] = 60;
+            out[3] = static_cast<std::uint8_t>(std::lround(kFireGlowAlpha * fade * fade));
+        }
+    }
+    return true;
+}
+
+void window_light_commands(std::span<const DrawCommand> map, const WindowLightTable& table,
+                           std::optional<std::uint32_t> fire_glow, const SpriteAtlas& atlas, assets::Rgba light,
+                           std::uint8_t glow, Zoom zoom, std::vector<DrawCommand>& out) {
+    out.clear();
+    if (glow == 0) {
+        return;
+    }
     // The place on the smallest zoom level's grid: the same at every zoom level.
     const int to_small = 2 - static_cast<int>(zoom);
-    out.clear();
-    for (const DrawCommand& c : map) {
-        if (c.overlay() || c.mode == DrawCommand::Mode::Shadow) {
+    const std::uint8_t strength = window_light_strength(glow);
+    // What shines, with the index of the command it is drawn after.
+    std::vector<std::pair<std::size_t, DrawCommand>> lights;
+    for (std::size_t i = 0; i < map.size(); ++i) {
+        const DrawCommand& c = map[i];
+        if (c.overlay() || (c.mode != DrawCommand::Mode::Normal && c.mode != DrawCommand::Mode::Dimmed)) {
             continue;
         }
-        DrawCommand shape = c;
-        shape.mode = DrawCommand::Mode::Shadow;
-        const bool see_through = c.mode == DrawCommand::Mode::Translucent || c.mode == DrawCommand::Mode::Tinted;
-        shape.tint = assets::Rgba{0, 0, 0, see_through ? c.tint.a : std::uint8_t{255}};
-        out.push_back(shape);
-        if (c.mode != DrawCommand::Mode::Normal && c.mode != DrawCommand::Mode::Dimmed) {
+        if (c.self_lit != 0) {
+            // The sprite again with what the night took from it, so it adds up to its day's colours;
+            // against the strength the whole light is drawn with.
+            const auto back = [&](std::uint8_t l) {
+                return static_cast<std::uint8_t>(std::min<std::uint32_t>(255, (255U - l) * c.self_lit / strength));
+            };
+            const AtlasRect& r = atlas.rect(c.sprite);
+            if (c.self_lit == 255 && fire_glow && !r.empty()) {
+                // The glow round the flames' foot, on the building and the ground, brighter and weaker
+                // from frame to frame.
+                const AtlasRect& g = atlas.rect(*fire_glow);
+                DrawCommand around = c;
+                around.mode = DrawCommand::Mode::Dimmed;
+                around.cut_bottom = 0;
+                around.sprite = *fire_glow;
+                around.x = c.x + (r.width - g.width) / 2;
+                around.y = c.y + g.height / 2;
+                const auto flicker = static_cast<std::uint8_t>(200U + mix(c.sprite) % 56U);
+                around.tint = assets::Rgba{flicker, flicker, flicker, 255};
+                lights.emplace_back(i, around);
+            }
+            DrawCommand lit = c;
+            lit.mode = DrawCommand::Mode::Dimmed;
+            lit.tint = assets::Rgba{back(light.r), back(light.g), back(light.b), 255};
+            lights.emplace_back(i, lit);
             continue;
         }
         const auto it = table.find(c.sprite);
@@ -449,16 +617,80 @@ void window_light_commands(std::span<const DrawCommand> map, const WindowLightTa
         }
         const std::uint32_t place = mix(static_cast<std::uint32_t>(c.x >> to_small) * 73856093U ^
                                         static_cast<std::uint32_t>(c.y >> to_small) * 19349663U);
-        if (glow < 1 + (place >> 8U) % kLastLit) {
+        if (!it->second.always && glow < 1 + (place >> 8U) % kLastLit) {
             continue;  // not lit yet in the evening, or out already in the morning
         }
-        DrawCommand light = c;
-        light.mode = DrawCommand::Mode::Normal;
-        light.cut_bottom = 0;
-        light.sprite = it->second.first + place % kWindowVariants;
-        light.x = c.x + it->second.dx;
-        light.y = c.y + it->second.dy;
-        out.push_back(light);
+        DrawCommand lit = c;
+        lit.mode = DrawCommand::Mode::Normal;
+        lit.cut_bottom = 0;
+        lit.sprite = it->second.first + place % kWindowVariants;
+        lit.x = c.x + it->second.dx;
+        lit.y = c.y + it->second.dy;
+        lights.emplace_back(i, lit);
+    }
+    if (lights.empty()) {
+        return;
+    }
+    // The canvas is black: a sprite's black shape matters only over a light drawn before it. A
+    // coarse grid over the lights marks where they are.
+    constexpr std::int32_t kCell = 16;
+    std::int32_t left = INT32_MAX;
+    std::int32_t top = INT32_MAX;
+    std::int32_t right = INT32_MIN;
+    std::int32_t bottom = INT32_MIN;
+    for (const auto& [i, c] : lights) {
+        const AtlasRect& r = atlas.rect(c.sprite);
+        left = std::min(left, c.x);
+        top = std::min(top, c.y - r.height);
+        right = std::max(right, c.x + r.width);
+        bottom = std::max(bottom, c.y);
+    }
+    const std::int32_t columns = (right - left) / kCell + 1;
+    const std::int32_t rows = (bottom - top) / kCell + 1;
+    std::vector<std::uint8_t> lit_cells(static_cast<std::size_t>(columns) * static_cast<std::size_t>(rows), 0);
+    // Calls `f` on every cell of the box (x0, y0) .. (x1, y1) inside the grid until it returns true.
+    const auto any_cell = [&](std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1, auto&& f) {
+        if (x1 < left || y1 < top || x0 > right || y0 > bottom) {
+            return false;
+        }
+        const std::int32_t cx0 = (std::max(x0, left) - left) / kCell;
+        const std::int32_t cy0 = (std::max(y0, top) - top) / kCell;
+        const std::int32_t cx1 = (std::min(x1, right) - left) / kCell;
+        const std::int32_t cy1 = (std::min(y1, bottom) - top) / kCell;
+        for (std::int32_t cy = cy0; cy <= cy1; ++cy) {
+            for (std::int32_t cx = cx0; cx <= cx1; ++cx) {
+                if (f(lit_cells[static_cast<std::size_t>(cy) * static_cast<std::size_t>(columns) +
+                                static_cast<std::size_t>(cx)])) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    std::size_t next = 0;
+    for (std::size_t i = lights.front().first; i < map.size(); ++i) {
+        const DrawCommand& c = map[i];
+        if (!c.overlay() && c.mode != DrawCommand::Mode::Shadow) {
+            const AtlasRect& r = atlas.rect(c.sprite);
+            if (!r.empty() &&
+                any_cell(c.x, c.y - r.height, c.x + r.width, c.y, [](std::uint8_t cell) { return cell != 0; })) {
+                DrawCommand shape = c;
+                shape.mode = DrawCommand::Mode::Shadow;
+                const bool see_through =
+                    c.mode == DrawCommand::Mode::Translucent || c.mode == DrawCommand::Mode::Tinted;
+                shape.tint = assets::Rgba{0, 0, 0, see_through ? c.tint.a : std::uint8_t{255}};
+                out.push_back(shape);
+            }
+        }
+        for (; next < lights.size() && lights[next].first == i; ++next) {
+            const DrawCommand& l = lights[next].second;
+            const AtlasRect& r = atlas.rect(l.sprite);
+            any_cell(l.x, l.y - r.height, l.x + r.width, l.y, [](std::uint8_t& cell) {
+                cell = 1;
+                return false;
+            });
+            out.push_back(l);
+        }
     }
 }
 
@@ -468,8 +700,32 @@ std::vector<std::pair<std::uint32_t, std::uint32_t>> lit_sprites(const assets::B
 
 std::vector<std::pair<std::uint32_t, std::uint32_t>> dark_glass_sprites(const assets::BuildingTable& buildings) {
     return building_sprite_ranges(buildings, [](const assets::BuildingType& b) {
-        return lit_at_night(b) && (b.prod_kind == assets::prod::kMarket || b.prod_kind == assets::prod::kTower);
+        return lit_at_night(b) && (b.prod_kind == assets::prod::kMarket || b.prod_kind == assets::prod::kTower ||
+                                   b.prod_kind == assets::prod::kWorkshop);
     });
+}
+
+RestFrames painted_light_sprites(const assets::BuildingTable& buildings) {
+    RestFrames out;
+    for (const assets::BuildingType& b : buildings.types()) {
+        if (!lit_at_night(b) || b.prod_kind != assets::prod::kWorkshop || b.anim_count < 2 || b.anim_add == 0 ||
+            assets::building_sprite_count(b) > 0x10000U) {  // no real workshop has so many sprites
+            continue;
+        }
+        for (std::uint32_t f = 1; f < b.anim_count; ++f) {
+            for (std::uint32_t k = 0; k < b.anim_add; ++k) {
+                out.emplace(b.gfx + f * b.anim_add + k, b.gfx + k);
+            }
+        }
+    }
+    return out;
+}
+
+WindowRules dark_glass_rules(WindowRules rules) noexcept {
+    rules.blue_glass = false;
+    rules.full_wall_share = 0.96F;
+    rules.min_area = 6;
+    return rules;
 }
 
 }  // namespace o1602::render

@@ -697,6 +697,8 @@ void MapViewer::start_preloading() {
         options.forest_sprites = render::forest_sprites(m_buildings);
         options.autumn_trees = render::autumn_trees(m_buildings);
         options.dock_sprites = render::dock_sprites(m_buildings);
+        options.road_sprites = render::road_sprites(m_buildings);
+        options.wall_sprites = render::wall_sprites(m_buildings);
     }
     options.package_images = m_package_images;
     options.sprite_redirects = m_sprite_redirects;
@@ -705,6 +707,7 @@ void MapViewer::start_preloading() {
     if (m_app_settings.display.day_night) {
         options.lit_sprites = render::lit_sprites(m_buildings);
         options.dark_glass_sprites = render::dark_glass_sprites(m_buildings);
+        options.painted_light_sprites = render::painted_light_sprites(m_buildings);
     }
     // The thread works on its own copies: nothing it reads changes under it.
     m_preloader = std::make_unique<render::GraphicsPreloader>(
@@ -1558,6 +1561,7 @@ render::WorldLayers MapViewer::world_layers(const ZoomGraphics& graphics) const 
     layers.production_phases = &m_production_phases;
     layers.ship_smoke = &m_combat.ship_smoke();
     layers.dither = graphics.graphics.dither.sheets.empty() ? nullptr : &graphics.graphics.dither;
+    layers.south = graphics.graphics.south;
     return layers;
 }
 
@@ -2607,9 +2611,10 @@ void MapViewer::draw_window_lights(ZoomGraphics& graphics) {
     if (glow == 0) {
         return;
     }
-    render::window_light_commands(m_commands, graphics.graphics.window_lights, glow, m_camera.view().zoom,
-                                  m_light_commands);
-    if (m_light_canvas->begin(m_map_plan)) {
+    render::window_light_commands(m_commands, graphics.graphics.window_lights, graphics.graphics.fire_glow,
+                                  graphics.graphics.atlas, render::day_light(day_light_time()), glow,
+                                  m_camera.view().zoom, m_light_commands);
+    if (!m_light_commands.empty() && m_light_canvas->begin(m_map_plan)) {
         graphics.renderer->draw(m_light_commands, m_map_origin_x, m_map_origin_y, m_map_scale);
         m_light_canvas->end_added(render::window_light_strength(glow));
     }

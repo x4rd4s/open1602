@@ -105,7 +105,7 @@ std::uint8_t MapVeil::brightness(const sim::World& world, std::uint32_t x, std::
     const int own = m_vision->sight(world, m_player, x, y);
     std::uint8_t b = kLevel[static_cast<std::size_t>(own)];
     if (own > 0 && !m_waves.empty()) {
-        if (const std::uint16_t island = world.cell(x, y).island;
+        if (const std::uint16_t island = m_vision->shore_island(world, x, y);
             island != sim::World::kSea && !m_vision->sighted(m_player, x, y)) {
             b = std::min(b, std::max(wave(island, x, y), kWaveDark));
         }

@@ -1295,6 +1295,51 @@ TEST_CASE("ai: a computer arming for a war still arms after the game is loaded (
     CHECK(s.computers().state_version() < sim::ai::kStateWithArming);
 }
 
+TEST_CASE("ai: an aggressor's raid survives saving (version 23), a game without one keeps its version") {
+    Game g;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    run(s, 8'000);
+    CHECK(s.computers().state_version() < sim::ai::kStateWithRaid);
+    sim::ai::State state;
+    {
+        const std::vector<std::uint8_t> now = saved(s.computers());
+        annokit::core::ByteReader in(now);
+        sim::StateIn reader(in);
+        sim::ai::Loader loader(reader, s.computers().state_version());
+        loader(state);
+        REQUIRE(reader.ok());
+    }
+    REQUIRE(!state.players.empty());
+    state.players[0].strategy.raid = true;
+    annokit::core::ByteWriter out;
+    sim::ai::Saver saver(out, sim::ai::kStateWithRaid);
+    saver(state);
+    const std::vector<std::uint8_t> bytes = out.take();
+    annokit::core::ByteReader in(bytes);
+    sim::ComputerPlayers computers(s);
+    REQUIRE(computers.load(in, sim::ai::kStateWithRaid));
+    CHECK(computers.state_version() == sim::ai::kStateWithRaid);
+    const std::vector<std::uint8_t> again = saved(computers);
+    CHECK(again == bytes);
+    annokit::core::ByteReader back(again);
+    sim::StateIn reader(back);
+    sim::ai::State loaded;
+    sim::ai::Loader loader(reader, computers.state_version());
+    loader(loaded);
+    REQUIRE(reader.ok());
+    CHECK(loaded.players[0].strategy.raid);
+    CHECK(loaded.players[0].strategy.raid_until_ms == 0);
+    loaded.players[0].strategy.raid_until_ms = 610'000;
+    annokit::core::ByteWriter timed;
+    sim::ai::Saver timed_saver(timed);
+    timed_saver(loaded);
+    const auto timed_bytes = timed.take();
+    annokit::core::ByteReader timed_in(timed_bytes);
+    REQUIRE(computers.load(timed_in, sim::ai::kStateWithRaidDeadline));
+    CHECK(computers.state_version() == sim::ai::kStateWithRaidDeadline);
+    CHECK(saved(computers) == timed_bytes);
+}
+
 TEST_CASE("ai: a computer's attacks without a landing survive saving (version 18), older states load") {
     Game g;
     sim::Simulation s(g.world, g.buildings, g.figures);
@@ -3661,14 +3706,31 @@ TEST_CASE("ai: a site's distance from the town zone") {
 TEST_CASE("ai: a computer's growing home city builds a castle, the original's only behind a human") {
     // The settlers' order asks for a castle alone; nobody is armed and the human has no city, so
     // the original's computer, which builds one only while it trails the leading human, never does.
-    const auto castles_built = [](bool rivals) {
+    enum class Castle { Normal, Fallback, Reserved, Disabled, Upkeep, Failed };
+    const auto castles_built = [](bool rivals, Castle mode = Castle::Normal) {
+        const bool priority = mode != Castle::Normal;
         Game g(true, 30000);
-        g.buildings = make_buildings(
+        std::string buildings =
             "  @Nummer: 13\n  Id: 20311\n  Kind: 14\n  Gfx: 100\n  Size: 3, 3\n"
             "  Objekt: HAUS_PRODTYP\n    Kind: 15\n    Maxware: 3\n  EndObj\n"
-            "  Objekt: HAUS_BAUKOST\n    Money: 500\n  EndObj\n");
+            "  Objekt: HAUS_BAUKOST\n    Money: 500\n  EndObj\n";
+        if (priority && mode != Castle::Failed) {
+            buildings +=
+                "  @Nummer: 14\n  Id: 20313\n  Kind: 14\n  Gfx: 110\n  Size: 3, 3\n"
+                "  Objekt: HAUS_PRODTYP\n    Kind: 15\n    Maxware: 3\n  EndObj\n"
+                "  Objekt: HAUS_BAUKOST\n    Money: 60000\n  EndObj\n";
+        }
+        g.buildings = make_buildings(buildings);
+        if (mode == Castle::Upkeep) {
+            g.buildings.by_id(20311)->running_cost = 100;
+        }
         g.buildings.by_id(kKontor)->ware = sim::ware::kAll;  // the castle goes near a Kontor or market
         sim::Balance balance;
+        if (mode == Castle::Disabled) {
+            balance.ai_castle_inhabitants = 0;
+        } else if (mode == Castle::Reserved) {
+            balance.ai_castle_reserve = 100000;
+        }
         balance.computer_orders.push_back(
             {sim::ComputerList::Settlers, {sim::ComputerNeed{sim::ComputerNeed::Kind::Castle}}});
         REQUIRE(sim::valid(balance));
@@ -3684,6 +3746,29 @@ TEST_CASE("ai: a computer's growing home city builds a castle, the original's on
         rules.bugs.classic_ai = !rivals;
         sim::Simulation s(g.world, g.buildings, g.figures, rules);
         found_city(g, s, 60'000);
+        if (priority) {
+            // No threat, and the ordinary first castle in the order is too expensive.
+            sim::ai::State state;
+            const auto bytes = saved(s.computers());
+            annokit::core::ByteReader in(bytes);
+            sim::StateIn reader(in);
+            sim::ai::Loader loader(reader, s.computers().state_version());
+            loader(state);
+            REQUIRE(reader.ok());
+            for (auto& player : state.players) {
+                player.strategy.character = sim::ai::character::kAggressor;
+                if (mode == Castle::Failed) {
+                    REQUIRE(!player.plans.empty());
+                    player.plans.front().slots[sim::ai::kSlotCastle].attempts = 1;
+                }
+            }
+            annokit::core::ByteWriter out;
+            sim::ai::Saver saver(out);
+            saver(state);
+            const auto changed = out.take();
+            annokit::core::ByteReader updated(changed);
+            REQUIRE(s.computers().load(updated, sim::ComputerPlayers::max_state_version()));
+        }
         sim::City* city = nullptr;
         for (const sim::City& c : g.world.cities()) {
             if (c.owner == kComputer) {
@@ -3705,13 +3790,24 @@ TEST_CASE("ai: a computer's growing home city builds a castle, the original's on
         };
         for (std::uint32_t t = 0; t < 900'000; t += 10'000) {
             // The pioneers' roads first, then past [computer_military] castle_inhabitants.
-            city->inhabitants.assign(1, t < 240'000 ? 10 : 400);
+            if (t == 540'000 && priority) {
+                CHECK(castles() == (mode == Castle::Fallback ? 1U : 0U));
+                if (mode == Castle::Upkeep) {
+                    g.buildings.by_id(20311)->running_cost = 0;
+                }
+            }
+            city->inhabitants.assign(1, t < 240'000 ? 10 : t < 540'000 ? 300 : 400);
             run(s, 10'000);
         }
         return castles();
     };
     CHECK(castles_built(true) == 1);  // a second castle only from 700 inhabitants
     CHECK(castles_built(false) == 0);
+    CHECK(castles_built(true, Castle::Fallback) == 1);
+    CHECK(castles_built(true, Castle::Reserved) == 0);
+    CHECK(castles_built(true, Castle::Disabled) == 0);
+    CHECK(castles_built(true, Castle::Upkeep) == 1);
+    CHECK(castles_built(true, Castle::Failed) == 1);
 }
 
 TEST_CASE("ai: an improved computer raises the taxes its content inhabitants bear, the original's never") {
@@ -4383,17 +4479,7 @@ TEST_CASE("ai: an improved computer keeps pressing a rival until it likes it, th
     }
 }
 
-TEST_CASE("ai: the aggressor attacks a near rival it does not like, first one about as strong, now and then") {
-    // A near rival with a mood below 30 (trade left out); a farther or liked (tribute) one is spared.
-    // Of several, first the one nearest to 90% of its strength.
-    CHECK(sim::ai::aggressor_target(0, true));
-    CHECK(sim::ai::aggressor_target(29, true));
-    CHECK(!sim::ai::aggressor_target(30, true));
-    CHECK(!sim::ai::aggressor_target(0, false));
-    // Ranked by strength: first a rival of 90 percent of its own, then the nearer to that.
-    CHECK(sim::ai::aggressor_rank(100, 90) > sim::ai::aggressor_rank(100, 100));
-    CHECK(sim::ai::aggressor_rank(100, 100) > sim::ai::aggressor_rank(100, 60));
-    CHECK(sim::ai::aggressor_rank(100, 80) == sim::ai::aggressor_rank(100, 100));
+TEST_CASE("ai: the aggressor rolls more often on higher difficulty") {
     // The war comes at one look of many, more often on harder levels, the same for the same game.
     const auto wars = [](std::uint8_t level) {
         std::uint32_t n = 0;
@@ -4404,10 +4490,12 @@ TEST_CASE("ai: the aggressor attacks a near rival it does not like, first one ab
     };
     const std::uint32_t easy = wars(0);
     const std::uint32_t hard = wars(3);
-    CHECK(easy > 700);  // 1 in 8: about 1000
-    CHECK(easy < 1300);
-    CHECK(hard > 2 * easy);  // 4 in 8: about 4000
-    CHECK(hard < 4600);
+    CHECK(easy > 1700);  // one in four
+    CHECK(easy < 2300);
+    CHECK(easy < wars(1));
+    CHECK(wars(1) < wars(2));
+    CHECK(wars(2) < hard);
+    CHECK(hard == 8000);
     CHECK(wars(3) == hard);
 }
 

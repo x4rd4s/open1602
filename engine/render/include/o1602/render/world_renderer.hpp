@@ -23,6 +23,7 @@
 #include "o1602/render/dither.hpp"
 #include "o1602/render/island_renderer.hpp"
 #include "o1602/render/map_veil.hpp"
+#include "o1602/render/seasons.hpp"
 #include "o1602/render/ship_trail.hpp"
 #include "o1602/render/sprite_atlas.hpp"
 #include "o1602/render/sprite_hit_mask.hpp"
@@ -121,7 +122,7 @@ struct BuildingFigure {
                                                                    const assets::BuildingTable& buildings,
                                                                    const assets::FigureTable& figures);
 /// Whether a building's windows are lit at night: houses, markets, Kontors, towers, public
-/// buildings and the castle, but not their ruins.
+/// buildings, the castle and the stone workshops of iron, tools and arms, but not their ruins.
 [[nodiscard]] bool lit_at_night(const assets::BuildingType& b) noexcept;
 /// The same for one island, appended to `out` (to bring a list up to date after building there).
 void collect_island_building_figures(const sim::World& world, const assets::BuildingTable& buildings,
@@ -423,6 +424,9 @@ struct WorldLayers {
     const SpriteTints* sprite_checker = nullptr;
     /// Cells a demolish preview took out of the map, drawn as their checker (GhostCells).
     const GhostCells* ghost_cells = nullptr;
+    /// Winter: the tiles of the southern islands drawn from their copy of the terrain without snow
+    /// (WorldGraphics::south).
+    SouthTerrain south;
     /// Flags, smoke and status icons of buildings (collect_building_figures). Smoke and icons need
     /// the atlas bases of their sheets (`sheet_base`) and follow the buildings' production state.
     const std::vector<BuildingFigure>* building_figures = nullptr;

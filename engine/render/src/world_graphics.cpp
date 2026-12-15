@@ -334,35 +334,40 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
         }
     }
     if (!options.lit_sprites.empty()) {
-        auto source = std::make_unique<WindowLightSource>(*pointers.front(), options.lit_sprites,
-                                                          options.dark_glass_sprites, WindowRules{}, large,
-                                                          large != nullptr ? 1U << static_cast<unsigned>(zoom) : 1U);
+        auto source = std::make_unique<WindowLightSource>(
+            *pointers.front(), options.lit_sprites, options.dark_glass_sprites, WindowRules{}, large,
+            large != nullptr ? 1U << static_cast<unsigned>(zoom) : 1U, options.painted_light_sprites);
         window_lights = source.get();
         sources.push_back(std::move(source));
         pointers.push_back(sources.back().get());
+        sources.push_back(std::make_unique<FireGlowSource>(zoom));
+        pointers.push_back(sources.back().get());
     }
     // The terrain in the colours of the season (Open1602); what is made from it above keeps its own.
+    const SpriteSource* summer = pointers.front();
+    const auto flags = [count = summer->count()](const std::vector<std::pair<std::uint32_t, std::uint32_t>>& ranges) {
+        std::vector<bool> out(count, false);
+        for (const auto& [first, n] : ranges) {
+            for (std::uint64_t i = first; i < std::uint64_t{first} + n && i < out.size(); ++i) {
+                out[i] = true;
+            }
+        }
+        return out;
+    };
     if (options.season != Season::Summer) {
-        const auto flags =
-            [count = pointers.front()->count()](const std::vector<std::pair<std::uint32_t, std::uint32_t>>& ranges) {
-                std::vector<bool> out(count, false);
-                for (const auto& [first, n] : ranges) {
-                    for (std::uint64_t i = first; i < std::uint64_t{first} + n && i < out.size(); ++i) {
-                        out[i] = true;
-                    }
-                }
-                return out;
-            };
-        std::vector<Leaves> leaves(pointers.front()->count(), Leaves::Green);
+        std::vector<Leaves> leaves(summer->count(), Leaves::Green);
         for (std::size_t k = 0; k < options.autumn_trees.size(); ++k) {
             const std::vector<bool> turns = flags(options.autumn_trees[k]);
             for (std::size_t i = 0; i < leaves.size(); ++i) {
                 leaves[i] = turns[i] ? static_cast<Leaves>(k + 1) : leaves[i];
             }
         }
+        // No snow on roofs: the docks (theirs is in pictures of their own) and the roads.
+        auto bare = options.road_sprites;
+        bare.insert(bare.end(), options.dock_sprites.begin(), options.dock_sprites.end());
         sources.push_back(std::make_unique<SeasonSource>(
             *pointers.front(), options.season, flags(options.nature_sprites), flags(options.ground_sprites),
-            flags(options.forest_sprites), static_cast<std::uint32_t>(zoom), flags(options.dock_sprites),
+            flags(options.forest_sprites), static_cast<std::uint32_t>(zoom), flags(bare), flags(options.wall_sprites),
             std::move(leaves)));
         pointers.front() = sources.back().get();
     }
@@ -376,13 +381,19 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
         sources.push_back(std::move(source));
         pointers.push_back(sources.back().get());
     }
+    // The southern islands' terrain in winter: summer's, with winter's water (no snow in the tropics).
+    const std::size_t south_source = pointers.size();
+    if (options.season == Season::Winter) {
+        sources.push_back(std::make_unique<SouthWinterSource>(*summer, flags(options.nature_sprites)));
+        pointers.push_back(sources.back().get());
+    }
     auto atlas = SpriteAtlas::build(
         std::span<const SpriteSource* const>(pointers), options.page_size, options.cancel,
         options.indexed_pages ? std::span<const assets::Rgba>(palette.colours()) : std::span<const assets::Rgba>());
     if (!atlas) {
         return atlas.error();
     }
-    WorldGraphics g{std::move(atlas).value(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}};
+    WorldGraphics g{std::move(atlas).value(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}};
     for (std::size_t i = 0; i < loaded.size(); ++i) {
         const auto k = static_cast<std::size_t>(loaded[i].id);
         g.base[k] = g.atlas.sheet_base(i);
@@ -446,9 +457,20 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
     g.season = options.season;
     if (window_lights != nullptr) {
         g.window_lights = window_lights->table(g.atlas.sheet_base(window_source));
+        g.fire_glow = g.atlas.sheet_base(window_source + 1);
     }
     if (dock_snow != nullptr) {
         g.dock_snow = dock_snow->table(g.atlas.sheet_base(dock_source));
+    }
+    if (south_source < pointers.size()) {
+        g.south = SouthTerrain{g.atlas.sheet_base(0), summer->count(), g.atlas.sheet_base(south_source)};
+        // The copies light their windows as the terrain does.
+        WindowLightTable lights = g.window_lights;
+        for (const auto& [sprite, light] : lights) {
+            if (const std::uint32_t copy = g.south.sprite(sprite); copy != sprite) {
+                g.window_lights.emplace(copy, light);
+            }
+        }
     }
     return g;
 }

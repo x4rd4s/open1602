@@ -94,6 +94,11 @@ std::uint8_t satisfaction_of(const City& city, const assets::ResidentClass& rc, 
     for (const assets::ResidentClass::Need& n : rc.needs) {
         sum += n.ware < city.supply.size() ? city.supply[n.ware].ratio : kFull;
     }
+    return satisfaction_for(sum, city, rc, tax_rate);
+}
+
+std::uint8_t satisfaction_for(std::uint64_t sum, const City& city, const assets::ResidentClass& rc,
+                              std::uint8_t tax_rate) {
     // Curve[tax'] * Prozent * goods / 128, the tax lowered by the bonus of a castle or
     // cathedral: tax' = (128 - bonus / 32) * tax / 128. The original goes below the curve for a bonus
     // above 4096 (S-038); Open1602 stops at 0.

@@ -74,8 +74,11 @@ int cmd_season_sheet(const Args& args) {
             leaves[i] = turns[i] ? static_cast<render::Leaves>(k + 1) : leaves[i];
         }
     }
+    auto bare = render::road_sprites(*buildings);  // no snow on roofs: the roads and the docks
+    bare.insert(bare.end(), docks.begin(), docks.end());
     const render::SeasonSource seasoned(source, season, nature, flags(render::ground_sprites(*buildings)),
-                                        flags(render::forest_sprites(*buildings)), zoom, flags(docks), leaves);
+                                        flags(render::forest_sprites(*buildings)), zoom, flags(bare),
+                                        flags(render::wall_sprites(*buildings)), leaves);
     const bool only_nature = args.flag("--nature");  // the nature's sprites instead (fields, forest, coast)
     const fs::path out_dir(args.positional[0]);
     std::error_code ec;

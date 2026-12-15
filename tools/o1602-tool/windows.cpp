@@ -54,8 +54,7 @@ int cmd_window_sheet(const Args& args) {
     }
     const render::SheetSource source(*sheet, *palette);
     render::WindowRules rules;
-    render::WindowRules dark_rules;
-    dark_rules.blue_glass = false;
+    const render::WindowRules dark_rules = render::dark_glass_rules(rules);
     const auto dark_glass = render::dark_glass_sprites(*buildings);
     const fs::path out_dir(args.positional[0]);
     std::error_code ec;

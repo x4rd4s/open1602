@@ -75,11 +75,17 @@ struct GraphicsOptions {
     std::array<std::vector<std::pair<std::uint32_t, std::uint32_t>>, 3> autumn_trees{};
     /// The docks among them (dock_sprites): in winter in pictures of their own (DockSnowSource).
     std::vector<std::pair<std::uint32_t, std::uint32_t>> dock_sprites{};
+    /// The roads and squares among them (road_sprites): no snow on roofs.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> road_sprites{};
+    /// The walls among them (wall_sprites): snow only on their tops.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> wall_sprites{};
     /// The sprites of the buildings lit at night (lit_sprites): their lit windows join the atlas
     /// (WorldGraphics::window_lights), found in the summer colours.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> lit_sprites{};
     /// Those of them whose blue is no glass (dark_glass_sprites).
     std::vector<std::pair<std::uint32_t, std::uint32_t>> dark_glass_sprites{};
+    /// Those of them that paint their windows lit while they work (painted_light_sprites).
+    RestFrames painted_light_sprites{};
 };
 
 struct WorldGraphics {
@@ -107,8 +113,12 @@ struct WorldGraphics {
     Season season = Season::Summer;
     /// The lit windows of the terrain sprites (GraphicsOptions::lit_sprites).
     WindowLightTable window_lights;
+    /// The fire's glow at night (FireGlowSource), with the lit windows.
+    std::optional<std::uint32_t> fire_glow;
     /// The docks' snowy pictures in winter (GraphicsOptions::dock_sprites), else empty.
     DockSnowTable dock_snow;
+    /// The southern islands' terrain without snow in winter (SouthWinterSource), else none.
+    SouthTerrain south;
 
     [[nodiscard]] std::optional<std::uint32_t> sheet_base(assets::FigureSheet sheet) const noexcept {
         return base[static_cast<std::size_t>(sheet)];

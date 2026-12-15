@@ -78,6 +78,15 @@ enum class Leaves : std::uint8_t { Green, Turn1, Turn2, Turn3 };
 /// The docks' (piers') sprites, in ranges like nature_sprites.
 [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> dock_sprites(const assets::BuildingTable& buildings);
 
+/// The roads' and squares' sprites, in ranges like nature_sprites: flat, so no snow on roofs (their
+/// kerbs share the colours of slate), only their verges' grass turns white.
+[[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> road_sprites(const assets::BuildingTable& buildings);
+
+/// The walls', palisades', gates', towers', bridges' and the natives' sprites, in ranges like
+/// nature_sprites: the faces of their stakes and planks share the colours of shingles, so snow lies
+/// only on their tops.
+[[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> wall_sprites(const assets::BuildingTable& buildings);
+
 /// Snow on the roofs of a building's RGBA sprite (`width` x `height`, alpha 0 or 255) of zoom level
 /// `zoom` (0: the largest pictures), for winter: found in the sprite itself, as the windows are.
 /// Red tiles anywhere in a large patch are a roof and lie wholly under snow. Slate, blue roofs and
@@ -86,22 +95,24 @@ enum class Leaves : std::uint8_t { Green, Turn1, Turn2, Turn3 };
 /// on smoothly, to a depth below the sky (only the tops of wood: palisades and walls of planks
 /// share its colour), thinning there, so a wall below a roof or a gable keeps its colour. Its
 /// edges are soft. The ground at the sprite's foot (a building's plate, a road) is left to the
-/// grass's snow.
-void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint32_t height, std::uint32_t zoom);
+/// grass's snow. With `tops_only` (walls, wall_sprites) wood takes snow only on its very tops.
+void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint32_t height, std::uint32_t zoom,
+                   bool tops_only = false);
 
 /// The sprites of a source in the colours of a season; `nature` marks the nature sprites
 /// (nature_sprites), `ground` the plain ground's (ground_sprites) and `forest` the forest's
 /// (forest_sprites), one flag per sprite
 /// (missing ones count as none). Reads the ground's sprites once, for their grass colours. In
 /// winter the other sprites get snow on their roofs (snow_on_roofs) for zoom level `zoom`, but
-/// not the docks (`docks`, dock_sprites): theirs is in pictures of their own (DockSnowSource).
+/// not those of `bare`: the docks (dock_sprites; theirs is in pictures of their own,
+/// DockSnowSource) and the roads (road_sprites); the walls (`walls`, wall_sprites) only on top.
 /// In autumn the forest's trees keep their colours but for the leaves of `leaves` (autumn_trees,
 /// one per sprite).
 class SeasonSource final : public SpriteSource {
 public:
     SeasonSource(const SpriteSource& source, Season season, std::vector<bool> nature,
                  const std::vector<bool>& ground = {}, std::vector<bool> forest = {}, std::uint32_t zoom = 0,
-                 std::vector<bool> docks = {}, std::vector<Leaves> leaves = {});
+                 std::vector<bool> bare = {}, std::vector<bool> walls = {}, std::vector<Leaves> leaves = {});
     [[nodiscard]] std::uint32_t count() const override { return m_source.count(); }
     void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override {
         m_source.size(i, width, height);
@@ -117,7 +128,9 @@ private:
     std::uint32_t m_zoom;
     std::vector<bool> m_nature;
     std::vector<bool> m_forest;
-    std::vector<bool> m_docks;
+    std::vector<bool> m_ground;
+    std::vector<bool> m_bare;
+    std::vector<bool> m_walls;
     std::vector<Leaves> m_leaves;
     std::vector<std::uint32_t> m_grass;       ///< the ground's grass colours (rgb_key), sorted
     std::vector<std::uint32_t> m_dark_grass;  ///< its dark greens (rgb_key), sorted
@@ -159,5 +172,35 @@ private:
 
 /// The docks of the map's commands drawn in the picture of their place (DockSnowTable).
 void dock_snow_commands(std::span<DrawCommand> map, const DockSnowTable& table);
+
+/// The southern islands in winter (Open1602): no snow lies in the tropics, so their tiles are
+/// drawn from a copy of the terrain in summer's colours with winter's cold water
+/// (SouthWinterSource), which meets the sea around them without a seam.
+class SouthWinterSource final : public SpriteSource {
+public:
+    /// `summer`: the terrain in summer's colours; `nature` as for SeasonSource.
+    SouthWinterSource(const SpriteSource& summer, std::vector<bool> nature);
+    [[nodiscard]] std::uint32_t count() const override { return m_summer.count(); }
+    void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override {
+        m_summer.size(i, width, height);
+    }
+    bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override;
+
+private:
+    const SpriteSource& m_summer;
+    std::vector<bool> m_nature;
+};
+
+/// Where the southern islands' copy of the terrain (SouthWinterSource) lies in the atlas: terrain
+/// sprite `first + k` (k < count) is drawn as `copy + k` on them. count 0: none (not winter).
+struct SouthTerrain {
+    std::uint32_t first = 0;
+    std::uint32_t count = 0;
+    std::uint32_t copy = 0;
+
+    [[nodiscard]] std::uint32_t sprite(std::uint32_t s) const noexcept {
+        return s - first < count ? copy + (s - first) : s;  // below `first` wraps past `count`
+    }
+};
 
 }  // namespace o1602::render
