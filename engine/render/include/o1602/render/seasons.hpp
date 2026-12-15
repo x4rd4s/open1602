@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Seasons over the map (Open1602, off by default; DisplaySettings::seasons): the greens of the
-// terrain sheet a touch fresher in spring, a little drier in autumn (a few kinds of trees turning yellow, red or brown)
+// terrain sheet a touch fresher in spring, a little drier in autumn (a few kinds of trees turning)
 // and under snow in winter with snow on the roofs too, the water grey in winter; summer is the original's look. Taken
 // from the game time alone, so every player of a multiplayer game sees the same season and nothing in the simulation
 // changes. A zoom level's atlas is made in the colours of one season (GraphicsOptions::season) with the same layout as
@@ -60,11 +60,12 @@ struct CalendarDay {
 [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> forest_sprites(
     const assets::BuildingTable& buildings);
 
-/// How a tree's leaves turn in autumn: most stay green.
-enum class Leaves : std::uint8_t { Green, Yellow, Red, Brown };
+/// How a tree's leaves turn in autumn: green (most) or turning, each turning kind of tree with its
+/// own pattern of red, orange, golden, brown and still green leaves.
+enum class Leaves : std::uint8_t { Green, Turn1, Turn2, Turn3 };
 
-/// The sprites of the north's trees that turn in autumn, in ranges like nature_sprites, per colour
-/// (index: Leaves::Yellow - 1 ...): a few kinds of deciduous trees, each turning to its own colour;
+/// The sprites of the north's trees that turn in autumn, in ranges like nature_sprites, per pattern
+/// (index: Leaves::Turn1 - 1 ...): a few kinds of deciduous trees, each in its own pattern;
 /// conifers and the south's palms stay green.
 [[nodiscard]] std::array<std::vector<std::pair<std::uint32_t, std::uint32_t>>, 3> autumn_trees(
     const assets::BuildingTable& buildings);

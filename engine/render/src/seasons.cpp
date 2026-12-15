@@ -257,11 +257,11 @@ std::array<std::vector<std::pair<std::uint32_t, std::uint32_t>>, 3> autumn_trees
         const assets::BuildingType* palm = buildings.by_record(b->record + std::uint32_t{b->rand_count} * b->rand_add);
         return palm != nullptr && palm->kind == assets::kind::kForest;
     };
-    // Which variant (kind of tree) turns to which colour: the three purely deciduous ones, each its
-    // own colour; conifers, mixed stands (needles and leaves share their greens) and the bare tree stay.
-    static constexpr std::array<Leaves, 11> kTurns{Leaves::Green,  Leaves::Green, Leaves::Green, Leaves::Green,
-                                                   Leaves::Yellow, Leaves::Green, Leaves::Red,   Leaves::Brown,
-                                                   Leaves::Green,  Leaves::Green, Leaves::Green};
+    // Which variant (kind of tree) turns, in which pattern: the three purely deciduous ones, each its
+    // own pattern; conifers, mixed stands (needles and leaves share their greens) and the bare tree stay.
+    static constexpr std::array<Leaves, 11> kTurns{Leaves::Green, Leaves::Green, Leaves::Green, Leaves::Green,
+                                                   Leaves::Turn1, Leaves::Green, Leaves::Turn2, Leaves::Turn3,
+                                                   Leaves::Green, Leaves::Green, Leaves::Green};
     const auto turns = [&](const assets::BuildingType& b) {
         if (!north_tree(&b)) {
             return Leaves::Green;
@@ -328,33 +328,27 @@ float grid_noise(float u, float v, std::int64_t period, std::uint32_t seed) noex
     return mix(mix(corner(cu, cv), corner(cu + 1, cv), tu), mix(corner(cu, cv + 1), corner(cu + 1, cv + 1), tu), tv);
 }
 
-/// The leaves of a deciduous tree that turns in autumn in `leaves`' colour, their shading kept: its
-/// greens and their bluish highlights; the trunk stays. Mottled, as real crowns turn: over patches a
-/// few leaves across (pixel (x, y) of a picture of zoom level `zoom`) the hue wanders between its
-/// neighbours and some of the green stays.
+/// The leaves of a deciduous tree that turns in autumn, their shading kept: its greens and their
+/// bluish highlights; the trunk stays. As in an early October wood every crown is mixed: over patches
+/// a few leaves across (pixel (x, y) of a picture of zoom level `zoom`) the leaves are red, orange,
+/// golden or brown, and many still green. `leaves` picks the pattern, so trees of different kinds differ.
 assets::Rgba turned_leaf(assets::Rgba colour, Leaves leaves, std::uint32_t x, std::uint32_t y,
                          std::uint32_t zoom) noexcept {
-    struct Look {
-        float h;  ///< hue
-        float s;  ///< saturation, times the leaf's
-        float v;  ///< value, times the leaf's
-    };
-    static constexpr std::array<Look, 3> kLooks{{{48.0F, 1.1F, 1.05F}, {16.0F, 0.85F, 1.0F}, {30.0F, 0.9F, 0.85F}}};
     if (leaves == Leaves::Green) {
         return colour;
     }
     const Hsv c = to_hsv(colour);
-    const Look& look = kLooks[static_cast<std::size_t>(leaves) - 1];
-    const float cell = 5.0F / static_cast<float>(1U << std::min(zoom, 2U));
+    const float cell = 6.0F / static_cast<float>(1U << std::min(zoom, 2U));
     const float u = static_cast<float>(x) / cell;
     const float v = static_cast<float>(y) / cell;
     constexpr std::int64_t kPeriod = 1 << 20;  // no repeat within a picture
-    const float hue = grid_noise(u, v, kPeriod, static_cast<std::uint32_t>(leaves));
-    const float turned = grid_noise(u * 0.7F, v * 0.7F, kPeriod, 7U + static_cast<std::uint32_t>(leaves));
+    const auto seed = static_cast<std::uint32_t>(leaves) * 16U;
+    const float tone = grid_noise(u, v, kPeriod, seed);  // 0 red .. 1 golden
+    const float brown = grid_noise(u * 1.3F, v * 1.3F, kPeriod, seed + 1U);
+    const float turned = grid_noise(u * 0.6F, v * 0.6F, kPeriod, seed + 2U);
+    const Hsv autumn{10.0F + 42.0F * tone, c.s * (1.2F - 0.3F * brown), c.v * (1.05F + 0.2F * tone - 0.25F * brown)};
     const float leaf = std::clamp((c.s - 0.1F) / 0.15F, 0.0F, 1.0F) * band(c.h, 45.0F, 200.0F, 12.0F);
-    return mix_rgb(
-        colour, to_rgba(Hsv{look.h + 30.0F * (hue - 0.5F), c.s * look.s, c.v * look.v * (0.9F + 0.2F * hue)}, colour.a),
-        leaf * std::clamp(0.5F + 0.7F * turned, 0.0F, 1.0F));
+    return mix_rgb(colour, to_rgba(autumn, colour.a), leaf * std::clamp((turned - 0.25F) / 0.3F, 0.0F, 1.0F));
 }
 
 /// How much snow lies at the world pixel (x, y) of zoom level `zoom` on a dock, 0 .. 1: a thin, even

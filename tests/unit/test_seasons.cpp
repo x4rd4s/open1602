@@ -255,7 +255,7 @@ TEST_CASE("seasons: in autumn meadows dry a little, the forest keeps its green a
     std::vector<std::uint8_t> turned;
     REQUIRE(render::SeasonSource(row, render::Season::Autumn, {true}).pixels(0, meadow));
     REQUIRE(render::SeasonSource(row, render::Season::Autumn, {true}, {}, {true}).pixels(0, forest));
-    REQUIRE(render::SeasonSource(row, render::Season::Autumn, {true}, {}, {true}, 0, {}, {render::Leaves::Red})
+    REQUIRE(render::SeasonSource(row, render::Season::Autumn, {true}, {}, {true}, 0, {}, {render::Leaves::Turn2})
                 .pixels(0, turned));
     const assets::Rgba dry{meadow[0], meadow[1], meadow[2], 255};
     CHECK(dry.g < kGrass.g);                                                  // darker
@@ -289,7 +289,7 @@ TEST_CASE("seasons: in autumn the ground between the trees dries as the meadow d
     };
     const Wood wood;
     std::vector<std::uint8_t> rgba;
-    const std::vector<render::Leaves> leaves{render::Leaves::Green, render::Leaves::Yellow};
+    const std::vector<render::Leaves> leaves{render::Leaves::Green, render::Leaves::Turn1};
     REQUIRE(
         render::SeasonSource(wood, render::Season::Autumn, {true, true}, {true, false}, {false, true}, 0, {}, leaves)
             .pixels(1, rgba));
@@ -323,7 +323,7 @@ TEST_CASE("seasons: in autumn grass-coloured leaves at the top of a turning crow
     };
     const Tall tall;
     std::vector<std::uint8_t> rgba;
-    const std::vector<render::Leaves> leaves{render::Leaves::Green, render::Leaves::Yellow};
+    const std::vector<render::Leaves> leaves{render::Leaves::Green, render::Leaves::Turn1};
     REQUIRE(
         render::SeasonSource(tall, render::Season::Autumn, {true, true}, {true, false}, {false, true}, 0, {}, leaves)
             .pixels(1, rgba));
@@ -331,20 +331,30 @@ TEST_CASE("seasons: in autumn grass-coloured leaves at the top of a turning crow
     CHECK(rgba[(38 * 8 + 4) * 4] < rgba[(38 * 8 + 4) * 4 + 1]);  // the foot: green grass
 }
 
-TEST_CASE("seasons: in autumn a turning tree's bluish highlights turn with its leaves") {
+TEST_CASE("seasons: in autumn a turning tree's bluish highlights turn with its leaves, in patches") {
     struct Highlight final : render::SpriteSource {
         [[nodiscard]] std::uint32_t count() const override { return 1; }
-        void size(std::uint32_t, std::uint32_t& w, std::uint32_t& h) const override { w = h = 1; }
+        void size(std::uint32_t, std::uint32_t& w, std::uint32_t& h) const override { w = h = 32; }
         bool pixels(std::uint32_t, std::vector<std::uint8_t>& rgba) const override {
-            rgba = {150, 220, 210, 255};  // pale cyan
+            rgba.clear();
+            for (int p = 0; p < 32 * 32; ++p) {
+                rgba.insert(rgba.end(), {150, 220, 210, 255});  // pale cyan
+            }
             return true;
         }
     };
     const Highlight highlight;
     std::vector<std::uint8_t> rgba;
-    REQUIRE(render::SeasonSource(highlight, render::Season::Autumn, {true}, {}, {true}, 0, {}, {render::Leaves::Brown})
+    REQUIRE(render::SeasonSource(highlight, render::Season::Autumn, {true}, {}, {true}, 0, {}, {render::Leaves::Turn3})
                 .pixels(0, rgba));
-    CHECK(rgba[0] > rgba[2]);  // warm, no cyan speck on the brown
+    int warm = 0;
+    int kept = 0;
+    for (std::size_t p = 0; p < rgba.size(); p += 4) {
+        warm += rgba[p] > rgba[p + 2] ? 1 : 0;
+        kept += rgba[p] == 150 && rgba[p + 1] == 220 ? 1 : 0;
+    }
+    CHECK(warm > 32 * 32 / 4);  // much of the crown turns warm
+    CHECK(kept > 0);            // and some stays as it was
 }
 
 TEST_CASE("seasons: ground, forest and fields are nature, buildings and roads are not") {
