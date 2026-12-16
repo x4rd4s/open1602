@@ -19,12 +19,11 @@ namespace o1602::app {
 /// The player an order's target belongs to (kNoPlayer: nobody's, or the target is gone).
 [[nodiscard]] sim::PlayerId target_owner(const sim::World& world, const sim::Target& target);
 
-/// Whether a ship's right click on the Kontor of `owner` is an attack rather than a visit: with F
-/// first always, otherwise when `local` may not trade there. A trade partner's Kontor (the pirates'
-/// too, whose trade stays open at war) is sailed to for trading. A visit to one's own Kontor is
-/// never an attack. The original attacks any Kontor in its military mode.
-[[nodiscard]] bool ship_attacks_kontor(const sim::World& world, sim::PlayerId local, sim::PlayerId owner,
-                                       bool attack_pick);
+/// Whether a ship's right click on the Kontor of `owner` is an attack rather than a visit: with
+/// `attack` (F first, or the military mode, as in the original) always, otherwise when `local` may
+/// not trade there. A trade partner's Kontor (the pirates' too, whose trade stays open at war) is
+/// sailed to for trading. A visit to one's own Kontor is never an attack.
+[[nodiscard]] bool ship_attacks_kontor(const sim::World& world, sim::PlayerId local, sim::PlayerId owner, bool attack);
 
 /// The city whose Kontor has its origin at `origin` on `island`, for a ship's right click: its first
 /// Kontor (also as a ruin, to be attacked) or, with Rules::more_kontors, a further standing one.

@@ -343,6 +343,28 @@ TEST_CASE("naval: a warship sent against another player's Kontor shoots at it") 
     CHECK(damage > 0 || destroyed);
 }
 
+TEST_CASE("naval: a warship sent against the pirates' Kontor destroys it, their trade open or not") {
+    Sea s(false, true);
+    REQUIRE(s.world.island(0).map.place(*s.buildings.by_id(20107), 0, 4, 0, 0, 2).ok());
+    s.start();
+    s.world.diplomacy().set_peace(s.world, 0, 2, sim::Treaty::None, 0);
+    s.world.diplomacy().relation(0, 2).trade = sim::Treaty::Signed;
+    s.world.diplomacy().relation(2, 0).trade = sim::Treaty::Signed;
+    const std::uint32_t warship = s.add(34, 24, kWarship, 0, 8);
+    sim::ShipOrder o{0, warship, sim::Target::building(0, 0, 4)};
+    o.attack = true;
+    REQUIRE(s.fleet->order(o));
+    const auto destroyed = [&] {
+        return std::any_of(s.events.begin(), s.events.end(), [](const auto& e) {
+            return e.kind == sim::MilitaryEvent::Kind::BuildingDestroyed && e.owner == 2;
+        });
+    };
+    for (int t = 0; t < 60 && !destroyed(); ++t) {
+        s.run(1'000);
+    }
+    CHECK(destroyed());
+}
+
 TEST_CASE("naval: a ship stops shooting once its target building is gone; terrain is no target") {
     Sea s(false, true);
     REQUIRE(s.world.island(0).map.place(*s.buildings.by_id(20107), 0, 4, 0, 0, 1, 0).ok());

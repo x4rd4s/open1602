@@ -41,11 +41,11 @@ sim::PlayerId target_owner(const sim::World& world, const sim::Target& t) {
     }
 }
 
-bool ship_attacks_kontor(const sim::World& world, sim::PlayerId local, sim::PlayerId owner, bool attack_pick) {
+bool ship_attacks_kontor(const sim::World& world, sim::PlayerId local, sim::PlayerId owner, bool attack) {
     if (owner == local || owner == sim::kNoPlayer) {
         return false;
     }
-    return attack_pick || !world.diplomacy().may_trade(local, owner);
+    return attack || !world.diplomacy().may_trade(local, owner);
 }
 
 const sim::City* kontor_city(const sim::World& world, const assets::BuildingTable& buildings, std::uint16_t island,
