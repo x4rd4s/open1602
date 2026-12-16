@@ -21,10 +21,11 @@ so `~/.local/bin` must be on the `PATH`, as it is on most distributions). The ot
 `asan`, `tsan`, `ci`, `coverage`) keep their programs in `build/<preset>/bin/`, so a development build
 never replaces the one for playing.
 
-Without arguments the game starts in the main menu. Some more ways to start:
+Without arguments the game shows the logos and the intro, as the original does, and then the main
+menu (Escape skips the videos). Some more ways to start:
 
 ```sh
-open1602 --intro                                   # the logos and the intro first, as the original
+open1602 --no-intro                                # straight to the main menu
 open1602 --scenario "Szenes/Das Atoll.szs"         # a scenario of the installation
 open1602 --new-game 1 --name Merlin                # a new endless game, difficulty 0 (easy) .. 3 (hard)
 open1602 --savegame NAME                           # a savegame of the original by its name

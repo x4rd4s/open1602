@@ -49,7 +49,7 @@ struct ViewerOptions {
     bool effects = true;  ///< sounds and voice messages (also off in the original's Game.dat)
     bool music = true;
     bool videos = true;                  ///< the videos of messages, victory, defeat and pause
-    bool intro = false;                  ///< the logos and the intro before the game (the original always shows them)
+    bool intro = false;                  ///< the logos and the intro first (the original always shows them)
     std::optional<std::uint16_t> video;  ///< one video before the game (VideoSmk number)
     /// A message to show when the game starts (its id, "mymod:lighthouse"): to try a mod's messages.
     std::string message;
