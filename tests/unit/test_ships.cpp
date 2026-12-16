@@ -1565,6 +1565,20 @@ TEST_CASE("ships: white flag, scuttling and patrols") {
     CHECK(s.route.stops[1].target == sim::Target::position(20, 10));
     run(fleet, sea.world, 20000);
     CHECK(sea.world.ship(id)->x > 10);
+    // The white flag stops a ship on a route but keeps the route; striking it sails on (#923).
+    CHECK(fleet.command(cmd(0, id, Op::WhiteFlag)));
+    CHECK(s.held);
+    CHECK(s.route.active);
+    run(fleet, sea.world, 2000);  // the running run ends
+    const std::int32_t stopped_x = s.x;
+    run(fleet, sea.world, 20000);
+    CHECK(s.x == stopped_x);
+    CHECK(fleet.command(lower));
+    CHECK(!s.held);
+    CHECK(s.route.active);
+    CHECK(!s.target.empty());
+    run(fleet, sea.world, 20000);
+    CHECK(s.x != stopped_x);
     patrol.x = 60000;  // outside the world
     CHECK(!fleet.command(patrol));
     // Scuttled: it sinks and is gone after the sinking time.

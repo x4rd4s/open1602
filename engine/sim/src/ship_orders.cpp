@@ -190,15 +190,27 @@ bool Fleet::command(const ShipCommand& c) {
                 return false;
             }
             if (c.on) {
-                // Raising it stops the ship like the stop button, then holds it.
+                // Raising it stops the ship like the stop button, then holds it. As in the
+                // original, a trade route stays on: striking the flag sails it on.
                 if (!ship->held) {
+                    const bool on_route = ship->route.active;
                     order(ShipOrder{c.player, ship->id, Target{}});
+                    ship->route.active = on_route;
                     ship->held = true;
                     ship->plundered = false;
                     m_events.push_back(ShipEvent{ShipEvent::Kind::WhiteFlag, ship->id, ship->owner});
                 }
             } else {
+                const bool resume = ship->held && ship->route.active;
                 ship->held = false;
+                if (resume) {
+                    // A fresh course to the route's current stop.
+                    RouteEdit start;
+                    start.player = c.player;
+                    start.ship = ship->id;
+                    start.op = RouteEdit::Op::Start;
+                    edit_route(start);
+                }
             }
             return true;
         case ShipCommand::Op::Hold:
