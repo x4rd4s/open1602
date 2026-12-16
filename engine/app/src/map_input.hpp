@@ -172,7 +172,8 @@ public:
     /// Every frame: the map scrolls while its keys are held.
     void scroll_with_keys(std::uint32_t delta_ms);
     /// Every frame: the map scrolls by a gamepad's stick (`x`, `y` each -1..1) at the keys' speed,
-    /// faster with Shift, unless a menu, a window over the map or typing takes the input.
+    /// faster with Shift, unless typing takes the input. Over a menu or a window the stick is its
+    /// mouse wheel instead (its lists scroll).
     void scroll_with_pad(double x, double y, std::uint32_t delta_ms);
     /// A menu, a question or a window over the map takes the input (the D-pad moves between its
     /// buttons).
@@ -377,6 +378,7 @@ private:
     std::uint32_t m_pad_revision = 0;
     PadStyle m_pad_style = PadStyle::Xbox;
     bool m_pad_used = false;   ///< a controller's button came after the keyboard's last key
+    PadWheel m_pad_wheel;      ///< the right stick over a menu or a window
     bool m_pad_click = false;  ///< the controller clicked while its keyboard on the screen was hidden
     void save_pad_settings() const;
     ui::UnitSelection m_units;  ///< the selected ships or land units

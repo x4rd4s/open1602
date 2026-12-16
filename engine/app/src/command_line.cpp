@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <optional>
 #include <string_view>
 #include <system_error>
 
@@ -133,6 +134,7 @@ annokit::core::Result<CommandLine> parse_command_line(int argc, const char* cons
     bool new_game = false;
     bool game_named = false;  ///< without a game the program starts in the main menu
     bool menu = false;
+    std::optional<bool> intro;             // --intro / --no-intro, the last one given
     sim::NewGameOptions new_game_options;  // no name given: the menu's, or "Nameless" in the language set
     sim::WorldSettings custom;
     bool custom_world = false;
@@ -226,7 +228,9 @@ annokit::core::Result<CommandLine> parse_command_line(int argc, const char* cons
         } else if (arg == "--no-videos") {
             options.videos = false;
         } else if (arg == "--intro") {
-            options.intro = true;
+            intro = true;
+        } else if (arg == "--no-intro") {
+            intro = false;
         } else if (arg == "--video" && has_value) {
             std::int32_t video = 0;
             if (!parse_number(argv[++i], video) || video < 0 || video > 0xFFFF) {
@@ -629,6 +633,10 @@ annokit::core::Result<CommandLine> parse_command_line(int argc, const char* cons
         }
         options.menu = true;  // the sea behind the menu, until the editor takes its place
     }
+    // The start of the original: the logos and the intro before the main menu. Not before the
+    // editor, a game, a --video or a scripted run (tests, screenshots), unless --intro asks for it.
+    options.intro = intro.value_or(options.menu && !options.editor && !options.video && options.max_frames == 0 &&
+                                   options.input.empty());
     if (options.max_frames != 0) {
         out.dialogs = false;
     }

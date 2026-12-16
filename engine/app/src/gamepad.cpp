@@ -325,6 +325,18 @@ std::optional<std::pair<std::int32_t, std::int32_t>> pad_navigate(std::int32_t x
     return std::nullopt;
 }
 
+std::int32_t PadWheel::step(double y, std::uint32_t delta_ms) noexcept {
+    constexpr double kNotchesPerSecond = 8.0;
+    if (y == 0.0) {
+        m_rest = 0.0;  // let go: the next tilt starts afresh
+        return 0;
+    }
+    m_rest -= y * kNotchesPerSecond * delta_ms / 1000.0;
+    const auto notches = static_cast<std::int32_t>(std::trunc(m_rest));
+    m_rest -= notches;
+    return notches;
+}
+
 std::pair<double, double> pad_dead_zone(double x, double y) noexcept {
     const double r = std::hypot(x, y);
     if (!(r > kDeadZone)) {  // also NaN

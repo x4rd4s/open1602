@@ -276,3 +276,21 @@ TEST_CASE("gamepad: the buttons' names as each controller prints them") {
     CHECK(app::pad_button_name(PadButton::Y, PadStyle::PlayStation) == "Dreieck");
     ui::set_language(ui::kFallbackLanguage);
 }
+
+TEST_CASE("gamepad: the right stick over a window is its wheel, eight notches a second at full tilt") {
+    app::PadWheel wheel;
+    std::int32_t down = 0;
+    for (int i = 0; i < 10; ++i) {
+        down += wheel.step(1.0, 100);  // a second held down
+    }
+    CHECK(down == -8);
+    CHECK(wheel.step(-0.5, 100) == 0);  // the rest of a notch first
+    std::int32_t up = 0;
+    for (int i = 0; i < 4; ++i) {
+        up += wheel.step(-0.5, 500);
+    }
+    CHECK(up >= 7);
+    CHECK(up <= 8);
+    CHECK(wheel.step(0.0, 100) == 0);
+    CHECK(wheel.step(0.1, 100) == 0);  // let go in between: no rest carried over
+}

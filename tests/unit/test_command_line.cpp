@@ -42,6 +42,19 @@ TEST_CASE("command line: nothing given starts the main menu") {
     CHECK(!parse({"--menu", "--no-panel"})->options.menu);  // without the frame there is no menu
 }
 
+TEST_CASE("command line: the intro before the main menu, as the original starts") {
+    CHECK(parse({})->options.intro);
+    CHECK(!parse({"--no-intro"})->options.intro);
+    // Not before a game, the editor, another video or a scripted run, unless asked for.
+    CHECK(!parse({"--new-game", "1"})->options.intro);
+    CHECK(!parse({"--editor"})->options.intro);
+    CHECK(!parse({"--video", "10"})->options.intro);
+    CHECK(!parse({"--frames", "30"})->options.intro);
+    CHECK(!parse({"--input", "key 27@0"})->options.intro);
+    CHECK(parse({"--new-game", "1", "--intro"})->options.intro);
+    CHECK(!parse({"--intro", "--no-intro"})->options.intro);
+}
+
 TEST_CASE("command line: options and their values") {
     const auto c = parse({"--game-dir", "/games/anno", "--load", "x.o1602", "--size",     "800x600",  "--zoom",
                           "2",          "--frames",    "30",     "--video", "58",         "--refund", "partial:25",

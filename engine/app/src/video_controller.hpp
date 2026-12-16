@@ -80,9 +80,9 @@ public:
         Taken,         ///< the video took it (a skip) or swallowed it
     };
     /// A video that fills the window takes the input: Escape skips (the logos and the intro
-    /// together), Pause and Escape end the pause video, clicks on the game are swallowed; only the
-    /// window's events go on. The credits in the menu's frame end with a click or Escape, a
-    /// message's video in the minimap's window with a click on it. `hud` may be null.
+    /// together, as does a left click on them), Pause and Escape end the pause video, clicks on the game are swallowed;
+    /// only the window's events go on. The credits in the menu's frame end with a click or Escape, a message's video in
+    /// the minimap's window with a click on it. `hud` may be null.
     [[nodiscard]] Input route(const SDL_Event& event, const Hud* hud);
 
     /// The pause of the original (Pause key): the pause video loops; without it the game still
@@ -102,6 +102,7 @@ private:
     GameSound& m_sound;
     VideoQueue m_queue;
     PauseVideo m_pause;
+    bool m_skip_click = false;  ///< a left click skipped the start: its release is swallowed
 };
 
 }  // namespace o1602::app

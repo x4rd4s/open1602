@@ -21,10 +21,11 @@ so `~/.local/bin` must be on the `PATH`, as it is on most distributions). The ot
 `asan`, `tsan`, `ci`, `coverage`) keep their programs in `build/<preset>/bin/`, so a development build
 never replaces the one for playing.
 
-Without arguments the game starts in the main menu. Some more ways to start:
+Without arguments the game shows the logos and the intro, as the original does, and then the main
+menu (Escape skips the videos). Some more ways to start:
 
 ```sh
-open1602 --intro                                   # the logos and the intro first, as the original
+open1602 --no-intro                                # straight to the main menu
 open1602 --scenario "Szenes/Das Atoll.szs"         # a scenario of the installation
 open1602 --new-game 1 --name Merlin                # a new endless game, difficulty 0 (easy) .. 3 (hard)
 open1602 --savegame NAME                           # a savegame of the original by its name
@@ -35,7 +36,7 @@ An option the game does not know, for example `--help`, prints every option and 
 (and exits with code 2).
 
 In the game **F1** shows the keys (they can be changed in `keys.cfg`). A controller works too: the left stick moves the
-pointer, A and X click, the right stick scrolls; its page in the F1 overview lists every button, and the button
+pointer, A and X click, the right stick scrolls the map (over a menu or a window it scrolls the list under the pointer); its page in the F1 overview lists every button, and the button
 "Controller" in the window of the keys (Options, "Tastenbelegung") changes them (kept in `pad.cfg`). Typing a name
 with a controller brings a keyboard on the screen where the system has none (Steam's comes by itself on the Steam Deck). W A S D, Q, E and the group
 digits work by their place on the keyboard, so they lie the same on QWERTY, QWERTZ and AZERTY; the
