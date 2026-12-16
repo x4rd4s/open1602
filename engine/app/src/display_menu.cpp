@@ -28,7 +28,7 @@ constexpr std::int32_t kTabH = 36;
 constexpr std::int32_t kTabGap = 8;
 constexpr std::int32_t kGroupY = 106;
 constexpr std::int32_t kMostRows = 6;  ///< the group as high as the fullest tab's, so the window keeps its size
-constexpr std::int32_t kGroupH = 12 + kMostRows * DisplayMenu::kRowH + 6;
+constexpr std::int32_t kGroupH = 12 + kMostRows * DisplayMenu::kRowH + 12;
 constexpr std::int32_t kLabelX = 40;
 constexpr std::int32_t kPercentW = 96;  ///< the value beside a slider
 constexpr std::int32_t kValueW = DisplayMenu::kWidth - 40 - DisplayMenu::kValueX;
@@ -37,6 +37,8 @@ constexpr std::int32_t kLabelW = DisplayMenu::kValueX - 8 - kLabelX;
 using Page = DisplayMenu::Page;
 constexpr std::array<std::string_view, DisplayMenu::kPages> kPageLabels = {
     "display.page.screen", "display.page.controls", "display.page.world", "display.page.game"};
+constexpr std::array<std::string_view, DisplayMenu::kPages> kPageHints = {
+    "display.hint.screen", "display.hint.controls", "display.hint.world", "display.hint.game"};
 constexpr std::array<Page, DisplayMenu::kItems> kPageOf = {
     Page::Screen,    // Mode
     Page::Screen,    // WindowSize
@@ -365,7 +367,8 @@ void DisplayMenu::layout(const DisplayModel& model) {
         f.cycle_button(id, value, value_text(model, item), used);
     }
     const std::int32_t below = kGroupY + kGroupH + 8;
-    f.paragraph(Rect{kSide, below, kWidth - 2 * kSide, kHeight - below - 60}, ui::tr("display.hint"), Tone::Dim);
+    f.paragraph(Rect{kSide, below, kWidth - 2 * kSide, kHeight - below - 60},
+                ui::tr(kPageHints[static_cast<std::size_t>(m_page)]), Tone::Dim);
     f.button(kKeysButton, Rect{kSide, kHeight - 54, 260, 40}, ui::tr("display.keys"));
     f.button(kClose, Rect{kWidth - kSide - 180, kHeight - 54, 180, 40}, ui::tr("display.close"));
 }

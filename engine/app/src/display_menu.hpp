@@ -58,7 +58,7 @@ public:
     static constexpr std::size_t kItems = 21;
     /// The window's size in design units (it is centred over the map).
     static constexpr std::int32_t kWidth = 680;
-    static constexpr std::int32_t kHeight = 470;
+    static constexpr std::int32_t kHeight = 476;
     /// The rows' place on their tab: the top of the first, each this high; the values' left edge.
     static constexpr std::int32_t kRowY = 118;
     static constexpr std::int32_t kRowH = 30;

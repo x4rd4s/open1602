@@ -1119,7 +1119,10 @@ display.autosave = Autosave
 display.minutes = {1} min
 display.on = on
 display.off = off
-display.hint = Any size: drag the window's edge. Full screen: F11 or Alt+Enter. Zoom: the mouse wheel, twice or half the size with Ctrl+Plus and Ctrl+Minus. Autosave counts game time and keeps the game as “lastgame”.
+display.hint.screen = A click chooses the next value, a right click the previous one; Tab turns to the next tab. Any size: drag the window's edge. Full screen: F11 or Alt+Enter.
+display.hint.controls = Zoom: the mouse wheel, twice or half the size with Ctrl+Plus and Ctrl+Minus.
+display.hint.world = The date is shown only with the seasons.
+display.hint.game = Autosave counts game time and keeps the game as “lastgame”.
 display.close = Close
 display.keys = Keys ...
 
