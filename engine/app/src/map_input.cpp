@@ -1372,12 +1372,17 @@ void MapInput::handle_event(const SDL_Event& event) {
                     if (m_hud->on_side_panel(mx, my) && m_hud->clear_build_highlight()) {
                         break;
                     }
-                    // A right click on the minimap sends the selection there (ADR 0010); in the build
-                    // mode with nothing selected, and elsewhere on the panel, it goes back to the
-                    // player status or one page back (a ship's exchange of goods, trade or route editor).
+                    // As in the original: on a page that leads somewhere (a ship's exchange of goods,
+                    // trade or route editor) a right click only goes one page back, also on the
+                    // minimap. Otherwise a right click on the minimap sends the selection there
+                    // (ADR 0010); in the build mode with nothing selected, and elsewhere on the panel,
+                    // it goes back to the player status.
+                    if (m_hud->step_back()) {
+                        break;
+                    }
                     if (t && (!m_units.empty() || m_hud->mode() != Hud::kModeBuild)) {
                         order_to_tile(t->first, t->second, (SDL_GetModState() & SDL_KMOD_SHIFT) != 0);
-                    } else if (!m_hud->step_back()) {
+                    } else {
                         (void)back_to_status();
                     }
                 }
@@ -1468,9 +1473,10 @@ void MapInput::handle_event(const SDL_Event& event) {
                     } else if (m_tool.mode() == BuildTool::Mode::Move && m_tool.move_hand()) {
                         // The building in hand stays where it stands; the move tool stays.
                         m_tool.drop_move();
-                    } else if (m_hud && m_hud->picking() && m_hud->step_back()) {
-                        // Choosing a route stop on the map: the right click ends the choice, the
-                        // ship does not sail off.
+                    } else if (m_hud && m_hud->step_back()) {
+                        // As in the original: choosing a route stop, or a page that leads somewhere
+                        // (a ship's exchange of goods, trade or route editor), goes one step back;
+                        // the ship does not sail off.
                     } else if (!m_units.empty() && cancel_build_step()) {
                         // A building in hand goes first, even with a ship selected (the Kontor to
                         // found from it); the ship stays selected and does not sail off.
