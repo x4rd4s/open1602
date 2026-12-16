@@ -268,7 +268,9 @@ their own (`app::GamepadMapper` in `gamepad.hpp`, SDL's side in `gamepad_input.h
 - The **left stick moves the mouse pointer** (the platform's cursor is warped, so hovering, tooltips
   and the status line follow it). The tilt counts squared: slow and exact near the middle; at full
   tilt the pointer crosses the screen's height in about a second. The **right stick scrolls the
-  map** at the speed of the keys.
+  map** at the speed of the keys; with the pointer over a menu or a window (the side panel too) it
+  is the mouse wheel instead, about eight notches a second at full tilt, so the list under the
+  pointer scrolls (`app::PadWheel`).
 - **A** is the left button and **X** the right one, held as long as the button is held (a frame is
   drawn by holding A and moving), twice within half a second a double click. The face buttons go by
   their printed label: A confirms also where it is on the right (Nintendo); PlayStation's cross,

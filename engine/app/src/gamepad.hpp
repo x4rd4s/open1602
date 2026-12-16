@@ -171,6 +171,18 @@ private:
                                                                                 PadDirection direction,
                                                                                 const std::vector<ui::Rect>& targets);
 
+/// The right stick over a menu or a window: a mouse wheel for its lists. At full tilt about eight
+/// notches a second; the part of a notch is kept for the next frame.
+class PadWheel {
+public:
+    /// The notches of a frame of `delta_ms` with the stick at `y` (-1..1, down positive, past the
+    /// dead zone): down scrolls down, as the wheel turned towards the player (negative notches).
+    [[nodiscard]] std::int32_t step(double y, std::uint32_t delta_ms) noexcept;
+
+private:
+    double m_rest = 0.0;
+};
+
 /// A stick's position past the dead zone (a radius of 0.15), scaled back to 0..1.
 [[nodiscard]] std::pair<double, double> pad_dead_zone(double x, double y) noexcept;
 

@@ -752,7 +752,24 @@ bool MapInput::window_takes_input() const noexcept {
 }
 
 void MapInput::scroll_with_pad(double x, double y, std::uint32_t delta_ms) {
-    if ((x == 0.0 && y == 0.0) || (m_hud && (m_hud->menu_active() || m_hud->modal() || m_hud->typing()))) {
+    const auto mx = static_cast<std::int32_t>(m_mouse_x);
+    const auto my = static_cast<std::int32_t>(m_mouse_y);
+    if (m_hud && (m_hud->menu_active() || m_hud->modal() || m_hud->covers(mx, my))) {
+        // Over a menu or a window the stick is its wheel: the list under the pointer scrolls, the
+        // map never zooms.
+        const std::int32_t notches = m_pad_wheel.step(y, delta_ms);
+        if (notches == 0) {
+            return;
+        }
+        if (m_hud->goods_open()) {
+            m_hud->goods_wheel(notches);
+        } else {
+            (void)m_hud->panel_wheel(mx, my, notches);
+        }
+        return;
+    }
+    (void)m_pad_wheel.step(0.0, delta_ms);
+    if ((x == 0.0 && y == 0.0) || (m_hud && m_hud->typing())) {
         return;
     }
     const bool fast = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
