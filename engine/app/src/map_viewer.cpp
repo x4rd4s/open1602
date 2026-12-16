@@ -3136,8 +3136,8 @@ void MapViewer::apply_hud(const Hud::Action& action) {
                     editor_end_test_play();  // a test game is not kept: back to the editor
                     break;
                 }
-                // "Ende": the game is kept as lastgame, then back to the main menu
-                // (no score sheet, no high score), or the end without one.
+                // "Ende": the game is kept as lastgame, then its score sheet (Open1602: the original
+                // goes straight to the main menu; no high score either way), or the end without a menu.
                 const auto status = save_slot(kLastGameSlot, std::string(kLastGameName));
                 if (!status) {
                     std::fprintf(stderr, "lastgame: %s\n", status.error().message.c_str());
@@ -3151,7 +3151,11 @@ void MapViewer::apply_hud(const Hud::Action& action) {
                 }
                 if (m_hud && m_hud->menu()) {
                     m_events.drop_end_screen();
-                    m_hud->open_menu();
+                    if (sim::game_identity(m_state->world).mission_number == 0) {
+                        m_hud->open_menu();  // the tutorial has no score sheet
+                    } else {
+                        show_end_screen(local_outcome(), false, m_local_player == sim::kNoPlayer);
+                    }
                 } else {
                     m_running = false;
                 }
