@@ -155,6 +155,10 @@ void VideoController::set_renderer(SDL_Renderer* renderer) {
 }
 
 VideoController::Input VideoController::route(const SDL_Event& event, const Hud* hud) {
+    if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_LEFT && m_skip_click) {
+        m_skip_click = false;  // the release of the click that skipped the start: not for the menu
+        return Input::Taken;
+    }
     if (full_screen()) {
         switch (event.type) {
             case SDL_EVENT_QUIT:
@@ -170,6 +174,13 @@ VideoController::Input VideoController::route(const SDL_Event& event, const Hud*
                 if (event.key.key == SDLK_ESCAPE) {
                     m_queue.skip_start();
                     stop();
+                }
+                return Input::Taken;
+            case SDL_EVENT_MOUSE_BUTTON_DOWN:
+                if (event.button.button == SDL_BUTTON_LEFT && m_queue.now().intro) {
+                    m_queue.skip_start();  // a left click skips the logos and the intro, as Escape
+                    stop();
+                    m_skip_click = true;
                 }
                 return Input::Taken;
             case SDL_EVENT_MOUSE_BUTTON_UP:
