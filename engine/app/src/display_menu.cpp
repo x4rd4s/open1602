@@ -19,13 +19,61 @@ using ui::Rect;
 constexpr Id kItem = 1;     // + Item (fewer than 99 rows)
 constexpr Id kClose = 100;  // after the rows
 constexpr Id kKeysButton = 101;
+constexpr Id kTab = 110;  // + Page
 static_assert(kItem + DisplayMenu::kItems <= kClose);
 
-constexpr std::int32_t kRowY = 64;
-constexpr std::int32_t kRowH = 26;
+constexpr std::int32_t kSide = 24;  ///< the window's margin
+constexpr std::int32_t kTabY = 58;
+constexpr std::int32_t kTabH = 36;
+constexpr std::int32_t kTabGap = 8;
+constexpr std::int32_t kGroupY = 106;
+constexpr std::int32_t kMostRows = 6;  ///< the group as high as the fullest tab's, so the window keeps its size
+constexpr std::int32_t kGroupH = 12 + kMostRows * DisplayMenu::kRowH + 6;
+constexpr std::int32_t kLabelX = 40;
 constexpr std::int32_t kPercentW = 96;  ///< the value beside a slider
-constexpr std::int32_t kLabelW = 310;
-constexpr std::int32_t kValueW = 266;
+constexpr std::int32_t kValueW = DisplayMenu::kWidth - 40 - DisplayMenu::kValueX;
+constexpr std::int32_t kLabelW = DisplayMenu::kValueX - 8 - kLabelX;
+
+using Page = DisplayMenu::Page;
+constexpr std::array<std::string_view, DisplayMenu::kPages> kPageLabels = {
+    "display.page.screen", "display.page.controls", "display.page.world", "display.page.game"};
+constexpr std::array<Page, DisplayMenu::kItems> kPageOf = {
+    Page::Screen,    // Mode
+    Page::Screen,    // WindowSize
+    Page::Screen,    // UiScale
+    Page::Controls,  // Zoom
+    Page::Controls,  // ZoomDrawing
+    Page::Screen,    // Vsync
+    Page::Controls,  // EdgeScroll
+    Page::Controls,  // EdgeSpeed
+    Page::Controls,  // GrabMouse
+    Page::Game,      // GoodsTrend
+    Page::Game,      // RivalWars
+    Page::Game,      // EventSpeed
+    Page::Game,      // OffscreenOrders
+    Page::Game,      // PlantFields
+    Page::Controls,  // ClickRoads
+    Page::Screen,    // Graphics
+    Page::World,     // DayNight
+    Page::World,     // Seasons
+    Page::World,     // ShowDate
+    Page::World,     // Precipitation
+    Page::Game,      // Autosave
+};
+
+constexpr bool fits_the_group() {
+    for (std::size_t p = 0; p < DisplayMenu::kPages; ++p) {
+        std::int32_t rows = 0;
+        for (const Page q : kPageOf) {
+            rows += static_cast<std::size_t>(q) == p ? 1 : 0;
+        }
+        if (rows > kMostRows) {
+            return false;
+        }
+    }
+    return true;
+}
+static_assert(fits_the_group(), "a tab has more rows than its group holds");
 
 constexpr std::array<std::string_view, DisplayMenu::kItems> kLabels = {"display.mode",
                                                                        "display.size",
@@ -54,6 +102,19 @@ std::string on_off(bool on) {
 }
 
 }  // namespace
+
+DisplayMenu::Page DisplayMenu::page_of(Item item) {
+    return kPageOf[static_cast<std::size_t>(item)];
+}
+
+std::int32_t DisplayMenu::row_of(Item item) {
+    const Page page = page_of(item);
+    std::int32_t row = 0;
+    for (std::size_t i = 0; i < static_cast<std::size_t>(item); ++i) {
+        row += kPageOf[i] == page ? 1 : 0;
+    }
+    return row;
+}
 
 std::string DisplayMenu::value_text(const DisplayModel& model, Item item) {
     const DisplaySettings& s = model.settings;
@@ -233,6 +294,10 @@ DisplayMenu::Result DisplayMenu::mouse(std::int32_t x, std::int32_t y, bool down
     if (*id == kKeysButton) {
         return Result::Keys;
     }
+    if (*id >= kTab && *id < kTab + static_cast<Id>(kPages)) {
+        m_page = static_cast<Page>(*id - kTab);
+        return Result::None;
+    }
     if (*id == kItem + static_cast<Id>(Item::EdgeSpeed)) {
         // The slider, let go: the nearest step.
         const std::int32_t speed = edge_speed_at(m_form.slid_to());
@@ -257,17 +322,28 @@ void DisplayMenu::layout(const DisplayModel& model) {
     ui::Form& f = m_form;
     f.clear();
     f.panel(Rect{0, 0, kWidth, kHeight});
-    f.label(Rect{24, 14, kWidth - 48, 40}, ui::tr("display.title"), Align::Left, Tone::Heading);
+    f.label(Rect{kSide, 14, kWidth - 2 * kSide, 40}, ui::tr("display.title"), Align::Left, Tone::Heading);
+    // The tabs, the one shown selected; below them its rows in a group's frame.
+    constexpr auto kPagesN = static_cast<std::int32_t>(kPages);
+    const std::int32_t tab_w = (kWidth - 2 * kSide - (kPagesN - 1) * kTabGap) / kPagesN;
+    for (std::int32_t p = 0; p < kPagesN; ++p) {
+        f.button(kTab + p, Rect{kSide + p * (tab_w + kTabGap), kTabY, tab_w, kTabH},
+                 ui::tr(kPageLabels[static_cast<std::size_t>(p)]), true, static_cast<Page>(p) == m_page);
+    }
+    f.panel(Rect{kSide, kGroupY, kWidth - 2 * kSide, kGroupH});
     for (std::size_t i = 0; i < kItems; ++i) {
         const auto item = static_cast<Item>(i);
-        const std::int32_t y = kRowY + static_cast<std::int32_t>(i) * kRowH;
+        if (page_of(item) != m_page) {
+            continue;
+        }
+        const std::int32_t y = kRowY + row_of(item) * kRowH;
         const bool used = !(item == Item::WindowSize && model.settings.fullscreen) &&
                           !(item == Item::ZoomDrawing && !model.settings.free_zoom) &&
                           !(item == Item::EdgeSpeed && !model.settings.edge_scroll) &&
                           !(item == Item::ShowDate && !model.settings.seasons);
-        f.label(Rect{24, y, kLabelW, kRowH - 4}, ui::tr(kLabels[i]), Align::Left, used ? Tone::Normal : Tone::Dim);
+        f.label(Rect{kLabelX, y, kLabelW, kRowH - 4}, ui::tr(kLabels[i]), Align::Left, used ? Tone::Normal : Tone::Dim);
         const Id id = kItem + static_cast<Id>(i);
-        const Rect value{kWidth - 24 - kValueW, y, kValueW, kRowH - 6};
+        const Rect value{kValueX, y, kValueW, kRowH - 6};
         if (item == Item::EdgeSpeed || item == Item::Autosave) {
             // A slider, with its value beside it; while it is dragged the value it would take.
             const bool edge = item == Item::EdgeSpeed;
@@ -288,10 +364,10 @@ void DisplayMenu::layout(const DisplayModel& model) {
         }
         f.cycle_button(id, value, value_text(model, item), used);
     }
-    const std::int32_t below = kRowY + static_cast<std::int32_t>(kItems) * kRowH + 4;
-    f.paragraph(Rect{24, below, kWidth - 48, kHeight - below - 60}, ui::tr("display.hint"), Tone::Dim);
-    f.button(kKeysButton, Rect{24, kHeight - 54, 260, 40}, ui::tr("display.keys"));
-    f.button(kClose, Rect{kWidth - 24 - 180, kHeight - 54, 180, 40}, ui::tr("display.close"));
+    const std::int32_t below = kGroupY + kGroupH + 8;
+    f.paragraph(Rect{kSide, below, kWidth - 2 * kSide, kHeight - below - 60}, ui::tr("display.hint"), Tone::Dim);
+    f.button(kKeysButton, Rect{kSide, kHeight - 54, 260, 40}, ui::tr("display.keys"));
+    f.button(kClose, Rect{kWidth - kSide - 180, kHeight - 54, 180, 40}, ui::tr("display.close"));
 }
 
 }  // namespace o1602::app

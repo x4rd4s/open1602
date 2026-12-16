@@ -1074,6 +1074,10 @@ options.slot.empty = Empty
 # The voice message switch Open1602 adds below the original's kinds ("Check your trade routes!")
 options.speech.routes = Trade routes
 display.title = Settings
+display.page.screen = Screen
+display.page.controls = Controls
+display.page.world = World
+display.page.game = Gameplay
 display.mode = Show the game in
 display.window = a window
 display.fullscreen = full screen

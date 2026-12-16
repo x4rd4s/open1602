@@ -413,6 +413,12 @@ public:
         m_display_changed = false;
     }
     void close_display() noexcept { m_display_open = false; }
+    /// Tab or Shift+Tab while the window "Einstellungen" is open: its next or previous tab.
+    void turn_display_page(std::int32_t delta) noexcept {
+        if (m_display_open && m_display && !m_keys_open) {
+            m_display->turn_page(delta);
+        }
+    }
     /// Whether the window "Einstellungen" asked for the window of the keys since the last call.
     [[nodiscard]] bool take_keys_request() noexcept { return std::exchange(m_keys_requested, false); }
     /// The window of the keys (keys_menu.hpp) in place of the window "Einstellungen", showing `model`

@@ -1041,6 +1041,10 @@ options.slot.empty = Leer
 # Der Schalter der Sprachmeldungen, den Open1602 unter denen des Originals ergänzt („Überprüft Eure Handelsrouten!”)
 options.speech.routes = Handelsrouten
 display.title = Einstellungen
+display.page.screen = Bildschirm
+display.page.controls = Steuerung
+display.page.world = Welt
+display.page.game = Spiel
 display.mode = Darstellung
 display.window = im Fenster
 display.fullscreen = Vollbild

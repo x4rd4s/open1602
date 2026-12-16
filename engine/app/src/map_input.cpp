@@ -612,6 +612,10 @@ void MapInput::handle_key(int key, int scancode, std::uint16_t mod) {
     if (cheat_key(key, scancode, mod)) {
         return;
     }
+    if (m_hud && m_hud->display_open() && key == SDLK_TAB) {
+        m_hud->turn_display_page((mod & SDL_KMOD_SHIFT) != 0 ? -1 : 1);
+        return;
+    }
     if (m_hud && m_hud->display_open() && key == SDLK_ESCAPE) {
         m_hud->close_display();
         return;

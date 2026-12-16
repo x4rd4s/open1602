@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // The window "Einstellungen" (display) over the map, Open1602's own: window or full screen, the window's
-// size, the interface's size, the zoom and how it draws, vertical sync. Opened from the settings of
-// the side panel, and in the main menu by the History Edition's "Options"; each row is a button
-// with its value, a left click chooses the next one, a right click the previous one. The window
-// only edits a DisplayModel; the viewer applies what changed.
+// size, the interface's size, the zoom and how it draws, vertical sync and the game's own choices,
+// on four tabs. Opened from the settings of the side panel, and in the main menu by the History
+// Edition's "Options"; each row is a button with its value, a left click chooses the next one, a
+// right click the previous one. The window only edits a DisplayModel; the viewer applies what changed.
 #pragma once
 
 #include <array>
@@ -28,7 +28,10 @@ class DisplayMenu {
 public:
     /// Keys: the button "Tastenbelegung" opens the window of the keys (keys_menu.hpp).
     enum class Result : std::uint8_t { None, Changed, Close, Keys };
-    /// The rows, top to bottom.
+    /// The tabs, left to right.
+    enum class Page : std::uint8_t { Screen, Controls, World, Game };
+    static constexpr std::size_t kPages = 4;
+    /// The rows; on each tab in this order (page_of).
     enum class Item : std::uint8_t {
         Mode,
         WindowSize,
@@ -54,8 +57,12 @@ public:
     };
     static constexpr std::size_t kItems = 21;
     /// The window's size in design units (it is centred over the map).
-    static constexpr std::int32_t kWidth = 640;
-    static constexpr std::int32_t kHeight = 764;  // 21 rows, the hint and the button within 768
+    static constexpr std::int32_t kWidth = 680;
+    static constexpr std::int32_t kHeight = 470;
+    /// The rows' place on their tab: the top of the first, each this high; the values' left edge.
+    static constexpr std::int32_t kRowY = 118;
+    static constexpr std::int32_t kRowH = 30;
+    static constexpr std::int32_t kValueX = kWidth - 40 - 280;
 
     explicit DisplayMenu(ui::FormStyle style = {}) : m_form(style) {}
 
@@ -70,6 +77,17 @@ public:
     Result mouse(std::int32_t x, std::int32_t y, bool down, DisplayModel& model,
                  ui::MouseButton button = ui::MouseButton::Left);
 
+    /// The tab shown; Tab and Shift+Tab turn to the next or the previous one.
+    [[nodiscard]] Page page() const noexcept { return m_page; }
+    void set_page(Page page) noexcept { m_page = page; }
+    void turn_page(std::int32_t delta) noexcept {
+        constexpr auto n = static_cast<std::int32_t>(kPages);
+        m_page = static_cast<Page>(((static_cast<std::int32_t>(m_page) + delta) % n + n) % n);
+    }
+    /// The tab a row is on, and its place there from the top (0 the first).
+    [[nodiscard]] static Page page_of(Item item);
+    [[nodiscard]] static std::int32_t row_of(Item item);
+
     /// The text of a row's value (for the buttons and the tests).
     [[nodiscard]] static std::string value_text(const DisplayModel& model, Item item);
     /// What a left click on a row does to the model; false if the row cannot be changed now.
@@ -82,6 +100,7 @@ private:
     void layout(const DisplayModel& model);
 
     ui::Form m_form;
+    Page m_page = Page::Screen;
 };
 
 }  // namespace o1602::app
