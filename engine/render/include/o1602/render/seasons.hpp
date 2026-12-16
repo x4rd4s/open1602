@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Seasons over the map (Open1602, off by default; DisplaySettings::seasons): the greens of the
-// terrain sheet fresher in spring, brown and orange in autumn and under snow in winter with snow on the roofs too, the
-// water grey in winter; summer is the original's look. Taken from the game time alone, so every player of a multiplayer
-// game sees the same season and nothing in the simulation changes. A zoom level's atlas is made in the colours of one
-// season (GraphicsOptions::season) with the same layout as in summer; at the change of season the next one is made in
-// the background and takes its place.
+// terrain sheet fresher in spring, a little muted in autumn with a few trees turned, and under snow in winter with snow
+// on the roofs too, the water grey in winter; summer is the original's look. Taken from the game time alone, so every
+// player of a multiplayer game sees the same season and nothing in the simulation changes. A zoom level's atlas is made
+// in the colours of one season (GraphicsOptions::season) with the same layout as in summer; at the change of season the
+// next one is made in the background and takes its place.
 #pragma once
 
 #include <cstdint>
@@ -64,6 +64,14 @@ struct CalendarDay {
 [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> ground_sprites(
     const assets::BuildingTable& buildings);
 
+/// The colour a tree's leaves turn in autumn: most trees stay green.
+enum class LeafTone : std::uint8_t { Green, Golden, Red, Brown };
+
+/// The leaf tone of each sprite of the terrain sheet in autumn (LeafTone, 0: green): a few of the
+/// northern forest's broadleaf kinds turn, in all their stages of growth; conifers, the bare tree
+/// and the palms stay. A forest tile's kind is chosen at random, so the turned trees lie scattered.
+[[nodiscard]] std::vector<std::uint8_t> autumn_tree_tones(const assets::BuildingTable& buildings);
+
 /// The docks' (piers') sprites, in ranges like nature_sprites.
 [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> dock_sprites(const assets::BuildingTable& buildings);
 
@@ -99,7 +107,7 @@ class SeasonSource final : public SpriteSource {
 public:
     SeasonSource(const SpriteSource& source, Season season, std::vector<bool> nature,
                  const std::vector<bool>& ground = {}, std::vector<bool> forest = {}, std::uint32_t zoom = 0,
-                 std::vector<bool> bare = {}, std::vector<bool> walls = {});
+                 std::vector<bool> bare = {}, std::vector<bool> walls = {}, std::vector<std::uint8_t> tones = {});
     [[nodiscard]] std::uint32_t count() const override { return m_source.count(); }
     void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override {
         m_source.size(i, width, height);
@@ -108,6 +116,7 @@ public:
 
 private:
     void colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba) const;
+    void colour_forest(std::uint32_t i, std::vector<std::uint8_t>& rgba) const;
     static std::uint32_t rgb_key(assets::Rgba c) noexcept;
 
     const SpriteSource& m_source;
@@ -118,6 +127,7 @@ private:
     std::vector<bool> m_ground;
     std::vector<bool> m_bare;
     std::vector<bool> m_walls;
+    std::vector<std::uint8_t> m_tones;        ///< autumn_tree_tones
     std::vector<std::uint32_t> m_grass;       ///< the ground's grass colours (rgb_key), sorted
     std::vector<std::uint32_t> m_dark_grass;  ///< its dark greens (rgb_key), sorted
 };

@@ -71,6 +71,8 @@ struct GraphicsOptions {
     std::vector<std::pair<std::uint32_t, std::uint32_t>> ground_sprites{};
     /// The forest among them (forest_sprites): in winter its branches show through the snow.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> forest_sprites{};
+    /// The leaf tone of each sprite in autumn (autumn_tree_tones).
+    std::vector<std::uint8_t> autumn_tones{};
     /// The docks among them (dock_sprites): in winter in pictures of their own (DockSnowSource).
     std::vector<std::pair<std::uint32_t, std::uint32_t>> dock_sprites{};
     /// The roads and squares among them (road_sprites): no snow on roofs.
@@ -115,7 +117,7 @@ struct WorldGraphics {
     std::optional<std::uint32_t> fire_glow;
     /// The docks' snowy pictures in winter (GraphicsOptions::dock_sprites), else empty.
     DockSnowTable dock_snow;
-    /// The southern islands' terrain without snow in winter (SouthWinterSource), else none.
+    /// The southern islands' terrain in winter (SouthWinterSource) and autumn (summer's), else none.
     SouthTerrain south;
 
     [[nodiscard]] std::optional<std::uint32_t> sheet_base(assets::FigureSheet sheet) const noexcept {

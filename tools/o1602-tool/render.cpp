@@ -287,6 +287,18 @@ int cmd_render_world(const Args& args) {
         }
     }
     graphics_options.derive_missing_sheets = !args.flag("--original-sheets");
+    // --season 0-3: the terrain in the colours of spring, summer (default), autumn or winter.
+    graphics_options.season =
+        static_cast<render::Season>(std::min<std::size_t>(args.number("--season").value_or(1), 3));
+    if (graphics_options.season != render::Season::Summer) {
+        graphics_options.nature_sprites = render::nature_sprites(*buildings);
+        graphics_options.ground_sprites = render::ground_sprites(*buildings);
+        graphics_options.forest_sprites = render::forest_sprites(*buildings);
+        graphics_options.autumn_tones = render::autumn_tree_tones(*buildings);
+        graphics_options.dock_sprites = render::dock_sprites(*buildings);
+        graphics_options.road_sprites = render::road_sprites(*buildings);
+        graphics_options.wall_sprites = render::wall_sprites(*buildings);
+    }
     auto banners = render::BannerTable::original(&*figures, render::BannerOptions{args.flag("--original-flags")});
     // --banner P:RRGGBB gives player P a new banner in any colour (tinted generic flag).
     if (const auto it = args.options.find("--banner"); it != args.options.end()) {
@@ -367,8 +379,10 @@ int cmd_render_world(const Args& args) {
         layers.land_figures = {&animals.instances(), &soldiers.instances()};
     }
     layers.unit_tint = &graphics->unit_tint;
+    layers.south = graphics->south;
     std::vector<render::DrawCommand> commands;
     render::build_world_draw_list(*world, *buildings, clock, view, viewport, layers, commands);
+    render::dock_snow_commands(commands, graphics->dock_snow);
     render::RgbaImage image;
     image.width = static_cast<std::uint32_t>(viewport.width);
     image.height = static_cast<std::uint32_t>(viewport.height);

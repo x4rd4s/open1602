@@ -360,7 +360,8 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
         bare.insert(bare.end(), options.dock_sprites.begin(), options.dock_sprites.end());
         sources.push_back(std::make_unique<SeasonSource>(
             *pointers.front(), options.season, flags(options.nature_sprites), flags(options.ground_sprites),
-            flags(options.forest_sprites), static_cast<std::uint32_t>(zoom), flags(bare), flags(options.wall_sprites)));
+            flags(options.forest_sprites), static_cast<std::uint32_t>(zoom), flags(bare), flags(options.wall_sprites),
+            options.autumn_tones));
         pointers.front() = sources.back().get();
     }
     // The docks' snow, in pictures of their own (winter only).
@@ -373,11 +374,14 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
         sources.push_back(std::move(source));
         pointers.push_back(sources.back().get());
     }
-    // The southern islands' terrain in winter: summer's, with winter's water (no snow in the tropics).
+    // The southern islands' terrain in winter: summer's, with winter's water (no snow in the tropics);
+    // in autumn summer's own (the tropics know no autumn).
     const std::size_t south_source = pointers.size();
     if (options.season == Season::Winter) {
         sources.push_back(std::make_unique<SouthWinterSource>(*summer, flags(options.nature_sprites)));
         pointers.push_back(sources.back().get());
+    } else if (options.season == Season::Autumn) {
+        pointers.push_back(summer);
     }
     auto atlas = SpriteAtlas::build(
         std::span<const SpriteSource* const>(pointers), options.page_size, options.cancel,
