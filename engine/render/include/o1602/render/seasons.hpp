@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Seasons over the map (Open1602, off by default; DisplaySettings::seasons): the greens of the
-// terrain sheet a touch fresher in spring, a little drier in autumn (a few kinds of trees turning)
-// and under snow in winter with snow on the roofs too, the water grey in winter; summer is the original's look. Taken
-// from the game time alone, so every player of a multiplayer game sees the same season and nothing in the simulation
-// changes. A zoom level's atlas is made in the colours of one season (GraphicsOptions::season) with the same layout as
-// in summer; at the change of season the next one is made in the background and takes its place.
+// terrain sheet a touch fresher in spring, brown and orange in autumn and under snow in winter with snow on the roofs too, the
+// water grey in winter; summer is the original's look. Taken from the game time alone, so every player of a multiplayer
+// game sees the same season and nothing in the simulation changes. A zoom level's atlas is made in the colours of one
+// season (GraphicsOptions::season) with the same layout as in summer; at the change of season the next one is made in
+// the background and takes its place.
 #pragma once
 
-#include <array>
 #include <cstdint>
 #include <functional>
 #include <span>
@@ -60,16 +59,6 @@ struct CalendarDay {
 [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> forest_sprites(
     const assets::BuildingTable& buildings);
 
-/// How a tree's leaves turn in autumn: green (most) or turning, each turning kind of tree with its
-/// own pattern of red, orange, golden, brown and still green leaves.
-enum class Leaves : std::uint8_t { Green, Turn1, Turn2, Turn3 };
-
-/// The sprites of the north's trees that turn in autumn, in ranges like nature_sprites, per pattern
-/// (index: Leaves::Turn1 - 1 ...): a few kinds of deciduous trees, each in its own pattern;
-/// conifers and the south's palms stay green.
-[[nodiscard]] std::array<std::vector<std::pair<std::uint32_t, std::uint32_t>>, 3> autumn_trees(
-    const assets::BuildingTable& buildings);
-
 /// The plain ground's sprites (meadows), in ranges like nature_sprites: their greens are the
 /// grass colours that change on buildings and roads as well.
 [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> ground_sprites(
@@ -106,13 +95,11 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
 /// winter the other sprites get snow on their roofs (snow_on_roofs) for zoom level `zoom`, but
 /// not those of `bare`: the docks (dock_sprites; theirs is in pictures of their own,
 /// DockSnowSource) and the roads (road_sprites); the walls (`walls`, wall_sprites) only on top.
-/// In autumn the forest's trees keep their colours but for the leaves of `leaves` (autumn_trees,
-/// one per sprite).
 class SeasonSource final : public SpriteSource {
 public:
     SeasonSource(const SpriteSource& source, Season season, std::vector<bool> nature,
                  const std::vector<bool>& ground = {}, std::vector<bool> forest = {}, std::uint32_t zoom = 0,
-                 std::vector<bool> bare = {}, std::vector<bool> walls = {}, std::vector<Leaves> leaves = {});
+                 std::vector<bool> bare = {}, std::vector<bool> walls = {});
     [[nodiscard]] std::uint32_t count() const override { return m_source.count(); }
     void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override {
         m_source.size(i, width, height);
@@ -131,7 +118,6 @@ private:
     std::vector<bool> m_ground;
     std::vector<bool> m_bare;
     std::vector<bool> m_walls;
-    std::vector<Leaves> m_leaves;
     std::vector<std::uint32_t> m_grass;       ///< the ground's grass colours (rgb_key), sorted
     std::vector<std::uint32_t> m_dark_grass;  ///< its dark greens (rgb_key), sorted
 };

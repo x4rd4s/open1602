@@ -71,8 +71,6 @@ struct GraphicsOptions {
     std::vector<std::pair<std::uint32_t, std::uint32_t>> ground_sprites{};
     /// The forest among them (forest_sprites): in winter its branches show through the snow.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> forest_sprites{};
-    /// The trees that turn in autumn (autumn_trees), per pattern.
-    std::array<std::vector<std::pair<std::uint32_t, std::uint32_t>>, 3> autumn_trees{};
     /// The docks among them (dock_sprites): in winter in pictures of their own (DockSnowSource).
     std::vector<std::pair<std::uint32_t, std::uint32_t>> dock_sprites{};
     /// The roads and squares among them (road_sprites): no snow on roofs.
