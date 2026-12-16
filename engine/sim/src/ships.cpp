@@ -1229,6 +1229,9 @@ Fleet::Planned Fleet::plan(Ship& ship, std::int32_t radius) {
     ShipMotion& m = ship.motion;
     m.path.clear();
     m.path_index = 0;
+    if (ship.target.kind == Target::Kind::Position) {
+        free_position(ship);
+    }
     const auto aim = target_point(ship, ship.target);
     if (!aim) {
         return Planned::NoWay;
@@ -1276,8 +1279,21 @@ Fleet::Planned Fleet::plan(Ship& ship, std::int32_t radius) {
     }
     r.goal = goal_of(*m_world, *m_buildings, m_sea, ship.target);
     SeaCourse course = m_planner.plan(m_sea, r);
+    if (course.path.empty() && !course.reached_goal && !r.ships.empty() && !r.soft_ships) {
+        // Ships lying still close the way, e.g. next to the goal: plan past them at once, as the
+        // original does only after a failed plan and a pause (issue 928).
+        r.soft_ships = true;
+        course = m_planner.plan(m_sea, r);
+    }
     if (course.path.empty() && !course.reached_goal && !r.ships.empty()) {
-        // No way: whether only the ships nearby close it, e.g. one lying in a narrow inlet (S-121).
+        // No way: whether only ships under way close it; they pass in a moment.
+        if (std::erase_if(r.ships, [](const SeaPlan::Obstacle& o) { return o.moving; }) != 0) {
+            const SeaCourse lying = m_planner.plan(m_sea, r);
+            if (!lying.path.empty() || lying.reached_goal) {
+                return Planned::ShipsPassing;
+            }
+        }
+        // Whether only the ships nearby close it, e.g. one lying in a narrow inlet (S-121).
         r.ships.clear();
         const SeaCourse free = m_planner.plan(m_sea, r);
         return !free.path.empty() || free.reached_goal ? Planned::ShipsInWay : Planned::NoWay;
@@ -1287,6 +1303,49 @@ Fleet::Planned Fleet::plan(Ship& ship, std::int32_t radius) {
     }
     m.path = std::move(course.path);
     return Planned::Way;
+}
+
+void Fleet::free_position(Ship& ship) {
+    // Ships sent close together or to the same stretch of coast would otherwise wait for the one
+    // lying on their place until they give up (issue 928).
+    const PositionGoal goal = PositionGoal::of(m_sea, ship.target);
+    constexpr auto r = static_cast<std::int32_t>(kReach);
+    std::vector<std::pair<std::int32_t, std::int32_t>> lying;
+    near_ships(goal.tx, goal.ty, r, [&](const Ship& o) {
+        if (o.id != ship.id && o.motion.phase != ShipMotion::Phase::Run && std::abs(o.x - goal.tx) <= r &&
+            std::abs(o.y - goal.ty) <= r) {
+            lying.emplace_back(o.x, o.y);
+        }
+        return false;
+    });
+    if (lying.empty()) {
+        return;
+    }
+    const auto taken = [&](std::int32_t x, std::int32_t y) {
+        return std::find(lying.begin(), lying.end(), std::pair{x, y}) != lying.end();
+    };
+    std::optional<std::pair<std::int32_t, std::int32_t>> best;
+    std::int32_t best_d = 0;
+    for (std::int32_t dy = -r; dy <= r; ++dy) {
+        for (std::int32_t dx = -r; dx <= r; ++dx) {
+            const std::int32_t x = goal.tx + dx;
+            const std::int32_t y = goal.ty + dy;
+            if (!in_circle(dx, dy, kReach) || !m_sea.sailable(x, y) || taken(x, y)) {
+                continue;
+            }
+            if (goal(x, y)) {
+                return;  // a place of the goal is free
+            }
+            if (const std::int32_t d = dx * dx + dy * dy; !best || d < best_d) {
+                best = std::pair{x, y};
+                best_d = d;
+            }
+        }
+    }
+    if (best) {
+        ship.target =
+            Target::position(static_cast<std::uint32_t>(best->first), static_cast<std::uint32_t>(best->second));
+    }
 }
 
 bool Fleet::local_detour(Ship& ship) {
@@ -1597,6 +1656,10 @@ void Fleet::decide(Ship& ship) {
     if (want_plan) {
         --m_plans_left;
         const Planned planned = plan(ship, radius);
+        if (planned == Planned::ShipsPassing) {
+            start_wait(ship, kAheadWaitMs);  // not a failure: the way opens in a moment (issue 928)
+            return;
+        }
         if (planned != Planned::Way) {
             ++m.failures;
             if (m.failures > kMaxFailures) {

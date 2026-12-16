@@ -506,7 +506,7 @@ TEST_CASE("pirates: a ship under the white flag is no prey, and a player with no
         for (std::uint32_t t = 0; t < 20 * 60'000 && !hunted; t += 50) {
             w.run(50);
             for (const sim::Ship& s : w.world.ships()) {
-                hunted = hunted || (s.owner == 2 && s.target == prey);
+                hunted = hunted || (s.owner == 2 && s.order == prey);
             }
         }
         CHECK(hunted == !white_flag);

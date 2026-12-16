@@ -534,10 +534,12 @@ private:
     [[nodiscard]] bool ship_ahead(const Ship& ship) const;
     void start_wait(Ship& ship, std::uint32_t ms);
     bool start_next_run(Ship& ship);
-    /// What planning a course found: a way (or the ship is there), none, or none only because of
-    /// the ships nearby.
-    enum class Planned : std::uint8_t { Way, NoWay, ShipsInWay };
+    /// What planning a course found: a way (or the ship is there), none, none only because of
+    /// ships under way nearby, or none only because of the ships nearby.
+    enum class Planned : std::uint8_t { Way, NoWay, ShipsPassing, ShipsInWay };
     Planned plan(Ship& ship, std::int32_t radius);
+    /// A place at sea that ships lying still take: the free water nearest to it instead.
+    void free_position(Ship& ship);
     bool local_detour(Ship& ship);
     [[nodiscard]] bool at_target(const Ship& ship, const Target& target) const;
     [[nodiscard]] bool target_valid(const Target& target) const;

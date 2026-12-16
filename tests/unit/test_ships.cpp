@@ -310,6 +310,47 @@ TEST_CASE("ships: an order onto land ends at the coast instead of being given up
     CHECK(s->target.empty());
 }
 
+TEST_CASE("ships: a ship sails at once to a place next to or on a ship lying still (issue 928)") {
+    Sea sea;
+    sea.add(36, 25);
+    const std::uint32_t next_to = sea.add(30, 25).id;
+    const std::uint32_t onto = sea.add(30, 30).id;
+    sim::Fleet fleet(sea.world, sea.buildings, sea.figures, sea.rules);
+    REQUIRE(fleet.order(sim::ShipOrder{0, next_to, sim::Target::position(35, 25)}));
+    REQUIRE(fleet.order(sim::ShipOrder{0, onto, sim::Target::position(36, 25)}));
+    auto events = run(fleet, sea.world, 5000);
+    // There within a few seconds, without waiting in front of the other ship.
+    const sim::Ship* a = sea.world.ship(next_to);
+    CHECK(a->x == 35);
+    CHECK(a->y == 25);
+    for (const auto& e : run(fleet, sea.world, 20000)) {
+        events.push_back(e);
+    }
+    CHECK(count(events, sim::ShipEvent::Kind::GaveUp) == 0);
+    CHECK(count(events, sim::ShipEvent::Kind::Arrived) == 2);
+    // The place is taken: the free water nearest to it.
+    const sim::Ship* b = sea.world.ship(onto);
+    CHECK(sim::sea_distance(b->x - 36, b->y - 25) == 1);
+}
+
+TEST_CASE("ships: two ships sent to the same coast both get there (issue 928)") {
+    Sea sea(true);
+    const std::uint32_t first = sea.add(30, 25).id;
+    const std::uint32_t second = sea.add(30, 28).id;
+    sim::Fleet fleet(sea.world, sea.buildings, sea.figures, sea.rules);
+    REQUIRE(fleet.order(sim::ShipOrder{0, first, sim::Target::position(42, 25)}));
+    REQUIRE(fleet.order(sim::ShipOrder{0, second, sim::Target::position(42, 25)}));
+    const auto events = run(fleet, sea.world, 30000);
+    CHECK(count(events, sim::ShipEvent::Kind::GaveUp) == 0);
+    CHECK(count(events, sim::ShipEvent::Kind::Arrived) == 2);
+    const sim::Ship* a = sea.world.ship(first);
+    const sim::Ship* b = sea.world.ship(second);
+    CHECK(!(a->x == b->x && a->y == b->y));
+    CHECK(a->x == 39);
+    CHECK(b->x == 39);
+    CHECK(std::abs(a->y - b->y) <= 2);
+}
+
 TEST_CASE("ships: loading and unloading at the own Kontor in whole tons, nothing lost") {
     Sea sea(true);
     sim::Ship& ship = sea.add(38, 25);

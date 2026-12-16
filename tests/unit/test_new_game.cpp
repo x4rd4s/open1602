@@ -729,7 +729,7 @@ TEST_CASE("new game: an own world with six players: the plan's size and starts, 
     // The computers' state version 5 (the slots counted); the revised bread chain by default; the
     // military's state version 4 (the unit that goes first); up to 16 cities on an island by default (only the rules'
     // bytes); improved computers that see only what their ships saw; the aggressor among the characters dealt.
-    test::check_golden("six players after 60 s", a.state_hash(), 0xe43b123efd1d4681ULL);
+    test::check_golden("six players after 60 s", a.state_hash(), 0x98708e65e9cb6999ULL);
 }
 
 TEST_CASE("new game: an own world gives a package's climate its share of the islands of its like") {
