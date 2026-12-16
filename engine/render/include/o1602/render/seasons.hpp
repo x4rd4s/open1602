@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Seasons over the map (Open1602, off by default; DisplaySettings::seasons): the greens of the
-// terrain sheet a touch fresher in spring, brown and orange in autumn and under snow in winter with snow on the roofs too, the
+// terrain sheet fresher in spring, brown and orange in autumn and under snow in winter with snow on the roofs too, the
 // water grey in winter; summer is the original's look. Taken from the game time alone, so every player of a multiplayer
 // game sees the same season and nothing in the simulation changes. A zoom level's atlas is made in the colours of one
 // season (GraphicsOptions::season) with the same layout as in summer; at the change of season the next one is made in
