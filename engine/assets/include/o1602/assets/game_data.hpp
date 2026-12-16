@@ -471,6 +471,9 @@ inline constexpr std::uint32_t kQuarry = 22407;
 inline constexpr std::uint32_t kWall = 22501;
 inline constexpr std::uint32_t kBakery = 20503;  ///< IDHANDW+2
 inline constexpr std::uint32_t kForester = 22001;
+/// The northern forest's first kind, growing: its 11 kinds follow, each growing, then grown.
+inline constexpr std::uint32_t kNorthForestFirst = 21303;
+inline constexpr std::uint32_t kNorthForestKinds = 11;
 inline constexpr std::uint32_t kFisher = 21075;
 inline constexpr std::uint32_t kSheepFarm = 21515;
 inline constexpr std::uint32_t kBigOreMountain = 21108;  ///< IDFELS+7: the mountain a volcano is

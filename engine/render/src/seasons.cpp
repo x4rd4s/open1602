@@ -121,9 +121,9 @@ Hsv cold_water(const Hsv& c, float cold) noexcept {
 /// The leaf tone of each kind of the northern forest, Wald (1) .. (11) in the order of their ids:
 /// three of its pure broadleaf kinds turn (a round crown red, a slim one golden, a group of crowns
 /// brown); the conifers, the mixed kinds (whose conifers would turn with them) and the bare tree stay.
-constexpr std::array<LeafTone, 11> kAutumnTones{LeafTone::Green, LeafTone::Green, LeafTone::Green,  LeafTone::Green,
-                                                LeafTone::Red,   LeafTone::Green, LeafTone::Golden, LeafTone::Brown,
-                                                LeafTone::Green, LeafTone::Green, LeafTone::Green};
+constexpr std::array<LeafTone, assets::id::kNorthForestKinds> kAutumnTones{
+    LeafTone::Green,  LeafTone::Green, LeafTone::Green, LeafTone::Green, LeafTone::Red,  LeafTone::Green,
+    LeafTone::Golden, LeafTone::Brown, LeafTone::Green, LeafTone::Green, LeafTone::Green};
 
 /// Grass in autumn: the greens a little muted and darker, still green.
 assets::Rgba autumn_grass(assets::Rgba colour) noexcept {
@@ -275,7 +275,7 @@ std::vector<std::pair<std::uint32_t, std::uint32_t>> forest_sprites(const assets
 }
 
 std::vector<std::uint8_t> autumn_tree_tones(const assets::BuildingTable& buildings) {
-    constexpr std::uint32_t kFirst = 21303;  // Wald (1) growing; each kind: growing, then grown
+    constexpr std::uint32_t kFirst = assets::id::kNorthForestFirst;
     const auto& tones = kAutumnTones;
     std::vector<std::uint8_t> out;
     for (const assets::BuildingType& b : buildings.types()) {
