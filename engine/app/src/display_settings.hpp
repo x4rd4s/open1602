@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -67,6 +68,10 @@ struct DisplaySettings {
     /// A farm, plantation, pasture or forester the player builds plants its fields on the open
     /// ground of its catchment at once, as key F does (the original plants none by itself).
     bool plant_fields = false;
+    /// Roads and walls are built with two clicks, one at the start and one at the end, instead of
+    /// a drag (a drag still builds as well). Unset: on with a controller or on a handheld
+    /// (click_roads_on), off otherwise, as in the original.
+    std::optional<bool> click_roads;
     /// The original's graphics instead of Open1602's: shadows and chimney smoke dithered (every
     /// second pixel) instead of blended (render::Dither), and no dotted border around other players'
     /// land while building. One switch for everything where the two differ in look, not in what is
@@ -90,6 +95,12 @@ struct DisplaySettings {
 
     friend bool operator==(const DisplaySettings&, const DisplaySettings&) = default;
 };
+
+/// Whether roads are built with two clicks: the player's choice, else on with a controller or on
+/// a handheld (`controller`).
+[[nodiscard]] inline bool click_roads_on(const DisplaySettings& s, bool controller) noexcept {
+    return s.click_roads.value_or(controller);
+}
 
 /// Edge scrolling's speeds offered, in percent of the arrow keys' speed.
 inline constexpr std::int32_t kEdgeSpeedMin = 25;

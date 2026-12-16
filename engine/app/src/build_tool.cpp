@@ -208,6 +208,7 @@ bool BuildTool::select_kontor(std::uint32_t ship) noexcept {
 
 void BuildTool::press(const Spot& spot) {
     m_drag_start = spot;
+    m_anchored = false;
     m_stroke.assign(1, sim::TilePos{spot.x, spot.y});
     m_stroke_end = m_stroke.front();
 }
@@ -238,6 +239,16 @@ void BuildTool::drag_to(const std::optional<Spot>& spot) {
 
 const assets::BuildingType* BuildTool::selected() const noexcept {
     return m_list.empty() ? nullptr : m_list[m_selected];
+}
+
+bool BuildTool::anchor(const Spot& spot) noexcept {
+    const assets::BuildingType* b = selected();
+    if (m_mode != Mode::Build || m_anchored || !m_drag_start || b == nullptr || !line_kind(*b) ||
+        m_drag_start->island != spot.island || m_drag_start->x != spot.x || m_drag_start->y != spot.y) {
+        return false;
+    }
+    m_anchored = true;
+    return true;
 }
 
 bool BuildTool::multi_drag() const noexcept {

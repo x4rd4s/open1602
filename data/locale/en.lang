@@ -1103,6 +1103,7 @@ display.event_speed.attacks = Attacks only
 display.event_speed.keep = Keep the speed
 display.offscreen_orders = Unit replies off screen
 display.plant_fields = Plant fields automatically
+display.click_roads = Two-click road building
 display.graphics = Graphics
 display.graphics_classic = as in the original
 display.graphics_modern = modern

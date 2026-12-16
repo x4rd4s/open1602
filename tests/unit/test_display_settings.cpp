@@ -31,6 +31,7 @@ TEST_CASE("display settings: written to settings.cfg and read back") {
     s.display.event_speed = app::EventSpeed::Attacks;
     s.display.offscreen_orders = false;
     s.display.plant_fields = true;
+    s.display.click_roads = false;
     s.display.classic_graphics = true;
     s.display.day_night = true;
     s.display.seasons = true;
@@ -59,16 +60,25 @@ TEST_CASE("display settings: written to settings.cfg and read back") {
     CHECK(none.display.event_speed == app::EventSpeed::Normal);  // back to 1x, as the original
     CHECK(none.display.offscreen_orders);                        // Open1602: answers from off screen too
     CHECK(!none.display.plant_fields);                           // the original plants no fields by itself
-    CHECK(!none.display.classic_graphics);                       // Open1602's look
-    CHECK(!none.display.day_night);                              // always day, as in the original
-    CHECK(!none.display.seasons);                                // always summer, as in the original
-    CHECK(none.display.show_date);                               // shown once the seasons are on
-    CHECK(!none.display.precipitation);                          // always dry, as in the original
+    CHECK(!none.display.click_roads.has_value());                // automatic: on with a controller
+    CHECK(!app::click_roads_on(none.display, false));            // a drag, as in the original
+    CHECK(app::click_roads_on(none.display, true));
+    CHECK(!none.display.classic_graphics);  // Open1602's look
+    CHECK(!none.display.day_night);         // always day, as in the original
+    CHECK(!none.display.seasons);           // always summer, as in the original
+    CHECK(none.display.show_date);          // shown once the seasons are on
+    CHECK(!none.display.precipitation);     // always dry, as in the original
     CHECK(none.display.autosave_minutes == app::kAutosaveDefault);
 }
 
 TEST_CASE("display settings: damaged lines keep what was there") {
     app::DisplaySettings d;
+    CHECK(app::read_display_line(d, "click_roads", "on"));
+    CHECK(d.click_roads == true);
+    CHECK(!app::read_display_line(d, "click_roads", "sometimes"));
+    CHECK(d.click_roads == true);
+    CHECK(app::read_display_line(d, "click_roads", "auto"));
+    CHECK(!d.click_roads.has_value());
     CHECK(!app::read_display_line(d, "window", "big"));
     CHECK(!app::read_display_line(d, "window", "1600x"));
     CHECK(!app::read_display_line(d, "fullscreen", "maybe"));
@@ -200,6 +210,12 @@ TEST_CASE("display menu: each row chooses its next value") {
     CHECK(app::DisplayMenu::value_text(model, Item::Precipitation) == "off");
     CHECK(app::DisplayMenu::choose_next(model, Item::Precipitation));
     CHECK(model.settings.precipitation);
+    // Roads with two clicks: automatic shows what counts now; a click makes it the player's choice.
+    model.controller = true;
+    CHECK(app::DisplayMenu::value_text(model, Item::ClickRoads) == "on");
+    CHECK(app::DisplayMenu::choose_next(model, Item::ClickRoads));
+    CHECK(model.settings.click_roads == false);
+    CHECK(app::DisplayMenu::value_text(model, Item::ClickRoads) == "off");
 }
 
 TEST_CASE("display menu: a click on a row changes it, the button closes the window") {
@@ -219,7 +235,7 @@ TEST_CASE("display menu: a click on a row changes it, the button closes the wind
     CHECK(model.settings.fullscreen);
     CHECK(app::DisplayMenu::choose_next(model, Item::Mode));  // back to the window
     // A right click on the window's size takes the previous one.
-    const std::int32_t size_y = 64 + 27 + 12;
+    const std::int32_t size_y = 64 + 26 + 12;
     CHECK(menu.mouse(x, size_y, true, model, ui::MouseButton::Right) == app::DisplayMenu::Result::None);
     CHECK(menu.mouse(x, size_y, false, model, ui::MouseButton::Right) == app::DisplayMenu::Result::Changed);
     CHECK(model.window == (app::WindowSize{1280, 720}));
@@ -263,7 +279,7 @@ TEST_CASE("display menu: the slider of edge scrolling's speed follows the mouse"
     model.sizes = app::window_sizes_for(0, 0);
     (void)menu.draw(model, {});
     // The slider's row; it runs from the value column's left edge.
-    const std::int32_t y = 64 + static_cast<std::int32_t>(Item::EdgeSpeed) * 27 + 12;
+    const std::int32_t y = 64 + static_cast<std::int32_t>(Item::EdgeSpeed) * 26 + 12;
     const std::int32_t left = app::DisplayMenu::kWidth - 24 - 266;
     CHECK(menu.mouse(left + 2, y, true, model) == app::DisplayMenu::Result::None);
     CHECK(menu.mouse(left + 400, y, true, model) == app::DisplayMenu::Result::None);  // dragged past the end
@@ -358,7 +374,7 @@ TEST_CASE("display menu: the autosave slider stops on the intervals offered") {
     model.window = {1280, 800};
     model.sizes = app::window_sizes_for(0, 0);
     (void)menu.draw(model, {});
-    const std::int32_t y = 64 + static_cast<std::int32_t>(Item::Autosave) * 27 + 12;
+    const std::int32_t y = 64 + static_cast<std::int32_t>(Item::Autosave) * 26 + 12;
     const std::int32_t left = app::DisplayMenu::kWidth - 24 - 266;
     CHECK(menu.mouse(left, y, true, model) == app::DisplayMenu::Result::None);
     CHECK(menu.mouse(left, y, false, model) == app::DisplayMenu::Result::Changed);

@@ -67,7 +67,13 @@ std::optional<PadButton> pad_button(SDL_Gamepad* pad, SDL_GamepadButton button) 
     }
 }
 
-/// How the controller prints its buttons; a Steam Deck (Steam tells it) is an Xbox controller to SDL.
+/// Running on a Steam Deck (Steam tells it).
+bool on_steam_deck() {
+    const char* deck = SDL_getenv("SteamDeck");
+    return deck != nullptr && SDL_strcmp(deck, "1") == 0;
+}
+
+/// How the controller prints its buttons; a Steam Deck is an Xbox controller to SDL.
 PadStyle pad_style(SDL_Gamepad* pad) {
     switch (SDL_GetGamepadType(pad)) {
         case SDL_GAMEPAD_TYPE_PS3:
@@ -82,8 +88,7 @@ PadStyle pad_style(SDL_Gamepad* pad) {
         default:
             break;
     }
-    const char* deck = SDL_getenv("SteamDeck");
-    return deck != nullptr && SDL_strcmp(deck, "1") == 0 ? PadStyle::SteamDeck : PadStyle::Xbox;
+    return on_steam_deck() ? PadStyle::SteamDeck : PadStyle::Xbox;
 }
 
 double axis_value(Sint16 v) {
@@ -115,6 +120,10 @@ GamepadInput::~GamepadInput() {
     if (m_ready) {
         SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
     }
+}
+
+bool GamepadInput::controller() const {
+    return !m_pads.empty() || on_steam_deck();
 }
 
 bool GamepadInput::handle(const SDL_Event& event, MapInput& input, SDL_Window* window) {

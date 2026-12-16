@@ -377,6 +377,30 @@ TEST_CASE("build tool: only a pier drag follows the mouse; houses, fields and ro
           (std::vector<std::pair<std::int32_t, std::int32_t>>{{5, 5}}));
 }
 
+TEST_CASE("build tool: a road with two clicks keeps its start after the first") {
+    const Map m;
+    app::BuildTool tool(m.buildings);
+    tool.set_mode(app::BuildTool::Mode::Build);
+    REQUIRE(tool.select(kRoad));
+    tool.press({0, 2, 2});
+    CHECK(!tool.anchor({0, 4, 2}));  // a drag: built as before
+    CHECK(tool.anchor({0, 2, 2}));   // a click: the start stays
+    CHECK(tool.anchored());
+    CHECK(!tool.anchor({0, 2, 2}));  // the second click builds
+    CHECK(tiles_of(tool.build_order(m.world, 0, {0, 4, 2})) ==
+          (std::vector<std::pair<std::int32_t, std::int32_t>>{{2, 2}, {3, 2}, {4, 2}}));
+    tool.release();
+    CHECK(!tool.anchored());
+    tool.press({0, 2, 2});
+    CHECK(!tool.anchored());  // a new press starts a new road
+    tool.release();
+    // Only roads and walls: a field's click places it.
+    REQUIRE(tool.select(kField));
+    tool.press({0, 2, 2});
+    CHECK(!tool.anchor({0, 2, 2}));
+    tool.release();
+}
+
 TEST_CASE("build tool: trees keep their variants during a drag") {
     const Map m;
     app::BuildTool tool(m.buildings);

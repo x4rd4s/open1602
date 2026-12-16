@@ -967,6 +967,7 @@ int MapViewer::run() {
         const auto delta = static_cast<std::uint32_t>(std::min<std::uint64_t>(now - last, 1000));
         last = now;
         m_gamepad.frame(delta, *m_input, m_window->sdl_window());
+        m_input->set_click_roads(click_roads_on(m_app_settings.display, m_gamepad.controller()));
         // A video that starts now plays in the minimap's window only while one is on screen.
         const bool video = m_video->frame(now, m_hud && !m_hud->menu_active());
         update_cursor(video && m_video->full_screen());
@@ -2793,6 +2794,7 @@ DisplayModel MapViewer::display_model() const {
     std::int32_t uh = 0;
     m_window->usable_area(uw, uh);
     model.sizes = window_sizes_for(uw, uh);
+    model.controller = m_gamepad.controller();
     return model;
 }
 

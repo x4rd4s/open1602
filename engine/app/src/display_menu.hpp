@@ -21,6 +21,7 @@ struct DisplayModel {
     DisplaySettings settings;
     WindowSize window;              ///< the window's size now (window coordinates)
     std::vector<WindowSize> sizes;  ///< the sizes offered (window_sizes_for)
+    bool controller = false;        ///< a controller or a handheld: roads with two clicks unless chosen
 };
 
 class DisplayMenu {
@@ -43,6 +44,7 @@ public:
         EventSpeed,
         OffscreenOrders,
         PlantFields,
+        ClickRoads,
         Graphics,
         DayNight,
         Seasons,
@@ -50,10 +52,10 @@ public:
         Precipitation,
         Autosave
     };
-    static constexpr std::size_t kItems = 20;
+    static constexpr std::size_t kItems = 21;
     /// The window's size in design units (it is centred over the map).
     static constexpr std::int32_t kWidth = 640;
-    static constexpr std::int32_t kHeight = 764;  // twenty rows, the hint and the button within 768
+    static constexpr std::int32_t kHeight = 764;  // 21 rows, the hint and the button within 768
 
     explicit DisplayMenu(ui::FormStyle style = {}) : m_form(style) {}
 

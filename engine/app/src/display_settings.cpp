@@ -243,6 +243,18 @@ bool read_display_line(DisplaySettings& s, std::string_view key, std::string_vie
     if (key == "plant_fields") {
         return read_flag(value, s.plant_fields);
     }
+    if (key == "click_roads") {
+        if (value == "auto") {
+            s.click_roads.reset();
+            return true;
+        }
+        bool on = false;
+        if (!read_flag(value, on)) {
+            return false;
+        }
+        s.click_roads = on;
+        return true;
+    }
     if (key == "autosave") {
         if (value == "off") {
             s.autosave_minutes = 0;
@@ -306,6 +318,8 @@ std::string write_display(const DisplaySettings& s) {
     out += std::string("display.offscreen_orders = ") + on_off(s.offscreen_orders) + "\n";
     out += "# A new farm plants its fields on the open ground around it at once\n";
     out += std::string("display.plant_fields = ") + on_off(s.plant_fields) + "\n";
+    out += "# Roads and walls with two clicks, start and end (auto: on with a controller or on a handheld)\n";
+    out += std::string("display.click_roads = ") + (s.click_roads ? on_off(*s.click_roads) : "auto") + "\n";
     out += "# classic: shadows and smoke as the original draws them (every second pixel); modern: blended\n";
     out += std::string("display.graphics = ") + (s.classic_graphics ? "classic" : "modern") + "\n";
     out += "# Day and night over the map (off: always day, original)\n";

@@ -1289,7 +1289,7 @@ void MapInput::handle_event(const SDL_Event& event) {
             // A button held now is let go in another window: its release never comes here, so a
             // drag of the build tool is dropped (nothing is built).
             m_left_down = false;
-            if (m_tool.dragging()) {
+            if (m_tool.dragging() && !m_tool.anchored()) {  // a road's start after its click stays
                 m_tool.release();
             }
             if (m_hud) {
@@ -1417,7 +1417,7 @@ void MapInput::handle_event(const SDL_Event& event) {
                     }
                 }
             } else if (event.button.button == SDL_BUTTON_LEFT && m_tool.active()) {
-                if (const auto spot = spot_at_mouse()) {
+                if (const auto spot = spot_at_mouse(); spot && !m_tool.anchored()) {
                     m_tool.press(*spot);
                 }
             } else if (event.button.button == SDL_BUTTON_LEFT) {
@@ -1488,7 +1488,16 @@ void MapInput::handle_event(const SDL_Event& event) {
                     }
                 }
             } else if (event.button.button == SDL_BUTTON_LEFT && m_tool.dragging()) {
-                if (const auto spot = spot_at_mouse(); spot && m_tool.copy_selecting()) {
+                if (m_tool.anchored() && m_hud &&
+                    m_hud->covers(static_cast<std::int32_t>(event.button.x),
+                                  static_cast<std::int32_t>(event.button.y))) {
+                    break;  // a click on the panel: the road's start stays for the next click on the map
+                }
+                const auto spot = spot_at_mouse();
+                if (spot && m_click_roads && m_tool.anchor(*spot)) {
+                    break;  // the first click of a road or wall: its start stays, the next click builds
+                }
+                if (spot && m_tool.copy_selecting()) {
                     // The copy tool's drag ends: the piece goes into the hand (nothing if it
                     // holds nothing of the player's own).
                     (void)m_tool.take_layout(world(), local(), *spot);

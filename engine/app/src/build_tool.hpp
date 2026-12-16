@@ -81,6 +81,12 @@ public:
     /// The mouse button is let go (the order went out): the next trees get new variants.
     void release() noexcept;
     [[nodiscard]] bool dragging() const noexcept { return m_drag_start.has_value(); }
+    /// Roads with two clicks (DisplaySettings::click_roads): a click (the button let go at `spot`,
+    /// where it was pressed) with a road or wall keeps its start and builds nothing; the next
+    /// click builds to there. False (nothing changes) for anything else.
+    bool anchor(const Spot& spot) noexcept;
+    /// The start of a road or wall stays after its first click: the next press goes on from it.
+    [[nodiscard]] bool anchored() const noexcept { return m_anchored && m_drag_start.has_value(); }
     /// A field or forest being dragged out: its rectangle is shown hatched instead of the crops
     /// or trees (History Edition).
     [[nodiscard]] bool hatched_drag() const noexcept;
@@ -183,6 +189,7 @@ private:
     bool m_blueprint = false;
     std::optional<std::uint32_t> m_ship;  ///< the ship that founds, chosen in its window
     std::optional<Spot> m_drag_start;
+    bool m_anchored = false;                              ///< m_drag_start stays after its click (anchor())
     std::vector<sim::TilePos> m_stroke;                   ///< the tiles a pier drag went over, in order
     std::optional<sim::TilePos> m_stroke_end;             ///< where the mouse of the drag was last, nullopt after a gap
     std::optional<Layout> m_layout;                       ///< the copy tool's piece in hand

@@ -167,6 +167,8 @@ public:
     void handle_event(const SDL_Event& event);
     /// The left button went up while a video took the input.
     void release_left() noexcept { m_left_down = false; }
+    /// Roads and walls with two clicks (DisplaySettings::click_roads); off: by a drag, as in the original.
+    void set_click_roads(bool on) noexcept { m_click_roads = on; }
     /// Every frame: the map scrolls while its keys are held.
     void scroll_with_keys(std::uint32_t delta_ms);
     /// Every frame: the map scrolls by a gamepad's stick (`x`, `y` each -1..1) at the keys' speed,
@@ -365,6 +367,7 @@ private:
     Hud* m_hud;
     bool m_original_mouse;
     bool m_confirm;
+    bool m_click_roads = false;  ///< set_click_roads
     std::filesystem::path m_keys_file;
     std::filesystem::path m_keys_path;  ///< the key settings file read (or written) at the start
 

@@ -22,7 +22,7 @@ constexpr Id kKeysButton = 101;
 static_assert(kItem + DisplayMenu::kItems <= kClose);
 
 constexpr std::int32_t kRowY = 64;
-constexpr std::int32_t kRowH = 27;
+constexpr std::int32_t kRowH = 26;
 constexpr std::int32_t kPercentW = 96;  ///< the value beside a slider
 constexpr std::int32_t kLabelW = 310;
 constexpr std::int32_t kValueW = 266;
@@ -41,6 +41,7 @@ constexpr std::array<std::string_view, DisplayMenu::kItems> kLabels = {"display.
                                                                        "display.event_speed",
                                                                        "display.offscreen_orders",
                                                                        "display.plant_fields",
+                                                                       "display.click_roads",
                                                                        "display.graphics",
                                                                        "display.day_night",
                                                                        "display.seasons",
@@ -95,6 +96,8 @@ std::string DisplayMenu::value_text(const DisplayModel& model, Item item) {
             return on_off(s.offscreen_orders);
         case Item::PlantFields:
             return on_off(s.plant_fields);
+        case Item::ClickRoads:
+            return on_off(click_roads_on(s, model.controller));
         case Item::Graphics:
             return ui::tr(s.classic_graphics ? "display.graphics_classic" : "display.graphics_modern");
         case Item::DayNight:
@@ -179,6 +182,9 @@ bool DisplayMenu::choose(DisplayModel& model, Item item, bool forward) {
             return true;
         case Item::PlantFields:
             s.plant_fields = !s.plant_fields;
+            return true;
+        case Item::ClickRoads:
+            s.click_roads = !click_roads_on(s, model.controller);  // from now on the player's choice
             return true;
         case Item::Graphics:
             s.classic_graphics = !s.classic_graphics;

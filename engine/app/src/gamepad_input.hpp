@@ -23,6 +23,8 @@ public:
     GamepadInput(const GamepadInput&) = delete;
     GamepadInput& operator=(const GamepadInput&) = delete;
 
+    /// A controller is connected, or this is a Steam Deck (handhelds' own controls are one too).
+    [[nodiscard]] bool controller() const;
     /// A gamepad's event (connected, gone, a button, a stick): true when it was one.
     bool handle(const SDL_Event& event, MapInput& input, SDL_Window* window);
     /// Every frame: the pointer follows the left stick, the map the right one.
