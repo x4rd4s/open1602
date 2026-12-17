@@ -71,6 +71,9 @@ public:
         std::string name;
     };
     [[nodiscard]] std::optional<LastBuilding> last_building(const Available& available) const;
+    /// A category's icon in the quick build menu: its first building's icon of the pop-up (the
+    /// demolish tool's for the tools), none if it has none.
+    [[nodiscard]] std::optional<std::int32_t> category_icon(std::int32_t button) const;
     /// A category's name: its button's help line (LEISTE).
     [[nodiscard]] static std::optional<std::string> category_name(std::int32_t button,
                                                                   const std::vector<std::string>& leiste);

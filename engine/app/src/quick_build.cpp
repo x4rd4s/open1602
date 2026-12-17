@@ -13,8 +13,10 @@ namespace {
 constexpr std::int32_t kMiddleFrame = 1;  // the pop-up's icon frame around the middle's building
 constexpr std::int32_t kMiddleIcon = 2;
 constexpr std::int32_t kLabel = 3;
-constexpr std::int32_t kTitle = 31033;  // BAU.GAD: the building's name, whose font the label takes
-constexpr std::int32_t kIconW = 53;     // the pop-up's icons
+constexpr std::int32_t kPartIcon = 10;   // + part
+constexpr std::int32_t kPartFrame = 20;  // + part
+constexpr std::int32_t kTitle = 31033;   // BAU.GAD: the building's name, whose font the label takes
+constexpr std::int32_t kIconW = 53;      // the pop-up's icons
 constexpr std::int32_t kIconH = 50;
 constexpr double kStickRest = 0.5;  // a stick tilted less points at the middle
 
@@ -42,8 +44,8 @@ std::int32_t QuickBuildRing::part_of_stick(double x, double y) noexcept {
 }
 
 void QuickBuildRing::open(std::int32_t x, std::int32_t y, const ui::Rect& area, double scale,
-                          const assets::GadgetLayout& bau, std::optional<std::int32_t> middle_icon,
-                          std::int32_t gfx_bauhaus) {
+                          const assets::GadgetLayout& bau, const std::array<std::optional<std::int32_t>, kParts>& icons,
+                          std::optional<std::int32_t> middle_icon, std::int32_t gfx_bauhaus) {
     m_scale = scale > 0.0 ? scale : 1.0;
     const auto r = static_cast<std::int32_t>(std::lround(kRadius * m_scale));
     // The label stands over the ring: room for it above.
@@ -60,35 +62,33 @@ void QuickBuildRing::open(std::int32_t x, std::int32_t y, const ui::Rect& area, 
         g.pos = {static_cast<std::int32_t>(std::lround(cx)) - w / 2,
                  static_cast<std::int32_t>(std::lround(cy)) - h / 2};
     };
-    for (std::size_t i = 0; i < kOrder.size(); ++i) {
-        const assets::Gadget* button = bau.find(kOrder[i]);
-        if (button == nullptr) {
-            continue;
-        }
-        // The category's own button, as the build menu draws it (selected: its frame lit).
-        assets::Gadget g = *button;
-        const double angle = 2.0 * std::numbers::pi * static_cast<double>(i) / kParts;
-        place(g, kRadius + kIconRadius * std::sin(angle), kRadius - kIconRadius * std::cos(angle), g.size[0],
-              g.size[1]);
-        g.offset = {};
-        g.radio = false;
-        g.toggle = false;
-        g.menu = false;
-        layout.gadgets.push_back(g);
-    }
-    if (middle_icon) {
+    // The icons as in the build menu's pop-ups, each in its frame: the build menu's own buttons
+    // carry the panel's parchment and shadows in their art, which do not belong over the map.
+    const auto framed = [&](std::int32_t icon_id, std::int32_t frame_id, std::int32_t gfx, double cx, double cy) {
         assets::Gadget icon;
-        icon.id = kMiddleIcon;
+        icon.id = icon_id;
         icon.kind = GadgetKind::Graphic;
-        icon.gfx = *middle_icon;
+        icon.gfx = gfx;
         icon.size = {kIconW, kIconH};
-        place(icon, kRadius, kRadius, kIconW, kIconH);
+        place(icon, cx, cy, kIconW, kIconH);
         layout.gadgets.push_back(icon);
         assets::Gadget frame = icon;
-        frame.id = kMiddleFrame;
+        frame.id = frame_id;
         frame.gfx = gfx_bauhaus + 3;
         frame.press_offset = 1;
         layout.gadgets.push_back(frame);
+    };
+    for (std::size_t i = 0; i < icons.size(); ++i) {
+        if (!icons[i]) {
+            continue;
+        }
+        const auto part = static_cast<std::int32_t>(i);
+        const double angle = 2.0 * std::numbers::pi * static_cast<double>(i) / kParts;
+        framed(kPartIcon + part, kPartFrame + part, *icons[i], kRadius + kIconRadius * std::sin(angle),
+               kRadius - kIconRadius * std::cos(angle));
+    }
+    if (middle_icon) {
+        framed(kMiddleIcon, kMiddleFrame, *middle_icon, kRadius, kRadius);
     }
     assets::Gadget label;
     if (const assets::Gadget* title = bau.find(kTitle)) {
@@ -110,8 +110,8 @@ void QuickBuildRing::aim(std::int32_t part) {
     }
     m_aimed = part;
     m_left_middle = m_left_middle || part != kMiddle;
-    for (std::size_t i = 0; i < kOrder.size(); ++i) {
-        m_panel->set_selected(kOrder[i], static_cast<std::int32_t>(i) == part);
+    for (std::int32_t i = 0; i < kParts; ++i) {
+        m_panel->set_selected(kPartFrame + i, i == part);
     }
     m_panel->set_selected(kMiddleFrame, part == kMiddle && m_has_middle);
 }

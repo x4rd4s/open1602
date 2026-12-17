@@ -338,6 +338,16 @@ std::optional<BuildPanel::LastBuilding> BuildPanel::last_building(const Availabl
     return LastBuilding{*id, b->sprite(m_gfx_bauhaus), name_of(*c, at->second)};
 }
 
+std::optional<std::int32_t> BuildPanel::category_icon(std::int32_t button) const {
+    const ui::BuildCategory* c = m_menu->category(button);
+    if (c == nullptr) {
+        return std::nullopt;
+    }
+    const ui::BuildCategory tools = c->demolish ? tools_category(button) : ui::BuildCategory{};
+    const ui::BuildButton* b = (c->demolish ? tools : *c).button_at(0);
+    return b != nullptr ? std::optional<std::int32_t>(b->sprite(m_gfx_bauhaus)) : std::nullopt;
+}
+
 std::optional<std::string> BuildPanel::category_name(std::int32_t button, const std::vector<std::string>& leiste) {
     if (const auto line = bau_help(button, false); line && *line < leiste.size()) {
         return leiste[*line];
