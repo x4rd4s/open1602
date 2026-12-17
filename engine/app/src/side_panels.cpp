@@ -323,8 +323,10 @@ std::optional<BuildPanel::Action> BuildPanel::open_category(std::int32_t button,
 }
 
 std::optional<BuildPanel::LastBuilding> BuildPanel::last_building(const Available& available) const {
-    const ui::BuildCategory* c = m_menu->category(m_building_category);
-    const auto at = m_picked.find(m_building_category);
+    // Before the first press on a category: the one the build menu opens with.
+    const std::int32_t category = m_building_category != 0 ? m_building_category : m_category;
+    const ui::BuildCategory* c = m_menu->category(category);
+    const auto at = m_picked.find(category);
     if (c == nullptr || c->demolish || at == m_picked.end()) {
         return std::nullopt;  // nothing of a category of buildings shown yet in this game
     }

@@ -661,7 +661,11 @@ TEST_CASE("side panel build menu: the quick build menu opens a category's pop-up
 TEST_CASE("side panel build menu: the building picked last is the quick build menu's middle") {
     Build b;
     b.panel.set_scale(1.0);
-    CHECK(!b.panel.last_building(b.available).has_value());  // nothing picked yet in this game
+    CHECK(!b.panel.last_building(b.available).has_value());  // nothing shown yet in this game
+    b.refresh();  // the build menu opened: the category it opens with shows its building
+    auto shown = b.panel.last_building(b.available);
+    REQUIRE(shown.has_value());
+    CHECK(shown->id == kBakery);
     (void)b.press(kWorkshops);
     (void)b.release_on(1);
     auto last = b.panel.last_building(b.available);
