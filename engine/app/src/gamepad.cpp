@@ -541,7 +541,7 @@ std::vector<PadOutput> GamepadMapper::repeats(std::uint64_t now_ms) {
 
 std::vector<PadOutput> GamepadMapper::release_all() {
     std::vector<PadOutput> out;
-    m_shift_tap = false;  // gone, not tapped
+    m_shift_tap = false;   // gone, not tapped
     m_build_held.reset();  // gone with the controller: nothing opens, an open quick build menu stays
     m_quick_build = false;
     for (std::size_t i = 0; i < kPadButtons; ++i) {
