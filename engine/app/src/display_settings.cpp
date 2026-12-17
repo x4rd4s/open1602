@@ -255,6 +255,9 @@ bool read_display_line(DisplaySettings& s, std::string_view key, std::string_vie
         s.click_roads = on;
         return true;
     }
+    if (key == "quick_build") {
+        return read_flag(value, s.quick_build);
+    }
     if (key == "autosave") {
         if (value == "off") {
             s.autosave_minutes = 0;
@@ -320,6 +323,8 @@ std::string write_display(const DisplaySettings& s) {
     out += std::string("display.plant_fields = ") + on_off(s.plant_fields) + "\n";
     out += "# Roads and walls with two clicks, start and end (auto: on with a controller or on a handheld)\n";
     out += std::string("display.click_roads = ") + (s.click_roads ? on_off(*s.click_roads) : "auto") + "\n";
+    out += "# The right mouse button held still on the map opens the quick build menu\n";
+    out += std::string("display.quick_build = ") + on_off(s.quick_build) + "\n";
     out += "# classic: shadows and smoke as the original draws them (every second pixel); modern: blended\n";
     out += std::string("display.graphics = ") + (s.classic_graphics ? "classic" : "modern") + "\n";
     out += "# Day and night over the map (off: always day, original)\n";

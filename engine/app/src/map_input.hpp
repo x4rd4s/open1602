@@ -169,6 +169,15 @@ public:
     void release_left() noexcept { m_left_down = false; }
     /// Roads and walls with two clicks (DisplaySettings::click_roads); off: by a drag, as in the original.
     void set_click_roads(bool on) noexcept { m_click_roads = on; }
+    /// The right button held still on the map opens the quick build menu (DisplaySettings::quick_build).
+    void set_quick_build_hold(bool on) noexcept { m_quick_build_hold = on; }
+    /// Every frame: the right button held still long enough opens the quick build menu.
+    void quick_build_frame(std::uint32_t delta_ms);
+    /// The controller's build menu button held (`down`) opens the quick build menu at the pointer;
+    /// let go it picks what is aimed at (the middle: the building shown last).
+    void pad_quick_build(bool down);
+    /// The controller's stick aims in the quick build menu it opened (each -1..1, down positive).
+    void pad_quick_build_aim(double x, double y);
     /// Every frame: the map scrolls while its keys are held.
     void scroll_with_keys(std::uint32_t delta_ms);
     /// Every frame: the map scrolls by a gamepad's stick (`x`, `y` each -1..1) at the keys' speed,
@@ -368,7 +377,11 @@ private:
     Hud* m_hud;
     bool m_original_mouse;
     bool m_confirm;
-    bool m_click_roads = false;  ///< set_click_roads
+    bool m_click_roads = false;       ///< set_click_roads
+    bool m_quick_build_hold = true;   ///< set_quick_build_hold
+    bool m_right_hold = false;        ///< the right button went down on the map: held still, the quick build menu opens
+    bool m_quick_build_held = false;  ///< the quick build menu opened by the right button, still held
+    bool m_quick_build_pad = false;   ///< the quick build menu opened by the controller
     std::filesystem::path m_keys_file;
     std::filesystem::path m_keys_path;  ///< the key settings file read (or written) at the start
 

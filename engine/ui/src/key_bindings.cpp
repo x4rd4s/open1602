@@ -35,6 +35,7 @@ constexpr std::pair<KeyAction, std::string_view> kNames[] = {
     {KeyAction::Help, "help"},
     {KeyAction::Cancel, "cancel"},
     {KeyAction::ModeBuild, "mode_build"},
+    {KeyAction::QuickBuild, "quick_build"},
     {KeyAction::ModeMilitary, "mode_military"},
     {KeyAction::ModeInfo, "mode_info"},
     {KeyAction::ModeOptions, "mode_options"},

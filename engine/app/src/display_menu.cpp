@@ -27,7 +27,7 @@ constexpr std::int32_t kTabY = 58;
 constexpr std::int32_t kTabH = 36;
 constexpr std::int32_t kTabGap = 8;
 constexpr std::int32_t kGroupY = 106;
-constexpr std::int32_t kMostRows = 6;  ///< the group as high as the fullest tab's, so the window keeps its size
+constexpr std::int32_t kMostRows = 7;  ///< the group as high as the fullest tab's, so the window keeps its size
 constexpr std::int32_t kGroupH = 12 + kMostRows * DisplayMenu::kRowH + 12;
 constexpr std::int32_t kLabelX = 40;
 constexpr std::int32_t kPercentW = 96;  ///< the value beside a slider
@@ -55,6 +55,7 @@ constexpr std::array<Page, DisplayMenu::kItems> kPageOf = {
     Page::Game,      // OffscreenOrders
     Page::Game,      // PlantFields
     Page::Controls,  // ClickRoads
+    Page::Controls,  // QuickBuild
     Page::Screen,    // Graphics
     Page::World,     // DayNight
     Page::World,     // Seasons
@@ -92,6 +93,7 @@ constexpr std::array<std::string_view, DisplayMenu::kItems> kLabels = {"display.
                                                                        "display.offscreen_orders",
                                                                        "display.plant_fields",
                                                                        "display.click_roads",
+                                                                       "display.quick_build",
                                                                        "display.graphics",
                                                                        "display.day_night",
                                                                        "display.seasons",
@@ -161,6 +163,8 @@ std::string DisplayMenu::value_text(const DisplayModel& model, Item item) {
             return on_off(s.plant_fields);
         case Item::ClickRoads:
             return on_off(click_roads_on(s, model.controller));
+        case Item::QuickBuild:
+            return on_off(s.quick_build);
         case Item::Graphics:
             return ui::tr(s.classic_graphics ? "display.graphics_classic" : "display.graphics_modern");
         case Item::DayNight:
@@ -248,6 +252,9 @@ bool DisplayMenu::choose(DisplayModel& model, Item item, bool forward) {
             return true;
         case Item::ClickRoads:
             s.click_roads = !click_roads_on(s, model.controller);  // from now on the player's choice
+            return true;
+        case Item::QuickBuild:
+            s.quick_build = !s.quick_build;
             return true;
         case Item::Graphics:
             s.classic_graphics = !s.classic_graphics;

@@ -41,6 +41,7 @@ enum class KeyAction : std::uint16_t {
     Cancel,  ///< back a page, out of a tool, deselect
     // Windows
     ModeBuild,
+    QuickBuild,  ///< the quick build menu at the mouse (Open1602)
     ModeMilitary,
     ModeInfo,
     ModeOptions,

@@ -256,6 +256,7 @@ ui::KeyBindings MapInput::default_keys() {
     general(chord(SDLK_ESCAPE), KeyAction::Cancel);
     // Windows
     general(chord(SDLK_B), KeyAction::ModeBuild);
+    general(chord(SDLK_Q), KeyAction::QuickBuild);
     general(chord(SDLK_K), KeyAction::ModeMilitary);
     general(chord(SDLK_I), KeyAction::ModeInfo);
     general(chord(SDLK_O), KeyAction::ModeOptions);
@@ -897,6 +898,10 @@ void MapInput::run_action(const ui::KeyBinding& b) {
             show_key_help();
             break;
         case KeyAction::Cancel:
+            if (m_hud && m_hud->quick_build_open()) {
+                m_hud->close_quick_build();
+                break;
+            }
             if (m_editor) {
                 if (m_hud) {
                     (void)m_hud->back();
@@ -948,6 +953,15 @@ void MapInput::run_action(const ui::KeyBinding& b) {
             if (!m_hud) {
                 m_tool.set_mode(m_tool.mode() == BuildTool::Mode::Build ? BuildTool::Mode::Off
                                                                         : BuildTool::Mode::Build);
+            }
+            break;
+        case KeyAction::QuickBuild:
+            if (m_hud && m_hud->quick_build_open()) {
+                m_hud->close_quick_build();
+            } else if (m_hud && m_hud->open_quick_build(static_cast<std::int32_t>(m_mouse_x),
+                                                        static_cast<std::int32_t>(m_mouse_y))) {
+                m_quick_build_pad = false;
+                m_hud->quick_build_aim_at(static_cast<std::int32_t>(m_mouse_x), static_cast<std::int32_t>(m_mouse_y));
             }
             break;
         case KeyAction::ModeMilitary:
@@ -1322,6 +1336,13 @@ void MapInput::handle_event(const SDL_Event& event) {
                                       static_cast<std::int32_t>(event.motion.y));
             m_mouse_x = static_cast<double>(event.motion.x);
             m_mouse_y = static_cast<double>(event.motion.y);
+            if (m_hud && m_hud->quick_build_open()) {
+                if (!m_quick_build_pad) {
+                    m_hud->quick_build_aim_at(static_cast<std::int32_t>(event.motion.x),
+                                              static_cast<std::int32_t>(event.motion.y));
+                }
+                break;  // nothing under the menu sees the mouse
+            }
             if (m_hud) {
                 if (const auto a = m_hud->mouse(static_cast<std::int32_t>(event.motion.x),
                                                 static_cast<std::int32_t>(event.motion.y), m_left_down)) {
@@ -1356,6 +1377,21 @@ void MapInput::handle_event(const SDL_Event& event) {
             m_pad_click = event.button.which == kPadDeviceId && m_hud && !m_hud->keyboard_shown();
             if (event.button.button == SDL_BUTTON_LEFT) {
                 m_left_down = true;
+            }
+            if (m_hud && m_hud->quick_build_open()) {
+                // The quick build menu takes every click: the left button picks, the right one closes it.
+                if (event.button.button == SDL_BUTTON_LEFT) {
+                    m_sound.click();
+                    m_hud->quick_build_aim_at(static_cast<std::int32_t>(event.button.x),
+                                              static_cast<std::int32_t>(event.button.y));
+                    if (const auto a = m_hud->pick_quick_build()) {
+                        m_host.apply_hud(*a);
+                    }
+                } else if (event.button.button == SDL_BUTTON_RIGHT) {
+                    m_hud->close_quick_build();
+                }
+                m_quick_build_pad = false;
+                break;
             }
             if (m_hud && m_hud->modal()) {
                 // The question (or the key overview) takes every click; the window "Einstellungen" also the
@@ -1426,6 +1462,9 @@ void MapInput::handle_event(const SDL_Event& event) {
                 }
             } else if (event.button.button == SDL_BUTTON_RIGHT || event.button.button == SDL_BUTTON_MIDDLE) {
                 m_drag.press();
+                // Held still it opens the quick build menu (not with units selected: their orders).
+                m_right_hold = event.button.button == SDL_BUTTON_RIGHT && m_quick_build_hold && m_hud &&
+                               m_units.empty() && !m_tool.dragging();
             } else if (m_editor) {
                 // The editor's map: no selection, tool or order of the game (ADR 0013); the left
                 // button picks what the editor's panel shows, or puts down what is being placed.
@@ -1446,6 +1485,23 @@ void MapInput::handle_event(const SDL_Event& event) {
             }
             break;
         case SDL_EVENT_MOUSE_BUTTON_UP:
+            if (event.button.button == SDL_BUTTON_RIGHT) {
+                m_right_hold = false;
+            }
+            if (event.button.button == SDL_BUTTON_RIGHT && m_quick_build_held) {
+                // The right button let go after it opened the quick build menu: a part aimed at is
+                // picked, otherwise the menu stays open for a click.
+                m_quick_build_held = false;
+                (void)m_drag.release();
+                if (m_hud && m_hud->quick_build_open() && m_hud->quick_build_left_middle()) {
+                    m_hud->quick_build_aim_at(static_cast<std::int32_t>(event.button.x),
+                                              static_cast<std::int32_t>(event.button.y));
+                    if (const auto a = m_hud->pick_quick_build()) {
+                        m_host.apply_hud(*a);
+                    }
+                }
+                break;
+            }
             if (event.button.button == SDL_BUTTON_LEFT) {
                 m_left_down = false;
                 if (m_editor) {
@@ -1662,6 +1718,50 @@ void MapInput::reset_game() {
     m_press.reset();
     m_group_key.reset();
     m_formation = 0;
+}
+
+void MapInput::quick_build_frame(std::uint32_t delta_ms) {
+    if (!m_right_hold) {
+        return;
+    }
+    if (!m_drag.dragging()) {
+        m_right_hold = false;  // moved off into a drag, or let go
+        return;
+    }
+    if (!m_drag.held(delta_ms, kQuickBuildHoldMs)) {
+        return;
+    }
+    m_right_hold = false;
+    const auto x = static_cast<std::int32_t>(m_mouse_x);
+    const auto y = static_cast<std::int32_t>(m_mouse_y);
+    if (m_hud && m_hud->open_quick_build(x, y)) {
+        m_quick_build_held = true;
+        m_quick_build_pad = false;
+        m_hud->quick_build_aim_at(x, y);
+    }
+}
+
+void MapInput::pad_quick_build(bool down) {
+    if (!m_hud) {
+        return;
+    }
+    if (down) {
+        m_quick_build_pad = !m_hud->quick_build_open() && m_hud->open_quick_build(static_cast<std::int32_t>(m_mouse_x),
+                                                                                  static_cast<std::int32_t>(m_mouse_y));
+        return;
+    }
+    if (m_quick_build_pad && m_hud->quick_build_open()) {
+        if (const auto a = m_hud->pick_quick_build()) {
+            m_host.apply_hud(*a);
+        }
+    }
+    m_quick_build_pad = false;
+}
+
+void MapInput::pad_quick_build_aim(double x, double y) {
+    if (m_quick_build_pad && m_hud && m_hud->quick_build_open()) {
+        m_hud->quick_build_aim(QuickBuildRing::part_of_stick(x, y));
+    }
 }
 
 void MapInput::set_mode(std::int32_t mode) {

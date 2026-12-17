@@ -288,9 +288,16 @@ their own (`app::GamepadMapper` in `gamepad.hpp`, SDL's side in `gamepad_input.h
 | LT / RT | zoom out / in, on while held (a step every 200 ms) |
 | D-pad up / down / left / right | goods balance / military mode / ship list / city list |
 | LB+D-pad; the D-pad alone in a menu or a window that takes the input | the pointer to the next button that way |
+| Y held | the quick build menu: the left stick points, letting go picks (see below) |
 | Start | game menu |
 | Back / LB+Back | pause / the key overview (F1) |
 | Left stick press / right stick press | jump to the last message / centre on the selection |
+
+The build menu's button (Y by default, wherever the player put `mode_build`) answers its release
+instead of its press, outside of a menu: let go within a quarter of a second it opens the build menu
+as before, held longer it opens the quick build menu (below) at the pointer. While that is open the
+pointer stays and the left stick points at a category (tilted less than half way: the middle);
+letting go of the button picks it (`GamepadMapper`, `PadMotion::quick_build`).
 
 The D-pad's next button is the nearest clickable widget of a `ui::Form` or `ui::Panel` in that
 direction (sideways counting twice); the windows tell where theirs are when they see the mouse
@@ -326,3 +333,31 @@ window. A key of a real keyboard hides it.
   an offset per unit.
 - Deviations from the original in the controls are not bugs in the sense of ADR 0006, but
   interface settings; the simulation is not affected by them.
+
+## Quick build menu (2026-12-17)
+
+Later Anno games open their buildings from a menu at the mouse; Open1602 has one as well (issue
+#939), a ring around the pointer (`app::QuickBuildRing`, `quick_build.hpp`):
+
+- **Opening:** the right button held still on the map for 250 ms (`MapDrag::held`), the key `Q`
+  (`quick_build`, its own row in the key settings), or the build menu's controller button held. Not
+  in the editor, for a spectator, with a menu, question or window that takes the input open, nor
+  with the right button while own units are selected (it gives their orders). A short right click
+  and a drag with the right button are what they were; the held button can be turned off in the
+  display window („Schnellbaumenü (rechte Maustaste halten)“, on by default).
+- **The ring:** the build menu's eight categories with their buttons' own art, at fixed places
+  clockwise from the top: roads, public buildings, farms, craftsmen, harbour, mines, military,
+  demolish (`QuickBuildRing::kOrder`), so that the hand learns them. The middle shows the building
+  picked last in the build menu (`BuildPanel::last_building`), framed as in the pop-ups. Over the
+  ring the name of what is pointed at, in the font of the build menu's title.
+- **Picking:** a part is the 45 degrees around its direction, also beyond the ring, so a flick of
+  the mouse is enough. Letting go of the held button over a part picks it; let go without having
+  left the middle, the ring stays open for a click. A category opens its pop-up of the build menu
+  where the ring was (`BuildPanel::open_category` with `Floating`): the same icons, locks and help
+  lines as on the panel, moved over the map and kept inside it; the build mode goes on, and the
+  category's remembered building is in hand at once, as a press on its button does. The middle puts
+  its building in hand. A right click or Escape closes the ring, a click beside the pop-up closes
+  the pop-up.
+
+It changes only what is in hand, never the game: no command, nothing in a savegame or a
+multiplayer game.

@@ -901,6 +901,105 @@ std::optional<Hud::Action> Hud::build_right_click(std::int32_t x, std::int32_t y
     return a ? build_action(*a) : std::nullopt;
 }
 
+bool Hud::open_quick_build(std::int32_t x, std::int32_t y) {
+    if (!m_build || m_editing || m_menu_active || modal() || keyboard_shown() || m_simulation == nullptr ||
+        m_local == sim::kNoPlayer || !m_regions.game_view.contains(x, y)) {
+        return false;
+    }
+    const BuildPanel::Available available =
+        m_available ? m_available : BuildPanel::Available([](std::uint32_t) { return true; });
+    const auto last = m_build->last_building(available);
+    m_quick.open(x, y, m_regions.game_view, m_regions.scale, m_build->layout(),
+                 last ? std::optional<std::int32_t>(last->icon) : std::nullopt, m_build->gfx_bauhaus());
+    return true;
+}
+
+std::optional<Hud::Action> Hud::pick_quick_build() {
+    if (!m_quick.is_open()) {
+        return std::nullopt;
+    }
+    const std::optional<std::int32_t> category = m_quick.aimed_category();
+    const std::int32_t x = m_quick.x();
+    const std::int32_t y = m_quick.y();
+    m_quick.close();
+    if (!m_build || m_editing || m_menu_active) {
+        return std::nullopt;
+    }
+    const BuildPanel::Available available =
+        m_available ? m_available : BuildPanel::Available([](std::uint32_t) { return true; });
+    if (!category) {
+        const auto last = m_build->last_building(available);
+        if (!last) {
+            return std::nullopt;  // an empty middle: nothing picked
+        }
+        (void)m_build->show(last->id);
+        return set_mode(kModeBuild);  // arms the building shown
+    }
+    std::optional<Action> action = set_mode(kModeBuild);
+    const ui::Rect& panel = m_regions.side_panel;
+    const ui::Rect& view = m_regions.game_view;
+    const BuildPanel::Floating at{x - panel.x, y - panel.y,
+                                  ui::Rect{view.x - panel.x, view.y - panel.y, view.w, view.h}};
+    if (const auto a = m_build->open_category(*category, at.x, at.y, available, at)) {
+        action = build_action(*a);
+    }
+    return action;
+}
+
+void Hud::draw_quick_build(const BuildPanel::Available& available) {
+    if (!m_quick.is_open() || m_menu_active || !m_build) {
+        return;
+    }
+    if (const auto category = m_quick.aimed_category()) {
+        m_quick.set_label(BuildPanel::category_name(*category, m_leiste).value_or(std::string{}));
+    } else {
+        const auto last = m_build->last_building(available);
+        m_quick.set_label(last ? last->name : std::string{});
+    }
+    // The ring: a dark disc, the aimed part lit, a light rim outside and around the middle.
+    const auto cx = static_cast<float>(m_quick.x());
+    const auto cy = static_cast<float>(m_quick.y());
+    const auto k = static_cast<float>(m_quick.scale());
+    const float outer = QuickBuildRing::kRadius * k;
+    const float inner = QuickBuildRing::kInner * k;
+    constexpr int kSteps = 96;  // per full turn
+    constexpr float kTurn = 6.28318530718F;
+    const auto point = [&](float r, float a) { return SDL_FPoint{cx + r * std::sin(a), cy - r * std::cos(a)}; };
+    std::vector<SDL_Vertex> vertices;
+    const auto band = [&](float r0, float r1, float a0, float a1, SDL_FColor colour) {
+        const int steps = std::max(1, static_cast<int>(std::ceil((a1 - a0) / kTurn * kSteps)));
+        for (int i = 0; i < steps; ++i) {
+            const float b0 = a0 + (a1 - a0) * static_cast<float>(i) / static_cast<float>(steps);
+            const float b1 = a0 + (a1 - a0) * static_cast<float>(i + 1) / static_cast<float>(steps);
+            const SDL_FPoint p[4] = {point(r0, b0), point(r1, b0), point(r1, b1), point(r0, b1)};
+            for (const int j : {0, 1, 2, 0, 2, 3}) {
+                vertices.push_back(SDL_Vertex{p[j], colour, SDL_FPoint{0.0F, 0.0F}});
+            }
+        }
+    };
+    const SDL_FColor dark{0.19F, 0.12F, 0.06F, 0.72F};
+    band(0.0F, outer, 0.0F, kTurn, dark);
+    const float part = kTurn / QuickBuildRing::kParts;
+    if (m_quick.aimed() != QuickBuildRing::kMiddle) {
+        const float a = part * static_cast<float>(m_quick.aimed());
+        band(inner, outer, a - part / 2.0F, a + part / 2.0F, SDL_FColor{1.0F, 0.86F, 0.5F, 0.3F});
+    } else if (m_quick.has_middle()) {
+        band(0.0F, inner, 0.0F, kTurn, SDL_FColor{1.0F, 0.86F, 0.5F, 0.3F});
+    }
+    const SDL_FColor rim{0.87F, 0.75F, 0.43F, 1.0F};
+    const float width = std::max(1.0F, 2.0F * k);
+    band(outer - width, outer, 0.0F, kTurn, rim);
+    band(inner, inner + width, 0.0F, kTurn, rim);
+    for (int i = 0; i < QuickBuildRing::kParts; ++i) {  // the parts' borders
+        const float a = part * (static_cast<float>(i) + 0.5F);
+        band(inner, outer, a - width / outer / 2.0F, a + width / outer / 2.0F, rim);
+    }
+    SDL_SetRenderDrawBlendMode(m_sdl, SDL_BLENDMODE_BLEND);
+    SDL_RenderGeometry(m_sdl, nullptr, vertices.data(), static_cast<int>(vertices.size()), nullptr, 0);
+    m_renderer->draw(m_quick.draw(m_renderer->fonts(m_quick.scale())), m_quick.origin_x(), m_quick.origin_y(),
+                     m_quick.scale());
+}
+
 std::optional<Hud::Action> Hud::set_mode(std::int32_t mode) {
     if (mode < kModeBuild || mode > kModeOptions) {
         return std::nullopt;
@@ -994,6 +1093,10 @@ bool Hud::covers(std::int32_t x, std::int32_t y) const noexcept {
         return true;  // a dialog of the editor takes every click
     }
     if (keyboard_shown() && keyboard_rect().contains(x, y)) {
+        return true;
+    }
+    // An open quick build menu, or the pop-up it opened, takes every click: one beside it closes it.
+    if (m_quick.is_open() || (!m_editing && m_mode == kModeBuild && m_build && m_build->popup_floating())) {
         return true;
     }
     return m_menu_active || m_question.has_value() || m_display_open || m_goods_open ||
@@ -2502,7 +2605,7 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
             m_simulation != nullptr ? m_simulation->world().goods() : assets::Goods{});
         m_renderer->draw(m_build->panel().draw(m_renderer->fonts(s)), m_regions.side_panel.x, m_regions.side_panel.y,
                          s);
-        if (const ui::Panel* popup = m_build->popup()) {
+        if (const ui::Panel* popup = m_build->popup(); popup != nullptr && !m_build->popup_floating()) {
             m_renderer->draw(popup->draw(m_renderer->fonts(s)), m_regions.side_panel.x, m_regions.side_panel.y, s);
         }
         if (const auto text = m_build->help(m_leiste)) {
@@ -2721,6 +2824,12 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
         m_renderer->draw(m_templates->draw(m_templates_model, m_renderer->fonts(m_templates->scale())), r.x, r.y,
                          m_templates->scale());
     }
+    if (const ui::Panel* popup =
+            m_mode == kModeBuild && m_build && m_build->popup_floating() ? m_build->popup() : nullptr) {
+        // The pop-up the quick build menu opened, over the map and the status bar.
+        m_renderer->draw(popup->draw(m_renderer->fonts(s)), m_regions.side_panel.x, m_regions.side_panel.y, s);
+    }
+    draw_quick_build(available);
     draw_display();
     if (m_goods_open && m_goods && m_figure_table != nullptr) {
         const ui::Rect r = goods_rect();

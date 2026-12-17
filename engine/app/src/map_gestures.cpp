@@ -22,6 +22,18 @@ bool MapDrag::move(double dx, double dy) {
     return m_dragging;
 }
 
+bool MapDrag::held(std::uint32_t delta_ms, std::uint32_t hold_ms) noexcept {
+    if (!m_dragging || m_distance >= 4.0) {
+        return false;
+    }
+    m_held += delta_ms;
+    if (m_held < hold_ms) {
+        return false;
+    }
+    m_dragging = false;
+    return true;
+}
+
 EdgeScroll edge_scroll_at(double x, double y, std::int32_t width, std::int32_t height, double margin) noexcept {
     EdgeScroll e;
     if (width <= 0 || height <= 0) {

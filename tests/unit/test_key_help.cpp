@@ -66,10 +66,13 @@ TEST_CASE("key help: the last page lists the gamepad's sticks and clicks, then t
     REQUIRE(pad.sections[0].lines.size() == 6);  // both sticks, A, X, LB, LB+D-pad
     CHECK(pad.sections[0].lines[0].text == "Move the mouse pointer");
     bool rotate_back = false;
+    bool quick_build = false;
     for (const app::KeyHelpLine& l : pad.sections[1].lines) {
         rotate_back |= l.text == "rotate_building_back" && l.keys == "LB+RB (while building)";
+        quick_build |= l.keys == "Y (hold)" && l.text.starts_with("Quick build menu");
     }
     CHECK(rotate_back);
+    CHECK(quick_build);  // the build menu's button held
 }
 
 TEST_CASE("key help: the keys of an action on one line, each once, in the order of the actions") {
@@ -107,10 +110,11 @@ TEST_CASE("key help: the clicks with Shift in windows join the units, also witho
     REQUIRE(none[3].sections.size() == 1);
     CHECK(none[3].sections[0].lines.size() == 4);
     CHECK(none[3].sections[0].heading == "Ships and units selected");
-    // A building clicked twice joins the map.
+    // A building clicked twice and the right button held (the quick build menu) join the map.
     REQUIRE(none[0].sections.size() == 1);
-    REQUIRE(none[0].sections[0].lines.size() == 1);
+    REQUIRE(none[0].sections[0].lines.size() == 2);
     CHECK(none[0].sections[0].lines[0].keys == "double click");
+    CHECK(none[0].sections[0].lines[1].keys == "Hold the right mouse button");
     CHECK(none[0].sections[0].heading == "Map");
 }
 

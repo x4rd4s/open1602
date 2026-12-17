@@ -47,6 +47,7 @@ public:
     void press() {
         m_dragging = true;
         m_distance = 0.0;
+        m_held = 0;
     }
     /// The mouse moved by (dx, dy); true while the map follows it.
     bool move(double dx, double dy);
@@ -59,10 +60,14 @@ public:
         return click;
     }
     [[nodiscard]] bool dragging() const noexcept { return m_dragging; }
+    /// Every frame while pressed: true once the button has been held `hold_ms` without moving the
+    /// map (the quick build menu opens). It is no drag from then on: no scrolling, no click.
+    bool held(std::uint32_t delta_ms, std::uint32_t hold_ms) noexcept;
 
 private:
     bool m_dragging = false;
-    double m_distance = 0.0;  ///< mouse travel while the button is held
+    double m_distance = 0.0;   ///< mouse travel while the button is held
+    std::uint32_t m_held = 0;  ///< milliseconds held
 };
 
 /// Which way the map scrolls with the mouse at (x, y) on a screen of `width` x `height` pixels:

@@ -72,6 +72,9 @@ struct DisplaySettings {
     /// a drag (a drag still builds as well). Unset: on with a controller or on a handheld
     /// (click_roads_on), off otherwise, as in the original.
     std::optional<bool> click_roads;
+    /// The right mouse button held still on the map opens the quick build menu (Open1602); a
+    /// right click stays a right click either way.
+    bool quick_build = true;
     /// The original's graphics instead of Open1602's: shadows and chimney smoke dithered (every
     /// second pixel) instead of blended (render::Dither), and no dotted border around other players'
     /// land while building. One switch for everything where the two differ in look, not in what is

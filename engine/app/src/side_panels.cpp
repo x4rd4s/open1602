@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <limits>
 #include <utility>
 
 #include "banner_graphic.hpp"
@@ -61,6 +63,45 @@ std::optional<std::size_t> bau_help(std::int32_t id, bool auto_align) {
             return 22;
         default:
             return std::nullopt;
+    }
+}
+
+/// Moves a pop-up made by ui::build_popup() so that its icons stand around `at` (side panel
+/// pixels), inside `bounds`; its backdrop then covers all of `bounds`, so that a press anywhere
+/// beside the icons closes it.
+void float_popup(assets::GadgetLayout& layout, const BuildPanel::Floating& at, double scale) {
+    if (!(scale > 0.0)) {
+        return;
+    }
+    const auto design = [scale](std::int32_t px) { return static_cast<std::int32_t>(std::lround(px / scale)); };
+    std::int32_t left = std::numeric_limits<std::int32_t>::max();
+    std::int32_t top = left;
+    std::int32_t right = std::numeric_limits<std::int32_t>::min();
+    std::int32_t bottom = right;
+    for (const assets::Gadget& g : layout.gadgets) {
+        if (g.id != ui::kPopupBackdrop) {
+            left = std::min(left, g.pos[0]);
+            top = std::min(top, g.pos[1]);
+            right = std::max(right, g.pos[0] + g.size[0]);
+            bottom = std::max(bottom, g.pos[1] + g.size[1]);
+        }
+    }
+    if (left > right) {
+        return;
+    }
+    const ui::Rect b{design(at.bounds.x), design(at.bounds.y), design(at.bounds.w), design(at.bounds.h)};
+    const std::int32_t w = right - left;
+    const std::int32_t h = bottom - top;
+    const std::int32_t x = std::clamp(design(at.x) - w / 2, b.x, std::max(b.x, b.x + b.w - w));
+    const std::int32_t y = std::clamp(design(at.y) - h / 2, b.y, std::max(b.y, b.y + b.h - h));
+    for (assets::Gadget& g : layout.gadgets) {
+        if (g.id == ui::kPopupBackdrop) {
+            g.pos = {b.x, b.y};
+            g.size = {b.w, b.h};
+        } else {
+            g.pos[0] += x - left;
+            g.pos[1] += y - top;
+        }
     }
 }
 
@@ -207,7 +248,7 @@ bool BuildPanel::show(std::uint32_t id) {
 }
 
 void BuildPanel::open_popup(const ui::BuildCategory& category, const Available& available, std::int32_t x,
-                            std::int32_t y) {
+                            std::int32_t y, std::optional<Floating> floating) {
     std::vector<bool> ok(category.size());
     for (std::size_t i = 0; i < ok.size(); ++i) {
         const auto id = category.at(i);
@@ -226,14 +267,80 @@ void BuildPanel::open_popup(const ui::BuildCategory& category, const Available& 
             anchor.pos[1] = std::min(anchor.pos[1], other->pos[1]);
         }
     }
-    m_popup.emplace(ui::build_popup(category, ok, anchor, m_gfx_bauhaus, m_menu->locked_icon_offset), m_bau.scale());
+    assets::GadgetLayout layout = ui::build_popup(category, ok, anchor, m_gfx_bauhaus, m_menu->locked_icon_offset);
+    m_floating = floating.has_value();
+    if (floating) {
+        float_popup(layout, *floating, m_bau.scale());
+    }
+    m_popup.emplace(std::move(layout), m_bau.scale());
     ui::show_popup_patches(*m_popup);
     m_popup_category = category.button;
+    if (floating) {
+        return;  // opened from the quick build menu: no button is held
+    }
     // The button is still held: the pop-up takes over this press, so that dragging onto an icon
     // and letting go there picks it. The panel underneath lets go of it: the release goes to the
     // pop-up, and a press on another category while the pop-up is open must open that one at once.
     (void)m_popup->mouse(x, y, true);
     m_bau.drop_press();
+}
+
+std::optional<BuildPanel::Action> BuildPanel::open_category(std::int32_t button, std::int32_t x, std::int32_t y,
+                                                            const Available& available,
+                                                            std::optional<Floating> floating) {
+    const ui::BuildCategory* c = m_menu->category(button);
+    if (c == nullptr) {
+        return std::nullopt;
+    }
+    std::optional<Action> action;
+    const bool other = button != m_category;
+    const bool copy_in_hand = copy();
+    m_bau.set_selected(m_category, false);
+    m_category = button;
+    m_bau.set_selected(m_category, true);
+    if (c->demolish) {
+        // Open1602: the tools in a pop-up like the buildings' (demolish, copy). The button stays the
+        // demolish button: demolish is in hand at once, whatever tool was picked last. The
+        // blueprint switch still goes back to a copy tool in hand.
+        m_copy_before_tools = copy_in_hand;
+        m_tool = Tool::Demolish;
+        action = Action{Action::Kind::Demolish, 0, 0};
+        m_tools = tools_category(c->button);
+        open_popup(
+            m_tools, [this](std::uint32_t id) { return static_cast<Tool>(id) != Tool::Move || m_moving; }, x, y,
+            floating);
+    } else {
+        m_building_category = button;
+        open_popup(*c, available, x, y, floating);
+        if (other) {
+            // What the panel shows is what the map builds: the category's remembered building is
+            // in hand at once, also when the pop-up closes without a pick or the map is clicked
+            // while it is open.
+            action = shown_action(available);
+        }
+    }
+    return action;
+}
+
+std::optional<BuildPanel::LastBuilding> BuildPanel::last_building(const Available& available) const {
+    const ui::BuildCategory* c = m_menu->category(m_building_category);
+    const auto at = m_picked.find(m_building_category);
+    if (c == nullptr || c->demolish || at == m_picked.end()) {
+        return std::nullopt;  // nothing of a category of buildings shown yet in this game
+    }
+    const auto id = c->at(at->second);
+    const ui::BuildButton* b = c->button_at(at->second);
+    if (!id || b == nullptr || !available(*id)) {
+        return std::nullopt;
+    }
+    return LastBuilding{*id, b->sprite(m_gfx_bauhaus), name_of(*c, at->second)};
+}
+
+std::optional<std::string> BuildPanel::category_name(std::int32_t button, const std::vector<std::string>& leiste) {
+    if (const auto line = bau_help(button, false); line && *line < leiste.size()) {
+        return leiste[*line];
+    }
+    return std::nullopt;
 }
 
 std::optional<BuildPanel::Action> BuildPanel::mouse(std::int32_t x, std::int32_t y, bool down,
@@ -305,33 +412,8 @@ std::optional<BuildPanel::Action> BuildPanel::mouse(std::int32_t x, std::int32_t
         consumed = true;
         if (e.kind == ui::PanelEvent::Kind::Pressed && e.id >= 31001 && e.id <= 31008) {
             // The categories answer the press (Menuflg): demolish at once, the others open their icons.
-            const bool other = e.id != m_category;
-            const bool copy_in_hand = copy();
-            m_bau.set_selected(m_category, false);
-            m_category = e.id;
-            m_bau.set_selected(m_category, true);
-            if (const ui::BuildCategory* c = m_menu->category(e.id)) {
-                if (c->demolish) {
-                    // Open1602: the tools in a pop-up like the buildings' (demolish, copy). The
-                    // button stays the demolish button: demolish is in hand at once, whatever tool
-                    // was picked last. The blueprint switch still goes back to a copy tool in hand.
-                    m_copy_before_tools = copy_in_hand;
-                    m_tool = Tool::Demolish;
-                    action = Action{Action::Kind::Demolish, 0, 0};
-                    m_tools = tools_category(c->button);
-                    open_popup(
-                        m_tools, [this](std::uint32_t id) { return static_cast<Tool>(id) != Tool::Move || m_moving; },
-                        x, y);
-                } else {
-                    m_building_category = e.id;
-                    open_popup(*c, available, x, y);
-                    if (other) {
-                        // What the panel shows is what the map builds: the category's remembered
-                        // building is in hand at once, also when the pop-up closes without a pick
-                        // or the map is clicked while it is open.
-                        action = shown_action(available);
-                    }
-                }
+            if (auto a = open_category(e.id, x, y, available, std::nullopt)) {
+                action = a;
             }
         } else if (e.kind == ui::PanelEvent::Kind::Clicked && (e.id == kRotateLeft || e.id == kRotateRight)) {
             action = Action{Action::Kind::Rotate, 0, e.id == kRotateLeft ? -1 : 1};

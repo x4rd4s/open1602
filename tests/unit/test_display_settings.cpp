@@ -32,6 +32,7 @@ TEST_CASE("display settings: written to settings.cfg and read back") {
     s.display.offscreen_orders = false;
     s.display.plant_fields = true;
     s.display.click_roads = false;
+    s.display.quick_build = false;
     s.display.classic_graphics = true;
     s.display.day_night = true;
     s.display.seasons = true;
@@ -63,6 +64,7 @@ TEST_CASE("display settings: written to settings.cfg and read back") {
     CHECK(!none.display.click_roads.has_value());                // automatic: on with a controller
     CHECK(!app::click_roads_on(none.display, false));            // a drag, as in the original
     CHECK(app::click_roads_on(none.display, true));
+    CHECK(none.display.quick_build);        // Open1602: the right button held opens the quick build menu
     CHECK(!none.display.classic_graphics);  // Open1602's look
     CHECK(!none.display.day_night);         // always day, as in the original
     CHECK(!none.display.seasons);           // always summer, as in the original
@@ -216,6 +218,10 @@ TEST_CASE("display menu: each row chooses its next value") {
     CHECK(app::DisplayMenu::choose_next(model, Item::ClickRoads));
     CHECK(model.settings.click_roads == false);
     CHECK(app::DisplayMenu::value_text(model, Item::ClickRoads) == "off");
+    CHECK(app::DisplayMenu::value_text(model, Item::QuickBuild) == "on");
+    CHECK(app::DisplayMenu::choose_next(model, Item::QuickBuild));
+    CHECK(!model.settings.quick_build);
+    CHECK(app::DisplayMenu::value_text(model, Item::QuickBuild) == "off");
 }
 
 TEST_CASE("display menu: a click on a row changes it, the button closes the window") {

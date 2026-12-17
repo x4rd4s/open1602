@@ -379,6 +379,14 @@ std::vector<PadOutput> GamepadMapper::button(PadButton button, bool down, KeyCon
                                              bool menu) {
     std::vector<PadOutput> out;
     std::optional<PadDoes>& held = m_held[index(button)];
+    if (!down && m_build_held && m_build_held->button == button) {
+        out.push_back(m_quick_build ? PadOutput{PadOutput::Kind::QuickBuildUp}
+                                    : PadOutput{PadOutput::Kind::Key, false, 1, m_build_held->action});
+        m_build_held.reset();
+        m_quick_build = false;
+        held.reset();
+        return out;
+    }
     if (!down) {
         m_repeat_at[index(button)] = 0;
         if (held == PadDoes::LeftClick || held == PadDoes::RightClick) {
@@ -441,8 +449,13 @@ std::vector<PadOutput> GamepadMapper::button(PadButton button, bool down, KeyCon
             held = PadDoes::Shift;
             break;
         case PadDoes::Key:
-            out.push_back({PadOutput::Kind::Key, false, 1, b->action});
             held = PadDoes::Key;
+            if (b->action == KeyAction::ModeBuild && !menu && !m_build_held) {
+                m_build_held = b;  // its release or frame() tells which
+                m_build_held_ms = 0;
+                break;
+            }
+            out.push_back({PadOutput::Kind::Key, false, 1, b->action});
             if (b->action == KeyAction::ZoomIn || b->action == KeyAction::ZoomOut) {
                 m_repeat_at[index(button)] = now_ms + kZoomRepeatMs;  // zooms on while held
                 m_repeat_action[index(button)] = b->action;
@@ -482,6 +495,20 @@ std::vector<PadOutput> GamepadMapper::trigger(bool right, double value, KeyConte
 PadMotion GamepadMapper::frame(std::uint32_t delta_ms, std::int32_t screen_height) noexcept {
     PadMotion m;
     const auto [x, y] = pad_dead_zone(m_stick[0], m_stick[1]);
+    if (m_build_held && !m_quick_build) {
+        m_build_held_ms += delta_ms;
+        m_quick_build = m.quick_build = m_build_held_ms >= kQuickBuildHoldMs;
+    }
+    if (m_quick_build) {
+        // The stick aims in the quick build menu; the pointer stays where the menu opened.
+        m.aiming = true;
+        m.aim_x = x;
+        m.aim_y = y;
+        m_rest_x = 0.0;
+        m_rest_y = 0.0;
+        std::tie(m.scroll_x, m.scroll_y) = pad_dead_zone(m_stick[2], m_stick[3]);
+        return m;
+    }
     // The tilt squared: slow and exact near the middle, fast at the edge.
     const double tilt = std::hypot(x, y);
     const double pixels = tilt * std::max(0, screen_height) * delta_ms / 1000.0;
@@ -515,6 +542,8 @@ std::vector<PadOutput> GamepadMapper::repeats(std::uint64_t now_ms) {
 std::vector<PadOutput> GamepadMapper::release_all() {
     std::vector<PadOutput> out;
     m_shift_tap = false;  // gone, not tapped
+    m_build_held.reset();  // gone with the controller: nothing opens, an open quick build menu stays
+    m_quick_build = false;
     for (std::size_t i = 0; i < kPadButtons; ++i) {
         if (m_held[i]) {
             auto up = button(static_cast<PadButton>(i), false, KeyContext::General, 0);

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <map>
 #include <optional>
 #include <string>
@@ -12,6 +13,7 @@
 #include <vector>
 
 #include "../test_framework.hpp"
+#include "quick_build.hpp"
 #include "side_panels.hpp"
 
 #include "o1602/assets/building_table.hpp"
@@ -617,4 +619,99 @@ TEST_CASE("info panel: the line \"Warenbilanz\" takes clicks on all of its lette
     const auto below = click(200, 674);
     CHECK(!below.first);
     CHECK(below.second == app::Selection::Kind::Diplomacy);
+}
+
+TEST_CASE("side panel build menu: the quick build menu opens a category's pop-up where it was, inside the map") {
+    Build b;
+    b.panel.set_scale(1.0);
+    // The map lies left of the side panel: (-800, 0) .. (0, 600) relative to it.
+    const BuildPanel::Floating at{-400, 300, ui::Rect{-800, 0, 800, 600}};
+    const auto a = b.panel.open_category(kRoads, at.x, at.y, b.available, at);
+    REQUIRE(a.has_value());  // another category: its remembered building in hand at once
+    CHECK(a->kind == BuildPanel::Action::Kind::Pick);
+    CHECK(a->building == kDirtRoad);
+    REQUIRE(b.panel.popup() != nullptr);
+    CHECK(b.panel.popup_floating());
+    const auto slot = b.panel.popup()->position(ui::kPopupSlot + 1);
+    REQUIRE(slot.has_value());
+    CHECK((*slot)[0] < 0);  // over the map, not over the panel
+    CHECK(std::abs((*slot)[0] + 400) < 150);
+    CHECK(std::abs((*slot)[1] - 300) < 100);
+    // Picking from it works as from the panel's pop-up.
+    const auto picked = b.release_on(1);
+    REQUIRE(picked.has_value());
+    CHECK(picked->building == kStoneRoad);
+    CHECK(b.panel.popup() == nullptr);
+
+    // Near the map's corner the pop-up stays inside it.
+    (void)b.panel.open_category(kWorkshops, -790, 590, b.available, BuildPanel::Floating{-790, 590, at.bounds});
+    REQUIRE(b.panel.popup() != nullptr);
+    for (const assets::Gadget& g : b.panel.popup()->layout().gadgets) {
+        if (g.id != ui::kPopupBackdrop) {
+            CHECK(g.pos[0] >= -800);
+            CHECK(g.pos[1] + g.size[1] <= 600);
+        }
+    }
+    // A press beside it, anywhere on the map, only closes it.
+    bool consumed = false;
+    CHECK(!b.panel.mouse(-100, 50, true, b.available, consumed).has_value());
+    CHECK(b.panel.popup() == nullptr);
+}
+
+TEST_CASE("side panel build menu: the building picked last is the quick build menu's middle") {
+    Build b;
+    b.panel.set_scale(1.0);
+    CHECK(!b.panel.last_building(b.available).has_value());  // nothing picked yet in this game
+    (void)b.press(kWorkshops);
+    (void)b.release_on(1);
+    auto last = b.panel.last_building(b.available);
+    REQUIRE(last.has_value());
+    CHECK(last->id == kSmith);
+    CHECK(last->name == "Schmied");
+    (void)b.press(kDemolishButton);  // a tool: the last building stays
+    last = b.panel.last_building(b.available);
+    REQUIRE(last.has_value());
+    CHECK(last->id == kSmith);
+    b.locked = {kSmith};  // no longer available: none
+    CHECK(!b.panel.last_building(b.available).has_value());
+}
+
+TEST_CASE("quick build menu: the part under the mouse or the stick") {
+    using app::QuickBuildRing;
+    CHECK(QuickBuildRing::part_at(0.0, 0.0, 1.0) == QuickBuildRing::kMiddle);
+    CHECK(QuickBuildRing::part_at(0.0, -30.0, 1.0) == QuickBuildRing::kMiddle);  // within the middle
+    CHECK(QuickBuildRing::part_at(0.0, -60.0, 1.0) == 0);                        // up
+    CHECK(QuickBuildRing::part_at(60.0, -60.0, 1.0) == 1);
+    CHECK(QuickBuildRing::part_at(60.0, 0.0, 1.0) == 2);  // right
+    CHECK(QuickBuildRing::part_at(0.0, 60.0, 1.0) == 4);  // down
+    CHECK(QuickBuildRing::part_at(-60.0, 0.0, 1.0) == 6);
+    CHECK(QuickBuildRing::part_at(-60.0, -60.0, 1.0) == 7);
+    CHECK(QuickBuildRing::part_at(-5.0, -500.0, 1.0) == 0);                      // beyond the ring still counts
+    CHECK(QuickBuildRing::part_at(0.0, -60.0, 2.0) == QuickBuildRing::kMiddle);  // a larger interface
+    CHECK(QuickBuildRing::part_of_stick(0.1, 0.2) == QuickBuildRing::kMiddle);
+    CHECK(QuickBuildRing::part_of_stick(0.0, -1.0) == 0);
+    CHECK(QuickBuildRing::part_of_stick(0.7, 0.7) == 3);
+}
+
+TEST_CASE("quick build menu: opens inside the map, aims and remembers that the middle was left") {
+    app::QuickBuildRing ring;
+    ring.open(5, 5, ui::Rect{0, 0, 800, 600}, 1.0, bau_layout(), 42, 81);
+    REQUIRE(ring.is_open());
+    CHECK(ring.x() >= app::QuickBuildRing::kRadius);  // moved in from the corner
+    CHECK(ring.y() >= app::QuickBuildRing::kRadius);
+    CHECK(ring.aimed() == app::QuickBuildRing::kMiddle);
+    CHECK(!ring.aimed_category().has_value());
+    CHECK(ring.has_middle());
+    CHECK(!ring.left_middle());
+    ring.aim_at(ring.x() + 100, ring.y());
+    CHECK(ring.aimed_category() == app::QuickBuildRing::kOrder[2]);
+    CHECK(ring.left_middle());
+    ring.aim_at(ring.x(), ring.y());
+    CHECK(ring.left_middle());  // stays: a release then picks the middle
+    ring.set_label("Wege");
+    const std::vector<ui::DrawItem> items = ring.draw(kNoFonts);
+    CHECK(std::any_of(items.begin(), items.end(), [](const ui::DrawItem& d) { return d.gfx == 42; }));
+    ring.close();
+    CHECK(!ring.is_open());
+    CHECK(ring.draw(kNoFonts).empty());
 }

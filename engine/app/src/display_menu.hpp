@@ -48,6 +48,7 @@ public:
         OffscreenOrders,
         PlantFields,
         ClickRoads,
+        QuickBuild,
         Graphics,
         DayNight,
         Seasons,
@@ -55,10 +56,10 @@ public:
         Precipitation,
         Autosave
     };
-    static constexpr std::size_t kItems = 21;
+    static constexpr std::size_t kItems = 22;
     /// The window's size in design units (it is centred over the map).
     static constexpr std::int32_t kWidth = 680;
-    static constexpr std::int32_t kHeight = 446;  // the hint below the rows has up to three lines
+    static constexpr std::int32_t kHeight = 476;  // the hint below the rows has up to three lines
     /// The rows' place on their tab: the top of the first, each this high; the values' left edge.
     static constexpr std::int32_t kRowY = 118;
     static constexpr std::int32_t kRowH = 30;

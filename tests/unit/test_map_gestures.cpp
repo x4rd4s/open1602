@@ -48,6 +48,23 @@ TEST_CASE("map gestures: the right button drags the map, almost in place it is a
     CHECK(!drag.release());
 }
 
+TEST_CASE("map gestures: the right button held still opens the quick build menu once, and is no click then") {
+    app::MapDrag drag;
+    CHECK(!drag.held(500, 250));  // not pressed
+    drag.press();
+    CHECK(!drag.held(200, 250));
+    CHECK(drag.move(1.0, 1.0));  // a little wobble does not count
+    CHECK(drag.held(50, 250));
+    CHECK(!drag.dragging());
+    CHECK(!drag.held(50, 250));    // once
+    CHECK(!drag.move(10.0, 0.0));  // the map no longer follows
+    CHECK(!drag.release());        // and no click
+    drag.press();
+    CHECK(drag.move(5.0, 0.0));  // a drag
+    CHECK(!drag.held(500, 250));
+    CHECK(drag.dragging());
+}
+
 TEST_CASE("map gestures: a group key twice within half a second") {
     app::GroupKey key;
     CHECK(!key.press(1, 1000));

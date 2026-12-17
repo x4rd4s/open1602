@@ -59,7 +59,8 @@ TEST_CASE("gamepad: the right shoulder turns the view, while building the buildi
     app::GamepadMapper pad;
     const auto key = [&](PadButton b, KeyContext c) {
         auto out = pad.button(b, true, c, 0);
-        (void)pad.button(b, false, c, 0);
+        const auto up = pad.button(b, false, c, 0);  // the build menu's button answers its release
+        out.insert(out.end(), up.begin(), up.end());
         REQUIRE(out.size() == 1);
         CHECK(out[0].kind == PadOutput::Kind::Key);
         return out[0].action;
@@ -361,4 +362,42 @@ TEST_CASE("gamepad: LB tapped is \"lb\" in pad.cfg") {
     std::vector<PadBinding> read = app::default_pad_bindings();
     CHECK(app::read_pad_text(text, read).empty());
     CHECK(app::write_pad_changes(read, app::default_pad_bindings()) == text);
+}
+
+TEST_CASE("gamepad: the build menu's button let go at once opens the build menu, held the quick build menu") {
+    app::GamepadMapper pad;
+    // Tapped: nothing at the press, the key at the release.
+    CHECK(pad.button(PadButton::Y, true, KeyContext::General, 0).empty());
+    (void)pad.frame(100, 720);
+    auto out = pad.button(PadButton::Y, false, KeyContext::General, 0);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].kind == PadOutput::Kind::Key);
+    CHECK(out[0].action == KeyAction::ModeBuild);
+
+    // Held: the quick build menu opens once; the left stick aims and the pointer stays.
+    CHECK(pad.button(PadButton::Y, true, KeyContext::General, 0).empty());
+    pad.stick(false, 1.0, 0.0);
+    app::PadMotion m = pad.frame(app::kQuickBuildHoldMs - 1, 720);
+    CHECK(!m.quick_build);
+    CHECK(m.pointer_dx != 0);  // not yet: the pointer still moves
+    m = pad.frame(1, 720);
+    CHECK(m.quick_build);
+    CHECK(m.aiming);
+    CHECK(m.aim_x == 1.0);
+    CHECK(m.pointer_dx == 0);
+    m = pad.frame(16, 720);
+    CHECK(!m.quick_build);  // only once
+    CHECK(m.aiming);
+    out = pad.button(PadButton::Y, false, KeyContext::General, 0);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].kind == PadOutput::Kind::QuickBuildUp);
+    m = pad.frame(16, 720);
+    CHECK(!m.aiming);
+    CHECK(m.pointer_dx != 0);
+
+    // In a menu the button is a plain key at once.
+    out = pad.button(PadButton::Y, true, KeyContext::General, 0, true);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].kind == PadOutput::Kind::Key);
+    CHECK(pad.button(PadButton::Y, false, KeyContext::General, 0).empty());
 }

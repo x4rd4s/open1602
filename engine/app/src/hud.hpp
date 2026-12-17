@@ -34,6 +34,7 @@
 #include "multiplayer_menu.hpp"
 #include "name_edit.hpp"
 #include "options_panel.hpp"
+#include "quick_build.hpp"
 #include "screen_keyboard.hpp"
 #include "selection.hpp"
 #include "selection_panels.hpp"
@@ -316,6 +317,20 @@ public:
     bool clear_build_highlight();
     /// Switches the mode (also from the keys); returns what the tool should do.
     std::optional<Action> set_mode(std::int32_t mode);
+
+    /// The quick build menu (quick_build.hpp) around (x, y) on the map: only in a game the player
+    /// builds in, with no menu or window that takes the input. False if it did not open.
+    bool open_quick_build(std::int32_t x, std::int32_t y);
+    [[nodiscard]] bool quick_build_open() const noexcept { return m_quick.is_open(); }
+    void close_quick_build() noexcept { m_quick.close(); }
+    /// Aims in the open menu: at the mouse's place, or at a part (QuickBuildRing::part_of_stick).
+    void quick_build_aim_at(std::int32_t x, std::int32_t y) { m_quick.aim_at(x, y); }
+    void quick_build_aim(std::int32_t part) { m_quick.aim(part); }
+    /// Whether a category was aimed at since the menu opened (a release then picks it).
+    [[nodiscard]] bool quick_build_left_middle() const noexcept { return m_quick.left_middle(); }
+    /// Picks what is aimed at and closes the menu: the build mode with the middle's building in
+    /// hand, or with the category's pop-up open where the menu was. What the tool should do.
+    std::optional<Action> pick_quick_build();
 
     /// The minimap's window on the screen (videos of messages play there, ADR 0010).
     [[nodiscard]] ui::Rect minimap_area() const { return minimap_rect(); }
@@ -736,6 +751,7 @@ private:
     std::uint8_t m_building_rotation = 0;
     std::int32_t m_mode = kModeInfo;  ///< the original starts in the info mode
     std::unique_ptr<BuildPanel> m_build;
+    QuickBuildRing m_quick;
     std::unique_ptr<InfoPanel> m_info;
     BuildPanel::Available m_available;
     Resources m_resources;
@@ -888,6 +904,8 @@ private:
     [[nodiscard]] std::optional<Action> question_mouse(std::int32_t x, std::int32_t y, bool down);
     /// "Auftrag ansehen": the mission's text in the window above the status bar (TUTOR.GAD).
     void draw_mission(const sim::World& world);
+    /// The quick build menu over the map, if open.
+    void draw_quick_build(const BuildPanel::Available& available);
     void draw_help();
     /// The key overview's window and the tab of page `page` in it, for drawing and clicks.
     [[nodiscard]] ui::Rect help_box() const;

@@ -64,6 +64,10 @@ std::array<std::vector<KeyHelpLine>, 2> pad_lines(const std::function<std::strin
                     break;
                 case PadDoes::Key:
                     lines[1].push_back(KeyHelpLine{keys, label(b.action)});
+                    if (b.action == ui::KeyAction::ModeBuild) {  // held: the quick build menu (GamepadMapper)
+                        lines[1].push_back(
+                            KeyHelpLine{keys + " " + ui::tr("keys.pad.held"), ui::tr("keys.pad.quick_build")});
+                    }
                     break;
                 case PadDoes::Navigate:
                     if (b.button == PadButton::DpadUp) {  // one line for the four directions
@@ -163,6 +167,7 @@ KeyHelpPlace key_help_place(KeyAction action) noexcept {
         case KeyAction::EditorToolTerritory:
             return {0, 1};
         case KeyAction::ModeBuild:
+        case KeyAction::QuickBuild:
         case KeyAction::ModeMilitary:
         case KeyAction::ModeInfo:
         case KeyAction::ModeOptions:
@@ -271,6 +276,8 @@ void add_click_lines(std::array<KeyHelpPage, kKeyHelpPages>& pages) {
     }
     section_at(pages, kTwicePlace)
         .lines.push_back(KeyHelpLine{ui::tr("keys.click.twice"), ui::tr("keys.click.catchments")});
+    section_at(pages, kTwicePlace)
+        .lines.push_back(KeyHelpLine{ui::tr("keys.click.right_hold"), ui::tr("keys.click.quick_build")});
 }
 
 namespace {

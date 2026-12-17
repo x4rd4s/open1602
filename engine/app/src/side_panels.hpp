@@ -49,6 +49,31 @@ public:
     /// pop-up takes every press on the panel).
     std::optional<Action> mouse(std::int32_t x, std::int32_t y, bool down, const Available& available, bool& consumed);
     [[nodiscard]] bool popup_open() const noexcept { return m_popup.has_value(); }
+    /// The pop-up stands where the quick build menu opened it, not over its button.
+    [[nodiscard]] bool popup_floating() const noexcept { return m_popup.has_value() && m_floating; }
+
+    /// Where a pop-up opened by the quick build menu goes: around (x, y), inside `bounds` (the
+    /// map), all in pixels relative to the side panel.
+    struct Floating {
+        std::int32_t x = 0;
+        std::int32_t y = 0;
+        ui::Rect bounds;
+    };
+    /// Opens a category as a press on its button does (`button`, 31001..31008; the mouse at (x, y)
+    /// relative to the side panel), or, `floating`, with the pop-up at that place instead (the
+    /// quick build menu). What goes in hand at once, if anything.
+    std::optional<Action> open_category(std::int32_t button, std::int32_t x, std::int32_t y, const Available& available,
+                                        std::optional<Floating> floating);
+    /// The building shown last in a category of buildings: the middle of the quick build menu.
+    struct LastBuilding {
+        std::uint32_t id = 0;
+        std::int32_t icon = 0;  ///< its sprite in TOOLS
+        std::string name;
+    };
+    [[nodiscard]] std::optional<LastBuilding> last_building(const Available& available) const;
+    /// A category's name: its button's help line (LEISTE).
+    [[nodiscard]] static std::optional<std::string> category_name(std::int32_t button,
+                                                                  const std::vector<std::string>& leiste);
     /// The category whose pop-up is open (its button), 0 if none.
     [[nodiscard]] std::int32_t popup_category() const noexcept { return m_popup ? m_popup_category : 0; }
     void close_popup() noexcept { m_popup.reset(); }
@@ -98,12 +123,16 @@ public:
                  const SpriteSize& size, const assets::Goods& goods);
     /// The panel, and the pop-up over it if one is open: drawn in this order.
     [[nodiscard]] const ui::Panel& panel() const noexcept { return m_bau; }
+    /// BAU.GAD as loaded, and its GFXBAUHAUS: the quick build menu draws the categories' buttons.
+    [[nodiscard]] const assets::GadgetLayout& layout() const noexcept { return m_layout; }
+    [[nodiscard]] std::int32_t gfx_bauhaus() const noexcept { return m_gfx_bauhaus; }
     [[nodiscard]] const ui::Panel* popup() const noexcept { return m_popup ? &*m_popup : nullptr; }
 
 private:
     /// What the open category puts in hand: its remembered building or tool, Off if nothing.
     [[nodiscard]] Action shown_action(const Available& available);
-    void open_popup(const ui::BuildCategory& category, const Available& available, std::int32_t x, std::int32_t y);
+    void open_popup(const ui::BuildCategory& category, const Available& available, std::int32_t x, std::int32_t y,
+                    std::optional<Floating> floating = std::nullopt);
     [[nodiscard]] std::string name_of(const ui::BuildCategory& category, std::size_t index) const;
 
     ui::Panel m_bau;
@@ -121,6 +150,7 @@ private:
     bool m_copy_before_tools = false;              ///< the copy tool was in hand when the tools opened
     ui::BuildCategory m_tools;                     ///< that pop-up's icons
     std::optional<ui::Panel> m_popup;
+    bool m_floating = false;  ///< popup_floating()
     std::int32_t m_popup_category = 0;
 };
 

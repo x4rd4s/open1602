@@ -224,6 +224,12 @@ void GamepadInput::frame(std::uint32_t delta_ms, MapInput& input, SDL_Window* wi
     int h = 0;
     SDL_GetWindowSize(window, &w, &h);
     const PadMotion m = m_mapper.frame(delta_ms, h);
+    if (m.quick_build) {
+        input.pad_quick_build(true);
+    }
+    if (m.aiming) {
+        input.pad_quick_build_aim(m.aim_x, m.aim_y);
+    }
     if ((m.pointer_dx != 0 || m.pointer_dy != 0) && SDL_GetKeyboardFocus() == window) {
         float x = 0.0F;
         float y = 0.0F;
@@ -326,6 +332,9 @@ void GamepadInput::apply(const std::vector<PadOutput>& outputs, MapInput& input,
             }
             case PadOutput::Kind::Captured:
                 input.pad_captured(o.button, o.shift);
+                break;
+            case PadOutput::Kind::QuickBuildUp:
+                input.pad_quick_build(false);
                 break;
             case PadOutput::Kind::ShiftDown:
                 SDL_SetModState(SDL_GetModState() | SDL_KMOD_LSHIFT);
