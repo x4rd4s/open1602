@@ -276,15 +276,16 @@ their own (`app::GamepadMapper` in `gamepad.hpp`, SDL's side in `gamepad_input.h
   their printed label: A confirms also where it is on the right (Nintendo); PlayStation's cross,
   circle, square and triangle count as A, B, X, Y.
 - **LB held is Shift** (keep building, add to the selection, append orders, faster scrolling) and
-  picks a button's second meaning.
+  picks a button's second meaning. LB tapped alone (let go within half a second, no other button
+  meanwhile) has an action of its own: the view, or the building, the other way round.
 - The other buttons press the key of an action, as `keys.cfg` binds it now:
 
 | Button | Action |
 |---|---|
 | B | cancel, back (Escape) |
 | Y | build menu |
-| RB / LB+RB | rotate view right / left; while building: rotate building / the other way |
-| LT / RT | zoom out / in |
+| RB / LB tapped alone or LB+RB | rotate view right / left; while building: rotate building / the other way |
+| LT / RT | zoom out / in, on while held (a step every 200 ms) |
 | D-pad up / down / left / right | goods balance / military mode / ship list / city list |
 | LB+D-pad; the D-pad alone in a menu or a window that takes the input | the pointer to the next button that way |
 | Start | game menu |

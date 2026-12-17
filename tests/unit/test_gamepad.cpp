@@ -234,7 +234,7 @@ TEST_CASE("gamepad: the player's buttons in pad.cfg, what differs from the defau
     CHECK(!mapper.find(PadButton::X, KeyContext::General, false));
     // LB stays Shift, LB+D-pad the steps; an unknown name or button changes nothing.
     std::vector<PadBinding> bad = defaults;
-    CHECK(app::read_pad_text("general pause = lb\ngeneral pause = lb+up\ngeneral nothing = a\n"
+    CHECK(app::read_pad_text("general pause = lt+a\ngeneral pause = lb+up\ngeneral nothing = a\n"
                              "general pause = q\nnowhere pause = a\ngeneral pause\n",
                              bad)
               .size() == 6);
@@ -293,4 +293,72 @@ TEST_CASE("gamepad: the right stick over a window is its wheel, eight notches a 
     CHECK(up <= 8);
     CHECK(wheel.step(0.0, 100) == 0);
     CHECK(wheel.step(0.1, 100) == 0);  // let go in between: no rest carried over
+}
+
+TEST_CASE("gamepad: LB tapped alone turns the other way; held with another button it stays Shift") {
+    app::GamepadMapper pad;
+    // Tapped: Shift down and up, then the view to the left (while building: the building back).
+    (void)pad.button(PadButton::LeftShoulder, true, KeyContext::General, 1000);
+    auto out = pad.button(PadButton::LeftShoulder, false, KeyContext::General, 1200);
+    REQUIRE(out.size() == 2);
+    CHECK(out[0].kind == PadOutput::Kind::ShiftUp);
+    CHECK(out[1].kind == PadOutput::Kind::Key);
+    CHECK(out[1].action == KeyAction::RotateViewLeft);
+    (void)pad.button(PadButton::LeftShoulder, true, KeyContext::Building, 2000);
+    out = pad.button(PadButton::LeftShoulder, false, KeyContext::Building, 2100);
+    REQUIRE(out.size() == 2);
+    CHECK(out[1].action == KeyAction::RotateBuildingBack);
+    // Held too long, or with A meanwhile: only Shift.
+    (void)pad.button(PadButton::LeftShoulder, true, KeyContext::General, 3000);
+    CHECK(pad.button(PadButton::LeftShoulder, false, KeyContext::General, 3000 + app::GamepadMapper::kTapMs).size() ==
+          1);
+    (void)pad.button(PadButton::LeftShoulder, true, KeyContext::General, 4000);
+    (void)pad.button(PadButton::A, true, KeyContext::General, 4050);
+    (void)pad.button(PadButton::A, false, KeyContext::General, 4100);
+    CHECK(pad.button(PadButton::LeftShoulder, false, KeyContext::General, 4150).size() == 1);
+    // The window of the keys waiting: the tap comes back as LB with Shift.
+    pad.capture(true);
+    (void)pad.button(PadButton::LeftShoulder, true, KeyContext::General, 5000);
+    out = pad.button(PadButton::LeftShoulder, false, KeyContext::General, 5100);
+    REQUIRE(out.size() == 2);
+    CHECK(out[1].kind == PadOutput::Kind::Captured);
+    CHECK(out[1].button == PadButton::LeftShoulder);
+    CHECK(out[1].shift);
+    CHECK(app::pad_assignable(PadButton::LeftShoulder, true));
+    ui::set_language(ui::kFallbackLanguage);
+    CHECK(app::pad_chord_name(PadButton::LeftShoulder, true, app::PadStyle::Xbox) == "LB");
+}
+
+TEST_CASE("gamepad: a trigger held zooms on, a step every 200 ms, until let go") {
+    app::GamepadMapper pad;
+    auto out = pad.trigger(true, 1.0, KeyContext::General, 1000);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].action == KeyAction::ZoomIn);
+    CHECK(pad.repeats(1100).empty());
+    out = pad.repeats(1200);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].action == KeyAction::ZoomIn);
+    CHECK(pad.repeats(1300).empty());
+    CHECK(pad.repeats(2000).size() == 1);  // a long frame: one step, no burst
+    CHECK(pad.repeats(2050).empty());
+    (void)pad.trigger(true, 0.0, KeyContext::General, 2100);
+    CHECK(pad.repeats(5000).empty());
+    // Other keys do not repeat.
+    (void)pad.button(PadButton::Y, true, KeyContext::General, 6000);
+    CHECK(pad.repeats(7000).empty());
+}
+
+TEST_CASE("gamepad: LB tapped is \"lb\" in pad.cfg") {
+    using app::PadBinding;
+    using app::PadDoes;
+    std::vector<PadBinding> pad = app::default_pad_bindings();
+    app::pad_unbind(pad, PadBinding{PadButton::A, PadDoes::Key, KeyAction::RotateViewLeft});
+    (void)app::pad_bind(pad,
+                        PadBinding{PadButton::LeftShoulder, PadDoes::Key, KeyAction::Pause, KeyContext::General, true});
+    const std::string text = app::write_pad_changes(pad, app::default_pad_bindings());
+    CHECK(text.find("general pause = back, lb\n") != std::string::npos);
+    CHECK(text.find("general rotate_view_left = none\n") != std::string::npos);
+    std::vector<PadBinding> read = app::default_pad_bindings();
+    CHECK(app::read_pad_text(text, read).empty());
+    CHECK(app::write_pad_changes(read, app::default_pad_bindings()) == text);
 }

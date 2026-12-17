@@ -102,13 +102,16 @@ std::string_view trim(std::string_view s) {
 }
 
 std::string chord_file_text(const PadBinding& b) {
+    if (b.button == PadButton::LeftShoulder) {
+        return "lb";  // LB tapped (LB held is Shift)
+    }
     return (b.shift ? std::string("lb+") : std::string{}) + std::string(kFileNames[index(b.button)]);
 }
 
 }  // namespace
 
 bool pad_assignable(PadButton button, bool shift) noexcept {
-    return button != PadButton::LeftShoulder && !(shift && is_dpad(button));
+    return button == PadButton::LeftShoulder ? shift : !(shift && is_dpad(button));
 }
 
 bool pad_same_row(const PadBinding& a, const PadBinding& b) noexcept {
@@ -226,11 +229,14 @@ std::vector<std::string> read_pad_text(std::string_view text, std::vector<PadBin
             }
             const auto found =
                 static_cast<std::size_t>(std::find(kFileNames.begin(), kFileNames.end(), chord) - kFileNames.begin());
-            if (found == kFileNames.size() || !pad_assignable(static_cast<PadButton>(found), b.shift)) {
+            if (found == kFileNames.size() ||
+                !pad_assignable(static_cast<PadButton>(found),
+                                b.shift || static_cast<PadButton>(found) == PadButton::LeftShoulder)) {
                 ok = false;
                 break;
             }
             b.button = static_cast<PadButton>(found);
+            b.shift = b.shift || b.button == PadButton::LeftShoulder;  // "lb": LB tapped
             chords.push_back(b);
         }
         if (!ok) {
@@ -257,6 +263,9 @@ std::string pad_button_name(PadButton button, PadStyle style) {
 }
 
 std::string pad_chord_name(PadButton button, bool shift, PadStyle style) {
+    if (button == PadButton::LeftShoulder) {
+        return pad_button_name(button, style);  // LB tapped
+    }
     return (shift ? pad_button_name(PadButton::LeftShoulder, style) + "+" : std::string{}) +
            pad_button_name(button, style);
 }
@@ -268,6 +277,9 @@ const std::vector<PadBinding>& default_pad_bindings() {
         {PadButton::B, PadDoes::Key, KeyAction::Cancel},
         {PadButton::Y, PadDoes::Key, KeyAction::ModeBuild},
         {PadButton::LeftShoulder, PadDoes::Shift},
+        // LB tapped alone: the other way round, as LB+RB.
+        {PadButton::LeftShoulder, PadDoes::Key, KeyAction::RotateViewLeft, KeyContext::General, true},
+        {PadButton::LeftShoulder, PadDoes::Key, KeyAction::RotateBuildingBack, KeyContext::Building, true},
         {PadButton::RightShoulder, PadDoes::Key, KeyAction::RotateViewRight},
         {PadButton::RightShoulder, PadDoes::Key, KeyAction::RotateViewLeft, KeyContext::General, true},
         {PadButton::RightShoulder, PadDoes::Key, KeyAction::RotateBuilding, KeyContext::Building},
@@ -368,10 +380,23 @@ std::vector<PadOutput> GamepadMapper::button(PadButton button, bool down, KeyCon
     std::vector<PadOutput> out;
     std::optional<PadDoes>& held = m_held[index(button)];
     if (!down) {
+        m_repeat_at[index(button)] = 0;
         if (held == PadDoes::LeftClick || held == PadDoes::RightClick) {
             out.push_back({PadOutput::Kind::MouseUp, held == PadDoes::RightClick});
         } else if (held == PadDoes::Shift && --m_shift_held == 0) {
             out.push_back({PadOutput::Kind::ShiftUp});
+            // Tapped alone: its own action (or, while the window of the keys waits, the tap itself).
+            if (std::exchange(m_shift_tap, false) && now_ms - m_shift_since < kTapMs) {
+                if (m_capture) {
+                    PadOutput o{PadOutput::Kind::Captured};
+                    o.button = button;
+                    o.shift = true;
+                    out.push_back(o);
+                } else if (const auto tap = find(button, context, true);
+                           tap && tap->shift && tap->does == PadDoes::Key) {
+                    out.push_back({PadOutput::Kind::Key, false, 1, tap->action});
+                }
+            }
         }
         held.reset();
         return out;
@@ -379,6 +404,7 @@ std::vector<PadOutput> GamepadMapper::button(PadButton button, bool down, KeyCon
     if (held) {
         return out;  // pressed again without a release in between (a lost event): once is enough
     }
+    m_shift_tap = false;  // another button: LB held is Shift, not a tap
     if (m_capture) {
         const std::optional<PadBinding> plain = find(button, context, false);
         if (!(plain && plain->does == PadDoes::Shift)) {
@@ -409,12 +435,18 @@ std::vector<PadOutput> GamepadMapper::button(PadButton button, bool down, KeyCon
         case PadDoes::Shift:
             if (m_shift_held++ == 0) {
                 out.push_back({PadOutput::Kind::ShiftDown});
+                m_shift_tap = true;
+                m_shift_since = now_ms;
             }
             held = PadDoes::Shift;
             break;
         case PadDoes::Key:
             out.push_back({PadOutput::Kind::Key, false, 1, b->action});
             held = PadDoes::Key;
+            if (b->action == KeyAction::ZoomIn || b->action == KeyAction::ZoomOut) {
+                m_repeat_at[index(button)] = now_ms + kZoomRepeatMs;  // zooms on while held
+                m_repeat_action[index(button)] = b->action;
+            }
             break;
         case PadDoes::Navigate: {
             PadOutput o{PadOutput::Kind::Navigate};
@@ -467,8 +499,22 @@ PadMotion GamepadMapper::frame(std::uint32_t delta_ms, std::int32_t screen_heigh
     return m;
 }
 
+std::vector<PadOutput> GamepadMapper::repeats(std::uint64_t now_ms) {
+    std::vector<PadOutput> out;
+    for (std::size_t i = 0; i < kPadButtons; ++i) {
+        std::uint64_t& at = m_repeat_at[i];
+        if (at != 0 && now_ms >= at) {
+            out.push_back({PadOutput::Kind::Key, false, 1, m_repeat_action[i]});
+            at = at + kZoomRepeatMs > now_ms ? at + kZoomRepeatMs
+                                             : now_ms + kZoomRepeatMs;  // no burst after a long frame
+        }
+    }
+    return out;
+}
+
 std::vector<PadOutput> GamepadMapper::release_all() {
     std::vector<PadOutput> out;
+    m_shift_tap = false;  // gone, not tapped
     for (std::size_t i = 0; i < kPadButtons; ++i) {
         if (m_held[i]) {
             auto up = button(static_cast<PadButton>(i), false, KeyContext::General, 0);

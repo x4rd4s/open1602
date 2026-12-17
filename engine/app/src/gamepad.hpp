@@ -67,8 +67,9 @@ inline constexpr std::uint32_t kPadDeviceId = 0x0160'2000U;
 /// The default buttons (docs/architecture/0010-controls-and-interface.md, "Gamepad").
 [[nodiscard]] const std::vector<PadBinding>& default_pad_bindings();
 
-/// Whether the player may give a button (with LB held: `shift`) to an action: not LB, which is
-/// Shift, nor LB with the D-pad, which moves between the buttons of a window.
+/// Whether the player may give a button (with LB held: `shift`) to an action: not LB held, which is
+/// Shift, nor LB with the D-pad, which moves between the buttons of a window. LB with `shift` is LB
+/// tapped alone (pressed and let go without another button, within half a second).
 [[nodiscard]] bool pad_assignable(PadButton button, bool shift) noexcept;
 /// Whether two bindings are the same row of the window of the keys: an action (or a click) in a
 /// context. Shift and the D-pad's steps are no row (they keep their buttons).
@@ -144,6 +145,11 @@ public:
     [[nodiscard]] PadMotion frame(std::uint32_t delta_ms, std::int32_t screen_height) noexcept;
     /// The controller is gone: everything it held is let go.
     [[nodiscard]] std::vector<PadOutput> release_all();
+    /// Every frame: a zoom button held zooms on, a step every kZoomRepeatMs after its press.
+    [[nodiscard]] std::vector<PadOutput> repeats(std::uint64_t now_ms);
+    static constexpr std::uint64_t kZoomRepeatMs = 200;
+    /// LB let go within this time, with no other button meanwhile, is a tap: its own action.
+    static constexpr std::uint64_t kTapMs = 500;
 
     /// The binding a button has in `context` with or without Shift: the context's own first, then
     /// the general one; with Shift and no binding for it, the one without.
@@ -163,6 +169,10 @@ private:
     std::uint8_t m_clicks = 0;
     std::int32_t m_shift_held = 0;  ///< buttons holding Shift
     bool m_capture = false;
+    bool m_shift_tap = false;         ///< Shift pressed, nothing else since: its release may be a tap
+    std::uint64_t m_shift_since = 0;  ///< when Shift was pressed
+    std::array<std::uint64_t, kPadButtons> m_repeat_at{};  ///< the next zoom step of a held button (0: none)
+    std::array<ui::KeyAction, kPadButtons> m_repeat_action{};
 };
 
 /// Where the D-pad sends the pointer at (x, y): the middle of the nearest target in `direction`

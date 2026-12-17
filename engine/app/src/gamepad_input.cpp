@@ -219,6 +219,7 @@ void GamepadInput::frame(std::uint32_t delta_ms, MapInput& input, SDL_Window* wi
     if (m_pads.empty()) {
         return;
     }
+    apply(m_mapper.repeats(now_ms()), input, window);
     int w = 0;
     int h = 0;
     SDL_GetWindowSize(window, &w, &h);

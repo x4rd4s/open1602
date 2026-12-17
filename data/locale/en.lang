@@ -118,6 +118,7 @@ keys.pad.rb = RB
 keys.pad.lt = LT
 keys.pad.rt = RT
 keys.pad.dpad = D-pad
+keys.pad.tap = tap
 keys.pad.navigate = Pointer to the next button that way (in menus and windows without LB)
 keys.pad.dpad_up = D-pad up
 keys.pad.dpad_down = D-pad down
