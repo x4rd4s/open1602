@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "o1602/render/baked_shadow.hpp"
 #include "o1602/render/flag_tint.hpp"
 #include "o1602/render/package_sprites.hpp"
 #include "o1602/render/shape_tint.hpp"
@@ -25,6 +26,7 @@ constexpr int kModeRaster = 2;          ///< the shape where (x + y) of the spri
 constexpr int kModeRasterOdd = 3;       ///< where it is odd: a sprite at an odd place stays on the screen's even pixels
 constexpr int kModeFaded = 4;           ///< the sprite in its own colours where (x + y) of the sprite is even
 constexpr int kModeFadedOdd = 5;        ///< the same where it is odd
+constexpr int kModeUnshadowed = 6;      ///< the sprite in its own colours without its baked shadows
 constexpr std::size_t kMaxTexts = 512;  // cached text textures before the least recently used go
 constexpr std::int32_t kCheckerSize = 64;
 // RGBA bytes of interface sprites kept: far more than the interface draws at a time, so that only
@@ -59,7 +61,7 @@ constexpr bool raster_pixel(int mode, std::uint32_t x, std::uint32_t y) noexcept
 
 /// Whether `mode` keeps the sprite's own colours.
 constexpr bool own_colours(int mode) noexcept {
-    return mode == kModeSprite || mode == kModeFaded || mode == kModeFadedOdd;
+    return mode == kModeSprite || mode == kModeFaded || mode == kModeFadedOdd || mode == kModeUnshadowed;
 }
 
 /// Makes the pixels of RGBA `rgba` that `mode` leaves out transparent.
@@ -317,7 +319,9 @@ SdlUiRenderer::Texture SdlUiRenderer::sprite(std::int32_t block, std::int32_t gf
             if (own_colours(mode)) {
                 rgba = tinting ? tinted(*m_sheets[static_cast<std::size_t>(block)], gfx, *tint)
                                : image->to_rgba(m_palette);
-                if (mode != kModeSprite) {
+                if (mode == kModeUnshadowed) {
+                    clear_baked_shadow(rgba, image->width, image->height);
+                } else if (mode != kModeSprite) {
                     clear_raster(rgba, image->width, image->height, mode);
                 }
             } else {
@@ -586,7 +590,9 @@ void SdlUiRenderer::draw(const std::vector<ui::DrawItem>& items, std::int32_t ox
         switch (d.kind) {
             case ui::DrawItem::Kind::Sprite: {
                 // Faded: only its pixels on the screen's even x + y.
-                const int mode = !d.faded ? kModeSprite : even_place(d.x, d.y) ? kModeFaded : kModeFadedOdd;
+                const int mode = d.faded        ? (even_place(d.x, d.y) ? kModeFaded : kModeFadedOdd)
+                                 : d.unshadowed ? kModeUnshadowed
+                                                : kModeSprite;
                 const Texture t = sprite(d.block, d.gfx, mode, 0, d.tint);
                 if (d.w > 0 && d.h > 0 && t.texture != nullptr && t.w > 0 && t.h > 0) {
                     // Fitted into the box, its proportions kept and centred (icons in Open1602's windows).

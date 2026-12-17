@@ -715,6 +715,10 @@ TEST_CASE("quick build menu: opens inside the map, aims and remembers that the m
     ring.set_label("Wege");
     const std::vector<ui::DrawItem> items = ring.draw(kNoFonts);
     CHECK(std::any_of(items.begin(), items.end(), [](const ui::DrawItem& d) { return d.gfx == 42; }));
+    // The categories' buttons without the shadows they cast on the panel; the middle's icon as drawn.
+    CHECK(std::any_of(items.begin(), items.end(),
+                      [](const ui::DrawItem& d) { return d.kind == ui::DrawItem::Kind::Sprite && d.unshadowed; }));
+    CHECK(std::none_of(items.begin(), items.end(), [](const ui::DrawItem& d) { return d.gfx == 42 && d.unshadowed; }));
     ring.close();
     CHECK(!ring.is_open());
     CHECK(ring.draw(kNoFonts).empty());

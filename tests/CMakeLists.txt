@@ -10,6 +10,7 @@ add_executable(o1602_tests
     unit/test_island_render.cpp
     unit/test_world_render.cpp
     unit/test_banner_art.cpp
+    unit/test_baked_shadow.cpp
     unit/test_graphics_preloader.cpp
     unit/test_players_ships.cpp
     unit/test_carts.cpp

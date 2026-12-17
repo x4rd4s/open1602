@@ -345,7 +345,8 @@ Later Anno games open their buildings from a menu at the mouse; Open1602 has one
   with the right button while own units are selected (it gives their orders). A short right click
   and a drag with the right button are what they were; the held button can be turned off in the
   display window („Schnellbaumenü (Rechtsklick halten)“, on by default).
-- **The ring:** the build menu's eight categories with their buttons' own art, at fixed places
+- **The ring:** the build menu's eight categories with their buttons' own art, without the
+  shadows baked into it for the panel (`render::clear_baked_shadow`, `Panel::set_unshadowed`), at fixed places
   clockwise from the top: roads, public buildings, farms, craftsmen, harbour, mines, military,
   demolish (`QuickBuildRing::kOrder`), so that the hand learns them. The middle shows the building
   picked last in the build menu (`BuildPanel::last_building`), framed as in the pop-ups. Over the

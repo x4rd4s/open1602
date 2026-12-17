@@ -91,8 +91,9 @@ struct DrawItem {
     /// their banner's colour; the shadow stays the text colour's); -1: the text colour's.
     std::int32_t ink = -1;
     Align align = Align::Left;
-    bool half = false;   ///< drawn as a 50 % checkerboard (Alphaflg)
-    bool faded = false;  ///< sprite, mask or fill on the screen's even pixels only
+    bool half = false;        ///< drawn as a 50 % checkerboard (Alphaflg)
+    bool faded = false;       ///< sprite, mask or fill on the screen's even pixels only
+    bool unshadowed = false;  ///< sprite: without the shadows baked into its art (render/baked_shadow.hpp)
     std::string text;
     std::optional<ColourTint> tint;  ///< Sprite: recoloured
     /// Sprite: only the art's rows first_row .. first_row + rows - 1 (in the layout's pixels), each
@@ -164,6 +165,9 @@ public:
     /// second pixel only, the background showing through the others; texts unchanged. Still clickable. The original
     /// fades the locked parts of a campaign and the Kontor's trade buttons without a ware.
     void set_faded(std::int32_t id, bool on);
+    /// A graphic drawn without the shadows baked into its art (the build menu's buttons away from
+    /// the panel they cast them on).
+    void set_unshadowed(std::int32_t id, bool on);
     /// Open1602's look for a button that does nothing now: a graphic faded, as the original's
     /// inactive buttons; another kind greyed, since fading would leave a text unchanged.
     void set_inactive(std::int32_t id, bool on);
@@ -220,6 +224,7 @@ private:
         bool hidden = false;
         bool disabled = false;
         bool faded = false;
+        bool unshadowed = false;
         bool no_select = false;
         bool hover_only = false;
         std::array<std::int32_t, 2> slider{};

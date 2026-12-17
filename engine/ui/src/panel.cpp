@@ -126,6 +126,12 @@ void Panel::set_faded(std::int32_t id, bool on) {
     }
 }
 
+void Panel::set_unshadowed(std::int32_t id, bool on) {
+    if (const auto i = m_layout.index_of(id)) {
+        m_state[*i].unshadowed = on;
+    }
+}
+
 void Panel::set_inactive(std::int32_t id, bool on) {
     if (const auto i = m_layout.index_of(id)) {
         const bool graphic = m_layout.gadgets[*i].kind == GadgetKind::Graphic;
@@ -412,6 +418,7 @@ void Panel::draw_gadget(std::vector<DrawItem>& out, std::size_t index, std::uint
     item.colour = colour;
     item.half = g.half;
     item.faded = s.faded;
+    item.unshadowed = s.unshadowed;
     switch (g.kind) {
         case GadgetKind::Unused:
         case GadgetKind::Area:

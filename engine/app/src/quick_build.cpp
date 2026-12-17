@@ -65,7 +65,8 @@ void QuickBuildRing::open(std::int32_t x, std::int32_t y, const ui::Rect& area, 
         if (button == nullptr) {
             continue;
         }
-        // The category's own button, as the build menu draws it (selected: its frame lit).
+        // The category's own button, as the build menu draws it (selected: its frame lit), without
+        // the panel's shadows baked into its art.
         assets::Gadget g = *button;
         const double angle = 2.0 * std::numbers::pi * static_cast<double>(i) / kParts;
         place(g, kRadius + kIconRadius * std::sin(angle), kRadius - kIconRadius * std::cos(angle), g.size[0],
@@ -101,6 +102,9 @@ void QuickBuildRing::open(std::int32_t x, std::int32_t y, const ui::Rect& area, 
     label.size = {2 * kRadius, 20};
     layout.gadgets.push_back(label);
     m_panel.emplace(std::move(layout), m_scale);
+    for (const std::int32_t id : kOrder) {
+        m_panel->set_unshadowed(id, true);  // the shadows the buttons cast on the panel stay there
+    }
     aim(kMiddle);
 }
 
