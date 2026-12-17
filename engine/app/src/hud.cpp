@@ -909,11 +909,7 @@ bool Hud::open_quick_build(std::int32_t x, std::int32_t y) {
     const BuildPanel::Available available =
         m_available ? m_available : BuildPanel::Available([](std::uint32_t) { return true; });
     const auto last = m_build->last_building(available);
-    std::array<std::optional<std::int32_t>, QuickBuildRing::kParts> icons{};
-    for (std::size_t i = 0; i < icons.size(); ++i) {
-        icons[i] = m_build->category_icon(QuickBuildRing::kOrder[i]);
-    }
-    m_quick.open(x, y, m_regions.game_view, m_regions.scale, m_build->layout(), icons,
+    m_quick.open(x, y, m_regions.game_view, m_regions.scale, m_build->layout(),
                  last ? std::optional<std::int32_t>(last->icon) : std::nullopt, m_build->gfx_bauhaus());
     return true;
 }
@@ -960,24 +956,7 @@ void Hud::draw_quick_build(const BuildPanel::Available& available) {
         const auto last = m_build->last_building(available);
         m_quick.set_label(last ? last->name : std::string{});
     }
-    // The ring: parchment like the build menu's, which the buttons' shadows are drawn for; the
-    // aimed part lit, a rim outside, around the middle and between the parts.
-    constexpr std::int32_t kSize = 2 * QuickBuildRing::kRadius;
-    if (m_quick_parchment.empty()) {
-        m_quick_parchment = parchment_pixels(kSize, kSize);
-        for (std::int32_t py = 0; py < kSize; ++py) {
-            for (std::int32_t px = 0; px < kSize; ++px) {
-                const double d = std::hypot(px + 0.5 - kSize / 2.0, py + 0.5 - kSize / 2.0);
-                const double cover = std::clamp(kSize / 2.0 - d, 0.0, 1.0);  // a soft edge of a pixel
-                auto& alpha =
-                    m_quick_parchment[(static_cast<std::size_t>(py) * kSize + static_cast<std::size_t>(px)) * 4 + 3];
-                alpha = static_cast<std::uint8_t>(std::lround(alpha * cover));
-            }
-        }
-    }
-    const auto side = static_cast<std::int32_t>(std::lround(kSize * m_quick.scale()));
-    m_renderer->image(4, m_quick_parchment, kSize, kSize,
-                      ui::Rect{m_quick.x() - side / 2, m_quick.y() - side / 2, side, side}, false);
+    // The ring: a dark disc, the aimed part lit, a light rim outside and around the middle.
     const auto cx = static_cast<float>(m_quick.x());
     const auto cy = static_cast<float>(m_quick.y());
     const auto k = static_cast<float>(m_quick.scale());
@@ -998,15 +977,16 @@ void Hud::draw_quick_build(const BuildPanel::Available& available) {
             }
         }
     };
+    const SDL_FColor dark{0.19F, 0.12F, 0.06F, 0.72F};
+    band(0.0F, outer, 0.0F, kTurn, dark);
     const float part = kTurn / QuickBuildRing::kParts;
-    const SDL_FColor lit{1.0F, 0.9F, 0.55F, 0.35F};
     if (m_quick.aimed() != QuickBuildRing::kMiddle) {
         const float a = part * static_cast<float>(m_quick.aimed());
-        band(inner, outer, a - part / 2.0F, a + part / 2.0F, lit);
+        band(inner, outer, a - part / 2.0F, a + part / 2.0F, SDL_FColor{1.0F, 0.86F, 0.5F, 0.3F});
     } else if (m_quick.has_middle()) {
-        band(0.0F, inner, 0.0F, kTurn, lit);
+        band(0.0F, inner, 0.0F, kTurn, SDL_FColor{1.0F, 0.86F, 0.5F, 0.3F});
     }
-    const SDL_FColor rim{0.36F, 0.24F, 0.12F, 1.0F};  // the dark brown of the panel's frame
+    const SDL_FColor rim{0.87F, 0.75F, 0.43F, 1.0F};
     const float width = std::max(1.0F, 2.0F * k);
     band(outer - width, outer, 0.0F, kTurn, rim);
     band(inner, inner + width, 0.0F, kTurn, rim);

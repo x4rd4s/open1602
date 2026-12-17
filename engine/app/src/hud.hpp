@@ -869,8 +869,6 @@ private:
     std::unique_ptr<GoodsWindow> m_goods;
     bool m_goods_open = false;
     std::vector<std::uint8_t> m_goods_parchment;  ///< its ground, RGBA (parchment.hpp)
-    /// The quick build menu's ground: the parchment cut round, RGBA, made when first drawn.
-    std::vector<std::uint8_t> m_quick_parchment;
     std::uint8_t m_goods_shadow = 0;
     bool m_goods_trend = true;
     /// The window "Warenbilanz" on the screen (centred on the map).

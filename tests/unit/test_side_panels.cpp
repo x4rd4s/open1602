@@ -676,8 +676,6 @@ TEST_CASE("side panel build menu: the building picked last is the quick build me
     last = b.panel.last_building(b.available);
     REQUIRE(last.has_value());
     CHECK(last->id == kSmith);
-    CHECK(b.panel.category_icon(kRoads) == 81 + 7);  // its first building's icon (GFXBAUHAUS + 7)
-    CHECK(!b.panel.category_icon(4711).has_value());
     b.locked = {kSmith};  // no longer available: none
     CHECK(!b.panel.last_building(b.available).has_value());
 }
@@ -701,9 +699,7 @@ TEST_CASE("quick build menu: the part under the mouse or the stick") {
 
 TEST_CASE("quick build menu: opens inside the map, aims and remembers that the middle was left") {
     app::QuickBuildRing ring;
-    std::array<std::optional<std::int32_t>, app::QuickBuildRing::kParts> icons{};
-    icons[2] = 77;  // one category with an icon, the others empty
-    ring.open(5, 5, ui::Rect{0, 0, 800, 600}, 1.0, bau_layout(), icons, 42, 81);
+    ring.open(5, 5, ui::Rect{0, 0, 800, 600}, 1.0, bau_layout(), 42, 81);
     REQUIRE(ring.is_open());
     CHECK(ring.x() >= app::QuickBuildRing::kRadius);  // moved in from the corner
     CHECK(ring.y() >= app::QuickBuildRing::kRadius);
@@ -719,11 +715,6 @@ TEST_CASE("quick build menu: opens inside the map, aims and remembers that the m
     ring.set_label("Wege");
     const std::vector<ui::DrawItem> items = ring.draw(kNoFonts);
     CHECK(std::any_of(items.begin(), items.end(), [](const ui::DrawItem& d) { return d.gfx == 42; }));
-    CHECK(std::any_of(items.begin(), items.end(), [](const ui::DrawItem& d) { return d.gfx == 77; }));
-    CHECK(std::any_of(items.begin(), items.end(), [](const ui::DrawItem& d) { return d.gfx == 84; }));  // the frame
-    ring.aim(2);
-    const std::vector<ui::DrawItem> lit = ring.draw(kNoFonts);
-    CHECK(std::any_of(lit.begin(), lit.end(), [](const ui::DrawItem& d) { return d.gfx == 85; }));  // lit frame
     ring.close();
     CHECK(!ring.is_open());
     CHECK(ring.draw(kNoFonts).empty());

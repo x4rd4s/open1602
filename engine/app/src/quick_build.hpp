@@ -37,13 +37,10 @@ public:
     [[nodiscard]] static std::int32_t part_of_stick(double x, double y) noexcept;
 
     /// Opens around (x, y), moved so that the ring lies inside `area` (all in pixels). `bau` gives
-    /// the font of the label; `icons` the TOOLS sprites of the categories in kOrder (their first
-    /// building's icon of the pop-up, BuildPanel::category_icon; none: a part left empty);
-    /// `middle_icon` that of the building in the middle (none: an empty middle). Every icon stands
-    /// in the pop-up's frame (`gfx_bauhaus` + 3, lit when aimed at).
+    /// the categories' buttons and the font of the label; `middle_icon` the TOOLS sprite of the
+    /// building in the middle (none: an empty middle).
     void open(std::int32_t x, std::int32_t y, const ui::Rect& area, double scale, const assets::GadgetLayout& bau,
-              const std::array<std::optional<std::int32_t>, kParts>& icons, std::optional<std::int32_t> middle_icon,
-              std::int32_t gfx_bauhaus);
+              std::optional<std::int32_t> middle_icon, std::int32_t gfx_bauhaus);
     void close() noexcept { m_panel.reset(); }
     [[nodiscard]] bool is_open() const noexcept { return m_panel.has_value(); }
     /// The ring's middle in pixels.
