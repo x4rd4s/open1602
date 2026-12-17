@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cstdlib>
-#include <vector>
 
 #include "o1602/sim/game_data.hpp"
 #include "o1602/sim/ships.hpp"
@@ -28,17 +27,22 @@ bool moving(const Ship& ship) noexcept {
 }  // namespace
 
 std::optional<std::uint16_t> Fleet::island_near(std::int32_t x, std::int32_t y, std::int32_t margin) const {
-    std::vector<std::uint16_t> in;
-    for (std::size_t i = 0; i < m_world->islands().size(); ++i) {
-        const WorldIsland& isl = m_world->islands()[i];
-        if (x >= static_cast<std::int32_t>(isl.x) - margin && y >= static_cast<std::int32_t>(isl.y) - margin &&
-            x < static_cast<std::int32_t>(isl.x + isl.map.width()) + margin &&
-            y < static_cast<std::int32_t>(isl.y + isl.map.height()) + margin) {
-            in.push_back(static_cast<std::uint16_t>(i));
+    const auto& islands = m_world->islands();
+    const auto holds = [&](const WorldIsland& isl) {
+        return x >= static_cast<std::int32_t>(isl.x) - margin && y >= static_cast<std::int32_t>(isl.y) - margin &&
+               x < static_cast<std::int32_t>(isl.x + isl.map.width()) + margin &&
+               y < static_cast<std::int32_t>(isl.y + isl.map.height()) + margin;
+    };
+    std::optional<std::uint16_t> first;
+    bool several = false;
+    for (std::size_t i = 0; i < islands.size() && !several; ++i) {
+        if (holds(islands[i])) {
+            several = first.has_value();
+            first = first.value_or(static_cast<std::uint16_t>(i));
         }
     }
-    if (in.size() <= 1) {
-        return in.empty() ? std::nullopt : std::optional(in.front());
+    if (!several) {
+        return first;
     }
     // Rings of growing size around the tile: the first island with land on one is the nearest.
     const auto land = [&](const WorldIsland& isl, std::int32_t tx, std::int32_t ty) {
@@ -55,15 +59,15 @@ std::optional<std::uint16_t> Fleet::island_near(std::int32_t x, std::int32_t y, 
         for (std::int32_t dy = -r; dy <= r; ++dy) {
             const std::int32_t step = std::abs(dy) == r ? 1 : 2 * r;
             for (std::int32_t dx = -r; dx <= r; dx += std::max(step, 1)) {
-                for (const std::uint16_t i : in) {
-                    if (land(m_world->islands()[i], x + dx, y + dy)) {
-                        return i;
+                for (std::size_t i = *first; i < islands.size(); ++i) {
+                    if (holds(islands[i]) && land(islands[i], x + dx, y + dy)) {
+                        return static_cast<std::uint16_t>(i);
                     }
                 }
             }
         }
     }
-    return in.front();
+    return first;
 }
 
 std::optional<std::uint16_t> Fleet::island_at_ship(const Ship& ship) const {
