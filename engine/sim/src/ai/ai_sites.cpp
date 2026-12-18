@@ -1386,16 +1386,14 @@ const Engine::CartReach& Engine::cart_reach(const AiPlayer& p) const {
     const IslandMap& map = m_world.islands()[p.island].map;
     const std::uint64_t revisions = island_revision(p.island);
     CartReach& r = m_cart_reach;
-    if (r.island == p.island && r.city == p.city && r.revisions == revisions && !r.reach.empty()) {
+    if (r.taken && r.island == p.island && r.city == p.city && r.revisions == revisions) {
         return r;
     }
     r.island = p.island;
     r.city = p.city;
     r.revisions = revisions;
-    r.width = static_cast<std::int32_t>(map.width());
-    r.reach.assign(std::size_t{map.width()} * map.height(), 0);
-    r.inside.assign(r.reach.size(), 0);
-    std::uint32_t bit = 0;
+    r.taken = true;
+    r.areas.clear();
     for (const Production& pr : m_world.productions()) {
         if (!pr.used || pr.island != p.island || !map.contains(pr.x, pr.y)) {
             continue;
@@ -1406,8 +1404,6 @@ const Engine::CartReach& Engine::cart_reach(const AiPlayer& p) const {
             (b->prod_kind != prod::kMarket && b->prod_kind != prod::kKontor)) {
             continue;
         }
-        const std::uint64_t mask = std::uint64_t{1}
-                                   << std::min<std::uint32_t>(bit++, std::numeric_limits<std::uint64_t>::digits - 1);
         const TilePos origin{pr.x, pr.y};
         std::uint32_t w = 1;
         std::uint32_t h = 1;
@@ -1416,18 +1412,20 @@ const Engine::CartReach& Engine::cart_reach(const AiPlayer& p) const {
         m_reach_finder.begin(map, m_buildings, area, WalkClass::Roads, 0);
         m_reach_finder.open_footprint(origin, w, h);
         m_reach_finder.search(area.centre, [](TilePos) { return PathFinder::Answer::Reject; });
-        const TilePos min = m_reach_finder.window_min();
-        for (std::uint32_t j = 0; j < m_reach_finder.window_height(); ++j) {
-            for (std::uint32_t i = 0; i < m_reach_finder.window_width(); ++i) {
-                const TilePos t{min.x + static_cast<std::int32_t>(i), min.y + static_cast<std::int32_t>(j)};
+        CartArea& out = r.areas.emplace_back();
+        out.min = m_reach_finder.window_min();
+        out.width = static_cast<std::int32_t>(m_reach_finder.window_width());
+        out.height = static_cast<std::int32_t>(m_reach_finder.window_height());
+        out.tiles.assign(std::size_t{m_reach_finder.window_width()} * m_reach_finder.window_height(), 0);
+        for (std::int32_t j = 0; j < out.height; ++j) {
+            for (std::int32_t i = 0; i < out.width; ++i) {
+                const TilePos t{out.min.x + i, out.min.y + j};
                 if (!map.contains(t.x, t.y) || !m_reach_finder.inside(t)) {
                     continue;
                 }
-                const auto k = static_cast<std::size_t>(t.y) * map.width() + static_cast<std::size_t>(t.x);
-                r.inside[k] |= mask;
-                if (m_reach_finder.reached(t)) {
-                    r.reach[k] |= mask;
-                }
+                out.tiles[static_cast<std::size_t>(j) * static_cast<std::size_t>(out.width) +
+                          static_cast<std::size_t>(i)] =
+                    m_reach_finder.reached(t) ? kCartInside | kCartReached : kCartInside;
             }
         }
     }
@@ -1437,39 +1435,44 @@ const Engine::CartReach& Engine::cart_reach(const AiPlayer& p) const {
 bool Engine::cart_reaches(const AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1,
                           std::span<const BuildItem> road) const {
     const CartReach& r = cart_reach(p);
-    const IslandMap& map = m_world.islands()[p.island].map;
-    const auto at = [&](const std::vector<std::uint64_t>& v, std::int32_t x, std::int32_t y) -> std::uint64_t {
-        return map.contains(x, y) ? v[static_cast<std::size_t>(y) * map.width() + static_cast<std::size_t>(x)] : 0;
-    };
     const auto on_road = [&](std::int32_t x, std::int32_t y) {
         return std::ranges::any_of(road, [&](const BuildItem& i) { return i.x == x && i.y == y; });
     };
-    // The markets whose circle holds the whole new road and whose carts reach a tile beside it.
-    std::uint64_t by_road = road.empty() ? 0 : ~std::uint64_t{0};
-    std::uint64_t joined = 0;
-    for (const BuildItem& i : road) {
-        by_road &= at(r.inside, i.x, i.y);
-        for (const auto& step : kStep) {
-            joined |= at(r.reach, i.x + step[0], i.y + step[1]);
+    for (const CartArea& a : r.areas) {
+        // Only a market whose window holds a tile of the building can answer.
+        if (x1 < a.min.x || y1 < a.min.y || x0 >= a.min.x + a.width || y0 >= a.min.y + a.height) {
+            continue;
         }
-    }
-    by_road &= joined;
-    // A tile of the building in the circle beside a road the carts reach, or beside the new road.
-    std::uint64_t found = 0;
-    for (std::int32_t y = y0; y <= y1; ++y) {
-        for (std::int32_t x = x0; x <= x1; ++x) {
-            const std::uint64_t in = at(r.inside, x, y);
+        // Whether its circle holds the whole new road and its carts reach a tile beside it.
+        bool by_road = !road.empty();
+        bool joined = false;
+        for (const BuildItem& i : road) {
+            by_road = by_road && (a.at(i.x, i.y) & kCartInside) != 0;
             for (const auto& step : kStep) {
-                const std::int32_t nx = x + step[0];
-                const std::int32_t ny = y + step[1];
-                if (nx >= x0 && nx <= x1 && ny >= y0 && ny <= y1) {
+                joined = joined || (a.at(i.x + step[0], i.y + step[1]) & kCartReached) != 0;
+            }
+        }
+        by_road = by_road && joined;
+        // A tile of the building in the circle beside a road the carts reach, or beside the new road.
+        for (std::int32_t y = y0; y <= y1; ++y) {
+            for (std::int32_t x = x0; x <= x1; ++x) {
+                if ((a.at(x, y) & kCartInside) == 0) {
                     continue;
                 }
-                found |= in & (at(r.reach, nx, ny) | (on_road(nx, ny) ? by_road : 0));
+                for (const auto& step : kStep) {
+                    const std::int32_t nx = x + step[0];
+                    const std::int32_t ny = y + step[1];
+                    if (nx >= x0 && nx <= x1 && ny >= y0 && ny <= y1) {
+                        continue;
+                    }
+                    if ((a.at(nx, ny) & kCartReached) != 0 || (by_road && on_road(nx, ny))) {
+                        return true;
+                    }
+                }
             }
         }
     }
-    return found != 0;
+    return false;
 }
 
 bool Engine::farm_room(AiPlayer& p, const assets::BuildingType& b, std::int32_t x0, std::int32_t y0, std::int32_t x1,

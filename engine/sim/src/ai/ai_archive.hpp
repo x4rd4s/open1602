@@ -193,7 +193,15 @@ void io(A& a, CityPlan& r) {
     slot_array(a, r.slots);
     a(r.doctor);
     a(r.posts);
-    a(r.post_cursor);
+    if (a.version() >= kStateWithWidePostCursor) {
+        a(r.post_cursor);
+    } else {
+        auto narrow = static_cast<std::uint8_t>(r.post_cursor);
+        a(narrow);
+        if constexpr (A::kLoading) {
+            r.post_cursor = narrow;
+        }
+    }
     if (a.version() >= kStateWithMove) {
         a(r.move_x);
         a(r.move_y);

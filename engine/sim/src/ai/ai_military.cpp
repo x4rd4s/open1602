@@ -74,7 +74,7 @@ constexpr std::uint64_t kLandingLogMs = 60'000;
 /// it leaves an island it turned back from (kLeftIslandMs).
 constexpr std::uint64_t kAttackTriesMs = 2'700'000;
 
-/// Guard posts kept per city.
+/// Guard posts the original keeps per city; an improved computer keeps one for each of its markets.
 constexpr std::size_t kMaxPosts = 64;
 
 /// The pirate nest's offer comes again after more than 42 s (0x1A4 tenths, task 5).
@@ -689,7 +689,8 @@ bool Engine::guard_post(AiPlayer& p, City& c, CityPlan& r, std::int32_t& x, std:
     // when the survey counts more markets than it holds or the next post is no market any more
     // (GB-4), so new markets get guards and soldiers stop going to a burnt one. The original's
     // computers keep their list.
-    const std::size_t markets = std::min<std::size_t>(r.slots[kSlotMarket].count, kMaxPosts);
+    const std::size_t max_posts = classic() ? kMaxPosts : std::numeric_limits<std::size_t>::max();
+    const std::size_t markets = std::min<std::size_t>(r.slots[kSlotMarket].count, max_posts);
     const bool stale =
         !classic() && (r.posts.size() < markets || (r.post_cursor < r.posts.size() &&
                                                     !market_at(r.posts[r.post_cursor].x, r.posts[r.post_cursor].y)));
@@ -700,7 +701,7 @@ bool Engine::guard_post(AiPlayer& p, City& c, CityPlan& r, std::int32_t& x, std:
             if (!pr.used || pr.island != c.island || !map.contains(pr.x, pr.y)) {
                 continue;
             }
-            if (market_at(pr.x, pr.y) && r.posts.size() < kMaxPosts) {
+            if (market_at(pr.x, pr.y) && r.posts.size() < max_posts) {
                 r.posts.push_back(GuardPost{pr.x, pr.y});
             }
         }

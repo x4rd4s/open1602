@@ -1331,13 +1331,54 @@ TEST_CASE("ai: an aggressor's raid survives saving (version 23), a game without 
     CHECK(loaded.players[0].strategy.raid_until_ms == 0);
     loaded.players[0].strategy.raid_until_ms = 610'000;
     annokit::core::ByteWriter timed;
-    sim::ai::Saver timed_saver(timed);
+    sim::ai::Saver timed_saver(timed, sim::ai::kStateWithRaidDeadline);
     timed_saver(loaded);
     const auto timed_bytes = timed.take();
     annokit::core::ByteReader timed_in(timed_bytes);
     REQUIRE(computers.load(timed_in, sim::ai::kStateWithRaidDeadline));
     CHECK(computers.state_version() == sim::ai::kStateWithRaidDeadline);
     CHECK(saved(computers) == timed_bytes);
+}
+
+TEST_CASE("ai: a guard post cursor past 255 survives saving (version 25), a smaller one keeps the version") {
+    Game g;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    run(s, 8'000);
+    CHECK(s.computers().state_version() < sim::ai::kStateWithWidePostCursor);
+    sim::ai::State state;
+    {
+        const std::vector<std::uint8_t> now = saved(s.computers());
+        annokit::core::ByteReader in(now);
+        sim::StateIn reader(in);
+        sim::ai::Loader loader(reader, s.computers().state_version());
+        loader(state);
+        REQUIRE(reader.ok());
+    }
+    REQUIRE(!state.players.empty());
+    if (state.players[0].plans.empty()) {
+        state.players[0].plans.emplace_back();
+    }
+    // An improved computer keeps a post for each of its markets: more than 255 on a large island.
+    state.players[0].plans[0].posts.assign(300, sim::ai::GuardPost{});
+    state.players[0].plans[0].post_cursor = 299;
+    annokit::core::ByteWriter out;
+    sim::ai::Saver saver(out);
+    saver(state);
+    const std::vector<std::uint8_t> bytes = out.take();
+    annokit::core::ByteReader in(bytes);
+    sim::ComputerPlayers computers(s);
+    REQUIRE(computers.load(in, sim::ai::kStateWithWidePostCursor));
+    CHECK(computers.state_version() == sim::ai::kStateWithWidePostCursor);
+    const std::vector<std::uint8_t> again = saved(computers);
+    CHECK(again == bytes);
+    annokit::core::ByteReader back(again);
+    sim::StateIn reader(back);
+    sim::ai::State loaded;
+    sim::ai::Loader loader(reader, computers.state_version());
+    loader(loaded);
+    REQUIRE(reader.ok());
+    CHECK(loaded.players[0].plans[0].posts.size() == 300);
+    CHECK(loaded.players[0].plans[0].post_cursor == 299);
 }
 
 TEST_CASE("ai: a computer's attacks without a landing survive saving (version 18), older states load") {

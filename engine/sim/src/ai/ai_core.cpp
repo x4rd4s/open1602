@@ -1511,6 +1511,11 @@ std::uint16_t ComputerPlayers::state_version() const noexcept {
     // Without public buildings of a kind of their own past the 19th bit the state fits version 5, and
     // a game writes the bytes it wrote before.
     constexpr std::uint64_t kNarrow = 0xFFFFFFFFU;
+    for (const ai::AiPlayer& p : m_state->players) {
+        if (std::ranges::any_of(p.plans, [](const ai::CityPlan& c) { return c.post_cursor > 0xFFU; })) {
+            return static_cast<std::uint16_t>(ai::kStateWithWidePostCursor);
+        }
+    }
     if (std::ranges::any_of(m_state->players, [](const auto& p) { return p.strategy.raid_until_ms != 0; })) {
         return static_cast<std::uint16_t>(ai::kStateWithRaidDeadline);
     }

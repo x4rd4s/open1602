@@ -1499,15 +1499,31 @@ private:
     /// Open1602: tiles of the city or of nobody within `r` of (x, y) that fields could take.
     [[nodiscard]] std::int32_t open_land(std::uint16_t island, std::uint8_t city, std::int32_t x, std::int32_t y,
                                          std::int32_t r) const;
-    /// RC1: per tile of a city's island, the city's markets and Kontors (a bit each, its first 64)
-    /// whose carts reach the tile on roads (`reach`) and whose circle holds it (`inside`).
+    /// RC1: for each of a city's markets and Kontors (any number), the tiles of its search window
+    /// its carts reach on roads (kCartReached) and its circle holds (kCartInside).
+    struct CartArea {
+        TilePos min;  ///< the window's corner on the island
+        std::int32_t width = 0;
+        std::int32_t height = 0;
+        std::vector<std::uint8_t> tiles;  ///< kCartInside | kCartReached, row by row
+        /// The tile's bits; 0 outside the window.
+        [[nodiscard]] std::uint8_t at(std::int32_t x, std::int32_t y) const {
+            const std::int32_t i = x - min.x;
+            const std::int32_t j = y - min.y;
+            return i >= 0 && j >= 0 && i < width && j < height
+                       ? tiles[static_cast<std::size_t>(j) * static_cast<std::size_t>(width) +
+                               static_cast<std::size_t>(i)]
+                       : 0;
+        }
+    };
+    static constexpr std::uint8_t kCartInside = 1;
+    static constexpr std::uint8_t kCartReached = 2;
     struct CartReach {
         std::uint16_t island = 0;
         std::uint8_t city = MapCell::kNoCity;
         std::uint64_t revisions = 0;  ///< island_revision() it was taken at
-        std::int32_t width = 0;
-        std::vector<std::uint64_t> reach;
-        std::vector<std::uint64_t> inside;
+        bool taken = false;
+        std::vector<CartArea> areas;
     };
     [[nodiscard]] const CartReach& cart_reach(const AiPlayer& p) const;
     /// Whether the carriers of a shipyard `b` placed at (x, y) with `rotation` reach a market or

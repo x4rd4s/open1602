@@ -80,7 +80,10 @@ inline constexpr std::uint32_t kStateWithAppeasement = kStateWithAggressor + 1;
 inline constexpr std::uint32_t kStateWithRaid =
     kStateWithAppeasement + 1;  ///< version 23, staged attacks and short raids
 inline constexpr std::uint32_t kStateWithRaidDeadline = kStateWithRaid + 1;
-inline constexpr std::uint32_t kStateVersion = kStateWithRaidDeadline;
+/// Version 25: a city's guard post cursor of 32 bits (CityPlan::post_cursor), as an improved
+/// computer keeps a post for each of its markets; written only while a cursor is past 255.
+inline constexpr std::uint32_t kStateWithWidePostCursor = kStateWithRaidDeadline + 1;
+inline constexpr std::uint32_t kStateVersion = kStateWithWidePostCursor;
 /// A help ask's key: the ally times this plus the enemy, one byte each (PlayerId).
 inline constexpr std::uint32_t kHelpKey = 256;
 inline constexpr std::uint32_t kFirstStateVersion = 1;
@@ -293,7 +296,7 @@ struct CityPlan {
     std::array<SlotState, kAllSlots> slots{};
     std::optional<std::pair<std::uint16_t, std::uint16_t>> doctor;  ///< tile of the Klinik
     std::vector<GuardPost> posts;                                   ///< the city's markets
-    std::uint8_t post_cursor = 0;
+    std::uint32_t post_cursor = 0;
     /// Open1602: the farm the sweep found without room for its fields, to move when the city plans
     /// its next building (relocate_farm), its tile; -1 none.
     std::int32_t move_x = -1;
