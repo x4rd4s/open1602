@@ -158,3 +158,6 @@ kExpedition | engine/sim/src/ai/ai_engine.hpp | derived from: standing complemen
 10 | engine/sim/src/ai/ai_logistics.cpp | derived from: existing scout mission set by scout and handled by missions
 16 | engine/sim/src/ai/ai_military.cpp | derived from: boarders considers the first sixteen soldiers in boarding range at the Kontor
 1000 | engine/sim/src/ai/ai_strategy.cpp | derived from: milliseconds per second to bound staging by kNearSeconds
+kStateWithWidePostCursor | engine/sim/src/ai/ai_state.hpp | derived from: next AIST version after 24 (kStateWithRaidDeadline + 1), for the 32-bit guard post cursor
+kCartInside | engine/sim/src/ai/ai_engine.hpp | derived from: the bit of a cart area tile inside the market's circle (the former per-market inside mask)
+kCartReached | engine/sim/src/ai/ai_engine.hpp | derived from: the bit of a cart area tile the market's carts reach on roads (the former per-market reach mask)
