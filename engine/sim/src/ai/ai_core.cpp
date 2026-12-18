@@ -6,6 +6,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <memory>
+#include <limits>
 #include <string>
 
 #include "ai_archive.hpp"
