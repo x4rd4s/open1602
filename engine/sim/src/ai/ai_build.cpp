@@ -318,8 +318,15 @@ bool Engine::bare_ground_planted(const AiPlayer& p, const Tile& t, std::int32_t 
     // (with it the second computer of the arena built 80 houses in the hour instead of 119).
     const bool improved = !classic() && m_world.fertile_fields();
     const bool bare = improved && t.kind == kind::kGround && t.ware == 0 && t.growth < 32;
-    return bare_ground_planted(improved, t.kind, t.ware,
-                               bare && tile_fertile_at(m_world, m_buildings, p.island, field_ware, x, y, 0));
+    return bare_ground_planted(improved, t.kind, t.ware, bare && field_bears(p, field_ware, x, y));
+}
+
+bool Engine::field_bears(const AiPlayer& p, std::uint8_t field_ware, std::int32_t x, std::int32_t y) const {
+    // Only a crop withers (the table's withered record) on poor ground; trees and the herds' grass
+    // grow on every tile, the desert too (issue 949: the woodcutters left the desert in reach bare).
+    const assets::BuildingType* ripe = producer(field_ware, 0);
+    const bool crop = ripe != nullptr && withered_record(m_buildings, *ripe) != nullptr;
+    return !crop || tile_fertile_at(m_world, m_buildings, p.island, field_ware, x, y, 0);
 }
 
 bool Engine::mark_spot(const AiPlayer& p, const Tile& t, std::int32_t x, std::int32_t y,
@@ -328,7 +335,7 @@ bool Engine::mark_spot(const AiPlayer& p, const Tile& t, std::int32_t x, std::in
     // marks: ground without a product kind or ware) where a player may place the field and the
     // crop grows (feedback 19); the original takes only ruins, meadow and trees.
     return !classic() && t.kind == kind::kGround && t.prod == 0 && t.ware == 0 && can_place(p, field, x, y, 1, 1) &&
-           tile_fertile_at(m_world, m_buildings, p.island, field_ware, x, y, 0);
+           field_bears(p, field_ware, x, y);
 }
 
 std::int32_t Engine::fields_needed(const assets::BuildingType& farm) noexcept {

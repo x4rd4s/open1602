@@ -741,6 +741,9 @@ public:
     /// Randwachs below the full); asks tile_fertile_at only for that ground.
     [[nodiscard]] bool bare_ground_planted(const AiPlayer& p, const Tile& t, std::int32_t x, std::int32_t y,
                                            std::uint8_t field_ware) const;
+    /// Whether a field of `field_ware` bears at (x, y) of the computer's island: a crop where
+    /// tile_fertile_at says so, trees and grass everywhere (they never wither).
+    [[nodiscard]] bool field_bears(const AiPlayer& p, std::uint8_t field_ware, std::int32_t x, std::int32_t y) const;
     /// The least size classes (island_size) a computer's first island drawn at random takes, in
     /// turn until one finds a free island: the medium and larger ones first, then any; for
     /// FirstIsland::LargeAtRandom the largest class free (`largest`) first.

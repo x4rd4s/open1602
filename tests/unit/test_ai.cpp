@@ -5782,9 +5782,10 @@ const std::string kCornAndDesert =
     "  @Nummer: 16\n  Id: 20203\n  Kind: 10\n  Gfx: 103\n  Size: 1, 1\n  Randwachs: 25\n"
     "  Objekt: HAUS_PRODTYP\n    Kind: 9\n    Ware: 53\n  EndObj\n";
 
-/// field_land of the computer's city for corn and for a meadow, with the wood's rows from
-/// `desert_from` on dry ground (50: none).
-std::pair<bool, bool> corn_and_meadow_land(std::int32_t desert_from, bool corn_island = true) {
+/// Calls `ask(engine, p)` for the computer's city on the island whose wood's rows from
+/// `desert_from` on stand on dry ground (50: none).
+template <typename Ask>
+auto with_desert_city(std::int32_t desert_from, bool corn_island, Ask ask) {
     Game g;
     g.buildings = make_buildings(kCornAndDesert);
     g.buildings.by_id(kKontor)->ware = sim::ware::kAll;
@@ -5813,10 +5814,18 @@ std::pair<bool, bool> corn_and_meadow_land(std::int32_t desert_from, bool corn_i
     p.player = kComputer;
     p.island = city->island;
     p.city = city->index;
-    std::int32_t x = -1;
-    std::int32_t y = -1;
-    const bool corn = engine.field_land(p, assets::ware::kCornField, x, y);
-    return {corn, engine.field_land(p, assets::ware::kWool, x, y)};
+    return ask(engine, p);
+}
+
+/// field_land of the computer's city for corn and for a meadow, with the wood's rows from
+/// `desert_from` on dry ground (50: none).
+std::pair<bool, bool> corn_and_meadow_land(std::int32_t desert_from, bool corn_island = true) {
+    return with_desert_city(desert_from, corn_island, [](sim::ai::Engine& engine, const sim::ai::AiPlayer& p) {
+        std::int32_t x = -1;
+        std::int32_t y = -1;
+        const bool corn = engine.field_land(p, assets::ware::kCornField, x, y);
+        return std::pair{corn, engine.field_land(p, assets::ware::kWool, x, y)};
+    });
 }
 
 }  // namespace
@@ -5831,4 +5840,23 @@ TEST_CASE("ai: an improved computer claims no open land for corn on desert groun
     CHECK((corn_and_meadow_land(25) == std::pair{true, true}));
     // An island without corn at all.
     CHECK((corn_and_meadow_land(50, false) == std::pair{false, true}));
+}
+
+TEST_CASE("ai: trees bear on every desert tile, corn only on some (issue 949)") {
+    // The woodcutters of the improved computer left the desert in their reach bare: the planting
+    // asked the crops' fertility of the trees too, which never wither.
+    const auto [corn, trees] = with_desert_city(0, true, [](const sim::ai::Engine& engine, const sim::ai::AiPlayer& p) {
+        std::int32_t c = 0;
+        std::int32_t t = 0;
+        for (std::int32_t y = 0; y < 50; ++y) {
+            for (std::int32_t x = 32; x <= 43; ++x) {
+                c += engine.field_bears(p, assets::ware::kCornField, x, y) ? 1 : 0;
+                t += engine.field_bears(p, assets::ware::kTree, x, y) ? 1 : 0;
+            }
+        }
+        return std::pair{c, t};
+    });
+    CHECK(corn > 0);
+    CHECK(corn < 50 * 12);
+    CHECK(trees == 50 * 12);
 }
