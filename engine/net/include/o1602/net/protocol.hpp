@@ -32,7 +32,9 @@ namespace o1602::net {
 /// 37 would deal otherwise.
 /// 39: the aggressor's wars and appeasement as they are now (mood without trade, the strength a
 /// rank, pending appeasements), which a build of 38 would play otherwise.
-inline constexpr std::uint16_t kProtocolVersion = 39;
+/// 40: release 0.9.5: ships planning around ships lying still, the aggressor's raids, the improved
+/// computers' gold reserve, quarries and markets, which a build of 39 would play otherwise.
+inline constexpr std::uint16_t kProtocolVersion = 40;
 
 /// The port Open1602 hosts on unless told otherwise (annokit::net::enet_listen).
 inline constexpr std::uint16_t kDefaultPort = 16020;
