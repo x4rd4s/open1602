@@ -551,6 +551,15 @@ TEST_CASE("main menu: the screen \"Mods\" turns packages on and off and takes in
     CHECK(adopted[0].kind == MenuEvent::Kind::AdoptMod);
     CHECK(adopted[0].path == received.folder);
 
+    auto open_folder = press(500, 686);
+    REQUIRE(open_folder.size() == 1);
+    CHECK(open_folder[0].kind == MenuEvent::Kind::OpenModsFolder);
+    CHECK(app::file_url("/home/a b/Open1602/mods") == "file:///home/a%20b/Open1602/mods");
+    CHECK(app::file_url(std::filesystem::path(u8"/home/zoë")) == "file:///home/zo%C3%AB");
+#ifdef _WIN32
+    CHECK(app::file_url("C:\\Users\\Ann\\mods") == "file:///C:/Users/Ann/mods");
+#endif
+
     CHECK(menu.back());
     CHECK(menu.screen() == MainMenu::Screen::Base);
 }

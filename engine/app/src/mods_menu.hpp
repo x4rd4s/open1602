@@ -50,13 +50,18 @@ struct ModsModel {
     std::string notice;
 };
 
+/// The file:// URL of an absolute `folder`, percent-encoded (UTF-8), for SDL_OpenURL to show it in
+/// the system's file browser.
+[[nodiscard]] std::string file_url(const std::filesystem::path& folder);
+
 class ModsMenu {
 public:
     struct Event {
         enum class Kind : std::uint8_t {
-            Toggle,  ///< turns entries[index] on or off
-            Adopt,   ///< copies the received entries[index] into the mods folder
-            Close,   ///< back to the main menu
+            Toggle,      ///< turns entries[index] on or off
+            Adopt,       ///< copies the received entries[index] into the mods folder
+            OpenFolder,  ///< shows the mods folder in the system's file browser
+            Close,       ///< back to the main menu
         };
         Kind kind = Kind::Close;
         std::size_t index = 0;

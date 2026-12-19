@@ -4245,6 +4245,19 @@ std::string MapViewer::toggle_mod(const std::string& id) {
     return notice;
 }
 
+std::string MapViewer::open_mods_folder() {
+    const std::filesystem::path folder = data_folder() / "mods";
+    std::error_code ec;
+    std::filesystem::create_directories(folder, ec);  // a new install has none yet
+    const std::string url = file_url(folder);
+    if (ec || !SDL_OpenURL(url.c_str())) {
+        const std::string why = ec ? ec.message() : SDL_GetError();
+        std::fprintf(stderr, "mods: cannot open %s: %s\n", url.c_str(), why.c_str());
+        return ui::tr("mods.open_folder_failed", {annokit::core::utf8_to_cp1252(annokit::core::path_to_utf8(folder))});
+    }
+    return {};
+}
+
 std::string MapViewer::adopt_mod(const std::filesystem::path& folder) {
     const auto cached = std::find_if(m_cached_packages.begin(), m_cached_packages.end(),
                                      [&](const assets::ModPackage& p) { return p.folder == folder; });
@@ -4698,6 +4711,12 @@ void MapViewer::apply_menu() {
                 std::string notice = adopt_mod(e.path);
                 ModsModel model = mods_model();
                 model.notice = std::move(notice);
+                menu->set_mods(std::move(model));
+                continue;
+            }
+            case MenuEvent::Kind::OpenModsFolder: {
+                ModsModel model = mods_model();
+                model.notice = open_mods_folder();
                 menu->set_mods(std::move(model));
                 continue;
             }

@@ -24,6 +24,7 @@ constexpr Id kUp = 1;
 constexpr Id kDown = 2;
 constexpr Id kAdopt = 3;
 constexpr Id kBack = 4;
+constexpr Id kOpenFolder = 5;
 
 constexpr std::int32_t kLeft = 64;
 constexpr std::int32_t kWidth = 896;
@@ -34,6 +35,27 @@ constexpr std::int32_t kVersionX = kLeft + 500;
 constexpr std::int32_t kStateX = kLeft + 640;
 
 }  // namespace
+
+std::string file_url(const std::filesystem::path& folder) {
+    const std::u8string path = folder.generic_u8string();
+    std::string url = "file://";
+    if (!path.empty() && path.front() != u8'/') {
+        url += '/';  // a drive letter: file:///C:/...
+    }
+    constexpr char kHex[] = "0123456789ABCDEF";
+    for (const char8_t c : path) {
+        const bool plain = (c >= u8'a' && c <= u8'z') || (c >= u8'A' && c <= u8'Z') || (c >= u8'0' && c <= u8'9') ||
+                           c == u8'/' || c == u8':' || c == u8'-' || c == u8'_' || c == u8'.' || c == u8'~';
+        if (plain) {
+            url += static_cast<char>(c);
+        } else {
+            url += '%';
+            url += kHex[(c >> 4) & 0xF];
+            url += kHex[c & 0xF];
+        }
+    }
+    return url;
+}
 
 std::string ModsMenu::state_text(State state) {
     switch (state) {
@@ -109,6 +131,9 @@ std::optional<ModsMenu::Event> ModsMenu::mouse(const ModsModel& model, std::int3
     if (*id == kBack) {
         return Event{Event::Kind::Close, 0};
     }
+    if (*id == kOpenFolder) {
+        return Event{Event::Kind::OpenFolder, 0};
+    }
     if (*id == kUp) {
         m_first -= std::min(m_first, kRows);
     } else if (*id == kDown) {
@@ -183,6 +208,7 @@ void ModsMenu::layout(const ModsModel& model) {
     }
     const bool adoptable = chosen != nullptr && chosen->state == State::Received && chosen->adoptable;
     f.button(kAdopt, Rect{kLeft, 664, 300, 44}, ui::tr("mods.adopt"), adoptable);
+    f.button(kOpenFolder, Rect{kLeft + 320, 664, 300, 44}, ui::tr("mods.open_folder"));
     f.button(kBack, Rect{kLeft + kWidth - 200, 664, 200, 44}, ui::tr("mods.back"));
 }
 

@@ -1301,6 +1301,8 @@ mods.state_received = Vom Gastgeber empfangen
 mods.none = Es gibt noch keine Mods. Ein Mod ist ein Ordner im Ordner „mods” im Benutzerordner von Open1602.
 mods.adopt = In Mods übernehmen
 mods.back = Zurück
+mods.open_folder = Mods-Ordner öffnen
+mods.open_folder_failed = Der Mods-Ordner konnte nicht geöffnet werden: {1}
 mods.adopted = {1} liegt jetzt in Eurem Mods-Ordner und ist eingeschaltet.
 mods.adopt_failed = {1} konnte nicht kopiert werden: {2}
 # The frame rate and the coordinates in the corner of the map (Ctrl+F, Ctrl+K, History Edition)

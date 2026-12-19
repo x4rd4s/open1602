@@ -129,21 +129,22 @@ struct CampaignPart {
 
 struct MenuEvent {
     enum class Kind : std::uint8_t {
-        Quit,          ///< leave the program (after a question)
-        Credits,       ///< video 10 in the picture frame
-        Intro,         ///< video 58
-        NewEndless,    ///< endless game of `level` with `banner`, `name` and the settings `setup`
-        Scenario,      ///< start `path` with `name` and the rules of `setup` (none for the tutorial)
-        LoadSlot,      ///< savegame `slot`
-        ContinueLast,  ///< lastgame
-        NameEntered,   ///< the name is confirmed (Enter, a click beside it): "Wählt Euer Banner" and the like
-        Multiplayer,   ///< the multiplayer menu (Open1602's own, multiplayer_menu.hpp)
-        Display,       ///< the History Edition's "Options": the window "Einstellungen" (display_menu.hpp)
-        Mods,          ///< the screen "Mods" opened: its model is due (set_mods)
-        ToggleMod,     ///< turn the package `name` (its id, UTF-8) in the folder `path` on or off
-        AdoptMod,      ///< copy the received package `name` in the folder `path` into the mods folder
-        Editor,        ///< the editor (ADR 0013)
-        Update,        ///< an action of the screen "Updates" (`update`); opening it is Check-free
+        Quit,            ///< leave the program (after a question)
+        Credits,         ///< video 10 in the picture frame
+        Intro,           ///< video 58
+        NewEndless,      ///< endless game of `level` with `banner`, `name` and the settings `setup`
+        Scenario,        ///< start `path` with `name` and the rules of `setup` (none for the tutorial)
+        LoadSlot,        ///< savegame `slot`
+        ContinueLast,    ///< lastgame
+        NameEntered,     ///< the name is confirmed (Enter, a click beside it): "Wählt Euer Banner" and the like
+        Multiplayer,     ///< the multiplayer menu (Open1602's own, multiplayer_menu.hpp)
+        Display,         ///< the History Edition's "Options": the window "Einstellungen" (display_menu.hpp)
+        Mods,            ///< the screen "Mods" opened: its model is due (set_mods)
+        ToggleMod,       ///< turn the package `name` (its id, UTF-8) in the folder `path` on or off
+        AdoptMod,        ///< copy the received package `name` in the folder `path` into the mods folder
+        OpenModsFolder,  ///< show the mods folder in the system's file browser
+        Editor,          ///< the editor (ADR 0013)
+        Update,          ///< an action of the screen "Updates" (`update`); opening it is Check-free
     };
     Kind kind = Kind::Quit;
     std::uint8_t level = 0;
