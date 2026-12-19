@@ -1844,9 +1844,12 @@ bool Engine::ore_mountain(const AiPlayer& p, std::int32_t rx, std::int32_t ry) c
 
 bool Engine::ore_face_left(const AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t rx, std::int32_t ry) const {
     const Tile rock = tile(p.island, rx, ry);
+    if (!rock.valid()) {
+        return false;
+    }
     // A quarry around the slope at x, y covers tiles at most one step from it (kMineOffsets).
     const auto clear = [&](std::int32_t tx, std::int32_t ty) {
-        return std::max(std::abs(tx - x), std::abs(ty - y)) >= 2;
+        return std::max(std::abs(tx - x), std::abs(ty - y)) > 1;
     };
     const auto of_rock = [&](std::int32_t tx, std::int32_t ty) {
         const Tile r = tile(p.island, tx, ty);
@@ -1860,11 +1863,10 @@ bool Engine::ore_face_left(const AiPlayer& p, std::int32_t x, std::int32_t y, st
         return s.valid() && s.kind == kind::kSlope && clear(tx, ty) &&
                (s.city == p.city || s.city == MapCell::kNoCity) && beside(tx, ty);
     };
-    // shortcut: scans 16 tiles beyond the rock's origin, as mountains are smaller; widen if larger
-    // mountains come.
-    constexpr std::int32_t kReach = 16;
-    for (std::int32_t ty = rock.oy - 1; ty <= rock.oy + kReach; ++ty) {
-        for (std::int32_t tx = rock.ox - 1; tx <= rock.ox + kReach; ++tx) {
+    // The rock's footprint either way round, and the slopes about it.
+    const auto reach = static_cast<std::int32_t>(std::max(rock.type->size_x, rock.type->size_y));
+    for (std::int32_t ty = rock.oy - 1; ty <= rock.oy + reach; ++ty) {
+        for (std::int32_t tx = rock.ox - 1; tx <= rock.ox + reach; ++tx) {
             const Tile t = tile(p.island, tx, ty);
             if (t.valid() && (t.type->id == id::kOreMine || t.type->id == id::kOreMineDeep) && beside(tx, ty)) {
                 return true;
@@ -2773,7 +2775,8 @@ bool Engine::search_mine_wide(AiPlayer& p, std::uint8_t w) {
                 // (scores 1 to 7 against 8 and more), the shortest road first among those.
                 const bool ore =
                     w == ware::kStone && !classic() && ore_mountain(p, ox + kStep[dir][0], oy + kStep[dir][1]);
-                const std::int32_t score = ore ? std::max(1, (14 - steps) / 2) : std::max(1, (14 - steps) * 8);
+                const std::int32_t road = 14 - steps;
+                const std::int32_t score = std::max(1, ore ? road >> 1 : road * 8);  // halved: 1 to 7
                 if (score > s.best && reached(ox, oy)) {
                     s.best = score;
                     s.best_x0 = x;
