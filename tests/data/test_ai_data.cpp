@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "../../engine/sim/src/ai/ai_engine.hpp"
 #include "../test_framework.hpp"
 #include "fixtures.hpp"
 
@@ -364,7 +365,9 @@ TEST_CASE("data: the computers of a new endless game stay sound over three game 
     CHECK(*first == *second);
 }
 
-TEST_CASE("data: twelve computers plant no sea into the land and leave gold to the gold mine (feedback 22)") {
+TEST_CASE(
+    "data: twelve computers plant no sea into the land and leave gold and iron ore to their mines (feedback 22, issue "
+    "950)") {
     // A farm task that a second building task took over built the second's fisher's hut and
     // planted its raw material, fish, as fields: open sea amid the land. Seed 1 did so after 121
     // game minutes.
@@ -426,10 +429,40 @@ TEST_CASE("data: twelve computers plant no sea into the land and leave gold to t
         }
         return n;
     };
+    // Issue 950: no quarry takes the last place of an ore mountain that has no iron mine yet.
+    const auto ore_blocked = [&] {
+        sim::ai::State state;
+        sim::ai::Engine engine(sim, state);
+        std::size_t n = 0;
+        for (std::uint16_t i = 0; i < world.islands().size(); ++i) {
+            const sim::WorldIsland& isl = world.islands()[i];
+            for (std::int32_t y = 0; y < static_cast<std::int32_t>(isl.map.height()); ++y) {
+                for (std::int32_t x = 0; x < static_cast<std::int32_t>(isl.map.width()); ++x) {
+                    const auto quarry = sim::building_at(world, s.buildings, i, {x, y});
+                    if (!quarry || quarry->type->prod_kind != assets::prod::kQuarry) {
+                        continue;
+                    }
+                    sim::ai::AiPlayer p;
+                    p.island = i;
+                    p.city = quarry->city;
+                    for (const auto& [dx, dy] :
+                         {std::pair{-1, 0}, std::pair{1, 0}, std::pair{0, -1}, std::pair{0, 1}}) {
+                        // A quarry far away: whether the mountain has a free place or a mine at all.
+                        n += engine.ore_mountain(p, x + dx, y + dy) &&
+                                     !engine.ore_face_left(p, -100, -100, x + dx, y + dy)
+                                 ? 1U
+                                 : 0U;
+                    }
+                }
+            }
+        }
+        return n;
+    };
     const std::size_t before = sea_on_land();
     run_minutes(sim, 130);
     CHECK(sea_on_land() == before);
     CHECK(quarries_at_gold() == 0);
+    CHECK(ore_blocked() == 0);
 }
 
 TEST_CASE("data: the computer of the tutorial stays as it is; the flag survives saving") {

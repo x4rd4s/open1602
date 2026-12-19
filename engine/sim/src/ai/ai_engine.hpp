@@ -609,6 +609,13 @@ public:
     /// of `circles`; true without circles.
     [[nodiscard]] bool masons_reach(std::span<const Catchment> circles, const assets::BuildingType& quarry,
                                     std::int32_t x, std::int32_t y) const;
+    /// Open1602 (issue 950): whether the tile (rx, ry) is rock of a mountain with iron ore left in it.
+    [[nodiscard]] bool ore_mountain(const AiPlayer& p, std::int32_t rx, std::int32_t ry) const;
+    /// Open1602 (issue 950): whether the mountain of rock tile (rx, ry) keeps a place for an iron
+    /// mine when a quarry takes the slope at (x, y): an iron mine stands beside it already, or two
+    /// free slope tiles side by side lie beside it out of the quarry's reach.
+    [[nodiscard]] bool ore_face_left(const AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t rx,
+                                     std::int32_t ry) const;
 
     // ai_military.cpp
     /// Open1602 (F5): when the cell where ship `s`'s soldiers would land at `p`'s city `c` is cut

@@ -4121,6 +4121,53 @@ TEST_CASE("ai: an improved computer places a quarry where a stonemason's circle 
     CHECK(!engine.masons_reach(circles, quarry, 25, 30));
 }
 
+TEST_CASE("ai: an improved computer's quarry leaves an ore mountain a place for its iron mine (issue 950)") {
+    // A mountain of 3 x 3 rock tiles (10..12, 10..12) with iron ore, slopes along its south side
+    // (row 13). A quarry on the middle slope leaves no two free slope tiles side by side.
+    Game g;
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 22201\n  Kind: 15\n  Gfx: 40\n  Size: 3, 3\n"
+        "  @Nummer: 14\n  Id: 22302\n  Kind: 31\n  Gfx: 50\n  Size: 1, 1\n"
+        "  @Nummer: 15\n  Id: 22401\n  Kind: 11\n  Gfx: 52\n  Size: 1, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 54\n  EndObj\n");
+    sim::IslandMap& map = g.world.island(1).map;
+    REQUIRE(map.place(*g.buildings.by_id(22201), 10, 10, 0, 0).ok());
+    for (std::int32_t x = 10; x <= 12; ++x) {
+        REQUIRE(map.place(*g.buildings.by_id(22302), x, 13, 0, 0).ok());
+    }
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p;
+    p.player = kComputer;
+    p.island = 1;
+    CHECK(!engine.ore_mountain(p, 11, 12));  // no deposit yet
+    assets::IslandHeader::Deposit vein;
+    vein.ware = assets::ware::kOre;
+    vein.x = 10;
+    vein.y = 10;
+    vein.amount = 100;
+    g.world.island(1).header.deposits.push_back(vein);
+    CHECK(engine.ore_mountain(p, 11, 12));
+    CHECK(!engine.ore_mountain(p, 11, 13));  // a slope, not the rock
+    CHECK(!engine.ore_face_left(p, 11, 13, 11, 12));
+    CHECK(!engine.ore_face_left(p, 10, 13, 10, 12));
+    // Slopes along the east side too (column 13): two of them out of the quarry's reach.
+    for (std::int32_t y = 10; y <= 12; ++y) {
+        REQUIRE(map.place(*g.buildings.by_id(22302), 13, y, 0, 0).ok());
+    }
+    CHECK(engine.ore_face_left(p, 11, 13, 11, 12));
+    // Built over (13,10..11), only 13,12 is left there: no place for the mine.
+    REQUIRE(map.place(*g.buildings.by_id(kTree), 13, 10, 0, 0).ok());
+    REQUIRE(map.place(*g.buildings.by_id(kTree), 13, 11, 0, 0).ok());
+    CHECK(!engine.ore_face_left(p, 11, 13, 11, 12));
+    // An iron mine there instead: the deposit has its mine, quarries may take the rest.
+    REQUIRE(map.place(*g.buildings.by_id(22401), 13, 10, 0, 0).ok());
+    CHECK(engine.ore_face_left(p, 11, 13, 11, 12));
+    g.world.island(1).header.deposits.back().amount = 0;
+    CHECK(!engine.ore_mountain(p, 11, 12));  // a spent vein needs no mine
+}
+
 TEST_CASE("ai: an improved computer's guard leaves soldiers on their way aboard a ship") {
     // Attack ships board the soldiers at the home Kontor; the guard sent them back to its post every
     // few seconds, so the ships sailed empty. The original's guard takes them as before.
