@@ -1858,6 +1858,36 @@ void Engine::task_survey(AiPlayer& p) {
         }
     }
     r->slots[kSlotKontor].count = static_cast<std::uint16_t>(kontor_level(*c));
+    // Open1602: while a fire burns in the city (or the plague), the houses and markets it destroys
+    // are built again: their searches may have given up while the city stood full, and look anew
+    // as the burnt sites clear, as for freed land.
+    if (!classic() && c->disasters != 0) {
+        for (const std::uint8_t slot : {kSlotHouses, kSlotMarket}) {
+            SlotState& s = r->slots[slot];
+            if (s.attempts != 0 || s.fail_level != 0) {
+                log(p, "city %u/%u: disaster, slot %u searches anew", r->island, r->city, unsigned{slot});
+                s.attempts = 0;
+                s.fail_level = 0;
+            }
+        }
+    }
+    // Open1602: houses left without market and Kontor (their market burnt down) get a market
+    // again, one a survey. A failed search counts against the market slot, so a house no market
+    // can reach waits for the next disaster or freed land instead of a walk at every visit.
+    if (const assets::BuildingType* market = by_id(id::kMarket);
+        !classic() && market != nullptr && r->slots[kSlotMarket].attempts < 2 && affordable(p, *c, *market)) {
+        const auto lone = std::ranges::find_if(m_world.houses(), [&](const House& h) {  // ai-view: eigen: own houses
+            return h.island == c->island && h.city == c->index && !h.market && (h.services & hs::kKontor) == 0;
+        });
+        if (lone != m_world.houses().end()) {  // ai-view: eigen: own houses
+            if (claim_by_path(p, lone->x, lone->y)) {
+                log(p, "city %u/%u: market again for the house at %u,%u", r->island, r->city, unsigned{lone->x},
+                    unsigned{lone->y});
+            } else {
+                slot_fail(p, kSlotMarket);
+            }
+        }
+    }
     // Cleanup: exhausted mines; sheep and small weavers where cotton grows.
     for (const auto& [x, y] : finds.starved_mines) {
         log(p, "city %u/%u: the vein of the mine at %d,%d ran out%s", r->island, r->city, x, y,

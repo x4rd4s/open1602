@@ -686,8 +686,9 @@ TEST_CASE("ai arena: an hour of two computers develops the same on every platfor
             // building task at a time: no second one takes over the search and reservation of the first (feedback 22).
             // With Rules::aggressors (its key in the rules) the aggressor dealt out among the characters; its
             // army against the strongest rival of either role, by level, and its staged raids.
+            // Improved computers rebuild the houses and markets a fire takes, and a market for houses left without one.
             test::check_golden(aggressors ? "arena after an hour" : "arena after an hour, three characters",
-                               s.state_hash(), aggressors ? 0xce5719ee13519816ULL : 0x221d025ed577efd2ULL);
+                               s.state_hash(), aggressors ? 0xd276c410abc322b5ULL : 0xb9d897f781c05377ULL);
         }
     }
 }

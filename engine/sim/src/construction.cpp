@@ -335,6 +335,10 @@ struct OrderCity {
 OrderCity city_of_order(const World& world, const IslandMap& map, PlayerId player, const Footprint& f,
                         std::uint16_t island) {
     std::array<std::uint32_t, 256> count{};
+    // The leader is kept while counting (most tiles, the lowest index on a tie): no scan of all 256 cities
+    // a call, which the placement searches make millions of times.
+    OrderCity result;
+    std::uint32_t best = 0;
     for (std::uint32_t j = 0; j < f.h; ++j) {
         for (std::uint32_t i = 0; i < f.w; ++i) {
             const std::int32_t tx = f.x + static_cast<std::int32_t>(i);
@@ -353,15 +357,11 @@ OrderCity city_of_order(const World& world, const IslandMap& map, PlayerId playe
             if (c->owner != player) {
                 return OrderCity{cell.city, true};
             }
-            ++count[cell.city];
-        }
-    }
-    OrderCity result;
-    std::uint32_t best = 0;
-    for (std::size_t c = 0; c < count.size(); ++c) {
-        if (count[c] > best) {
-            best = count[c];
-            result.city = static_cast<std::uint8_t>(c);
+            const std::uint32_t n = ++count[cell.city];
+            if (n > best || (n == best && cell.city < result.city)) {
+                best = n;
+                result.city = cell.city;
+            }
         }
     }
     return result;
