@@ -672,6 +672,8 @@ private:
     void reload_mods(bool again = false);
     /// Copies the received package in `folder` into the mods folder; what the screen "Mods" says.
     std::string adopt_mod(const std::filesystem::path& folder);
+    /// Shows the mods folder in the system's file browser; why not, if it cannot (Windows-1252).
+    std::string open_mods_folder();
     /// Turns the package `id` of the mods folder on (with the packages it needs) or off, and
     /// reloads the packages; returns what the screen "Mods" tells about it (Windows-1252).
     std::string toggle_mod(const std::string& id);

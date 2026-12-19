@@ -1825,6 +1825,8 @@ void Engine::task_survey(AiPlayer& p) {
     if (c == nullptr || r == nullptr) {
         return;
     }
+    const std::uint16_t houses_before = r->slots[kSlotHouses].count;
+    const std::uint16_t markets_before = r->slots[kSlotMarket].count;
     for (SlotState& s : r->slots) {
         s.count = 0;
     }
@@ -1858,6 +1860,9 @@ void Engine::task_survey(AiPlayer& p) {
         }
     }
     r->slots[kSlotKontor].count = static_cast<std::uint16_t>(kontor_level(*c));
+    if (!classic()) {
+        rebuild_lost(p, *c, *r, houses_before, markets_before);
+    }
     // Cleanup: exhausted mines; sheep and small weavers where cotton grows.
     for (const auto& [x, y] : finds.starved_mines) {
         log(p, "city %u/%u: the vein of the mine at %d,%d ran out%s", r->island, r->city, x, y,
@@ -1899,6 +1904,40 @@ void Engine::task_survey(AiPlayer& p) {
         ++p.surveyed;
     }
     r->flags |= city_flag::kSurveyed;
+}
+
+void Engine::rebuild_lost(AiPlayer& p, const City& c, CityPlan& r, std::uint16_t houses_before,
+                          std::uint16_t markets_before) {
+    // The house and market searches give up after two failures while the city stands full; only a
+    // build or freed land of another city made them look again, so burnt sites stayed empty.
+    if (r.slots[kSlotHouses].count < houses_before || r.slots[kSlotMarket].count < markets_before) {
+        log(p, "city %u/%u: lost houses (%u of %u) or markets (%u of %u), searches anew", r.island, r.city,
+            unsigned{r.slots[kSlotHouses].count}, unsigned{houses_before}, unsigned{r.slots[kSlotMarket].count},
+            unsigned{markets_before});
+        for (const std::uint8_t slot : {kSlotHouses, kSlotMarket}) {
+            r.slots[slot].attempts = 0;
+            r.slots[slot].fail_level = 0;
+        }
+    }
+    // Houses stand only in a market's reach, so one without market and Kontor lost its market. One
+    // claim a survey; a failed one counts against the market slot, so an unreachable house waits.
+    const assets::BuildingType* market = by_id(id::kMarket);
+    if (market == nullptr || r.slots[kSlotMarket].attempts >= 2 || !affordable(p, c, *market)) {
+        return;
+    }
+    const auto& houses = m_world.houses();  // ai-view: eigen: only the own city's houses are taken
+    const auto lone = std::ranges::find_if(houses, [&](const House& h) {
+        return h.island == c.island && h.city == c.index && !h.market && (h.services & hs::kKontor) == 0;
+    });
+    if (lone == houses.end()) {
+        return;
+    }
+    if (claim_by_path(p, lone->x, lone->y)) {
+        log(p, "city %u/%u: market again for the house at %u,%u", r.island, r.city, unsigned{lone->x},
+            unsigned{lone->y});
+    } else {
+        slot_fail(p, kSlotMarket);
+    }
 }
 
 bool Engine::survey_tile(AiPlayer& p, const City& c, CityPlan& r, std::uint32_t x, std::uint32_t y,

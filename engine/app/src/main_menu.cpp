@@ -1219,6 +1219,8 @@ std::vector<MenuEvent> MainMenu::mouse(std::int32_t x, std::int32_t y, bool down
                 e->index < m_mods_model.entries.size() ? &m_mods_model.entries[e->index] : nullptr;
             if (e->kind == ModsMenu::Event::Kind::Close) {
                 m_screen = Screen::Base;
+            } else if (e->kind == ModsMenu::Event::Kind::OpenFolder) {
+                out.push_back(MenuEvent{MenuEvent::Kind::OpenModsFolder});
             } else if (entry != nullptr) {
                 MenuEvent ev{e->kind == ModsMenu::Event::Kind::Toggle ? MenuEvent::Kind::ToggleMod
                                                                       : MenuEvent::Kind::AdoptMod};

@@ -2037,6 +2037,10 @@ private:
     void task_roads(AiPlayer& p);
     void task_layout(AiPlayer& p);
     void task_survey(AiPlayer& p);
+    /// Open1602: the survey found fewer houses or markets than the last one (a fire, a demolition):
+    /// their searches look anew, and a house left without market and Kontor gets a market again.
+    void rebuild_lost(AiPlayer& p, const City& c, CityPlan& r, std::uint16_t houses_before,
+                      std::uint16_t markets_before);
     /// False for a tile that is no building origin of the city (the survey has nothing there).
     bool survey_tile(AiPlayer& p, const City& c, CityPlan& r, std::uint32_t x, std::uint32_t y, SurveyFinds& finds);
     void sweep(AiPlayer& p);
