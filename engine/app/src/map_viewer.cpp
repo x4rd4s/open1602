@@ -2797,7 +2797,15 @@ DisplayModel MapViewer::display_model() const {
     m_window->usable_area(uw, uh);
     model.sizes = window_sizes_for(uw, uh);
     model.controller = m_gamepad.controller();
+    model.in_game = m_hud && !m_hud->menu_active() && !m_hud->editing();
+    model.multiplayer = m_session != nullptr;
     return model;
+}
+
+void MapViewer::open_game_menu() {
+    if (m_hud) {
+        m_hud->open_display(display_model());
+    }
 }
 
 void MapViewer::remember_window_size() {

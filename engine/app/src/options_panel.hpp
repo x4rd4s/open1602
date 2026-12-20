@@ -69,6 +69,9 @@ public:
     [[nodiscard]] ui::Panel& panel();
     /// Back to the first page when the mode is entered.
     void opened() noexcept;
+    /// The page of the savegames (DISK) at once: "Spiel speichern" or "Spiel laden" of the window
+    /// "Einstellungen".
+    void open_savegames() noexcept { m_page = Page::Disk; }
     /// Escape: from a page back to the first; false on the first page.
     bool back();
 

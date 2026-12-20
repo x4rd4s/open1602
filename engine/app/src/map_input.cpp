@@ -908,7 +908,9 @@ void MapInput::run_action(const ui::KeyBinding& b) {
                 }
                 break;
             }
-            cancel_action();
+            if (!cancel_action()) {
+                m_host.open_game_menu();  // nothing left to undo: the menu, as in modern games
+            }
             break;
         case KeyAction::EditorUndo:
         case KeyAction::EditorRedo:
@@ -1543,7 +1545,7 @@ void MapInput::handle_event(const SDL_Event& event) {
                     } else if (m_hud && m_hud->close_build_popup()) {
                         // As in the original: the category pop-up closes first, the build tool stays.
                     } else if (m_original_mouse) {
-                        cancel_action();
+                        (void)cancel_action();
                     } else if (m_tool.mode() == BuildTool::Mode::Copy && m_tool.layout()) {
                         // The copied piece goes away; the copy tool and the build menu stay.
                         m_tool.drop_layout();
@@ -2559,35 +2561,37 @@ void MapInput::order_to_tile(double tx, double ty, bool queue) {
     submit_orders(m_units.move_orders(world(), local(), tx, ty, queue));
 }
 
-void MapInput::cancel_action() {
+bool MapInput::cancel_action() {
     if (m_pick != Pick::None) {
         m_pick = Pick::None;
-        return;
+        return true;
     }
     if (m_hud && m_hud->back()) {
-        return;  // a window went back a page or stopped picking
+        return true;  // a window went back a page or stopped picking
     }
     if (m_hud && m_hud->mode() == Hud::kModeBuild) {
         set_mode(Hud::kModeInfo);
-        return;
+        return true;
     }
     if (m_tool.active()) {
         m_tool.set_mode(BuildTool::Mode::Off);
-        return;
+        return true;
     }
     if (!m_units.empty()) {
         m_units.clear();
         selection_changed(false);
         leave_military_mode();
-        return;
+        return true;
     }
     if (m_hud && m_hud->selection().kind != Selection::Kind::None) {
         m_hud->set_selection(Selection{});
-        return;
+        return true;
     }
     if (m_hud && m_hud->mode() == Hud::kModeMilitary) {
         set_mode(Hud::kModeInfo);
+        return true;
     }
+    return false;
 }
 
 void MapInput::selection_changed(bool box) {

@@ -1100,6 +1100,10 @@ display.hint.world = Das Datum gibt es nur mit den Jahreszeiten.
 display.hint.game = Automatisch gespeichert wird nach Spielzeit, als „lastgame“.
 display.close = Schließen
 display.keys = Tastenbelegung ...
+display.back_to_game = Zurück zum Spiel
+display.save_game = Spiel speichern
+display.load_game = Spiel laden
+display.quit_game = Spiel beenden
 
 stats.open = Warenbilanz
 stats.open_help = Warenbilanz: was Ihre Städte erzeugen, kaufen, verbrauchen und verkaufen (F2)

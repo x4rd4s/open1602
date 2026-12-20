@@ -55,7 +55,8 @@ information fit in and the controls follow today's real-time strategy games (202
 | Pause | pause with the original's pause video (U-018) |
 | + / − (QWERTY: = / −), Num+ / Num− | game speed |
 | F5 / F9 | quicksave / quickload |
-| F10, Escape (when there is nothing to cancel) | game menu |
+| F10 | the side panel's settings with save, load and quit, as in the original |
+| Escape (when there is nothing to cancel) | the window "Settings" with save, load and quit (Open1602) |
 | F12, Print Screen | screenshot |
 | F1 | help for the window under the mouse |
 | Ctrl+F / Ctrl+K | frame rate / coordinates of the tile under the mouse in the map's corner (History Edition) |
@@ -215,7 +216,8 @@ their pictures as the units are (2026-10-22): a click on any visible pixel of a 
 also where the picture reaches over the tiles behind it, and the front-most picture wins, a building
 in front of a unit included (`render::tiles_at_pixel`). Pictures that cannot be selected (ground,
 roads, trees, fields) do not hide a building behind them. The pixels come from the sprites' masks,
-so buildings of mods are covered without data of their own. Not yet: our own game menu (Escape) with save, load, settings and quit; the original's key
+so buildings of mods are covered without data of their own. Escape with nothing to cancel opens the window "Settings" with a row of "Save game", "Load game" (not in a
+multiplayer game) and "Quit game" (2026-12-20); save and load go to the side panel's savegames. Not yet: the original's key
 bindings as a second preset; F1 as help for the window under the mouse (today F1 shows the keys). The original
 has no game menu: save, load and quit are in the settings of the side panel (done
 with a confirmation before „Ende“ ("Quit")).

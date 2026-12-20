@@ -68,6 +68,8 @@ public:
         /// F12: a screenshot of the next frame, said in the status line.
         virtual void request_screenshot() = 0;
         virtual void quit() = 0;
+        /// The window "Einstellungen" with the game's save, load and quit (Escape with nothing to undo).
+        virtual void open_game_menu() = 0;
         /// Ctrl+O: the ownership overlay.
         virtual void toggle_owners() = 0;
         /// Ctrl+B: the fertility view for the crop of the selected farm (fertility_view.hpp).
@@ -355,7 +357,8 @@ private:
     /// An order of the selection to a world position (the minimap).
     void order_to_tile(double tx, double ty, bool queue);
     /// Escape or the right button (original mouse): out of a pick, back a page, deselect.
-    void cancel_action();
+    /// Escape: the last thing begun is undone; false if there was nothing to undo.
+    bool cancel_action();
     /// The orders as submit_orders() gives them, `ask` first if they cannot be taken back.
     void submit(std::vector<sim::Command> orders, bool sound, bool ask);
 

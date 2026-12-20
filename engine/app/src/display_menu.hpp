@@ -22,12 +22,15 @@ struct DisplayModel {
     WindowSize window;              ///< the window's size now (window coordinates)
     std::vector<WindowSize> sizes;  ///< the sizes offered (window_sizes_for)
     bool controller = false;        ///< a controller or a handheld: roads with two clicks unless chosen
+    bool in_game = false;           ///< over a game (not the main menu or the editor): save, load and quit
+    bool multiplayer = false;       ///< in a multiplayer game no game is loaded
 };
 
 class DisplayMenu {
 public:
-    /// Keys: the button "Tastenbelegung" opens the window of the keys (keys_menu.hpp).
-    enum class Result : std::uint8_t { None, Changed, Close, Keys };
+    /// Keys: the button "Tastenbelegung" opens the window of the keys (keys_menu.hpp). Save, Load,
+    /// Quit: the buttons of a game (DisplayModel::in_game).
+    enum class Result : std::uint8_t { None, Changed, Close, Keys, Save, Load, Quit };
     /// The tabs, left to right.
     enum class Page : std::uint8_t { Screen, Controls, World, Game };
     static constexpr std::size_t kPages = 4;
@@ -60,6 +63,11 @@ public:
     /// The window's size in design units (it is centred over the map).
     static constexpr std::int32_t kWidth = 680;
     static constexpr std::int32_t kHeight = 476;  // the hint below the rows has up to three lines
+    /// Over a game the row of save, load and quit makes the window this much higher.
+    static constexpr std::int32_t kGameRowH = 48;
+    [[nodiscard]] static constexpr std::int32_t height(const DisplayModel& model) noexcept {
+        return model.in_game ? kHeight + kGameRowH : kHeight;
+    }
     /// The rows' place on their tab: the top of the first, each this high; the values' left edge.
     static constexpr std::int32_t kRowY = 118;
     static constexpr std::int32_t kRowH = 30;

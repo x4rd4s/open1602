@@ -1359,7 +1359,7 @@ std::optional<Hud::Action> Hud::question_mouse(std::int32_t x, std::int32_t y, b
 ui::Rect Hud::display_rect() const {
     const double s = m_display ? m_display->scale() : m_regions.scale;
     const auto w = static_cast<std::int32_t>(DisplayMenu::kWidth * s);
-    const auto h = static_cast<std::int32_t>(DisplayMenu::kHeight * s);
+    const auto h = static_cast<std::int32_t>(DisplayMenu::height(m_display_model) * s);
     // Over the main menu in the middle of the window, else over the map.
     const ui::Rect& v = m_menu_active ? m_regions.full : m_regions.game_view;
     return {v.x + std::max(0, (v.w - w) / 2), v.y + std::max(0, (v.h - h) / 2), w, h};
@@ -1907,6 +1907,20 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
                 break;
             case DisplayMenu::Result::Close:
                 m_display_open = false;
+                break;
+            case DisplayMenu::Result::Save:
+            case DisplayMenu::Result::Load: {
+                // The savegames of the side panel's settings, where a game is saved and loaded.
+                m_display_open = false;
+                auto a = set_mode(kModeOptions);
+                if (m_options) {
+                    m_options->open_savegames();
+                }
+                return a;
+            }
+            case DisplayMenu::Result::Quit:
+                m_display_open = false;
+                m_option_events.push_back(OptionsEvent{OptionsEvent::Kind::Quit});
                 break;
             case DisplayMenu::Result::None:
                 break;

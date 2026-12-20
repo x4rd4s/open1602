@@ -19,6 +19,9 @@ using ui::Rect;
 constexpr Id kItem = 1;     // + Item (fewer than 99 rows)
 constexpr Id kClose = 100;  // after the rows
 constexpr Id kKeysButton = 101;
+constexpr Id kSaveButton = 102;
+constexpr Id kLoadButton = 103;
+constexpr Id kQuitButton = 104;
 constexpr Id kTab = 110;  // + Page
 static_assert(kItem + DisplayMenu::kItems <= kClose);
 
@@ -303,6 +306,15 @@ DisplayMenu::Result DisplayMenu::mouse(std::int32_t x, std::int32_t y, bool down
     if (*id == kKeysButton) {
         return Result::Keys;
     }
+    if (*id == kSaveButton) {
+        return Result::Save;
+    }
+    if (*id == kLoadButton) {
+        return Result::Load;
+    }
+    if (*id == kQuitButton) {
+        return Result::Quit;
+    }
     if (*id >= kTab && *id < kTab + static_cast<Id>(kPages)) {
         m_page = static_cast<Page>(*id - kTab);
         return Result::None;
@@ -330,7 +342,8 @@ DisplayMenu::Result DisplayMenu::mouse(std::int32_t x, std::int32_t y, bool down
 void DisplayMenu::layout(const DisplayModel& model) {
     ui::Form& f = m_form;
     f.clear();
-    f.panel(Rect{0, 0, kWidth, kHeight});
+    const std::int32_t height = DisplayMenu::height(model);
+    f.panel(Rect{0, 0, kWidth, height});
     f.label(Rect{kSide, 14, kWidth - 2 * kSide, 40}, ui::tr("display.title"), Align::Left, Tone::Heading);
     // The tabs, the one shown selected; below them its rows in a group's frame.
     constexpr auto kPagesN = static_cast<std::int32_t>(kPages);
@@ -376,8 +389,19 @@ void DisplayMenu::layout(const DisplayModel& model) {
     const std::int32_t below = kGroupY + kGroupH + 8;
     f.paragraph(Rect{kSide, below, kWidth - 2 * kSide, kHeight - below - 60},
                 ui::tr(kPageHints[static_cast<std::size_t>(m_page)]), Tone::Dim);
-    f.button(kKeysButton, Rect{kSide, kHeight - 54, 260, 40}, ui::tr("display.keys"));
-    f.button(kClose, Rect{kWidth - kSide - 180, kHeight - 54, 180, 40}, ui::tr("display.close"));
+    if (model.in_game) {
+        // The game's own row above the bottom one, as a modern game's menu on Escape.
+        constexpr std::int32_t kGap = 12;
+        constexpr std::int32_t kButtonW = (kWidth - 2 * kSide - 2 * kGap) / 3;
+        const std::int32_t y = height - 54 - kGameRowH;
+        f.button(kSaveButton, Rect{kSide, y, kButtonW, 40}, ui::tr("display.save_game"));
+        f.button(kLoadButton, Rect{kSide + kButtonW + kGap, y, kButtonW, 40}, ui::tr("display.load_game"),
+                 !model.multiplayer);
+        f.button(kQuitButton, Rect{kSide + 2 * (kButtonW + kGap), y, kButtonW, 40}, ui::tr("display.quit_game"));
+    }
+    f.button(kKeysButton, Rect{kSide, height - 54, 260, 40}, ui::tr("display.keys"));
+    f.button(kClose, Rect{kWidth - kSide - 180, height - 54, 180, 40},
+             ui::tr(model.in_game ? "display.back_to_game" : "display.close"));
 }
 
 }  // namespace o1602::app

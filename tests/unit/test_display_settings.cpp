@@ -439,3 +439,33 @@ TEST_CASE("display menu: the autosave slider stops on the intervals offered") {
     CHECK(menu.mouse(left + 400, y, false, model) == app::DisplayMenu::Result::Changed);
     CHECK(model.settings.autosave_minutes == 60);
 }
+
+TEST_CASE("display menu: over a game the row of save, load and quit") {
+    ui::set_language(ui::kFallbackLanguage);
+    using Menu = app::DisplayMenu;
+    Menu menu;
+    menu.set_scale(1.0);
+    app::DisplayModel model;
+    model.window = {1280, 800};
+    model.sizes = app::window_sizes_for(0, 0);
+    CHECK(Menu::height(model) == Menu::kHeight);  // the main menu's: no row
+    model.in_game = true;
+    CHECK(Menu::height(model) == Menu::kHeight + Menu::kGameRowH);
+    (void)menu.draw(model, {});
+    const auto click = [&](std::int32_t x, std::int32_t y) {
+        CHECK(menu.mouse(x, y, true, model) == Menu::Result::None);
+        return menu.mouse(x, y, false, model);
+    };
+    const std::int32_t row = Menu::height(model) - 54 - Menu::kGameRowH + 20;
+    CHECK(click(100, row) == Menu::Result::Save);
+    CHECK(click(Menu::kWidth / 2, row) == Menu::Result::Load);
+    CHECK(click(Menu::kWidth - 100, row) == Menu::Result::Quit);
+    // The bottom row moved down with the window.
+    const std::int32_t bottom = Menu::height(model) - 34;
+    CHECK(click(Menu::kWidth - 24 - 90, bottom) == Menu::Result::Close);
+    CHECK(click(100, bottom) == Menu::Result::Keys);
+    // A multiplayer game loads no other game.
+    model.multiplayer = true;
+    CHECK(click(Menu::kWidth / 2, row) == Menu::Result::None);
+    CHECK(click(100, row) == Menu::Result::Save);
+}

@@ -1135,6 +1135,10 @@ display.hint.world = The date is shown only with the seasons.
 display.hint.game = Autosave counts game time and keeps the game as “lastgame”.
 display.close = Close
 display.keys = Keys ...
+display.back_to_game = Back to game
+display.save_game = Save game
+display.load_game = Load game
+display.quit_game = Quit game
 
 # The window "Goods balance" (goods_window.cpp, docs/architecture/0012-goods-statistics.md) and the
 # line of the player status that opens it
