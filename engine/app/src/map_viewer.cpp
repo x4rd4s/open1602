@@ -3716,6 +3716,7 @@ void MapViewer::apply_options() {
         model.playing = m_sound->playing();
     }
     model.fullscreen = m_app_settings.display.fullscreen;
+    model.multiplayer = m_session != nullptr;  // no "Laden" in a multiplayer game
     if (const auto display = m_hud->take_display_change()) {
         apply_display(*display);
     }
