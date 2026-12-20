@@ -699,6 +699,7 @@ void MapViewer::start_preloading() {
         options.dock_sprites = render::dock_sprites(m_buildings);
         options.road_sprites = render::road_sprites(m_buildings);
         options.wall_sprites = render::wall_sprites(m_buildings);
+        options.building_pictures = render::building_pictures(m_buildings);
     }
     options.package_images = m_package_images;
     options.sprite_redirects = m_sprite_redirects;

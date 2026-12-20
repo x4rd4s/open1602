@@ -79,6 +79,8 @@ struct GraphicsOptions {
     std::vector<std::pair<std::uint32_t, std::uint32_t>> road_sprites{};
     /// The walls among them (wall_sprites): snow only on their tops.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> wall_sprites{};
+    /// The buildings of several tiles (building_pictures): their snow found in each picture as a whole.
+    std::vector<std::vector<TileSprite>> building_pictures{};
     /// The sprites of the buildings lit at night (lit_sprites): their lit windows join the atlas
     /// (WorldGraphics::window_lights), found in the summer colours.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> lit_sprites{};

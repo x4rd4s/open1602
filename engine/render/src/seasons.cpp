@@ -5,12 +5,14 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string_view>
 
 #include "o1602/assets/building_looks.hpp"
 #include "o1602/assets/game_data.hpp"
+#include "o1602/sim/island_map.hpp"
 
 namespace o1602::render {
 
@@ -314,6 +316,34 @@ std::vector<std::pair<std::uint32_t, std::uint32_t>> wall_sprites(const assets::
     });
 }
 
+std::vector<std::vector<TileSprite>> building_pictures(const assets::BuildingTable& buildings) {
+    std::vector<std::vector<TileSprite>> out;
+    std::vector<std::uint32_t> firsts;  // several ids share their pictures
+    for (const assets::BuildingType& b : buildings.types()) {
+        if (b.tile_count() < 2) {
+            continue;
+        }
+        const std::uint32_t rotations = b.rotate > 0 ? 4 : 1;
+        const std::uint32_t frames = std::max(b.anim_count, 1U);
+        for (std::uint32_t r = 0; r < rotations; ++r) {
+            for (std::uint32_t f = 0; f < frames; ++f) {
+                const std::uint32_t first = b.gfx + r * b.rotate + (b.anim_count > 1 ? f * b.anim_add : 0);
+                if (std::find(firsts.begin(), firsts.end(), first) != firsts.end()) {
+                    continue;
+                }
+                firsts.push_back(first);
+                std::vector<TileSprite>& picture = out.emplace_back();
+                // As the map lays the building out: the sprite of rotation r on the tiles of rotation r.
+                sim::for_each_footprint(b, 0, 0, static_cast<std::uint8_t>(r),
+                                        [&](std::int32_t x, std::int32_t y, std::uint32_t k) {
+                                            picture.push_back(TileSprite{first + k, x, y});
+                                        });
+            }
+        }
+    }
+    return out;
+}
+
 std::vector<std::pair<std::uint32_t, std::uint32_t>> ground_sprites(const assets::BuildingTable& buildings) {
     return building_sprite_ranges(buildings,
                                   [](const assets::BuildingType& b) { return b.kind == assets::kind::kGround; });
@@ -412,12 +442,17 @@ bool blue_seed(const Hsv& c) noexcept {
     return c.h >= 185.0F && c.h <= 240.0F && c.s >= 0.1F && c.v >= 0.3F;
 }
 
+/// The rows at a building sprite's foot that show its plate (the ground), at zoom level `zoom`.
+std::uint32_t plate_rows(std::uint32_t zoom) noexcept {
+    return std::max(1U, 24U >> std::min(zoom, 2U));
+}
+
 }  // namespace
 
 void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint32_t height, std::uint32_t zoom,
-                   bool tops_only) {
+                   bool tops_only, std::span<const std::uint8_t> foot) {
     const std::size_t n = std::size_t{width} * height;
-    if (n == 0 || rgba.size() < n * 4) {
+    if (n == 0 || rgba.size() < n * 4 || (!foot.empty() && foot.size() < n)) {
         return;
     }
     // The rules in pixels of the largest pictures, halved with each zoom level.
@@ -429,16 +464,19 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
     const float wood_wide = px(10.0F);  // wood along more: a finial or a post's tip over a gable is none
     const float deep = px(40.0F);       // slate and blue take snow down to this far below the sky
     const float fade = px(6.0F);        // thinning over the last pixels of it
+    const float drift = px(7.0F);       // the snow's lower edge waves over this many columns
     // Shingles and boards (walls of planks, palisades too): only their tops; on walls only the stakes' tips.
-    const float wood = px(tops_only ? 5.0F : 26.0F);
+    const float wood = px(tops_only ? 5.0F : 36.0F);
     const float wood_fade = px(tops_only ? 3.0F : 6.0F);
     const float stake = px(10.0F);  // wood narrower than this in its row (a lone stake or pole): only its tip
     const float tip = px(5.0F);
     const auto big = static_cast<std::size_t>(px(60.0F * scale));   // red tiles this many: a roof
     const auto hole = static_cast<std::size_t>(px(12.0F * scale));  // a gap in a roof (a window, a few pixels)
-    const auto ground = static_cast<std::uint32_t>(px(24.0F));      // the rows of the plate at the foot
+    const std::uint32_t ground = plate_rows(zoom);
+    const auto on_plate = [&](std::size_t p) { return foot.empty() ? p / width + ground >= height : foot[p] != 0; };
     constexpr float kStep = 0.04F;   // a roof's colour (around a pixel) changes this little from pixel to pixel
     constexpr float kRange = 0.12F;  // and this little from where it meets the sky (slate)
+    constexpr float kRidge = 0.3F;   // and this little from its ridge's
 
     std::vector<std::uint8_t> tiles(n, 0);
     std::vector<float> value(n, 0.0F);
@@ -461,7 +499,7 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
             }
             const Hsv c = to_hsv(assets::Rgba{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], 255});
             value[p] = c.v;
-            tiles[p] = y + ground < height && red_tiles(c) ? 1 : 0;
+            tiles[p] = !on_plate(p) && red_tiles(c) ? 1 : 0;
         }
     }
     // A narrow run of columns under the top edge between open ones (a slab's or roof's top corner
@@ -506,7 +544,7 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
     std::vector<std::uint8_t> colours(n, 0);
     std::vector<std::uint8_t> blue_seeds(n, 0);
     for (std::size_t p = 0; p < n; ++p) {
-        if (opaque(p) && p / width + ground < height) {
+        if (opaque(p) && !on_plate(p)) {
             const auto byte = [&](std::size_t k) {
                 return static_cast<std::uint8_t>(std::lround(std::clamp(channel[k][p], 0.0F, 1.0F) * 255.0F));
             };
@@ -515,7 +553,7 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
             blue_seeds[p] = blue_seed(c) ? 1 : 0;
         }
     }
-    // Where the sky's edge above a pixel near it runs steeply on both sides, it is a gable's or a
+    // Where the sky's edge above a pixel runs steeply on either side, it is a gable's or a
     // wall's edge, not a roof's: a roof meets the sky along a ridge or eave, flat in the picture.
     // Snow starts only from the flat edges (red tiles apart, which are a roof wherever they are).
     const auto reach = static_cast<std::uint32_t>(px(4.0F));
@@ -533,7 +571,8 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
         }
         return rise + 1.0F;
     };
-    const auto flat_sky = [&](std::size_t p) {
+    // `both`: flat on both sides (along a ridge); else on one (also where a ridge meets a hip or gable).
+    const auto flat_sky = [&](std::size_t p, bool both) {
         const auto x = static_cast<std::uint32_t>(p % width);
         const auto y = static_cast<std::uint32_t>(p / width);
         if (depth[p] == 0 || depth[p] > y) {
@@ -542,7 +581,7 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
         const std::uint32_t e = y + 1 - depth[p];  // the row under the sky
         const float left = x >= reach ? step(x - reach, e) : rise + 1.0F;
         const float right = x + reach < width ? step(x + reach, e) : rise + 1.0F;
-        return std::min(left, right) <= rise;
+        return (both ? std::max(left, right) : std::min(left, right)) <= rise;
     };
     const auto apart = [&](std::size_t p, std::size_t q, float most) {
         return std::max({std::fabs(channel[0][p] - channel[0][q]), std::fabs(channel[1][p] - channel[1][q]),
@@ -606,9 +645,13 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
         const auto touches = [&](std::size_t q) {
             return is(q) && static_cast<float>(depth[q]) <= sky && (colour != kBlue || blue_seeds[q] != 0);
         };
-        const auto seed = [&](std::size_t q) { return touches(q) && flat_sky(q); };
+        const auto seed = [&](std::size_t q) { return touches(q) && flat_sky(q, false); };
         std::fill(seen.begin(), seen.end(), std::uint8_t{0});
         std::vector<std::uint8_t> seeds(n, 0);
+        // Each patch of seeds has the colour of its ridge: the snow spreads only over that colour, so
+        // from where a ridge meets a gable it does not run down the gable's wall of another colour.
+        std::vector<std::array<float, 3>> ridge_colour;
+        std::vector<std::uint32_t> ridge_of(n, 0);
         for (std::size_t p = 0; p < n; ++p) {
             if (seen[p] != 0 || !seed(p)) {
                 continue;
@@ -616,10 +659,27 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
             flood(p, [&](std::size_t, std::size_t q) { return seed(q); });
             const auto [left, right] = std::minmax_element(
                 patch.begin(), patch.end(), [&](std::size_t a, std::size_t b) { return a % width < b % width; });
-            if (static_cast<float>(*right % width - *left % width + 1) >= (colour == kShingles ? wood_wide : wide)) {
-                for (const std::size_t q : patch) {
-                    seeds[q] = 1;
+            std::array<float, 3> sum{};
+            std::size_t ridge = 0;
+            for (const std::size_t q : patch) {
+                if (flat_sky(q, true)) {
+                    for (std::size_t k = 0; k < 3; ++k) {
+                        sum[k] += channel[k][q];
+                    }
+                    ++ridge;
                 }
+            }
+            if (ridge == 0 ||
+                static_cast<float>(*right % width - *left % width + 1) < (colour == kShingles ? wood_wide : wide)) {
+                continue;
+            }
+            for (float& c : sum) {
+                c /= static_cast<float>(ridge);
+            }
+            ridge_colour.push_back(sum);
+            for (const std::size_t q : patch) {
+                seeds[q] = 1;
+                ridge_of[q] = static_cast<std::uint32_t>(ridge_colour.size() - 1);
             }
         }
         std::fill(seen.begin(), seen.end(), std::uint8_t{0});
@@ -630,11 +690,19 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
             if (seen[p] != 0 || seeds[p] == 0) {
                 continue;
             }
+            const std::array<float, 3>& ridge = ridge_colour[ridge_of[p]];
+            const auto like_ridge = [&](std::size_t q) {
+                return std::max({std::fabs(channel[0][q] - ridge[0]), std::fabs(channel[1][q] - ridge[1]),
+                                 std::fabs(channel[2][q] - ridge[2])}) <= kRidge;
+            };
             flood(p, [&](std::size_t from, std::size_t q) {
-                return is(q) && !apart(from, q, kStep) && !apart(p, q, range);
+                return is(q) && !apart(from, q, kStep) && !apart(p, q, range) && like_ridge(q);
             });
             for (const std::size_t q : patch) {
-                roof[q] = std::max(roof[q], std::clamp((most(q) - static_cast<float>(depth[q])) / thin, 0.0F, 1.0F));
+                // Not to an even depth: the snow's lower edge waves, else it ran in a straight line.
+                const float wave = grid_noise(static_cast<float>(q % width) / drift, 0.0F, 4096, 7);
+                const float lowest = most(q) * (1.0F + 0.25F * wave);
+                roof[q] = std::max(roof[q], std::clamp((lowest - static_cast<float>(depth[q])) / thin, 0.0F, 1.0F));
             }
         }
     }
@@ -683,7 +751,8 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
 
 SeasonSource::SeasonSource(const SpriteSource& source, Season season, std::vector<bool> nature,
                            const std::vector<bool>& ground, std::vector<bool> forest, std::uint32_t zoom,
-                           std::vector<bool> bare, std::vector<bool> walls, std::vector<std::uint8_t> tones)
+                           std::vector<bool> bare, std::vector<bool> walls, std::vector<std::uint8_t> tones,
+                           std::vector<std::vector<TileSprite>> pictures)
     : m_source(source),
       m_season(season),
       m_zoom(zoom),
@@ -693,6 +762,25 @@ SeasonSource::SeasonSource(const SpriteSource& source, Season season, std::vecto
       m_bare(std::move(bare)),
       m_walls(std::move(walls)),
       m_tones(std::move(tones)) {
+    // The pictures that take snow: of buildings that are no nature nor bare, all their sprites there.
+    const auto flag = [](const std::vector<bool>& f, std::uint32_t i) { return i < f.size() && f[i]; };
+    if (season == Season::Winter) {
+        m_picture_of.assign(source.count(), -1);
+        for (std::vector<TileSprite>& picture : pictures) {
+            const bool takes =
+                !picture.empty() && std::all_of(picture.begin(), picture.end(), [&](const TileSprite& t) {
+                    return t.sprite < source.count() && !flag(m_nature, t.sprite) && !flag(m_bare, t.sprite);
+                });
+            if (!takes) {
+                continue;
+            }
+            for (const TileSprite& t : picture) {
+                m_picture_of[t.sprite] = static_cast<std::int32_t>(m_pictures.size());
+            }
+            m_pictures.push_back(std::move(picture));
+        }
+        m_making.assign(m_pictures.size(), 0);
+    }
     std::vector<std::uint8_t> rgba;
     for (std::uint32_t i = 0; i < ground.size() && i < source.count(); ++i) {
         if (!ground[i] || !source.pixels(i, rgba)) {
@@ -721,6 +809,38 @@ std::uint32_t SeasonSource::rgb_key(assets::Rgba c) noexcept {
 }
 
 bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const {
+    if (i < m_picture_of.size() && m_picture_of[i] >= 0) {
+        const auto p = static_cast<std::size_t>(m_picture_of[i]);
+        std::unique_lock lock(m_mutex);
+        for (;;) {
+            if (const auto it = m_made.find(i); it != m_made.end()) {
+                rgba = std::move(it->second);
+                m_made.erase(it);
+                return true;
+            }
+            if (m_making[p] == 0) {
+                break;
+            }
+            m_picture_done.wait(lock);
+        }
+        m_making[p] = 1;
+        lock.unlock();
+        std::vector<std::vector<std::uint8_t>> made = snow_picture(p);
+        lock.lock();
+        bool found = false;
+        for (std::size_t k = 0; k < made.size(); ++k) {
+            const std::uint32_t sprite = m_pictures[p][k].sprite;
+            if (sprite == i) {
+                rgba = std::move(made[k]);
+                found = !rgba.empty();
+            } else if (!made[k].empty()) {
+                m_made[sprite] = std::move(made[k]);
+            }
+        }
+        m_making[p] = 0;
+        m_picture_done.notify_all();
+        return found;
+    }
     if (!m_source.pixels(i, rgba)) {
         return false;
     }
@@ -736,6 +856,91 @@ bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) cons
         }
     }
     return true;
+}
+
+std::vector<std::vector<std::uint8_t>> SeasonSource::snow_picture(std::size_t p) const {
+    const std::vector<TileSprite>& picture = m_pictures[p];
+    std::vector<std::vector<std::uint8_t>> out(picture.size());
+    // Each sprite where the map draws it: its left edge at its tile's, its foot at the tile's bottom.
+    const auto tw = static_cast<std::int32_t>(64U >> std::min(m_zoom, 2U));
+    const std::int32_t th = tw / 2;
+    struct Placed {
+        std::int32_t left = 0;
+        std::int32_t top = 0;
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+    };
+    std::vector<Placed> placed(picture.size());
+    std::int32_t min_x = std::numeric_limits<std::int32_t>::max();
+    std::int32_t min_y = min_x;
+    std::int32_t max_x = std::numeric_limits<std::int32_t>::min();
+    std::int32_t max_y = max_x;
+    for (std::size_t k = 0; k < picture.size(); ++k) {
+        const TileSprite& t = picture[k];
+        Placed& at = placed[k];
+        m_source.size(t.sprite, at.width, at.height);
+        if (!m_source.pixels(t.sprite, out[k]) || std::size_t{at.width} * at.height * 4 != out[k].size()) {
+            out[k].clear();
+            continue;
+        }
+        colour_grass(t.sprite, out[k]);
+        at.left = (t.x - t.y) * (tw / 2);
+        at.top = (t.x + t.y) * (th / 2) + th - 1 - static_cast<std::int32_t>(at.height);
+        min_x = std::min(min_x, at.left);
+        min_y = std::min(min_y, at.top);
+        max_x = std::max(max_x, at.left + static_cast<std::int32_t>(at.width));
+        max_y = std::max(max_y, at.top + static_cast<std::int32_t>(at.height));
+    }
+    if (max_x <= min_x || max_y <= min_y) {
+        return out;
+    }
+    const auto width = static_cast<std::uint32_t>(max_x - min_x);
+    const auto height = static_cast<std::uint32_t>(max_y - min_y);
+    const std::size_t n = std::size_t{width} * height;
+    std::vector<std::uint8_t> rgba(n * 4, 0);
+    std::vector<std::uint8_t> foot(n, 0);
+    std::vector<std::int32_t> owner(n, -1);  // the sprite each pixel shows
+    // Back to front, as the map draws them.
+    std::vector<std::size_t> order(picture.size());
+    for (std::size_t k = 0; k < order.size(); ++k) {
+        order[k] = k;
+    }
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+        const std::int32_t da = picture[a].x + picture[a].y;
+        const std::int32_t db = picture[b].x + picture[b].y;
+        return da != db ? da < db : picture[a].x < picture[b].x;
+    });
+    const std::uint32_t plate = plate_rows(m_zoom);
+    for (const std::size_t k : order) {
+        const Placed& at = placed[k];
+        for (std::uint32_t y = 0; !out[k].empty() && y < at.height; ++y) {
+            for (std::uint32_t x = 0; x < at.width; ++x) {
+                const std::size_t from = (std::size_t{y} * at.width + x) * 4;
+                if (out[k][from + 3] == 0) {
+                    continue;
+                }
+                const std::size_t to = std::size_t(at.top - min_y + static_cast<std::int32_t>(y)) * width +
+                                       std::size_t(at.left - min_x + static_cast<std::int32_t>(x));
+                std::copy_n(&out[k][from], 4, &rgba[to * 4]);
+                foot[to] = y + plate >= at.height ? 1 : 0;
+                owner[to] = static_cast<std::int32_t>(k);
+            }
+        }
+    }
+    const std::uint32_t first = picture.front().sprite;
+    snow_on_roofs(rgba, width, height, m_zoom, first < m_walls.size() && m_walls[first], foot);
+    // Each sprite takes back what it shows; what the sprites in front of it hide stays as it was.
+    for (std::size_t q = 0; q < n; ++q) {
+        if (owner[q] < 0) {
+            continue;
+        }
+        const auto k = static_cast<std::size_t>(owner[q]);
+        const Placed& at = placed[k];
+        const std::size_t x = q % width - static_cast<std::size_t>(at.left - min_x);
+        const std::size_t y = q / width - static_cast<std::size_t>(at.top - min_y);
+        std::copy_n(&rgba[q * 4], 3, &out[k][(y * at.width + x) * 4]);
+    }
+    return out;
 }
 
 void SeasonSource::colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba) const {

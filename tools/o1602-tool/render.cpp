@@ -298,6 +298,7 @@ int cmd_render_world(const Args& args) {
         graphics_options.dock_sprites = render::dock_sprites(*buildings);
         graphics_options.road_sprites = render::road_sprites(*buildings);
         graphics_options.wall_sprites = render::wall_sprites(*buildings);
+        graphics_options.building_pictures = render::building_pictures(*buildings);
     }
     auto banners = render::BannerTable::original(&*figures, render::BannerOptions{args.flag("--original-flags")});
     // --banner P:RRGGBB gives player P a new banner in any colour (tinted generic flag).

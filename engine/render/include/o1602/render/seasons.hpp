@@ -8,8 +8,10 @@
 // next one is made in the background and takes its place.
 #pragma once
 
+#include <condition_variable>
 #include <cstdint>
 #include <functional>
+#include <mutex>
 #include <span>
 #include <unordered_map>
 #include <utility>
@@ -84,6 +86,19 @@ enum class LeafTone : std::uint8_t { Green, Golden, Red, Brown };
 /// only on their tops.
 [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> wall_sprites(const assets::BuildingTable& buildings);
 
+/// A sprite of a building of several tiles and the tile it lies on, counted from the building's
+/// back corner as the map lays the building out in the rotation of the sprite's picture.
+struct TileSprite {
+    std::uint32_t sprite = 0;
+    std::int32_t x = 0;
+    std::int32_t y = 0;
+};
+
+/// The pictures of the buildings of several tiles, one for each rotation and animation frame, each
+/// its tiles' sprites. Their snow is found in the whole picture at once (SeasonSource), so it does
+/// not end at the edges of the tiles' sprites.
+[[nodiscard]] std::vector<std::vector<TileSprite>> building_pictures(const assets::BuildingTable& buildings);
+
 /// Snow on the roofs of a building's RGBA sprite (`width` x `height`, alpha 0 or 255) of zoom level
 /// `zoom` (0: the largest pictures), for winter: found in the sprite itself, as the windows are.
 /// Red tiles anywhere in a large patch are a roof and lie wholly under snow. Slate, blue roofs and
@@ -94,9 +109,11 @@ enum class LeafTone : std::uint8_t { Green, Golden, Red, Brown };
 /// start only where the sky's edge runs flat (a ridge, an eave): under a steep one (a gable's) lies
 /// a thin cap only, so the wall of a gable stays bare. Its
 /// edges are soft. The ground at the sprite's foot (a building's plate, a road) is left to the
-/// grass's snow. With `tops_only` (walls, wall_sprites) wood takes snow only on its very tops.
+/// grass's snow: the bottom rows of the sprite, or the pixels `foot` marks (one byte each, not 0:
+/// the foot) for a picture made of several sprites. With `tops_only` (walls, wall_sprites) wood
+/// takes snow only on its very tops.
 void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint32_t height, std::uint32_t zoom,
-                   bool tops_only = false);
+                   bool tops_only = false, std::span<const std::uint8_t> foot = {});
 
 /// The sprites of a source in the colours of a season; `nature` marks the nature sprites
 /// (nature_sprites), `ground` the plain ground's (ground_sprites) and `forest` the forest's
@@ -104,12 +121,15 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
 /// (missing ones count as none). Reads the ground's sprites once, for their grass colours. In
 /// winter the other sprites get snow on their roofs (snow_on_roofs) for zoom level `zoom`, but
 /// not those of `bare`: the docks (dock_sprites; theirs is in pictures of their own,
-/// DockSnowSource) and the roads (road_sprites); the walls (`walls`, wall_sprites) only on top.
+/// DockSnowSource) and the roads (road_sprites); the walls (`walls`, wall_sprites) only on top. The
+/// sprites of a building of several tiles (`pictures`, building_pictures) get theirs together. Safe
+/// to read from several threads at once.
 class SeasonSource final : public SpriteSource {
 public:
     SeasonSource(const SpriteSource& source, Season season, std::vector<bool> nature,
                  const std::vector<bool>& ground = {}, std::vector<bool> forest = {}, std::uint32_t zoom = 0,
-                 std::vector<bool> bare = {}, std::vector<bool> walls = {}, std::vector<std::uint8_t> tones = {});
+                 std::vector<bool> bare = {}, std::vector<bool> walls = {}, std::vector<std::uint8_t> tones = {},
+                 std::vector<std::vector<TileSprite>> pictures = {});
     [[nodiscard]] std::uint32_t count() const override { return m_source.count(); }
     void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override {
         m_source.size(i, width, height);
@@ -118,6 +138,8 @@ public:
 
 private:
     void colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba) const;
+    /// The sprites of picture `p` with their grass and snow, in its order (empty: not decoded).
+    [[nodiscard]] std::vector<std::vector<std::uint8_t>> snow_picture(std::size_t p) const;
     void colour_forest(std::uint32_t i, std::vector<std::uint8_t>& rgba) const;
     static std::uint32_t rgb_key(assets::Rgba c) noexcept;
 
@@ -129,9 +151,16 @@ private:
     std::vector<bool> m_ground;
     std::vector<bool> m_bare;
     std::vector<bool> m_walls;
-    std::vector<std::uint8_t> m_tones;        ///< autumn_tree_tones
-    std::vector<std::uint32_t> m_grass;       ///< the ground's grass colours (rgb_key), sorted
-    std::vector<std::uint32_t> m_dark_grass;  ///< its dark greens (rgb_key), sorted
+    std::vector<std::uint8_t> m_tones;                ///< autumn_tree_tones
+    std::vector<std::uint32_t> m_grass;               ///< the ground's grass colours (rgb_key), sorted
+    std::vector<std::uint32_t> m_dark_grass;          ///< its dark greens (rgb_key), sorted
+    std::vector<std::vector<TileSprite>> m_pictures;  ///< those that take snow
+    std::vector<std::int32_t> m_picture_of;           ///< per sprite: its picture, -1 none
+    // The sprites of a picture are made together: the others wait in m_made for their turn.
+    mutable std::mutex m_mutex;
+    mutable std::condition_variable m_picture_done;
+    mutable std::vector<std::uint8_t> m_making;  ///< per picture: being made by a thread
+    mutable std::unordered_map<std::uint32_t, std::vector<std::uint8_t>> m_made;
 };
 
 /// The docks in winter: a row of them along a coast all alike would show the same snow again and
