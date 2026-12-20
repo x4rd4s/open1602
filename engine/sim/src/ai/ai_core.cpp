@@ -516,6 +516,7 @@ void Engine::reset() {
     m_state.players.clear();
     m_overviews.clear();
     m_budgets.clear();
+    m_free_land.clear();
     for (std::size_t i = 0; i < m_world.players().size(); ++i) {
         const Player& pl = m_world.players()[i];
         if (!built_in(pl)) {

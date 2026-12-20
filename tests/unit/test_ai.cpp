@@ -922,7 +922,7 @@ TEST_CASE("ai: free_land counted per block equals a full count after every chang
     }
     same_as_full_count();
     // A reload: the island's map replaced by another one, of the same size and of another.
-    for (const auto [w, h] : {std::pair{40U, 110U}, std::pair{50U, 30U}}) {
+    for (const auto& [w, h] : {std::pair{40U, 110U}, std::pair{50U, 30U}}) {
         sim::IslandMap other(w, h);
         for (std::uint32_t y = 0; y < h; ++y) {
             for (std::uint32_t x = 0; x < w; ++x) {
