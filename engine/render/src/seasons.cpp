@@ -423,10 +423,12 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
     // The rules in pixels of the largest pictures, halved with each zoom level.
     const float scale = 1.0F / static_cast<float>(1U << std::min(zoom, 2U));
     const auto px = [&](float v) { return std::max(1.0F, v * scale); };
-    const float sky = px(6.0F);    // a roof reaches the open sky: this near to it
-    const float wide = px(4.0F);   // along this many columns at least (not a wall's edge under an eave)
-    const float deep = px(40.0F);  // slate and blue take snow down to this far below the sky
-    const float fade = px(6.0F);   // thinning over the last pixels of it
+    const float sky = px(6.0F);         // a roof reaches the open sky: this near to it
+    const float wide = px(4.0F);        // along this many columns at least (not a wall's edge under an eave)
+    const float verge = px(3.0F);       // under a steep edge of the sky (a gable's) snow only this deep
+    const float wood_wide = px(10.0F);  // wood along more: a finial or a post's tip over a gable is none
+    const float deep = px(40.0F);       // slate and blue take snow down to this far below the sky
+    const float fade = px(6.0F);        // thinning over the last pixels of it
     // Shingles and boards (walls of planks, palisades too): only their tops; on walls only the stakes' tips.
     const float wood = px(tops_only ? 5.0F : 26.0F);
     const float wood_fade = px(tops_only ? 3.0F : 6.0F);
@@ -513,6 +515,35 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
             blue_seeds[p] = blue_seed(c) ? 1 : 0;
         }
     }
+    // Where the sky's edge above a pixel near it runs steeply on both sides, it is a gable's or a
+    // wall's edge, not a roof's: a roof meets the sky along a ridge or eave, flat in the picture.
+    // Snow starts only from the flat edges (red tiles apart, which are a roof wherever they are).
+    const auto reach = static_cast<std::uint32_t>(px(4.0F));
+    const float rise = 0.5F * static_cast<float>(reach) + 0.5F;  // a ridge rises 1 in 2, a gable more
+    const auto sky_edge = [&](std::uint32_t x, std::uint32_t y) {
+        return y > 0 && opaque(std::size_t{y} * width + x) && !opaque(std::size_t{y - 1} * width + x);
+    };
+    // The rows from the sky's edge at row `e` to the nearest one in column x (more than `rise`: none).
+    const auto step = [&](std::uint32_t x, std::uint32_t e) {
+        const auto limit = static_cast<std::uint32_t>(rise);
+        for (std::uint32_t d = 0; d <= limit; ++d) {
+            if ((e >= d && sky_edge(x, e - d)) || (e + d < height && sky_edge(x, e + d))) {
+                return static_cast<float>(d);
+            }
+        }
+        return rise + 1.0F;
+    };
+    const auto flat_sky = [&](std::size_t p) {
+        const auto x = static_cast<std::uint32_t>(p % width);
+        const auto y = static_cast<std::uint32_t>(p / width);
+        if (depth[p] == 0 || depth[p] > y) {
+            return false;
+        }
+        const std::uint32_t e = y + 1 - depth[p];  // the row under the sky
+        const float left = x >= reach ? step(x - reach, e) : rise + 1.0F;
+        const float right = x + reach < width ? step(x + reach, e) : rise + 1.0F;
+        return std::min(left, right) <= rise;
+    };
     const auto apart = [&](std::size_t p, std::size_t q, float most) {
         return std::max({std::fabs(channel[0][p] - channel[0][q]), std::fabs(channel[1][p] - channel[1][q]),
                          std::fabs(channel[2][p] - channel[2][q])}) > most;
@@ -572,9 +603,10 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
         const auto is = [&](std::size_t q) {
             return (colours[q] & colour) != 0 && static_cast<float>(depth[q]) <= most(q);
         };
-        const auto seed = [&](std::size_t q) {
+        const auto touches = [&](std::size_t q) {
             return is(q) && static_cast<float>(depth[q]) <= sky && (colour != kBlue || blue_seeds[q] != 0);
         };
+        const auto seed = [&](std::size_t q) { return touches(q) && flat_sky(q); };
         std::fill(seen.begin(), seen.end(), std::uint8_t{0});
         std::vector<std::uint8_t> seeds(n, 0);
         for (std::size_t p = 0; p < n; ++p) {
@@ -584,7 +616,7 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
             flood(p, [&](std::size_t, std::size_t q) { return seed(q); });
             const auto [left, right] = std::minmax_element(
                 patch.begin(), patch.end(), [&](std::size_t a, std::size_t b) { return a % width < b % width; });
-            if (static_cast<float>(*right % width - *left % width + 1) >= wide) {
+            if (static_cast<float>(*right % width - *left % width + 1) >= (colour == kShingles ? wood_wide : wide)) {
                 for (const std::size_t q : patch) {
                     seeds[q] = 1;
                 }
@@ -592,6 +624,9 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
         }
         std::fill(seen.begin(), seen.end(), std::uint8_t{0});
         for (std::size_t p = 0; p < n; ++p) {
+            if (seeds[p] == 0 && touches(p) && static_cast<float>(depth[p]) <= verge) {
+                roof[p] = 1.0F;  // under a steep edge only a thin cap, as on a gable's verge
+            }
             if (seen[p] != 0 || seeds[p] == 0) {
                 continue;
             }

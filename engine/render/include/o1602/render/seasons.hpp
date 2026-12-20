@@ -90,7 +90,9 @@ enum class LeafTone : std::uint8_t { Green, Golden, Red, Brown };
 /// shingles share their colours with shaded walls and stone: snow lies on them from where they
 /// meet the open sky down over the roof's colour (the colour around each pixel) as far as it goes
 /// on smoothly, to a depth below the sky (only the tops of wood: palisades and walls of planks
-/// share its colour), thinning there, so a wall below a roof or a gable keeps its colour. Its
+/// share its colour), thinning there, so a wall below a roof or a gable keeps its colour. They
+/// start only where the sky's edge runs flat (a ridge, an eave): under a steep one (a gable's) lies
+/// a thin cap only, so the wall of a gable stays bare. Its
 /// edges are soft. The ground at the sprite's foot (a building's plate, a road) is left to the
 /// grass's snow. With `tops_only` (walls, wall_sprites) wood takes snow only on its very tops.
 void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint32_t height, std::uint32_t zoom,

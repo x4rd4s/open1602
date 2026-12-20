@@ -754,3 +754,32 @@ TEST_CASE("seasons: the southern islands in winter keep summer's greens, their w
     REQUIRE(south.pixels(1, rgba));
     CHECK(same({rgba[0], rgba[1], rgba[2], rgba[3]}, kRoof));  // no snow on the roof either
 }
+
+TEST_CASE("seasons: a gable's wall of planks under its steep edges stays bare, a roof under a flat edge takes snow") {
+    // 81 x 90: on the left a gable of planks (its edges rise 1 in 1 to its tip at row 5), on the right a
+    // roof of shingles in a darker brown that meets the sky along a flat ridge at row 5; the plate at the foot.
+    constexpr std::uint32_t kW = 81;
+    constexpr std::uint32_t kH = 90;
+    constexpr assets::Rgba kPlanks{140, 95, 50, 255};
+    constexpr assets::Rgba kShingles{60, 40, 20, 255};
+    std::vector<std::uint8_t> rgba(std::size_t{kW} * kH * 4, 0);
+    const auto at = [&](std::uint32_t x, std::uint32_t y) { return (std::size_t{y} * kW + x) * 4; };
+    for (std::uint32_t y = 5; y < kH; ++y) {
+        for (std::uint32_t x = 0; x < kW; ++x) {
+            const std::uint32_t off = x < 20 ? 20 - x : x - 20;
+            if (x <= 40 && y < 5 + off) {
+                continue;  // the sky beside the gable's tip
+            }
+            const assets::Rgba c = x <= 40 ? kPlanks : kShingles;
+            rgba[at(x, y)] = c.r;
+            rgba[at(x, y) + 1] = c.g;
+            rgba[at(x, y) + 2] = c.b;
+            rgba[at(x, y) + 3] = 255;
+        }
+    }
+    const std::vector<std::uint8_t> summer = rgba;
+    render::snow_on_roofs(rgba, kW, kH, 0);
+    CHECK(rgba[at(20, 15)] == summer[at(20, 15)]);  // the gable's wall below its tip as it was
+    CHECK(rgba[at(10, 25)] == summer[at(10, 25)]);
+    CHECK(rgba[at(65, 12)] > 150);  // the roof under the ridge under snow
+}
