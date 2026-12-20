@@ -1168,8 +1168,11 @@ private:
     mutable CircleCache m_circle_cache;
     std::uint64_t m_construction_serial = 0;       ///< counts the frames in which buildings came or went
     std::optional<sim::BuildBill> m_pending_bill;  ///< costs of the order the build tool shows
-    sim::PlayerFigures m_player_figures;           ///< the info panel's figures, refreshed once a second
-    std::int64_t m_player_points = 0;              ///< the info panel's "Punkte", refreshed with them
+    /// The city that order builds in (island, city): the resource bar shows its goods even where
+    /// the mouse lies outside it.
+    std::optional<std::pair<std::uint16_t, std::uint8_t>> m_pending_city;
+    sim::PlayerFigures m_player_figures;  ///< the info panel's figures, refreshed once a second
+    std::int64_t m_player_points = 0;     ///< the info panel's "Punkte", refreshed with them
     std::uint64_t m_figures_ms = 0;
     /// The status line under the mouse, worked out when the mouse moves or 10 times a second
     /// (FB-1: it picks the unit under the mouse).

@@ -1678,6 +1678,7 @@ void MapViewer::render() {
         m_tool_status.clear();
         m_tool_short_of_wood = false;
         m_pending_bill.reset();
+        m_pending_city.reset();
         m_tile_marks.clear();
         layers.tile_marks = &m_tile_marks;
         m_sprite_tints.colour = kBlueprintTint;
@@ -1717,6 +1718,9 @@ void MapViewer::render() {
                     const sim::BuildPlan plan = blueprint ? sim::plan_blueprints(m_state->world, m_buildings, *order)
                                                           : sim::plan_build(m_state->world, m_buildings, *order);
                     m_pending_bill = plan.shown;
+                    if (plan.city != sim::MapCell::kNoCity) {
+                        m_pending_city.emplace(order->island, plan.city);
+                    }
                     sim::IslandMap& map = m_state->world.island(order->island).map;
                     // A field or forest being dragged (History Edition): of a field, the tiles it can
                     // take hatched on the ground, with no crops or trees on them; of a forest, its
@@ -2978,17 +2982,25 @@ Hud::Resources MapViewer::resources() const {
     } else if (m_state->simulation.speed() != 1) {
         r.speed = ui::tr("hud.speed", {std::to_string(m_state->simulation.speed())});
     }
-    // The city on the tile under the mouse.
-    const auto tile = m_input->tile_at_mouse();
-    if (!tile || tile->x >= m_state->world.width() || tile->y >= m_state->world.height()) {
-        return r;
+    // The city a pending build order builds in, else the city on the tile under the mouse.
+    std::uint16_t island_index = 0;
+    std::uint8_t city_index = sim::MapCell::kNoCity;
+    if (m_pending_city) {
+        std::tie(island_index, city_index) = *m_pending_city;
+    } else {
+        const auto tile = m_input->tile_at_mouse();
+        if (!tile || tile->x >= m_state->world.width() || tile->y >= m_state->world.height()) {
+            return r;
+        }
+        const sim::World::Cell& cell = m_state->world.cell(tile->x, tile->y);
+        if (cell.island == sim::World::kSea) {
+            return r;
+        }
+        island_index = cell.island;
+        city_index = m_state->world.islands()[cell.island].map.top(cell.local_x, cell.local_y).city;
     }
-    const sim::World::Cell& cell = m_state->world.cell(tile->x, tile->y);
-    if (cell.island == sim::World::kSea) {
-        return r;
-    }
-    const sim::WorldIsland& island = m_state->world.islands()[cell.island];
-    const sim::City* city = m_state->world.city(cell.island, island.map.top(cell.local_x, cell.local_y).city);
+    const sim::WorldIsland& island = m_state->world.islands()[island_index];
+    const sim::City* city = m_state->world.city(island_index, city_index);
     // A spectator (no player of its own) sees every city, as in the city list.
     if (city == nullptr || (m_local_player != sim::kNoPlayer && !island.discovered_by(m_local_player))) {
         return r;
@@ -4960,6 +4972,9 @@ void MapViewer::preview_move(const BuildTool::Spot& spot,
     }
     const sim::PlannedBuild& item = plan.items[0];
     m_pending_bill = pay ? plan.shown : sim::BuildBill{};
+    if (plan.city != sim::MapCell::kNoCity) {
+        m_pending_city.emplace(order->island, plan.city);
+    }
     // The building leaves its old place, which shows its ground.
     sim::IslandMap& map = world.island(order->island).map;
     for (std::uint32_t j = 0; j < piece.height; ++j) {
