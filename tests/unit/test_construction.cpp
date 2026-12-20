@@ -1181,6 +1181,22 @@ TEST_CASE("construction: the castle limit holds anywhere in an order, not only f
     CHECK(island.world.players()[0].castles_built == 1);
 }
 
+TEST_CASE("construction: the build preview knows the piers a new Kontor lays, not an upgraded one's") {
+    Island island;
+    const assets::BuildingType* kontor = island.buildings.by_id(kKontor);
+    REQUIRE(kontor != nullptr);
+    // Turned to the beach on its left (rotation 2), as founding turns it.
+    const std::vector<sim::TilePos> piers =
+        sim::kontor_pier_tiles(island.world, island.buildings, 0, *kontor, 5, 10, 2, sim::MapCell::kNoCity);
+    CHECK(piers == std::vector<sim::TilePos>({{4, 10}, {4, 11}, {4, 12}}));
+    island.found();
+    for (const sim::TilePos& t : piers) {
+        CHECK(island.at(t.x, t.y)->id == 21073);
+    }
+    // Where a Kontor stands already, building it again (a step up) lays none.
+    CHECK(sim::kontor_pier_tiles(island.world, island.buildings, 0, *kontor, 5, 10, 2, island.city_at(5, 10)).empty());
+}
+
 TEST_CASE("construction: walls and towers on the beach, piers in front of a new Kontor") {
     Island island;
     island.found();

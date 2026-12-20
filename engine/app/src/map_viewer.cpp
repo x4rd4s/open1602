@@ -1730,6 +1730,7 @@ void MapViewer::render() {
                     // A tile of the item that carries trees or a crop shows bare meadow, as once
                     // cleared (put back after drawing like the rest).
                     const assets::BuildingType* meadow = m_buildings.by_id(assets::id::kMeadow);
+                    const assets::BuildingType* pier = m_buildings.by_id(assets::id::kPier);
                     const auto clear_plants = [&](const sim::BuildOrder& o, const sim::PlannedBuild& item) {
                         if (meadow == nullptr) {
                             return;
@@ -1852,7 +1853,25 @@ void MapViewer::render() {
                             ripe != nullptr && item.type->kind != sim::kind::kForest) {
                             shown = ripe;
                         }
+                        // A new Kontor shows the piers it lays with it, before it covers the tiles.
+                        const std::vector<sim::TilePos> piers =
+                            sim::kontor_pier_tiles(m_state->world, m_buildings, order->island, *item.type, item.x,
+                                                   item.y, item.rotation, at.city);
                         (void)map.build(*shown, item.x, item.y, item.rotation, 0, at.owner, at.city);
+                        if (pier != nullptr) {
+                            for (const sim::TilePos& t : piers) {
+                                const auto ux = static_cast<std::uint32_t>(t.x);
+                                const auto uy = static_cast<std::uint32_t>(t.y);
+                                const sim::MapCell cell = map.top(ux, uy);
+                                saved.push_back(Saved{order->island, ux, uy, cell});
+                                if (blueprint) {
+                                    tint(order->island, ux, uy);
+                                } else {
+                                    checker(order->island, ux, uy);
+                                }
+                                (void)map.build(*pier, t.x, t.y, item.rotation, 0, cell.owner, cell.city);
+                            }
+                        }
                         if (shown->kreuz_base > 0) {
                             fitted.push_back({item.x, item.y});
                         }

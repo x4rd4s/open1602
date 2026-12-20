@@ -1575,6 +1575,48 @@ std::uint8_t covering_city(const World& world, std::uint16_t island, std::uint8_
 }
 
 /// Changes of one island in the order of the original.
+/// The line of tiles in front of the long side of a Kontor (the coast its rotation was chosen
+/// for), on the map. A further Kontor (Rules::more_kontors) leaves the tiles of other cities alone.
+std::vector<TilePos> pier_line(const World& world, const assets::BuildingTable& buildings, std::uint16_t island,
+                               const assets::BuildingType& b, const Footprint& f, std::uint8_t rotation,
+                               std::uint8_t city) {
+    const bool further = besides_first_kontor(world, buildings, island, city, {f.x, f.y});
+    const IslandMap& m = world.islands()[island].map;
+    const auto lng = static_cast<std::int32_t>(std::max(b.size_x, b.size_y));
+    std::vector<TilePos> tiles;
+    for (std::int32_t i = 0; i < lng; ++i) {
+        std::int32_t tx = 0;
+        std::int32_t ty = 0;
+        switch (rotation & 3U) {
+            case 0:
+                tx = f.x + static_cast<std::int32_t>(f.w);
+                ty = f.y + i;
+                break;
+            case 1:
+                tx = f.x + i;
+                ty = f.y + static_cast<std::int32_t>(f.h);
+                break;
+            case 2:
+                tx = f.x - 1;
+                ty = f.y + i;
+                break;
+            default:
+                tx = f.x + i;
+                ty = f.y - 1;
+                break;
+        }
+        if (!m.contains(tx, ty)) {
+            continue;
+        }
+        const MapCell cell = m.top(static_cast<std::uint32_t>(tx), static_cast<std::uint32_t>(ty));
+        if (further && cell.city != MapCell::kNoCity && cell.city != city) {
+            continue;
+        }
+        tiles.push_back({tx, ty});
+    }
+    return tiles;
+}
+
 class Builder {
 public:
     Builder(World& world, const assets::BuildingTable& buildings, std::uint16_t island,
@@ -1814,47 +1856,17 @@ public:
         }
     }
 
-    /// The line of tiles in front of the long side of a Kontor (the coast its rotation was chosen
-    /// for) becomes pier, turned like the Kontor; the tiles keep their city. A further Kontor
-    /// (Rules::more_kontors) leaves the tiles of other cities alone.
+    /// Lays the piers of a new Kontor (kontor_pier_tiles), turned like it; the tiles keep their city.
     void lay_piers(const assets::BuildingType& b, const Footprint& f, std::uint8_t rotation, std::uint8_t city) {
-        const bool further = besides_first_kontor(m_world, m_buildings, m_island, city, {f.x, f.y});
         const assets::BuildingType* pier = first_of_kind(kind::kPier);
         if (pier == nullptr) {
             return;
         }
         IslandMap& m = map();
-        const auto lng = static_cast<std::int32_t>(std::max(b.size_x, b.size_y));
-        for (std::int32_t i = 0; i < lng; ++i) {
-            std::int32_t tx = 0;
-            std::int32_t ty = 0;
-            switch (rotation & 3U) {
-                case 0:
-                    tx = f.x + static_cast<std::int32_t>(f.w);
-                    ty = f.y + i;
-                    break;
-                case 1:
-                    tx = f.x + i;
-                    ty = f.y + static_cast<std::int32_t>(f.h);
-                    break;
-                case 2:
-                    tx = f.x - 1;
-                    ty = f.y + i;
-                    break;
-                default:
-                    tx = f.x + i;
-                    ty = f.y - 1;
-                    break;
-            }
-            if (!m.contains(tx, ty)) {
-                continue;
-            }
-            const MapCell cell = m.top(static_cast<std::uint32_t>(tx), static_cast<std::uint32_t>(ty));
-            if (further && cell.city != MapCell::kNoCity && cell.city != city) {
-                continue;
-            }
-            (void)m.build(*pier, tx, ty, rotation, 0, cell.owner, cell.city);
-            fit_around(Footprint{tx, ty, 1, 1});
+        for (const TilePos& t : pier_line(m_world, m_buildings, m_island, b, f, rotation, city)) {
+            const MapCell cell = m.top(static_cast<std::uint32_t>(t.x), static_cast<std::uint32_t>(t.y));
+            (void)m.build(*pier, t.x, t.y, rotation, 0, cell.owner, cell.city);
+            fit_around(Footprint{t.x, t.y, 1, 1});
         }
     }
 
@@ -2588,6 +2600,16 @@ void place_tiles(World& world, const assets::BuildingTable& buildings, std::uint
     const Variant v = beach_variant(buildings, map, type, x, y, rotation);
     Builder builder(world, buildings, island, nullptr);
     builder.write(*v.type, x, y, v.rotation, 0, city);
+}
+
+std::vector<TilePos> kontor_pier_tiles(const World& world, const assets::BuildingTable& buildings, std::uint16_t island,
+                                       const assets::BuildingType& type, std::int32_t x, std::int32_t y,
+                                       std::uint8_t rotation, std::uint8_t city) {
+    if (island >= world.islands().size() || !type.coastal ||
+        kind_at(world.islands()[island].map, buildings, x, y) == type.kind) {
+        return {};
+    }
+    return pier_line(world, buildings, island, type, footprint_of(type, x, y, rotation), rotation, city);
 }
 
 void fit_connection(World& world, const assets::BuildingTable& buildings, std::uint16_t island, std::int32_t x,
