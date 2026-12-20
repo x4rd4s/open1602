@@ -78,6 +78,8 @@ public:
     void set_style(const ui::FormStyle& style) { m_form.set_style(style); }
     void set_scale(double scale) { m_form.set_scale(scale); }
     [[nodiscard]] double scale() const noexcept { return m_form.scale(); }
+    /// The window opens again: the button the mouse was on when it closed is no longer highlighted.
+    void opened() noexcept { m_form.forget_mouse(); }
 
     /// Everything to draw, relative to the window's top left.
     [[nodiscard]] std::vector<ui::DrawItem> draw(const DisplayModel& model,

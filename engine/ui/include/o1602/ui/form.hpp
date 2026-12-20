@@ -86,6 +86,11 @@ public:
     void clear() { m_widgets.clear(); }
     /// Forgets the button held: its release clicks nothing (the widgets changed beneath it).
     void cancel_press() noexcept { m_pressed.reset(); }
+    /// Forgets the mouse altogether (the window opens again): no button held or highlighted until it moves.
+    void forget_mouse() noexcept {
+        m_pressed.reset();
+        m_hovered.reset();
+    }
 
     /// A framed background.
     void panel(Rect r);

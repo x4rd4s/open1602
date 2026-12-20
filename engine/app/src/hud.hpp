@@ -425,6 +425,9 @@ public:
         m_display_model = std::move(model);
         m_keys_open = false;
         m_display_open = m_display != nullptr;
+        if (m_display_open) {
+            m_display->opened();
+        }
         m_goods_open = m_goods_open && !m_display_open;
         m_display_changed = false;
     }

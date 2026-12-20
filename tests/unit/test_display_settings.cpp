@@ -469,3 +469,27 @@ TEST_CASE("display menu: over a game the row of save, load and quit") {
     CHECK(click(Menu::kWidth / 2, row) == Menu::Result::None);
     CHECK(click(100, row) == Menu::Result::Save);
 }
+
+TEST_CASE("display menu: opened again, no button stays highlighted") {
+    ui::set_language(ui::kFallbackLanguage);
+    using Menu = app::DisplayMenu;
+    ui::FormStyle style;
+    style.hover = 200;  // its own colour (by default all grounds are alike)
+    Menu menu(style);
+    menu.set_scale(1.0);
+    app::DisplayModel model;
+    model.in_game = true;
+    const std::int32_t row = Menu::height(model) - 54 - Menu::kGameRowH + 20;
+    const auto hover_fills = [&] {
+        std::size_t n = 0;
+        for (const ui::DrawItem& item : menu.draw(model, {})) {
+            n += item.kind == ui::DrawItem::Kind::Fill && item.colour == style.hover ? 1 : 0;
+        }
+        return n;
+    };
+    const std::size_t resting = hover_fills();
+    (void)menu.mouse(100, row, false, model);  // the mouse moves onto "Save game"
+    CHECK(hover_fills() > resting);
+    menu.opened();
+    CHECK(hover_fills() == resting);
+}
