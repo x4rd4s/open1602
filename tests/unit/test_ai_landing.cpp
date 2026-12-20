@@ -3056,3 +3056,49 @@ TEST_CASE("ai defense: after peace a ship shelling an outpost is free for freigh
     CHECK(mission_after(false) == 3);  // at war it shells on
     CHECK(mission_after(true) == 0);
 }
+
+TEST_CASE("ai defense: troops for a colony leave home's own defence behind when they board") {
+    // Six soldiers at home's Kontor and a ship with four free holds on its way to a colony
+    // (mission 1). Without enemies at home four go aboard; with two enemy soldiers on home's island
+    // home keeps three of them (a quarter more, plus one), so only three go.
+    const auto boarding = [](bool home_threat) {
+        Coast a;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        a.build(kKontor, 2, 14, kComputer, 1);
+        for (std::int32_t k = 0; k < 6; ++k) {
+            a.add(kComputer, 2 * (10 + 26) + k, 2 * (10 + 20), 0);
+        }
+        if (home_threat) {
+            a.add(kHuman, 2 * (10 + 5), 2 * (10 + 25), 0);
+            a.add(kHuman, 2 * (10 + 6), 2 * (10 + 25), 0);
+        }
+        sim::Ship ship = sim::make_ship("Ship", 41, 15, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        ship.cannons = 4;
+        ship.order = sim::Target::position(41, 15);
+        a.world.add_ship(ship);
+        const std::uint32_t id = a.world.ships().back().id;
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        sim::ai::ShipNote n;
+        n.id = id;
+        n.mission = 1;
+        n.counter = 10;
+        n.param = (1U << 8) | 1U;  // the colony, city 1 on island 1
+        p.ships.push_back(n);
+        engine.run_missions(p);
+        return std::ranges::count_if(a.world.soldiers(), [&](const sim::Soldier& o) {
+            return o.owner == kComputer && o.target.kind == sim::Target::Kind::Ship && o.target.ship == id;
+        });
+    };
+    CHECK(boarding(false) == 4);
+    CHECK(boarding(true) == 3);
+}

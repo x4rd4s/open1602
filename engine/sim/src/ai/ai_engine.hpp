@@ -1904,6 +1904,11 @@ private:
     void raid_outpost(AiPlayer& p, const City& t);
     void target_scan(AiPlayer& p);
     [[nodiscard]] std::vector<PlayerId> island_enemies(const AiPlayer& a, std::uint16_t island) const;
+    /// Open1602: the enemy soldiers (island_enemies) standing on `island`.
+    [[nodiscard]] std::uint32_t island_threat(const AiPlayer& p, std::uint16_t island) const;
+    /// Open1602: the soldiers home keeps at its Kontor against the enemies on its own island when
+    /// it sends troops to a colony: a quarter more than they are, plus one.
+    [[nodiscard]] std::uint32_t home_keeps(const AiPlayer& p, const City& home) const;
     void peacetime_orders(AiPlayer& a, std::uint16_t island);
     bool attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<PlayerId>& enemies);
     /// Open1602: the island tiles the soldiers can walk to from where they stand (closed gates of

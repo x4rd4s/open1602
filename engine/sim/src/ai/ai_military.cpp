@@ -1067,24 +1067,10 @@ void Engine::recruit(AiPlayer& p) {
     if (home_c != nullptr && home_c != c && !classic()) {
         // Open1602: a colony with enemy soldiers on its island and fewer of its own than they have
         // gets troops from home at once; the original sends them only by the size of its army.
-        const auto threat_on = [&](std::uint16_t island) {
-            std::uint32_t n = 0;
-            const std::vector<PlayerId> enemies = island_enemies(p, island);
-            for (const Soldier& o : m_world.soldiers()) {
-                n += o.island == island && !o.away() &&
-                             std::find(enemies.begin(), enemies.end(), o.owner) != enemies.end()
-                         ? 1U
-                         : 0U;
-            }
-            return n;
-        };
-        const std::uint32_t threat = threat_on(c->island);
-        // Open1602: home keeps a quarter more than the enemy soldiers on its own
-        // island besides the four that go, so that a second landing does not find it stripped.
-        const std::uint32_t home_threat = threat != 0 ? threat_on(home_c->island) : 0;
-        const std::uint32_t home_keeps = home_threat != 0 ? home_threat + home_threat / 4 + 1 : 0;
-        if (threat != 0 && k < threat + threat / 4 + 1 &&
-            soldiers_near(p.player, *home_c, 8, 16).size() >= 4 + home_keeps) {
+        const std::uint32_t threat = island_threat(p, c->island);
+        // Open1602: home keeps its own defence (home_keeps) besides the four that go.
+        const std::uint32_t keeps = threat != 0 ? home_keeps(p, *home_c) : 0;
+        if (threat != 0 && k < threat + threat / 4 + 1 && soldiers_near(p.player, *home_c, 8, 16).size() >= 4 + keeps) {
             if (Ship* ship = best_armed_ship(p, Target::city_of(home_c->island, home_c->index), 1)) {
                 ship_send(p, *ship, Target::city_of(home_c->island, home_c->index), 1, city_param(*c));
                 return;
@@ -1381,11 +1367,20 @@ void Engine::missions(AiPlayer& p) {
             case 1: {
                 // Troops at home for a colony.
                 const City* home = home_city(p);
-                if (home != nullptr && soldiers_aboard(*s) < 2 && n.counter != 0 && free_holds(*s) != 0) {
+                std::uint32_t room = free_holds(*s);
+                if (rivals() && home != nullptr) {
+                    // Open1602: only the soldiers beyond home's own defence (home_keeps) go aboard,
+                    // counted again at each boarding, as more enemies may have landed at home.
+                    if (const std::uint32_t keeps = home_keeps(p, *home); keeps != 0) {
+                        const std::size_t near = boarders(p, *home).size();
+                        room = std::min(room, near > keeps ? static_cast<std::uint32_t>(near - keeps) : 0U);
+                    }
+                }
+                if (home != nullptr && soldiers_aboard(*s) < 2 && n.counter != 0 && room != 0) {
                     if (rivals() && move_to_board(p, *s, n, *home)) {
                         break;
                     }
-                    board(p, *s, *home, free_holds(*s));
+                    board(p, *s, *home, room);
                     --n.counter;
                     break;
                 }
@@ -3370,6 +3365,21 @@ bool Engine::raid_strong(std::size_t party, std::size_t needs) noexcept {
     // Enough to storm the towers with a quarter to spare, as an attack's convoy is sized
     // (needs + needs / 4); SIZE_MAX: the party does the towers no harm.
     return needs != SIZE_MAX && party > 0 && party >= needs + needs / 4;
+}
+
+std::uint32_t Engine::island_threat(const AiPlayer& p, std::uint16_t island) const {
+    std::uint32_t n = 0;
+    const std::vector<PlayerId> enemies = island_enemies(p, island);
+    for (const Soldier& o : m_world.soldiers()) {
+        n += o.island == island && !o.away() && std::ranges::find(enemies, o.owner) != enemies.end() ? 1U : 0U;
+    }
+    return n;
+}
+
+std::uint32_t Engine::home_keeps(const AiPlayer& p, const City& home) const {
+    // A quarter more than the enemy soldiers on home's island, plus one; none without enemies there.
+    const std::uint32_t threat = island_threat(p, home.island);
+    return threat != 0 ? threat + threat / 4 + 1 : 0;
 }
 
 std::vector<PlayerId> Engine::island_enemies(const AiPlayer& a, std::uint16_t island) const {
