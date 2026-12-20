@@ -2385,6 +2385,12 @@ bool Engine::want_colony(AiPlayer& p, std::uint8_t mode, bool force, bool food) 
             return refuse("no colony plan");
         }
     }
+    // Open1602: an improved computer's colony asked for the bricks load takes food when the bricks
+    // are short; colony_plan keeps the ship for either load, and a home city that never held a full
+    // load of bricks called and released it for hours.
+    if (!classic() && !food && !colony_load_in_stock(p, false)) {
+        food = true;
+    }
     const std::uint32_t ship = colony_ship_candidate(p);
     if (ship == 0) {
         cancel_colony_load(p, "no ship", true);

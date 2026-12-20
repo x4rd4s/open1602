@@ -573,6 +573,16 @@ int cmd_bench(const Args& args) {
             world->set_saved_rules(r);
         }
         simulation.emplace(*world, *buildings, *figures);
+        // Resume before even --reload-at 0, without advancing the simulation by a tick.
+        if (simulation->paused()) {
+            if (!simulation->execute(sim::GameSpeedOrder{sim::kNoPlayer, sim::GameSpeedOrder::Op::Resume}).accepted) {
+                return fail(
+                    annokit::core::make_error(annokit::core::ErrorCode::Unsupported, "cannot resume paused savegame"));
+            }
+            if (run == 0) {
+                std::printf("bench: resumed paused savegame\n");
+            }
+        }
         // A measurement's phase (tools/measure): the computers' first steps a few steps later.
         if (const auto phase = args.number("--ai-phase")) {
             simulation->computers().delay_first_step(static_cast<std::uint32_t>(*phase));
