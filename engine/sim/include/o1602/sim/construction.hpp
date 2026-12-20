@@ -369,6 +369,13 @@ MoveResult execute_move(World& world, const assets::BuildingTable& buildings, co
 void place_tiles(World& world, const assets::BuildingTable& buildings, std::uint16_t island,
                  const assets::BuildingType& type, std::int32_t x, std::int32_t y, std::uint8_t rotation);
 
+/// The tiles a Kontor of `type` built at (x, y) in city `city` lays its piers on, as place_tiles
+/// does: none for another building or a Kontor upgraded where it stands. For the build preview.
+[[nodiscard]] std::vector<TilePos> kontor_pier_tiles(const World& world, const assets::BuildingTable& buildings,
+                                                     std::uint16_t island, const assets::BuildingType& type,
+                                                     std::int32_t x, std::int32_t y, std::uint8_t rotation,
+                                                     std::uint8_t city);
+
 /// Fits the road, wall or bridge tile at (x, y) to its neighbours, as building does; only that
 /// tile changes. For the preview of a building tool (place_tiles fits the neighbours too).
 void fit_connection(World& world, const assets::BuildingTable& buildings, std::uint16_t island, std::int32_t x,
