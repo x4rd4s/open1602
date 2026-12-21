@@ -821,6 +821,9 @@ public:
     /// computers: not a tower, nor an iron mine or a doctor whose search failed through (a doctor
     /// fails through after a house pulled down for it could not take it, doctor_swap).
     [[nodiscard]] static bool road_resets(bool improved, std::size_t slot, std::uint16_t fail_level) noexcept;
+    /// Whether the ore in store (stock, 1/32 t) holds the iron mine back: only the original's
+    /// computers wait while it reaches limit.
+    [[nodiscard]] static bool ore_in_store_waits(bool improved, std::uint32_t stock, std::uint32_t limit) noexcept;
     /// Improved computers: whether its cities lack a crop's good for a war: used beyond what they
     /// make (`short_of`), none of its islands grows a crop for it (`grown`, crop_available), and a
     /// city that uses it has none (`dry`).

@@ -352,6 +352,14 @@ TEST_CASE("ai doctor: a long road does not open the doctor again after a house w
     CHECK(Engine::road_resets(false, sim::ai::kSlotWoodTower, 0));
 }
 
+TEST_CASE("ai iron mine: ore bought into store does not hold an improved computer's mine back") {
+    // Issue 983: a rich computer bought ore and iron for ever and never mined its own vein.
+    constexpr std::uint32_t kTon = assets::kStockUnitsPerTon;
+    CHECK(!Engine::ore_in_store_waits(true, 30 * kTon, 8 * kTon));
+    CHECK(Engine::ore_in_store_waits(false, 8 * kTon, 8 * kTon));  // the original waits
+    CHECK(!Engine::ore_in_store_waits(false, 8 * kTon - 1, 8 * kTon));
+}
+
 TEST_CASE("ai stage: citizens move on with an income, without the gold in store") {
     // f39 o4-707-p0 P1: a poor computer never held the gold and waited 3.6 hours at stage citizens.
     CHECK(Engine::citizens_rise(true, true, false));
