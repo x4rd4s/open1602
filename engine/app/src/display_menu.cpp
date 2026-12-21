@@ -5,7 +5,6 @@
 #include <cmath>
 #include <string>
 #include <string_view>
-#include <utility>
 
 #include "o1602/ui/localization.hpp"
 
@@ -347,7 +346,7 @@ bool DisplayMenu::choose(DisplayModel& model, Item item, bool forward) {
             return true;
         case Item::MusicVolume:
         case Item::EffectVolume: {
-            std::int32_t& volume = *volume_of(model, item);
+            std::int32_t& volume = item == Item::MusicVolume ? model.audio.music_volume : model.audio.effect_volume;
             const std::int32_t percent = volume_percent(volume) + (forward ? kVolumeStep : -kVolumeStep);
             const std::int32_t next = volume_at(percent / 100.0);
             const bool changed = next != volume;
@@ -372,7 +371,9 @@ DisplayMenu::Result DisplayMenu::mouse(std::int32_t x, std::int32_t y, bool down
         // A volume is heard while its slider is dragged.
         for (const Item item : {Item::MusicVolume, Item::EffectVolume}) {
             const auto at = m_form.sliding(kItem + static_cast<Id>(item));
-            if (at && std::exchange(*volume_of(model, item), volume_at(*at)) != volume_at(*at)) {
+            std::int32_t* volume = volume_of(model, item);
+            if (at && volume != nullptr && *volume != volume_at(*at)) {
+                *volume = volume_at(*at);
                 return Result::AudioHeld;
             }
         }
