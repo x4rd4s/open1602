@@ -1103,6 +1103,34 @@ void SeasonSource::colour_forest(std::uint32_t i, std::vector<std::uint8_t>& rgb
         ground = around(grass, rgba, width, height, 3U);
     }
     const auto tone = static_cast<LeafTone>(i < m_tones.size() ? m_tones[i] : 0U);
+    // The crown: all above the diamond and what joins it down to the diamond's middle, but the open
+    // meadow, so a big crown turns also where it hangs down over the diamond.
+    std::vector<std::uint8_t> tree;
+    if (!ground.empty() && tone != LeafTone::Green) {
+        tree.assign(n, 0);
+        const float half = static_cast<float>(width) / 2.0F;
+        const float centre = static_cast<float>(height) - half / 2.0F;
+        const auto row = [&](std::size_t q) { return static_cast<float>(q / width) + 0.5F; };
+        std::vector<std::size_t> stack;
+        for (std::size_t p = 0; p < n && row(p) < centre - half / 2.0F; ++p) {
+            if (rgba[p * 4 + 3] != 0) {
+                tree[p] = 1;
+                stack.push_back(p);
+            }
+        }
+        while (!stack.empty()) {
+            const std::size_t p = stack.back();
+            stack.pop_back();
+            const std::size_t x = p % width;
+            for (const std::size_t q : {x > 0 ? p - 1 : n, x + 1 < width ? p + 1 : n, p + width < n ? p + width : n}) {
+                if (q < n && tree[q] == 0 && rgba[q * 4 + 3] != 0 && row(q) < centre &&
+                    !(grass[q] > 0.0F && ground[q] >= 0.6F)) {
+                    tree[q] = 1;
+                    stack.push_back(q);
+                }
+            }
+        }
+    }
     for (std::size_t p = 0; p * 4 + 3 < rgba.size(); ++p) {
         const assets::Rgba c{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], rgba[p * 4 + 3]};
         bool floor = !ground.empty() && grass[p] > 0.0F && ground[p] >= 0.8F;
@@ -1118,7 +1146,7 @@ void SeasonSource::colour_forest(std::uint32_t i, std::vector<std::uint8_t>& rgb
                                    1.0F + 3.0F / half;  // twigs over its edge too
             // The meadow's grass colours from the diamond's top quarter, the crown's own down to its middle.
             const float cut = !grass.empty() && grass[p] > 0.0F ? centre - half / 4.0F : centre;
-            crown = on_ground ? std::clamp((cut - y) / 3.0F, 0.0F, 1.0F) : 1.0F;
+            crown = on_ground && (tree.empty() || tree[p] == 0) ? std::clamp((cut - y) / 3.0F, 0.0F, 1.0F) : 1.0F;
             floor = floor && on_ground;
         }
         const assets::Rgba out = floor ? autumn_grass(c) : autumn_leaf(c, tone, crown);

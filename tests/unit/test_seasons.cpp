@@ -355,6 +355,43 @@ TEST_CASE("seasons: in autumn a patch of the grass's colours high in a crown tur
     CHECK(at(6, 18).g > at(6, 18).r);     // the ground on the diamond green
 }
 
+TEST_CASE("seasons: in autumn a big crown turns also where it hangs down over the diamond") {
+    // 0: a meadow; 1: a forest tile 24 x 30 (its diamond from row 18, its middle row 24): a crown of
+    // leaves mixed with grass-coloured ones, hanging down to row 22 in the middle (columns 6 .. 17), grass around it.
+    struct Wood final : render::SpriteSource {
+        [[nodiscard]] std::uint32_t count() const override { return 2; }
+        void size(std::uint32_t i, std::uint32_t& w, std::uint32_t& h) const override {
+            w = i == 0 ? 12 : 24;
+            h = i == 0 ? 12 : 30;
+        }
+        bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
+            constexpr assets::Rgba kLeaf{50, 120, 30, 255};
+            rgba.clear();
+            for (int y = 0; y < (i == 0 ? 12 : 30); ++y) {
+                for (int x = 0; x < (i == 0 ? 12 : 24); ++x) {
+                    const bool crown = y < 18 || (y < 23 && x >= 6 && x < 18);
+                    const assets::Rgba c = i == 0 || !crown || (x + y) % 2 == 0 ? kGrass : kLeaf;
+                    rgba.insert(rgba.end(), {c.r, c.g, c.b, c.a});
+                }
+            }
+            return true;
+        }
+    };
+    const Wood wood;
+    const render::SeasonSource autumn(wood, render::Season::Autumn, {true, true}, {true, false}, {false, true}, 0, {},
+                                      {}, {0, static_cast<std::uint8_t>(render::LeafTone::Golden)});
+    std::vector<std::uint8_t> rgba;
+    REQUIRE(autumn.pixels(1, rgba));
+    const auto at = [&](int x, int y) {
+        const auto p = static_cast<std::size_t>((y * 24 + x) * 4);
+        return assets::Rgba{rgba[p], rgba[p + 1], rgba[p + 2], 255};
+    };
+    CHECK(at(12, 20).r > at(12, 20).b + 40);  // a grass-coloured leaf low in the hanging crown golden
+    CHECK(at(13, 20).r > at(13, 20).b + 40);  // and a leaf beside it
+    CHECK(at(3, 26).g > at(3, 26).r);         // the ground beside the crown green
+    CHECK(at(12, 28).g > at(12, 28).r);       // and below it
+}
+
 TEST_CASE("seasons: in autumn only a few grown broadleaf kinds of the northern forest turn") {
     const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
     std::string cod = "Objekt: HAUS\n";
