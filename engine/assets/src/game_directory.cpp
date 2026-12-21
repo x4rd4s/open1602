@@ -452,7 +452,44 @@ std::string GameDirectory::clean_path_text(std::string_view text) {
     return std::string(text);
 }
 
+annokit::core::Status GameDirectory::use_language_installation(const fs::path& folder) {
+    if (!annokit::core::find_case_insensitive(folder, "Text.cod")) {
+        return make_error(ErrorCode::NotFound,
+                          annokit::core::path_to_utf8(folder) + " has no Text.cod, so it holds no language");
+    }
+    m_language = folder;
+    return annokit::core::Ok{};
+}
+
+bool GameDirectory::is_language_file(std::string_view relative) {
+    std::string path = lower_ascii(relative);
+    std::replace(path.begin(), path.end(), '\\', '/');
+    if (path == "text.cod" || path == "editor.cod" || path.starts_with("speech8/") || path.starts_with("videosmk/")) {
+        return true;
+    }
+    if (path.starts_with("samples/")) {
+        const std::string_view name = std::string_view(path).substr(8);
+        return name.starts_with("sdt") || name.starts_with("shp");  // the soldiers' and ships' voices
+    }
+    if (!path.starts_with("toolgfx/")) {
+        return false;
+    }
+    const std::string_view name = std::string_view(path).substr(8);
+    if (name.ends_with(".zei")) {
+        return true;  // the fonts: another language may have other letters
+    }
+    constexpr std::array<std::string_view, 9> kArt = {"start.bsh",  "start6.bsh",  "start8.bsh",
+                                                      "tools.bsh",  "tools6.bsh",  "tools8.bsh",
+                                                      "editor.bsh", "editor6.bsh", "editor8.bsh"};
+    return std::find(kArt.begin(), kArt.end(), name) != kArt.end();
+}
+
 std::optional<fs::path> GameDirectory::resolve(std::string_view relative) const {
+    if (!m_language.empty() && is_language_file(relative)) {
+        if (auto path = annokit::core::find_case_insensitive(m_language, relative)) {
+            return path;
+        }
+    }
     if (!m_localized.empty()) {
         if (auto path = annokit::core::find_case_insensitive(m_localized, relative)) {
             return path;

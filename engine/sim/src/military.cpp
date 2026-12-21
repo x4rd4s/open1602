@@ -2,8 +2,11 @@
 #include "o1602/sim/military.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <unordered_set>
 #include <vector>
+
+#include "annokit/core/file.hpp"
 
 #include "o1602/sim/game_data.hpp"
 #include "o1602/sim/logistics.hpp"
@@ -202,6 +205,12 @@ bool Military::declare_war_by_attack(PlayerId self, const Target& target) {
     }
     m_world->diplomacy().set_peace(*m_world, self, other, Treaty::None, m_world->time_ms());
     m_events.push_back(MilitaryEvent{MilitaryEvent::Kind::WarDeclared, {}, target, self, other});
+    // The computers' trace (O1602_AI_LOG) names every war, also one an attack starts; it only writes.
+    static const bool logging = annokit::core::environment_variable("O1602_AI_LOG").has_value();
+    if (logging) {
+        std::fprintf(stderr, "[ai %u %llus] attack starts the war on player %u\n", self,
+                     static_cast<unsigned long long>(m_world->time_ms() / 1000), other);
+    }
     return true;
 }
 

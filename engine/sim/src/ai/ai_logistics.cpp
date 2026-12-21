@@ -143,6 +143,17 @@ void Engine::stop_ship(AiPlayer& p, Ship& s) {
     ShipOrder stop;
     stop.player = p.player;
     stop.ship = s.id;
+    // Open1602: an improved computer's damaged ship does not stop beside a danger (danger_near) to
+    // wait for the yard's call: it turns for the yard, or the home Kontor. Two armed trade ships
+    // that ended their fleet defense damaged sank there seconds later (naval bench, round 2).
+    if (rivals() && !healthy(s) &&
+        danger_near(p, {static_cast<std::int32_t>(s.x), static_cast<std::int32_t>(s.y)}) != 0) {
+        if (p.yard_valid) {
+            stop.target = Target::building(p.yard_island, p.yard_x, p.yard_y);
+        } else if (const City* home = home_city(p)) {
+            stop.target = Target::city_of(home->island, home->index);
+        }
+    }
     execute(stop);
     ShipNote& n = note(p, s.id);
     n.patrol = false;
@@ -697,6 +708,16 @@ Ship* Engine::pick_logistics_ship(AiPlayer& p, bool healthy) {
         }
         return s.cannons < best_cannons;
     };
+    // Open1602: an improved computer sends no ship past a danger near it or the home Kontor that it
+    // does not outgun (sails_safe); a stronger one goes, or the run waits.
+    const City* home = home_city(p);
+    std::uint32_t held = 0;  // ships passed over for it, told when no ship goes
+    const auto unsafe = [&](const Ship& s) {
+        // At the home Kontor it only unloads; a run out of it is weighed in supply_source.
+        const bool no = rivals() && home != nullptr && !ship_at_city(s, *home) && !sails_safe(p, s, city_point(*home));
+        held += no ? 1U : 0U;
+        return no;
+    };
     for (Ship* s : own_ships(p)) {
         ShipNote& n = note(p, s->id);
         if (!ship_idle(p, *s)) {
@@ -706,7 +727,7 @@ Ship* Engine::pick_logistics_ship(AiPlayer& p, bool healthy) {
             --n.cooldown;
             continue;
         }
-        if (healthy && health128(*s) <= kHealthy) {
+        if ((healthy && health128(*s) <= kHealthy) || unsafe(*s)) {
             continue;
         }
         if (fewer(*s)) {
@@ -722,7 +743,7 @@ Ship* Engine::pick_logistics_ship(AiPlayer& p, bool healthy) {
         const ShipNote& n = note(p, s->id);
         // Taking patrols while they sailed turned them into supply runs about twice as often as
         // in the original (62 against 33 new jobs in game10.gam over 31 minutes, 2026-10-27).
-        if (!n.patrol || ship_moving(*s) || !s->route.active || (healthy && health128(*s) <= kHealthy)) {
+        if (!n.patrol || ship_moving(*s) || !s->route.active || (healthy && health128(*s) <= kHealthy) || unsafe(*s)) {
             continue;
         }
         if (n.counter < best_counter) {
@@ -739,13 +760,16 @@ Ship* Engine::pick_logistics_ship(AiPlayer& p, bool healthy) {
     // 99 t of the tobacco its home city waited for.
     for (Ship* s : own_ships(p)) {
         const ShipNote& n = note(p, s->id);
-        if (!n.patrol || !s->route.active || (healthy && health128(*s) <= kHealthy)) {
+        if (!n.patrol || !s->route.active || (healthy && health128(*s) <= kHealthy) || unsafe(*s)) {
             continue;
         }
         if (fewer(*s)) {
             best = s;
             best_cannons = s->cannons;
         }
+    }
+    if (best == nullptr && held != 0) {
+        log(p, "supply waits: %u ships do not outgun a danger by them or off home", held);
     }
     return best;
 }
@@ -871,7 +895,7 @@ bool Engine::kontor_known(const AiPlayer& p, const City& c) const {
 }
 
 std::optional<std::size_t> Engine::supply_source(AiPlayer& p, std::uint16_t home_island, std::uint8_t w,
-                                                 std::uint16_t* price, const City* to) {
+                                                 std::uint16_t* price, const City* to, const Ship* ship) {
     // An own city on another island with goods to spare, else the cheapest Kontor
     // of a partner with a trade treaty.
     const auto& m = m_buildings.materials();
@@ -893,7 +917,8 @@ std::optional<std::size_t> Engine::supply_source(AiPlayer& p, std::uint16_t home
         std::uint16_t best_price = 1000;
         for (std::size_t i = 0; i < cities.size(); ++i) {
             const City& c = cities[i];
-            if (c.island == home_island) {
+            // Open1602: nor from a port with a danger the ship does not outgun (sails_safe).
+            if (c.island == home_island || (ship != nullptr && !sails_safe(p, *ship, city_point(c)))) {
                 continue;
             }
             if (c.owner == p.player) {
@@ -1480,7 +1505,7 @@ bool Engine::home_supply_route(AiPlayer& p, Ship& s, City& home) {
                 break;  // another city gets only what runs out there (the wares come most urgent first)
             }
             std::uint16_t price = 0;
-            const auto src = supply_source(p, home.island, w, &price, &home);
+            const auto src = supply_source(p, home.island, w, &price, &home, &s);
             if (!src) {
                 continue;
             }

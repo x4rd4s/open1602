@@ -50,6 +50,9 @@ struct AppSettings {
     std::string game_folder;
     /// The language of Open1602's own texts ("de", "en", ...); "auto": the installation's.
     std::string language = "auto";
+    /// A second installation (or a folder) whose language files are taken over the installation's
+    /// (GameDirectory::use_language_installation(), UTF-8); "" for none.
+    std::string language_folder;
     /// Whales, dolphins and krakens: on average one per screen of sea every this many seconds
     /// (the original: 5); 0 turns them off. Only the picture, the game does not depend on it.
     std::int32_t sea_creatures_every = 60;

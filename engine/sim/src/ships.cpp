@@ -3,11 +3,14 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <cstdlib>
 #include <functional>
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+#include "annokit/core/file.hpp"
 
 #include "o1602/sim/construction.hpp"
 #include "o1602/sim/logistics.hpp"
@@ -1066,6 +1069,15 @@ void Fleet::hit(std::uint32_t id, std::uint32_t damage, PlayerId attacker, bool 
 void Fleet::sink(Ship& ship, PlayerId attacker) {
     if (ship.sinking) {
         return;
+    }
+    // The computers' trace (O1602_AI_LOG) names each ship that goes down, what it was ordered to and
+    // who sank it; it only writes.
+    static const bool logging = annokit::core::environment_variable("O1602_AI_LOG").has_value();
+    if (logging) {
+        std::fprintf(
+            stderr, "[ai %u %llus] ship %u sinks: figure %u, %u cannons, at %u,%u, order %u/%u, by player %u\n",
+            ship.owner, static_cast<unsigned long long>(m_world->time_ms() / 1000), ship.id, ship.figure,
+            unsigned{ship.cannons}, ship.x, ship.y, static_cast<unsigned>(ship.order.kind), ship.order.ship, attacker);
     }
     // The ship stops, turns to the nearest odd heading and goes down.
     ship.sinking = true;

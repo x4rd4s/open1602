@@ -2581,8 +2581,8 @@ TEST_CASE("ai landing: surprise expedition against an active rival") {
         CHECK((p.ships.front().param >> 24) == kHuman);
         CHECK(a.world.diplomacy().relation(kComputer, kHuman).peace == sim::Treaty::Offered);
 
-        // The first landing is still on the shared island. With its market gone, the rival's
-        // Kontor stays off limits even after the review and rest, until a conquest takes up the war.
+        // The first landing is still on the shared island. With its market gone, the party left
+        // after the raid goes for the rival's Kontor (issue 979), and so does a conquest.
         REQUIRE(a.world.diplomacy().hostile(kComputer, kHuman));
         REQUIRE(p.strategy.war_target == sim::kNoPlayer);
         for (auto& pr : a.world.productions()) {
@@ -2596,7 +2596,7 @@ TEST_CASE("ai landing: surprise expedition against an active rival") {
                 return u.owner == kComputer && u.island == 1 && u.target.kind == sim::Target::Kind::Building;
             });
         };
-        CHECK(!targets_kontor());
+        CHECK(targets_kontor());
         p.strategy.war_target = kHuman;
         REQUIRE(!p.strategy.raid);
         CHECK(targets_kontor());
@@ -2859,9 +2859,9 @@ TEST_CASE("ai landing: an aggressor's war gold and conquest leave the gold kept 
     }
 }
 
-TEST_CASE("ai landing: an aggressor raids only markets on a shared island but can still defend it") {
-    // The rival declared war: its outpost (a Kontor alone) on the aggressor's own island is fought
-    // as a conquest would; on another island the party left after a raid goes for markets only.
+TEST_CASE("ai landing: an aggressor's raid takes the markets first and the Kontor only once none stands") {
+    // A raid (or the party left after one) goes for a city's markets, not its Kontor; with no market
+    // standing it razes the Kontor too instead of sailing off (issue 979).
     const auto ordered = [](sim::PlayerRole role, bool home, sim::PlayerId raid = sim::kNoPlayer, bool market = false) {
         Coast a;
         a.world.player(kHuman)->role = role;
@@ -2891,19 +2891,18 @@ TEST_CASE("ai landing: an aggressor raids only markets on a shared island but ca
             if (u.owner != kComputer || u.target.kind != sim::Target::Kind::Building) {
                 return false;
             }
-            if (market) {
-                const auto& cell = a.world.island(island).map.top(u.target.x, u.target.y);
-                REQUIRE(a.buildings.by_sprite(cell.sprite) != nullptr);
-                CHECK(a.buildings.by_sprite(cell.sprite)->id == kMarket);
-            }
+            const auto& cell = a.world.island(island).map.top(u.target.x, u.target.y);
+            REQUIRE(a.buildings.by_sprite(cell.sprite) != nullptr);
+            CHECK(a.buildings.by_sprite(cell.sprite)->id == (market ? kMarket : kKontor));
             return true;
         });
     };
     for (const auto role : {sim::PlayerRole::Human, sim::PlayerRole::Computer}) {
         CHECK(ordered(role, true) > 0);
-        CHECK(ordered(role, false) == 0);
+        CHECK(ordered(role, false) > 0);  // the party left after a raid
+        CHECK(ordered(role, false, sim::kNoPlayer, true) > 0);
         CHECK(ordered(role, true, sim::PlayerId{2}) > 0);  // raiding someone else
-        CHECK(ordered(role, true, kHuman) == 0);
+        CHECK(ordered(role, true, kHuman) > 0);
         CHECK(ordered(role, true, kHuman, true) > 0);
     }
 }
@@ -3101,4 +3100,133 @@ TEST_CASE("ai defense: troops for a colony leave home's own defence behind when 
     };
     CHECK(boarding(false) == 4);
     CHECK(boarding(true) == 3);
+}
+
+namespace {
+
+/// Ship safety: the computer's Kontor on island 0, armed ships of both players (6 cannons, whole
+/// hull) placed with ship(), a war set with war(), then one logistics pass().
+struct SeaBoard {
+    Coast a;
+    sim::ai::AiPlayer p;
+
+    SeaBoard() {
+        a.figures = make_figures(true);
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 1;
+    }
+    std::uint32_t ship(sim::PlayerId owner, std::uint32_t x, std::uint32_t y) {
+        sim::Ship sh = sim::make_ship("Ship", x, y, kShipFigure, owner, 2);
+        sh.cargo.resize(4);
+        sh.cannons = 6;
+        sh.health = 50 * 32;
+        a.world.add_ship(sh);
+        const std::uint32_t id = a.world.ships().back().id;
+        if (owner == kComputer) {
+            p.ships.emplace_back().id = id;
+        }
+        return id;
+    }
+    /// `peace`: the treaty the computer holds towards the human (Offered: it offered peace after
+    /// its war, as end_war does).
+    void war(sim::Treaty peace = sim::Treaty::None) {
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        if (peace == sim::Treaty::Offered) {
+            REQUIRE(a.world.diplomacy().set_peace(a.world, kComputer, kHuman, sim::Treaty::Offered, a.world.time_ms()));
+        }
+    }
+    /// One logistics pass, or with `stop` only stop_ship on that ship.
+    void pass(std::uint32_t stop = 0) {
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        if (stop != 0) {
+            engine.stop_ship_for(p, *a.world.ship(stop));
+        } else {
+            engine.logistics_for(p);
+        }
+    }
+};
+
+}  // namespace
+
+TEST_CASE("ai ships: a ship sails goods home past an armed enemy at war only if it outguns it") {
+    // Naval bench (round 2): a warship on a supply run and an unarmed one taking soldiers home were
+    // sunk on the way. A ship with goods for home and an armed enemy at war off the home Kontor: an
+    // unarmed one waits, an armed one that outguns the enemy sails, and so does any once the war ends.
+    const auto sent = [](std::uint8_t cannons, sim::Treaty peace) {
+        SeaBoard b;
+        const std::uint32_t carrier = b.ship(kComputer, 41, 46);
+        sim::Ship& c = *b.a.world.ship(carrier);
+        c.cannons = cannons;
+        c.cargo[0].ware = b.a.buildings.food_ware();
+        c.cargo[0].amount = 10 * 32;
+        b.ship(kComputer, 95, 47);  // armed, far off: the computer guesses others' guns by its own
+        b.a.world.ship(b.ship(kHuman, 48, 34))->health = 50 * 16;  // half sunk
+        b.war(peace);
+        b.pass();
+        return b.a.world.ship(carrier)->order == sim::Target::city_of(0, 0);
+    };
+    CHECK(!sent(0, sim::Treaty::None));
+    CHECK(sent(6, sim::Treaty::None));
+    CHECK(sent(0, sim::Treaty::Offered));  // the war is over: its offer of peace is pending
+}
+
+TEST_CASE("ai ships: soldiers aboard an unarmed ship wait for home while an armed enemy at war lies off it") {
+    const auto sent = [](sim::Treaty peace) {
+        SeaBoard b;
+        const std::uint32_t ship = b.ship(kComputer, 41, 46);
+        sim::Ship& s = *b.a.world.ship(ship);
+        s.cannons = 0;
+        for (std::size_t k = 0; k < 2; ++k) {
+            s.cargo[k].ware = assets::unit_ware(kSword);
+            s.cargo[k].amount = sim::kHoldCapacity;
+        }
+        b.ship(kComputer, 95, 47);  // armed, far off: the computer guesses others' guns by its own
+        b.a.world.ship(b.ship(kHuman, 48, 34))->health = 50 * 16;
+        b.war(peace);
+        b.pass();
+        return b.a.world.ship(ship)->order == sim::Target::city_of(0, 0);
+    };
+    CHECK(!sent(sim::Treaty::None));
+    CHECK(sent(sim::Treaty::Offered));
+}
+
+TEST_CASE("ai ships: soldiers aboard an unarmed ship beside an armed enemy at war sail home, they do not wait there") {
+    // Waiting beside the enemy sinks the ship; home, far from the enemy, is safe.
+    SeaBoard b;
+    const std::uint32_t ship = b.ship(kComputer, 5, 45);
+    sim::Ship& s = *b.a.world.ship(ship);
+    s.cannons = 0;
+    for (std::size_t k = 0; k < 2; ++k) {
+        s.cargo[k].ware = assets::unit_ware(kSword);
+        s.cargo[k].amount = sim::kHoldCapacity;
+    }
+    b.ship(kComputer, 95, 47);  // armed, far off: the computer guesses others' guns by its own
+    b.ship(kHuman, 5, 49);      // beside the ship, 33 tiles off the home Kontor
+    b.war();
+    b.pass();
+    CHECK(b.a.world.ship(ship)->order == sim::Target::city_of(0, 0));
+}
+
+TEST_CASE("ai ships: a damaged ship whose job ends beside an enemy at war turns for home, it does not stop there") {
+    // Naval bench (round 2): two armed trade ships whose job ended damaged sank 26 s and 8 s later
+    // where they had stopped, beside the enemy, waiting for the yard to call them. A worn patrol's
+    // job ends in stop_ship.
+    const auto order_after = [](bool enemy_near) {
+        SeaBoard b;
+        const std::uint32_t own = b.ship(kComputer, 41, 25);
+        b.ship(kHuman, enemy_near ? 48 : 95, enemy_near ? 34 : 47);
+        b.war();
+        b.a.world.ship(own)->health = 50 * 8;  // a quarter of its hull: not healthy
+        b.pass(own);
+        return b.a.world.ship(own)->order;
+    };
+    CHECK(order_after(true) == sim::Target::city_of(0, 0));  // no yard: the home Kontor
+    CHECK(order_after(false).empty());                       // nothing near: it waits for the yard, as before
 }

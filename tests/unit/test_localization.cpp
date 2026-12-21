@@ -159,6 +159,82 @@ TEST_CASE("localization: GOG's info file names the language when Text.cod does n
     CHECK(ui::installation_language(*game, &english) == "en");  // Text.cod comes first
 }
 
+TEST_CASE("localization: Central European languages are drawn in Windows-1250") {
+    CHECK(ui::text_encoding("pl") == ui::Encoding::Windows1250);
+    CHECK(ui::text_encoding("pl-PL") == ui::Encoding::Windows1250);
+    CHECK(ui::text_encoding("CS") == ui::Encoding::Windows1250);
+    CHECK(ui::text_encoding("de") == ui::Encoding::Windows1252);
+    CHECK(ui::text_encoding("") == ui::Encoding::Windows1252);
+    // "Zażółć gęślą jaźń" with „quotes“ and the euro sign; the 1252-only "ß" stays, "ÿ" is left out.
+    const std::string utf8 =
+        "Za\xC5\xBC\xC3\xB3\xC5\x82\xC4\x87 g\xC4\x99\xC5\x9Bl\xC4\x85 ja\xC5\xBA\xC5\x84 "
+        "\xE2\x80\x9E\xE2\x82\xAC\xE2\x80\x9C \xC3\x9F\xC3\xBF";
+    const std::string cp1250 = ui::from_utf8(utf8, ui::Encoding::Windows1250);
+    CHECK(cp1250 == "Za\xBF\xF3\xB3\xE6 g\xEA\x9Cl\xB9 ja\x9F\xF1 \x84\x80\x93 \xDF");
+    CHECK(ui::to_utf8(cp1250, ui::Encoding::Windows1250) == utf8.substr(0, utf8.size() - 2));
+    CHECK(ui::from_utf8("\xC5\x82", ui::Encoding::Windows1252).empty());  // ł is not in Windows-1252
+    CHECK(ui::from_utf8("a\x80\xC5", ui::Encoding::Windows1250) == "a");  // broken UTF-8 is left out
+    for (unsigned b = 0x80; b <= 0xFF; ++b) {  // every character of the code page goes there and back
+        const std::string one(1, static_cast<char>(b));
+        const std::string there = ui::to_utf8(one, ui::Encoding::Windows1250);
+        if (!there.empty()) {
+            CHECK(ui::from_utf8(there, ui::Encoding::Windows1250) == one);
+        }
+    }
+}
+
+TEST_CASE("localization: a Polish catalogue keeps its letters, English under it too") {
+    const LanguageGuard guard;
+    const TempFolder folder("o1602-test-locale-pl");
+    folder.write("pl.lang",
+                 "dialog.yes = Tak\ntest.letters = \xC5\x81\xC3\xB3"
+                 "d\xC5\xBA\n");
+    ui::set_language("pl", folder.path);
+    CHECK(ui::tr("dialog.yes") == "Tak");
+    CHECK(ui::tr("test.letters") ==
+          "\xA3\xF3"
+          "d\x9F");                      // Łódź in Windows-1250
+    CHECK(ui::tr("dialog.no") == "No");  // English where Polish has no text
+}
+
+TEST_CASE("localization: a second installation gives the language files, the first one the rest") {
+    const TempFolder main("o1602-test-language-main");
+    const TempFolder polish("o1602-test-language-polish");
+    for (const char* file : {"haeuser.cod", "figuren.cod", "toolgfx/stadtfld.col", "gfx/stadtfld.bsh", "Text.cod",
+                             "Editor.cod", "Szenes/Atoll.szs", "Speech8/1.wav", "toolgfx/ZEI9A.ZEI",
+                             "toolgfx/TOOLS.BSH", "toolgfx/SYMBOL.BSH", "Samples/sdtattk1.wav", "Samples/Arzt.wav"}) {
+        main.write(file, "main");
+    }
+    for (const char* file : {"haeuser.cod", "TEXT.COD", "SZENES/Atoll.szs", "SPEECH8/1.wav", "TOOLGFX/zei9a.zei",
+                             "TOOLGFX/tools.bsh", "TOOLGFX/symbol.bsh", "SAMPLES/SDTATTK1.WAV", "SAMPLES/ARZT.WAV"}) {
+        polish.write(file, "polish");
+    }
+    polish.write("goggame-1207658804.info", "{\"languages\": [\"pl-PL\"]}");
+    auto game = assets::GameDirectory::open(main.path);
+    REQUIRE(game);
+    const auto from = [&](std::string_view relative) {
+        const auto path = game->resolve(relative);
+        std::ifstream in(path.value_or(std::filesystem::path()), std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+
+    CHECK(!game->use_language_installation(main.path / "Szenes"));  // no Text.cod: no language
+    CHECK(game->language_installation().empty());
+    CHECK(from("Text.cod") == "main");
+
+    REQUIRE(game->use_language_installation(polish.path));
+    CHECK(game->language_installation() == polish.path);
+    for (const char* file :
+         {"Text.cod", "Speech8\\1.wav", "ToolGfx/ZEI9A.ZEI", "toolgfx/tools.bsh", "samples/sdtattk1.wav"}) {
+        CHECK(from(file) == "polish");
+    }
+    for (const char* file : {"haeuser.cod", "Szenes/Atoll.szs", "toolgfx/symbol.bsh", "Samples/Arzt.wav"}) {
+        CHECK(from(file) == "main");  // not a language's: the game's data and scenarios stay
+    }
+    CHECK(from("Editor.cod") == "main");  // a language file the second installation lacks
+    CHECK(ui::gog_language(*game) == "pl");
+}
+
 TEST_CASE("localization: tr answers in the chosen language, else in English, else with the key") {
     const LanguageGuard guard;
     CHECK(ui::tr("dialog.yes") == "Yes");  // English before a language is chosen

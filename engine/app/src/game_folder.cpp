@@ -109,8 +109,8 @@ std::string folder_problem(const fs::path& folder) {
 }
 
 std::string tr_utf8(std::string_view key, std::initializer_list<std::string_view> args) {
-    // The arguments go in after the conversion: Windows-1252 cannot hold every letter of a path.
-    std::string text = annokit::core::cp1252_to_utf8(ui::tr(key));
+    // The arguments go in after the conversion: the code page cannot hold every letter of a path.
+    std::string text = ui::to_utf8(ui::tr(key), ui::text_encoding(ui::current_language()));
     std::size_t n = 1;
     for (const std::string_view arg : args) {
         const std::string mark = "{" + std::to_string(n++) + "}";

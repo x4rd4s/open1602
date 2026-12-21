@@ -1306,6 +1306,13 @@ void Engine::troops_home(AiPlayer& p, ShipNote& n) {
         return;
     }
     if (!ship_at_city(*s, *home)) {
+        // Open1602: not into a danger off home it does not outgun; it waits for it to leave. Only the
+        // danger off home counts: one beside the ship sinks it if it waits there.
+        const std::uint32_t danger = rivals() ? danger_near(p, city_point(*home)) : 0;
+        if (danger != 0 && ship_strength(health128(*s), s->cannons) <= danger) {
+            log(p, "ship %u waits with %u soldiers aboard: a danger it does not outgun", s->id, soldiers_aboard(*s));
+            return;
+        }
         log(p, "ship %u has %u soldiers aboard and no mission: home to unload them", s->id, soldiers_aboard(*s));
         ship_send(p, *s, Target::city_of(home->island, home->index), 2, 0);
         return;
@@ -2409,6 +2416,54 @@ std::vector<Ship*> Engine::free_warships(AiPlayer& p) {
         out.push_back(o);
     }
     return out;
+}
+
+std::uint32_t Engine::danger_near(const AiPlayer& p, std::pair<std::int32_t, std::int32_t> at) const {
+    // Open1602 (ship safety, naval bench): a warship on a supply run and an unarmed one taking
+    // soldiers home were sunk on the way, by the pirates and by a player at war. Their armed ships
+    // (pirates, or a player at war, no peace offered), within the reach a held ship waits for a
+    // pirate (pirate_threat), weighed by the seen cannons.
+    std::uint32_t war_mounted = 0;
+    std::uint32_t war_most = 0;
+    std::uint32_t merchant_mounted = 0;
+    std::uint32_t merchant_most = 0;
+    own_cannons(p.player, true, war_mounted, war_most);
+    own_cannons(p.player, false, merchant_mounted, merchant_most);
+    std::uint32_t strength = 0;
+    for (const Ship& o : m_world.ships()) {  // ai-view: gesehen: ships are drawn everywhere
+        const assets::FigureType* type = armable(o);
+        if (type == nullptr || o.owner == p.player || o.sinking || o.held) {
+            continue;
+        }
+        const bool pirate = m_world.acts_as(o.owner, FactionBehaviour::Pirates);
+        if (!pirate && (!m_world.diplomacy().hostile(p.player, o.owner) ||
+                        m_world.diplomacy().relation(p.player, o.owner).peace != Treaty::None)) {
+            continue;
+        }
+        const auto nest = [&](const City& c) { return c.owner == o.owner && ship_at_city(o, c); };
+        const auto& cities = m_world.cities();  // ai-view: gesehen: the nest beside a pirate in sight
+        const bool at_nest = pirate && !ship_moving(o) && std::ranges::any_of(cities, nest);
+        if (!pirate_threat(at_nest,
+                           std::max(std::abs(std::int32_t{o.x} - at.first), std::abs(std::int32_t{o.y} - at.second)))) {
+            continue;
+        }
+        const bool war = warship(o.figure);
+        const std::uint32_t cannons = sees_all() ? o.cannons
+                                                 : guessed_cannons(o, *type, war ? war_mounted : merchant_mounted,
+                                                                   war ? war_most : merchant_most);
+        strength += cannons != 0 ? ship_strength(health128(o), cannons) : 0U;
+    }
+    return strength;
+}
+
+bool Engine::sails_safe(const AiPlayer& p, const Ship& s, std::pair<std::int32_t, std::int32_t> at) const {
+    // An unarmed or weak ship waits; one that outguns the danger sails.
+    const std::uint32_t own = ship_strength(health128(s), s.cannons);
+    const auto safe = [&](std::pair<std::int32_t, std::int32_t> where) {
+        const std::uint32_t danger = danger_near(p, where);
+        return danger == 0 || own > danger;
+    };
+    return safe({static_cast<std::int32_t>(s.x), static_cast<std::int32_t>(s.y)}) && safe(at);
 }
 
 Ship* Engine::free_warship(AiPlayer& p) {
@@ -3561,8 +3616,10 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
         const City& c = *hc;
         goals.clear();
         // Open1602: an aggressor's raid (or its party left after one) goes for the markets only: no
-        // Kontor, towers or houses. Ending a raid clears the war target, but the party remains
-        // hostile until peace is signed. A pending offer is no licence to raze a shared island.
+        // towers or houses, and the Kontor only once no market of the city stands (issue 979: the
+        // party sailed off and left the Kontor of the city it had razed). Ending a raid clears the
+        // war target, but the party remains hostile until peace is signed. A pending offer is no
+        // licence to raze a shared island.
         const Player* owner = m_world.player(c.owner);  // ai-view: Regel: the public faction
         const bool defending = home_island && m_world.diplomacy().relation(a.player, c.owner).peace == Treaty::None;
         const bool limited = aggressor(a) && owner != nullptr &&
@@ -3577,6 +3634,12 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
             if (t.valid() && t.city == c.index && (t.prod == prod::kMarket || (!limited && t.prod == prod::kKontor)) &&
                 !t.type->destroyed) {
                 goals.emplace_back(pr.x, pr.y);
+            }
+        }
+        if (limited && goals.empty() && c.warehouse_x && c.warehouse_y) {
+            const Tile k = tile(island, *c.warehouse_x, *c.warehouse_y);
+            if (k.valid() && k.city == c.index && k.prod == prod::kKontor && !k.type->destroyed) {
+                goals.emplace_back(*c.warehouse_x, *c.warehouse_y);
             }
         }
         if (limited) {
@@ -3819,7 +3882,8 @@ void Engine::fetch_stranded(AiPlayer& a, std::uint16_t island, const std::vector
         const auto on = std::ranges::find(a.ships, o->id, &ShipNote::id);
         if (on == a.ships.end() || on->mission != 0 || on->supply || o->id == a.settle.ship ||
             o->id == a.settle.plan_ship || o->held || o->repairing || o->sinking || !healthy(*o) ||
-            soldiers_aboard(*o) != 0 || free_holds(*o) == 0) {
+            soldiers_aboard(*o) != 0 || free_holds(*o) == 0 ||
+            (rivals() && !sails_safe(a, *o, {first->cell_x() / 2, first->cell_y() / 2}))) {
             continue;
         }
         const std::int32_t d = sea_distance(first->cell_x() / 2 - static_cast<std::int32_t>(o->x),
