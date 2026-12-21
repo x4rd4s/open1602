@@ -6,6 +6,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <unordered_map>
+#include <unordered_set>
 
 #include "o1602/assets/building_looks.hpp"
 #include "o1602/render/seasons.hpp"
@@ -281,12 +283,12 @@ constexpr std::array<float, kWindowVariants> kLitShare{0.55F, 0.75F, 0.9F};
 /// The night_glow by which every window is lit; the first light up at 1.
 constexpr std::uint32_t kLastLit = 200;
 
-/// The panes `ids` (count `panes`) found in the resting picture `rest` that the working picture
-/// `work` of the same size paints lit, numbered anew; `panes` becomes their count.
-std::vector<std::uint16_t> painted_panes(const std::vector<std::uint16_t>& ids, std::uint16_t& panes,
-                                         std::span<const std::uint8_t> rest, std::span<const std::uint8_t> work) {
-    std::vector<std::uint64_t> lift(std::size_t{panes} + 1, 0);
-    std::vector<std::uint64_t> size(std::size_t{panes} + 1, 0);
+/// Marks in `lit` (by pane number) the panes `ids` of the resting picture `rest` that the working
+/// picture `work` of the same size paints lit.
+void mark_painted_panes(const std::vector<std::uint16_t>& ids, std::span<const std::uint8_t> rest,
+                        std::span<const std::uint8_t> work, std::vector<bool>& lit) {
+    std::vector<std::uint64_t> lift(lit.size(), 0);
+    std::vector<std::uint64_t> size(lit.size(), 0);
     const auto value = [](std::span<const std::uint8_t> rgba, std::size_t p) -> std::uint32_t {
         return std::max({rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2]});
     };
@@ -296,16 +298,23 @@ std::vector<std::uint16_t> painted_panes(const std::vector<std::uint16_t>& ids, 
             ++size[ids[p]];
         }
     }
-    std::vector<std::uint16_t> renumber(std::size_t{panes} + 1, 0);
-    panes = 0;
-    for (std::size_t k = 1; k < renumber.size(); ++k) {
+    for (std::size_t k = 1; k < lit.size(); ++k) {
         if (lift[k] >= kPaintedLift * size[k]) {
+            lit[k] = true;
+        }
+    }
+}
+
+/// Keeps of the panes `ids` only those marked in `lit`, numbered anew; `panes` becomes their count.
+void keep_panes(std::vector<std::uint16_t>& ids, std::uint16_t& panes, const std::vector<bool>& lit) {
+    std::vector<std::uint16_t> renumber(lit.size(), 0);
+    panes = 0;
+    for (std::size_t k = 1; k < lit.size(); ++k) {
+        if (lit[k]) {
             renumber[k] = ++panes;
         }
     }
-    std::vector<std::uint16_t> out(ids.size());
-    std::transform(ids.begin(), ids.end(), out.begin(), [&](std::uint16_t id) { return renumber[id]; });
-    return out;
+    std::transform(ids.begin(), ids.end(), ids.begin(), [&](std::uint16_t id) { return renumber[id]; });
 }
 
 /// Marks in `ids` (width `width`) as one new pane the pixels outside the panes that the working
@@ -373,7 +382,44 @@ WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& 
     };
     std::vector<std::uint8_t> rgba;
     std::vector<std::uint8_t> large_rgba;
-    std::vector<std::uint8_t> rest_rgba;
+    // A workshop's animation runs through its resting picture and its working ones: all of them light
+    // the same panes, those of the resting picture that any working one paints lit, else some of all.
+    struct Resting {
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+        std::vector<std::uint8_t> rgba;
+        std::vector<std::uint16_t> ids;
+        std::uint16_t panes = 0;
+        std::vector<bool> lit;  ///< by pane number: painted lit in a working picture
+        bool painted = false;   ///< `ids` are the painted panes
+    };
+    std::unordered_map<std::uint32_t, Resting> resting;
+    for (const auto& [work, rest] : painted) {
+        if (work >= large->count() || rest >= large->count()) {
+            continue;
+        }
+        const auto [it, added] = resting.try_emplace(rest);
+        Resting& r = it->second;
+        if (added) {
+            large->size(rest, r.width, r.height);
+            if (r.width != 0 && r.height != 0 && large->pixels(rest, r.rgba)) {
+                r.ids = find_windows(r.rgba, r.width, r.height, in(dark_glass, rest) ? dark_rules : rules, r.panes);
+            }
+            r.lit.assign(std::size_t{r.panes} + 1, false);
+        }
+        std::uint32_t w = 0;
+        std::uint32_t h = 0;
+        large->size(work, w, h);
+        if (!r.ids.empty() && w == r.width && h == r.height && large->pixels(work, large_rgba)) {
+            mark_painted_panes(r.ids, r.rgba, large_rgba, r.lit);
+        }
+    }
+    for (auto& [sprite, r] : resting) {
+        r.painted = std::find(r.lit.begin(), r.lit.end(), true) != r.lit.end();
+        if (r.painted) {
+            keep_panes(r.ids, r.panes, r.lit);
+        }
+    }
     for (const auto& [first, n] : lit) {
         for (std::uint64_t i = first; i < std::uint64_t{first} + n && i < terrain.count(); ++i) {
             const auto sprite = static_cast<std::uint32_t>(i);
@@ -396,24 +442,22 @@ WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& 
             }
             std::uint16_t panes = 0;
             const std::span<const std::uint8_t> found_in = scale > 1 ? large_rgba : rgba;
-            const WindowRules& r = in(dark_glass, sprite) ? dark_rules : rules;
+            const auto work = painted.find(sprite);
+            const std::uint32_t picture = work != painted.end() ? work->second : sprite;
+            const auto rest = resting.find(picture);
+            const bool animated = rest != resting.end() && !rest->second.ids.empty() && rest->second.width == lw &&
+                                  rest->second.height == lh;
             std::vector<std::uint16_t> ids;
-            bool at_work = false;
-            // A workshop at work paints the panes of its resting picture lit: those shine.
-            if (const auto rest = painted.find(sprite); rest != painted.end() && rest->second < large->count()) {
-                std::uint32_t rw = 0;
-                std::uint32_t rh = 0;
-                large->size(rest->second, rw, rh);
-                at_work = rw == lw && rh == lh && large->pixels(rest->second, rest_rgba);
-                if (at_work) {
-                    ids = painted_panes(find_windows(rest_rgba, lw, lh, r, panes), panes, rest_rgba, found_in);
+            std::uint16_t glow = 0;
+            if (animated) {
+                ids = rest->second.ids;
+                panes = rest->second.panes;
+                if (work != painted.end()) {
+                    glow = add_work_glow(ids, panes, lw, rest->second.rgba, found_in);
                 }
+            } else {
+                ids = find_windows(found_in, lw, lh, in(dark_glass, sprite) ? dark_rules : rules, panes);
             }
-            const bool lit_by_picture = panes != 0;
-            if (!lit_by_picture) {
-                ids = find_windows(found_in, lw, lh, r, panes);
-            }
-            const std::uint16_t glow = at_work ? add_work_glow(ids, panes, lw, rest_rgba, found_in) : 0;
             if (panes == 0) {
                 continue;
             }
@@ -439,12 +483,13 @@ WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& 
             }
             Box box;
             box.sprite = sprite;
+            box.picture = picture;
             box.x = x0 > m_halo ? x0 - m_halo : 0;
             box.y = y0 > m_halo ? y0 - m_halo : 0;
             box.width = std::min(x1 + m_halo, w - 1) - box.x + 1;
             box.height = std::min(y1 + m_halo, h - 1) - box.y + 1;
             box.sprite_height = h;
-            box.painted = lit_by_picture;
+            box.painted = animated && rest->second.painted;
             box.glow = glow != 0 ? static_cast<std::uint16_t>(glow + 1) : 0;
             box.cells.resize(std::size_t{box.width} * box.height);
             for (std::uint32_t y = 0; y < box.height; ++y) {
@@ -482,7 +527,7 @@ bool WindowLightSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba)
         if (box.painted || cell == box.glow) {
             return true;  // the picture shows them all lit
         }
-        const std::uint32_t h = mix(box.sprite * 2654435761U ^ (cell * 40503U) ^ (variant * 0x9e3779b9U));
+        const std::uint32_t h = mix(box.picture * 2654435761U ^ (cell * 40503U) ^ (variant * 0x9e3779b9U));
         return static_cast<float>(h >> 8U) / static_cast<float>(1U << 24U) < kLitShare[variant];
     };
     rgba.assign(std::size_t{box.width} * box.height * 4, 0);
@@ -525,13 +570,20 @@ bool WindowLightSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba)
 }
 
 WindowLightTable WindowLightSource::table(std::uint32_t base) const {
+    // Alike for all pictures of an animation, or it would flicker at dusk and dawn.
+    std::unordered_set<std::uint32_t> always;
+    for (const Box& b : m_boxes) {
+        if (b.painted || b.glow != 0) {
+            always.insert(b.picture);
+        }
+    }
     WindowLightTable out;
     for (std::size_t k = 0; k < m_boxes.size(); ++k) {
         const Box& b = m_boxes[k];
         out.emplace(b.sprite,
                     WindowLight{base + static_cast<std::uint32_t>(k) * kWindowVariants, static_cast<std::int32_t>(b.x),
                                 static_cast<std::int32_t>(b.y + b.height) - static_cast<std::int32_t>(b.sprite_height),
-                                b.painted || b.glow != 0});
+                                always.contains(b.picture)});
     }
     return out;
 }

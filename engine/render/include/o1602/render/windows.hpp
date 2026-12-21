@@ -84,7 +84,8 @@ struct WindowLight {
     std::uint32_t first = 0;
     std::int32_t dx = 0;
     std::int32_t dy = 0;
-    /// Painted lit in the sprite (a workshop at work): lit from dusk to dawn, every pane.
+    /// Painted lit or glowing in a picture of the sprite's animation (a workshop's): lit from dusk
+    /// to dawn.
     bool always = false;
 };
 using WindowLightTable = std::unordered_map<std::uint32_t, WindowLight>;
@@ -100,9 +101,10 @@ inline constexpr std::uint32_t kWindowVariants = 3;
 ///
 /// The panes are found in `large`, the same sprites `scale` (2 or 4) times as large, if given: so
 /// every zoom level lights the same windows, also where the smaller pictures blur them away.
-/// The sprites in `painted` (painted_light_sprites) light the panes of their resting picture that
-/// they paint lit, if any, all of them and all night (WindowLight::always), and what they paint
-/// warm and bright outside the panes, like an open forge.
+/// The sprites in `painted` (painted_light_sprites) and their resting picture all light the same
+/// panes, so that the windows do not flicker with the animation: those of the resting picture that
+/// any of them paints lit, if any, all of them and all night (WindowLight::always). Each also lights
+/// what it paints warm and bright outside the panes, like an open forge.
 class WindowLightSource final : public SpriteSource {
 public:
     using Ranges = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
@@ -120,7 +122,8 @@ public:
 private:
     struct Box {
         std::uint32_t sprite = 0;
-        std::uint32_t x = 0;  ///< in the sprite, from its top left, one pixel around the panes
+        std::uint32_t picture = 0;  ///< its resting picture (`painted`), else the sprite itself
+        std::uint32_t x = 0;        ///< in the sprite, from its top left, one pixel around the panes
         std::uint32_t y = 0;
         std::uint32_t width = 0;
         std::uint32_t height = 0;

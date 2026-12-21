@@ -436,14 +436,31 @@ TEST_CASE("windows: a workshop at work lights the panes it paints lit, all night
     const render::WindowLightSource lights(workshop, {{0, 3}}, {}, render::WindowRules{}, nullptr, 1, {{1, 0}, {2, 0}});
     const auto table = lights.table(0);
     REQUIRE(table.size() == 3);
-    CHECK(!table.at(0).always);
+    // The animation runs through all three: alike, or the windows would flicker.
+    CHECK(table.at(0).always);
     CHECK(table.at(1).always);
-    CHECK(!table.at(2).always);  // nothing painted: the panes light as at rest
+    CHECK(table.at(2).always);
     const render::WindowLight& l = table.at(1);
     std::uint32_t w = 0;
     std::uint32_t h = 0;
     lights.size(l.first, w, h);
     std::vector<std::uint8_t> rgba;
+    for (const std::uint32_t sprite : {0U, 2U}) {  // without the forge, but with the same panes
+        const render::WindowLight& other = table.at(sprite);
+        std::uint32_t ow = 0;
+        std::uint32_t oh = 0;
+        lights.size(other.first, ow, oh);
+        REQUIRE(lights.pixels(other.first, rgba));
+        const auto alpha = [&](std::int32_t x, std::int32_t y) {
+            return pixel(rgba, ow, static_cast<std::uint32_t>(x - other.dx),
+                         static_cast<std::uint32_t>(y - (other.dy + 16 - static_cast<std::int32_t>(oh))))[3];
+        };
+        CHECK(alpha(3, 4) == 255);
+        CHECK(alpha(16, 10) == 255);
+        CHECK(alpha(10, 4) < 255);
+        CHECK(alpha(3, 10) < 255);
+        CHECK(alpha(8, 12) < 255);
+    }
     REQUIRE(lights.pixels(l.first, rgba));
     const auto at = [&](std::uint32_t x, std::uint32_t y) {
         return pixel(
@@ -457,6 +474,39 @@ TEST_CASE("windows: a workshop at work lights the panes it paints lit, all night
     CHECK(at(8, 12)[3] == 255);  // the forge glows at work
     CHECK(at(10, 13)[3] == 255);
     CHECK(at(21, 2)[3] < 255);  // a single speck does not
+}
+
+TEST_CASE("windows: a workshop that paints no window lit keeps the same ones in every picture") {
+    // Eight pictures of the same house, the first its resting one.
+    class Pictures final : public render::SpriteSource {
+    public:
+        [[nodiscard]] std::uint32_t count() const override { return 8; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override {
+            m_house.size(1, width, height);
+        }
+        bool pixels(std::uint32_t, std::vector<std::uint8_t>& rgba) const override { return m_house.pixels(1, rgba); }
+
+    private:
+        House m_house;
+    };
+    const Pictures pictures;
+    render::RestFrames painted;
+    for (std::uint32_t i = 1; i < 8; ++i) {
+        painted.emplace(i, 0);
+    }
+    const render::WindowLightSource lights(pictures, {{0, 8}}, {}, render::WindowRules{}, nullptr, 1, painted);
+    const auto table = lights.table(0);
+    REQUIRE(table.size() == 8);
+    for (std::uint32_t v = 0; v < render::kWindowVariants; ++v) {
+        std::vector<std::uint8_t> rest;
+        REQUIRE(lights.pixels(table.at(0).first + v, rest));
+        for (std::uint32_t i = 1; i < 8; ++i) {
+            std::vector<std::uint8_t> work;
+            REQUIRE(lights.pixels(table.at(i).first + v, work));
+            CHECK(work == rest);
+            CHECK(!table.at(i).always);
+        }
+    }
 }
 
 TEST_CASE("windows: self-lit sprites keep their share of the day's colours, also at dusk") {
