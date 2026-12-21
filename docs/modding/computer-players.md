@@ -785,12 +785,14 @@ immediately, but must wait out the original window to use the exception again.
 At each mission check, and at strategy checks after landing, free cash must still
 cover the remaining losses rounded up to whole minutes and the emergency reserve.
 A raid needs no replacement colony.
-Its soldiers go for the markets only, not the Kontor, houses or towers, so a rival's outpost
-without a market is left to a conquest; a raid whose target has lost its markets by the landing is
-called off. Even on a shared island the raid targets only markets. Soldiers can still raze an
+Its soldiers go for the markets first, never houses or towers, and for the Kontor only once no
+market of its city stands, so they do not sail off and leave a razed city's Kontor behind. A raid
+is still never sent against a rival's outpost without a market, which is left to a conquest; a raid
+whose target has lost its markets by the landing is called off. Even on a shared island the raid
+targets only markets and then the Kontor. Soldiers can still raze an
 outpost there in defence against a rival that declared war. It offers peace at its first ten-minute review or
 earlier if its cash runs out. Peace still needs acceptance; the soldiers it landed stay
-until then and go on taking markets only, even if the offer is ignored. A landing that also meets the
+until then and go on taking markets (and then the Kontor), even if the offer is ignored. A landing that also meets the
 full army, money, supply and replacement-colony checks opens a conquest instead. This can
 send reinforcements and uses the normal progress reviews, including the Aggressor's
 two-review settlement grace. Tribute appeases it: a rival it likes from
