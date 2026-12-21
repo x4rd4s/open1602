@@ -234,8 +234,8 @@ TEST_CASE("main menu: a button Settings opens the settings window where the orig
     REQUIRE(menu.usable());
     CHECK(shows(menu, label));
     // Right of the button of the map editor.
-    CHECK(menu.mouse(440, 733, true).empty());
-    const auto events = menu.mouse(440, 733, false);
+    CHECK(menu.mouse(410, 733, true).empty());
+    const auto events = menu.mouse(410, 733, false);
     REQUIRE(events.size() == 1);
     CHECK(events[0].kind == MenuEvent::Kind::Display);
     CHECK(menu.screen() == MainMenu::Screen::Base);
