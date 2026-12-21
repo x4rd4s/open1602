@@ -3198,6 +3198,23 @@ TEST_CASE("ai ships: soldiers aboard an unarmed ship wait for home while an arme
     CHECK(sent(sim::Treaty::Offered));
 }
 
+TEST_CASE("ai ships: soldiers aboard an unarmed ship beside an armed enemy at war sail home, they do not wait there") {
+    // Waiting beside the enemy sinks the ship; home, far from the enemy, is safe.
+    SeaBoard b;
+    const std::uint32_t ship = b.ship(kComputer, 5, 45);
+    sim::Ship& s = *b.a.world.ship(ship);
+    s.cannons = 0;
+    for (std::size_t k = 0; k < 2; ++k) {
+        s.cargo[k].ware = assets::unit_ware(kSword);
+        s.cargo[k].amount = sim::kHoldCapacity;
+    }
+    b.ship(kComputer, 95, 47);  // armed, far off: the computer guesses others' guns by its own
+    b.ship(kHuman, 5, 49);      // beside the ship, 33 tiles off the home Kontor
+    b.war();
+    b.pass();
+    CHECK(b.a.world.ship(ship)->order == sim::Target::city_of(0, 0));
+}
+
 TEST_CASE("ai ships: a damaged ship whose job ends beside an enemy at war turns for home, it does not stop there") {
     // Naval bench (round 2): two armed trade ships whose job ended damaged sank 26 s and 8 s later
     // where they had stopped, beside the enemy, waiting for the yard to call them. A worn patrol's
