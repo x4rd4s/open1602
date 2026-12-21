@@ -884,20 +884,44 @@ void Military::decide(Soldier& s) {
     // Open1602 (ADR 0010): an attack move fights every enemy unit it meets, at its target too. A
     // building it was sent against waits while a hostile soldier within reach fights it, so that
     // the unit does not hack at a wall while it is cut down.
+    std::optional<Target> chase;
     if (s.attack_move && enemy == s.target && s.target.kind == Target::Kind::Building) {
         if (const auto me = m_combat->fighter(self)) {
-            for (const Candidate& c : m_combat->rank(*me, m_combat->hostiles(self), me->range8 + 64)) {
+            const std::span<const Candidate> candidates =
+                m_combat->rank(*me, m_combat->hostiles(self), me->range8 + 64);
+            for (const Candidate& c : candidates) {
                 if (c.unit.kind == Target::Kind::Soldier && c.near && now >= s.next_attack_ms &&
                     fire_direction(s, *type, c.unit)) {
                     enemy = c.unit;
                     break;
                 }
             }
+            // A soldier that shoots at it from beyond its own range (a cannoneer against musketeers)
+            // is gone after, not left to shoot it down at the building; the order stays.
+            for (const Candidate& c : candidates) {
+                if (enemy != s.target || s.hold) {
+                    break;
+                }
+                if (c.unit.kind != Target::Kind::Soldier || c.near || on_other_island(s, c.unit)) {
+                    continue;
+                }
+                const auto foe = m_combat->fighter(c.unit);
+                if (!foe || c.distance8 > foe->range8) {
+                    continue;  // it cannot reach this unit
+                }
+                if (m_plans_left <= kChaseReserve || m_cells_left <= kChaseReserveCells) {
+                    break;  // no search left this tick: the building for now
+                }
+                if (plan_to(s, c.unit, kChaseRadius, true)) {
+                    enemy = {};
+                    chase = c.unit;
+                }
+                break;  // one search at most; no way there: the building
+            }
         }
     }
     // Otherwise the best enemy in range, or one to chase (step 5).
-    std::optional<Target> chase;
-    if (enemy.empty()) {
+    if (enemy.empty() && !chase) {
         if (const auto me = m_combat->fighter(self)) {
             const std::span<const Candidate> candidates =
                 m_combat->rank(*me, m_combat->hostiles(self), me->range8 + 64);

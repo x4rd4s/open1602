@@ -46,6 +46,7 @@ constexpr std::uint32_t kKontorRuin = 20109;
 constexpr std::uint32_t kVillageHut = 20112;
 constexpr std::uint16_t kSword = 1;
 constexpr std::uint16_t kMusket = 9;
+constexpr std::uint16_t kCannon = 13;
 
 /// A (ripe) tree of 3 HP to shoot down, only in the tables that ask for it (the golden hashes stay).
 constexpr const char* kTreeRecord =
@@ -106,6 +107,8 @@ assets::FigureTable make_figures() {
         "  Rohstoff: 11\n  Rohmenge: 3\n  Worktime: 0.8\n  Shottime: 0.6\n  Maxenergy: 20\n  Hitpoint: 1.0\n"
         "  Nummer: 9\n  Kind: 3\n  Gfx: 0\n  Blocknr: 1\n  Speed: 210\n  Shotradius: 4\n  Maxstepcnt: 2\n"
         "  Worktime: 2.0\n  Shottime: 0.7\n  Maxenergy: 15\n  Hitpoint: 2.4\n"
+        "  Nummer: 13\n  Kind: 4\n  Gfx: 0\n  Blocknr: 1\n  Speed: 230\n  Shotradius: 7\n  Maxstepcnt: 3\n"
+        "  Worktime: 4.5\n  Shottime: 0.6\n  Maxenergy: 12\n  Hitpoint: 7.0\n"
         "  Nummer: 38\n  Gfx: 0\n  Blocknr: 1\n  Shotradius: 7.5\n  Worktime: 3.0\n  Shottime: 0.6\n"
         "  Maxenergy: 24\n  Hitpoint: 4.0\n"
         // The natives' spearman (SPEER1).
@@ -1438,6 +1441,40 @@ TEST_CASE("military: an attack move on a building fights back an enemy unit that
         // turns on the enemy unit.
         const bool hurt = other == nullptr || (other->health != 0 && other->health < full);
         CHECK(hurt == attack_move);
+    }
+}
+
+TEST_CASE("military: an attack move on a building goes after a cannoneer that outranges it") {
+    for (const bool attack_move : {false, true}) {
+        Field f;
+        f.build(kHouse, 20, 5, 1);
+        f.start();
+        f.war(0, 1);
+        sim::Soldier& musket = f.add(kMusket, 0, 2 * 26, 2 * 15);  // island tile (16, 5)
+        // It lives through the cannoneer's shots.
+        musket.health = 4000;
+        const std::uint32_t id = musket.id;
+        sim::SoldierOrder order{0, {id}, sim::Target::building(0, 20, 5), true};
+        order.attack_move = attack_move;
+        REQUIRE(f.military->order(order));
+        f.run(6'000);  // shooting at the house
+        REQUIRE(f.military->building_damage(0, 20, 5) > 0);
+        // A cannoneer six tiles behind it, beyond the musket's range, shoots at it from there.
+        const sim::Soldier* me = f.world.soldier(id);
+        REQUIRE(me != nullptr);
+        sim::Soldier& foe = f.add(kCannon, 1, me->cell_x() - 12, me->cell_y());
+        const std::uint32_t foe_id = foe.id;
+        const std::uint32_t full = f.figures.get(kCannon)->combat.max_health;
+        foe.hold = true;
+        foe.target = sim::Target::soldier(id);
+        f.run(15'000);
+        const sim::Soldier* other = f.world.soldier(foe_id);
+        // Sent plainly, it keeps at the house (original); with the attack move it goes for the
+        // cannoneer.
+        const bool hurt = other == nullptr || (other->health != 0 && other->health < full);
+        CHECK(hurt == attack_move);
+        REQUIRE(f.world.soldier(id) != nullptr);
+        CHECK(f.world.soldier(id)->target == sim::Target::building(0, 20, 5));  // the order stays
     }
 }
 
