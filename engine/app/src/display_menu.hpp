@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // The window "Einstellungen" (display) over the map, Open1602's own: window or full screen, the window's
-// size, the interface's size, the zoom and how it draws, vertical sync and the game's own choices,
-// on four tabs. Opened from the settings of the side panel, and in the main menu by the History
-// Edition's "Options"; each row is a button with its value, a left click chooses the next one, a
-// right click the previous one. The window only edits a DisplayModel; the viewer applies what changed.
+// size, the interface's size, the zoom and how it draws, vertical sync, the sound and the game's own
+// choices, on five tabs. Opened from the settings of the side panel, and in the main menu by its
+// button "Settings" (the History Edition's "Options"); each row is a button with its value, a left
+// click chooses the next one, a right click the previous one. The window only edits a DisplayModel;
+// the viewer applies what changed.
 #pragma once
 
 #include <array>
@@ -13,12 +14,14 @@
 
 #include "display_settings.hpp"
 
+#include "o1602/audio/game_audio.hpp"
 #include "o1602/ui/form.hpp"
 
 namespace o1602::app {
 
 struct DisplayModel {
     DisplaySettings settings;
+    audio::AudioSettings audio;     ///< the tab "Sound": music and effects, their volumes
     WindowSize window;              ///< the window's size now (window coordinates)
     std::vector<WindowSize> sizes;  ///< the sizes offered (window_sizes_for)
     bool controller = false;        ///< a controller or a handheld: roads with two clicks unless chosen
@@ -29,11 +32,13 @@ struct DisplayModel {
 class DisplayMenu {
 public:
     /// Keys: the button "Tastenbelegung" opens the window of the keys (keys_menu.hpp). Save, Load,
-    /// Quit: the buttons of a game (DisplayModel::in_game).
-    enum class Result : std::uint8_t { None, Changed, Close, Keys, Save, Load, Quit };
+    /// Quit: the buttons of a game (DisplayModel::in_game). AudioHeld: a volume slider moves
+    /// (DisplayModel::audio is heard, not yet saved); Audio, EffectVolume: DisplayModel::audio
+    /// changed for good, the latter by letting go of the effects' slider (time for a test sound).
+    enum class Result : std::uint8_t { None, Changed, Close, Keys, Save, Load, Quit, AudioHeld, Audio, EffectVolume };
     /// The tabs, left to right.
-    enum class Page : std::uint8_t { Screen, Controls, World, Game };
-    static constexpr std::size_t kPages = 4;
+    enum class Page : std::uint8_t { Screen, Sound, Controls, World, Game };
+    static constexpr std::size_t kPages = 5;
     /// The rows; on each tab in this order (page_of).
     enum class Item : std::uint8_t {
         Mode,
@@ -57,9 +62,13 @@ public:
         Seasons,
         ShowDate,
         Precipitation,
-        Autosave
+        Autosave,
+        Music,
+        MusicVolume,
+        Effects,
+        EffectVolume
     };
-    static constexpr std::size_t kItems = 22;
+    static constexpr std::size_t kItems = 26;
     /// The window's size in design units (it is centred over the map).
     static constexpr std::int32_t kWidth = 680;
     static constexpr std::int32_t kHeight = 476;  // the hint below the rows has up to three lines

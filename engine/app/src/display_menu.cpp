@@ -2,8 +2,10 @@
 #include "display_menu.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "o1602/ui/localization.hpp"
 
@@ -39,9 +41,9 @@ constexpr std::int32_t kLabelW = DisplayMenu::kValueX - 8 - kLabelX;
 
 using Page = DisplayMenu::Page;
 constexpr std::array<std::string_view, DisplayMenu::kPages> kPageLabels = {
-    "display.page.screen", "display.page.controls", "display.page.world", "display.page.game"};
+    "display.page.screen", "display.page.sound", "display.page.controls", "display.page.world", "display.page.game"};
 constexpr std::array<std::string_view, DisplayMenu::kPages> kPageHints = {
-    "display.hint.screen", "display.hint.controls", "display.hint.world", "display.hint.game"};
+    "display.hint.screen", "display.hint.sound", "display.hint.controls", "display.hint.world", "display.hint.game"};
 constexpr std::array<Page, DisplayMenu::kItems> kPageOf = {
     Page::Screen,    // Mode
     Page::Screen,    // WindowSize
@@ -65,6 +67,10 @@ constexpr std::array<Page, DisplayMenu::kItems> kPageOf = {
     Page::World,     // ShowDate
     Page::World,     // Precipitation
     Page::Game,      // Autosave
+    Page::Sound,     // Music
+    Page::Sound,     // MusicVolume
+    Page::Sound,     // Effects
+    Page::Sound,     // EffectVolume
 };
 
 constexpr bool fits_the_group() {
@@ -102,10 +108,52 @@ constexpr std::array<std::string_view, DisplayMenu::kItems> kLabels = {"display.
                                                                        "display.seasons",
                                                                        "display.show_date",
                                                                        "display.precipitation",
-                                                                       "display.autosave"};
+                                                                       "display.autosave",
+                                                                       "display.music",
+                                                                       "display.music_volume",
+                                                                       "display.effects",
+                                                                       "display.effect_volume"};
 
 std::string on_off(bool on) {
     return ui::tr(on ? "display.on" : "display.off");
+}
+
+constexpr std::int32_t kVolumeStep = 5;  ///< percent
+
+/// A volume of the settings (1/100 dB) in percent of its slider, as the side panel's sliders run.
+std::int32_t volume_percent(std::int32_t centibel) {
+    return std::clamp(100 - centibel * 100 / audio::kMinVolume, 0, 100);
+}
+
+std::int32_t volume_at(double position) {
+    const auto percent = static_cast<std::int32_t>(std::lround(std::clamp(position, 0.0, 1.0) * 100.0));
+    return audio::kMinVolume - audio::kMinVolume / 100 * percent;
+}
+
+/// The volume a row's slider sets; nullptr for the other rows.
+std::int32_t* volume_of(DisplayModel& model, DisplayMenu::Item item) {
+    return item == DisplayMenu::Item::MusicVolume    ? &model.audio.music_volume
+           : item == DisplayMenu::Item::EffectVolume ? &model.audio.effect_volume
+                                                     : nullptr;
+}
+
+bool is_slider(DisplayMenu::Item item) {
+    using Item = DisplayMenu::Item;
+    return item == Item::EdgeSpeed || item == Item::Autosave || item == Item::MusicVolume || item == Item::EffectVolume;
+}
+
+/// Where a slider's knob rests.
+double slider_position(const DisplayModel& model, DisplayMenu::Item item) {
+    switch (item) {
+        case DisplayMenu::Item::EdgeSpeed:
+            return edge_speed_position(model.settings.edge_speed);
+        case DisplayMenu::Item::Autosave:
+            return autosave_position(model.settings.autosave_minutes);
+        case DisplayMenu::Item::MusicVolume:
+            return volume_percent(model.audio.music_volume) / 100.0;
+        default:
+            return volume_percent(model.audio.effect_volume) / 100.0;
+    }
 }
 
 }  // namespace
@@ -183,6 +231,14 @@ std::string DisplayMenu::value_text(const DisplayModel& model, Item item) {
                 return on_off(false);
             }
             return ui::tr("display.minutes", {std::to_string(s.autosave_minutes)});
+        case Item::Music:
+            return on_off(model.audio.music);
+        case Item::MusicVolume:
+            return ui::tr("display.percent", {std::to_string(volume_percent(model.audio.music_volume))});
+        case Item::Effects:
+            return on_off(model.audio.effects);
+        case Item::EffectVolume:
+            return ui::tr("display.percent", {std::to_string(volume_percent(model.audio.effect_volume))});
     }
     return {};
 }
@@ -283,6 +339,21 @@ bool DisplayMenu::choose(DisplayModel& model, Item item, bool forward) {
             s.autosave_minutes = next;
             return changed;
         }
+        case Item::Music:
+            model.audio.music = !model.audio.music;
+            return true;
+        case Item::Effects:
+            model.audio.effects = !model.audio.effects;
+            return true;
+        case Item::MusicVolume:
+        case Item::EffectVolume: {
+            std::int32_t& volume = *volume_of(model, item);
+            const std::int32_t percent = volume_percent(volume) + (forward ? kVolumeStep : -kVolumeStep);
+            const std::int32_t next = volume_at(percent / 100.0);
+            const bool changed = next != volume;
+            volume = next;
+            return changed;
+        }
     }
     return false;
 }
@@ -298,6 +369,13 @@ DisplayMenu::Result DisplayMenu::mouse(std::int32_t x, std::int32_t y, bool down
     layout(model);
     const auto id = m_form.mouse(x, y, down, button);
     if (!id) {
+        // A volume is heard while its slider is dragged.
+        for (const Item item : {Item::MusicVolume, Item::EffectVolume}) {
+            const auto at = m_form.sliding(kItem + static_cast<Id>(item));
+            if (at && std::exchange(*volume_of(model, item), volume_at(*at)) != volume_at(*at)) {
+                return Result::AudioHeld;
+            }
+        }
         return Result::None;
     }
     if (*id == kClose) {
@@ -334,7 +412,15 @@ DisplayMenu::Result DisplayMenu::mouse(std::int32_t x, std::int32_t y, bool down
     }
     if (*id >= kItem && *id < kItem + static_cast<Id>(kItems)) {
         const bool forward = m_form.clicked_with() == ui::MouseButton::Left;
-        return choose(model, static_cast<Item>(*id - kItem), forward) ? Result::Changed : Result::None;
+        const auto item = static_cast<Item>(*id - kItem);
+        if (std::int32_t* volume = volume_of(model, item)) {
+            *volume = volume_at(m_form.slid_to());
+            return item == Item::EffectVolume ? Result::EffectVolume : Result::Audio;
+        }
+        if (!choose(model, item, forward)) {
+            return Result::None;
+        }
+        return page_of(item) == Page::Sound ? Result::Audio : Result::Changed;
     }
     return Result::None;
 }
@@ -362,23 +448,24 @@ void DisplayMenu::layout(const DisplayModel& model) {
         const bool used = !(item == Item::WindowSize && model.settings.fullscreen) &&
                           !(item == Item::ZoomDrawing && !model.settings.free_zoom) &&
                           !(item == Item::EdgeSpeed && !model.settings.edge_scroll) &&
-                          !(item == Item::ShowDate && !model.settings.seasons);
+                          !(item == Item::ShowDate && !model.settings.seasons) &&
+                          !(item == Item::MusicVolume && !model.audio.music) &&
+                          !(item == Item::EffectVolume && !model.audio.effects);
         f.label(Rect{kLabelX, y, kLabelW, kRowH - 4}, ui::tr(kLabels[i]), Align::Left, used ? Tone::Normal : Tone::Dim);
         const Id id = kItem + static_cast<Id>(i);
         const Rect value{kValueX, y, kValueW, kRowH - 6};
-        if (item == Item::EdgeSpeed || item == Item::Autosave) {
+        if (is_slider(item)) {
             // A slider, with its value beside it; while it is dragged the value it would take.
-            const bool edge = item == Item::EdgeSpeed;
+            // (A volume's is in the model already.)
             DisplayModel shown = model;
             if (const auto at = f.sliding(id)) {
-                if (edge) {
+                if (item == Item::EdgeSpeed) {
                     shown.settings.edge_speed = edge_speed_at(*at);
-                } else {
+                } else if (item == Item::Autosave) {
                     shown.settings.autosave_minutes = autosave_at(*at);
                 }
             }
-            const double position = edge ? edge_speed_position(model.settings.edge_speed)
-                                         : autosave_position(model.settings.autosave_minutes);
+            const double position = slider_position(model, item);
             f.slider(id, Rect{value.x, value.y, value.w - kPercentW, value.h}, position, used);
             f.label(Rect{value.x + value.w - kPercentW, value.y, kPercentW, value.h}, value_text(shown, item),
                     Align::Right, used ? Tone::Normal : Tone::Dim);

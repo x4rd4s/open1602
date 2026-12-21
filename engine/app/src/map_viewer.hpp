@@ -233,6 +233,9 @@ private:
     void apply_language();
     /// What the settings panel asked for this frame (save, load, quit, sounds, window size).
     void apply_options();
+    /// The settings panel's and the window "Einstellungen"'s sound events (Audio, PlayTrack, TestEffects), in
+    /// a game and in the main menu.
+    void apply_sound_option(const OptionsEvent& event);
     /// How often the scenery shows itself, from the settings.
     [[nodiscard]] render::Ambient::Config ambient_config() const;
     void save_settings();

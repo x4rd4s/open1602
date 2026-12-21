@@ -1905,6 +1905,19 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
             case DisplayMenu::Result::Changed:
                 m_display_changed = true;
                 break;
+            case DisplayMenu::Result::AudioHeld:
+                m_options_model.audio = m_display_model.audio;
+                m_option_events.push_back(OptionsEvent{OptionsEvent::Kind::Audio, 1});
+                break;
+            case DisplayMenu::Result::Audio:
+                m_options_model.audio = m_display_model.audio;
+                m_option_events.push_back(OptionsEvent{OptionsEvent::Kind::Audio});
+                break;
+            case DisplayMenu::Result::EffectVolume:
+                m_options_model.audio = m_display_model.audio;
+                m_option_events.push_back(OptionsEvent{OptionsEvent::Kind::Audio});
+                m_option_events.push_back(OptionsEvent{OptionsEvent::Kind::TestEffects});
+                break;
             case DisplayMenu::Result::Close:
                 m_display_open = false;
                 break;

@@ -227,6 +227,23 @@ TEST_CASE("main menu: the button Updates bottom right opens the screen Updates")
     CHECK(menu.screen() == MainMenu::Screen::Base);
 }
 
+TEST_CASE("main menu: a button Settings opens the settings window where the original has no Options") {
+    const std::string label = ui::tr("display.title");
+    Game g("o1602-test-menu-settings", {});
+    MainMenu menu(*g.dir, &g.texts);
+    REQUIRE(menu.usable());
+    CHECK(shows(menu, label));
+    // Right of the button of the map editor.
+    CHECK(menu.mouse(440, 733, true).empty());
+    const auto events = menu.mouse(440, 733, false);
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].kind == MenuEvent::Kind::Display);
+    CHECK(menu.screen() == MainMenu::Screen::Base);
+    Game history("o1602-test-menu-settings-history", {}, history_base_layout());
+    MainMenu with_options(*history.dir, &history.texts);
+    CHECK(!shows(with_options, label));
+}
+
 TEST_CASE("main menu: the version stands bottom right beside the button Updates, only once it is set") {
     Game g("o1602-test-menu-version", {});
     MainMenu menu(*g.dir, &g.texts);

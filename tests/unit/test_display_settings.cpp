@@ -258,7 +258,7 @@ TEST_CASE("display menu: a click on a row changes it, the button closes the wind
     CHECK(menu.mouse(100, cy, false, model) == app::DisplayMenu::Result::Keys);
 }
 
-TEST_CASE("display menu: the rows on four tabs, a click or Tab turns to another") {
+TEST_CASE("display menu: the rows on five tabs, a click or Tab turns to another") {
     ui::set_language(ui::kFallbackLanguage);
     using Menu = app::DisplayMenu;
     using Item = Menu::Item;
@@ -348,6 +348,48 @@ TEST_CASE("display menu: the slider of edge scrolling's speed follows the mouse"
     CHECK(menu.mouse(left + 100, y, true, model) == app::DisplayMenu::Result::None);
     CHECK(menu.mouse(left + 100, y, false, model) == app::DisplayMenu::Result::None);
     CHECK(model.settings.edge_speed == app::kEdgeSpeedMin);
+}
+
+TEST_CASE("display menu: the tab Sound switches music and effects and sets their volumes") {
+    ui::set_language(ui::kFallbackLanguage);
+    using Menu = app::DisplayMenu;
+    using Item = Menu::Item;
+    using Result = Menu::Result;
+    Menu menu;
+    menu.set_scale(1.0);
+    app::DisplayModel model;
+    menu.set_page(Menu::Page::Sound);
+    const auto row_y = [](Item item) { return Menu::kRowY + Menu::row_of(item) * Menu::kRowH + 12; };
+    const std::int32_t left = Menu::kValueX;
+    CHECK(Menu::page_of(Item::EffectVolume) == Menu::Page::Sound);
+    CHECK(Menu::value_text(model, Item::MusicVolume) == "75 %");  // -1000 of -4000
+    CHECK(Menu::value_text(model, Item::EffectVolume) == "100 %");
+    // Heard while the slider is dragged, once per value, and kept when it is let go.
+    const std::int32_t music_y = row_y(Item::MusicVolume);
+    CHECK(menu.mouse(left, music_y, true, model) == Result::AudioHeld);
+    CHECK(model.audio.music_volume == audio::kMinVolume);
+    CHECK(menu.mouse(left, music_y, true, model) == Result::None);
+    CHECK(menu.mouse(left + 400, music_y, true, model) == Result::AudioHeld);
+    CHECK(model.audio.music_volume == 0);
+    CHECK(menu.mouse(left + 400, music_y, false, model) == Result::Audio);
+    CHECK(model.audio.music_volume == 0);
+    CHECK(Menu::value_text(model, Item::MusicVolume) == "100 %");
+    const std::int32_t effects_y = row_y(Item::EffectVolume);
+    CHECK(menu.mouse(left, effects_y, true, model) == Result::AudioHeld);
+    CHECK(menu.mouse(left, effects_y, false, model) == Result::EffectVolume);
+    CHECK(model.audio.effect_volume == audio::kMinVolume);
+    CHECK(model.audio.music_volume == 0);
+    // Switched off: its volume cannot be changed.
+    CHECK(menu.mouse(left + 20, row_y(Item::Music), true, model) == Result::None);
+    CHECK(menu.mouse(left + 20, row_y(Item::Music), false, model) == Result::Audio);
+    CHECK(!model.audio.music);
+    CHECK(menu.mouse(left, music_y, true, model) == Result::None);
+    CHECK(menu.mouse(left, music_y, false, model) == Result::None);
+    CHECK(model.audio.music_volume == 0);
+    CHECK(Menu::choose_previous(model, Item::MusicVolume));
+    CHECK(Menu::value_text(model, Item::MusicVolume) == "95 %");
+    CHECK(!Menu::choose_previous(model, Item::EffectVolume));  // already the quietest
+    CHECK(model.settings == app::DisplaySettings{});
 }
 
 TEST_CASE("display settings: the autosave intervals offered") {

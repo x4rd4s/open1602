@@ -174,7 +174,7 @@ are listed in 2.1.
 | **Updates** (0.6.0): the button „Updates“ of the main menu shows the installed and the newest version, installs a new one and restarts; an optional check at every start; the version before can be restored | [updates.md](updates.md) |
 | **Cities per island**: up to 31 (setting „Cities per island“: 7 as in the original, 12, 16 by default, 24 or 31) | [ADR 0008](architecture/0008-game-settings.md) |
 | **Spectators** in multiplayer: they set the speed, read every city window, ship and trade cart hold, every ship's health and cannons, the ship list and every player's goods balance and score sheet, and see every banner's coat of arms; castles and yards read-only | [ADR 0011](architecture/0011-multiplayer-lockstep.md) |
-| **Display and controls**: figures also at the smallest zoom level, zoom with the mouse wheel, pixel scaling, screenshot as PNG, own save folder (never into the installation); any window size, full screen (F11, Alt+Enter), the interface's size, free zoom (window "Einstellungen" of the settings) | [playing.md](playing.md#running), [ADR 0010](architecture/0010-controls-and-interface.md) |
+| **Display and controls**: figures also at the smallest zoom level, zoom with the mouse wheel, pixel scaling, screenshot as PNG, own save folder (never into the installation); any window size, full screen (F11, Alt+Enter), the interface's size, free zoom, music and effects with their volumes (window "Einstellungen" of the settings, also from the main menu) | [playing.md](playing.md#running), [ADR 0010](architecture/0010-controls-and-interface.md) |
 
 ### 2.2 Open or planned
 

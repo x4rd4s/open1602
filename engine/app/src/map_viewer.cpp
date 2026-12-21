@@ -2848,6 +2848,7 @@ void MapViewer::toggle_fullscreen() {
 DisplayModel MapViewer::display_model() const {
     DisplayModel model;
     model.settings = m_app_settings.display;
+    model.audio = m_app_settings.audio;
     m_window->window_size(model.window.width, model.window.height);
     std::int32_t uw = 0;
     std::int32_t uh = 0;
@@ -3760,6 +3761,27 @@ render::Ambient::Config MapViewer::ambient_config() const {
     return config;
 }
 
+void MapViewer::apply_sound_option(const OptionsEvent& e) {
+    if (e.kind == OptionsEvent::Kind::Audio) {
+        OptionsModel& model = m_hud->options_model();
+        m_app_settings.audio = model.audio;
+        if (m_sound) {
+            m_sound->set_settings(model.audio);
+        }
+        if (e.value != 0) {
+            return;  // a volume slider is still held: heard now, saved when let go
+        }
+        if (m_sound) {
+            model.tracks = m_sound->tracks();
+        }
+        save_settings();
+    } else if (e.kind == OptionsEvent::Kind::PlayTrack && m_sound) {
+        m_sound->play_track(e.text);
+    } else if (e.kind == OptionsEvent::Kind::TestEffects && m_sound) {
+        m_sound->test_effects();
+    }
+}
+
 void MapViewer::apply_options() {
     if (!m_hud) {
         return;
@@ -3838,27 +3860,9 @@ void MapViewer::apply_options() {
                 m_hud->open_display(display_model());
                 break;
             case OptionsEvent::Kind::Audio:
-                m_app_settings.audio = model.audio;
-                if (m_sound) {
-                    m_sound->set_settings(model.audio);
-                }
-                if (e.value != 0) {
-                    break;  // a volume slider is still held: heard now, saved when let go
-                }
-                if (m_sound) {
-                    model.tracks = m_sound->tracks();
-                }
-                save_settings();
-                break;
             case OptionsEvent::Kind::PlayTrack:
-                if (m_sound) {
-                    m_sound->play_track(e.text);
-                }
-                break;
             case OptionsEvent::Kind::TestEffects:
-                if (m_sound) {
-                    m_sound->test_effects();
-                }
+                apply_sound_option(e);
                 break;
             case OptionsEvent::Kind::MissionWindow:
                 m_app_settings.mission_window = model.mission_window;
@@ -4688,7 +4692,10 @@ void MapViewer::apply_menu() {
         return;
     }
     if (const auto display = m_hud->take_display_change()) {
-        apply_display(*display);  // the window "Einstellungen" from the History Edition's "Options"
+        apply_display(*display);  // the window "Einstellungen" over the main menu
+    }
+    for (const OptionsEvent& e : m_hud->take_option_events()) {
+        apply_sound_option(e);  // its tab "Sound"; without a game the others have nothing to act on
     }
     if (m_input) {
         m_input->update_key_settings();
