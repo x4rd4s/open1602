@@ -1059,9 +1059,10 @@ void SeasonSource::colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba
         const auto x = static_cast<float>(p % width) + 0.5F;
         const auto y = static_cast<float>(p / width) + 0.5F;
         const float half = static_cast<float>(width) / 2.0F;  // the tile's diamond at the sprite's foot
+        // A pixel of slack: the sprite's outermost pixels lie a little outside the exact diamond.
         const bool on_ground =
             std::fabs(x - half) / half + std::fabs(y - static_cast<float>(height) + half / 2.0F) / (half / 2.0F) <=
-            1.0F;
+            1.0F + 2.0F / half;
         if (plain && m_season == Season::Winter) {
             // The plain ground lies evenly under snow, its sand too (else the same patches of
             // it showed on every tile); what stands on it (a cactus, a rock) as a tree does.

@@ -729,6 +729,40 @@ TEST_CASE("seasons: in winter the plain ground's sand lies evenly under snow") {
     CHECK(rgba[middle + 2] > 150);
 }
 
+TEST_CASE("seasons: in winter the plain ground's sand lies under snow out to the edges of its diamond") {
+    // A tile's diamond of sand, 64 x 31 as the largest zoom's: its edges show no line of sand.
+    class Tile final : public render::SpriteSource {
+    public:
+        [[nodiscard]] std::uint32_t count() const override { return 1; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override {
+            width = 64;
+            height = 31;
+        }
+        bool pixels(std::uint32_t, std::vector<std::uint8_t>& rgba) const override {
+            rgba.assign(64 * 31 * 4, 0);
+            for (int y = 0; y < 31; ++y) {
+                const int w = 4 * ((y < 16 ? y : 30 - y) + 1);
+                for (int x = 32 - w / 2; x < 32 + w / 2; ++x) {
+                    const auto p = static_cast<std::size_t>(y * 64 + x) * 4;
+                    rgba[p] = kSand.r;
+                    rgba[p + 1] = kSand.g;
+                    rgba[p + 2] = kSand.b;
+                    rgba[p + 3] = 255;
+                }
+            }
+            return true;
+        }
+    };
+    const Tile tile;
+    std::vector<std::uint8_t> rgba;
+    REQUIRE(render::SeasonSource(tile, render::Season::Winter, {true}, {true}).pixels(0, rgba));
+    for (std::size_t p = 0; p * 4 < rgba.size(); ++p) {
+        if (rgba[p * 4 + 3] != 0) {
+            CHECK(rgba[p * 4 + 2] > 150);  // white, not sand
+        }
+    }
+}
+
 TEST_CASE("seasons: the southern islands in winter keep summer's greens, their water is winter's") {
     /// Sprite 0: grass and sea (nature); sprite 1: a roof.
     class Coast final : public render::SpriteSource {

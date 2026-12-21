@@ -2659,6 +2659,9 @@ void MapViewer::draw_weather() {
     float strength = render::precipitation(m_state->simulation.game_time_ms());
     bool storm = render::thunderstorm(m_state->simulation.game_time_ms());
     bool snow = wanted_season() == render::Season::Winter;
+    if (snow) {
+        update_tropics_in_view();
+    }
     switch (m_weather_cheat) {
         case WeatherCheat::Off:
             break;
@@ -2678,8 +2681,10 @@ void MapViewer::draw_weather() {
     const bool paused = m_state->simulation.paused();
     const std::uint64_t step = paused ? 0 : delta;
     constexpr float kChangePerSecond = 0.4F;
-    m_rain_shown = render::approach(m_rain_shown, snow ? 0.0F : strength, kChangePerSecond, step);
-    m_snow_shown = render::approach(m_snow_shown, snow ? strength : 0.0F, kChangePerSecond, step);
+    // No snow falls in the tropics: over the southern islands winter brings rain.
+    const float tropics = snow && m_weather_cheat != WeatherCheat::Snow ? m_tropics_in_view : 0.0F;
+    m_rain_shown = render::approach(m_rain_shown, snow ? strength * tropics : strength, kChangePerSecond, step);
+    m_snow_shown = render::approach(m_snow_shown, snow ? strength * (1.0F - tropics) : 0.0F, kChangePerSecond, step);
     m_storm_shown = render::approach(m_storm_shown, storm && !snow ? 1.0F : 0.0F, kChangePerSecond, step);
     // Lightning in a thunderstorm of rain; its thunder follows the later, the farther it struck.
     const std::uint64_t game_ms = m_state->simulation.game_time_ms();
@@ -2719,6 +2724,34 @@ void MapViewer::draw_weather() {
     m_weather->draw(m_rain_shown, m_drops, m_snow_shown, m_flakes, m_storm_shown);
     if (m_strike) {
         m_weather->flash(render::lightning_flash(m_weather_ms - m_strike_ms, m_strike->distance));
+    }
+}
+
+void MapViewer::update_tropics_in_view() {
+    // The share of the land on screen that lies on southern islands, from a coarse grid of screen
+    // points; over open sea it keeps the last land's.
+    std::int32_t w = 0;
+    std::int32_t h = 0;
+    m_window->output_size(w, h);
+    constexpr int kSteps = 8;
+    int land = 0;
+    int south = 0;
+    for (int i = 0; i < kSteps; ++i) {
+        for (int j = 0; j < kSteps; ++j) {
+            const auto t = m_camera.tile_at_screen((i + 0.5) * w / kSteps, (j + 0.5) * h / kSteps);
+            if (!t || !m_state->world.contains(t->x, t->y)) {
+                continue;
+            }
+            const std::uint16_t island = m_state->world.cell(t->x, t->y).island;
+            if (island >= m_state->world.islands().size()) {
+                continue;  // open sea
+            }
+            ++land;
+            south += (m_state->world.islands()[island].header.climate & 1U) == assets::climate::kSouth ? 1 : 0;
+        }
+    }
+    if (land > 0) {
+        m_tropics_in_view = static_cast<float>(south) / static_cast<float>(land);
     }
 }
 

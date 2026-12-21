@@ -774,6 +774,8 @@ private:
     void draw_window_lights(ZoomGraphics& graphics);
     /// Rain or snow over the map just drawn (m_weather).
     void draw_weather();
+    /// Measures m_tropics_in_view: the share of the land on screen on southern islands.
+    void update_tropics_in_view();
     /// The season the map should show now (DisplaySettings::seasons; summer in the editor).
     [[nodiscard]] render::Season wanted_season() const;
     /// Applies how the game is shown (the window "Einstellungen", F11): full screen, the window's size,
@@ -971,7 +973,8 @@ private:
     std::uint64_t m_weather_real_ms = 0;
     float m_rain_shown = 0.0F;
     float m_snow_shown = 0.0F;
-    float m_storm_shown = 0.0F;  ///< 0 .. 1: how much of a thunderstorm the rain is
+    float m_tropics_in_view = 0.0F;  ///< share of the land on screen on southern islands (update_tropics_in_view)
+    float m_storm_shown = 0.0F;      ///< 0 .. 1: how much of a thunderstorm the rain is
     /// The game time the weather last looked for lightning; the last strike's flash (on the
     /// weather's clock) and the thunder still to come after it.
     std::uint64_t m_lightning_checked = 0;
