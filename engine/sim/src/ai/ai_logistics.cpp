@@ -825,7 +825,11 @@ Ship* Engine::pick_patrol_ship(AiPlayer& p, bool healthy) {
             continue;
         }
         if (n.cooldown > 0) {
-            --n.cooldown;
+            // Open1602: pick_logistics_ship counted this pass; counted again here, once per city short
+            // of patrols, a wait ended after half its passes.
+            if (classic()) {
+                --n.cooldown;
+            }
             continue;
         }
         if (worn && !classic()) {

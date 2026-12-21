@@ -3389,3 +3389,26 @@ TEST_CASE("ai ships: a supply ship with the enemy already beside it sails on, it
     CHECK(b.a.world.ship(own)->order == sim::Target::city_of(0, 0));
     CHECK(b.a.world.ship(own)->route.active);
 }
+
+TEST_CASE("ai ships: a ship held in port waits its full number of logistics passes, whatever the fleet") {
+    // The supply pick and the patrol pick both counted the wait down, the latter once per city short of
+    // patrols: 15 passes were over after 8 to 13. Other idle ships change which picks run.
+    for (const std::uint32_t others : {0U, 1U, 2U}) {
+        SeaBoard b;
+        b.a.build(kKontor, 2, 14, kComputer, 1);
+        b.p.cities = 2;
+        const std::uint32_t own = b.ship(kComputer, 55, 45);
+        sim::Ship& s = *b.a.world.ship(own);
+        s.cargo[0].ware = b.a.buildings.food_ware();
+        s.cargo[0].amount = 10 * 32;
+        b.p.ships.back().cooldown = 15;
+        for (std::uint32_t i = 0; i < others; ++i) {
+            b.ship(kComputer, 95, 47 + 3 * i);
+        }
+        for (int pass = 1; pass <= 15; ++pass) {
+            b.pass();
+            CHECK(b.p.ships.front().cooldown == 15 - pass);
+            CHECK((pass == 15 || (b.a.world.ship(own)->order.empty() && !b.a.world.ship(own)->route.active)));
+        }
+    }
+}
