@@ -1100,9 +1100,9 @@ void SeasonSource::colour_forest(std::uint32_t i, std::vector<std::uint8_t>& rgb
     const auto tone = static_cast<LeafTone>(i < m_tones.size() ? m_tones[i] : 0U);
     for (std::size_t p = 0; p * 4 + 3 < rgba.size(); ++p) {
         const assets::Rgba c{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], rgba[p * 4 + 3]};
-        const bool floor = !ground.empty() && grass[p] > 0.0F && ground[p] >= 0.8F;
+        bool floor = !ground.empty() && grass[p] > 0.0F && ground[p] >= 0.8F;
         // The undergrowth on the tile's diamond stays green, only the crowns above it turn: below
-        // the diamond's top quarter, fading in over a few pixels.
+        // the diamond's middle, fading in over a few pixels. Above the diamond is no floor.
         float crown = 1.0F;
         if (n * 4 == rgba.size() && tone != LeafTone::Green) {
             const auto x = static_cast<float>(p % width) + 0.5F;
@@ -1111,7 +1111,10 @@ void SeasonSource::colour_forest(std::uint32_t i, std::vector<std::uint8_t>& rgb
             const float centre = static_cast<float>(height) - half / 2.0F;
             const bool on_ground = std::fabs(x - half) / half + std::fabs(y - centre) / (half / 2.0F) <=
                                    1.0F + 3.0F / half;  // twigs over its edge too
-            crown = on_ground ? std::clamp((centre - half / 4.0F - y) / 3.0F, 0.0F, 1.0F) : 1.0F;
+            // The meadow's grass colours from the diamond's top quarter, the crown's own down to its middle.
+            const float cut = !grass.empty() && grass[p] > 0.0F ? centre - half / 4.0F : centre;
+            crown = on_ground ? std::clamp((cut - y) / 3.0F, 0.0F, 1.0F) : 1.0F;
+            floor = floor && on_ground;
         }
         const assets::Rgba out = floor ? autumn_grass(c) : autumn_leaf(c, tone, crown);
         rgba[p * 4] = out.r;

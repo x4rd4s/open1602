@@ -318,6 +318,40 @@ TEST_CASE("seasons: in autumn the ground between the trees is the meadow's green
     CHECK(at(4, 1).r > at(4, 1).b + 40);  // the leaves golden
 }
 
+TEST_CASE("seasons: in autumn a patch of the grass's colours high in a crown turns, the ground stays") {
+    // 0: a meadow; 1: a forest tile 12 x 20, a crown of leaves with a patch of grass-coloured leaves
+    // at its top right, the tile's diamond of grass below.
+    struct Wood final : render::SpriteSource {
+        [[nodiscard]] std::uint32_t count() const override { return 2; }
+        void size(std::uint32_t i, std::uint32_t& w, std::uint32_t& h) const override {
+            w = 12;
+            h = i == 0 ? 12 : 20;
+        }
+        bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
+            constexpr assets::Rgba kLeaf{50, 120, 30, 255};
+            rgba.clear();
+            for (int y = 0; y < (i == 0 ? 12 : 20); ++y) {
+                for (int x = 0; x < 12; ++x) {
+                    const assets::Rgba c = i == 0 || y >= 14 || (x >= 6 && y < 6) ? kGrass : kLeaf;
+                    rgba.insert(rgba.end(), {c.r, c.g, c.b, c.a});
+                }
+            }
+            return true;
+        }
+    };
+    const Wood wood;
+    const render::SeasonSource autumn(wood, render::Season::Autumn, {true, true}, {true, false}, {false, true}, 0, {},
+                                      {}, {0, static_cast<std::uint8_t>(render::LeafTone::Golden)});
+    std::vector<std::uint8_t> rgba;
+    REQUIRE(autumn.pixels(1, rgba));
+    const auto at = [&](int x, int y) {
+        const auto p = static_cast<std::size_t>((y * 12 + x) * 4);
+        return assets::Rgba{rgba[p], rgba[p + 1], rgba[p + 2], 255};
+    };
+    CHECK(at(9, 2).r > at(9, 2).b + 40);  // the patch in the crown golden, no meadow above the diamond
+    CHECK(at(6, 18).g > at(6, 18).r);     // the ground on the diamond green
+}
+
 TEST_CASE("seasons: in autumn only a few grown broadleaf kinds of the northern forest turn") {
     const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
     std::string cod = "Objekt: HAUS\n";
