@@ -38,6 +38,8 @@ constexpr std::uint32_t kWall = 22501;
 constexpr std::uint32_t kTree = 21304;
 constexpr std::uint32_t kTower = 22601;
 constexpr std::uint32_t kCastle = 22521;
+constexpr std::uint32_t kPier = 21073;
+constexpr std::uint32_t kKontorDestroyed = 22121;
 constexpr std::uint16_t kSword = 1;
 constexpr std::uint16_t kShipFigure = 21;
 
@@ -71,6 +73,9 @@ assets::BuildingTable make_buildings(const std::string& food = "") {
             "  Objekt: HAUS_BAUKOST\n    Money: 300\n  EndObj\n"
             "  @Nummer: +1\n  Id: 22521\n  Kind: 14\n  Gfx: 92\n  Size: 3, 3\n  Maxenergy: 20\n"
             "  Objekt: HAUS_PRODTYP\n    Kind: 15\n    Maxware: 3\n    Prodmenge: 2\n  EndObj\n"
+            "  @Nummer: +1\n  Id: 21073\n  Kind: 30\n  Gfx: 120\n  Size: 1, 1\n  Wegspeed: 145, 120, 170, 100\n"
+            "  @Nummer: +1\n  Id: 22121\n  Kind: 35\n  Gfx: 130\n  Size: 2, 3\n  Destroyflg: 1\n  NoShotFlg: 1\n"
+            "  KreuzBase: 15\n"
             "EndObj\n",
         types);
     auto table = assets::BuildingTable::from_cod(doc);
@@ -2173,6 +2178,63 @@ TEST_CASE("ai landing: a ship fetches soldiers stranded across a river from the 
     run(s, 4 * 60'000);
     CHECK(a.soldiers_on(kComputer, 1) == 0);
     CHECK(a.soldiers_on(kComputer, 0) == 4);
+}
+
+TEST_CASE("ai landing: soldiers land on no pier whose Kontor alone joins it to the target (issue 984)") {
+    // The pier of a second Kontor was the walkable cell nearest the ship. The Kontor counted as a
+    // way through, but razed it stays in the way, and the soldiers stood on the pier for good.
+    for (const bool pier : {false, true}) {
+        Coast a;
+        a.build(kKontor, 20, 14, kHuman, 1);
+        a.build(kMarket, 20, 6, kHuman, 1);
+        if (pier) {
+            a.build(kKontor, 1, 22, kHuman, 1);
+            for (std::int32_t y = 22; y < 25; ++y) {
+                REQUIRE(a.world.island(1).map.place(*a.buildings.by_id(kPier), 0, y, 0, 0, kHuman, 1).ok());
+            }
+        }
+        a.world.add_ship(sim::make_ship("Ship", 58, 33, kShipFigure, kComputer, 2));
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        CHECK(engine.lands_on_target(p, a.world.ships().back(), kHuman) == !pier);
+    }
+}
+
+TEST_CASE("ai landing: a ship fetches soldiers shut in on the pier of a Kontor they razed (issue 984)") {
+    // The soldiers landed on the pier of a second Kontor, the walkable cell nearest the ship, and
+    // razed it; the destroyed Kontor behind and the beach beside closed the pier off for good. A city
+    // of their own on that island kept the ship from fetching them.
+    for (const bool shared : {false, true}) {
+        Coast a;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        if (shared) {
+            a.build(kKontor, 27, 2, kComputer, 1, 2);
+        }
+        a.build(kKontor, 20, 14, kHuman, 1);
+        a.build(kMarket, 20, 6, kHuman, 1);
+        sim::IslandMap& map = a.world.island(1).map;
+        REQUIRE(map.place(*a.buildings.by_id(kKontorDestroyed), 1, 22, 0, 0, kHuman, 1).ok());
+        for (std::int32_t y = 22; y < 25; ++y) {
+            REQUIRE(map.place(*a.buildings.by_id(kPier), 0, y, 0, 0, kHuman, 1).ok());
+        }
+        for (std::int32_t k = 0; k < 4; ++k) {
+            a.add(kComputer, 2 * 60 + (k & 1), 2 * (10 + 22) + k, 1);  // on the pier
+        }
+        sim::Ship ship = sim::make_ship("Ship", 41, 15, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        a.world.add_ship(ship);
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        a.world.island(1).discover(kComputer);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        REQUIRE(a.soldiers_on(kComputer, 1) == 4);
+        run(s, 4 * 60'000);
+        CHECK(a.soldiers_on(kComputer, 1) == 0);
+        CHECK(a.soldiers_on(kComputer, 0) == 4);
+    }
 }
 
 TEST_CASE("ai landing: a ready expedition takes four seats before borrowing fewer") {

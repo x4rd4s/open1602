@@ -37,6 +37,12 @@ bool is_tower(const Tile& t) {
     return t.kind == kind::kTower || t.kind == kind::kTowerBeach || t.prod == prod::kTower;
 }
 
+/// Whether `t` stays in the way once razed: a Kontor or market leaves its destroyed building, which
+/// soldiers neither walk over nor attack (issue 984: shut in on the pier of a razed Kontor).
+bool razed_stands(const Tile& t) {
+    return t.prod == prod::kKontor || t.prod == prod::kMarket;
+}
+
 /// Whether a ship lies within 16 tiles of the island's rectangle: farther out it reaches no beach
 /// tile of it (landing_beach's danger, and the ships off the island the landing log follows).
 bool near_island(const WorldIsland& isl, const Ship& o) {
@@ -3803,15 +3809,32 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
         // Open1602 (feedback 22): soldiers on an island without a city of their own's, with nothing
         // there they can walk to, go for no enemy soldier they cannot reach either (across a river
         // they stood for good, an order every few seconds): a ship fetches them (fetch_stranded).
-        const bool own_city =
-            std::ranges::any_of(m_world.cities(),  // ai-view: eigen: its own cities
-                                [&](const City& c) { return c.owner == a.player && c.island == island; });
-        const bool strand = rivals() && !own_city;
+        // Issue 984: likewise where a city of their own on the island lies out of their reach, as
+        // from the pier of a Kontor they razed.
+        const WorldIsland& isl = island_of(island);
+        const auto walks_to = [&](const City& c) {
+            for (const bool kontor : {false, true}) {
+                const std::vector<std::uint8_t> to = walk_reach_to(a, c, kontor);
+                for (const std::uint32_t id : mine) {
+                    const Soldier* s = m_world.soldier(id);  // ai-view: eigen: its own soldiers
+                    const std::int32_t x = s->cell_x() / 2 - static_cast<std::int32_t>(isl.x);
+                    const std::int32_t y = s->cell_y() / 2 - static_cast<std::int32_t>(isl.y);
+                    if (isl.map.contains(x, y) &&
+                        to[static_cast<std::size_t>(y) * isl.map.width() + static_cast<std::size_t>(x)] != 0) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        const bool strand =
+            rivals() && std::ranges::none_of(m_world.cities(), [&](const City& c) {  // ai-view: eigen: own cities
+                return c.owner == a.player && c.island == island && walks_to(c);
+            });
         std::vector<std::uint8_t> reach;
         if (strand) {
             reach = land_reach(a.player, island, mine);
         }
-        const WorldIsland& isl = island_of(island);
         const auto rw = static_cast<std::int32_t>(isl.map.width());
         const auto rh = static_cast<std::int32_t>(isl.map.height());
         const auto reached_at = [&](std::int32_t x, std::int32_t y) {
@@ -3987,7 +4010,7 @@ std::vector<std::uint8_t> Engine::attack_reach(const AiPlayer& p, std::uint16_t 
         const Tile t = tile(island, x, y);
         return t.valid() && !t.type->destroyed &&
                ((t.kind == kind::kForest && (t.owner == kNoPlayer || t.owner == p.player || t.owner == owner)) ||
-                (t.owner == owner && destroyable(*t.type, false)));
+                (t.owner == owner && destroyable(*t.type, false) && !razed_stands(t)));
     };
     std::vector<std::pair<std::int32_t, std::int32_t>> open;
     for (const auto& [x, y] : from) {
@@ -4392,7 +4415,7 @@ std::optional<std::pair<std::int32_t, std::int32_t>> Engine::way_in(const AiPlay
         // Open1602 (issue 874): its own wall shut its soldiers in for good; the computer opens a
         // gate in it (attack_orders), at the cost of breaking an enemy wall, so not for a short cut.
         const bool own_wall = own_gate(a, island, x, y).has_value();
-        const bool building = (t.owner == hostile.owner && destroyable(*t.type, false)) || own_wall;
+        const bool building = (t.owner == hostile.owner && destroyable(*t.type, false) && !razed_stands(t)) || own_wall;
         if (!tree && !building) {
             return kBlocked;
         }
