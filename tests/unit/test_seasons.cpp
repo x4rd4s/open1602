@@ -280,9 +280,12 @@ TEST_CASE("seasons: in autumn a turning tree's crown changes colour, its ground 
     const auto golden = turned(render::LeafTone::Golden);
     CHECK(at(golden, 5, 1).r > at(golden, 5, 1).b + 40);
     CHECK(at(golden, 5, 1).g > at(golden, 5, 1).b + 20);
-    CHECK(same(at(red, 0, 1), kNeedle));            // the dark outline and needles stay
-    CHECK(same(at(red, 6, 10), at(green, 6, 10)));  // the ground stays as with a green tree
-    CHECK(at(red, 6, 10).g > at(red, 6, 10).r);     // green
+    const auto yellow = turned(render::LeafTone::Yellow);
+    CHECK(at(yellow, 5, 1).r > at(yellow, 5, 1).b + 40);
+    CHECK(at(yellow, 5, 1).g > at(golden, 5, 1).g);  // lighter and yellower than golden
+    CHECK(same(at(red, 0, 1), kNeedle));             // the dark outline and needles stay
+    CHECK(same(at(red, 6, 10), at(green, 6, 10)));   // the ground stays as with a green tree
+    CHECK(at(red, 6, 10).g > at(red, 6, 10).r);      // green
 }
 
 TEST_CASE("seasons: in autumn the ground between the trees is the meadow's green") {
@@ -377,10 +380,11 @@ TEST_CASE("seasons: in autumn only a few grown broadleaf kinds of the northern f
         }
         turned += tone(gfx + 5) != render::LeafTone::Green ? 1 : 0;
     }
-    CHECK(turned == 3);
-    CHECK(tone(1444 + 5) == render::LeafTone::Green);        // conifers
-    CHECK(tone(1444 + 6 * 4 + 5) == render::LeafTone::Red);  // the round crown
-    CHECK(tone(1515) == render::LeafTone::Green);            // the palms
+    CHECK(turned == 4);
+    CHECK(tone(1444 + 5) == render::LeafTone::Green);           // conifers
+    CHECK(tone(1444 + 6 * 3 + 5) == render::LeafTone::Yellow);  // the broad crown
+    CHECK(tone(1444 + 6 * 4 + 5) == render::LeafTone::Red);     // the round crown
+    CHECK(tone(1515) == render::LeafTone::Green);               // the palms
 }
 
 TEST_CASE("seasons: ground, forest and fields are nature, buildings and roads are not") {
@@ -703,6 +707,26 @@ TEST_CASE("seasons: a palisade and a lone stake take snow only at their tips, a 
     render::snow_on_roofs(stake, 4, 60, 0);
     CHECK(stake[at(4, 1, 6)] > 150);                   // its tip white
     CHECK(stake[at(4, 1, 20)] == bare[at(4, 1, 20)]);  // its shaft as it was
+}
+
+TEST_CASE("seasons: on a wall the snow of a narrow top does not run down its face of the same colour") {
+    // A merlon 9 pixels wide of blue-grey stone from under the open sky (row 5) down to row 59.
+    constexpr std::uint32_t kW = 9;
+    constexpr assets::Rgba kStone{66, 90, 102, 255};
+    std::vector<std::uint8_t> summer(std::size_t{kW} * 60 * 4, 0);
+    for (std::size_t p = std::size_t{kW} * 5; p < std::size_t{kW} * 60; ++p) {
+        summer[p * 4] = kStone.r;
+        summer[p * 4 + 1] = kStone.g;
+        summer[p * 4 + 2] = kStone.b;
+        summer[p * 4 + 3] = 255;
+    }
+    const auto at = [](std::uint32_t x, std::uint32_t y) { return (std::size_t{y} * kW + x) * 4; };
+    std::vector<std::uint8_t> roof = summer;
+    std::vector<std::uint8_t> wall = summer;
+    render::snow_on_roofs(roof, kW, 60, 0);
+    render::snow_on_roofs(wall, kW, 60, 0, true);
+    CHECK(roof[at(4, 20)] > 150);                 // on a building a blue roof, under snow far down
+    CHECK(wall[at(4, 20)] == summer[at(4, 20)]);  // on a wall the face as it was
 }
 
 TEST_CASE("seasons: on a building only the grass's greens change in winter, not the desert's yellows") {

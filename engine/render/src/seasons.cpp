@@ -121,11 +121,12 @@ Hsv cold_water(const Hsv& c, float cold) noexcept {
 }
 
 /// The leaf tone of each kind of the northern forest, Wald (1) .. (11) in the order of their ids:
-/// three of its pure broadleaf kinds turn (a round crown red, a slim one golden, a group of crowns
-/// brown); the conifers, the mixed kinds (whose conifers would turn with them) and the bare tree stay.
+/// four of its pure broadleaf kinds turn (a broad crown yellow, a round one red, a slim one golden, a
+/// group of crowns brown); the conifers, the mixed kinds (whose conifers would turn with them) and the
+/// bare tree stay.
 constexpr std::array<LeafTone, assets::id::kNorthForestKinds> kAutumnTones{
-    LeafTone::Green,  LeafTone::Green, LeafTone::Green, LeafTone::Green, LeafTone::Red,  LeafTone::Green,
-    LeafTone::Golden, LeafTone::Brown, LeafTone::Green, LeafTone::Green, LeafTone::Green};
+    LeafTone::Green,  LeafTone::Green, LeafTone::Green, LeafTone::Yellow, LeafTone::Red,  LeafTone::Green,
+    LeafTone::Golden, LeafTone::Brown, LeafTone::Green, LeafTone::Green,  LeafTone::Green};
 
 /// Grass in autumn: the greens a little muted and darker, still green.
 assets::Rgba autumn_grass(assets::Rgba colour) noexcept {
@@ -154,6 +155,9 @@ assets::Rgba autumn_leaf(assets::Rgba colour, LeafTone tone, float crown) noexce
             break;
         case LeafTone::Brown:
             to = Hsv{24.0F + 8.0F * c.v, c.s * 0.75F, c.v * 0.8F};
+            break;
+        case LeafTone::Yellow:
+            to = Hsv{48.0F + 8.0F * c.v, c.s * 1.1F, std::min(1.0F, c.v * 1.12F)};
             break;
         case LeafTone::Green:
             break;
@@ -612,7 +616,8 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
             }
         }
     };
-    // Red tiles: a patch reaching the sky or a large one is a roof, wholly under snow.
+    // Red tiles: a patch reaching the sky or a large one is a roof, wholly under snow. On walls only a
+    // large one: their reddish stakes and boards reach the sky too.
     for (std::size_t p = 0; p < n; ++p) {
         if (seen[p] != 0 || tiles[p] == 0) {
             continue;
@@ -620,7 +625,7 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
         flood(p, [&](std::size_t, std::size_t q) { return tiles[q] != 0; });
         const bool open =
             std::any_of(patch.begin(), patch.end(), [&](std::size_t q) { return static_cast<float>(depth[q]) <= sky; });
-        if (open || patch.size() >= big) {
+        if ((open && !tops_only) || patch.size() >= big) {
             for (const std::size_t q : patch) {
                 roof[q] = 1.0F;
             }
@@ -669,8 +674,8 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
                     ++ridge;
                 }
             }
-            if (ridge == 0 ||
-                static_cast<float>(*right % width - *left % width + 1) < (colour == kShingles ? wood_wide : wide)) {
+            if (ridge == 0 || static_cast<float>(*right % width - *left % width + 1) <
+                                  (colour == kShingles || tops_only ? wood_wide : wide)) {
                 continue;
             }
             for (float& c : sum) {

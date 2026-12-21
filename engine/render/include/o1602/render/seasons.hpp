@@ -67,7 +67,7 @@ struct CalendarDay {
     const assets::BuildingTable& buildings);
 
 /// The colour a tree's leaves turn in autumn: most trees stay green.
-enum class LeafTone : std::uint8_t { Green, Golden, Red, Brown };
+enum class LeafTone : std::uint8_t { Green, Golden, Red, Brown, Yellow };
 
 /// The leaf tone of each sprite of the terrain sheet in autumn (LeafTone, 0: green): a few of the
 /// northern forest's broadleaf kinds turn, in all their stages of growth; conifers, the bare tree
