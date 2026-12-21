@@ -107,9 +107,9 @@ inline constexpr std::size_t kMaxCartRuns = 255;
 /// The first trade cart of `player` on `island` (one per player and island as in the original; more
 /// with Rules::more_carts), nullptr if it has none.
 [[nodiscard]] const Ship* trade_cart_of(const World& world, PlayerId player, std::uint16_t island);
-/// All trade carts of `player` on `island`, in the order of the world's ships.
 /// The world tiles a trade cart has still to drive on its planned way (Ship::motion), in order.
 [[nodiscard]] std::vector<TilePos> cart_road(const Ship& cart);
+/// All trade carts of `player` on `island`, in the order of the world's ships.
 [[nodiscard]] std::vector<const Ship*> trade_carts_of(const World& world, PlayerId player, std::uint16_t island);
 /// Open1602 (Rules::more_carts): how many trade carts `player` may have on `island`, one for each of
 /// its Kontors and markets there.
