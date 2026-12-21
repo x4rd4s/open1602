@@ -3614,8 +3614,10 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
         const City& c = *hc;
         goals.clear();
         // Open1602: an aggressor's raid (or its party left after one) goes for the markets only: no
-        // Kontor, towers or houses. Ending a raid clears the war target, but the party remains
-        // hostile until peace is signed. A pending offer is no licence to raze a shared island.
+        // towers or houses, and the Kontor only once no market of the city stands (issue 979: the
+        // party sailed off and left the Kontor of the city it had razed). Ending a raid clears the
+        // war target, but the party remains hostile until peace is signed. A pending offer is no
+        // licence to raze a shared island.
         const Player* owner = m_world.player(c.owner);  // ai-view: Regel: the public faction
         const bool defending = home_island && m_world.diplomacy().relation(a.player, c.owner).peace == Treaty::None;
         const bool limited = aggressor(a) && owner != nullptr &&
@@ -3630,6 +3632,12 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
             if (t.valid() && t.city == c.index && (t.prod == prod::kMarket || (!limited && t.prod == prod::kKontor)) &&
                 !t.type->destroyed) {
                 goals.emplace_back(pr.x, pr.y);
+            }
+        }
+        if (limited && goals.empty() && c.warehouse_x && c.warehouse_y) {
+            const Tile k = tile(island, *c.warehouse_x, *c.warehouse_y);
+            if (k.valid() && k.city == c.index && k.prod == prod::kKontor && !k.type->destroyed) {
+                goals.emplace_back(*c.warehouse_x, *c.warehouse_y);
             }
         }
         if (limited) {

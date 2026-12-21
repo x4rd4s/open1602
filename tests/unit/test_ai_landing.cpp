@@ -2581,8 +2581,8 @@ TEST_CASE("ai landing: surprise expedition against an active rival") {
         CHECK((p.ships.front().param >> 24) == kHuman);
         CHECK(a.world.diplomacy().relation(kComputer, kHuman).peace == sim::Treaty::Offered);
 
-        // The first landing is still on the shared island. With its market gone, the rival's
-        // Kontor stays off limits even after the review and rest, until a conquest takes up the war.
+        // The first landing is still on the shared island. With its market gone, the party left
+        // after the raid goes for the rival's Kontor (issue 979), and so does a conquest.
         REQUIRE(a.world.diplomacy().hostile(kComputer, kHuman));
         REQUIRE(p.strategy.war_target == sim::kNoPlayer);
         for (auto& pr : a.world.productions()) {
@@ -2596,7 +2596,7 @@ TEST_CASE("ai landing: surprise expedition against an active rival") {
                 return u.owner == kComputer && u.island == 1 && u.target.kind == sim::Target::Kind::Building;
             });
         };
-        CHECK(!targets_kontor());
+        CHECK(targets_kontor());
         p.strategy.war_target = kHuman;
         REQUIRE(!p.strategy.raid);
         CHECK(targets_kontor());
@@ -2859,9 +2859,9 @@ TEST_CASE("ai landing: an aggressor's war gold and conquest leave the gold kept 
     }
 }
 
-TEST_CASE("ai landing: an aggressor raids only markets on a shared island but can still defend it") {
-    // The rival declared war: its outpost (a Kontor alone) on the aggressor's own island is fought
-    // as a conquest would; on another island the party left after a raid goes for markets only.
+TEST_CASE("ai landing: an aggressor's raid takes the markets first and the Kontor only once none stands") {
+    // A raid (or the party left after one) goes for a city's markets, not its Kontor; with no market
+    // standing it razes the Kontor too instead of sailing off (issue 979).
     const auto ordered = [](sim::PlayerRole role, bool home, sim::PlayerId raid = sim::kNoPlayer, bool market = false) {
         Coast a;
         a.world.player(kHuman)->role = role;
@@ -2891,19 +2891,18 @@ TEST_CASE("ai landing: an aggressor raids only markets on a shared island but ca
             if (u.owner != kComputer || u.target.kind != sim::Target::Kind::Building) {
                 return false;
             }
-            if (market) {
-                const auto& cell = a.world.island(island).map.top(u.target.x, u.target.y);
-                REQUIRE(a.buildings.by_sprite(cell.sprite) != nullptr);
-                CHECK(a.buildings.by_sprite(cell.sprite)->id == kMarket);
-            }
+            const auto& cell = a.world.island(island).map.top(u.target.x, u.target.y);
+            REQUIRE(a.buildings.by_sprite(cell.sprite) != nullptr);
+            CHECK(a.buildings.by_sprite(cell.sprite)->id == (market ? kMarket : kKontor));
             return true;
         });
     };
     for (const auto role : {sim::PlayerRole::Human, sim::PlayerRole::Computer}) {
         CHECK(ordered(role, true) > 0);
-        CHECK(ordered(role, false) == 0);
+        CHECK(ordered(role, false) > 0);  // the party left after a raid
+        CHECK(ordered(role, false, sim::kNoPlayer, true) > 0);
         CHECK(ordered(role, true, sim::PlayerId{2}) > 0);  // raiding someone else
-        CHECK(ordered(role, true, kHuman) == 0);
+        CHECK(ordered(role, true, kHuman) > 0);
         CHECK(ordered(role, true, kHuman, true) > 0);
     }
 }
