@@ -15,7 +15,9 @@ Open1602 contains **no** game files. You need your own copy of *Anno 1602*, for 
 "Königsedition" (*Anno 1602 – Creation of a New World*) or Ubisoft's *Anno 1602 History Edition*.
 Both work completely, the History Edition's Bink 2 videos included. The game speaks the language of your
 installation: a German Anno 1602 gives a German game, an English one an English game
-([details](modding/languages.md)).
+([details](modding/languages.md)). An edition with fewer scenarios (the Polish GOG edition has only the
+base game) can lend its texts, speech and fonts to another one's scenarios
+([language_folder](modding/languages.md#the-files-of-another-installation)).
 
 Open1602 finds a GOG or Ubisoft installation on its own: on Windows through the folders GOG's
 installer and Ubisoft Connect record and in `C:\GOG Games`, `GOG Galaxy\Games` and

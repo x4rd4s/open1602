@@ -31,11 +31,22 @@ namespace o1602::ui {
 /// The language every catalogue falls back to.
 inline constexpr std::string_view kFallbackLanguage = "en";
 
+/// The code page of the game's fonts: Western European editions draw Windows-1252, Central European
+/// ones (Polish, Czech, ...) Windows-1250.
+enum class Encoding { Windows1252, Windows1250 };
+
+/// The code page a language's texts are drawn in.
+[[nodiscard]] Encoding text_encoding(std::string_view language);
+/// `utf8` in `encoding`; what the code page cannot show is left out.
+[[nodiscard]] std::string from_utf8(std::string_view utf8, Encoding encoding);
+/// Text of `encoding` in UTF-8.
+[[nodiscard]] std::string to_utf8(std::string_view text, Encoding encoding);
+
 class Catalogue {
 public:
     /// Reads "key = value" lines (UTF-8; lines starting with # and blank lines are passed over).
-    /// "\n" in a value is a line break. Values are kept in Windows-1252, as the game's fonts draw.
-    static Catalogue parse(std::string_view utf8);
+    /// "\n" in a value is a line break. Values are kept in `encoding`, as the game's fonts draw.
+    static Catalogue parse(std::string_view utf8, Encoding encoding = Encoding::Windows1252);
 
     /// The value of `key`, or nullptr.
     [[nodiscard]] const std::string* find(std::string_view key) const;
@@ -50,8 +61,10 @@ private:
 
 /// The codes of the built-in catalogues ("de", "en", ...).
 [[nodiscard]] std::vector<std::string> builtin_languages();
-/// A built-in catalogue (empty if the code has none).
+/// A built-in catalogue (empty if the code has none), in the code page of its language.
 [[nodiscard]] Catalogue builtin_catalogue(std::string_view code);
+/// The same in `encoding` (English under another language's texts).
+[[nodiscard]] Catalogue builtin_catalogue(std::string_view code, Encoding encoding);
 
 /// The language of an installation, or "" if nothing tells: the catalogue whose "language.detect"
 /// texts (separated by '|') equal a line of Text.cod's [PLAYCOL] section ("Roter Spieler" is German).
@@ -73,9 +86,9 @@ void set_language(std::string_view code, const std::filesystem::path& user_folde
 /// The code given to set_language() ("en" before).
 [[nodiscard]] const std::string& current_language();
 
-/// The text of `key` in the current language (Windows-1252).
+/// The text of `key` in the current language, in its text_encoding().
 [[nodiscard]] const std::string& tr(std::string_view key);
-/// The same with {1}, {2}, ... replaced by the arguments (Windows-1252 as well); the translation
+/// The same with {1}, {2}, ... replaced by the arguments (in that encoding as well); the translation
 /// decides where each argument stands.
 [[nodiscard]] std::string tr(std::string_view key, std::initializer_list<std::string_view> args);
 
@@ -84,7 +97,7 @@ void set_language(std::string_view code, const std::filesystem::path& user_folde
 /// that key, each as "<where> line <N>: ...".
 void check_catalogue(std::string_view utf8, std::string_view where, std::vector<std::string>& problems);
 
-/// What went wrong, for the player: the kind of error in the current language (Windows-1252). The
+/// What went wrong, for the player: the kind of error in the current language (in its text_encoding()). The
 /// technical message, which is English, goes to the log (stderr) with `context` before it.
 [[nodiscard]] std::string error_text(const annokit::core::Error& error, std::string_view context);
 

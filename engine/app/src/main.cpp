@@ -201,6 +201,13 @@ int run_program(int argc, char** argv) {
     } else if (!settings.language.empty() && settings.language != "auto") {
         search.game->choose_language(settings.language);
     }
+    if (!settings.language_folder.empty()) {
+        const auto folder =
+            annokit::core::path_from_utf8(assets::GameDirectory::clean_path_text(settings.language_folder));
+        if (auto used = search.game->use_language_installation(folder); !used) {
+            std::fprintf(stderr, "open1602: language_folder ignored: %s\n", used.error().message.c_str());
+        }
+    }
     const assets::GameDirectory* game = &*search.game;
     std::string savegame_path;
     if (const std::string& savegame = command.savegame; !savegame.empty()) {

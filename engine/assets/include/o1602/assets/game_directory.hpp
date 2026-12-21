@@ -72,6 +72,17 @@ public:
     /// Other editions stay as they are.
     void choose_language(std::string_view language);
 
+    /// Takes the files of a language (is_language_file()) from `folder` before all others: another
+    /// installation, e.g. a Polish edition's texts and speech over an English edition's scenarios.
+    /// Fails, and changes nothing, if `folder` has no Text.cod.
+    annokit::core::Status use_language_installation(const std::filesystem::path& folder);
+    /// The folder of use_language_installation(); empty if none.
+    [[nodiscard]] const std::filesystem::path& language_installation() const noexcept { return m_language; }
+    /// Whether `relative` (as for resolve()) is one of the files that make up a language, those the
+    /// History Edition keeps per language: Text.cod, Editor.cod, Speech8/, VideoSmk/, the soldiers'
+    /// and ships' voices in Samples/, the menu art and the fonts in ToolGfx/.
+    [[nodiscard]] static bool is_language_file(std::string_view relative);
+
     /// The History Edition's language folder in use (Loca/de-DE, ...); empty for other editions.
     [[nodiscard]] const std::filesystem::path& localized_root() const noexcept { return m_localized; }
 
@@ -79,10 +90,10 @@ public:
     /// Savegame/), also inside the Wine prefix it is installed in; empty if none or another edition.
     [[nodiscard]] const std::filesystem::path& user_folder() const noexcept { return m_user; }
 
-    /// Resolves a path as used by the original game (case-insensitive, '\\' or '/'): in the language
-    /// folder if it has it, else in the installation, else in the History Edition's user_folder().
-    /// A scenario of the History Edition is also found by its name ("Szenes/Das Atoll.szs",
-    /// "Szenes/Endlosspiel00.szs").
+    /// Resolves a path as used by the original game (case-insensitive, '\\' or '/'): a language file
+    /// in language_installation() if it has it, else in the language folder if it has it, else in the installation,
+    /// else in the History Edition's user_folder(). A scenario of the History Edition is also found by its name
+    /// ("Szenes/Das Atoll.szs", "Szenes/Endlosspiel00.szs").
     [[nodiscard]] std::optional<std::filesystem::path> resolve(std::string_view relative) const;
 
     /// The History Edition's texts (nullptr for other editions or if they cannot be read).
@@ -99,6 +110,7 @@ private:
 
     std::filesystem::path m_root;
     std::filesystem::path m_localized;
+    std::filesystem::path m_language;
     std::filesystem::path m_user;
     std::shared_ptr<const HistoryTexts> m_history_texts;
 };

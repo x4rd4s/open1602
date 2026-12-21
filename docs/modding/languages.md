@@ -26,6 +26,25 @@ installation otherwise, just as the History Edition does. With several language 
 the one of `--language` (or `language` in `settings.cfg`), else the one of the system's language,
 else English.
 
+## The files of another installation
+
+Not every edition of a language has the same content: the Polish GOG edition, for instance, has
+only the base game, the English one also the extra campaigns. `language_folder` in `settings.cfg`
+names a second installation (or any folder) whose language files are used over those of the
+installation, so its texts, speech and fonts go with the other's scenarios:
+
+```ini
+language_folder = /home/me/Games/Anno 1602 PL
+```
+
+The language files are those the History Edition keeps per language: Text.cod, Editor.cod, the
+speech (`Speech8/`), the videos (`VideoSmk/`), the soldiers' and ships' voices (`Samples/sdt*`,
+`Samples/shp*`), the menu art (`ToolGfx/START*.BSH`, `TOOLS*.BSH`, `EDITOR*.BSH`) and the fonts
+(`ToolGfx/*.ZEI`). A file the folder lacks comes from the installation as before; the game's data,
+the scenarios and the savegames always do. Nothing is copied or changed. A folder without Text.cod
+is ignored (the log says so). The folder's `goggame-*.info` tells the language before the
+installation's.
+
 A key the chosen language lacks is taken from English; a key no catalogue has is shown as the key
 itself, so a missing line is easy to spot.
 
@@ -51,8 +70,10 @@ dialog.break_peace = Friedensvertrag mit {1} brechen?\nDas bedeutet Krieg.
   („33 %“ stays on one line); it is drawn as a space.
 - `{1}`, `{2}`, ... are filled in by the game (a name, a number); the translation decides where they
   stand. What each key gets is noted in `en.lang`.
-- The game's fonts know the letters of Windows-1252 (Western European languages); other letters are
-  left out.
+- The game's fonts know the letters of one code page: Windows-1252 for Western European languages,
+  Windows-1250 for Central European ones (Polish, Czech, Slovak, Hungarian, Slovene, Croatian), whose
+  editions bring fonts with those letters. A catalogue is written in UTF-8 all the same; the letters
+  its code page lacks are left out.
 - `language.detect` holds one or more lines of `[PLAYCOL]` from that language's Text.cod, separated
   by `|`.
 
@@ -94,6 +115,7 @@ that key. The example package has the beginning of a French catalogue,
 
 ## In the code
 
-`ui::tr("key")` gives the text of the current language in Windows-1252, ready for the game's fonts;
+`ui::tr("key")` gives the text of the current language in its code page (`ui::text_encoding()`),
+ready for the game's fonts;
 `ui::tr("key", {name, std::to_string(n)})` fills `{1}`, `{2}`. New texts get a key in `en.lang`,
 `de.lang` and every other built-in catalogue (see [o1602/ui/localization.hpp](../../engine/ui/include/o1602/ui/localization.hpp)).

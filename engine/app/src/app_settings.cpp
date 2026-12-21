@@ -172,6 +172,8 @@ AppSettings parse_settings(std::string_view text, const AppSettings& defaults) {
             a.disabled_songs.emplace_back(value);
         } else if (key == "language") {
             s.language = value.empty() ? std::string("auto") : std::string(value);
+        } else if (key == "language_folder") {
+            s.language_folder = std::string(value);
         } else if (key == "game_folder") {
             s.game_folder = std::string(value);
         } else if (key == "player_name") {
@@ -231,6 +233,10 @@ std::string write_settings(const AppSettings& s) {
     out += std::string("mission_window = ") + (s.mission_window ? "on" : "off") + "\n";
     out += "# Language of Open1602's own texts: auto (as the installation), en, de, ...\n";
     out += "language = " + s.language + "\n";
+    if (!s.language_folder.empty()) {
+        out += "# Another installation whose texts, speech, fonts and menu art are used\n";
+        out += "language_folder = " + s.language_folder + "\n";
+    }
     if (!s.game_folder.empty()) {
         out += "# The Anno 1602 installation chosen at the start\n";
         out += "game_folder = " + s.game_folder + "\n";

@@ -179,3 +179,10 @@ TEST_CASE("app settings: the first slot is the last game, kept on leaving a game
     CHECK(slots.humans[app::kLastGameSlot] == 2);
     std::filesystem::remove_all(folder);
 }
+
+TEST_CASE("app settings: the language folder is kept when the game writes the file") {
+    CHECK(app::write_settings(app::AppSettings{}).find("language_folder") == std::string::npos);
+    const app::AppSettings s = app::parse_settings("language_folder = /games/Anno 1602 PL\n", {});
+    CHECK(s.language_folder == "/games/Anno 1602 PL");
+    CHECK(app::parse_settings(app::write_settings(s), {}).language_folder == s.language_folder);
+}
