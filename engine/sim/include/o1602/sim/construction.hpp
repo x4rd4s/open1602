@@ -395,9 +395,13 @@ bool destroy_building(World& world, const assets::BuildingTable& buildings, std:
 /// epoch of the disasters (10 s) each one falls with a chance of kMarketRuinCollapseOdds to the
 /// ruins of its Ruinenr, one per tile (destroy_building), and the land that only it held is
 /// lost, what stands there falling to ruins. A destroyed Kontor stays. The number collapsed.
+/// `clean_blocks` (kept by the caller between calls, per island) holds the revision of each block
+/// of tiles (IslandMap::block_revision()) last found without a destroyed market of a city: such a
+/// block is not looked at again until it changes.
 inline constexpr std::uint32_t kMarketRuinCollapseOdds = 16;
 std::size_t collapse_market_ruins(World& world, const assets::BuildingTable& buildings,
-                                  std::vector<ConstructionEvent>* events);
+                                  std::vector<ConstructionEvent>* events,
+                                  std::vector<std::vector<std::uint64_t>>* clean_blocks = nullptr);
 
 /// The neutral buildings (FactionBehaviour::Neutral): the building with origin `origin`, whose
 /// health the soldiers of `taker` (a human or a computer) spent, goes over to `taker` whole with the

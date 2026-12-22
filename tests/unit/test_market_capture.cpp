@@ -206,3 +206,93 @@ TEST_CASE("market capture: a destroyed market collapses after a while, its land 
     }
     CHECK(f.id_at(34, 5) == kKontorDestroyed);
 }
+
+namespace {
+
+/// The scan of collapse_market_ruins as it was before it skipped blocks of tiles: every tile asks
+/// by_sprite(). The faster scan must find the same ruins and draw the same numbers.
+std::size_t collapse_market_ruins_reference(sim::World& world, const assets::BuildingTable& buildings) {
+    std::size_t collapsed = 0;
+    for (std::size_t i = 0; i < world.islands().size(); ++i) {
+        const auto island = static_cast<std::uint16_t>(i);
+        std::vector<sim::TilePos> ruins;
+        const sim::IslandMap& map = world.islands()[i].map;
+        for (std::uint32_t y = 0; y < map.height(); ++y) {
+            for (std::uint32_t x = 0; x < map.width(); ++x) {
+                const sim::MapCell& c = map.top(x, y);
+                const assets::BuildingType* t = c.empty() ? nullptr : buildings.by_sprite(c.sprite);
+                if (t == nullptr || !t->destroyed || t->prod_kind != assets::prod::kMarket ||
+                    c.city == sim::MapCell::kNoCity) {
+                    continue;
+                }
+                const sim::SubTile sub = map.sub_tile(buildings, x, y);
+                if (sub.origin_x == static_cast<std::int32_t>(x) && sub.origin_y == static_cast<std::int32_t>(y)) {
+                    ruins.push_back(sim::TilePos{sub.origin_x, sub.origin_y});
+                }
+            }
+        }
+        for (const sim::TilePos& at : ruins) {
+            if (world.random(sim::RandomStream::Construction).below(sim::kMarketRuinCollapseOdds) == 0 &&
+                sim::destroy_building(world, buildings, island, at, nullptr)) {
+                ++collapsed;
+            }
+        }
+    }
+    return collapsed;
+}
+
+}  // namespace
+
+TEST_CASE("market capture: destroyed markets on two islands collapse as with the full tile scan") {
+    Island f;
+    sim::IslandMap& m = f.world.island(0).map;
+    // A turned one, one without a city (it stays) and a destroyed Kontor among them.
+    REQUIRE(m.place(*f.buildings.by_id(kMarketDestroyed), 26, 12, 1, 0, 1, 1).ok());
+    REQUIRE(m.place(*f.buildings.by_id(kMarketDestroyed), 16, 15, 0, 0).ok());
+    REQUIRE(m.place(*f.buildings.by_id(kKontorDestroyed), 30, 15, 0, 0, 1, 1).ok());
+    for (std::uint32_t y = 15; y < 17; ++y) {
+        for (std::uint32_t x = 16; x < 18; ++x) {
+            m.set_city(x, y, sim::MapCell::kNoCity, sim::kNoPlayer);
+        }
+    }
+    sim::IslandMap second = m;
+    REQUIRE(second.place(*f.buildings.by_id(kMarketDestroyed), 4, 14, 2, 0, 0, 0).ok());
+    REQUIRE(f.world.add_island(sim::WorldIsland{assets::IslandHeader{}, std::move(second), 10, 35}).ok());
+    for (const sim::PlayerId owner : {sim::PlayerId{0}, sim::PlayerId{1}}) {
+        sim::City c;
+        c.island = 1;
+        c.index = static_cast<std::uint8_t>(owner);
+        c.owner = owner;
+        c.warehouse_x = static_cast<std::uint16_t>(owner == 0 ? 2 : 34);
+        c.warehouse_y = 5;
+        f.world.add_city(c);
+    }
+
+    sim::World reference = f.world;
+    std::vector<std::vector<std::uint64_t>> clean_blocks;  // as the simulation keeps it
+    std::size_t total = 0;
+    for (int epoch = 0; epoch < 200; ++epoch) {
+        if (epoch == 100) {
+            // A market destroyed later, in a block found clean before.
+            for (sim::World* w : {&f.world, &reference}) {
+                REQUIRE(w->island(1).map.place(*f.buildings.by_id(kMarketDestroyed), 24, 1, 3, 0, 1, 1).ok());
+            }
+        }
+        const std::size_t n = sim::collapse_market_ruins(f.world, f.buildings, nullptr, &clean_blocks);
+        REQUIRE(n == collapse_market_ruins_reference(reference, f.buildings));
+        total += n;
+        for (std::size_t i = 0; i < 2; ++i) {
+            const sim::IslandMap& a = f.world.islands()[i].map;
+            const sim::IslandMap& b = reference.islands()[i].map;
+            for (std::uint32_t y = 0; y < a.height(); ++y) {
+                for (std::uint32_t x = 0; x < a.width(); ++x) {
+                    REQUIRE(a.top(x, y).sprite == b.top(x, y).sprite);
+                    REQUIRE(a.top(x, y).city == b.top(x, y).city);
+                }
+            }
+        }
+    }
+    CHECK(total >= 3);  // ruins on both islands and the later one; the one without a city stays
+    CHECK(f.world.random(sim::RandomStream::Construction).below(1U << 30) ==
+          reference.random(sim::RandomStream::Construction).below(1U << 30));
+}

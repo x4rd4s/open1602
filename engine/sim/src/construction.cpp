@@ -3274,27 +3274,65 @@ bool destroy_building(World& world, const assets::BuildingTable& buildings, std:
 }
 
 std::size_t collapse_market_ruins(World& world, const assets::BuildingTable& buildings,
-                                  std::vector<ConstructionEvent>* events) {
+                                  std::vector<ConstructionEvent>* events,
+                                  std::vector<std::vector<std::uint64_t>>* clean_blocks) {
     // The original's markets collapsed between a few seconds and about 4.5 minutes after they were
     // destroyed (King's Edition and History Edition alike); the rubble stays.
+    // by_sprite() of a tile gives a destroyed market only if its sprite lies in the sprite range of
+    // one: a cheap test that leaves the rare candidates for the full one.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> ranges;
+    for (const assets::BuildingType& t : buildings.types()) {
+        if (t.destroyed && t.prod_kind == prod::kMarket) {
+            ranges.emplace_back(t.gfx, t.gfx + t.tile_count());
+        }
+    }
+    if (ranges.empty()) {
+        return 0;
+    }
+    std::vector<std::vector<std::uint64_t>> scratch;
+    std::vector<std::vector<std::uint64_t>>& clean = clean_blocks != nullptr ? *clean_blocks : scratch;
+    clean.resize(world.islands().size());
     std::size_t collapsed = 0;
     for (std::size_t i = 0; i < world.islands().size(); ++i) {
         const auto island = static_cast<std::uint16_t>(i);
         std::vector<TilePos> ruins;
         const IslandMap& map = world.islands()[i].map;
-        for (std::uint32_t y = 0; y < map.height(); ++y) {
-            for (std::uint32_t x = 0; x < map.width(); ++x) {
-                const MapCell& c = map.top(x, y);
-                const assets::BuildingType* t = c.empty() ? nullptr : buildings.by_sprite(c.sprite);
-                if (t == nullptr || !t->destroyed || t->prod_kind != prod::kMarket || c.city == MapCell::kNoCity) {
-                    continue;
-                }
-                const SubTile sub = map.sub_tile(buildings, x, y);
-                if (sub.origin_x == static_cast<std::int32_t>(x) && sub.origin_y == static_cast<std::int32_t>(y)) {
-                    ruins.push_back(TilePos{sub.origin_x, sub.origin_y});
+        std::vector<std::uint64_t>& blocks = clean[i];
+        blocks.resize(std::size_t{map.blocks_x()} * map.blocks_y());
+        for (std::size_t b = 0; b < blocks.size(); ++b) {
+            const std::uint64_t revision = map.block_revision(b);
+            if (blocks[b] == revision) {
+                continue;
+            }
+            bool candidate = false;
+            const std::uint32_t x0 = static_cast<std::uint32_t>(b % map.blocks_x()) * IslandMap::kBlockSide;
+            const std::uint32_t y0 = static_cast<std::uint32_t>(b / map.blocks_x()) * IslandMap::kBlockSide;
+            const std::uint32_t x1 = std::min(x0 + IslandMap::kBlockSide, map.width());
+            const std::uint32_t y1 = std::min(y0 + IslandMap::kBlockSide, map.height());
+            for (std::uint32_t y = y0; y < y1; ++y) {
+                for (std::uint32_t x = x0; x < x1; ++x) {
+                    const MapCell& c = map.top(x, y);
+                    if (c.city == MapCell::kNoCity || std::ranges::none_of(ranges, [&c](const auto& r) {
+                            return c.sprite >= r.first && c.sprite < r.second;
+                        })) {
+                        continue;
+                    }
+                    const assets::BuildingType* t = buildings.by_sprite(c.sprite);
+                    if (t == nullptr || !t->destroyed || t->prod_kind != prod::kMarket) {
+                        continue;
+                    }
+                    candidate = true;
+                    const SubTile sub = map.sub_tile(buildings, x, y);
+                    if (sub.origin_x == static_cast<std::int32_t>(x) && sub.origin_y == static_cast<std::int32_t>(y)) {
+                        ruins.push_back(TilePos{sub.origin_x, sub.origin_y});
+                    }
                 }
             }
+            // Revisions start at 1: a block with a destroyed market is looked at every time.
+            blocks[b] = candidate ? 0 : revision;
         }
+        // Row by row, as a walk over the whole island finds them.
+        std::ranges::sort(ruins, [](const TilePos& l, const TilePos& r) { return l.y != r.y ? l.y < r.y : l.x < r.x; });
         for (const TilePos& at : ruins) {
             if (world.random(RandomStream::Construction).below(kMarketRuinCollapseOdds) == 0 &&
                 destroy_building(world, buildings, island, at, events)) {
