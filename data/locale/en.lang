@@ -1147,8 +1147,7 @@ display.load_game = Load game
 display.quit_game = Quit game
 
 # The window "Goods balance" (goods_window.cpp, docs/architecture/0012-goods-statistics.md) and the
-# line of the player status that opens it
-stats.open = Goods balance
+# button of the player status that opens it
 stats.open_help = Goods balance: what your cities produce, buy, use and sell (F2)
 info.rating_alone = The rating sheet is only available when playing alone: in a multiplayer game it would stop the game on one computer only.
 stats.title = Goods balance

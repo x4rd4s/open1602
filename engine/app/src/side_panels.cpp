@@ -534,8 +534,11 @@ constexpr std::int32_t kInfoBalanceIcon = 57025;
 constexpr std::int32_t kInfoPoints = 57027;
 constexpr std::int32_t kInfoRating = 57028;
 constexpr std::array<std::int32_t, 3> kInfoLists = {57031, 57032, 57033};  // diplomacy, ships, cities
-/// Open1602's own: the line that opens the window "Warenbilanz", below "Punkte".
+/// Open1602's own: the picture button that opens the window "Warenbilanz", between the ships and
+/// diplomacy, and the question mark drawn over its crate.
 constexpr std::int32_t kInfoGoods = 57040;
+constexpr std::int32_t kInfoGoodsMark = 57041;
+constexpr std::int32_t kInfoPress = 4;  ///< step to the pressed picture, as the other buttons'
 /// Label gadget and its [GAME] line; the value is the gadget after it.
 constexpr std::array<std::pair<std::int32_t, std::size_t>, 8> kInfoRows = {{
     {57005, 15},  // Einwohner
@@ -552,39 +555,38 @@ constexpr std::array<std::pair<std::int32_t, std::size_t>, 8> kInfoRows = {{
 
 namespace {
 
-/// INFO.GAD with the line "Warenbilanz" below "Punkte", in the font of the other lines: "Bilanz"
-/// moves up by 5, "Punkte" with "Bewertung" by 10 (into the gaps the original leaves between its
-/// groups), so that the line fits above the list buttons.
-assets::GadgetLayout with_goods_line(assets::GadgetLayout info) {
-    const assets::Gadget* label = info.find(kInfoRows.back().first);
-    if (label == nullptr) {
-        return info;
+/// INFO.GAD with a fourth picture button "Warenbilanz": the stock's crate behind the question mark
+/// of "Bewertung", as the ships' and cities' buttons show theirs. The row has no room for it, so
+/// the other three move apart, their shadows overlapping a little.
+assets::GadgetLayout with_goods_button(assets::GadgetLayout info) {
+    constexpr std::array<std::int32_t, 3> kButtonX = {183, 62, 4};  // as kInfoLists
+    for (std::size_t i = 0; i < kInfoLists.size(); ++i) {
+        if (const auto at = info.index_of(kInfoLists[i])) {
+            info.gadgets[*at].pos[0] = kButtonX[i];
+        }
     }
-    assets::Gadget g = *label;
-    g.id = kInfoGoods;
-    g.kind = assets::GadgetKind::TextLeft;
-    g.colour = {6, 3};  // gold, yellow while pressed
-    g.no_select = false;
-    // The text one line (20) below "Punkte"'s, where its Posoffs puts it. The box that takes the
-    // clicks is moved down over the letters (the label's own box ends above them, its text hangs
-    // below it) and ends right above the list buttons (57031 from 674), which it would cover.
-    g.pos = {label->pos[0], label->pos[1] + 27};
-    g.offset[1] -= 7;
-    g.size = {190, 24};
-    for (assets::Gadget& m : info.gadgets) {
-        const std::int32_t up = m.id >= kInfoBalanceIcon - 2 && m.id <= kInfoBalanceIcon ? 5
-                                : m.id >= kInfoPoints - 1 && m.id <= kInfoRating         ? 10
-                                                                                         : 0;
-        m.pos[1] -= up;
-    }
-    info.gadgets.push_back(g);
+    assets::Gadget crate;
+    crate.id = kInfoGoods;
+    crate.kind = assets::GadgetKind::Graphic;
+    crate.gfx = info.constant("GFXSTADT").value_or(435) + 3;
+    crate.press_offset = kInfoPress;
+    crate.pos = {122, 683};  // the box takes the clicks on the question mark too
+    crate.offset = {11, 0};
+    crate.size = {61, 62};
+    assets::Gadget mark = crate;
+    mark.id = kInfoGoodsMark;
+    mark.no_select = true;
+    mark.gfx = info.constant("GFXINFO").value_or(597) + 3;
+    mark.offset = {0, 14};
+    info.gadgets.push_back(crate);
+    info.gadgets.push_back(mark);
     return info;
 }
 
 }  // namespace
 
 InfoPanel::InfoPanel(assets::GadgetLayout info, const assets::TextTable* texts)
-    : m_panel(with_goods_line(std::move(info)), 1.0) {
+    : m_panel(with_goods_button(std::move(info)), 1.0) {
     if (texts != nullptr) {
         m_game = texts->section("GAME");
     }
@@ -622,8 +624,8 @@ std::optional<Selection::Kind> InfoPanel::mouse(std::int32_t x, std::int32_t y, 
             m_goods_clicked = true;
         }
     }
-    // The goods balance line lights up yellow under the mouse, like a link.
-    m_panel.set_selected(kInfoGoods, m_panel.hovered() == kInfoGoods);
+    // The question mark lights up with its crate while the button is held.
+    m_panel.set_selected(kInfoGoodsMark, m_panel.held() == kInfoGoods);
     return list;
 }
 
@@ -673,7 +675,6 @@ void InfoPanel::refresh(const sim::PlayerFigures& f, const render::Banner* banne
         set_banner_graphic(m_panel, kInfoArmsShadow, arms, banner);
     }
     m_panel.set_graphic(kInfoBalanceIcon, m_balance_icon + (f.balance < 0 ? 1 : 0), 0);
-    m_panel.set_text(kInfoGoods, ui::tr("stats.open"));  // the language may have changed
 }
 
 }  // namespace o1602::app

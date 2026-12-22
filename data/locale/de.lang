@@ -1111,7 +1111,6 @@ display.save_game = Spiel speichern
 display.load_game = Spiel laden
 display.quit_game = Spiel beenden
 
-stats.open = Warenbilanz
 stats.open_help = Warenbilanz: was Ihre Städte erzeugen, kaufen, verbrauchen und verkaufen (F2)
 info.rating_alone = Die Bewertung gibt es nur im Spiel allein: Im Mehrspielerspiel würde sie das Spiel nur auf einem Rechner anhalten.
 stats.title = Warenbilanz

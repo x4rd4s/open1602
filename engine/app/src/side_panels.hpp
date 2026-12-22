@@ -163,7 +163,7 @@ public:
     std::optional<Selection::Kind> mouse(std::int32_t x, std::int32_t y, bool down);
     /// Whether "Bewertung" was clicked since the last call.
     [[nodiscard]] bool take_rating() noexcept { return std::exchange(m_rating_clicked, false); }
-    /// Whether "Warenbilanz" (Open1602's own line) was clicked since the last call.
+    /// Whether "Warenbilanz" (Open1602's own button) was clicked since the last call.
     [[nodiscard]] bool take_goods() noexcept { return std::exchange(m_goods_clicked, false); }
     /// "Punkte" (57027, the score's total) and whether "Bewertung" can be pressed.
     void set_points(std::int64_t points, bool rating);

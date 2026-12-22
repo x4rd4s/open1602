@@ -67,8 +67,9 @@ before a good the people need runs out.
      good − food) with its own text. The original's message for the empty store is then not repeated.
    - It is given again only after the stock has lasted 10 minutes once more (or grows).
 6. **The window "Warenbilanz" (`app/goods_window.hpp`).** It opens over the map with F2 (key action
-   `goods_statistics`, listed on the F1 page) or with the line "Warenbilanz" Open1602 adds to the
-   player status (INFO.GAD). The game goes on behind it.
+   `goods_statistics`, listed on the F1 page) or with the button Open1602 adds to
+   the pictures at the foot of the player status (INFO.GAD): a crate with a question mark. The game
+   goes on behind it.
    - The table: the island (all, or one, by its city's name), the time averaged over (1, 5, 15 or
      60 game minutes; 5 at first) and the goods grouped as consumer goods, building material, raw
      materials and intermediates, and weapons; any other good booked in the player's cities (one a

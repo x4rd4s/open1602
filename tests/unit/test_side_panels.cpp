@@ -20,6 +20,7 @@
 #include "o1602/assets/cod.hpp"
 #include "o1602/assets/gad.hpp"
 #include "o1602/assets/text_table.hpp"
+#include "o1602/ui/localization.hpp"
 
 using namespace o1602;
 using app::BuildPanel;
@@ -521,7 +522,7 @@ struct Info {
         }
         return s;
     }());
-    InfoPanel panel{layout(range(57002, 57033), {{57003, "Kind: 2\n  Gfxnr: 60\n"},
+    InfoPanel panel{layout(range(57001, 57033), {{57003, "Kind: 2\n  Gfxnr: 60\n"},
                                                  {57004, "Kind: 2\n  Gfxnr: 60\n"},
                                                  {57025, "Kind: 2\n  Gfxnr: 70\n"},
                                                  {57028, "Kind: 2\n  Gfxnr: 3\n"},
@@ -565,7 +566,7 @@ TEST_CASE("side panel player status: the figures, the balance icon and the label
     CHECK(shows(i.panel.panel(), "4321"));
 }
 
-TEST_CASE("side panel player status: the list buttons, the rating and the goods balance line") {
+TEST_CASE("side panel player status: the list buttons, the rating and the goods balance button") {
     Info i;
     std::optional<app::Selection::Kind> list;
     i.click(57031, &list);
@@ -578,7 +579,7 @@ TEST_CASE("side panel player status: the list buttons, the rating and the goods 
     i.click(57028);
     CHECK(i.panel.take_rating());
     CHECK(!i.panel.take_rating());
-    i.click(57040);  // Open1602's own line below "Punkte"
+    i.click(57040);  // Open1602's own crate button
     CHECK(i.panel.take_goods());
 
     std::vector<std::string> leiste(220);
@@ -587,38 +588,42 @@ TEST_CASE("side panel player status: the list buttons, the rating and the goods 
     (void)i.panel.mouse(x, y, false);
     CHECK(i.panel.help(leiste) == "diplomacy help");
 
-    // The goods balance line lights up under the mouse, like a link, and not elsewhere.
-    CHECK(!i.panel.panel().selected(57040));
+    // The question mark over the goods balance's crate lights up with it while it is held.
     const auto [gx, gy] = centre(i.panel.panel(), 57040);
     (void)i.panel.mouse(gx, gy, false);
-    CHECK(i.panel.panel().selected(57040));
-    (void)i.panel.mouse(x, y, false);
-    CHECK(!i.panel.panel().selected(57040));
+    CHECK(i.panel.help(leiste) == ui::tr("stats.open_help"));
+    CHECK(!i.panel.panel().selected(57041));
+    (void)i.panel.mouse(gx, gy, true);
+    CHECK(i.panel.panel().selected(57041));
+    (void)i.panel.mouse(gx, gy, false);
+    CHECK(!i.panel.panel().selected(57041));
 }
 
-TEST_CASE("info panel: the line \"Warenbilanz\" takes clicks on all of its letters, not on the list buttons") {
-    // "Punkte" and the diplomacy list button where INFO.GAD has them: the label's text hangs
-    // below its box (Posoffs 40 in a box 25 high); the goods line's letters at 1024x768 cover
-    // the rows 661 to 673.
-    assets::TextTable texts = assets::TextTable::parse("[GAME]\n");
-    const std::string label = "Kind: 5\n  Blocknr: 0\n  Pos: 15, 623\n  Size: 198, 25\n  Posoffs: 0, 40\n";
+TEST_CASE("info panel: the crate \"Warenbilanz\" stands between the ships and diplomacy and leaves them their clicks") {
+    // The three list buttons where INFO.GAD has them.
     const assets::GadgetLayout gad = assets::parse_gad(
-        "Objekt: GADGET\n  @Nummer: 0\n  Id: 57026\n  " + label +
-        "  @Nummer: 1\n  Id: 57031\n  Kind: 2\n  Gfxnr: 3\n  Pos: 175, 674\n  Size: 67, 85\nEndObj\n");
-    InfoPanel panel{gad, &texts};
-    const auto click = [&](std::int32_t x, std::int32_t y) {
-        (void)panel.mouse(x, y, true);
-        const auto list = panel.mouse(x, y, false);
+        "GFXINFO = 500\nGFXSTADT = 400\nObjekt: GADGET\n"
+        "  @Nummer: 0\n  Id: 57031\n  Kind: 2\n  Gfxnr: 3\n  Pos: 175, 674\n  Size: 67, 85\n"
+        "  @Nummer: 1\n  Id: 57032\n  Kind: 2\n  Gfxnr: 4\n  Pos: 99, 675\n  Size: 67, 66\n"
+        "  @Nummer: 2\n  Id: 57033\n  Kind: 2\n  Gfxnr: 5\n  Pos: 30, 681\n  Size: 63, 61\nEndObj\n");
+    InfoPanel panel{gad, nullptr};
+    CHECK(draws_sprite(panel.panel(), 403));  // the crate
+    CHECK(draws_sprite(panel.panel(), 503));  // its question mark
+    const auto click = [&](std::int32_t x) {
+        (void)panel.mouse(x, 710, true);
+        const auto list = panel.mouse(x, 710, false);
         return std::make_pair(panel.take_goods(), list);
     };
-    for (const std::int32_t y : {661, 667, 668, 673}) {
-        CHECK(click(100, y).first);
-        CHECK(click(200, y).first);
+    CHECK(click(30).second == app::Selection::Kind::CityList);
+    CHECK(click(95).second == app::Selection::Kind::ShipList);
+    for (const std::int32_t x : {123, 150, 182}) {  // the question mark and the crate
+        const auto [goods, list] = click(x);
+        CHECK(goods);
+        CHECK(!list);
     }
-    // Right below the letters the list button "Diplomatie" still answers.
-    const auto below = click(200, 674);
-    CHECK(!below.first);
-    CHECK(below.second == app::Selection::Kind::Diplomacy);
+    const auto [goods, list] = click(184);
+    CHECK(!goods);
+    CHECK(list == app::Selection::Kind::Diplomacy);
 }
 
 TEST_CASE("side panel build menu: the quick build menu opens a category's pop-up where it was, inside the map") {
