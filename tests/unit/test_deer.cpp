@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Deer and hunters.
 
+#include <algorithm>
+
 #include "../test_framework.hpp"
 
 #include "o1602/assets/cod_parser.hpp"
@@ -218,4 +220,32 @@ TEST_CASE("deer: a cleared spot is given up, its deer lives on without it") {
     logistics.advance_islands();
     CHECK(!slots[0].used);
     CHECK(forest.deer(logistics) == 1);
+}
+
+TEST_CASE("deer: an island larger than the original's keeps more than eight") {
+    CHECK(sim::deer_slots(30, 30) == 8);
+    CHECK(sim::deer_slots(99, 99) == 8);
+    CHECK(sim::deer_slots(220, 200) == 40);
+    CHECK(sim::deer_slots(1000, 1000) == sim::kMaxDeerSpots);
+    CHECK(sim::deer_allowed(4000) == 8);
+    CHECK(sim::deer_allowed(4000, 40) == 40);
+    CHECK(sim::deer_allowed(20, 40) == 3);
+
+    const assets::BuildingTable buildings = make_buildings();
+    const assets::FigureTable figures = make_figures();
+    sim::World world(250, 250);
+    sim::IslandMap map(200, 200);
+    for (std::int32_t y = 0; y < 200; ++y) {
+        for (std::int32_t x = 0; x < 200; ++x) {
+            REQUIRE(map.place(*buildings.by_id(x % 10 < 5 ? kTree : kGrass), x, y, 0, 0, 0, 0).ok());
+        }
+    }
+    REQUIRE(world.add_island(sim::WorldIsland{assets::IslandHeader{}, std::move(map), 0, 0}).ok());
+    sim::Logistics logistics(world, buildings, figures);
+    for (int epoch = 0; epoch < 4; ++epoch) {
+        logistics.advance_islands();
+    }
+    const auto& spots = world.islands()[0].deer_spots;
+    CHECK(spots.size() == sim::deer_slots(200, 200));
+    CHECK(std::count_if(spots.begin(), spots.end(), [](const sim::DeerSpot& s) { return s.used; }) > 8);
 }

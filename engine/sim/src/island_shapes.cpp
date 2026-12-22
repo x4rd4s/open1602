@@ -1239,6 +1239,9 @@ assets::Island make_island(const ShapeRequest& request) {
     const int patch = std::clamp(std::min(width, height) / 5, 4, 24);
     const Noise forest(random, width, height, patch);
     const Noise fray(random, width, height, std::max(2, patch / 3));
+    // One tile in kClearing of a forest stays ground, as the templates' forests have gaps: deer graze
+    // within 6 tiles of their place, and in a closed forest they would starve.
+    constexpr std::uint32_t kClearing = 20;
     constexpr std::array<int, 3> kForestShift = {130, 0, -130};  // Little, Normal, Much
     const int forest_line = (request.climate == 0 ? 470 : 580) + kForestShift[static_cast<std::size_t>(request.forest)];
     const auto& trees = request.climate == 0 ? ids::kForestNorth : ids::kForestSouth;
@@ -1251,7 +1254,7 @@ assets::Island make_island(const ShapeRequest& request) {
             if (taken[at(x, y)] != 0 || !map.land(x, y)) {
                 continue;
             }
-            if ((2 * forest.at(x, y) + fray.at(x, y)) / 3 >= forest_line) {
+            if ((2 * forest.at(x, y) + fray.at(x, y)) / 3 >= forest_line && random.below(kClearing) != 0) {
                 cover[at(x, y)] = request.trees.empty()
                                       ? pick(random, trees)
                                       : request.trees[random.below(static_cast<std::uint32_t>(request.trees.size()))];

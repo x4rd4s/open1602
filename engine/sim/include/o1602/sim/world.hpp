@@ -42,7 +42,8 @@
 
 namespace o1602::sim {
 
-/// A spot in a forest where deer live (HIRSCH2): the island keeps up to 8.
+/// A spot in a forest where deer live (HIRSCH2): the island keeps up to 8, one larger than the
+/// original's largest up to deer_slots().
 /// Coordinates are 16 bit like the islands; the original's 8 bits only bind the .GAM export.
 struct DeerSpot {
     bool used = false;
@@ -50,6 +51,8 @@ struct DeerSpot {
     std::uint16_t y = 0;
     std::uint64_t respawn_ms = 0;  ///< game time before which no new deer comes
 };
+inline constexpr std::size_t kDeerSpots = 8;       ///< slots of an island, as in the original
+inline constexpr std::size_t kMaxDeerSpots = 128;  ///< slots of the largest islands (Open1602)
 
 /// A volcano crater: the origin tile of a volcano mountain.
 struct Crater {
@@ -63,7 +66,8 @@ struct WorldIsland {
     IslandMap map;
     std::uint32_t x = 0;  ///< position of the island's tile (0,0) on the world map
     std::uint32_t y = 0;
-    std::array<DeerSpot, 8> deer_spots{};
+    /// At least kDeerSpots slots; the census adds more on a large island and never takes any away.
+    std::vector<DeerSpot> deer_spots = std::vector<DeerSpot>(kDeerSpots);
     std::uint8_t deer_phase = 0;  ///< island epochs (30 s) since the last deer census, 0..3
     /// Phase of the island epochs (World::island_phase) the island was last ticked in (INSEL5 +0x0A).
     /// A new game takes it from the template, so islands whose template says otherwise than 0 get

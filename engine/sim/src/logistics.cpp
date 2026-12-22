@@ -1645,8 +1645,15 @@ std::vector<TilePos> deer_census_spots(const World& world, const assets::Buildin
     return spots;
 }
 
-std::uint32_t deer_allowed(std::size_t spots) noexcept {
-    return static_cast<std::uint32_t>(std::min<std::size_t>(8, (spots + 5) / 8));
+std::size_t deer_slots(std::uint32_t width, std::uint32_t height) noexcept {
+    // The original's largest islands have 9000 tiles (sea and coast included) for 8 deer.
+    constexpr std::uint64_t kTilesPerDeer = 1100;
+    return static_cast<std::size_t>(
+        std::clamp<std::uint64_t>(std::uint64_t{width} * height / kTilesPerDeer, kDeerSpots, kMaxDeerSpots));
+}
+
+std::uint32_t deer_allowed(std::size_t spots, std::size_t slots) noexcept {
+    return static_cast<std::uint32_t>(std::min(slots, (spots + 5) / 8));
 }
 
 void Logistics::census(std::uint16_t island) {
@@ -1655,8 +1662,12 @@ void Logistics::census(std::uint16_t island) {
     // and waits a minute, and a deer appears at once unless the middle is a young tree.
     const std::vector<TilePos> spots = deer_census_spots(*m_world, *m_buildings, island);
     const auto n = static_cast<std::uint32_t>(spots.size());
-    const std::uint32_t allowed = deer_allowed(n);
+    const IslandMap& map = m_world->islands()[island].map;
+    const std::uint32_t allowed = deer_allowed(n, deer_slots(map.width(), map.height()));
     auto& slots = m_world->island(island).deer_spots;
+    if (slots.size() < allowed) {
+        slots.resize(allowed);
+    }
     Random& random = m_world->random(RandomStream::Animals);
     for (std::uint32_t k = 0; k < allowed; ++k) {
         const TilePos pick = spots[random.below(n)];

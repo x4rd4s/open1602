@@ -401,6 +401,22 @@ TEST_CASE("save game: craters and deer spots beyond 255 tiles come back whole (S
     REQUIRE(again.ok());
     CHECK(*again == *bytes);
 
+    // More deer than the original's eight: ISLE as a list.
+    sim::World many = *loaded;
+    many.island(0).deer_spots.resize(20);
+    many.island(0).deer_spots[19] = sim::DeerSpot{true, 280, 9, 5'000};
+    auto many_bytes = sim::write_game(many, buildings, nullptr, sim::SaveOptions{false});
+    REQUIRE(many_bytes.ok());
+    CHECK(section_version(*many_bytes, "ISLE") == 4);
+    auto many_back = sim::read_game(*many_bytes, buildings, &warnings);
+    REQUIRE(many_back.ok());
+    REQUIRE(many_back->islands()[0].deer_spots.size() == 20);
+    CHECK(many_back->islands()[0].deer_spots[19].used);
+    CHECK(many_back->islands()[0].deer_spots[19].x == 280);
+    CHECK(many_back->islands()[0].deer_spots[19].respawn_ms == 5'000);
+    many.island(0).deer_spots.resize(sim::kMaxDeerSpots + 1);
+    CHECK(!sim::validate(many).ok());
+
     // A deer spot outside its island is refused like a crater outside it.
     sim::World outside = std::move(loaded).value();
     outside.island(0).deer_spots[2] = sim::DeerSpot{true, 300, 0, 0};

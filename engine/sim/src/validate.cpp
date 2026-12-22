@@ -104,6 +104,9 @@ annokit::core::Status validate(const World& w) {
                 return bad("crater outside island " + std::to_string(i));
             }
         }
+        if (island.deer_spots.size() < kDeerSpots || island.deer_spots.size() > kMaxDeerSpots) {
+            return bad("island " + std::to_string(i) + " has a wrong number of deer spots");
+        }
         for (const DeerSpot& spot : island.deer_spots) {
             if (spot.used && (spot.x >= map.width() || spot.y >= map.height())) {
                 return bad("deer spot outside island " + std::to_string(i));

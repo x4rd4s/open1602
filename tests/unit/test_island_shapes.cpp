@@ -743,3 +743,34 @@ TEST_CASE("island shapes: rivers from a spring on a mountain's slopes, with bend
     CHECK(bends >= rivers / 2);  // as in the templates, about two straight tiles to a bend
     CHECK(straights >= bends);
 }
+
+TEST_CASE("island shapes: a closed forest has clearings, so that deer find grass nearly everywhere") {
+    sim::shapes::ShapeRequest r;
+    r.width = 140;
+    r.height = 120;
+    r.forest = sim::shapes::Share::Much;
+    r.seed = 1602;
+    const assets::Island island = sim::shapes::make_island(r);
+    const auto is_tree = [](std::uint32_t id) {
+        const auto& north = sim::shapes::ids::kForestNorth;
+        return std::find(north.begin(), north.end(), id) != north.end();
+    };
+    std::vector<std::uint8_t> tree(140 * 120, 0);
+    for (const assets::IslandTile& t : island.layers[0]) {
+        tree[t.y * 140U + t.x] = is_tree(t.id) ? 1 : 0;
+    }
+    // Deer graze within 6 tiles of their place: a 13 x 13 square of only trees is a rare chance.
+    std::size_t closed = 0;
+    for (std::size_t y = 6; y + 6 < 120; ++y) {
+        for (std::size_t x = 6; x + 6 < 140; ++x) {
+            std::size_t trees = 0;
+            for (std::size_t j = y - 6; j <= y + 6; ++j) {
+                for (std::size_t i = x - 6; i <= x + 6; ++i) {
+                    trees += tree[j * 140 + i];
+                }
+            }
+            closed += trees == 169 ? 1U : 0U;
+        }
+    }
+    CHECK(closed * 500 < std::size_t{128} * 108);
+}

@@ -498,7 +498,7 @@ annokit::core::Status World::merge_islands(std::size_t keep, std::size_t other, 
         c.y = static_cast<std::uint8_t>(std::min<std::uint32_t>(c.y + dy, 0xFF));
         k.header.craters.push_back(c);
     }
-    // The other's deer where the island has room for them (eight places).
+    // The other's deer where the island has room for them.
     for (const DeerSpot& spot : o.deer_spots) {
         if (!spot.used) {
             continue;

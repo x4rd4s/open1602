@@ -19,11 +19,23 @@ void io_island(A& a, I& i, std::uint16_t version) {
         a.u8(i.number);
     }
     a.u8(i.deer_phase);
-    for (auto& s : i.deer_spots) {
+    const auto io_spot = [&](auto& s) {
         a.boolean(s.used);
         io_coordinate(a, s.x, version);
         io_coordinate(a, s.y, version);
         a.u64(s.respawn_ms);
+    };
+    if (version >= kManyDeer) {
+        a.list(i.deer_spots, 13, io_spot);
+        if constexpr (A::kReading) {
+            if (i.deer_spots.size() < kDeerSpots || i.deer_spots.size() > kMaxDeerSpots) {
+                a.fail();
+            }
+        }
+    } else {
+        for (auto& s : i.deer_spots) {
+            io_spot(s);
+        }
     }
     a.u8(i.drought.strength);
     a.u64(i.drought.end_ms);
@@ -82,9 +94,12 @@ void io_explored(A& a, E& e, std::uint16_t version) {
 
 }  // namespace
 
-/// The version of ISLE: kWideIslands if an island's number or a deposit lies beyond 8 bits, else
-/// kWideCoordinates if a deer spot or a crater does.
+/// The version of ISLE: kManyDeer if an island has more than kDeerSpots deer spots, else kWideIslands if an island's
+/// number or a deposit lies beyond 8 bits, else kWideCoordinates if a deer spot or a crater does.
 std::uint16_t islands_version(const World& w) {
+    if (std::ranges::any_of(w.islands(), [](const WorldIsland& i) { return i.deer_spots.size() > kDeerSpots; })) {
+        return kManyDeer;
+    }
     for (const WorldIsland& i : w.islands()) {
         const bool deposits = std::any_of(i.header.deposits.begin(), i.header.deposits.end(),
                                           [](const assets::IslandHeader::Deposit& d) { return wide(d.x, d.y); });

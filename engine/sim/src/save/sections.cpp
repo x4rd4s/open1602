@@ -319,7 +319,7 @@ constexpr std::uint16_t max_version(std::uint32_t id) noexcept {
         return kWideEpochs;
     }
     if (id == kIslands) {
-        return kWideIslands;
+        return kManyDeer;
     }
     if (id == kScores) {
         return kWideScores;

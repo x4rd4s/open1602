@@ -45,7 +45,7 @@ struct Decoded {
     struct IslandPart {
         std::uint16_t number = 0;
         std::uint8_t deer_phase = 0;
-        std::array<DeerSpot, 8> deer_spots{};
+        std::vector<DeerSpot> deer_spots = std::vector<DeerSpot>(kDeerSpots);
         WorldIsland::Drought drought{};
         std::vector<Crater> craters;
         bool volcano_erupted = false;
@@ -344,6 +344,9 @@ inline constexpr std::uint16_t kCompactMap = 2;
 /// than 256 islands, LC-2), and in ISLE the deposits' coordinates too (LC-10). The writer takes them
 /// only when a number or a coordinate needs it.
 inline constexpr std::uint16_t kWideIslands = 3;
+/// Version 4 of ISLE: version 3 with the deer spots as a list, not always 8. The writer takes it only
+/// when a large island has more.
+inline constexpr std::uint16_t kManyDeer = 4;
 inline constexpr std::uint16_t kWideEpochs = 2;
 inline constexpr std::uint16_t kWideDiscovered = 4;
 /// FLEE version 5: every ship also says whether the pirates have dealt with its surrender

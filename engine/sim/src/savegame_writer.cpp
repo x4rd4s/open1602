@@ -609,6 +609,9 @@ private:
         const auto raw = m_source.by_key("HIRSCH2", kDeerSize, [](auto r) { return key3(r[0], r[1], r[2]); });
         annokit::core::Bytes out;
         for (const DeerSpot& s : island.deer_spots) {
+            if (out.size() == kDeerSpots * kDeerSize) {
+                break;  // the original keeps no more; Open1602 reads all of them from its own chunk
+            }
             if (!s.used) {
                 continue;
             }

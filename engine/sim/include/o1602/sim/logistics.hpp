@@ -76,8 +76,11 @@ void begin_yard_search(PathFinder& finder, const IslandMap& map, const assets::B
 /// parity where at least 4 of the tile and its 4 neighbours carry trees.
 [[nodiscard]] std::vector<TilePos> deer_census_spots(const World& world, const assets::BuildingTable& buildings,
                                                      std::uint16_t island);
-/// How many deer a forest with `spots` such spots feeds: min(8, (spots + 5) / 8).
-[[nodiscard]] std::uint32_t deer_allowed(std::size_t spots) noexcept;
+/// How many deer an island of these sides may keep: 8 as in the original up to the size of its
+/// largest islands, beyond it as many per tile as there, at most kMaxDeerSpots.
+[[nodiscard]] std::size_t deer_slots(std::uint32_t width, std::uint32_t height) noexcept;
+/// How many deer a forest with `spots` such spots feeds: min(slots, (spots + 5) / 8).
+[[nodiscard]] std::uint32_t deer_allowed(std::size_t spots, std::size_t slots = kDeerSpots) noexcept;
 
 enum class WalkerKind : std::uint8_t {
     Carrier,      ///< fetches raw material for a workshop (figure kind 8)
