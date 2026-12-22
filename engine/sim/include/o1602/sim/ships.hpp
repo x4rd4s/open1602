@@ -659,7 +659,9 @@ private:
     // looked at one by one.
     static constexpr std::int32_t kSquareTiles = 8;
     static constexpr std::int32_t kSquareSlack = 4;
+    friend struct FleetGridTest;
     std::vector<std::vector<std::uint32_t>> m_squares;
+    std::vector<std::size_t> m_occupied_squares;
     std::uint32_t m_square_cols = 0;
     std::uint32_t m_square_rows = 0;
     std::size_t m_squared_ships = 0;

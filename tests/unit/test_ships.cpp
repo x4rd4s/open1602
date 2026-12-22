@@ -135,6 +135,37 @@ std::size_t count(const std::vector<sim::ShipEvent>& events, sim::ShipEvent::Kin
 
 }  // namespace
 
+namespace o1602::sim {
+
+struct FleetGridTest {
+    static void check(Fleet& fleet, std::size_t occupied) {
+        fleet.build_squares();
+        CHECK(fleet.m_occupied_squares.size() == occupied);
+        std::size_t count = 0;
+        for (const auto& square : fleet.m_squares) {
+            CHECK(std::is_sorted(square.begin(), square.end()));
+            count += square.size();
+        }
+        CHECK(count == fleet.m_world->ships().size());
+    }
+};
+
+}  // namespace o1602::sim
+
+TEST_CASE("ships: rebuilding the grid forgets moved and removed ships even across a resize") {
+    Sea sea;
+    sim::Fleet fleet(sea.world, sea.buildings, sea.figures, sea.rules);
+    sea.add(1, 1);
+    sea.add(2, 1);
+    sim::FleetGridTest::check(fleet, 1);
+    sea.world.ships().front().x = 110;
+    sim::FleetGridTest::check(fleet, 2);
+    sea.world = sim::World{16, 16};
+    sim::FleetGridTest::check(fleet, 0);
+    sea.add(1, 1);
+    sim::FleetGridTest::check(fleet, 1);
+}
+
 TEST_CASE("ships: a course over open sea runs in steps of one or two tiles") {
     Sea sea;
     sim::SeaMap map;

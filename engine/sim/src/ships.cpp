@@ -941,14 +941,21 @@ void Fleet::build_squares() {
     const std::vector<Ship>& ships = m_world->ships();
     m_square_cols = (m_world->width() + kSquareTiles - 1) / kSquareTiles + 1;
     m_square_rows = (m_world->height() + kSquareTiles - 1) / kSquareTiles + 1;
-    m_squares.resize(std::size_t{m_square_cols} * m_square_rows);
-    for (std::vector<std::uint32_t>& square : m_squares) {
-        square.clear();
+    // Clear against the old dimensions before a smaller world can discard any squares.
+    for (const std::size_t index : m_occupied_squares) {
+        m_squares[index].clear();
     }
+    m_occupied_squares.clear();
+    m_squares.resize(std::size_t{m_square_cols} * m_square_rows);
     for (std::size_t i = 0; i < ships.size(); ++i) {
         const std::uint32_t col = std::min<std::uint32_t>(ships[i].x / kSquareTiles, m_square_cols - 1);
         const std::uint32_t row = std::min<std::uint32_t>(ships[i].y / kSquareTiles, m_square_rows - 1);
-        m_squares[std::size_t{row} * m_square_cols + col].push_back(static_cast<std::uint32_t>(i));
+        const std::size_t index = std::size_t{row} * m_square_cols + col;
+        auto& square = m_squares[index];
+        if (square.empty()) {
+            m_occupied_squares.push_back(index);
+        }
+        square.push_back(static_cast<std::uint32_t>(i));
     }
     m_squared_ships = ships.size();
     m_squares_valid = true;
