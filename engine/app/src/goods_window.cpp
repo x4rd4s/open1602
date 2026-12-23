@@ -645,8 +645,8 @@ void GoodsWindow::layout_detail(const sim::World& world, const assets::BuildingT
 
 void GoodsWindow::layout_player(const sim::World& world, Painter& above) {
     const GoodsStyle& s = m_style;
-    // The title names the player; a click goes to the next (the right button to the previous), as
-    // the island below. The swatch before the name is the player's banner colour.
+    // The title names the player; a click goes to the next (the right button or the left arrow
+    // to the previous), as the island below. The swatch before the name is the player's banner colour.
     const Rect title{kWidth / 2 - 190, 8, 380, 30};
     const sim::Player* p = world.player(m_watched);
     const std::string name = p != nullptr ? player_name(*p) : std::string();
@@ -660,12 +660,22 @@ void GoodsWindow::layout_player(const sim::World& world, Painter& above) {
     above.arrow(title.x + title.w - 9, title.y + title.h / 2, false, 7, s.dark);
 }
 
+bool GoodsWindow::on_back_arrow(ui::Form::Id id, std::int32_t x) const {
+    constexpr std::int32_t kArrowW = 32;  // the arrow and some room around it
+    if (id != kIsland && id != kPlayer) {
+        return false;  // no arrows
+    }
+    const auto w = std::ranges::find(m_form.widgets(), id, &ui::Form::Widget::id);
+    return w != m_form.widgets().end() && x < (w->rect.x + kArrowW) * m_form.scale();
+}
+
 GoodsWindow::Result GoodsWindow::mouse(std::int32_t x, std::int32_t y, bool down, ui::MouseButton button) {
     const auto id = m_form.mouse(x, y, down, button);
     if (!id) {
         return Result::None;
     }
-    const bool forward = m_form.clicked_with() == ui::MouseButton::Left;
+    // The left button chooses the next value, but the previous one on the arrow pointing left.
+    const bool forward = m_form.clicked_with() == ui::MouseButton::Left && !on_back_arrow(*id, x);
     switch (*id) {
         case kClose:
             return Result::Close;
