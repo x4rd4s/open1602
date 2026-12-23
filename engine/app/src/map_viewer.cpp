@@ -1386,8 +1386,17 @@ std::string MapViewer::tile_status() const {
     if (!spot) {
         return {};
     }
-    return app::tile_status(m_state->world.islands()[spot->island], spot->x, spot->y, m_local_player, m_buildings,
-                            *m_hud->texts(), m_state->world.balance().climates);
+    // Nothing about what the player has not explored; in the fog of war what they last saw there.
+    const sim::WorldIsland& island = m_state->world.islands()[spot->island];
+    const auto x = static_cast<std::uint32_t>(spot->x);
+    const auto y = static_cast<std::uint32_t>(spot->y);
+    const sim::Vision& vision = m_state->simulation.vision();
+    if (!vision.explored(m_state->world, m_local_player, island.x + x, island.y + y)) {
+        return {};
+    }
+    return app::tile_status(island, spot->x, spot->y, m_local_player, m_buildings, *m_hud->texts(),
+                            m_state->world.balance().climates,
+                            vision.remembered(m_state->world, m_local_player, spot->island, x, y));
 }
 
 sim::Catchment MapViewer::world_catchment(std::uint16_t island, sim::Catchment area) const {

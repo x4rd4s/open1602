@@ -341,6 +341,42 @@ TEST_CASE("ships: an order onto land ends at the coast instead of being given up
     CHECK(s->target.empty());
 }
 
+TEST_CASE("ships: an order deep into land or onto a lake ends at the nearest water the ship can sail to (issue 1024)") {
+    Sea sea;
+    // Land of 40 x 30 tiles at (40, 15) with a lake of 3 x 3 tiles around (60, 28).
+    sim::IslandMap map(40, 30);
+    for (std::int32_t y = 0; y < 30; ++y) {
+        for (std::int32_t x = 0; x < 40; ++x) {
+            const bool lake = std::abs(x - 20) <= 1 && std::abs(y - 13) <= 1;
+            REQUIRE(map.place(*sea.buildings.by_id(lake ? 20102 : 20101), x, y, 0, 0).ok());
+        }
+    }
+    REQUIRE(sea.world.add_island(sim::WorldIsland{assets::IslandHeader{}, std::move(map), 40, 15}).ok());
+    const std::uint32_t inland = sea.add(20, 25).id;
+    const std::uint32_t lake = sea.add(20, 35).id;
+    const std::uint32_t patrol = sea.add(20, 45).id;
+    const std::uint32_t computer = sea.add(20, 5, 21, 1).id;
+    sim::Fleet fleet(sea.world, sea.buildings, sea.figures, sea.rules);
+    CHECK(fleet.order(sim::ShipOrder{0, inland, sim::Target::position(50, 28)}));
+    CHECK(fleet.order(sim::ShipOrder{0, lake, sim::Target::position(60, 28)}));
+    sim::ShipCommand c;
+    c.ship = patrol;
+    c.op = sim::ShipCommand::Op::Patrol;
+    c.x = 55;
+    c.y = 40;
+    CHECK(fleet.command(c));
+    CHECK(sea.world.ship(patrol)->route.stops[1].target == sim::Target::position(55, 45));
+    // A computer's order stays as it gave it.
+    CHECK(fleet.order(sim::ShipOrder{1, computer, sim::Target::position(50, 28)}));
+    CHECK(sea.world.ship(computer)->target == sim::Target::position(50, 28));
+    (void)run(fleet, sea.world, 60000);
+    CHECK(sea.world.ship(inland)->x == 39);
+    CHECK(sea.world.ship(inland)->y == 28);
+    CHECK(sea.world.ship(inland)->target.empty());
+    CHECK(sea.world.ship(lake)->x == 60);
+    CHECK(sea.world.ship(lake)->y == 14);  // the north coast is nearer than the south
+}
+
 TEST_CASE("ships: a ship sails at once to a place next to or on a ship lying still (issue 928)") {
     Sea sea;
     sea.add(36, 25);

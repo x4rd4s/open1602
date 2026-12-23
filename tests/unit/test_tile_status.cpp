@@ -106,6 +106,12 @@ TEST_CASE("tile status: buildings by their menu name, houses, withered fields, b
     CHECK(i.at(9).empty());  // off the island
 }
 
+TEST_CASE("tile status: in the fog of war the tile as the player last saw it") {
+    const Island i;
+    const sim::MapCell before = i.island.map.top(0, 0);  // bare ground, before the Weberei was built
+    CHECK(app::tile_status(i.island, 5, 0, kMe, i.buildings, i.texts, {}, &before).empty());
+}
+
 TEST_CASE("tile status: the crops of grass and trees only once the island is explored") {
     Island i;
     CHECK(i.at(3).empty());

@@ -155,7 +155,7 @@ std::string unit_status(const sim::World& world, const ui::UnitRef& unit, const 
 
 std::string tile_status(const sim::WorldIsland& island, std::int32_t x, std::int32_t y, sim::PlayerId local,
                         const assets::BuildingTable& buildings, const assets::TextTable& texts,
-                        std::span<const sim::Climate> climates) {
+                        std::span<const sim::Climate> climates, const sim::MapCell* seen) {
     if (!island.map.contains(x, y)) {
         return {};
     }
@@ -164,7 +164,9 @@ std::string tile_status(const sim::WorldIsland& island, std::int32_t x, std::int
     const auto ux = static_cast<std::uint32_t>(x);
     const auto uy = static_cast<std::uint32_t>(y);
     const bool discovered = local == sim::kNoPlayer || island.discovered_by(local);
-    const sim::MapCell& cell = discovered ? island.map.top(ux, uy) : island.map.ground(ux, uy);
+    const sim::MapCell& cell = !discovered       ? island.map.ground(ux, uy)
+                               : seen != nullptr ? *seen
+                                                 : island.map.top(ux, uy);
     const assets::BuildingType* b = cell.empty() ? nullptr : buildings.by_sprite(cell.sprite);
     if (b == nullptr) {
         return {};

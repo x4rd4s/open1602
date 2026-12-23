@@ -552,6 +552,9 @@ private:
     bool local_detour(Ship& ship);
     [[nodiscard]] bool at_target(const Ship& ship, const Target& target) const;
     [[nodiscard]] bool target_valid(const Target& target) const;
+    /// Where a human's ship sent to `target` sails: a place on land, or on water it cannot get to,
+    /// becomes the water nearest to it that it can.
+    [[nodiscard]] Target sail_target(const Ship& ship, const Target& target);
     /// The world tile a course to the target heads for from `ship`: for a city its Kontor nearest
     /// in a straight line (with Rules::more_kontors one of several).
     [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> target_point(const Ship& ship,

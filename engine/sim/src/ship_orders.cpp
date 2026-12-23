@@ -245,7 +245,7 @@ bool Fleet::command(const ShipCommand& c) {
             TradeRoute& route = ship->route;
             route.stops = {};
             route.stops[0].target = Target::position(ship->x, ship->y);
-            route.stops[1].target = point;
+            route.stops[1].target = sail_target(*ship, point);
             route.current = 0;
             route.one_way = false;
             RouteEdit start;

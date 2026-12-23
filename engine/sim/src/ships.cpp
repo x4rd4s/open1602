@@ -1702,6 +1702,17 @@ void Fleet::decide(Ship& ship) {
 
 // ---- Orders ------------------------------------------------------------------------------------
 
+Target Fleet::sail_target(const Ship& ship, const Target& target) {
+    const Player* owner = m_world->player(ship.owner);
+    if (target.kind != Target::Kind::Position || ship.cart() || owner == nullptr || owner->role != PlayerRole::Human) {
+        return target;  // a computer counts on its ship giving up a place it cannot get to
+    }
+    const auto water = m_sea.nearest_reachable(ship.x, ship.y, static_cast<std::int32_t>(target.x),
+                                               static_cast<std::int32_t>(target.y));
+    return water ? Target::position(static_cast<std::uint32_t>(water->first), static_cast<std::uint32_t>(water->second))
+                 : target;
+}
+
 bool Fleet::order(const ShipOrder& o) {
     Ship* ship = m_world->ship(o.ship);
     if (ship == nullptr || ship->sinking || (o.player != kNoPlayer && ship->owner != o.player)) {
@@ -1713,12 +1724,13 @@ bool Fleet::order(const ShipOrder& o) {
     if (ship->cart() && (o.attack || o.attack_move || (!o.target.empty() && !cart_target_allowed(*ship, o.target)))) {
         return false;  // a cart only drives to places and cities on its island; it does not fight
     }
+    const Target target = sail_target(*ship, o.target);
     if (o.queue && !o.target.empty() && !ship->route.active && !ship->held &&
         (!ship->target.empty() || !ship->queue.empty())) {
         if (ship->queue.size() >= kMaxQueuedOrders) {
             return false;
         }
-        ship->queue.push_back(o.target);
+        ship->queue.push_back(target);
         return true;
     }
     ship->queue.clear();
@@ -1739,8 +1751,8 @@ bool Fleet::order(const ShipOrder& o) {
     stop_exploring(*ship);  // every order ends the exploring
     ship->route.active = false;
     ship->previous = Target::position(ship->x, ship->y);
-    ship->target = o.target;
-    ship->order = o.target;
+    ship->target = target;
+    ship->order = target;
     return true;
 }
 

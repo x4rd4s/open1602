@@ -115,6 +115,7 @@ void SeaMap::set_island_cells(const World& world, const assets::BuildingTable& b
 }
 
 void SeaMap::label_blocks(std::uint32_t bx0, std::uint32_t by0, std::uint32_t bx1, std::uint32_t by1) {
+    m_region_water.clear();
     bool renumber = false;
     for (std::uint32_t by = by0; by <= by1; ++by) {
         for (std::uint32_t bx = bx0; bx <= bx1; ++bx) {
@@ -180,6 +181,89 @@ void SeaMap::label_blocks(std::uint32_t bx0, std::uint32_t by0, std::uint32_t bx
         m_region_first[b] = static_cast<std::uint32_t>(m_region_block.size());
         m_region_block.insert(m_region_block.end(), m_region_count[b], b);
     }
+}
+
+void SeaMap::join_regions() {
+    if (m_region_water.size() == regions()) {
+        return;
+    }
+    m_region_water.assign(regions(), kNoRegion);
+    std::vector<std::uint32_t> open;
+    for (std::uint32_t first = 0; first < regions(); ++first) {
+        const auto join = [&](std::int32_t x, std::int32_t y) {
+            const std::uint32_t r = region(x, y);
+            if (r != kNoRegion && m_region_water[r] == kNoRegion) {
+                m_region_water[r] = first;
+                open.push_back(r);
+            }
+        };
+        if (m_region_water[first] != kNoRegion) {
+            continue;
+        }
+        m_region_water[first] = first;
+        open.push_back(first);
+        while (!open.empty()) {
+            const std::uint32_t r = open.back();
+            open.pop_back();
+            const std::uint32_t block = m_region_block[r];
+            const auto ox = static_cast<std::int32_t>(block % m_blocks_x) * kBlock;
+            const auto oy = static_cast<std::int32_t>(block / m_blocks_x) * kBlock;
+            // Over the sides of the block only: a ship never cuts a corner.
+            const auto across = [&](std::int32_t x, std::int32_t y, std::int32_t nx, std::int32_t ny) {
+                if (region(x, y) == r) {
+                    join(nx, ny);
+                }
+            };
+            for (std::int32_t i = 0; i < kBlock; ++i) {
+                across(ox + i, oy, ox + i, oy - 1);
+                across(ox + i, oy + kBlock - 1, ox + i, oy + kBlock);
+                across(ox, oy + i, ox - 1, oy + i);
+                across(ox + kBlock - 1, oy + i, ox + kBlock, oy + i);
+            }
+        }
+    }
+}
+
+std::optional<std::pair<std::int32_t, std::int32_t>> SeaMap::nearest_reachable(std::int32_t from_x, std::int32_t from_y,
+                                                                               std::int32_t x, std::int32_t y) {
+    join_regions();
+    const auto water = [&](std::int32_t tx, std::int32_t ty) {
+        const std::uint32_t r = region(tx, ty);
+        return r == kNoRegion ? kNoRegion : m_region_water[r];
+    };
+    std::uint32_t own = water(from_x, from_y);
+    // The ship's own tile can lie on land (piers): it leaves over a tile beside it.
+    for (std::uint8_t dir = 0; dir < 8 && own == kNoRegion; dir += 2) {
+        own = water(from_x + step_x(dir), from_y + step_y(dir));
+    }
+    if (own == kNoRegion) {
+        return std::nullopt;
+    }
+    // Rings around (x, y), until no tile further out can be nearer than the best.
+    std::optional<std::pair<std::int32_t, std::int32_t>> best;
+    std::pair<std::int64_t, std::int64_t> best_d{};
+    const auto look = [&](std::int32_t tx, std::int32_t ty) {
+        if (water(tx, ty) != own) {
+            return;
+        }
+        const auto square = [](std::int64_t dx, std::int64_t dy) { return dx * dx + dy * dy; };
+        const std::pair d{square(tx - x, ty - y), square(tx - from_x, ty - from_y)};
+        if (!best || d < best_d) {
+            best = std::pair{tx, ty};
+            best_d = d;
+        }
+    };
+    const auto furthest = static_cast<std::int32_t>(std::max(m_width, m_height));
+    look(x, y);
+    for (std::int32_t ring = 1; ring <= furthest && (!best || std::int64_t{ring} * ring <= best_d.first); ++ring) {
+        for (std::int32_t i = -ring; i <= ring; ++i) {
+            look(x + i, y - ring);
+            look(x + i, y + ring);
+            look(x - ring, y + i);
+            look(x + ring, y + i);
+        }
+    }
+    return best;
 }
 
 SeaCourse SeaPlanner::plan(const SeaMap& sea, const SeaPlan& r) {

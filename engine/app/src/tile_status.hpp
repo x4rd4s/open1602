@@ -24,10 +24,12 @@ namespace o1602::app {
 
 /// The status line over tile (x, y) of `island` for player `local`, empty for nothing to say.
 /// On an island the player has not discovered it names the ground layer, not what stands on it.
-/// `climates`: the game's climates of packages (Balance::climates).
+/// `climates`: the game's climates of packages (Balance::climates). `seen`: the tile as the player
+/// last saw it, in the fog of war (sim::Vision::remembered).
 [[nodiscard]] std::string tile_status(const sim::WorldIsland& island, std::int32_t x, std::int32_t y,
                                       sim::PlayerId local, const assets::BuildingTable& buildings,
-                                      const assets::TextTable& texts, std::span<const sim::Climate> climates = {});
+                                      const assets::TextTable& texts, std::span<const sim::Climate> climates = {},
+                                      const sim::MapCell* seen = nullptr);
 
 /// The status line over a ship or a land unit: "Schiff", "Piratenschiff" or "Freier Händler" by
 /// its owner, a trade cart "Fahrender Händler", a unit by its kind ([FIGKIND] "Infanterist" ...), the natives' warriors

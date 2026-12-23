@@ -2159,7 +2159,10 @@ std::optional<render::TileHit> MapInput::building_tile_at(double sx, double sy, 
         if (island == sim::World::kSea || (local() != sim::kNoPlayer && !w.islands()[island].discovered_by(local()))) {
             return false;
         }
-        return wanted(island, w.islands()[island].map.sub_tile(m_buildings, x, y));
+        const sim::WorldIsland& isl = w.islands()[island];
+        // Nor on a tile the player has not explored (Rules::map_visibility): it is black.
+        return simulation().vision().explored(w, local(), isl.x + x, isl.y + y) &&
+               wanted(island, isl.map.sub_tile(m_buildings, x, y));
     };
     // Pixel exact, as the units: the pictures under the point, the front-most first.
     if (m_host.graphics() != nullptr) {
