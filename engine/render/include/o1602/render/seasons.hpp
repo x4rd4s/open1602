@@ -92,11 +92,12 @@ struct TileSprite {
     std::uint32_t sprite = 0;
     std::int32_t x = 0;
     std::int32_t y = 0;
+    std::uint32_t frame = 0;  ///< of the building's animation
 };
 
-/// The pictures of the buildings of several tiles, one for each rotation and animation frame, each
-/// its tiles' sprites. Their snow is found in the whole picture at once (SeasonSource), so it does
-/// not end at the edges of the tiles' sprites.
+/// The pictures of the buildings of several tiles, one for each rotation, each its tiles' sprites in
+/// all frames of its animation. Their snow is found in the whole picture at once (SeasonSource), so
+/// it does not end at the edges of the tiles' sprites and lies alike in every frame.
 [[nodiscard]] std::vector<std::vector<TileSprite>> building_pictures(const assets::BuildingTable& buildings);
 
 /// Snow on the roofs of a building's RGBA sprite (`width` x `height`, alpha 0 or 255) of zoom level
