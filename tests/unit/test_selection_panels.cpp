@@ -24,6 +24,7 @@
 #include "o1602/render/combat_effects.hpp"
 #include "o1602/sim/simulation.hpp"
 #include "o1602/sim/world.hpp"
+#include "o1602/ui/localization.hpp"
 #include "o1602/ui/unit_selection.hpp"
 
 using namespace o1602;
