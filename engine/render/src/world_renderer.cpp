@@ -1556,6 +1556,22 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
         }
         return own;
     };
+    // Whether a dock stands on the tile behind view tile (vx, vy), up left or up right; a blueprint's
+    // shows the ground through it and does not count.
+    const auto dock_behind = [&](std::int32_t vx, std::int32_t vy, bool left) {
+        vx -= left ? 1 : 0;
+        vy -= left ? 0 : 1;
+        if (vx < 0 || vy < 0) {
+            return false;
+        }
+        std::uint32_t x = 0;
+        std::uint32_t y = 0;
+        rw.to_world(static_cast<std::uint32_t>(vx), static_cast<std::uint32_t>(vy), x, y);
+        const sim::MapCell* cell = drawer.shown(x, y, world.cell(x, y));
+        const assets::BuildingType* b = cell != nullptr && !cell->empty() ? buildings.by_sprite(cell->sprite) : nullptr;
+        return b != nullptr && b->kind == assets::kind::kPier &&
+               (layers.sprite_tints == nullptr || !layers.sprite_tints->contains(x, y));
+    };
     for (std::int32_t d = d_begin; d <= d_end; ++d) {
         const std::int32_t row_bottom = d * half_h + th - 1;
         const auto [vx_lo, vx_hi] = row_tiles(d);
@@ -1641,6 +1657,16 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                     (world.islands()[wc.island].header.climate & 1U) == assets::climate::kSouth) {
                     for (std::size_t k = first; k < commands.size(); ++k) {
                         commands[k].sprite = layers.south.sprite(commands[k].sprite);
+                    }
+                }
+                if (layers.docked_mouths != nullptr && cell != nullptr && !cell->empty()) {
+                    const assets::BuildingType* mouth = buildings.by_sprite(cell->sprite);
+                    if (mouth != nullptr && mouth->kind == assets::kind::kBeachMouth &&
+                        dock_behind(vx, vy, beach_behind_left(cell->rotation + std::uint32_t{view.rotation}))) {
+                        for (std::size_t k = first; k < commands.size(); ++k) {
+                            const auto cut = layers.docked_mouths->find(commands[k].sprite);
+                            commands[k].sprite = cut != layers.docked_mouths->end() ? cut->second : commands[k].sprite;
+                        }
                     }
                 }
                 dim();

@@ -22,6 +22,7 @@
 #include "o1602/assets/sprite_sheet.hpp"
 #include "o1602/render/animation_clock.hpp"
 #include "o1602/render/camera.hpp"
+#include "o1602/render/docked_mouths.hpp"
 #include "o1602/render/ship_trail.hpp"
 #include "o1602/render/sprite_atlas.hpp"
 #include "o1602/render/sprite_hit_mask.hpp"
@@ -286,6 +287,92 @@ TEST_CASE("world renderer: in winter the southern islands are drawn from their c
     CHECK(winter == 4);                        // the northern one as it was
     CHECK(sea_copies == 0);                    // the open sea stays winter's
     CHECK(layers.south.sprite(1000) == 1000);  // beyond the terrain: not a copy
+}
+
+TEST_CASE("docked mouths: the copy is cut where the dock behind stands, from behind only by its top") {
+    // Sprites 0-3 a mouth in its four rotations, 4 a dock; all opaque, 64 x 52 like the dock.
+    class Solid final : public render::SpriteSource {
+    public:
+        [[nodiscard]] std::uint32_t count() const override { return 5; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override {
+            width = 64;
+            height = 52;
+        }
+        bool pixels(std::uint32_t, std::vector<std::uint8_t>& rgba) const override {
+            rgba.assign(std::size_t{64} * 52 * 4, 255);
+            return true;
+        }
+    };
+    const Solid terrain;
+    const render::DockedMouthSource source(terrain, {{0, 4}}, 4);
+    REQUIRE(source.count() == 4);
+    std::vector<std::uint8_t> rgba;
+    const auto opaque = [&](std::uint32_t x, std::uint32_t y) { return rgba[(std::size_t{y} * 64 + x) * 4 + 3] != 0; };
+    for (std::uint32_t rotation = 0; rotation < 4; ++rotation) {
+        REQUIRE(source.pixels(rotation, rgba));
+        const bool left = render::beach_behind_left(rotation);
+        const bool from_behind = rotation == 1 || rotation == 2;
+        CHECK(opaque(left ? 5 : 58, 0) == false);         // on the dock's top
+        CHECK(opaque(left ? 5 : 58, 30) == from_behind);  // on its wall
+        CHECK(opaque(left ? 5 : 58, 40));                 // below the dock
+        CHECK(opaque(left ? 58 : 5, 0));                  // the side away from the dock
+    }
+    render::DockedMouthTable table;
+    source.add_to(table, 100, 900);
+    CHECK(table.size() == 4);
+    CHECK(table.at(102) == 902);
+}
+
+TEST_CASE("world renderer: a river mouth is drawn from its cut copy only with a dock behind it") {
+    const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}, {"HAUS_PRODTYP", 2}};
+    const auto doc = assets::cod::parse(
+        "Objekt: HAUS\n"
+        "  @Nummer: 0\n  Id: 21201\n  Gfx: 10\n  Size: 1, 1\n  Kind: 19\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 9\n  EndObj\n"
+        "  @Nummer: +1\n  Id: 21071\n  Gfx: 200\n  Size: 1, 1\n  Rotate: 1\n  Kind: 24\n"
+        "  @Nummer: +1\n  Id: 21073\n  Gfx: 300\n  Size: 1, 1\n  Rotate: 1\n  Kind: 30\n"
+        "EndObj\n",
+        types);
+    const auto table = assets::BuildingTable::from_cod(doc);
+    REQUIRE(table.ok());
+    REQUIRE(table->by_id(21071)->kind == assets::kind::kBeachMouth);
+    REQUIRE(table->by_id(21073)->kind == assets::kind::kPier);
+    render::DockedMouthTable docked;
+    for (std::uint32_t k = 0; k < 4; ++k) {
+        docked.emplace(200 + k, 900 + k);
+    }
+    const render::AnimationClock clock(*table);
+    // Whether the mouth at (1, 1), laid with `rotation`, is drawn cut, a dock at (x, y).
+    const auto cut = [&](std::uint8_t rotation, std::uint8_t view_rotation, std::int32_t x, std::int32_t y) {
+        sim::World world;
+        auto island = make_island(10, 20, 3, 3);
+        REQUIRE(island.map.place(*table->by_id(21071), 1, 1, rotation, 0).ok());
+        REQUIRE(island.map.place(*table->by_id(21073), x, y, 0, 0).ok());
+        REQUIRE(world.add_island(std::move(island)).ok());
+        render::WorldView view;
+        view.zoom = render::Zoom::Small;
+        view.rotation = view_rotation;
+        render::Viewport all;
+        render::world_pixel_size(view, all.width, all.height);
+        render::WorldLayers layers;
+        layers.extent = render::SpriteExtent{16, 8};
+        layers.docked_mouths = &docked;
+        std::vector<render::DrawCommand> commands;
+        render::build_world_draw_list(world, *table, clock, view, all, layers, commands);
+        const auto drawn = [&](std::uint32_t first) {
+            return std::count_if(commands.begin(), commands.end(),
+                                 [first](const auto& c) { return c.sprite >= first && c.sprite < first + 4; });
+        };
+        CHECK(drawn(200) + drawn(900) == 1);
+        return drawn(900) == 1;
+    };
+    CHECK(cut(0, 0, 0, 1));   // behind it, up left
+    CHECK(!cut(0, 0, 2, 1));  // before it
+    CHECK(!cut(0, 0, 1, 0));  // inland
+    CHECK(cut(1, 0, 1, 0));   // up right
+    CHECK(!cut(1, 0, 0, 1));
+    CHECK(cut(0, 2, 0, 1) != cut(0, 0, 0, 1));  // the map turned half round: the other dock is behind
+    CHECK(cut(0, 2, 2, 1));
 }
 
 TEST_CASE("world renderer: an island the local player has not discovered shows only its ground") {

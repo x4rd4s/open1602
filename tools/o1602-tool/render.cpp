@@ -290,12 +290,13 @@ int cmd_render_world(const Args& args) {
     // --season 0-3: the terrain in the colours of spring, summer (default), autumn or winter.
     graphics_options.season =
         static_cast<render::Season>(std::min<std::size_t>(args.number("--season").value_or(1), 3));
+    graphics_options.dock_sprites = render::dock_sprites(*buildings);
+    graphics_options.mouth_sprites = render::mouth_sprites(*buildings);
     if (graphics_options.season != render::Season::Summer) {
         graphics_options.nature_sprites = render::nature_sprites(*buildings);
         graphics_options.ground_sprites = render::ground_sprites(*buildings);
         graphics_options.forest_sprites = render::forest_sprites(*buildings);
         graphics_options.autumn_tones = render::autumn_tree_tones(*buildings);
-        graphics_options.dock_sprites = render::dock_sprites(*buildings);
         graphics_options.road_sprites = render::road_sprites(*buildings);
         graphics_options.wall_sprites = render::wall_sprites(*buildings);
         graphics_options.building_pictures = render::building_pictures(*buildings);
@@ -381,6 +382,7 @@ int cmd_render_world(const Args& args) {
     }
     layers.unit_tint = &graphics->unit_tint;
     layers.south = graphics->south;
+    layers.docked_mouths = &graphics->docked_mouths;
     std::vector<render::DrawCommand> commands;
     render::build_world_draw_list(*world, *buildings, clock, view, viewport, layers, commands);
     render::dock_snow_commands(commands, graphics->dock_snow);

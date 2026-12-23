@@ -691,12 +691,13 @@ void MapViewer::start_preloading() {
     options.dither = m_app_settings.display.classic_graphics;
     m_preload_season = wanted_season();
     options.season = m_preload_season;
+    options.dock_sprites = render::dock_sprites(m_buildings);
+    options.mouth_sprites = render::mouth_sprites(m_buildings);
     if (m_preload_season != render::Season::Summer) {
         options.nature_sprites = render::nature_sprites(m_buildings);
         options.ground_sprites = render::ground_sprites(m_buildings);
         options.forest_sprites = render::forest_sprites(m_buildings);
         options.autumn_tones = render::autumn_tree_tones(m_buildings);
-        options.dock_sprites = render::dock_sprites(m_buildings);
         options.road_sprites = render::road_sprites(m_buildings);
         options.wall_sprites = render::wall_sprites(m_buildings);
         options.building_pictures = render::building_pictures(m_buildings);
@@ -1566,6 +1567,7 @@ render::WorldLayers MapViewer::world_layers(const ZoomGraphics& graphics) const 
     layers.ship_smoke = &m_combat.ship_smoke();
     layers.dither = graphics.graphics.dither.sheets.empty() ? nullptr : &graphics.graphics.dither;
     layers.south = graphics.graphics.south;
+    layers.docked_mouths = &graphics.graphics.docked_mouths;
     return layers;
 }
 

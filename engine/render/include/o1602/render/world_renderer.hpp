@@ -21,6 +21,7 @@
 #include "o1602/render/animation_clock.hpp"
 #include "o1602/render/banner.hpp"
 #include "o1602/render/dither.hpp"
+#include "o1602/render/docked_mouths.hpp"
 #include "o1602/render/island_renderer.hpp"
 #include "o1602/render/map_veil.hpp"
 #include "o1602/render/seasons.hpp"
@@ -427,6 +428,8 @@ struct WorldLayers {
     /// Winter: the tiles of the southern islands drawn from their copy of the terrain without snow
     /// (WorldGraphics::south).
     SouthTerrain south;
+    /// The river mouths' pictures for a dock behind them (WorldGraphics::docked_mouths).
+    const DockedMouthTable* docked_mouths = nullptr;
     /// Flags, smoke and status icons of buildings (collect_building_figures). Smoke and icons need
     /// the atlas bases of their sheets (`sheet_base`) and follow the buildings' production state.
     const std::vector<BuildingFigure>* building_figures = nullptr;
