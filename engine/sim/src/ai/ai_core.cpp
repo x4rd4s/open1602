@@ -417,20 +417,47 @@ void Engine::log_rise_value(AiPlayer& p, const City& c, const assets::BuildingTy
         people.c_str());
 }
 
+bool Engine::record_value(PlayerId player, std::string_view kind, const City& city, std::uint8_t ware,
+                          bool full) const {
+    if (full || (kind != "build" && kind != "supply")) {
+        return true;
+    }
+    const auto key = std::tuple{player, city.island, city.index, ware, kind == "supply"};
+    const auto now = now_ms();
+    const auto [it, first] = m_value_ms.try_emplace(key, now);
+    if (!first && now - it->second < kTrackMinutes * kGoodsMinuteMs) {
+        return false;
+    }
+    it->second = now;
+    return true;
+}
+
 void Engine::log_value(const AiPlayer& p, const char* kind, const City& c, std::span<const Inflow> extra,
                        const Commitment& commit, const City* source, std::span<const Inflow> taken,
                        std::span<const Sheet::Producer* const> planned, const ColonyUpkeep* derived) const {
     if (!logging()) {
         return;
     }
+    static const bool full = annokit::core::environment_variable("O1602_AI_LOG") == "full";
+    const std::uint8_t ware = extra.empty() ? 0 : extra.front().ware;
+    if (!record_value(p.player, kind, c, ware, full)) {
+        return;
+    }
     const std::uint32_t horizon = m_world.balance().ai_budget_horizon_minutes;
+    const auto baseline = [&](const City& city) -> const CityProjection& {
+        const auto [it, first] = m_value_baselines.try_emplace(std::tuple{p.player, city.island, city.index});
+        if (full || first) {
+            it->second = project_city(p, city, horizon);
+        }
+        return it->second;
+    };
     const auto start = std::chrono::steady_clock::now();
     const CityProjection with = project_city(p, c, horizon, extra, planned);
-    const CityProjection without = project_city(p, c, horizon);
+    const CityProjection& without = baseline(c);
     ActionValue v = action_value(with, without, commit);
     if (source != nullptr) {
-        v = add_value(std::move(v), action_value(project_city(p, *source, horizon, taken),
-                                                 project_city(p, *source, horizon), Commitment{}));
+        v = add_value(std::move(v),
+                      action_value(project_city(p, *source, horizon, taken), baseline(*source), Commitment{}));
     }
     const auto us =
         std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
@@ -444,7 +471,6 @@ void Engine::log_value(const AiPlayer& p, const char* kind, const City& c, std::
     }
     // The supply level of the action's first ware with and without it, where the action acts (P2.7).
     std::string ratio;
-    const std::uint8_t ware = extra.empty() ? 0 : extra.front().ware;
     for (std::uint32_t m = kTrackMinutes; m <= with.minutes.size() && m <= without.minutes.size(); m += kTrackMinutes) {
         const auto at = [&](const CityProjection& f) {
             const std::vector<std::uint8_t>& r = f.minutes[m - 1].ratio;
@@ -661,6 +687,7 @@ void Engine::tick(std::uint32_t dt_ms) {
     const auto dt = static_cast<std::int32_t>(dt_ms);
     m_census.valid = false;
     m_budgets.clear();  // gold_budget's flows are worked out anew in each step
+    m_value_baselines.clear();
     m_in_tick = true;
     struct Leave {
         Engine& e;

@@ -12,6 +12,7 @@ MAP-pN; a key with -mNNN- starts from a save NNN minutes into the game, which th
 and the bench's minutes do not. Keys are compared where both arms have their .rc. In a set of
 --human-sets, seat 0 is a human who gives no commands: it is left out of inhabitants, gold and
 collapses (and, as the earlier reports did, counted in cities).
+Set O1602_AI_LOG=full to include every valuation in ARM-KEY.err.
 
 From the bench output, per set:
   inhabitants  each run's inhabitants at its last minute over the reference's mean for the same map;

@@ -8,7 +8,8 @@ Usage:
       "track" lines every ten minutes of game time (Engine::track). Writes one JSON record per
       decision, with what the computer expected (cost, upkeep, value, delay, horizon, amount) and,
       for each horizon in minutes, what happened in its city and to its player's gold. Prints a
-      count per kind and horizon. Exit code 0 when all is well, 2 on wrong use.
+      count per kind and horizon. O1602_AI_LOG=full adds repeated valuations but does not change
+      the decision or track lines read here. Exit code 0 when all is well, 2 on wrong use.
 
 For a decision at game time t in a city, and a horizon of h minutes:
   gold       the player's gold at the first track line at or after t + h, less at the last before t;

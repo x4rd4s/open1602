@@ -20,6 +20,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -438,6 +439,9 @@ public:
 
     // ai_core.cpp
     void tick(std::uint32_t dt_ms);
+    /// Whether to write this valuation, remembering the time of the last line for the same good.
+    [[nodiscard]] bool record_value(PlayerId player, std::string_view kind, const City& city, std::uint8_t ware,
+                                    bool full) const;
     void reset();
     void delay_first_step(std::uint32_t steps) { m_delay_steps = steps; }
     void forbid_raw_colonies(bool on) { m_no_raw_colonies = on; }
@@ -2270,6 +2274,9 @@ private:
     /// it (only the log).
     mutable std::uint64_t m_decision_ms = 0;
     mutable std::uint32_t m_decision_seq = 0;
+    /// log_value only: last line by player, island, city, ware and supply vs build, and this tick's baselines.
+    mutable std::map<std::tuple<PlayerId, std::uint16_t, std::uint8_t, std::uint8_t, bool>, std::uint64_t> m_value_ms;
+    mutable std::map<std::tuple<PlayerId, std::uint16_t, std::uint8_t>, CityProjection> m_value_baselines;
     /// Per player: the game time of track's next lines (only the log).
     mutable std::vector<std::uint64_t> m_track_ms;
     /// P2.9, only the log: what each own city's stage handler did in the track window (track idle).

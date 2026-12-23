@@ -44,6 +44,11 @@ metrics move the right way.
 
 ## Tools
 
+Set `O1602_AI_LOG=1` to trace the computers to stderr. Every decision is logged. For each player,
+city and good, the log skips repeat `value build` or `value supply` lines for ten game minutes
+after writing that kind of line. Valuations in one tick share the city's forecast without the
+action. Use `O1602_AI_LOG=full` for every valuation with a fresh forecast each time.
+
 - `tools/measure/measure.py` checks a plan (`check`), lists its runs (`jobs`), collects the
   results (`collect`) and gives the verdict (`verdict`). It refuses a plan that breaks its stage's
   rules, results of another plan or of a plan changed after the runs, runs or metrics that are

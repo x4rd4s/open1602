@@ -5190,6 +5190,26 @@ TEST_CASE("ai: a public building granted to a city's projection keeps its houses
     }
 }
 
+TEST_CASE("ai: the value log skips repeats for ten game minutes unless full") {
+    Game g;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::City city;
+    CHECK(engine.record_value(kComputer, "build", city, 1, false));
+    g.world.set_time_ms(10 * sim::kGoodsMinuteMs - 1);
+    CHECK(!engine.record_value(kComputer, "build", city, 1, false));
+    CHECK(engine.record_value(kComputer, "build", city, 1, true));
+    CHECK(engine.record_value(kComputer, "supply", city, 1, false));
+    CHECK(engine.record_value(kComputer, "build", city, 2, false));
+    CHECK(engine.record_value(kHuman, "build", city, 1, false));
+    ++city.index;
+    CHECK(engine.record_value(kComputer, "build", city, 1, false));
+    --city.index;
+    g.world.set_time_ms(10 * sim::kGoodsMinuteMs);
+    CHECK(engine.record_value(kComputer, "build", city, 1, false));
+}
+
 TEST_CASE("ai: a city's projection is the game's own, minute by minute: stock, supply, growth and descents (P2.4)") {
     // A town of its own (a human player's, so that no computer builds in it): two pioneer houses
     // and a settler house by a market, no chapel, a little food. The game runs it for 20 minutes and
