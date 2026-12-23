@@ -133,6 +133,12 @@ larger than the window, so the scale below is drawn and stretched: 1.19 and 1.41
 at 18 fps. With a GPU the texture may have twice the window's pixels (sharper); that was not measured
 on a GPU yet (`O1602_MAP_CANVAS` changes the limit for such a measurement).
 
+The soft change of the seasons (2026-12-23, first 10 minutes of a season) keeps the last season's
+terrain in the atlas too: 58 pages of 2048 x 2048 over all zoom levels on the way into winter, 57
+into spring, 49 in winter itself. The software renderer does not blend it, each sprite shows the
+one or the other picture, so it runs as fast as without a change (1920 x 1080: 46, 47 and 32 fps
+half way into winter at zoom 0, 1 and 2; 43, 46 and 35 in winter).
+
 The process held 1.35 GB; with the software renderer the textures are in main memory. Preparing
 the sprites took 2.2 s (GFX), 0.6 s (MGFX) and 0.16 s (SGFX).
 

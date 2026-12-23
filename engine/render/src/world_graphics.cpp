@@ -356,15 +356,18 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
         }
         return out;
     };
-    if (options.season != Season::Summer) {
-        // No snow on roofs: the docks (theirs is in pictures of their own) and the roads.
-        auto bare = options.road_sprites;
-        bare.insert(bare.end(), options.dock_sprites.begin(), options.dock_sprites.end());
+    // No snow on roofs: the docks (theirs is in pictures of their own) and the roads.
+    auto bare = options.road_sprites;
+    bare.insert(bare.end(), options.dock_sprites.begin(), options.dock_sprites.end());
+    const auto add_season = [&](Season season) {
         sources.push_back(std::make_unique<SeasonSource>(
-            *pointers.front(), options.season, flags(options.nature_sprites), flags(options.ground_sprites),
+            *summer, season, flags(options.nature_sprites), flags(options.ground_sprites),
             flags(options.forest_sprites), static_cast<std::uint32_t>(zoom), flags(bare), flags(options.wall_sprites),
             options.autumn_tones, options.building_pictures));
-        pointers.front() = sources.back().get();
+        return sources.back().get();
+    };
+    if (options.season != Season::Summer) {
+        pointers.front() = add_season(options.season);
     }
     // The docks' snow, in pictures of their own (winter only).
     const DockSnowSource* dock_snow = nullptr;
@@ -385,12 +388,50 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
     } else if (options.season == Season::Autumn) {
         pointers.push_back(summer);
     }
+    // The season before, for the soft change: its terrain, the southern islands' and its docks' snow.
+    const Season before = season_before(options.season);
+    std::size_t last_source = 0;        // 0: none
+    std::size_t last_south_source = 0;  // 0: the southern islands looked as the others or do not change
+    std::size_t last_dock_source = 0;
+    const DockSnowSource* last_dock_snow = nullptr;
+    if (options.fade_season) {
+        if (options.season == Season::Autumn) {
+            last_source = south_source;  // summer's own, there already
+        } else {
+            last_source = pointers.size();
+            pointers.push_back(add_season(before));
+        }
+        if (options.season == Season::Winter) {
+            // Only the water changes there.
+            last_south_source = pointers.size();
+            sources.push_back(
+                std::make_unique<ChangedSource>(*summer, *pointers[south_source], flags(options.nature_sprites)));
+            pointers.push_back(sources.back().get());
+        } else if (before == Season::Winter) {
+            last_south_source = pointers.size();
+            sources.push_back(std::make_unique<SouthWinterSource>(*summer, flags(options.nature_sprites)));
+            pointers.push_back(sources.back().get());
+            if (!options.dock_sprites.empty()) {
+                last_dock_source = pointers.size();
+                auto source = std::make_unique<DockSnowSource>(*pointers[last_source], options.dock_sprites,
+                                                               static_cast<std::uint32_t>(zoom));
+                last_dock_snow = source.get();
+                sources.push_back(std::move(source));
+                pointers.push_back(sources.back().get());
+            }
+        }
+    }
     // The river mouths cut for a dock behind them, also in the southern islands' colours.
     std::vector<std::pair<std::size_t, const DockedMouthSource*>> docked_mouths;  // terrain, source
     if (!options.mouth_sprites.empty() && !options.dock_sprites.empty()) {
         std::vector<std::size_t> terrains{0};
-        if (south_source < pointers.size()) {
+        if (options.season == Season::Winter || options.season == Season::Autumn) {
             terrains.push_back(south_source);
+        }
+        for (const std::size_t last : {last_source, last_south_source}) {
+            if (last != 0 && std::find(terrains.begin(), terrains.end(), last) == terrains.end()) {
+                terrains.push_back(last);
+            }
         }
         for (const std::size_t terrain_at : terrains) {
             auto source = std::make_unique<DockedMouthSource>(*pointers[terrain_at], options.mouth_sprites,
@@ -407,7 +448,7 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
     if (!atlas) {
         return atlas.error();
     }
-    WorldGraphics g{std::move(atlas).value(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}};
+    WorldGraphics g{std::move(atlas).value(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}};
     for (std::size_t i = 0; i < loaded.size(); ++i) {
         const auto k = static_cast<std::size_t>(loaded[i].id);
         g.base[k] = g.atlas.sheet_base(i);
@@ -480,13 +521,71 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
         const auto& [terrain_at, source] = docked_mouths[k];
         source->add_to(g.docked_mouths, g.atlas.sheet_base(terrain_at), g.atlas.sheet_base(docked_source + k));
     }
-    if (south_source < docked_source) {
+    if (options.season == Season::Winter || options.season == Season::Autumn) {
         g.south = SouthTerrain{g.atlas.sheet_base(0), summer->count(), g.atlas.sheet_base(south_source)};
-        // The copies light their windows as the terrain does.
-        WindowLightTable lights = g.window_lights;
-        for (const auto& [sprite, light] : lights) {
-            if (const std::uint32_t copy = g.south.sprite(sprite); copy != sprite) {
-                g.window_lights.emplace(copy, light);
+    } else if (last_south_source != 0) {
+        // Spring's pictures under numbers of their own, as the southern islands' last ones differ.
+        g.south = SouthTerrain{g.atlas.sheet_base(0), summer->count(),
+                               g.atlas.append_copies(g.atlas.sheet_base(0), summer->count())};
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> cuts;
+        for (const auto& [mouth, cut] : g.docked_mouths) {
+            if (const std::uint32_t copy = g.south.sprite(mouth); copy != mouth) {
+                cuts.emplace_back(copy, cut);
+            }
+        }
+        for (const auto& [mouth, cut] : cuts) {
+            g.docked_mouths.emplace(mouth, g.atlas.append_copies(cut, 1));
+        }
+    }
+    // Copies light their windows as the terrain does.
+    const WindowLightTable lights = g.window_lights;
+    for (const auto& [sprite, light] : lights) {
+        if (const std::uint32_t copy = g.south.sprite(sprite); copy != sprite) {
+            g.window_lights.emplace(copy, light);
+        }
+    }
+    if (last_source != 0) {
+        SeasonFade& fade = g.season_fade;
+        fade.previous.assign(g.atlas.sprite_count(), SeasonFade::kNone);
+        fade.turns.assign(g.atlas.sprite_count(), SeasonTurn::Even);
+        const std::vector<SeasonTurn> turns = season_turns(options.season, summer->count(), options.sea_sprites,
+                                                           options.forest_sprites, options.autumn_tones);
+        const auto add = [&](std::uint32_t sprite, std::uint32_t last, SeasonTurn turn, bool always) {
+            const AtlasRect& now = g.atlas.rect(sprite);
+            const AtlasRect& then = g.atlas.rect(last);
+            if (now.empty() || now.width != then.width || now.height != then.height ||
+                (!always && g.atlas.same_picture(sprite, last))) {
+                return;
+            }
+            fade.previous[sprite] = last;
+            fade.turns[sprite] = turn;
+        };
+        const auto docks = flags(options.dock_sprites);
+        const std::uint32_t own = g.atlas.sheet_base(0);
+        const std::uint32_t last = g.atlas.sheet_base(last_source);
+        for (std::uint32_t i = 0; i < summer->count(); ++i) {
+            // The docks' snow comes later (dock_snow_commands).
+            add(own + i, last + i, turns[i], docks[i] && (dock_snow != nullptr || last_dock_snow != nullptr));
+            if (last_south_source != 0) {
+                add(g.south.copy + i, g.atlas.sheet_base(last_south_source) + i, turns[i], false);
+            }
+        }
+        for (const auto& [mouth, cut] : g.docked_mouths) {
+            const auto it = g.docked_mouths.find(fade.previous_of(mouth));
+            if (it != g.docked_mouths.end()) {
+                add(cut, it->second, fade.turns[mouth], false);
+            }
+        }
+        for (const auto& [sprite, light] : WindowLightTable(g.window_lights)) {
+            if (const std::uint32_t then = fade.previous_of(sprite); then != SeasonFade::kNone) {
+                g.window_lights.emplace(then, light);
+            }
+        }
+        if (last_dock_snow != nullptr) {
+            const DockSnowTable table = last_dock_snow->table(g.atlas.sheet_base(last_dock_source));
+            g.dock_snow.tile_width = table.tile_width;
+            for (const auto& [dock, first] : table.first) {
+                g.dock_snow.first.emplace(last + dock, first);
             }
         }
     }

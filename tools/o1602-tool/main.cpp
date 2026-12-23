@@ -130,6 +130,7 @@ int usage() {
         "                           [--anim N] [--no-template] [--base FILE.scp]\n"
         "  o1602-tool render-world <file.szs|.gam> <out.png> [--zoom 0|1|2] [--rotation 0-3] [--time MS]\n"
         "                          [--season 0-3]  (0 spring, 1 summer (default), 2 autumn, 3 winter)\n"
+        "                          [--season-change P]  (P percent of the way from the season before)\n"
         "                          [--tile X,Y] [--size WxH] [--owners] [--original-sheets] [--original-flags]\n"
         "                          [--original-data] [--banner P:RRGGBB] [--simulate SECONDS] [--walkers]\n"
         "                          [--reveal none|original|all] [--mods FOLDER]\n"

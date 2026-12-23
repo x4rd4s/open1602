@@ -25,6 +25,7 @@
 #include "o1602/render/dither.hpp"
 #include "o1602/render/docked_mouths.hpp"
 #include "o1602/render/river_holes.hpp"
+#include "o1602/render/season_fade.hpp"
 #include "o1602/render/seasons.hpp"
 #include "o1602/render/sprite_atlas.hpp"
 #include "o1602/render/sprite_hit_mask.hpp"
@@ -67,6 +68,10 @@ struct GraphicsOptions {
     /// The terrain sheet (with the packages' images) in the colours of this season (seasons.hpp);
     /// the atlas's layout is the same in every season.
     Season season = Season::Summer;
+    /// The pictures of the season before too, for the soft change into `season` (WorldGraphics::season_fade).
+    bool fade_season = false;
+    /// The open sea among the terrain sheet's sprites, for the soft change.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> sea_sprites{};
     /// The nature among the terrain sheet's sprites (nature_sprites), for the season's colours.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> nature_sprites{};
     /// The plain ground among them (ground_sprites): its grass colours change on buildings too.
@@ -121,13 +126,16 @@ struct WorldGraphics {
     Dither dither;
     /// The season the terrain is coloured for (GraphicsOptions::season).
     Season season = Season::Summer;
+    /// The last season's pictures (GraphicsOptions::fade_season), else empty.
+    SeasonFade season_fade;
     /// The lit windows of the terrain sprites (GraphicsOptions::lit_sprites).
     WindowLightTable window_lights;
     /// The fire's glow at night (FireGlowSource), with the lit windows.
     std::optional<std::uint32_t> fire_glow;
     /// The docks' snowy pictures in winter (GraphicsOptions::dock_sprites), else empty.
     DockSnowTable dock_snow;
-    /// The southern islands' terrain in winter (SouthWinterSource) and autumn (summer's), else none.
+    /// The southern islands' terrain in winter (SouthWinterSource) and autumn (summer's) and, with
+    /// fade_season, in spring (spring's, whose last pictures are without snow), else none.
     SouthTerrain south;
     /// The river mouths cut for a dock behind them (GraphicsOptions::mouth_sprites), else empty.
     DockedMouthTable docked_mouths;

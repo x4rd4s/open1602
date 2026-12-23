@@ -691,13 +691,16 @@ void MapViewer::start_preloading() {
     options.derive_missing_sheets = m_options.derive_small_figures;
     options.dither = m_app_settings.display.classic_graphics;
     m_preload_season = wanted_season();
+    m_preload_fade = season_shown_progress(m_preload_season) < 1.0F;
     options.season = m_preload_season;
+    options.fade_season = m_preload_fade;
     options.dock_sprites = render::dock_sprites(m_buildings);
     options.mouth_sprites = render::mouth_sprites(m_buildings);
     if (m_app_settings.data_fixes && !m_options.original_data) {
         options.river_sprites = render::river_sprites(m_buildings);
     }
-    if (m_preload_season != render::Season::Summer) {
+    if (m_preload_season != render::Season::Summer || m_preload_fade) {
+        options.sea_sprites = render::sea_sprites(m_buildings);
         options.nature_sprites = render::nature_sprites(m_buildings);
         options.ground_sprites = render::ground_sprites(m_buildings);
         options.forest_sprites = render::forest_sprites(m_buildings);
@@ -752,24 +755,40 @@ annokit::core::Status MapViewer::ensure_graphics(render::Zoom zoom) {
 
 namespace {
 constexpr std::array<std::string_view, 4> kSeasonNames{"spring", "summer", "autumn", "winter"};  // render::Season
-}  // namespace
 
-render::Season MapViewer::wanted_season() const {
-    // O1602_SEASON=spring|summer|autumn|winter: always that season (to look at one), even with the switch off.
-    static const std::optional<render::Season> forced = []() -> std::optional<render::Season> {
+struct ForcedSeason {
+    render::Season season = render::Season::Summer;
+    float progress = 1.0F;
+};
+
+/// O1602_SEASON=spring|summer|autumn|winter: always that season (to look at one), even with the
+/// switch off; with :P after it, P percent of the way from the season before.
+const std::optional<ForcedSeason>& forced_season() {
+    static const std::optional<ForcedSeason> forced = []() -> std::optional<ForcedSeason> {
         const auto value = annokit::core::environment_variable("O1602_SEASON");
-        for (std::size_t i = 0; value && i < kSeasonNames.size(); ++i) {
-            if (*value == kSeasonNames[i]) {
-                return static_cast<render::Season>(i);
+        if (!value) {
+            return std::nullopt;
+        }
+        const std::string name = value->substr(0, value->find(':'));
+        for (std::size_t i = 0; i < kSeasonNames.size(); ++i) {
+            if (name == kSeasonNames[i]) {
+                const float percent =
+                    name.size() < value->size() ? std::strtof(value->c_str() + name.size() + 1, nullptr) : 100.0F;
+                return ForcedSeason{static_cast<render::Season>(i), std::clamp(percent / 100.0F, 0.0F, 1.0F)};
             }
         }
         return std::nullopt;
     }();
+    return forced;
+}
+}  // namespace
+
+render::Season MapViewer::wanted_season() const {
     if (m_season_cheat && !m_editor && m_state) {
         return *m_season_cheat;
     }
-    if (forced && !m_editor && m_state) {
-        return *forced;
+    if (forced_season() && !m_editor && m_state) {
+        return forced_season()->season;
     }
     if (!m_app_settings.display.seasons || m_editor || !m_state) {
         return render::Season::Summer;
@@ -777,10 +796,22 @@ render::Season MapViewer::wanted_season() const {
     return render::season_at(m_state->simulation.game_time_ms());
 }
 
+float MapViewer::season_shown_progress(render::Season season) const {
+    if (m_editor || !m_state || m_season_cheat || wanted_season() != season) {
+        return 1.0F;  // a season picked by hand is there at once
+    }
+    if (forced_season()) {
+        return forced_season()->progress;
+    }
+    const std::uint64_t now = m_state->simulation.game_time_ms();
+    return m_app_settings.display.seasons && render::season_at(now) == season ? render::season_progress(now) : 1.0F;
+}
+
 void MapViewer::adopt_preloaded_graphics() {
-    if (m_preloader && wanted_season() != m_preload_season) {
-        // A new season (or the switch): its colours are made in the background; the map keeps the
-        // last ones until they are there, then they take their place (install_graphics).
+    if (const render::Season season = wanted_season();
+        m_preloader && (season != m_preload_season || (season_shown_progress(season) < 1.0F) != m_preload_fade)) {
+        // A new season (or the switch), or one that has wholly come: its colours are made in the background; the map
+        // keeps the last ones until they are there, then they take their place (install_graphics).
         start_preloading();
     }
     for (std::size_t z = 0; z < m_incoming.size(); ++z) {
@@ -814,7 +845,8 @@ void MapViewer::adopt_preloaded_graphics() {
             continue;
         }
         const auto& shown = m_graphics[static_cast<std::size_t>(zoom)];
-        if (shown && shown->graphics.season == prepared->graphics.season) {
+        if (shown && shown->graphics.season == prepared->graphics.season &&
+            shown->graphics.season_fade.previous.empty() == prepared->graphics.season_fade.previous.empty()) {
             continue;
         }
         if (shown) {
@@ -2137,6 +2169,9 @@ void MapViewer::render() {
                   [](const auto& a, const auto& b) { return a.first < b.first; });
         render::build_world_draw_list(m_state->world, m_buildings, m_clock, m_camera.view(), m_camera.viewport(),
                                       layers, m_commands, m_draw_scratch);
+        render::season_fade_commands(m_commands, graphics->graphics.season_fade,
+                                     season_shown_progress(graphics->graphics.season), graphics->graphics.atlas,
+                                     m_camera.view(), m_fade_scratch, !m_software_renderer);
         render::dock_snow_commands(m_commands, graphics->graphics.dock_snow);
         if (terrain_preview) {
             terrain_preview->cancel();

@@ -167,6 +167,26 @@ assets::Rgba autumn_leaf(assets::Rgba colour, LeafTone tone, float crown) noexce
 
 }  // namespace
 
+float grid_noise(float u, float v, std::int64_t period, std::uint32_t seed) noexcept {
+    const auto corner = [&](std::int64_t cu, std::int64_t cv) {
+        const auto wrap = [&](std::int64_t c) { return static_cast<std::uint32_t>(((c % period) + period) % period); };
+        std::uint32_t h = wrap(cu) * 73856093U ^ wrap(cv) * 19349663U ^ seed * 0x9e3779b9U;
+        h ^= h >> 16U;
+        h *= 0x7feb352dU;
+        h ^= h >> 15U;
+        h *= 0x846ca68bU;
+        h ^= h >> 16U;
+        return static_cast<float>(h & 0xffffU) / 65535.0F;
+    };
+    const float fu = std::floor(u);
+    const float fv = std::floor(v);
+    const auto cu = static_cast<std::int64_t>(fu);
+    const auto cv = static_cast<std::int64_t>(fv);
+    const float tu = (u - fu) * (u - fu) * (3.0F - 2.0F * (u - fu));  // smoothstep: no creases
+    const float tv = (v - fv) * (v - fv) * (3.0F - 2.0F * (v - fv));
+    return mix(mix(corner(cu, cv), corner(cu + 1, cv), tu), mix(corner(cu, cv + 1), corner(cu + 1, cv + 1), tu), tv);
+}
+
 Season season_at(std::uint64_t game_time_ms) noexcept {
     return static_cast<Season>(game_time_ms / kSeasonLengthMs % 4);
 }
@@ -302,6 +322,11 @@ std::vector<std::uint8_t> autumn_tree_tones(const assets::BuildingTable& buildin
     return out;
 }
 
+std::vector<std::pair<std::uint32_t, std::uint32_t>> sea_sprites(const assets::BuildingTable& buildings) {
+    return building_sprite_ranges(buildings,
+                                  [](const assets::BuildingType& b) { return b.kind == assets::kind::kSea; });
+}
+
 std::vector<std::pair<std::uint32_t, std::uint32_t>> dock_sprites(const assets::BuildingTable& buildings) {
     return building_sprite_ranges(buildings,
                                   [](const assets::BuildingType& b) { return b.kind == assets::kind::kPier; });
@@ -379,28 +404,6 @@ std::vector<float> around(const std::vector<float>& weight, std::span<const std:
         }
     }
     return out;
-}
-
-/// A smooth noise 0 .. 1 at (u, v), in cells of the grid (bilinear between its corners), repeating
-/// every `period` cells in both directions.
-float grid_noise(float u, float v, std::int64_t period, std::uint32_t seed) noexcept {
-    const auto corner = [&](std::int64_t cu, std::int64_t cv) {
-        const auto wrap = [&](std::int64_t c) { return static_cast<std::uint32_t>(((c % period) + period) % period); };
-        std::uint32_t h = wrap(cu) * 73856093U ^ wrap(cv) * 19349663U ^ seed * 0x9e3779b9U;
-        h ^= h >> 16U;
-        h *= 0x7feb352dU;
-        h ^= h >> 15U;
-        h *= 0x846ca68bU;
-        h ^= h >> 16U;
-        return static_cast<float>(h & 0xffffU) / 65535.0F;
-    };
-    const float fu = std::floor(u);
-    const float fv = std::floor(v);
-    const auto cu = static_cast<std::int64_t>(fu);
-    const auto cv = static_cast<std::int64_t>(fv);
-    const float tu = (u - fu) * (u - fu) * (3.0F - 2.0F * (u - fu));  // smoothstep: no creases
-    const float tv = (v - fv) * (v - fv) * (3.0F - 2.0F * (v - fv));
-    return mix(mix(corner(cu, cv), corner(cu + 1, cv), tu), mix(corner(cu, cv + 1), corner(cu + 1, cv + 1), tu), tv);
 }
 
 /// How much snow lies at the world pixel (x, y) of zoom level `zoom` on a dock, 0 .. 1: a thin, even
@@ -1363,6 +1366,22 @@ bool SouthWinterSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba)
         }
     }
     return true;
+}
+
+ChangedSource::ChangedSource(const SpriteSource& source, const SpriteSource& other, const std::vector<bool>& candidates)
+    : m_source(source), m_changed(source.count(), false) {
+    std::vector<std::uint8_t> a;
+    std::vector<std::uint8_t> b;
+    for (std::uint32_t i = 0; i < m_changed.size() && i < candidates.size(); ++i) {
+        m_changed[i] = candidates[i] && source.pixels(i, a) && other.pixels(i, b) && a != b;
+    }
+}
+
+void ChangedSource::size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const {
+    width = height = 0;
+    if (i < m_changed.size() && m_changed[i]) {
+        m_source.size(i, width, height);
+    }
 }
 
 void dock_snow_commands(std::span<DrawCommand> map, const DockSnowTable& table) {

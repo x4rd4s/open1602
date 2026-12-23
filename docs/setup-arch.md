@@ -53,7 +53,8 @@ number of players and the state of the session, in the player's language. With t
 variable `O1602_DEBUG_TITLE` set, it also shows a developer readout: zoom and rotation, the tile under
 the mouse with its island, city and owner, the season shown, the selection, the frame rate and the number of sprites
 drawn. `O1602_SEASON=spring`, `summer`, `autumn` or `winter` always shows that season (even with the seasons
-switched off in the display settings), to look at one without waiting for it; a season lasts 30 minutes of game time. With `--frames N --screenshot image.png` the program runs for N frames, saves the last one and
+switched off in the display settings), to look at one without waiting for it (`winter:40`: 40 percent of the way from autumn); a season lasts 30 minutes of game
+time, the first 10 of them the soft change from the one before. With `--frames N --screenshot image.png` the program runs for N frames, saves the last one and
 reports the frame rate (for tests without user input). Every frame of such a run advances the game by
 the same 16 ms, however fast the computer draws, so two runs with the same game and `--seed` give
 pixel-identical screenshots (not in a multiplayer game, which goes by real time).

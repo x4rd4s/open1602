@@ -294,7 +294,11 @@ int cmd_render_world(const Args& args) {
     graphics_options.dock_sprites = render::dock_sprites(*buildings);
     graphics_options.mouth_sprites = render::mouth_sprites(*buildings);
     graphics_options.river_sprites = render::river_sprites(*buildings);
-    if (graphics_options.season != render::Season::Summer) {
+    // --season-change P: P percent of the way from the season before.
+    const auto season_change = args.number("--season-change");
+    graphics_options.fade_season = season_change.has_value();
+    if (graphics_options.season != render::Season::Summer || season_change) {
+        graphics_options.sea_sprites = render::sea_sprites(*buildings);
         graphics_options.nature_sprites = render::nature_sprites(*buildings);
         graphics_options.ground_sprites = render::ground_sprites(*buildings);
         graphics_options.forest_sprites = render::forest_sprites(*buildings);
@@ -387,6 +391,9 @@ int cmd_render_world(const Args& args) {
     layers.docked_mouths = &graphics->docked_mouths;
     std::vector<render::DrawCommand> commands;
     render::build_world_draw_list(*world, *buildings, clock, view, viewport, layers, commands);
+    std::vector<render::DrawCommand> scratch;
+    render::season_fade_commands(commands, graphics->season_fade,
+                                 static_cast<float>(season_change.value_or(100)) / 100.0F, *atlas, view, scratch);
     render::dock_snow_commands(commands, graphics->dock_snow);
     render::RgbaImage image;
     image.width = static_cast<std::uint32_t>(viewport.width);

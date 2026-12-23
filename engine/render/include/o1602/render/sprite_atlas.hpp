@@ -86,6 +86,12 @@ public:
     [[nodiscard]] std::int32_t max_sprite_width() const noexcept { return m_max_width; }
     [[nodiscard]] std::int32_t max_sprite_height() const noexcept { return m_max_height; }
 
+    /// Adds sprites that show the same pictures as the `count` from `first` on, without new pixels;
+    /// returns the first one's index.
+    std::uint32_t append_copies(std::uint32_t first, std::uint32_t count);
+    /// Whether two sprites have the same size and pixels (before drop_pixels).
+    [[nodiscard]] bool same_picture(std::uint32_t a, std::uint32_t b) const;
+
     /// Frees the page pixels (e.g. after uploading them to the GPU); rects and sizes stay valid.
     void drop_pixels() noexcept;
 

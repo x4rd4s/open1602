@@ -781,6 +781,8 @@ private:
     void update_tropics_in_view();
     /// The season the map should show now (DisplaySettings::seasons; summer in the editor).
     [[nodiscard]] render::Season wanted_season() const;
+    /// How far `season` has replaced the last one on the map (render::season_progress), 1: wholly.
+    [[nodiscard]] float season_shown_progress(render::Season season) const;
     /// Applies how the game is shown (the window "Einstellungen", F11): full screen, the window's size,
     /// the interface's size, the zoom and vertical sync. Saved with the other settings.
     void apply_display(const DisplaySettings& display);
@@ -997,6 +999,7 @@ private:
     std::optional<render::Season> m_season_cheat;
     /// The season the zoom levels are made for (render::Season::Summer without seasons).
     render::Season m_preload_season = render::Season::Summer;
+    bool m_preload_fade = false;  ///< with the last season's pictures, while it is still replaced
     /// Per zoom level: the next season's graphics while their pages are uploaded, one per frame.
     std::array<std::optional<ZoomGraphics>, 3> m_incoming;
     bool m_software_renderer = false;  ///< SDL draws without a GPU
@@ -1013,7 +1016,8 @@ private:
     render::ProductionPhases m_production_phases;  ///< animation phases, presentation only
     StockNotes m_stock_notes;                     ///< "Lager: 3", "Lager voll" rising over the local player's buildings
     std::vector<render::DrawCommand> m_commands;  ///< reused every frame
-    render::DrawListScratch m_draw_scratch;       ///< reused every frame
+    std::vector<render::DrawCommand> m_fade_scratch;
+    render::DrawListScratch m_draw_scratch;  ///< reused every frame
 
     /// The editor's document while the editor runs (ADR 0013): it edits m_state's world.
     struct EditorSession {

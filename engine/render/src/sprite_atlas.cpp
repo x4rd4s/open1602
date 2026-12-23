@@ -6,6 +6,7 @@
 #include <cmath>
 #include <map>
 #include <thread>
+#include <tuple>
 
 namespace o1602::render {
 
@@ -183,9 +184,11 @@ annokit::core::Result<SpriteAtlas> SpriteAtlas::build(std::span<const SpriteSour
     }
     atlas.m_rects.resize(total);
 
-    // Tallest first gives dense shelves; ties by width and index keep the order deterministic.
+    // Tallest first gives dense shelves; ties by width and index keep the order deterministic. The
+    // same sprite of several sheets (a season's and the last one's terrain) lies side by side, so
+    // drawing one over the other seldom changes the page.
     std::stable_sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {
-        return a.height != b.height ? a.height > b.height : a.width > b.width;
+        return std::tie(b.height, b.width, a.local) < std::tie(a.height, a.width, b.local);
     });
 
     // The RGBA pages and the indexed pages of each palette fill up side by side, each kind with
@@ -358,6 +361,56 @@ annokit::core::Result<SpriteAtlas> SpriteAtlas::build(std::span<const SpriteSour
     return atlas;
 }
 
+std::uint32_t SpriteAtlas::append_copies(std::uint32_t first, std::uint32_t count) {
+    const auto base = static_cast<std::uint32_t>(m_rects.size());
+    m_rects.reserve(m_rects.size() + count);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        m_rects.push_back(rect(first + i));
+    }
+    return base;
+}
+
+bool SpriteAtlas::same_picture(std::uint32_t a, std::uint32_t b) const {
+    const AtlasRect& ra = rect(a);
+    const AtlasRect& rb = rect(b);
+    if (ra.width != rb.width || ra.height != rb.height) {
+        return false;
+    }
+    if (ra.empty()) {
+        return true;
+    }
+    const AtlasPage& pa = m_pages[ra.page];
+    const AtlasPage& pb = m_pages[rb.page];
+    const auto row = [](const AtlasPage& page, const AtlasRect& r, std::uint32_t y) {
+        return page.pixels.data() + ((std::size_t{r.y} + y) * page.width + r.x) * page.pixel_bytes();
+    };
+    const auto colour = [this](const AtlasPage& page, const std::uint8_t* row_start, std::uint32_t x) {
+        if (page.indexed) {
+            const assets::Rgba& c = m_palettes[page.palette][row_start[x]];
+            return std::array<std::uint8_t, 4>{c.r, c.g, c.b, c.a};
+        }
+        const std::uint8_t* p = row_start + std::size_t{x} * 4;
+        return std::array<std::uint8_t, 4>{p[0], p[1], p[2], p[3]};
+    };
+    const bool alike = pa.indexed == pb.indexed && (!pa.indexed || pa.palette == pb.palette);
+    for (std::uint32_t y = 0; y < ra.height; ++y) {
+        const std::uint8_t* la = row(pa, ra, y);
+        const std::uint8_t* lb = row(pb, rb, y);
+        if (alike) {
+            if (!std::equal(la, la + std::size_t{ra.width} * pa.pixel_bytes(), lb)) {
+                return false;
+            }
+            continue;
+        }
+        for (std::uint32_t x = 0; x < ra.width; ++x) {
+            if (colour(pa, la, x) != colour(pb, lb, x)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 void SpriteAtlas::drop_pixels() noexcept {
     for (AtlasPage& page : m_pages) {
         std::vector<std::uint8_t>().swap(page.pixels);  // `= {}` would empty it and keep its memory
@@ -456,6 +509,7 @@ void blit_draw_list(const std::vector<DrawCommand>& commands, const SpriteAtlas&
         const bool checkered = c.mode == DrawCommand::Mode::Checkered;
         const bool checker_only = c.mode == DrawCommand::Mode::CheckerOnly;
         const bool shaded = c.shaded();
+        const bool faded = c.faded();
         const std::uint32_t alpha = c.tint.a;
         for (std::int32_t y = y0; y < y1; ++y) {
             const std::uint8_t* src =
@@ -483,6 +537,13 @@ void blit_draw_list(const std::vector<DrawCommand>& commands, const SpriteAtlas&
                     continue;
                 }
                 std::array<std::uint8_t, 4> lit{};
+                std::uint32_t cover = 255;
+                if (faded) {
+                    const double u = (x + 0.5) / r.width;
+                    const double v = (y + 0.5) / r.height;
+                    cover = static_cast<std::uint32_t>(std::lround((c.fade[0] * (1.0 - u) + c.fade[1] * u) * (1.0 - v) +
+                                                                   (c.fade[2] * (1.0 - u) + c.fade[3] * u) * v));
+                }
                 if (shaded) {
                     // The veil's shade, bilinear on the diamond whose corners are the middles of
                     // the sides: s from the left corner to the right, t from the bottom to the top.
@@ -500,7 +561,14 @@ void blit_draw_list(const std::vector<DrawCommand>& commands, const SpriteAtlas&
                     s = lit.data();
                 }
                 std::uint8_t* d = dst + static_cast<std::size_t>(left + x) * 4;
-                if (shadow) {
+                if (faded) {
+                    const std::array<std::uint32_t, 3> t =
+                        dimmed ? std::array<std::uint32_t, 3>{c.tint.r, c.tint.g, c.tint.b}
+                               : std::array<std::uint32_t, 3>{255, 255, 255};
+                    for (std::size_t k = 0; k < 3; ++k) {
+                        d[k] = static_cast<std::uint8_t>((d[k] * (255 - cover) + s[k] * t[k] / 255 * cover) / 255);
+                    }
+                } else if (shadow) {
                     d[0] = static_cast<std::uint8_t>((d[0] * (255 - alpha) + c.tint.r * alpha) / 255);
                     d[1] = static_cast<std::uint8_t>((d[1] * (255 - alpha) + c.tint.g * alpha) / 255);
                     d[2] = static_cast<std::uint8_t>((d[2] * (255 - alpha) + c.tint.b * alpha) / 255);

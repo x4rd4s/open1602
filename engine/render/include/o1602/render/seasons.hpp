@@ -5,7 +5,8 @@
 // on the roofs too, the water grey in winter; summer is the original's look. Taken from the game time alone, so every
 // player of a multiplayer game sees the same season and nothing in the simulation changes. A zoom level's atlas is made
 // in the colours of one season (GraphicsOptions::season) with the same layout as in summer; at the change of season the
-// next one is made in the background and takes its place.
+// next one is made in the background and takes its place, softly over the last one's pictures
+// (season_fade.hpp).
 #pragma once
 
 #include <condition_variable>
@@ -46,6 +47,10 @@ struct CalendarDay {
 /// (roofs, walls, roads, rock and sand keep their colours).
 [[nodiscard]] assets::Rgba season_colour(assets::Rgba colour, Season season) noexcept;
 
+/// A smooth noise 0 .. 1 at (u, v), in cells of the grid (bilinear between its corners), repeating
+/// every `period` cells in both directions.
+[[nodiscard]] float grid_noise(float u, float v, std::int64_t period, std::uint32_t seed) noexcept;
+
 /// The sprites of the buildings `pick` takes, in ranges (first sprite, count); a sprite that any
 /// other building has as well is left out (a building on a field's sprite is no field).
 [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> building_sprite_ranges(
@@ -73,6 +78,9 @@ enum class LeafTone : std::uint8_t { Green, Golden, Red, Brown, Yellow };
 /// northern forest's broadleaf kinds turn, in all their stages of growth; conifers, the bare tree
 /// and the palms stay. A forest tile's kind is chosen at random, so the turned trees lie scattered.
 [[nodiscard]] std::vector<std::uint8_t> autumn_tree_tones(const assets::BuildingTable& buildings);
+
+/// The open sea's sprites, in ranges like nature_sprites.
+[[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> sea_sprites(const assets::BuildingTable& buildings);
 
 /// The docks' (piers') sprites, in ranges like nature_sprites.
 [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> dock_sprites(const assets::BuildingTable& buildings);
@@ -217,6 +225,20 @@ public:
 private:
     const SpriteSource& m_summer;
     std::vector<bool> m_nature;
+};
+
+/// The sprites of `source` that differ from those of `other`, of the `candidates` (one flag per
+/// sprite); the others are empty.
+class ChangedSource final : public SpriteSource {
+public:
+    ChangedSource(const SpriteSource& source, const SpriteSource& other, const std::vector<bool>& candidates);
+    [[nodiscard]] std::uint32_t count() const override { return m_source.count(); }
+    void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override;
+    bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override { return m_source.pixels(i, rgba); }
+
+private:
+    const SpriteSource& m_source;
+    std::vector<bool> m_changed;
 };
 
 /// Where the southern islands' copy of the terrain (SouthWinterSource) lies in the atlas: terrain

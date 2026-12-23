@@ -633,7 +633,7 @@ void window_light_commands(std::span<const DrawCommand> map, const WindowLightTa
     std::vector<std::pair<std::size_t, DrawCommand>> lights;
     for (std::size_t i = 0; i < map.size(); ++i) {
         const DrawCommand& c = map[i];
-        if (c.overlay() || (c.mode != DrawCommand::Mode::Normal && c.mode != DrawCommand::Mode::Dimmed)) {
+        if (c.overlay() || c.faded() || (c.mode != DrawCommand::Mode::Normal && c.mode != DrawCommand::Mode::Dimmed)) {
             continue;
         }
         if (c.self_lit != 0) {
@@ -722,7 +722,8 @@ void window_light_commands(std::span<const DrawCommand> map, const WindowLightTa
     std::size_t next = 0;
     for (std::size_t i = lights.front().first; i < map.size(); ++i) {
         const DrawCommand& c = map[i];
-        if (!c.overlay() && c.mode != DrawCommand::Mode::Shadow) {
+        // The last season's picture lies over the new one, which hides the same already.
+        if (!c.overlay() && !c.faded() && c.mode != DrawCommand::Mode::Shadow) {
             const AtlasRect& r = atlas.rect(c.sprite);
             if (!r.empty() &&
                 any_cell(c.x, c.y - r.height, c.x + r.width, c.y, [](std::uint8_t cell) { return cell != 0; })) {

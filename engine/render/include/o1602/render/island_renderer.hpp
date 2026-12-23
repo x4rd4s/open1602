@@ -122,8 +122,15 @@ struct DrawCommand {
     /// they can be seen in the dark.
     std::uint8_t self_lit = 0;
 
+    /// Opacity at the sprite's corners (top left, top right, bottom left, bottom right), in between
+    /// linear: the last season's picture over the new one's (season_fade_commands). For the modes
+    /// Normal and Dimmed.
+    std::array<std::uint8_t, 4> fade{255, 255, 255, 255};
+
     /// Whether this is an untextured overlay, not a sprite.
     [[nodiscard]] bool overlay() const noexcept { return sprite >= kOverlayHatch; }
+    /// Whether `fade` lets anything through.
+    [[nodiscard]] bool faded() const noexcept { return (fade[0] & fade[1] & fade[2] & fade[3]) != 255; }
     /// Whether `shade` darkens the sprite anywhere.
     [[nodiscard]] bool shaded() const noexcept { return (shade[0] & shade[1] & shade[2] & shade[3]) != 255; }
 };
