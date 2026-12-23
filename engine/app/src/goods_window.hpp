@@ -150,6 +150,8 @@ public:
 
 private:
     class Painter;
+    /// Whether pixel column `x` is on the left arrow of the button `id` (the island's or the player's).
+    [[nodiscard]] bool on_back_arrow(ui::Form::Id id, std::int32_t x) const;
     void layout_head(const sim::World& world, sim::PlayerId player, Painter& below, Painter& above);
     /// A spectator's choice of player in the title.
     void layout_player(const sim::World& world, Painter& above);

@@ -330,18 +330,21 @@ std::vector<std::vector<TileSprite>> building_pictures(const assets::BuildingTab
         const std::uint32_t rotations = b.rotate > 0 ? 4 : 1;
         const std::uint32_t frames = std::max(b.anim_count, 1U);
         for (std::uint32_t r = 0; r < rotations; ++r) {
+            std::vector<TileSprite> picture;
             for (std::uint32_t f = 0; f < frames; ++f) {
                 const std::uint32_t first = b.gfx + r * b.rotate + (b.anim_count > 1 ? f * b.anim_add : 0);
                 if (std::find(firsts.begin(), firsts.end(), first) != firsts.end()) {
                     continue;
                 }
                 firsts.push_back(first);
-                std::vector<TileSprite>& picture = out.emplace_back();
                 // As the map lays the building out: the sprite of rotation r on the tiles of rotation r.
                 sim::for_each_footprint(b, 0, 0, static_cast<std::uint8_t>(r),
                                         [&](std::int32_t x, std::int32_t y, std::uint32_t k) {
-                                            picture.push_back(TileSprite{first + k, x, y});
+                                            picture.push_back(TileSprite{first + k, x, y, f});
                                         });
+            }
+            if (!picture.empty()) {
+                out.push_back(std::move(picture));
             }
         }
     }
@@ -416,9 +419,10 @@ float snow_patch(std::int64_t x, std::int64_t y, std::uint32_t zoom) noexcept {
 
 /// The colours a roof is made of: red tiles (in shade a dark red-brown), wooden shingles, thatch and boards,
 /// slate (dark grey, a little blue or green; known by little colour at all, since the dark
-/// palette's slate is strongly saturated) and blue (painted roofs, near white where lit). Tiles are
-/// told by a pixel's own colour, the others by the colour around it (their pixels are noisy).
-enum RoofColour : std::uint8_t { kShingles = 1, kSlate = 2, kBlue = 4 };
+/// palette's slate is strongly saturated), mossy slate in the light (a greyish green) and blue
+/// (painted roofs, near white where lit). Tiles are told by a pixel's own colour, the others by the
+/// colour around it (their pixels are noisy).
+enum RoofColour : std::uint8_t { kShingles = 1, kSlate = 2, kBlue = 4, kMossy = 8 };
 
 bool red_tiles(const Hsv& c) noexcept {
     return (c.h <= 22.0F || c.h >= 340.0F || (c.h <= 30.0F && c.v < 0.3F)) && c.s >= 0.4F && c.v >= 0.05F;
@@ -434,6 +438,9 @@ std::uint8_t roof_colours(const Hsv& c) noexcept {
     }
     if (c.s * c.v <= 0.12F && c.v <= 0.4F) {
         out |= kSlate;
+    }
+    if (c.h >= 75.0F && c.h <= 150.0F && c.s >= 0.1F && c.s <= 0.4F && c.v >= 0.3F && c.v <= 0.55F) {
+        out |= kMossy;
     }
     if (c.v >= 0.3F && ((c.h >= 185.0F && c.h <= 240.0F && c.s >= 0.1F) || (c.v >= 0.7F && c.s <= 0.25F))) {
         out |= kBlue;  // near white only where it joins a blue roof (see the seeds)
@@ -451,13 +458,12 @@ std::uint32_t plate_rows(std::uint32_t zoom) noexcept {
     return std::max(1U, 24U >> std::min(zoom, 2U));
 }
 
-}  // namespace
-
-void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint32_t height, std::uint32_t zoom,
-                   bool tops_only, std::span<const std::uint8_t> foot) {
+/// How thick the snow of snow_on_roofs lies on each pixel, 0 .. 1.
+std::vector<float> roof_snow(std::span<const std::uint8_t> rgba, std::uint32_t width, std::uint32_t height,
+                             std::uint32_t zoom, bool tops_only, std::span<const std::uint8_t> foot) {
     const std::size_t n = std::size_t{width} * height;
     if (n == 0 || rgba.size() < n * 4 || (!foot.empty() && foot.size() < n)) {
-        return;
+        return {};
     }
     // The rules in pixels of the largest pictures, halved with each zoom level.
     const float scale = 1.0F / static_cast<float>(1U << std::min(zoom, 2U));
@@ -483,7 +489,6 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
     constexpr float kRidge = 0.3F;   // and this little from its ridge's
 
     std::vector<std::uint8_t> tiles(n, 0);
-    std::vector<float> value(n, 0.0F);
     std::array<std::vector<float>, 3> channel{std::vector<float>(n, 0.0F), std::vector<float>(n, 0.0F),
                                               std::vector<float>(n, 0.0F)};
     std::vector<std::uint32_t> depth(n, 0);  // opaque pixels above, up to the sky
@@ -502,7 +507,6 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
                 channel[k][p] = static_cast<float>(rgba[p * 4 + k]) / 255.0F;
             }
             const Hsv c = to_hsv(assets::Rgba{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], 255});
-            value[p] = c.v;
             tiles[p] = !on_plate(p) && red_tiles(c) ? 1 : 0;
         }
     }
@@ -634,7 +638,7 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
     const std::vector<float> tiled = roof;
     // The others: from where they meet the sky down over the colour of the roof there, as far as it
     // goes on smoothly, thinning towards the depth of their kind.
-    for (const std::uint8_t colour : {kSlate, kBlue, kShingles}) {
+    for (const std::uint8_t colour : {kSlate, kMossy, kBlue, kShingles}) {
         const auto most = [&](std::size_t q) {
             if (colour != kShingles) {
                 return deep;
@@ -739,18 +743,102 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
     for (std::size_t p = 0; p < n; ++p) {
         roof[p] = tiled[p] != 0.0F ? 0.0F : roof[p];
     }
-    const std::vector<float> soft = around(roof, rgba, width, height, 1U);
+    std::vector<float> soft = around(roof, rgba, width, height, 1U);
     for (std::size_t p = 0; p < n; ++p) {
-        const float thick = tiled[p] != 0.0F || among_tiles[p] >= 0.6F ? 1.0F : soft[p];
-        if (!opaque(p) || thick <= 0.0F) {
+        soft[p] = !opaque(p) ? 0.0F : tiled[p] != 0.0F || among_tiles[p] >= 0.6F ? 1.0F : soft[p];
+    }
+    return soft;
+}
+
+/// The picture an animation's frames have in common: the middle value of each pixel, so what moves
+/// over it for less than half of the time (a mill's sails) is gone.
+std::vector<std::uint8_t> still_picture(const std::vector<std::vector<std::uint8_t>>& frames) {
+    std::vector<std::uint8_t> out(frames.front().size());
+    std::vector<std::uint8_t> values;
+    for (std::size_t p = 0; p + 3 < out.size(); p += 4) {
+        const auto opaque = static_cast<std::size_t>(
+            std::count_if(frames.begin(), frames.end(), [&](const auto& frame) { return frame[p + 3] != 0; }));
+        if (opaque * 2 <= frames.size()) {
             continue;
         }
-        const assets::Rgba c{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], 255};
-        const assets::Rgba white = to_rgba(snow(Hsv{0.0F, 0.0F, value[p]}), 255);
-        const assets::Rgba out = mix_rgb(c, white, 0.9F * thick);
-        rgba[p * 4] = out.r;
-        rgba[p * 4 + 1] = out.g;
-        rgba[p * 4 + 2] = out.b;
+        for (std::size_t k = 0; k < 3; ++k) {
+            values.clear();
+            for (const std::vector<std::uint8_t>& frame : frames) {
+                if (frame[p + 3] != 0) {
+                    values.push_back(frame[p + k]);
+                }
+            }
+            const auto middle = values.begin() + static_cast<std::ptrdiff_t>(values.size() / 2);
+            std::nth_element(values.begin(), middle, values.end());
+            out[p + k] = *middle;
+        }
+        out[p + 3] = 255;
+    }
+    return out;
+}
+
+/// The pixels of an animation's frame that show something moving before the still picture: around
+/// them it is lighter or of another colour. Only darker is the shadow it casts.
+std::vector<bool> moving_pixels(std::span<const std::uint8_t> frame, std::span<const std::uint8_t> still,
+                                std::uint32_t width, std::uint32_t height) {
+    constexpr float kLighter = 0.08F;
+    constexpr float kOtherColour = 0.025F;
+    const std::size_t n = std::size_t{width} * height;
+    const auto channels = [&](std::span<const std::uint8_t> rgba) {
+        std::array<std::vector<float>, 3> out;
+        for (std::size_t k = 0; k < 3; ++k) {
+            out[k].resize(n);
+            for (std::size_t p = 0; p < n; ++p) {
+                out[k][p] = static_cast<float>(rgba[p * 4 + k]) / 255.0F;
+            }
+            out[k] = around(out[k], rgba, width, height, 1U);
+        }
+        return out;
+    };
+    const auto now = channels(frame);
+    const auto rest = channels(still);
+    std::vector<float> moves(n, 0.0F);
+    for (std::size_t p = 0; p < n; ++p) {
+        const float light = now[0][p] + now[1][p] + now[2][p];
+        const float rest_light = rest[0][p] + rest[1][p] + rest[2][p];
+        const float shade = rest_light > 0.0F ? std::min(1.0F, light / rest_light) : 1.0F;
+        float other = 0.0F;
+        for (std::size_t k = 0; k < 3; ++k) {
+            other = std::max(other, std::fabs(now[k][p] - rest[k][p] * shade));
+        }
+        moves[p] = light - rest_light > 3.0F * kLighter || other > kOtherColour ? 1.0F : 0.0F;
+    }
+    moves = around(moves, frame, width, height, 2U);  // no single specks
+    std::vector<bool> out(n);
+    for (std::size_t p = 0; p < n; ++p) {
+        out[p] = moves[p] >= 0.45F;
+    }
+    return out;
+}
+
+/// Whether a pixel of a winter picture is grass under snow (the bluish white of snow()).
+bool snowy(std::span<const std::uint8_t> rgba, std::size_t p) noexcept {
+    const Hsv c = to_hsv(assets::Rgba{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], 255});
+    return rgba[p * 4 + 3] != 0 && c.v >= 0.6F && c.s <= 0.15F && c.h >= 190.0F && c.h <= 230.0F;
+}
+
+/// The colour of a roof's pixel under snow `thick` (0 .. 1), its light and shade kept.
+assets::Rgba under_snow(assets::Rgba c, float thick) noexcept {
+    return mix_rgb(c, to_rgba(snow(Hsv{0.0F, 0.0F, to_hsv(c).v}), 255), 0.9F * thick);
+}
+
+}  // namespace
+
+void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint32_t height, std::uint32_t zoom,
+                   bool tops_only, std::span<const std::uint8_t> foot) {
+    const std::vector<float> thick = roof_snow(rgba, width, height, zoom, tops_only, foot);
+    for (std::size_t p = 0; p < thick.size(); ++p) {
+        if (thick[p] > 0.0F) {
+            const assets::Rgba c = under_snow({rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], 255}, thick[p]);
+            rgba[p * 4] = c.r;
+            rgba[p * 4 + 1] = c.g;
+            rgba[p * 4 + 2] = c.b;
+        }
     }
 }
 
@@ -902,9 +990,13 @@ std::vector<std::vector<std::uint8_t>> SeasonSource::snow_picture(std::size_t p)
     const auto width = static_cast<std::uint32_t>(max_x - min_x);
     const auto height = static_cast<std::uint32_t>(max_y - min_y);
     const std::size_t n = std::size_t{width} * height;
-    std::vector<std::uint8_t> rgba(n * 4, 0);
+    std::uint32_t frames = 1;
+    for (const TileSprite& t : picture) {
+        frames = std::max(frames, t.frame + 1);
+    }
+    std::vector<std::vector<std::uint8_t>> shown(frames, std::vector<std::uint8_t>(n * 4, 0));
+    std::vector<std::vector<std::int32_t>> owner(frames, std::vector<std::int32_t>(n, -1));  // each pixel's sprite
     std::vector<std::uint8_t> foot(n, 0);
-    std::vector<std::int32_t> owner(n, -1);  // the sprite each pixel shows
     // Back to front, as the map draws them.
     std::vector<std::size_t> order(picture.size());
     for (std::size_t k = 0; k < order.size(); ++k) {
@@ -918,6 +1010,7 @@ std::vector<std::vector<std::uint8_t>> SeasonSource::snow_picture(std::size_t p)
     const std::uint32_t plate = plate_rows(m_zoom);
     for (const std::size_t k : order) {
         const Placed& at = placed[k];
+        const std::uint32_t f = picture[k].frame;
         for (std::uint32_t y = 0; !out[k].empty() && y < at.height; ++y) {
             for (std::uint32_t x = 0; x < at.width; ++x) {
                 const std::size_t from = (std::size_t{y} * at.width + x) * 4;
@@ -926,24 +1019,42 @@ std::vector<std::vector<std::uint8_t>> SeasonSource::snow_picture(std::size_t p)
                 }
                 const std::size_t to = std::size_t(at.top - min_y + static_cast<std::int32_t>(y)) * width +
                                        std::size_t(at.left - min_x + static_cast<std::int32_t>(x));
-                std::copy_n(&out[k][from], 4, &rgba[to * 4]);
+                std::copy_n(&out[k][from], 4, &shown[f][to * 4]);
                 foot[to] = y + plate >= at.height ? 1 : 0;
-                owner[to] = static_cast<std::int32_t>(k);
+                owner[f][to] = static_cast<std::int32_t>(k);
             }
         }
     }
+    // The snow is found once for all frames of an animation, in the building at rest: found in each
+    // frame, what moves before the roof (a mill's sails and their shadow) would leave holes in it.
+    const std::vector<std::uint8_t> still = frames > 1 ? still_picture(shown) : shown.front();
     const std::uint32_t first = picture.front().sprite;
-    snow_on_roofs(rgba, width, height, m_zoom, first < m_walls.size() && m_walls[first], foot);
-    // Each sprite takes back what it shows; what the sprites in front of it hide stays as it was.
-    for (std::size_t q = 0; q < n; ++q) {
-        if (owner[q] < 0) {
-            continue;
+    const std::vector<float> thick =
+        roof_snow(still, width, height, m_zoom, first < m_walls.size() && m_walls[first], foot);
+    for (std::uint32_t f = 0; f < frames; ++f) {
+        const std::vector<bool> before =
+            frames > 1 ? moving_pixels(shown[f], still, width, height) : std::vector<bool>(n);
+        // Each sprite takes back what it shows; what the sprites in front of it hide stays as it was.
+        for (std::size_t q = 0; q < n; ++q) {
+            if (owner[f][q] < 0) {
+                continue;
+            }
+            // Grass in a passing shadow, too dark for colour_grass: the still picture knows its snow.
+            const bool shaded = frames > 1 && snowy(still, q) && !snowy(shown[f], q);
+            if (!shaded && (thick[q] <= 0.0F || before[q])) {
+                continue;
+            }
+            const auto k = static_cast<std::size_t>(owner[f][q]);
+            const Placed& at = placed[k];
+            const std::size_t x = q % width - static_cast<std::size_t>(at.left - min_x);
+            const std::size_t y = q / width - static_cast<std::size_t>(at.top - min_y);
+            const std::size_t to = (y * at.width + x) * 4;
+            const assets::Rgba bare{out[k][to], out[k][to + 1], out[k][to + 2], 255};
+            const assets::Rgba c = shaded ? season_colour(bare, Season::Winter) : under_snow(bare, thick[q]);
+            out[k][to] = c.r;
+            out[k][to + 1] = c.g;
+            out[k][to + 2] = c.b;
         }
-        const auto k = static_cast<std::size_t>(owner[q]);
-        const Placed& at = placed[k];
-        const std::size_t x = q % width - static_cast<std::size_t>(at.left - min_x);
-        const std::size_t y = q / width - static_cast<std::size_t>(at.top - min_y);
-        std::copy_n(&rgba[q * 4], 3, &out[k][(y * at.width + x) * 4]);
     }
     return out;
 }

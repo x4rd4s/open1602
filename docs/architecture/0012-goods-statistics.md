@@ -76,6 +76,8 @@ before a good the people need runs out.
      mod adds) follows under "Further goods", as the ledger takes any ware number. The columns are stock, produced, imported, used,
      exported, balance (green or red) and how long the stock lasts, plus the stock over the last
      46 minutes as a small chart.
+     A click on the island's name or its right arrow chooses the next island, the left arrow (or a
+     right click) the previous one.
    - A click on a good opens its page: the stock and the room for it, the balance and when the
      stock runs out or the store is full, each flow with a bar, and a chart of the last hour or
      12 hours (green in, red out, the stock as a brown area, an axis for each). Production is

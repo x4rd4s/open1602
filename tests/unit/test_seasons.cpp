@@ -956,3 +956,56 @@ TEST_CASE("seasons: a building of two tiles takes its snow as a whole, not cut a
     CHECK(second[at(40, 5)] > 150);   // and on in the second
     CHECK(second[at(40, 70)] == 60);  // far below the sky bare
 }
+
+TEST_CASE("seasons: the snow on an animated building's roof stays when something and its shadow move over it") {
+    // One tile in five frames of 64 x 80: a slate roof under the sky at row 20; in each frame a light sail
+    // of ten columns elsewhere stands before it from above the roof to row 50, its shadow right of it.
+    class Mill final : public render::SpriteSource {
+    public:
+        [[nodiscard]] std::uint32_t count() const override { return 5; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override {
+            width = 64;
+            height = 80;
+        }
+        bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
+            constexpr assets::Rgba kSlate{60, 64, 72, 255};
+            constexpr assets::Rgba kShadow{30, 32, 36, 255};
+            constexpr assets::Rgba kSail{240, 230, 190, 255};
+            rgba.assign(64U * 80U * 4U, 0);
+            for (std::uint32_t y = 5; y < 80; ++y) {
+                for (std::uint32_t x = 0; x < 64; ++x) {
+                    const bool sail = x / 12 == i && x % 12 < 10 && y < 50;
+                    if (y < 20 && !sail) {
+                        continue;
+                    }
+                    const bool shadow = x / 12 == i + 1 && y < 50;
+                    const assets::Rgba c = sail ? kSail : shadow ? kShadow : kSlate;
+                    const std::size_t p = (std::size_t{y} * 64 + x) * 4;
+                    rgba[p] = c.r;
+                    rgba[p + 1] = c.g;
+                    rgba[p + 2] = c.b;
+                    rgba[p + 3] = 255;
+                }
+            }
+            return true;
+        }
+    };
+    const Mill source;
+    const std::vector<bool> none(5, false);
+    const std::vector<std::vector<render::TileSprite>> pictures{
+        {{0, 0, 0, 0}, {1, 0, 0, 1}, {2, 0, 0, 2}, {3, 0, 0, 3}, {4, 0, 0, 4}}};
+    const render::SeasonSource winter(source, render::Season::Winter, none, none, {}, 0, {}, {}, {}, pictures);
+    for (std::uint32_t i = 0; i < 5; ++i) {
+        std::vector<std::uint8_t> rgba;
+        REQUIRE(winter.pixels(i, rgba));
+        for (std::uint32_t k = 0; k < 5; ++k) {
+            const std::size_t p = (std::size_t{35} * 64 + k * 12 + 5) * 4;
+            if (k == i) {
+                CHECK(same({rgba[p], rgba[p + 1], rgba[p + 2], 255}, {240, 230, 190, 255}));  // the sail bare
+                CHECK(rgba[(std::size_t{54} * 64 + k * 12 + 5) * 4] > 110);  // the roof below it under snow
+            } else {
+                CHECK(rgba[p] > 140);  // the roof beside it and in its shadow under snow
+            }
+        }
+    }
+}
