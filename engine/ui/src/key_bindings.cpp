@@ -42,6 +42,7 @@ constexpr std::pair<KeyAction, std::string_view> kNames[] = {
     {KeyAction::ShipList, "ship_list"},
     {KeyAction::CityList, "city_list"},
     {KeyAction::Diplomacy, "diplomacy"},
+    {KeyAction::Relations, "relations"},
     {KeyAction::GoodsStatistics, "goods_statistics"},
     {KeyAction::Chat, "chat"},
     {KeyAction::RotateBuilding, "rotate_building"},

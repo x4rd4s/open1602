@@ -74,6 +74,7 @@ information fit in and the controls follow today's real-time strategy games (202
 | O | options |
 | L / Shift+L | ship list / city list |
 | V | diplomacy (treaties; German „Verträge“) |
+| Shift+V | how all players stand with each other, „Diplomatie: alle Spieler“ (Open1602); also a click on a partner's name or shield in the diplomacy window |
 | F2, Tab | goods balance „Warenbilanz“ (Open1602, ADR 0012); with units selected Tab narrows the selection instead |
 
 **Building**

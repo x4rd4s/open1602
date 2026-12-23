@@ -53,6 +53,7 @@ add_library(o1602_menus
     ../src/parchment.cpp
     ../src/production_utilisation.cpp
     ../src/quick_build.cpp
+    ../src/relations_window.cpp
     ../src/screen_keyboard.cpp
     ../src/selection_panels.cpp
     ../src/ship_panel.cpp

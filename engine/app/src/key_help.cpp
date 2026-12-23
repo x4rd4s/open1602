@@ -175,6 +175,7 @@ KeyHelpPlace key_help_place(KeyAction action) noexcept {
         case KeyAction::CityList:
         case KeyAction::Diplomacy:
         case KeyAction::GoodsStatistics:
+        case KeyAction::Relations:
         case KeyAction::Chat:
             return {1, 0};
         case KeyAction::RotateBuilding:

@@ -53,6 +53,7 @@ add_executable(o1602_tests
     unit/test_goods_statistics.cpp
     unit/test_cheat_console.cpp
     unit/test_goods_window.cpp
+    unit/test_relations_window.cpp
     unit/test_random.cpp
     unit/test_houses.cpp
     unit/test_island_events.cpp

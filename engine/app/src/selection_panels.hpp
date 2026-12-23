@@ -140,8 +140,8 @@ public:
     struct Request {
         /// FoundKontor: the building tool places a Kontor; SelectShip: select `ship` and look at it;
         /// Centre: look at world tile (x, y); Goods: the page of `ware` in the window "Warenbilanz",
-        /// for the cities on `island`.
-        enum class Kind : std::uint8_t { FoundKontor, SelectShip, Centre, Goods };
+        /// for the cities on `island`; Relations: the window "Diplomatie: alle Spieler".
+        enum class Kind : std::uint8_t { FoundKontor, SelectShip, Centre, Goods, Relations };
         Kind kind = Kind::FoundKontor;
         std::uint32_t ship = 0;  ///< FoundKontor: the ship whose cargo pays
         std::uint8_t ware = 0;

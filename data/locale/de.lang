@@ -219,6 +219,7 @@ keys.action.mode_options = Optionen
 keys.action.ship_list = Schiffsliste
 keys.action.city_list = Städteliste
 keys.action.diplomacy = Diplomatie
+keys.action.relations = Diplomatie: alle Spieler
 keys.action.goods_statistics = Warenbilanz
 keys.action.chat = Chat (Mehrspieler)
 keys.action.rotate_building = Gebäude drehen
@@ -507,6 +508,15 @@ diplomacy.alliance.withdraw = Angebot zurückziehen
 diplomacy.alliance.accept = Bündnis annehmen
 diplomacy.alliance.end = Bündnis kündigen
 diplomacy.alliance.help = Bündnis: Verbündete helfen sich im Krieg
+
+# The window of all players' relations (Shift+V, or a click on a partner's name in the diplomacy window)
+relations.title = Diplomatie: alle Spieler
+relations.player = Spieler
+relations.war = Krieg mit
+relations.alliance = Bündnis mit
+relations.trade = Handel mit
+relations.hint = Alle nicht genannten Spieler leben miteinander in Frieden. Ein Klick auf einen Spieler zeigt rechts Eure Verträge mit ihm.
+relations.open_help = Diplomatie: Wer führt Krieg, wer ist verbündet? (Umschalt+V)
 
 # Trade route editor: the row below the stops, and the stop the ship sails to now
 route.copy = Route kopieren

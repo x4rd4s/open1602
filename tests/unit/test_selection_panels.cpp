@@ -2106,3 +2106,27 @@ TEST_CASE("selection panels: a full castle fades its train button, a paused ship
     CHECK(faded(*w) == 1);       // 39015, the one picture of the test layout
     CHECK(!answers(*w, 39014));  // as in the original: no shadow under the faded ship (#832)
 }
+
+TEST_CASE("selection panels: a partner's name and shield in the diplomacy window open all players' relations") {
+    Game g("o1602-test-selection-relations");
+    Town t;
+    sim::Simulation simulation(t.world, t.buildings, t.figures);
+    SelectionPanels panels(*g.dir);
+    const PanelContext c{simulation, t.buildings, t.figures, &g.texts, kLocal};
+    Selection diplomacy;
+    diplomacy.kind = Selection::Kind::Diplomacy;
+    SelectionPanel* p = panels.panel_for(diplomacy, c);
+    REQUIRE(p != nullptr);
+    p->opened();
+    p->refresh(diplomacy, c);
+    std::vector<sim::Command> out;
+    for (const std::int32_t id : {56001, 56011, 56031}) {  // the bar, the name, the shield
+        p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, id}, diplomacy, c, out);
+        const auto request = p->take_request();
+        REQUIRE(request.has_value());
+        CHECK(request->kind == SelectionPanel::Request::Kind::Relations);
+        CHECK(!p->take_request().has_value());  // once
+    }
+    CHECK(out.empty());
+    CHECK(p->help(56011, diplomacy, c) == ui::tr("relations.open_help"));
+}

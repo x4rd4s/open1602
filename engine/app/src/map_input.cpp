@@ -263,6 +263,7 @@ ui::KeyBindings MapInput::default_keys() {
     general(chord(SDLK_L), KeyAction::ShipList);
     general(chord(SDLK_L, false, true), KeyAction::CityList);
     general(chord(SDLK_V), KeyAction::Diplomacy);
+    general(chord(SDLK_V, false, true), KeyAction::Relations);
     general(chord(SDLK_F2), KeyAction::GoodsStatistics);
     general(chord(SDLK_TAB), KeyAction::GoodsStatistics);  // with units selected Tab narrows them
     general(chord(SDLK_RETURN), KeyAction::Chat);
@@ -623,6 +624,10 @@ void MapInput::handle_key(int key, int scancode, std::uint16_t mod) {
     }
     if (m_hud && m_hud->goods_open() && key == SDLK_ESCAPE) {
         m_hud->goods_back();
+        return;
+    }
+    if (m_hud && m_hud->relations_open() && key == SDLK_ESCAPE) {
+        m_hud->close_relations();
         return;
     }
     if (const auto b = m_keys.find_pressed(key_context(), press)) {
@@ -987,6 +992,11 @@ void MapInput::run_action(const ui::KeyBinding& b) {
         case KeyAction::GoodsStatistics:
             if (m_hud) {
                 m_hud->toggle_goods();
+            }
+            break;
+        case KeyAction::Relations:
+            if (m_hud) {
+                m_hud->toggle_relations();
             }
             break;
         case KeyAction::Chat:
@@ -1624,6 +1634,9 @@ void MapInput::handle_event(const SDL_Event& event) {
                 m_wheel_rest -= static_cast<float>(notches);
                 m_hud->goods_wheel(notches);
                 break;
+            }
+            if (m_hud && m_hud->relations_open()) {
+                break;  // nothing to scroll, and the map stays
             }
             if (m_editor && (SDL_GetModState() & SDL_KMOD_CTRL) != 0) {
                 // Ctrl and the wheel: the editor's brush bigger or smaller, a size a notch.

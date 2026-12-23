@@ -54,6 +54,8 @@ The game executable `open1602` (`Open1602.app` on macOS) and the wiring of all m
 - `goods_window.*`, `goods_tabs.cpp`, `goods_window_parts.hpp`, `parchment.*`,
   `production_utilisation.*`: the window "Warenbilanz" (ADR 0012) on its parchment, and how busy a
   production building is.
+- `relations_window.*`: the window "Diplomatie: alle Spieler" (who is at war, allied and trading with whom)
+  on the same parchment (`parchment_painter.hpp`).
 - `diplomacy_strip.*`, `banner_graphic.*`: the diplomacy window with more than three partners and the
   interface's art in any banner's colour.
 - `names.*`, `name_edit.*`, `tile_status.*`, `tutorial.*`: the names of players, cities and ships and

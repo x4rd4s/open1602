@@ -45,6 +45,8 @@ struct GoodsStyle {
     std::array<std::uint8_t, 8> series{};
 };
 
+class ParchmentPainter;  // parchment_painter.hpp
+
 class GoodsWindow {
 public:
     /// Close the window; or go to a ship (take_ship()) of the tab "Routes".
@@ -149,7 +151,7 @@ public:
     [[nodiscard]] static std::string lasts_text(std::optional<std::uint32_t> minutes);
 
 private:
-    class Painter;
+    using Painter = ParchmentPainter;
     /// Whether pixel column `x` is on the left arrow of the button `id` (the island's or the player's).
     [[nodiscard]] bool on_back_arrow(ui::Form::Id id, std::int32_t x) const;
     void layout_head(const sim::World& world, sim::PlayerId player, Painter& below, Painter& above);

@@ -216,12 +216,7 @@ std::vector<ui::DrawItem> GoodsWindow::draw(const sim::World& world, const asset
 void GoodsWindow::layout_head(const sim::World& world, sim::PlayerId player, Painter& below, Painter& above) {
     const GoodsStyle& s = m_style;
     const ui::FormStyle& st = s.form;
-    // The frame: a dark outline, lit at the top left and shaded at the bottom right.
-    below.outline(Rect{0, 0, kWidth, kHeight}, s.dark, 2);
-    below.fill(Rect{2, 2, kWidth - 4, 1}, s.light);
-    below.fill(Rect{2, 3, 1, kHeight - 5}, s.light);
-    below.fill(Rect{2, kHeight - 3, kWidth - 4, 1}, s.shade);
-    below.fill(Rect{kWidth - 3, 3, 1, kHeight - 5}, s.shade);
+    below.frame(kWidth, kHeight, s);
     if (m_spectating) {
         layout_player(world, above);
     } else {
@@ -230,10 +225,7 @@ void GoodsWindow::layout_head(const sim::World& world, sim::PlayerId player, Pai
     // The close button: a cross.
     const Rect close{kWidth - 40, 8, 30, 30};
     m_form.row(kClose, close, false);
-    for (std::int32_t i = 0; i < 15; ++i) {
-        above.fill(Rect{close.x + 7 + i, close.y + 7 + i, 3, 3}, s.dark);
-        above.fill(Rect{close.x + 7 + i, close.y + 21 - i, 3, 3}, s.dark);
-    }
+    above.cross(close, s.dark);
 
     // The island and the time averaged over.
     std::string island = ui::tr("stats.all_islands", {std::to_string(m_islands.size())});

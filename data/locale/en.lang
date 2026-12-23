@@ -246,6 +246,7 @@ keys.action.mode_options = Options
 keys.action.ship_list = Ship list
 keys.action.city_list = City list
 keys.action.diplomacy = Diplomacy
+keys.action.relations = Diplomacy: all players
 keys.action.goods_statistics = Goods balance
 keys.action.chat = Chat (multiplayer)
 keys.action.rotate_building = Rotate building
@@ -531,6 +532,15 @@ diplomacy.alliance.withdraw = Withdraw offer
 diplomacy.alliance.accept = Accept alliance
 diplomacy.alliance.end = End alliance
 diplomacy.alliance.help = Alliance: allies help each other in war
+
+# The window of all players' relations (Shift+V, or a click on a partner's name in the diplomacy window)
+relations.title = Diplomacy: all players
+relations.player = Player
+relations.war = At war with
+relations.alliance = Allied with
+relations.trade = Trades with
+relations.hint = Players not named are at peace with each other. A click on a player shows your treaties with them on the right.
+relations.open_help = Diplomacy: who is at war, who is allied? (Shift+V)
 
 # Trade route editor: the row below the stops (copy a route, show the stops {1} as 1-4 or 5-8),
 # and the help line of the stop the ship sails to now ({1}: the original's help line)

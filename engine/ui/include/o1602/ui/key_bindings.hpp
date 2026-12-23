@@ -48,6 +48,7 @@ enum class KeyAction : std::uint16_t {
     ShipList,
     CityList,
     Diplomacy,
+    Relations,        ///< the window "Diplomatie: alle Spieler" (Open1602)
     GoodsStatistics,  ///< the window "Warenbilanz" (Open1602)
     Chat,             ///< the chat of a multiplayer game (Open1602)
     // Building

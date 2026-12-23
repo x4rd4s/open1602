@@ -57,9 +57,9 @@ std::int32_t mood_pose(std::int32_t mood) {
 class DiplomacyPanel final : public SelectionPanel {
 public:
     DiplomacyPanel(assets::GadgetLayout vertrag, assets::GadgetLayout tribut)
-        : m_vertrag(std::move(vertrag), 1.0),
-          m_tribut(with_alliance(tribut), 1.0),
-          m_strip(with_alliance(strip_layout(std::move(tribut))), 1.0) {
+        : m_vertrag(with_overview(std::move(vertrag)), 1.0),
+          m_tribut(with_alliance(with_overview(tribut)), 1.0),
+          m_strip(with_alliance(strip_layout(with_overview(std::move(tribut)))), 1.0) {
         // The code adds the state to the sprites the layout gives.
         const assets::GadgetLayout& l = m_vertrag.layout();
         const auto gfx = [&](std::int32_t id, std::int32_t fallback) {
@@ -75,12 +75,6 @@ public:
             if (!l.index_of(kName + static_cast<std::int32_t>(r))) {
                 m_rows = r;
                 break;
-            }
-        }
-        // Open1602: the partner's name bar and shield tell with whom the partner is at war.
-        for (std::size_t r = 0; r < m_rows; ++r) {
-            for (const std::int32_t id : {kBoard, kName, kShieldShadow, kShield}) {
-                m_vertrag.set_hover_only(id + static_cast<std::int32_t>(r), true);
             }
         }
     }
@@ -146,6 +140,10 @@ public:
 
     void clicked(const ui::PanelEvent& e, const Selection& /*selection*/, const PanelContext& c,
                  std::vector<sim::Command>& out) override {
+        if (e.kind == ui::PanelEvent::Kind::Clicked && opens_overview(e.id)) {
+            m_overview = true;
+            return;
+        }
         if (m_strip_shown) {
             const std::int32_t k = e.id - kStripFrame;
             if (e.kind == ui::PanelEvent::Kind::Clicked && k >= 0 &&
@@ -185,6 +183,15 @@ public:
                 out.emplace_back(treaty_order(c, b, base == kTrade));
             }
         }
+    }
+
+    [[nodiscard]] std::optional<Request> take_request() override {
+        if (!std::exchange(m_overview, false)) {
+            return std::nullopt;
+        }
+        Request r;
+        r.kind = Request::Kind::Relations;
+        return r;
     }
 
     [[nodiscard]] std::optional<std::string> help(std::int32_t id, const Selection& /*selection*/,
@@ -231,7 +238,11 @@ public:
                     return panel_detail::help_line(c, 212);
                 case kTributeHand:
                     return panel_detail::help_line(c, 213);
+                case kTributeBoard:
+                case kTributeName:
+                    return ui::tr("relations.open_help");
                 case kTributeShield:
+                case kTributeShieldShadow:
                     return diplomacy::wars_text(c.world(), m_partner);
                 default:
                     return std::nullopt;
@@ -246,7 +257,10 @@ public:
             if (base == kHand) {
                 return panel_detail::help_line(c, 207);
             }
-            if (base == kShield || base == kShieldShadow || base == kName || base == kBoard) {
+            if (base == kName || base == kBoard) {
+                return ui::tr("relations.open_help");
+            }
+            if (base == kShield || base == kShieldShadow) {
                 return diplomacy::wars_text(c.world(), b);  // Open1602: the partner's wars
             }
             return treaty_line(b, base == kTrade);
@@ -288,6 +302,27 @@ private:
     static constexpr std::int32_t kFramePress = 4;
     /// An unanswered offer: the partner's frame flashes golden at this pace.
     static constexpr std::uint64_t kOfferBlinkMs = 500;
+
+    /// Open1602: a click on a partner's name bar or shield opens the window of all players' relations.
+    static bool opens_overview(std::int32_t id) {
+        if (id >= kTributeBoard && id <= kTributeShield) {
+            return true;
+        }
+        return std::ranges::any_of(std::array{kBoard, kName, kShieldShadow, kShield}, [id](std::int32_t base) {
+            return id >= base && id < base + static_cast<std::int32_t>(diplomacy::kOriginalRows);
+        });
+    }
+    /// The layout with the name bars and shields, which the original's only shows, clickable.
+    static assets::GadgetLayout with_overview(assets::GadgetLayout layout) {
+        for (assets::Gadget& g : layout.gadgets) {
+            if (opens_overview(g.id)) {
+                g.no_select = false;
+                g.press_offset = 0;         // there is no pressed picture
+                g.colour[1] = g.colour[0];  // nor another colour
+            }
+        }
+        return layout;
+    }
 
     /// TRIBUT.GAD with the treaties moved down and the strip's coats of arms and frames above them.
     static assets::GadgetLayout strip_layout(assets::GadgetLayout layout) {
@@ -554,6 +589,7 @@ private:
     std::int32_t m_peace = 571;
     std::int32_t m_hand = 579;
     bool m_tribute = false;
+    bool m_overview = false;  ///< a name bar or shield was clicked (take_request)
     sim::PlayerId m_partner = sim::kNoPlayer;
     std::uint32_t m_amount = 0;
 };

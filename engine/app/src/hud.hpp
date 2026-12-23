@@ -35,6 +35,7 @@
 #include "name_edit.hpp"
 #include "options_panel.hpp"
 #include "quick_build.hpp"
+#include "relations_window.hpp"
 #include "screen_keyboard.hpp"
 #include "selection.hpp"
 #include "selection_panels.hpp"
@@ -381,10 +382,10 @@ public:
         constexpr auto n = static_cast<std::int32_t>(kKeyHelpPages);
         m_help_page = static_cast<std::size_t>(((static_cast<std::int32_t>(m_help_page) + delta) % n + n) % n);
     }
-    /// A question, the key overview or the window "Einstellungen" or "Warenbilanz" is open: it takes every
-    /// click.
+    /// A question, the key overview or the window "Einstellungen", "Warenbilanz" or "Diplomatie: alle
+    /// Spieler" is open: it takes every click.
     [[nodiscard]] bool modal() const noexcept {
-        return m_question.has_value() || m_help.has_value() || m_display_open || m_goods_open;
+        return m_question.has_value() || m_help.has_value() || m_display_open || m_goods_open || m_relations_open;
     }
     /// The window "Warenbilanz" over the map (goods_window.hpp): opened, or closed when open.
     void toggle_goods() noexcept {
@@ -392,14 +393,30 @@ public:
         if (m_goods_open) {
             m_goods->open();
             m_display_open = false;
+            m_relations_open = false;
         }
     }
+    /// The window "Diplomatie: alle Spieler" over the map (relations_window.hpp): opened, or closed
+    /// when open.
+    void toggle_relations() noexcept {
+        m_relations_open = !m_relations_open && m_relations != nullptr;
+        if (m_relations_open) {
+            m_relations->open();
+            m_display_open = false;
+            m_goods_open = false;
+        }
+    }
+    [[nodiscard]] bool relations_open() const noexcept { return m_relations_open; }
+    void close_relations() noexcept { m_relations_open = false; }
     [[nodiscard]] bool goods_open() const noexcept { return m_goods_open; }
-    /// The game lost the focus: a button held now may be let go elsewhere, so the window
-    /// "Warenbilanz" forgets it (else it would keep the other button from clicking).
+    /// The game lost the focus: a button held now may be let go elsewhere, so the windows
+    /// over the map forget it (else it would keep the other button from clicking).
     void release_mouse() noexcept {
         if (m_goods) {
             m_goods->cancel_press();
+        }
+        if (m_relations) {
+            m_relations->cancel_press();
         }
     }
     /// Escape in the window "Warenbilanz": a good's page back to the table, else the window closes.
@@ -429,6 +446,7 @@ public:
             m_display->opened();
         }
         m_goods_open = m_goods_open && !m_display_open;
+        m_relations_open = m_relations_open && !m_display_open;
         m_display_changed = false;
     }
     void close_display() noexcept { m_display_open = false; }
@@ -877,6 +895,13 @@ private:
     bool m_goods_trend = true;
     /// The window "Warenbilanz" on the screen (centred on the map).
     [[nodiscard]] ui::Rect goods_rect() const;
+    std::unique_ptr<RelationsWindow> m_relations;
+    bool m_relations_open = false;
+    /// The window "Diplomatie: alle Spieler" on the screen (centred on the map).
+    [[nodiscard]] ui::Rect relations_rect() const;
+    /// The shadow and the parchment of a window at `r`, `height` design units high; `key`: the
+    /// renderer's image.
+    void draw_parchment(int key, const ui::Rect& r, std::int32_t height);
     double m_menu_scale = 1.0;  ///< of the menus over the whole window: as large as fits
     std::unique_ptr<OptionsPanel> m_options;
     OptionsModel m_options_model;

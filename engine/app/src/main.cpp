@@ -146,6 +146,7 @@ int usage() {
         "  F1             these keys over the map     F11, Alt+Enter           window / full screen\n"
         "  Ctrl + / Ctrl - the map twice / half as large\n"
         "  B K I O        build, military, info, options   F2, Tab  goods balance\n"
+        "  V  diplomacy   Shift+V  how all players stand with each other\n"
         "  Enter          chat (multiplayer)\n"
         "  left mouse     select (drag: rectangle, Shift: add, Ctrl/double: all alike on screen)\n"
         "  right mouse    order (also on the minimap; Shift: queued)\n"

@@ -389,6 +389,8 @@ Hud::Hud(SDL_Renderer* renderer, const assets::GameDirectory& game, const assets
             }
             m_goods->set_class_names(std::move(classes));
         }
+        m_relations = std::make_unique<RelationsWindow>(goods);
+        m_relations->set_graphics(m_ctrl.layout().constant("GFXWAPPEN").value_or(548), m_gfx_baumat);
         m_goods_shadow = goods.shadow;
         m_goods_parchment = parchment_pixels(GoodsWindow::kWidth, GoodsWindow::kHeight);
         // The banners of the slots in exactly their colours (the palette has no pink and no violet),
@@ -779,6 +781,10 @@ bool Hud::back() {
         goods_back();
         return true;
     }
+    if (m_relations_open && !m_menu_active) {
+        m_relations_open = false;
+        return true;
+    }
     if (m_end_active) {
         if (const auto choice = m_end.back()) {
             m_end_choice = choice;
@@ -1015,6 +1021,7 @@ std::optional<Hud::Action> Hud::set_mode(std::int32_t mode) {
         return std::nullopt;
     }
     m_founding_ship.reset();
+    m_relations_open = false;
     m_ctrl.set_selected(m_mode, false);
     if (mode == kModeOptions && m_mode != kModeOptions && m_options) {
         m_options->opened();
@@ -1085,6 +1092,9 @@ ui::Rect Hud::layout(std::int32_t width, std::int32_t height, double ui_scale) {
     if (m_goods) {
         m_goods->set_scale(scale);
     }
+    if (m_relations) {
+        m_relations->set_scale(scale);
+    }
     m_end.set_scale(m_menu_scale);
     if (m_selection_panels) {
         m_selection_panels->set_scale(scale);
@@ -1109,7 +1119,7 @@ bool Hud::covers(std::int32_t x, std::int32_t y) const noexcept {
     if (m_quick.is_open() || (!m_editing && m_mode == kModeBuild && m_build && m_build->popup_floating())) {
         return true;
     }
-    return m_menu_active || m_question.has_value() || m_display_open || m_goods_open ||
+    return m_menu_active || m_question.has_value() || m_display_open || m_goods_open || m_relations_open ||
            (chat_open() && chat_rect().contains(x, y)) || (m_blueprint_at && blueprint_rect().contains(x, y)) ||
            (templates_open() && templates_rect().contains(x, y)) || m_regions.side_panel.contains(x, y) ||
            m_regions.status_bar.contains(x, y) ||
@@ -1460,6 +1470,27 @@ ui::Rect Hud::goods_rect() const {
     return {v.x + std::max(0, (v.w - w) / 2), v.y + std::max(0, (v.h - h) / 2), w, h};
 }
 
+ui::Rect Hud::relations_rect() const {
+    const double s = m_relations ? m_relations->scale() : m_regions.scale;
+    const auto w = static_cast<std::int32_t>(RelationsWindow::kWidth * s);
+    const auto h = static_cast<std::int32_t>((m_relations ? m_relations->height() : RelationsWindow::kMaxHeight) * s);
+    const ui::Rect& v = m_regions.game_view;
+    return {v.x + std::max(0, (v.w - w) / 2), v.y + std::max(0, (v.h - h) / 2), w, h};
+}
+
+void Hud::draw_parchment(int key, const ui::Rect& r, std::int32_t height) {
+    ui::DrawItem shadow;
+    shadow.kind = ui::DrawItem::Kind::Fill;
+    shadow.x = r.x + 8;
+    shadow.y = r.y + 8;
+    shadow.w = r.w;
+    shadow.h = r.h;
+    shadow.colour = m_goods_shadow;
+    shadow.half = true;
+    m_renderer->draw({shadow}, 0, 0, 1.0);
+    m_renderer->image(key, m_goods_parchment, GoodsWindow::kWidth, height, r, false);
+}
+
 void Hud::menu_origin(std::int32_t& x, std::int32_t& y) const {
     const double s = m_menu_scale;
     x = std::max(0, (m_regions.full.w - static_cast<std::int32_t>(ui::kDesignWidth * s)) / 2);
@@ -1588,6 +1619,7 @@ void Hud::reset_game() {
     close_question();
     m_help.reset();
     m_goods_open = false;
+    m_relations_open = false;
     m_modal_press = ModalPress::None;
     m_commands.clear();
     m_names.cancel();
@@ -1967,6 +1999,31 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
         }
         return std::nullopt;
     }
+    if (m_relations_open && !m_menu_active && !m_question && !m_help) {
+        const ui::Rect r = relations_rect();
+        if (button == ui::MouseButton::Left && m_mode == kModeInfo && m_selection.kind == Selection::Kind::Diplomacy &&
+            m_regions.side_panel.contains(x, y)) {
+            m_relations->cancel_press();  // the treaties beside it stay usable
+        } else {
+            if (button == ui::MouseButton::Right && !r.contains(x, y)) {
+                // A right click beside the window closes it, and does nothing else.
+                m_relations_open = down;
+                return std::nullopt;
+            }
+            switch (m_relations->mouse(x - r.x, y - r.y, down, button)) {
+                case RelationsWindow::Result::Close:
+                    m_relations_open = false;
+                    break;
+                case RelationsWindow::Result::Partner:
+                    action = open_diplomacy(m_relations->partner());
+                    m_relations_open = true;  // the change of mode closed it
+                    return action;
+                case RelationsWindow::Result::None:
+                    break;
+            }
+            return std::nullopt;
+        }
+    }
     if (m_blueprint_at && m_blueprint && !m_menu_active && !m_question && !m_help && button == ui::MouseButton::Left) {
         // The blueprint's window takes the clicks on it; the map beside it stays usable.
         const ui::Rect r = blueprint_rect();
@@ -2176,8 +2233,12 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
                         if (m_goods) {
                             m_goods->open_ware(r->ware, r->island);
                             m_goods_open = true;
+                            m_relations_open = false;
                             m_display_open = false;
                         }
+                        break;
+                    case SelectionPanel::Request::Kind::Relations:
+                        toggle_relations();
                         break;
                 }
             }
@@ -2871,18 +2932,15 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
     if (m_goods_open && m_goods && m_figure_table != nullptr) {
         const ui::Rect r = goods_rect();
         // A shadow at the lower right, the parchment, then the window's ink.
-        ui::DrawItem shadow;
-        shadow.kind = ui::DrawItem::Kind::Fill;
-        shadow.x = r.x + 8;
-        shadow.y = r.y + 8;
-        shadow.w = r.w;
-        shadow.h = r.h;
-        shadow.colour = m_goods_shadow;
-        shadow.half = true;
-        m_renderer->draw({shadow}, 0, 0, 1.0);
-        m_renderer->image(2, m_goods_parchment, GoodsWindow::kWidth, GoodsWindow::kHeight, r, false);
+        draw_parchment(2, r, GoodsWindow::kHeight);
         m_renderer->draw(m_goods->draw(world, buildings, *m_figure_table, m_local, m_renderer->fonts(m_goods->scale())),
                          r.x, r.y, m_goods->scale());
+    }
+    if (m_relations_open && m_relations) {
+        const auto items = m_relations->draw(world, m_local, m_banners, m_renderer->fonts(m_relations->scale()));
+        const ui::Rect r = relations_rect();  // as high as just laid out
+        draw_parchment(4, r, m_relations->height());
+        m_renderer->draw(items, r.x, r.y, m_relations->scale());
     }
     draw_question();
     draw_help();
