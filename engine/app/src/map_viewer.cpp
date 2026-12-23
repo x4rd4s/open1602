@@ -47,6 +47,7 @@
 #include "o1602/assets/text_table.hpp"
 #include "o1602/assets/unlock_levels.hpp"
 #include "o1602/audio/package_music.hpp"
+#include "o1602/render/river_holes.hpp"
 #include "o1602/render/world_renderer.hpp"
 #include "o1602/sim/construction.hpp"
 #include "o1602/sim/game_data.hpp"
@@ -693,6 +694,9 @@ void MapViewer::start_preloading() {
     options.season = m_preload_season;
     options.dock_sprites = render::dock_sprites(m_buildings);
     options.mouth_sprites = render::mouth_sprites(m_buildings);
+    if (m_app_settings.data_fixes && !m_options.original_data) {
+        options.river_sprites = render::river_sprites(m_buildings);
+    }
     if (m_preload_season != render::Season::Summer) {
         options.nature_sprites = render::nature_sprites(m_buildings);
         options.ground_sprites = render::ground_sprites(m_buildings);

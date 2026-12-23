@@ -29,6 +29,7 @@
 #include "o1602/render/animation_clock.hpp"
 #include "o1602/render/island_renderer.hpp"
 #include "o1602/render/land_figures.hpp"
+#include "o1602/render/river_holes.hpp"
 #include "o1602/render/sprite_atlas.hpp"
 #include "o1602/render/walker_figures.hpp"
 #include "o1602/render/world_graphics.hpp"
@@ -292,6 +293,7 @@ int cmd_render_world(const Args& args) {
         static_cast<render::Season>(std::min<std::size_t>(args.number("--season").value_or(1), 3));
     graphics_options.dock_sprites = render::dock_sprites(*buildings);
     graphics_options.mouth_sprites = render::mouth_sprites(*buildings);
+    graphics_options.river_sprites = render::river_sprites(*buildings);
     if (graphics_options.season != render::Season::Summer) {
         graphics_options.nature_sprites = render::nature_sprites(*buildings);
         graphics_options.ground_sprites = render::ground_sprites(*buildings);

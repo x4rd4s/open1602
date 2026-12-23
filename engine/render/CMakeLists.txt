@@ -26,6 +26,7 @@ add_library(o1602_render
     src/tick_trail.cpp
     src/shape_tint.cpp
     src/package_sprites.cpp
+    src/river_holes.cpp
     src/seasons.cpp
     src/weather.cpp
     src/windows.cpp

@@ -23,6 +23,7 @@
 #include "o1602/render/animation_clock.hpp"
 #include "o1602/render/camera.hpp"
 #include "o1602/render/docked_mouths.hpp"
+#include "o1602/render/river_holes.hpp"
 #include "o1602/render/ship_trail.hpp"
 #include "o1602/render/sprite_atlas.hpp"
 #include "o1602/render/sprite_hit_mask.hpp"
@@ -287,6 +288,47 @@ TEST_CASE("world renderer: in winter the southern islands are drawn from their c
     CHECK(winter == 4);                        // the northern one as it was
     CHECK(sea_copies == 0);                    // the open sea stays winter's
     CHECK(layers.south.sprite(1000) == 1000);  // beyond the terrain: not a copy
+}
+
+TEST_CASE("river holes: a transparent pixel in a river's ground takes the colour beside it, nothing else") {
+    // 64 x 40, the ground at the bottom under 8 rows; red 200, a hole two pixels wide; 3 the meadow.
+    class Holed final : public render::SpriteSource {
+    public:
+        [[nodiscard]] std::uint32_t count() const override { return 4; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override {
+            width = 64;
+            height = 40;
+        }
+        bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
+            rgba.assign(std::size_t{64} * 40 * 4, 0);
+            for (std::size_t y = 8; y < 40; ++y) {
+                for (std::size_t x = 0; x < 64; ++x) {
+                    const bool hole = i != 3 && y == 24 && (x == 32 || x == 33);
+                    const bool corner = y < 12 && x < 8;
+                    rgba[(y * 64 + x) * 4] = hole || corner ? 0 : 200;
+                    rgba[(y * 64 + x) * 4 + 3] = hole || corner ? 0 : 255;
+                }
+            }
+            return true;
+        }
+    };
+    const Holed base;
+    const render::RiverHolesSource source(base, {{{1, 1}}, 3});
+    CHECK(source.count() == 4);
+    std::vector<std::uint8_t> rgba;
+    std::vector<std::uint8_t> original;
+    REQUIRE(base.pixels(0, original));
+    for (const std::uint32_t other : {0U, 2U}) {
+        REQUIRE(source.pixels(other, rgba));
+        CHECK(rgba == original);
+    }
+    REQUIRE(source.pixels(1, rgba));
+    for (const std::size_t x : {std::size_t{32}, std::size_t{33}}) {
+        CHECK(rgba[(24 * 64 + x) * 4] == 200);
+        CHECK(rgba[(24 * 64 + x) * 4 + 3] == 255);
+    }
+    CHECK(rgba[(std::size_t{9} * 64 + 2) * 4 + 3] == 0);   // beside the ground: stays open
+    CHECK(rgba[(std::size_t{4} * 64 + 32) * 4 + 3] == 0);  // above it
 }
 
 TEST_CASE("docked mouths: the copy is cut where the dock behind stands, from behind only by its top") {

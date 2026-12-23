@@ -77,6 +77,8 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
         }
         pointers.push_back(sources.back().get());
     }
+    const RiverHolesSource whole_rivers(*pointers.front(), options.river_sprites);
+    pointers.front() = &whole_rivers;
     // The packages' images join the terrain at their sprite numbers, after STADTFLD's, then the
     // packages' redirects; `placed`, `own` and `redirected` keep what the result refers to.
     const auto with_packages = [&options](const SpriteSource& base, Zoom z, PlacedSources& placed,

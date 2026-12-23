@@ -24,6 +24,7 @@
 #include "o1602/render/banner.hpp"
 #include "o1602/render/dither.hpp"
 #include "o1602/render/docked_mouths.hpp"
+#include "o1602/render/river_holes.hpp"
 #include "o1602/render/seasons.hpp"
 #include "o1602/render/sprite_atlas.hpp"
 #include "o1602/render/sprite_hit_mask.hpp"
@@ -76,6 +77,9 @@ struct GraphicsOptions {
     std::vector<std::uint8_t> autumn_tones{};
     /// The docks among them (dock_sprites): in winter in pictures of their own (DockSnowSource).
     std::vector<std::pair<std::uint32_t, std::uint32_t>> dock_sprites{};
+    /// The rivers whose pictures are closed where they have holes (river_sprites, D-016); empty with
+    /// the original's data as it is.
+    RiverSprites river_sprites{};
     /// The river mouths among them (mouth_sprites): each also cut for a dock behind it, with
     /// dock_sprites given.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> mouth_sprites{};
