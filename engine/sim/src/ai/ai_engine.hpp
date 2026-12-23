@@ -957,9 +957,12 @@ private:
     /// worth to the city tended (`c`), placed at its town zone's middle: action_value at the budget's
     /// horizon and the colony patience rule's verdict on it. Only the log.
     void log_rise_value(AiPlayer& p, const City& c, const assets::BuildingType& b, std::uint8_t slot, std::size_t cls);
-    void log_value(const AiPlayer& p, const char* kind, const City& c, std::span<const Inflow> extra,
-                   const Commitment& commit, const City* source = nullptr, std::span<const Inflow> taken = {},
-                   std::span<const Sheet::Producer* const> planned = {}, const ColonyUpkeep* derived = nullptr) const;
+    /// Returns the value of a written line, so that the caller need not forecast it again; none for a skipped one.
+    std::optional<ActionValue> log_value(const AiPlayer& p, const char* kind, const City& c,
+                                         std::span<const Inflow> extra, const Commitment& commit,
+                                         const City* source = nullptr, std::span<const Inflow> taken = {},
+                                         std::span<const Sheet::Producer* const> planned = {},
+                                         const ColonyUpkeep* derived = nullptr) const;
     /// P2.7: what a colony of `crop` brings the home city: the home's demand of the crop's good it
     /// does not get (Demand less Residents over the budget's horizon), from the colony's delivery on.
     [[nodiscard]] Inflow colony_inflow(const City& home, std::uint8_t crop, const Commitment& c) const;

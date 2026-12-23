@@ -1720,12 +1720,13 @@ bool Engine::plan_building(AiPlayer& p, std::uint8_t task, const assets::Buildin
             // taken; upgrade when the projection runs the city's producers.
             const std::uint32_t horizon = m_world.balance().ai_budget_horizon_minutes;
             const Inflow made[] = {{b.ware, made_per_minute(*at, b), 1, horizon}};
-            log_value(p, "build", *at, made, c);
+            const std::optional<ActionValue> logged = log_value(p, "build", *at, made, c);
             // P2.9: the home build's rate for the colony patience rule (log_colony_rates), from the
             // player's own cities only.
             if (at->owner == p.player && c.cost > 0) {
                 const ActionValue v =
-                    action_value(project_city(p, *at, horizon, made), project_city(p, *at, horizon), c);
+                    logged ? *logged
+                           : action_value(project_city(p, *at, horizon, made), project_city(p, *at, horizon), c);
                 if (m_home_builds.size() <= p.player) {
                     m_home_builds.resize(std::size_t{p.player} + 1);
                 }

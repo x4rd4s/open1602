@@ -432,16 +432,18 @@ bool Engine::record_value(PlayerId player, std::string_view kind, const City& ci
     return true;
 }
 
-void Engine::log_value(const AiPlayer& p, const char* kind, const City& c, std::span<const Inflow> extra,
-                       const Commitment& commit, const City* source, std::span<const Inflow> taken,
-                       std::span<const Sheet::Producer* const> planned, const ColonyUpkeep* derived) const {
+std::optional<ActionValue> Engine::log_value(const AiPlayer& p, const char* kind, const City& c,
+                                             std::span<const Inflow> extra, const Commitment& commit,
+                                             const City* source, std::span<const Inflow> taken,
+                                             std::span<const Sheet::Producer* const> planned,
+                                             const ColonyUpkeep* derived) const {
     if (!logging()) {
-        return;
+        return std::nullopt;
     }
     static const bool full = annokit::core::environment_variable("O1602_AI_LOG") == "full";
     const std::uint8_t ware = extra.empty() ? 0 : extra.front().ware;
     if (!record_value(p.player, kind, c, ware, full)) {
-        return;
+        return std::nullopt;
     }
     const std::uint32_t horizon = m_world.balance().ai_budget_horizon_minutes;
     const auto baseline = [&](const City& city) -> const CityProjection& {
@@ -522,6 +524,7 @@ void Engine::log_value(const AiPlayer& p, const char* kind, const City& c, std::
         "value %s city %u/%u gold%s payback %u people%s ware %u ratio%s path%s us %lld beyond validated horizon %s%s",
         kind, unsigned{c.island}, unsigned{c.index}, gold.c_str(), v.payback, people.c_str(), unsigned{ware},
         ratio.c_str(), path.c_str(), static_cast<long long>(us), beyond.c_str(), own.c_str());
+    return v;
 }
 
 Commitment Engine::logged_commitment(const AiPlayer& p, std::uint8_t crop) const {
