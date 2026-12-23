@@ -38,6 +38,8 @@ public:
     void set_scale(double scale) { m_form.set_scale(scale); }
     [[nodiscard]] double scale() const noexcept { return m_form.scale(); }
     void open() noexcept { m_form.forget_mouse(); }
+    /// The mouse is elsewhere: no row stays highlighted.
+    void leave() noexcept { m_form.forget_mouse(); }
     /// Forgets the button held (the game lost the focus: its release may never come).
     void cancel_press() noexcept { m_form.cancel_press(); }
 

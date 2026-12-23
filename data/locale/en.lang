@@ -539,6 +539,7 @@ relations.player = Player
 relations.war = At war with
 relations.alliance = Allied with
 relations.trade = Trades with
+relations.allies = {1} is allied with {2}
 relations.hint = Players not named are at peace with each other. A click on a player shows your treaties with them on the right.
 relations.open_help = Diplomacy: who is at war, who is allied? (Shift+V)
 

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -40,9 +41,9 @@ struct Column {
     std::int32_t ink;
 };
 constexpr std::array<Column, 3> kColumns = {{
-    {206, 424, "relations.war", ui::kTextInkRed},
-    {432, 574, "relations.alliance", ui::kTextInkGreen},
-    {582, 726, "relations.trade", ui::kTextInk},
+    {248, 440, "relations.war", ui::kTextInkRed},
+    {448, 578, "relations.alliance", ui::kTextInkGreen},
+    {586, 726, "relations.trade", ui::kTextInk},
 }};
 
 // The signs over the columns, a character a design unit: '#' outline, 'o' the sign's colour.
@@ -120,9 +121,9 @@ std::vector<ui::DrawItem> RelationsWindow::draw(const sim::World& world, sim::Pl
     const std::int32_t row_h = row_height(players.size());
     const std::int32_t arms_h = std::max(1, row_h - 12);
     const std::int32_t arms_w = std::max(1, arms_h * 4 / 5);
-    const auto arms = [&](sim::PlayerId p, std::int32_t x, std::int32_t y) {
+    const auto arms = [&](sim::PlayerId p, std::int32_t x, std::int32_t y, std::int32_t w, std::int32_t h) {
         BannerSprite sprite = banner_sprite(art, banner_of(banners, world.player(p)));
-        above.sprite(Rect{x, y + (row_h - arms_h) / 2, arms_w, arms_h}, sprite.gfx, std::move(sprite.tint));
+        above.sprite(Rect{x, y, w, h}, sprite.gfx, std::move(sprite.tint));
     };
     const sim::Diplomacy& d = world.diplomacy();
     for (std::size_t i = 0; i < players.size(); ++i) {
@@ -133,7 +134,8 @@ std::vector<ui::DrawItem> RelationsWindow::draw(const sim::World& world, sim::Pl
             below.fill(row, s.band, true);
         }
         m_form.row(kRow + a, row, false);
-        arms(a, kMargin + 6, y);
+        const std::int32_t arms_y = y + (row_h - arms_h) / 2;
+        arms(a, kMargin + 6, arms_y, arms_w, arms_h);
         above.text(Rect{kNameX, y, kColumns[0].x - kNameX - 8, row_h}, player_name(*world.player(a)), Align::Left,
                    st.text, kFontMedium);
         std::array<std::vector<sim::PlayerId>, kColumns.size()> with;
@@ -155,12 +157,20 @@ std::vector<ui::DrawItem> RelationsWindow::draw(const sim::World& world, sim::Pl
                 above.text(Rect{c.x + 4, y, 20, row_h}, "-", Align::Left, st.dim, kFontMedium);
                 continue;
             }
-            // Side by side; as many as do not fit overlap.
+            // Side by side; if they do not fit, small ones in two lines, and only if there are more
+            // still they overlap.
             const auto count = static_cast<std::int32_t>(with[k].size());
-            const std::int32_t room = c.end - c.x - arms_w;
+            const bool small = count * (arms_w + 5) - 5 > c.end - c.x;
+            const std::int32_t h = small ? std::max(1, (row_h - 6) / 2) : arms_h;
+            const std::int32_t w = small ? std::max(1, h * 4 / 5) : arms_w;
+            const std::int32_t per_line = small ? (count + 1) / 2 : count;
+            const std::int32_t room = c.end - c.x - w;
+            const std::int32_t gap = small ? 3 : 5;
             for (std::int32_t n = 0; n < count; ++n) {
-                const std::int32_t x = (arms_w + 5) * (count - 1) <= room ? (arms_w + 5) * n : room * n / (count - 1);
-                arms(with[k][static_cast<std::size_t>(n)], c.x + x, y);
+                const std::int32_t at = n % per_line;
+                const std::int32_t x = (w + gap) * (per_line - 1) <= room ? (w + gap) * at : room * at / (per_line - 1);
+                const std::int32_t top = small ? y + 2 + n / per_line * (h + 2) : arms_y;
+                arms(with[k][static_cast<std::size_t>(n)], c.x + x, top, w, h);
             }
         }
     }
@@ -170,9 +180,21 @@ std::vector<ui::DrawItem> RelationsWindow::draw(const sim::World& world, sim::Pl
     const auto shown = hovered && *hovered >= kRow
                            ? std::ranges::find(players, static_cast<sim::PlayerId>(*hovered - kRow))
                            : players.end();
-    above.paragraph(Rect{kMargin + 2, height - kFooterH + 12, kWidth - 2 * kMargin - 4, 40},
-                    shown != players.end() ? diplomacy::wars_text(world, *shown) : ui::tr("relations.hint"), st.dim,
-                    kFontMedium, 20);
+    std::string words = ui::tr("relations.hint");
+    if (shown != players.end()) {
+        words = diplomacy::wars_text(world, *shown) + ".";
+        std::string allies;
+        for (const sim::PlayerId b : players) {
+            if (b != *shown && *shown < d.size() && b < d.size() && d.allied(*shown, b)) {
+                allies += (allies.empty() ? "" : ", ") + player_name(*world.player(b));
+            }
+        }
+        if (!allies.empty()) {
+            words += " " + ui::tr("relations.allies", {player_name(*world.player(*shown)), allies}) + ".";
+        }
+    }
+    above.paragraph(Rect{kMargin + 2, height - kFooterH + 12, kWidth - 2 * kMargin - 4, 40}, words, st.dim, kFontMedium,
+                    20);
 
     std::vector<ui::DrawItem> out = std::move(below.items());
     for (std::vector<ui::DrawItem> more : {m_form.draw(fonts), std::move(above.items())}) {

@@ -515,6 +515,7 @@ relations.player = Spieler
 relations.war = Krieg mit
 relations.alliance = Bündnis mit
 relations.trade = Handel mit
+relations.allies = {1} ist verbündet mit {2}
 relations.hint = Alle nicht genannten Spieler leben miteinander in Frieden. Ein Klick auf einen Spieler zeigt rechts Eure Verträge mit ihm.
 relations.open_help = Diplomatie: Wer führt Krieg, wer ist verbündet? (Umschalt+V)
 

@@ -26,7 +26,7 @@ constexpr std::int32_t kCoin = 46;
 constexpr ui::Form::Id kClose = 1;
 constexpr ui::Form::Id kRow = 100;
 // Where the columns start: the row's own player, war, alliance, trade.
-constexpr std::array<std::int32_t, 5> kColumns = {0, 206, 432, 582, RelationsWindow::kWidth};
+constexpr std::array<std::int32_t, 5> kColumns = {0, 248, 448, 586, RelationsWindow::kWidth};
 
 struct Table {
     sim::World world{200, 200};
@@ -81,7 +81,7 @@ using Arms = std::vector<std::int32_t>;
 
 bool draws_text(const std::vector<ui::DrawItem>& items, const std::string& text) {
     return std::ranges::any_of(
-        items, [&](const ui::DrawItem& d) { return d.kind == ui::DrawItem::Kind::Text && d.text == text; });
+        items, [&](const ui::DrawItem& d) { return d.kind == ui::DrawItem::Kind::Text && d.text.starts_with(text); });
 }
 
 }  // namespace
@@ -123,10 +123,18 @@ TEST_CASE("relations window: a click on a player opens the treaties with it, not
 TEST_CASE("relations window: the player under the mouse in words at the foot") {
     Table t(3);
     t.both(1, 2, &sim::Relation::peace, Treaty::None);
-    CHECK(draws_text(t.draw(), ui::tr("relations.hint")));
+    // Without a font the line is cut at its end: its start tells.
+    const std::string hint = ui::tr("relations.hint").substr(0, 30);
+    CHECK(draws_text(t.draw(), hint));
     const ui::Rect r = t.rect(kRow + 1);
     (void)t.window.mouse(r.x + 5, r.y + 5, false);
-    CHECK(draws_text(t.draw(), ui::tr("diplomacy.wars", {"P1", "P2"})));
+    CHECK(draws_text(t.draw(), ui::tr("diplomacy.wars", {"P1", "P2"}) + "."));
+    // Its allies too; once the mouse is elsewhere, how to read the window again.
+    t.both(1, 0, &sim::Relation::alliance, Treaty::Signed);
+    CHECK(draws_text(t.draw(),
+                     ui::tr("diplomacy.wars", {"P1", "P2"}) + ". " + ui::tr("relations.allies", {"P1", "P0"}) + "."));
+    t.window.leave();
+    CHECK(draws_text(t.draw(), hint));
 }
 
 TEST_CASE("relations window: many players stay inside the window, their arms inside the columns") {

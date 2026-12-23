@@ -2003,7 +2003,7 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
         const ui::Rect r = relations_rect();
         if (button == ui::MouseButton::Left && m_mode == kModeInfo && m_selection.kind == Selection::Kind::Diplomacy &&
             m_regions.side_panel.contains(x, y)) {
-            m_relations->cancel_press();  // the treaties beside it stay usable
+            m_relations->leave();  // the treaties beside it stay usable
         } else {
             if (button == ui::MouseButton::Right && !r.contains(x, y)) {
                 // A right click beside the window closes it, and does nothing else.
