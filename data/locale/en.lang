@@ -1183,6 +1183,9 @@ stats.gone = empty
 stats.hint = Tons per minute, average of the last {1} game minutes. Click a good for its details.
 # {1}: the minutes recorded so far (a game just begun or loaded), {2}: the minutes chosen
 stats.hint_short = Tons per minute over the {1} game minutes recorded so far (of {2}).
+# How the column "Balance" is reckoned (the names of the columns): for one island, for all islands
+stats.balance_island = Balance: produced + imported - used
+stats.balance_all = Balance: produced + imported (without own ships) - used
 # {1}: tons in store, {2}: room for the good in the warehouses
 stats.stock = In store: {1} t of {2} t
 stats.supply = Supply of the inhabitants

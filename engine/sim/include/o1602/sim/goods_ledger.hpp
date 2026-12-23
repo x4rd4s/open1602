@@ -67,7 +67,8 @@ struct FlowTotals {
     [[nodiscard]] std::uint64_t production() const noexcept {
         return of(GoodsFlow::Produced) + of(GoodsFlow::Withheld);
     }
-    /// The balance as the window shows it: in minus out, with what was withheld for a full warehouse.
+    /// What the stock does with every movement counted: in minus out, with what was withheld for a full
+    /// warehouse. It tells how long the stock lasts; the window's balance is supply_balance().
     [[nodiscard]] std::int64_t balance() const noexcept {
         return net() + static_cast<std::int64_t>(of(GoodsFlow::Withheld));
     }

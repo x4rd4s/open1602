@@ -165,11 +165,6 @@ std::uint64_t GoodsSample::out() const noexcept {
     return sum;
 }
 
-std::int64_t GoodsSample::balance() const noexcept {
-    return static_cast<std::int64_t>(in()) - static_cast<std::int64_t>(out()) +
-           static_cast<std::int64_t>(of(GoodsFlow::Withheld));
-}
-
 std::vector<GoodsSample> goods_history(const World& world, const GoodsScope& scope, std::uint8_t ware, bool quarters) {
     std::vector<GoodsSample> out;
     for (const City& c : world.cities()) {

@@ -3,7 +3,7 @@
 // The window "Warenbilanz" over the map, Open1602's own (docs/architecture/0012-goods-statistics.md):
 // for every good of the player's cities, all of them or one island's, what is in store, what came
 // in and went out per minute over a chosen time (1, 5, 15 or 60 game minutes) and how long the
-// stock lasts at that balance. A click on a good shows where it came from and went to, and its
+// stock lasts. A click on a good shows where it came from and went to, and its
 // last hour (or twelve hours) as a chart. Further tabs show the production buildings, the
 // inhabitants, the trade at the Kontor, the player's trade routes and the finances (goods_tabs.cpp). Only the local
 // player's cities: allies and trading partners never see each other's figures. A spectator of a multiplayer

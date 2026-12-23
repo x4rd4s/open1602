@@ -189,7 +189,31 @@ TEST_CASE("goods statistics: what was withheld for a full warehouse counts as pr
     g.flow[static_cast<std::size_t>(GoodsFlow::Produced)] = kTon;
     g.flow[static_cast<std::size_t>(GoodsFlow::Withheld)] = kTon;
     g.flow[static_cast<std::size_t>(GoodsFlow::Residents)] = 3 * kTon;
-    CHECK(g.balance() == -static_cast<std::int64_t>(kTon));
+    CHECK(sim::supply_balance(g, sim::GoodsScope{}) == -static_cast<std::int64_t>(kTon));
+}
+
+TEST_CASE("goods statistics: exports do not count in the balance shown, own ships' imports only for one island") {
+    sim::FlowTotals t;
+    t.minutes = 1;
+    const auto set = [&](GoodsFlow f, std::uint64_t amount) { t.flow[static_cast<std::size_t>(f)] = amount * kTon; };
+    set(GoodsFlow::Produced, 10);
+    set(GoodsFlow::Bought, 2);
+    set(GoodsFlow::Returned, 1);
+    set(GoodsFlow::ShippedIn, 5);
+    set(GoodsFlow::Residents, 4);
+    set(GoodsFlow::Workshops, 3);
+    set(GoodsFlow::Military, 1);
+    set(GoodsFlow::Construction, 1);
+    set(GoodsFlow::Sold, 20);
+    set(GoodsFlow::ShippedOut, 10);
+    set(GoodsFlow::Lost, 1);
+    set(GoodsFlow::Demand, 50);
+    constexpr auto kTons = static_cast<std::int64_t>(kTon);
+    CHECK(sim::supply_balance(t, sim::GoodsScope{0, std::nullopt}) == 4 * kTons);
+    CHECK(sim::supply_balance(t, sim::GoodsScope{0, std::uint16_t{0}}) == 9 * kTons);
+    // How long the stock lasts still counts every movement: 22 t more go out than come in.
+    CHECK(t.balance() == -22 * kTons);
+    CHECK(sim::minutes_left(44 * kTon, t) == 2U);
 }
 
 namespace {

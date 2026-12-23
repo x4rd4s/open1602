@@ -221,6 +221,34 @@ TEST_CASE("goods window: a click on a good opens its page, Escape goes back to t
     CHECK(!w.back());  // on the table Escape closes the window
 }
 
+TEST_CASE("goods window: the balance leaves out exports, and for all islands own ships") {
+    sim::World world = make_world();
+    sim::City& c = city(world, 0, 0);
+    c.goods[kWood] = 10 * kTon;
+    c.book(kWood, GoodsFlow::Produced, 6 * kTon);
+    c.book(kWood, GoodsFlow::ShippedIn, 3 * kTon);
+    c.book(kWood, GoodsFlow::Construction, 2 * kTon);
+    c.book(kWood, GoodsFlow::Sold, 9 * kTon);
+    c.ledger.close_minute(c.goods);
+    GoodsWindow w(app::GoodsStyle{}, names(25), 192);
+    w.open();
+    const auto draw = [&] { return w.draw(world, assets::BuildingTable{}, kFigures, 0, kNoFonts); };
+    auto items = draw();
+    CHECK(draws_text(items, "+4.0"));
+    CHECK(draws_text(items, "9.0"));    // the exports keep their column
+    CHECK(draws_text(items, "5 min"));  // the stock does fall, by 2 t a minute
+    CHECK(draws_text(items, ui::tr("stats.balance_all")));
+    click(w, kIsland);
+    items = draw();
+    CHECK(draws_text(items, "+7.0"));
+    CHECK(draws_text(items, ui::tr("stats.balance_island")));
+    click(w, kRow + kWood);
+    items = draw();
+    CHECK(draws_text(items, "+7.0 " + ui::tr("stats.per_minute")));
+    CHECK(draws_text(items, ui::tr("stats.lasts", {"5 min"})));
+    CHECK(draws_text(items, ui::tr("stats.balance_island")));
+}
+
 TEST_CASE("goods window: the parchment is the same on every computer") {
     const std::vector<std::uint8_t> a = app::parchment_pixels(40, 30);
     CHECK(a.size() == 40U * 30U * 4U);

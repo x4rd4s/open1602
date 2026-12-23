@@ -62,7 +62,7 @@ before a good the people need runs out.
 5. **The early warning (`CityEvent::Kind::RunningLow`).** Once a minute, for the cities of human
    players and the goods the inhabitants consume (`consumer_goods`):
    - The rule: the inhabitants used the good in the last 5 minutes, there is still some in store,
-     and at the balance of those minutes it lasts less than 5 minutes.
+     and with every movement of those minutes it lasts less than 5 minutes.
    - The warning comes once, in the voice of the original's "Es fehlt an …" (MELDUNG 0x34 +
      good − food) with its own text. The original's message for the empty store is then not repeated.
    - It is given again only after the stock has lasted 10 minutes once more (or grows).
@@ -74,8 +74,17 @@ before a good the people need runs out.
      60 game minutes; 5 at first) and the goods grouped as consumer goods, building material, raw
      materials and intermediates, and weapons; any other good booked in the player's cities (one a
      mod adds) follows under "Further goods", as the ledger takes any ware number. The columns are stock, produced, imported, used,
-     exported, balance (green or red) and how long the stock lasts, plus the stock over the last
-     46 minutes as a small chart.
+     exported, balance (green or red) and how long the stock lasts, plus the balance of each of the
+     last 60 minutes as a small chart.
+   - The balance (`sim::supply_balance`) tells whether what is made and brought in covers what is
+     used up. Exports (sold, loaded on own ships, lost to a full warehouse) do not count: they are
+     the player's choice and end at the minimum stock. For one island every import counts, so that
+     it shows whether the island is supplied. For all islands own ships unloading do not count,
+     since the goods only changed places. A line at the balance says so. Known limits: an island
+     that only passes goods on shows a surplus, and goods own ships bought in foreign ports are
+     missing for all islands, since unloading does not know where they came from.
+   - How long the stock lasts, when the store is full and the early warning count every movement
+     (`FlowTotals::balance`), so a good can have a green balance and still run out.
      A click on the island's name or its right arrow chooses the next island, the left arrow (or a
      right click) the previous one.
    - A click on a good opens its page: the stock and the room for it, the balance and when the
@@ -135,7 +144,7 @@ before a good the people need runs out.
    are carried along the building's statistics window, so nothing new is kept.
    - The window counts it as production: the column "Erzeugt", the balance, how long the stock
      lasts, the chart of the last minutes in the table and the production of a good's page include
-     it (`FlowTotals::production`, `FlowTotals::balance`). The page also says how many producers
+     it (`FlowTotals::production`, `FlowTotals::balance`, `sim::supply_balance`). The page also says how many producers
      wait for room.
    - The stock, the flows in and out of a good's chart and the trend at the Kontor stay the real
      movements (`FlowTotals::net`): the stock does not grow.

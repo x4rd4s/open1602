@@ -66,9 +66,18 @@ struct GoodsSample {
     [[nodiscard]] std::uint64_t of(GoodsFlow f) const noexcept { return flow[static_cast<std::size_t>(f)]; }
     [[nodiscard]] std::uint64_t in() const noexcept;
     [[nodiscard]] std::uint64_t out() const noexcept;
-    /// In minus out, with what was withheld for a full warehouse (FlowTotals::balance).
-    [[nodiscard]] std::int64_t balance() const noexcept;
 };
+/// The balance the window shows, of FlowTotals or a GoodsSample of `scope`: whether what is made and
+/// brought in covers what is used up. What leaves the warehouse (sold, loaded, lost) does not count.
+/// For all islands together own ships unloading do not count either: the goods only changed places.
+template <typename Flows>
+[[nodiscard]] std::int64_t supply_balance(const Flows& f, const GoodsScope& scope) noexcept {
+    const std::uint64_t in = f.of(GoodsFlow::Produced) + f.of(GoodsFlow::Withheld) + f.of(GoodsFlow::Bought) +
+                             f.of(GoodsFlow::Returned) + (scope.island ? f.of(GoodsFlow::ShippedIn) : 0);
+    const std::uint64_t used = f.of(GoodsFlow::Residents) + f.of(GoodsFlow::Workshops) + f.of(GoodsFlow::Military) +
+                               f.of(GoodsFlow::Construction);
+    return static_cast<std::int64_t>(in) - static_cast<std::int64_t>(used);
+}
 /// The samples of the last hour (or, `quarters`, of the last twelve hours by quarters), oldest
 /// first; cities with a shorter history count from the newest end.
 [[nodiscard]] std::vector<GoodsSample> goods_history(const World& world, const GoodsScope& scope, std::uint8_t ware,
