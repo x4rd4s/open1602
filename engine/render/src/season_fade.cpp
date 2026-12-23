@@ -104,19 +104,14 @@ float season_progress(std::uint64_t game_time_ms) noexcept {
 
 std::vector<SeasonTurn> season_turns(Season to, std::uint32_t count,
                                      std::span<const std::pair<std::uint32_t, std::uint32_t>> sea,
-                                     std::span<const std::pair<std::uint32_t, std::uint32_t>> forest,
                                      std::span<const std::uint8_t> autumn_tones) {
     const bool snow = to == Season::Winter || to == Season::Spring;
     std::vector<SeasonTurn> turns(count, snow ? SeasonTurn::Patches : SeasonTurn::Even);
-    const auto mark = [&](std::span<const std::pair<std::uint32_t, std::uint32_t>> ranges, SeasonTurn turn) {
-        for (const auto& [first, n] : ranges) {
-            const auto begin = std::min(first, count);
-            std::fill_n(turns.begin() + begin, std::min(n, count - begin), turn);
-        }
-    };
     if (snow) {
-        mark(forest, SeasonTurn::Forest);
-        mark(sea, SeasonTurn::Even);
+        for (const auto& [first, n] : sea) {
+            const auto begin = std::min(first, count);
+            std::fill_n(turns.begin() + begin, std::min(n, count - begin), SeasonTurn::Sea);
+        }
     } else if (to == Season::Autumn) {
         for (std::size_t i = 0; i < std::min(turns.size(), autumn_tones.size()); ++i) {
             switch (static_cast<LeafTone>(autumn_tones[i])) {
@@ -145,9 +140,8 @@ float season_share(SeasonTurn turn, float progress, double x, double y) noexcept
     const auto tree = [&](float begin) { return ramp(progress, begin + 0.35F * tile_chance(x, y), 0.2F); };
     switch (turn) {
         case SeasonTurn::Patches:
+        case SeasonTurn::Sea:
             return ramp(progress, 0.6F * patch_at(x, y), 0.3F);
-        case SeasonTurn::Forest:
-            return ramp(progress, 0.05F + 0.55F * patch_at(x, y) + 0.08F * tile_chance(x, y), 0.3F);
         case SeasonTurn::Yellow:
             return tree(0.0F);
         case SeasonTurn::Golden:
@@ -184,7 +178,10 @@ void season_fade_commands(std::vector<DrawCommand>& commands, const SeasonFade& 
             continue;
         }
         const AtlasRect& r = atlas.rect(c.sprite);
-        const SeasonTurn turn = fade.turns[c.sprite];
+        SeasonTurn turn = fade.turns[c.sprite];
+        if (turn == SeasonTurn::Sea) {
+            turn = blend ? SeasonTurn::Patches : SeasonTurn::Even;
+        }
         std::array<std::uint8_t, 4> old{};
         if (turn == SeasonTurn::Patches && blend) {
             // Neighbouring sprites share the pattern, so it runs on from one to the next.

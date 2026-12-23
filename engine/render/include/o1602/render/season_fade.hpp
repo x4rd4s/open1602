@@ -34,7 +34,7 @@ inline constexpr std::uint64_t kSeasonChangeMs = kSeasonLengthMs / 3;
 enum class SeasonTurn : std::uint8_t {
     Even,     ///< everywhere at the same time
     Patches,  ///< in patches over the land (snow)
-    Forest,   ///< as Patches, a little later, each tree in its own time
+    Sea,      ///< as Patches, so that the coast has no edge; all at once where nothing is blended
     Yellow,   ///< the trees that turn in autumn, one after the other, in this order of their tones
     Golden,
     Red,
@@ -44,7 +44,6 @@ enum class SeasonTurn : std::uint8_t {
 /// How each of the terrain sheet's `count` sprites changes into `to`.
 [[nodiscard]] std::vector<SeasonTurn> season_turns(Season to, std::uint32_t count,
                                                    std::span<const std::pair<std::uint32_t, std::uint32_t>> sea,
-                                                   std::span<const std::pair<std::uint32_t, std::uint32_t>> forest,
                                                    std::span<const std::uint8_t> autumn_tones);
 
 /// The share (0 .. 1) of the new season in a sprite at world tile (x, y), `progress` of the way.

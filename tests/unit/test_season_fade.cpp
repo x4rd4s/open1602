@@ -24,7 +24,7 @@ using Mode = render::DrawCommand::Mode;
 
 namespace {
 
-constexpr std::array kTurns{SeasonTurn::Even,   SeasonTurn::Patches, SeasonTurn::Forest, SeasonTurn::Yellow,
+constexpr std::array kTurns{SeasonTurn::Even,   SeasonTurn::Patches, SeasonTurn::Sea,  SeasonTurn::Yellow,
                             SeasonTurn::Golden, SeasonTurn::Red,     SeasonTurn::Brown};
 
 /// Sprites of one tile (64 x 32), each in one colour.
@@ -114,19 +114,18 @@ TEST_CASE("season fade: trees turn one after the other, the yellow ones first, t
     CHECK(turned(SeasonTurn::Red, 0.6F) > turned(SeasonTurn::Brown, 0.6F));
 }
 
-TEST_CASE("season fade: snow comes and goes in patches, not over the sea, trees by their autumn tone") {
-    const std::vector<std::pair<std::uint32_t, std::uint32_t>> sea{{0, 1}};
-    const std::vector<std::pair<std::uint32_t, std::uint32_t>> forest{{2, 2}, {9, 5}};  // partly beyond the sheet
+TEST_CASE("season fade: snow comes and goes in patches, trees by their autumn tone") {
+    const std::vector<std::pair<std::uint32_t, std::uint32_t>> sea{{0, 1}, {4, 5}};  // partly beyond the sheet
     const std::vector<std::uint8_t> tones{0, 0, 0, static_cast<std::uint8_t>(render::LeafTone::Red)};
     for (const Season to : {Season::Winter, Season::Spring}) {
-        const auto turns = render::season_turns(to, 5, sea, forest, tones);
-        CHECK((turns == std::vector{SeasonTurn::Even, SeasonTurn::Patches, SeasonTurn::Forest, SeasonTurn::Forest,
-                                    SeasonTurn::Patches}));
+        const auto turns = render::season_turns(to, 5, sea, tones);
+        CHECK((turns == std::vector{SeasonTurn::Sea, SeasonTurn::Patches, SeasonTurn::Patches, SeasonTurn::Patches,
+                                    SeasonTurn::Sea}));
     }
-    const auto autumn = render::season_turns(Season::Autumn, 5, sea, forest, tones);
+    const auto autumn = render::season_turns(Season::Autumn, 5, sea, tones);
     CHECK((autumn ==
            std::vector{SeasonTurn::Even, SeasonTurn::Even, SeasonTurn::Even, SeasonTurn::Red, SeasonTurn::Even}));
-    CHECK((render::season_turns(Season::Summer, 5, sea, forest, tones) == std::vector(5, SeasonTurn::Even)));
+    CHECK((render::season_turns(Season::Summer, 5, sea, tones) == std::vector(5, SeasonTurn::Even)));
 }
 
 TEST_CASE("season fade: the last picture instead of the new one, then over it, then gone") {
@@ -191,12 +190,28 @@ TEST_CASE("season fade: without blending each sprite shows one picture, the snow
     CHECK(std::none_of(commands.begin(), commands.end(), [](const auto& c) { return c.faded(); }));
 }
 
-TEST_CASE("season fade: the snow runs on from one tile to the next without a seam") {
-    const Scene s = make_scene(SeasonTurn::Patches);
+TEST_CASE("season fade: without blending the sea turns all at once") {
+    const Scene s = make_scene(SeasonTurn::Sea);
+    std::vector<render::DrawCommand> scratch;
+    for (const auto& [progress, sprite] : {std::pair{0.4F, 2U}, std::pair{0.6F, 0U}}) {
+        std::vector<render::DrawCommand> commands;
+        for (std::int32_t x = 0; x < 128; ++x) {
+            commands.push_back({0, x * 64, 3200});
+        }
+        render::season_fade_commands(commands, s.fade, progress, s.atlas, {}, scratch, false);
+        REQUIRE(commands.size() == 128);
+        CHECK(std::all_of(commands.begin(), commands.end(), [&](const auto& c) { return c.sprite == sprite; }));
+    }
+}
+
+TEST_CASE("season fade: the snow runs on from one tile to the next, from the land into the sea, without a seam") {
+    Scene s = make_scene(SeasonTurn::Patches);
+    s.fade.previous[1] = 2;
+    s.fade.turns[1] = SeasonTurn::Sea;
     std::vector<render::DrawCommand> scratch;
     int partly = 0;
     for (std::int32_t x = 6400; x < 9600; x += 64) {
-        std::vector<render::DrawCommand> pair{{0, x, 3200}, {0, x + 64, 3200}};
+        std::vector<render::DrawCommand> pair{{0, x, 3200}, {1, x + 64, 3200}};
         render::season_fade_commands(pair, s.fade, 0.5F, s.atlas, {}, scratch);
         if (pair.size() == 4) {
             ++partly;

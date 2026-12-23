@@ -548,8 +548,8 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
         SeasonFade& fade = g.season_fade;
         fade.previous.assign(g.atlas.sprite_count(), SeasonFade::kNone);
         fade.turns.assign(g.atlas.sprite_count(), SeasonTurn::Even);
-        const std::vector<SeasonTurn> turns = season_turns(options.season, summer->count(), options.sea_sprites,
-                                                           options.forest_sprites, options.autumn_tones);
+        const std::vector<SeasonTurn> turns =
+            season_turns(options.season, summer->count(), options.sea_sprites, options.autumn_tones);
         const auto add = [&](std::uint32_t sprite, std::uint32_t last, SeasonTurn turn, bool always) {
             const AtlasRect& now = g.atlas.rect(sprite);
             const AtlasRect& then = g.atlas.rect(last);
