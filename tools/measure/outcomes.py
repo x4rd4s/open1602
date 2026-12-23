@@ -44,7 +44,7 @@ DECISION = re.compile(
     r"horizon (?P<horizon>\d+) ware (?P<ware>\d+) amount (?P<amount>\d+) to (?P<to_island>-?\d+)/(?P<to_city>-?\d+)$"
 )
 TRACK_GOLD = re.compile(r"^gold (-?\d+)$")
-TRACK_CITY = re.compile(r"^city (\d+)/(\d+) people (\d+) tax (-?\d+) cost (-?\d+) goods(.*)$")
+TRACK_CITY = re.compile(r"^city (\d+)/(\d+) people (\d+) tax (-?\d+) cost (-?\d+) goods(.*?)(?: classes.*)?$")
 EXPECTED = ("cost", "upkeep", "value", "delay", "horizon", "amount")
 
 
