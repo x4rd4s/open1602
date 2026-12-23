@@ -108,6 +108,7 @@ assets::BuildingTable make_buildings() {
     add(ids::kSurfCorner, 21, 1, -1);
     add(ids::kSurfBay, 21, 1, -1);
     add(ids::kBeach, 27, 1, -1);
+    add(ids::kBeachCliff, 27, 1, -1);
     add(ids::kOuterCorner, 25, 1, -1);
     add(ids::kInnerCorner, 26, 1, -1);
     std::vector<std::uint32_t> grounds;

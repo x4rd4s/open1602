@@ -77,6 +77,33 @@ bool listed(const std::array<std::uint32_t, N>& ids, std::uint32_t id) {
     return std::find(ids.begin(), ids.end(), id) != ids.end();
 }
 
+/// Whether the tile is a piece of a beach cliff that has its other two pieces beside it.
+bool whole_cliff(const assets::BuildingTable& buildings, const sim::IslandMap& map, std::int64_t x, std::int64_t y) {
+    const auto& cliff = assets::id::island_shape::kBeachCliff;
+    const auto id_at = [&](std::int64_t tx, std::int64_t ty, std::uint8_t rotation) -> std::uint32_t {
+        if (tx < 0 || ty < 0 || tx >= map.width() || ty >= map.height()) {
+            return 0;
+        }
+        const sim::MapCell& cell = map.top(static_cast<std::uint32_t>(tx), static_cast<std::uint32_t>(ty));
+        const assets::BuildingType* b = record_of(buildings, cell);
+        return b != nullptr && (cell.rotation & 3U) == rotation ? b->id : 0;
+    };
+    const auto rotation =
+        static_cast<std::uint8_t>(map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)).rotation & 3U);
+    const auto piece = std::find(cliff.begin(), cliff.end(), id_at(x, y, rotation)) - cliff.begin();
+    if (piece == static_cast<std::ptrdiff_t>(cliff.size())) {
+        return false;
+    }
+    const std::size_t along = ((rotation + 1U) % 4U) * 2U;  // east at rotation 0
+    for (std::size_t k = 0; k < cliff.size(); ++k) {
+        const std::int64_t step = static_cast<std::int64_t>(k) - piece;
+        if (id_at(x + step * kDirX[along], y + step * kDirY[along], rotation) != cliff[k]) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// One of `ids` drawn by `random`, of those the table has (the next one if not).
 template <std::size_t N>
 std::uint32_t drawn(const assets::BuildingTable& buildings, const std::array<std::uint32_t, N>& ids,
@@ -659,7 +686,7 @@ bool TerrainStroke::shape_tiles(std::uint16_t island, std::span<const ShapeTile>
                         break;
                     }
                     case Coast::Beach:
-                        if (keep(listed(ids::kBeach, id) ||
+                        if (keep(listed(ids::kBeach, id) || whole_cliff(*m_buildings, map, x, y) ||
                                  (now != nullptr && (now->kind == assets::kind::kBeachMouth ||
                                                      now->kind == assets::kind::kBeachVariant)))) {
                             continue;

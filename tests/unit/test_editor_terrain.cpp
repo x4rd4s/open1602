@@ -49,6 +49,9 @@ assets::BuildingTable make_buildings() {
         "  @Nummer: 12\n  Id: 21202\n  Kind: 19\n  Gfx: 61\n  Size: 1, 1\n  Rotate: 1\n"
         "  @Nummer: 13\n  Id: 21204\n  Kind: 19\n  Gfx: 65\n  Size: 1, 1\n  Rotate: 1\n"
         "  @Nummer: 14\n  Id: 21209\n  Kind: 19\n  Gfx: 69\n  Size: 1, 1\n  Rotate: 1\n"
+        "  @Nummer: 15\n  Id: 21018\n  Kind: 23\n  Gfx: 73\n  Size: 1, 1\n  Rotate: 1\n"
+        "  @Nummer: 16\n  Id: 21019\n  Kind: 23\n  Gfx: 77\n  Size: 1, 1\n  Rotate: 1\n"
+        "  @Nummer: 17\n  Id: 21020\n  Kind: 23\n  Gfx: 81\n  Size: 1, 1\n  Rotate: 1\n"
         "EndObj\n",
         types);
     auto table = assets::BuildingTable::from_cod(doc);
@@ -100,7 +103,7 @@ TEST_CASE("editor terrain: the palette has the terrain by group, no building") {
     CHECK(ground[0]->id == kMeadow);
     CHECK(ground[1]->id == kGrass);
     CHECK(editor::terrain_pieces(buildings, editor::TerrainGroup::Rock).size() == 1);
-    CHECK(editor::terrain_pieces(buildings, editor::TerrainGroup::Beach).size() == 3);  // beach and its corners
+    CHECK(editor::terrain_pieces(buildings, editor::TerrainGroup::Beach).size() == 6);  // beaches and their corners
     CHECK(!editor::is_terrain(buildings, *buildings.by_id(kHall)));
     CHECK(editor::is_terrain(buildings, *buildings.by_id(kSea)));
 }
@@ -351,6 +354,43 @@ TEST_CASE("editor terrain: the land brush fills the water back, but keeps a tile
     (void)stroke.shape(0, edge, true, 3);
     CHECK(record_at(world, buildings, 0, 5) != kMeadow);
     CHECK(stroke.first_refusal() == editor::TerrainStroke::Refusal::Edge);
+}
+
+TEST_CASE("editor terrain: the coast clean-up keeps a whole beach cliff and lays a cut one anew") {
+    const auto buildings = make_buildings();
+    sim::World world = make_world(buildings);
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> all;
+    for (std::uint32_t y = 0; y < 16; ++y) {
+        for (std::uint32_t x = 0; x < 20; ++x) {
+            all.emplace_back(x, y);
+        }
+    }
+    editor::TerrainStroke coast(world, buildings);
+    REQUIRE(coast.tidy_coast(0, all, 1));
+    // The south coast: a beach row turned 0, the sea below.
+    std::uint32_t row = 0;
+    for (std::uint32_t y = 1; y < 16; ++y) {
+        row = record_at(world, buildings, 9, y) == kBeach ? y : row;
+    }
+    REQUIRE(row > 8);
+    REQUIRE((world.islands()[0].map.top(9, row).rotation & 3U) == 0);
+    const auto lay = [&](std::uint32_t id, std::uint32_t x) {
+        REQUIRE(world.island(0)
+                    .map.place(*buildings.by_id(id), static_cast<std::int32_t>(x), static_cast<std::int32_t>(row), 0, 0)
+                    .ok());
+    };
+    lay(21018, 6);
+    lay(21019, 7);
+    lay(21020, 8);
+    lay(21019, 11);
+    lay(21020, 12);  // its first piece is missing
+    editor::TerrainStroke tidy(world, buildings);
+    CHECK(tidy.tidy_coast(0, all, 2));
+    CHECK(record_at(world, buildings, 6, row) == 21018);
+    CHECK(record_at(world, buildings, 7, row) == 21019);
+    CHECK(record_at(world, buildings, 8, row) == 21020);
+    CHECK(record_at(world, buildings, 11, row) == kBeach);
+    CHECK(record_at(world, buildings, 12, row) == kBeach);
 }
 
 TEST_CASE("editor terrain: an island grows by open sea, every tile keeping its place, one step") {

@@ -525,7 +525,11 @@ inline constexpr std::uint32_t kDarkSea = 21201;
 inline constexpr std::array<std::uint32_t, 5> kSurf{21214, 21215, 21216, 21217, 21218};
 inline constexpr std::array<std::uint32_t, 1> kSurfCorner{21207};
 inline constexpr std::array<std::uint32_t, 2> kSurfBay{21206, 21221};
-inline constexpr std::array<std::uint32_t, 9> kBeach{21012, 21013, 21014, 21015, 21016, 21017, 21018, 21019, 21020};
+/// The beaches that join any other coast tile.
+inline constexpr std::array<std::uint32_t, 6> kBeach{21012, 21013, 21014, 21015, 21016, 21017};
+/// One cliff in three beach tiles along a straight coast, from west to east at rotation 0 (the sea
+/// south). Its pieces fit only each other: laid alone they end in a hard edge.
+inline constexpr std::array<std::uint32_t, 3> kBeachCliff{21018, 21019, 21020};
 inline constexpr std::array<std::uint32_t, 2> kOuterCorner{21051, 21052};
 inline constexpr std::array<std::uint32_t, 4> kInnerCorner{21031, 21032, 21033, 21034};
 inline constexpr std::uint32_t kGround = kMeadow;
@@ -552,7 +556,7 @@ inline constexpr std::uint32_t kSlopeCorner = 22322;
 /// north 0, east 1, south 2, west 3; the river comes in and goes out by tiles on the block's
 /// diagonal) to a river mouth on the beach (kind 24, the river on its north side, the sea on its
 /// south at rotation 0) with the surf before a river mouth (kind 22, the mouth on its north side at
-/// rotation 0).
+/// rotation 0). A straight piece's water runs west at rotation 0 (north 1, east 2, south 3).
 inline constexpr std::uint32_t kSpring = 22311;
 inline constexpr std::array<std::uint32_t, 2> kRiver{20901, 20902};
 inline constexpr std::array<std::uint32_t, 2> kRiverBend{20904, 20905};

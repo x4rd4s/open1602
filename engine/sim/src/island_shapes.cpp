@@ -162,7 +162,9 @@ std::vector<std::uint8_t> sea_depth(const LandMap& map, Random& random) {
             const int level = std::max(d + (v < 340 ? -1 : v > 683 ? 1 : 0), 5 - 2 * rim);
             int b = level <= 2 ? kLight : level <= 4 ? kMiddle : kDark;
             if (d == 2) {
-                b = std::min(b, kMiddle);  // never dark next to the surf
+                b = rim > 0 ? kLight : kMiddle;  // the surf's outer edge is light water
+            } else if (d == 3) {
+                b = std::min(b, kMiddle);  // never dark next to light water
             }
             band[i] = static_cast<std::uint8_t>(b);
         }
@@ -924,6 +926,20 @@ assets::Island make_island(const ShapeRequest& request) {
         tiles.push_back(t);
     };
 
+    const auto id_at = [&](int x, int y) -> std::uint32_t {
+        const std::int32_t i = x < 0 || y < 0 || x >= width || y >= height ? -1 : tile_index[at(x, y)];
+        return i < 0 ? 0 : tiles[static_cast<std::size_t>(i)].cod_id();
+    };
+    // One of `kinds` that neither the tile west nor the one north has, so that a straight coast does
+    // not repeat itself, as on the templates.
+    const auto pick_new = [&](const auto& kinds, int x, int y) {
+        std::uint32_t id = pick(random, kinds);
+        while (id == id_at(x - 1, y) || id == id_at(x, y - 1)) {
+            id = pick(random, kinds);
+        }
+        return id;
+    };
+
     // The depth of the sea, as the templates have it: past the surf light water, then middle, then
     // dark (the open sea) from about five tiles out; the bands' edges wander by a tile.
     const std::vector<std::uint8_t> depth = sea_depth(map, random);
@@ -963,7 +979,7 @@ assets::Island make_island(const ShapeRequest& request) {
                 case Coast::Inland:
                     continue;
                 case Coast::Beach:
-                    lay(pick(random, ids::kBeach), x, y, c.rotation, 0);
+                    lay(pick_new(ids::kBeach, x, y), x, y, c.rotation, 0);
                     break;
                 case Coast::OuterCorner:
                     lay(pick(random, ids::kOuterCorner), x, y, c.rotation, 0);
@@ -989,7 +1005,7 @@ assets::Island make_island(const ShapeRequest& request) {
                     break;
                 }
                 case Coast::Surf:
-                    lay(pick(random, ids::kSurf), x, y, c.rotation, phase);
+                    lay(pick_new(ids::kSurf, x, y), x, y, c.rotation, phase);
                     break;
                 case Coast::SurfCorner:
                     lay(pick(random, ids::kSurfCorner), x, y, c.rotation, phase);
@@ -1001,6 +1017,13 @@ assets::Island make_island(const ShapeRequest& request) {
             taken[at(x, y)] = 1;
         }
     }
+
+    // Another tile of the coast or of a mountain's ring in the place of the one laid.
+    const auto relay = [&](int x, int y, std::uint32_t id, std::uint8_t rotation) {
+        assets::IslandTile& t = tiles[static_cast<std::size_t>(tile_index[at(x, y)])];
+        t.id = static_cast<std::uint16_t>(id - assets::IslandTile::kCodIdOffset);
+        t.bits = tile_bits(rotation, t.anim_phase(), request.number, static_cast<std::uint8_t>(random.below(32)));
+    };
 
     // A river from the ring of the mountain at (x0, y0): its spring on one side of the ring
     // (rotation 3 north, 0 east, 1 south, 2 west, as the slope it replaces), straight pieces and
@@ -1095,8 +1118,7 @@ assets::Island make_island(const ShapeRequest& request) {
                     break;
                 }
                 pieces.push_back({x, y, 0, false});
-                pieces.back().rotation =
-                    static_cast<std::uint8_t>(d % 2 == 0 ? 1 + 2 * random.below(2) : 2 * random.below(2));
+                pieces.back().rotation = static_cast<std::uint8_t>((d + 3) % 4);  // the water runs to the sea
                 mark(x, y);
                 x += kDx[dir(d)];
                 y += kDy[dir(d)];
@@ -1117,12 +1139,6 @@ assets::Island make_island(const ShapeRequest& request) {
                 tile_index[at(x, y)] < 0 || !inside(sea_x, sea_y) || tile_index[at(sea_x, sea_y)] < 0) {
                 continue;
             }
-            const auto relay = [&](int tx, int ty, std::uint32_t id, std::uint8_t rotation) {
-                assets::IslandTile& t = tiles[static_cast<std::size_t>(tile_index[at(tx, ty)])];
-                t.id = static_cast<std::uint16_t>(id - assets::IslandTile::kCodIdOffset);
-                t.bits =
-                    tile_bits(rotation, t.anim_phase(), request.number, static_cast<std::uint8_t>(random.below(32)));
-            };
             relay(sx, sy, ids::kSpring, static_cast<std::uint8_t>((way + 3) % 4));
             for (const Piece& p : pieces) {
                 lay(pick(random, p.bend ? ids::kRiverBend : ids::kRiver), p.x, p.y, p.rotation, 0);
@@ -1232,6 +1248,30 @@ assets::Island make_island(const ShapeRequest& request) {
     }
     place_mountains(request.big_mountains, ids::kBigMountainSize, ids::kBigMountain, true, nullptr);
     place_mountains(request.small_mountains, ids::kSmallMountainSize, ids::kSmallMountain, true, nullptr);
+
+    // Cliffs of three beaches along the straight coast, after the river mouths took theirs.
+    constexpr std::uint32_t kCliffEvery = 10;  // about as many as the templates have
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            if (std::find(ids::kBeach.begin(), ids::kBeach.end(), id_at(x, y)) == ids::kBeach.end() ||
+                random.below(kCliffEvery) != 0) {
+                continue;
+            }
+            const std::uint8_t r = tiles[static_cast<std::size_t>(tile_index[at(x, y)])].rotation();
+            const auto along = static_cast<std::size_t>(((r + 1) % 4) * 2);  // east at rotation 0
+            const auto beach = [&](int k) {
+                const int bx = x + k * kDirX[along];
+                const int by = y + k * kDirY[along];
+                return std::find(ids::kBeach.begin(), ids::kBeach.end(), id_at(bx, by)) != ids::kBeach.end() &&
+                       tiles[static_cast<std::size_t>(tile_index[at(bx, by)])].rotation() == r;
+            };
+            if (beach(1) && beach(2)) {
+                for (int k = 0; k < 3; ++k) {
+                    relay(x + k * kDirX[along], y + k * kDirY[along], ids::kBeachCliff[static_cast<std::size_t>(k)], r);
+                }
+            }
+        }
+    }
 
     // Forest in patches (the north has more of it, as its templates), ground elsewhere.
     // Patches of about a template's (a fifth of a big template's side, at most 24 tiles across on

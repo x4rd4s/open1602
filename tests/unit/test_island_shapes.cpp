@@ -37,7 +37,7 @@ std::optional<Coast> coast_of(std::uint32_t id) {
     if (one_of(id, ids::kSurfBay)) {
         return Coast::SurfBay;
     }
-    if (one_of(id, ids::kBeach) || id == ids::kRiverMouth) {
+    if (one_of(id, ids::kBeach) || one_of(id, ids::kBeachCliff) || id == ids::kRiverMouth) {
         return Coast::Beach;
     }
     if (one_of(id, ids::kOuterCorner)) {
@@ -345,9 +345,13 @@ TEST_CASE("island shapes: light water past the surf, dark far out, the band edge
                 }
             }
             CHECK(!(near_surf && b == 3));
+            // The bands follow one another: light water never meets the dark sea on a side.
+            if (b == 1) {
+                CHECK(std::max({band_at(x, y - 1), band_at(x + 1, y), band_at(x, y + 1), band_at(x - 1, y)}) < 3);
+            }
             // On the rectangle's edge the open sea, but next to the surf.
             if (x == 0 || y == 0 || x == w - 1 || y == h - 1) {
-                CHECK((near_surf || b == 3));
+                CHECK((near_surf || b >= 2));
             }
             if (id[i] == ids::kLightEdge || id[i] == ids::kDarkEdge) {
                 // An edge: the lighter water on the two sides it is turned to.
@@ -636,6 +640,46 @@ TEST_CASE("island shapes: a volcano only where one is asked for, in its ring of 
     }
 }
 
+TEST_CASE("island shapes: a beach cliff is whole, a straight coast does not repeat its tiles") {
+    std::size_t cliffs = 0;
+    for (std::uint64_t seed = 0; seed < 20; ++seed) {
+        sim::shapes::ShapeRequest r;
+        r.width = 70;
+        r.height = 60;
+        r.number = 5;
+        r.small_mountains = 2;  // with rivers, whose mouths take beaches
+        r.seed = seed;
+        const assets::Island island = sim::shapes::make_island(r);
+        (void)check_island(island, r);
+        const int w = r.width;
+        // Id and rotation by tile; the coast never reaches the rectangle's edge.
+        std::vector<std::pair<std::uint32_t, int>> tile(static_cast<std::size_t>(w * r.height));
+        for (const assets::IslandTile& t : island.layers[0]) {
+            tile[static_cast<std::size_t>(t.y * w + t.x)] = {t.cod_id(), t.rotation()};
+        }
+        for (std::size_t i = 0; i < tile.size(); ++i) {
+            const auto [id, rotation] = tile[i];
+            // The way along the coast from the cliff's first piece: east, south, west, north.
+            const int along = std::array<int, 4>{1, w, -1, -w}[static_cast<std::size_t>(rotation)];
+            const auto at = [&](int k) { return tile[static_cast<std::size_t>(static_cast<int>(i) + k * along)]; };
+            for (int piece = 0; piece < 3; ++piece) {
+                if (id != ids::kBeachCliff[static_cast<std::size_t>(piece)]) {
+                    continue;
+                }
+                cliffs += piece == 0 ? 1U : 0U;
+                for (int k = 0; k < 3; ++k) {
+                    CHECK(at(k - piece) == std::pair(ids::kBeachCliff[static_cast<std::size_t>(k)], rotation));
+                }
+            }
+            if (one_of(id, ids::kBeach) || one_of(id, ids::kSurf)) {
+                CHECK(tile[i - 1].first != id);
+                CHECK(tile[i - static_cast<std::size_t>(w)].first != id);
+            }
+        }
+    }
+    CHECK(cliffs >= 20);
+}
+
 TEST_CASE("island shapes: rivers from a spring on a mountain's slopes, with bends, to a river mouth") {
     std::size_t rivers = 0;
     std::size_t bends = 0;
@@ -690,7 +734,7 @@ TEST_CASE("island shapes: rivers from a spring on a mountain's slopes, with bend
             bool after_bend = false;
             while (one_of(id[at(x, y)], ids::kRiver) || one_of(id[at(x, y)], ids::kRiverBend)) {
                 if (one_of(id[at(x, y)], ids::kRiver)) {
-                    CHECK(rotation[at(x, y)] % 2 == (way % 2 == 0 ? 1 : 0));
+                    CHECK(rotation[at(x, y)] == (way + 3) % 4);  // the water runs to the sea
                     CHECK(seen[at(x, y)] == 0);
                     seen[at(x, y)] = 1;
                     ++length;
