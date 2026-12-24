@@ -154,6 +154,47 @@ TEST_CASE("windows: a small half grey gap in a roof and a chimney's small mouth 
     CHECK(s.at(ids, 19, 7) == 0);
 }
 
+TEST_CASE("windows: a dark bar down a black pane belongs to it, a light one does not") {
+    Sprite s(24, 16);
+    s.wall(0, 0, 24, 16);
+    s.pane(3, 4, 1, 5);
+    s.fill(4, 4, 1, 5, 54, 17, 4);  // a dark bar
+    s.pane(5, 4, 1, 5);
+    s.pane(13, 4, 1, 5);
+    s.fill(14, 4, 1, 5, 166, 93, 37);  // a light timber between two slits
+    s.pane(15, 4, 1, 5);
+    std::uint16_t count = 0;
+    const auto ids = render::find_windows(s.rgba, s.width, s.height, render::WindowRules{}, count);
+    CHECK(count == 1);
+    CHECK(s.at(ids, 3, 5) == 1);
+    CHECK(s.at(ids, 4, 5) == 1);
+    CHECK(s.at(ids, 5, 5) == 1);
+    CHECK(s.at(ids, 13, 5) == 0);
+}
+
+TEST_CASE("windows: a dark pane in a wall as blue as sunlit glass is one") {
+    Sprite s(24, 16);
+    s.fill(0, 0, 24, 16, 34, 90, 120);
+    s.pane(3, 4, 2, 5);
+    std::uint16_t count = 0;
+    const auto ids = render::find_windows(s.rgba, s.width, s.height, render::WindowRules{}, count);
+    CHECK(count == 1);
+    CHECK(s.at(ids, 4, 5) == 1);
+    CHECK(s.at(ids, 8, 5) == 0);
+}
+
+TEST_CASE("windows: a large opening in a gable is a window, a doorway is none") {
+    Sprite s(24, 24);
+    s.wall(0, 0, 24, 24);
+    s.pane(3, 4, 4, 11);
+    s.pane(14, 4, 4, 12);
+    std::uint16_t count = 0;
+    const auto ids = render::find_windows(s.rgba, s.width, s.height, render::WindowRules{}, count);
+    CHECK(count == 1);
+    CHECK(s.at(ids, 4, 5) == 1);
+    CHECK(s.at(ids, 15, 5) == 0);
+}
+
 TEST_CASE("windows: a pane cut by the sprite's edge is still one") {
     Sprite s(12, 10);
     s.wall(0, 0, 12, 10);

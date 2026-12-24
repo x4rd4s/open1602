@@ -27,6 +27,7 @@ struct WindowRules {
     float min_wall_contrast = 0.05F;    ///< the wall around dark glass: brighter by at least this much
     float min_wall_share = 0.75F;       ///< and most of the pixels around it are wall, not more glass or shadow
     float max_black_value = 0.035F;     ///< the black core of dark glass (HSV value)
+    float max_bar_value = 0.25F;        ///< a dark bar down the middle of a black pane, part of it
     std::uint32_t min_black = 4;        ///< dark glass has this many core pixels: slate gaps are dark grey-blue
     /// Dark glass of up to max_gap_area pixels with less wall around it than this share is mostly black
     /// core (min_black_share): the dark gaps at the edges of roofs and gables are partly grey. Larger
@@ -36,9 +37,10 @@ struct WindowRules {
     std::uint32_t max_gap_area = 12;
     std::uint32_t min_area = 4;       ///< pixels of one pane
     std::uint32_t min_dark_area = 6;  ///< of dark glass: a chimney's mouth is smaller
-    std::uint32_t max_area = 40;
-    std::uint32_t min_side = 2;   ///< its width and height at least
-    std::uint32_t max_side = 12;  ///< and at most
+    std::uint32_t max_area = 48;
+    std::uint32_t max_tall_area = 40;  ///< of glass as high as max_side: a larger one is a doorway
+    std::uint32_t min_side = 2;        ///< its width and height at least
+    std::uint32_t max_side = 12;       ///< and at most
     /// A pane stands upright, at least this high and as high as wide: flat dark gaps lie in roofs,
     /// chimneys, stalls and paving.
     std::uint32_t min_height = 3;
@@ -54,8 +56,8 @@ struct WindowRules {
 };
 
 /// The window panes of an RGBA sprite (`width` x `height`, alpha 0 or 255): for each pixel the
-/// number of its pane, 1 .. count in reading order, or 0. A pane may touch the sprite's edge (big
-/// buildings are cut into one sprite per tile), but not a transparent pixel (an outline or a gap).
+/// number of its pane, 1 .. count, or 0: in reading order, last the dark panes set in blue walls. A pane may touch the
+/// sprite's edge (big buildings are cut into one sprite per tile), but not a transparent pixel (an outline or a gap).
 [[nodiscard]] std::vector<std::uint16_t> find_windows(std::span<const std::uint8_t> rgba, std::uint32_t width,
                                                       std::uint32_t height, const WindowRules& rules,
                                                       std::uint16_t& count);
