@@ -342,6 +342,18 @@ TEST_CASE("endless setup: the values reach the rules and the world") {
     CHECK(!EndlessSetup::original().rules.more_kontors);
     CHECK(!EndlessSetup::defaults().rules.more_kontors);
     app::choose(s, SetupItem::Kontors, 0);
+    // Fire at towers over buildings: an opt-in on the same page.
+    CHECK(value_of(s, SetupItem::TowerFire) == ui::tr("setup.tower_fire.original"));
+    app::choose(s, SetupItem::TowerFire, 1);
+    CHECK(s.rules.fire_over_at_towers);
+    CHECK(value_of(s, SetupItem::TowerFire) == ui::tr("setup.tower_fire.over"));
+    CHECK(app::write_setup(s).find("endless.tower_fire = over\n") != std::string::npos);
+    CHECK(app::read_setup_line(read, "tower_fire", "over"));
+    CHECK(read.rules.fire_over_at_towers);
+    CHECK(app::setup_item_offered(app::SetupScope::Scenario, SetupItem::TowerFire));
+    CHECK(app::open1602_balance(s.rules).fire_over_at_towers);
+    CHECK(!app::original_balance(s.rules).fire_over_at_towers);
+    app::choose(s, SetupItem::TowerFire, 0);
     // Fertile fields: by the island by default and in the original, every field where the crop grows on choice.
     CHECK(!s.rules.fertile_fields);
     CHECK(value_of(s, SetupItem::FertileFields) == ui::tr("setup.fertile_fields.original"));

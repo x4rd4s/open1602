@@ -403,6 +403,16 @@ bool Military::attackable(const Soldier& s, const Target& t) const {
     return other != kNoPlayer && other != s.owner && m_world->diplomacy().hostile(s.owner, other);
 }
 
+bool Military::fires_over(const assets::FigureType& type, const Target& t) const {
+    if (!m_rules->fire_over_at_towers || t.kind != Target::Kind::Building ||
+        static_cast<std::int32_t>(type.combat.range8) <= kMeleeRange8) {
+        return false;
+    }
+    const auto b =
+        building_at(*m_world, *m_buildings, t.island, {static_cast<std::int32_t>(t.x), static_cast<std::int32_t>(t.y)});
+    return b && b->type->prod_kind == prod::kTower;
+}
+
 std::optional<std::uint8_t> Military::fire_direction(const Soldier& s, const assets::FigureType& type,
                                                      const Target& t) const {
     // In range of the nearest cell of the target, with nothing
@@ -417,7 +427,7 @@ std::optional<std::uint8_t> Military::fire_direction(const Soldier& s, const ass
         return std::nullopt;
     }
     const auto [nx, ny] = cells->nearest(cx, cy);
-    if (!line_of_sight(m_combat->land(), cx, cy, nx, ny, *cells)) {
+    if (!fires_over(type, t) && !line_of_sight(m_combat->land(), cx, cy, nx, ny, *cells)) {
         return std::nullopt;
     }
     return direction_to(nx - cx, ny - cy);
@@ -503,12 +513,13 @@ bool Military::plan_to(Soldier& s, const Target& target, std::int32_t radius, bo
         r.first_goal = true;
         r.goal_area = rect;
         r.goal_reach = range;
-        r.goal = [rect, range, &land](std::int32_t x, std::int32_t y) {
+        const bool over = fires_over(*type, target);
+        r.goal = [rect, range, over, &land](std::int32_t x, std::int32_t y) {
             if (rect.distance(x, y) > range) {
                 return false;
             }
             const auto [nx, ny] = rect.nearest(x, y);
-            return line_of_sight(land, x, y, nx, ny, rect);
+            return over || line_of_sight(land, x, y, nx, ny, rect);
         };
     } else {
         // The object itself or a cell next to it, as near to it as can be. An own doctor only takes the

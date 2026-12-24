@@ -1386,6 +1386,34 @@ TEST_CASE("military: a cannoneer goes from one queued attack to the next without
     CHECK(nearest >= 8);  // it never walked up to the first house's ruins
 }
 
+TEST_CASE("military: soldiers shoot at a tower over buildings only with Rules::fire_over_at_towers") {
+    // A wall right across the island; the tower stands behind it, in range of the ranged units.
+    const auto shots = [](std::uint16_t figure, bool rule, bool tower) {
+        Field f(false, false, true);
+        f.rules.fire_over_at_towers = rule;
+        for (std::int32_t y = 0; y < 20; ++y) {
+            f.build(kWallBuilding, 15, y, 1, 1);
+        }
+        f.build(tower ? kTowerBuilding : kHouse, 17, 8, 1, 1);
+        f.start();
+        f.war(0, 1);
+        const std::uint32_t id = f.add(figure, 0, 2 * 23, 2 * 18).id;  // island tile (13, 8)
+        sim::SoldierOrder order{0, {id}, sim::Target::building(0, 17, 8)};
+        order.attack = true;
+        REQUIRE(f.military->order(order));
+        f.run(5'000);
+        return std::ranges::count_if(f.events, [](const sim::MilitaryEvent& e) {
+            return e.kind == sim::MilitaryEvent::Kind::Shot && e.target == sim::Target::building(0, 17, 8);
+        });
+    };
+    CHECK(shots(kCannon, false, true) == 0);  // as in the original
+    CHECK(shots(kCannon, true, true) > 0);
+    CHECK(shots(kMusket, true, true) > 0);
+    CHECK(shots(kSword, true, true) == 0);
+    CHECK(shots(kCannon, true, false) == 0);  // a house stays covered
+    CHECK(!sim::Rules::open1602().fire_over_at_towers);
+}
+
 TEST_CASE("military: an attack ends a pending offer of peace too") {
     Field f;
     f.start();

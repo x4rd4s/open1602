@@ -72,6 +72,7 @@ enum RuleKey : std::uint16_t {
     kMapVisibility = 62,         // Rules::map_visibility other than MapVisibility::All
     kMoreKontors = 63,           // 1: a city may have further Kontors (Rules::more_kontors)
     kAggressors = 64,            // 1: improved computers can be dealt the aggressor (Rules::aggressors)
+    kFireOverAtTowers = 65,      // 1: soldiers shoot at towers over buildings (Rules::fire_over_at_towers)
     // The victory conditions (VictoryConditions).
     kWinInhabitants = 11,
     kWinResidentClass = 12,
@@ -249,6 +250,9 @@ void write_rules(Writer& out, const Rules& r) {
     // Further Kontors only when so: the original's one Kontor per city keeps the bytes.
     if (r.more_kontors) {
         values.emplace_back(kMoreKontors, 1U);
+    }
+    if (r.fire_over_at_towers) {
+        values.emplace_back(kFireOverAtTowers, 1U);
     }
     if (r.reveal_resources) {
         values.emplace_back(kRevealResources, 1U);
@@ -438,6 +442,9 @@ Rules read_rules(Reader& in) {
                 break;
             case kMoreKontors:
                 r.more_kontors = v != 0;
+                break;
+            case kFireOverAtTowers:
+                r.fire_over_at_towers = v != 0;
                 break;
             case kRevealResources:
                 r.reveal_resources = v != 0;

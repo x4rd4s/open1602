@@ -372,6 +372,11 @@ struct Rules {
     /// settings (the original has one Kontor per city).
     bool more_kontors = false;
 
+    /// Open1602 (issue 1032): musketeers and cannoneers shoot at towers over whatever stands between,
+    /// as the towers themselves do; in the original they need a clear line of fire. Off by default
+    /// and with the original's settings.
+    bool fire_over_at_towers = false;
+
     /// Open1602: the hunter's hut reaches 12 tiles instead of the original's 8
     /// (data/balance/wider_hunting.toml), so that it finds enough deer. On by default; the
     /// original's settings keep the original's reach.
@@ -451,6 +456,7 @@ struct Rules {
         r.computer_cities = ComputerCities::Original;
         r.more_carts = false;
         r.more_kontors = false;
+        r.fire_over_at_towers = false;
         r.wider_hunting = false;
         r.large_ship_holds = false;
         r.aggressors = false;

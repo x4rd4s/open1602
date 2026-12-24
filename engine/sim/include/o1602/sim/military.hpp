@@ -281,6 +281,8 @@ private:
     [[nodiscard]] std::pair<std::int32_t, std::int32_t> free_cell(std::int32_t x, std::int32_t y, std::int32_t from_x,
                                                                   std::int32_t from_y, const Occupancy& occupied) const;
     [[nodiscard]] bool attackable(const Soldier& s, const Target& t) const;
+    /// Whether a unit of `type` shoots at `t` over what stands between (Rules::fire_over_at_towers).
+    [[nodiscard]] bool fires_over(const assets::FigureType& type, const Target& t) const;
     [[nodiscard]] std::optional<std::uint8_t> fire_direction(const Soldier& s, const assets::FigureType& type,
                                                              const Target& t) const;
     bool attack(Soldier& s, const assets::FigureType& type, const Target& t);
