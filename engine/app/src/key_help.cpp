@@ -275,6 +275,8 @@ void add_click_lines(std::array<KeyHelpPage, kKeyHelpPages>& pages) {
     for (const char* text : kShiftClicks) {
         units.lines.push_back(KeyHelpLine{keys, ui::tr(text)});
     }
+    units.lines.push_back(
+        KeyHelpLine{ui::tr("keys.modifier.shift") + ui::tr("keys.click.right"), ui::tr("keys.click.append")});
     section_at(pages, kTwicePlace)
         .lines.push_back(KeyHelpLine{ui::tr("keys.click.twice"), ui::tr("keys.click.catchments")});
     section_at(pages, kTwicePlace)

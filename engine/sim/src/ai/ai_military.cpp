@@ -3462,6 +3462,79 @@ std::uint32_t Engine::home_keeps(const AiPlayer& p, const City& home) const {
     return threat != 0 ? threat + threat / 4 + 1 : 0;
 }
 
+std::size_t Engine::storm_lacking(const AiPlayer& a, const City& c, const std::vector<std::uint32_t>& ready) const {
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> party;
+    std::int64_t cx = 0;
+    std::int64_t cy = 0;
+    for (const std::uint32_t id : ready) {
+        const Soldier* u = m_world.soldier(id);  // ai-view: eigen: its own soldiers
+        cx += u->cell_x();
+        cy += u->cell_y();
+    }
+    const auto n = static_cast<std::int64_t>(ready.size());
+    const std::pair<std::int32_t, std::int32_t> from{static_cast<std::int32_t>(cx / n),
+                                                     static_cast<std::int32_t>(cy / n)};
+    const std::vector<TowerCover> towers = towers_over_way(a, c, from.first, from.second, true);
+    if (towers.empty()) {
+        return 0;
+    }
+    for (const Soldier& u : m_world.soldiers()) {  // ai-view: eigen: its own soldiers
+        if (u.owner != a.player || u.island != c.island || u.away() || u.dying()) {
+            continue;
+        }
+        // Those who fight already count too, not those on their way to the doctor.
+        if (u.target.kind == Target::Kind::Building && u.target.island == c.island &&
+            tile(c.island, static_cast<std::int32_t>(u.target.x), static_cast<std::int32_t>(u.target.y)).owner ==
+                a.player) {
+            continue;
+        }
+        party.emplace_back(u.figure, u.health);
+    }
+    const std::size_t needs = storm_needs(a, c, towers, party, from);
+    if (raid_strong(party.size(), needs)) {
+        return 0;
+    }
+    return needs == SIZE_MAX ? SIZE_MAX : needs + needs / 4 - party.size();
+}
+
+bool Engine::walks_home(const AiPlayer& a, std::uint16_t island, const std::vector<std::uint32_t>& soldiers) const {
+    const WorldIsland& isl = island_of(island);
+    return std::ranges::any_of(m_world.cities(), [&](const City& c) {  // ai-view: eigen: own cities
+        if (c.owner != a.player || c.island != island) {
+            return false;
+        }
+        for (const bool kontor : {false, true}) {
+            const std::vector<std::uint8_t> to = walk_reach_to(a, c, kontor);
+            for (const std::uint32_t id : soldiers) {
+                const Soldier* s = m_world.soldier(id);  // ai-view: eigen: its own soldiers
+                const std::int32_t x = s->cell_x() / 2 - static_cast<std::int32_t>(isl.x);
+                const std::int32_t y = s->cell_y() / 2 - static_cast<std::int32_t>(isl.y);
+                if (isl.map.contains(x, y) &&
+                    to[static_cast<std::size_t>(y) * isl.map.width() + static_cast<std::size_t>(x)] != 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    });
+}
+
+void Engine::arm_for_storm(AiPlayer& a, const City& c, std::size_t lacking) {
+    Strategy& st = a.strategy;
+    const std::uint32_t key = city_param(c);
+    if (c.owner != st.war_target || lacking == SIZE_MAX ||
+        (st.war_party != 0 && st.war_party_city != key && lacking >= st.war_party)) {
+        return;
+    }
+    const auto n = static_cast<std::uint16_t>(std::min<std::size_t>(lacking, UINT16_MAX));
+    if (n != st.war_party || key != st.war_party_city) {
+        log(a, "war on player %u: gathers at home, %u more soldiers to storm city %u/%u by land", c.owner, unsigned{n},
+            c.island, c.index);
+    }
+    st.war_party = n;
+    st.war_party_city = n != 0 ? key : 0;
+}
+
 std::vector<PlayerId> Engine::island_enemies(const AiPlayer& a, std::uint16_t island) const {
     // Hostile humans or natives here: soldiers of theirs or a city.
     std::vector<PlayerId> enemies;
@@ -3637,9 +3710,24 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
     const bool home_island = std::ranges::any_of(m_world.cities(), [&](const City& o) {  // ai-view: eigen: own cities
         return o.island == island && o.owner == a.player;
     });
+    // Open1602 (issue 1032): beside a city of their own the soldiers wait at home until they are
+    // enough to storm the towers over their way; each new recruit went alone and fell to them. A
+    // party that cannot walk home (landed, or across a river) fights on.
+    bool waits = false;
+    const bool may_wait = rivals() && home_island && !hostiles.empty() && walks_home(a, island, mine);
     for (const City* hc : hostiles) {
         const City& c = *hc;
         goals.clear();
+        if (may_wait) {
+            const std::size_t lacking = storm_lacking(a, c, mine);
+            if (lacking != 0 || a.strategy.war_party_city == city_param(c)) {
+                arm_for_storm(a, c, lacking);
+            }
+            if (lacking != 0) {
+                waits = true;
+                continue;
+            }
+        }
         // Open1602: an aggressor's raid (or its party left after one) goes for the markets only: no
         // towers or houses, and the Kontor only once no market of the city stands (issue 979: the
         // party sailed off and left the Kontor of the city it had razed). Ending a raid clears the
@@ -3831,25 +3919,7 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
         // Issue 984: likewise where a city of their own on the island lies out of their reach, as
         // from the pier of a Kontor they razed.
         const WorldIsland& isl = island_of(island);
-        const auto walks_to = [&](const City& c) {
-            for (const bool kontor : {false, true}) {
-                const std::vector<std::uint8_t> to = walk_reach_to(a, c, kontor);
-                for (const std::uint32_t id : mine) {
-                    const Soldier* s = m_world.soldier(id);  // ai-view: eigen: its own soldiers
-                    const std::int32_t x = s->cell_x() / 2 - static_cast<std::int32_t>(isl.x);
-                    const std::int32_t y = s->cell_y() / 2 - static_cast<std::int32_t>(isl.y);
-                    if (isl.map.contains(x, y) &&
-                        to[static_cast<std::size_t>(y) * isl.map.width() + static_cast<std::size_t>(x)] != 0) {
-                        return true;
-                    }
-                }
-            }
-            return false;
-        };
-        const bool strand =
-            rivals() && std::ranges::none_of(m_world.cities(), [&](const City& c) {  // ai-view: eigen: own cities
-                return c.owner == a.player && c.island == island && walks_to(c);
-            });
+        const bool strand = rivals() && !waits && !walks_home(a, island, mine);
         std::vector<std::uint8_t> reach;
         if (strand) {
             reach = land_reach(a.player, island, mine);
@@ -3874,6 +3944,9 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
             if (strand && !reached(o)) {
                 continue;
             }
+            if (waits && in_city_of(o.owner, o)) {
+                continue;  // under the towers they are too few for
+            }
             ++enemy_count;
             const std::int64_t d = std::abs(o.pos_x - cx) + std::abs(o.pos_y - cy);
             if (best < 0 || d < best) {
@@ -3897,6 +3970,8 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
             }
         } else if (strand) {
             fetch_stranded(a, island, mine);
+        } else if (waits) {
+            peacetime_orders(a, island);  // to the Kontor or the doctor
         }
     }
     stop_rest();

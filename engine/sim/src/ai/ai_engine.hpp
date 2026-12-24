@@ -1943,6 +1943,17 @@ private:
     /// Open1602: the soldiers home keeps at its Kontor against the enemies on its own island when
     /// it sends troops to a colony: a quarter more than they are, plus one.
     [[nodiscard]] std::uint32_t home_keeps(const AiPlayer& p, const City& home) const;
+    /// Open1602 (issue 1032): how many soldiers `a` lacks on the island of `c` to storm the towers over
+    /// the way of the soldiers `ready` (never empty) with a quarter to spare (storm_needs); 0 with no
+    /// tower there, SIZE_MAX when its soldiers do the towers no harm.
+    [[nodiscard]] std::size_t storm_lacking(const AiPlayer& a, const City& c,
+                                            const std::vector<std::uint32_t>& ready) const;
+    /// Open1602: whether one of `soldiers` can walk to a city of `a`'s own on `island`.
+    [[nodiscard]] bool walks_home(const AiPlayer& a, std::uint16_t island,
+                                  const std::vector<std::uint32_t>& soldiers) const;
+    /// Open1602 (issue 1032): the war arms for the `lacking` soldiers (Strategy::war_party, 0: no
+    /// more) while `c` is of its target.
+    void arm_for_storm(AiPlayer& a, const City& c, std::size_t lacking);
     void peacetime_orders(AiPlayer& a, std::uint16_t island);
     bool attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<PlayerId>& enemies);
     /// Open1602: the island tiles the soldiers can walk to from where they stand (closed gates of

@@ -1363,6 +1363,29 @@ TEST_CASE("military: a group keeps its shape; queued orders follow one after ano
     CHECK(f.world.soldier(a)->queue.empty());
 }
 
+TEST_CASE("military: a cannoneer goes from one queued attack to the next without a walk to the ruins") {
+    // Issue 1032: Shift + right click on several buildings, one after the other.
+    Field f(false, true);
+    f.build(kVillageHut, 14, 4, 1, 1);  // leaves ruins
+    f.build(kHouse, 14, 8, 1, 1);
+    f.start();
+    f.war(0, 1);
+    const std::uint32_t id = f.add(kCannon, 0, 2 * 18, 2 * 16).id;  // six tiles off both
+    sim::SoldierOrder order{0, {id}, sim::Target::building(0, 14, 4)};
+    order.attack = true;
+    REQUIRE(f.military->order(order));
+    order.target = sim::Target::building(0, 14, 8);
+    order.queue = true;
+    REQUIRE(f.military->order(order));
+    std::int32_t nearest = 100;
+    for (int t = 0; t < 1200 && f.count(sim::MilitaryEvent::Kind::BuildingDestroyed) < 2; ++t) {
+        f.run(100);
+        nearest = std::min(nearest, std::abs(f.world.soldier(id)->cell_x() - 2 * 24));
+    }
+    CHECK(f.count(sim::MilitaryEvent::Kind::BuildingDestroyed) == 2);
+    CHECK(nearest >= 8);  // it never walked up to the first house's ruins
+}
+
 TEST_CASE("military: an attack ends a pending offer of peace too") {
     Field f;
     f.start();
