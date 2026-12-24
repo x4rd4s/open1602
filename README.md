@@ -37,7 +37,10 @@ What is done in detail and what is still open: [docs/status.md](docs/status.md).
 2. **Download Open1602** for Windows (64-bit), macOS (11 or newer) or Linux (x86-64 and ARM64) from
    the [releases page](https://github.com/x4rd4s/open1602/releases), or build it yourself (below).
    The macOS app is not notarised: start it the first time with a right click on `Open1602.app` > Open.
-3. **Start it.** The game opens in the main menu. **F1** shows the keys.
+3. **Start it.** Unpack the download; the program is directly in the unpacked folder: `open1602.exe` on
+   Windows, `Open1602.app` on macOS. On Linux it is `bin/open1602` inside that folder. If you built the
+   game yourself, it is in `bin/` of the source folder. The game opens in the main menu. **F1** shows
+   the keys.
 
 Details: [docs/install.md](docs/install.md) (game data, also unpacking the GOG installer without
 Windows, and building) and [docs/playing.md](docs/playing.md) (command line, data folder, log file,
