@@ -138,7 +138,9 @@ void find_panes(const std::vector<Pixel>& px, std::uint32_t width, std::uint32_t
         const std::uint32_t w = x1 - x0 + 1;
         const std::uint32_t h = y1 - y0 + 1;
         if (torn || pane.size() < rules.min_area || pane.size() > rules.max_area || std::min(w, h) < rules.min_side ||
-            std::max(w, h) > rules.max_side || (h == rules.max_side && pane.size() > rules.max_tall_area) ||
+            std::max(w, h) > rules.max_side ||
+            (pane.size() > rules.large_area &&
+             static_cast<float>(h) > rules.max_large_height * static_cast<float>(w)) ||
             h < std::max(rules.min_height, w) ||
             static_cast<float>(pane.size()) < rules.min_fill * static_cast<float>(w * h)) {
             continue;

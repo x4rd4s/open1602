@@ -38,9 +38,11 @@ struct WindowRules {
     std::uint32_t min_area = 4;       ///< pixels of one pane
     std::uint32_t min_dark_area = 6;  ///< of dark glass: a chimney's mouth is smaller
     std::uint32_t max_area = 48;
-    std::uint32_t max_tall_area = 40;  ///< of glass as high as max_side: a larger one is a doorway
-    std::uint32_t min_side = 2;        ///< its width and height at least
-    std::uint32_t max_side = 12;       ///< and at most
+    /// Glass of more than large_area pixels is at most this many times as high as wide: else a doorway.
+    std::uint32_t large_area = 40;
+    float max_large_height = 2.3F;
+    std::uint32_t min_side = 2;   ///< its width and height at least
+    std::uint32_t max_side = 12;  ///< and at most
     /// A pane stands upright, at least this high and as high as wide: flat dark gaps lie in roofs,
     /// chimneys, stalls and paving.
     std::uint32_t min_height = 3;

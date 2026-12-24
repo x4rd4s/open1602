@@ -186,8 +186,9 @@ TEST_CASE("windows: a dark pane in a wall as blue as sunlit glass is one") {
 TEST_CASE("windows: a large opening in a gable is a window, a doorway is none") {
     Sprite s(24, 24);
     s.wall(0, 0, 24, 24);
-    s.pane(3, 4, 4, 11);
-    s.pane(14, 4, 4, 12);
+    s.pane(3, 4, 4, 9);
+    s.fill(7, 5, 1, 9, 0, 4, 4);  // slanting: 45 pixels in all
+    s.pane(14, 4, 4, 11);
     std::uint16_t count = 0;
     const auto ids = render::find_windows(s.rgba, s.width, s.height, render::WindowRules{}, count);
     CHECK(count == 1);
