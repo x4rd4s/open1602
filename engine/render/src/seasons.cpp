@@ -825,6 +825,37 @@ bool snowy(std::span<const std::uint8_t> rgba, std::size_t p) noexcept {
     return rgba[p * 4 + 3] != 0 && c.v >= 0.6F && c.s <= 0.15F && c.h >= 190.0F && c.h <= 230.0F;
 }
 
+/// How much of each pixel of `ground` (drawn, 0 .. 1) lies under the meadow's snow: the shaded grass
+/// the seasons leave green and the dark pixels among it. A wall's few greenish pixels stay.
+std::vector<float> shaded_grass(std::vector<float> ground, std::span<const std::uint8_t> rgba, std::uint32_t width,
+                                std::uint32_t height) {
+    std::vector<Hsv> colour(ground.size());
+    std::vector<float> green(ground.size(), 0.0F);
+    std::vector<float> sure(ground.size(), 0.0F);
+    for (std::size_t p = 0; p < ground.size(); ++p) {
+        const Hsv c = to_hsv({rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], 255});
+        const bool drawn = ground[p] >= 0.25F && rgba[p * 4 + 3] != 0;
+        const bool lush = c.h >= 85.0F && c.h <= 170.0F && c.s >= 0.45F && c.v >= 0.15F;
+        const bool dull = c.h >= 65.0F && c.h <= 170.0F && c.s >= 0.3F && c.v <= 0.5F;
+        green[p] = drawn && (lush || dull) ? 1.0F : 0.0F;
+        sure[p] = drawn && lush ? 1.0F : 0.0F;
+        colour[p] = c;
+    }
+    const std::vector<float> near = around(green, rgba, width, height, 2U);
+    for (std::size_t p = 0; p < ground.size(); ++p) {
+        const Hsv& c = colour[p];
+        const bool wood = c.h <= 45.0F && c.s >= 0.4F && c.v >= 0.3F;
+        const bool grass = green[p] > 0.0F || (ground[p] >= 0.25F && c.v <= 0.45F && !wood);
+        ground[p] = std::max(sure[p], grass ? std::clamp((near[p] - 0.1F) / 0.15F, 0.0F, 1.0F) : 0.0F);
+    }
+    return ground;
+}
+
+/// The meadow's snow in the shade: bluish as in the light, whatever ground lies under it, and little darker.
+Hsv shaded_snow(const Hsv& c) noexcept {
+    return Hsv{210.0F, 0.11F, 0.65F + 0.28F * c.v};
+}
+
 /// The colour of a roof's pixel under snow `thick` (0 .. 1), its light and shade kept.
 assets::Rgba under_snow(assets::Rgba c, float thick) noexcept {
     return mix_rgb(c, to_rgba(snow(Hsv{0.0F, 0.0F, to_hsv(c).v}), 255), 0.9F * thick);
@@ -1035,14 +1066,13 @@ std::vector<std::vector<std::uint8_t>> SeasonSource::snow_picture(std::size_t p)
     // frame, what moves before the roof (a mill's sails and their shadow) would leave holes in it.
     const std::vector<std::uint8_t> still = frames > 1 ? still_picture(shown) : shown.front();
     const std::uint32_t first = picture.front().sprite;
-    std::vector<float> thick =
+    const std::vector<float> thick =
         drawn.empty() ? roof_snow(still, width, height, m_zoom, first < m_walls.size() && m_walls[first], foot)
-                      : snow_cover(drawn, min_x, min_y, width, height, m_zoom);
-    for (std::size_t q = 0; !drawn.empty() && q < n; ++q) {
-        if (thick[q] > 0.0F && snowy(still, q)) {
-            thick[q] = 0.0F;  // grass under snow already: twice as white it would rim the shade beside it
-        }
-    }
+                      : snow_cover(drawn, SnowShape::Kind::Area, min_x, min_y, width, height, m_zoom);
+    const std::vector<float> ground =
+        drawn.empty() ? std::vector<float>(n, 0.0F)
+                      : shaded_grass(snow_cover(drawn, SnowShape::Kind::Ground, min_x, min_y, width, height, m_zoom),
+                                     still, width, height);
     for (std::uint32_t f = 0; f < frames; ++f) {
         const std::vector<bool> before =
             frames > 1 ? moving_pixels(shown[f], still, width, height) : std::vector<bool>(n);
@@ -1053,7 +1083,7 @@ std::vector<std::vector<std::uint8_t>> SeasonSource::snow_picture(std::size_t p)
             }
             // Grass in a passing shadow, too dark for colour_grass: the still picture knows its snow.
             const bool shaded = frames > 1 && snowy(still, q) && !snowy(shown[f], q);
-            if (!shaded && (thick[q] == 0.0F || before[q])) {
+            if (!shaded && ((thick[q] == 0.0F && ground[q] == 0.0F) || before[q])) {
                 continue;
             }
             const auto k = static_cast<std::size_t>(owner[f][q]);
@@ -1065,7 +1095,8 @@ std::vector<std::vector<std::uint8_t>> SeasonSource::snow_picture(std::size_t p)
                 std::copy_n(&plain[k][to], 3, &out[k][to]);
                 continue;
             }
-            const assets::Rgba bare{out[k][to], out[k][to + 1], out[k][to + 2], 255};
+            const assets::Rgba grass{out[k][to], out[k][to + 1], out[k][to + 2], 255};
+            const assets::Rgba bare = mix_rgb(grass, to_rgba(shaded_snow(to_hsv(grass)), 255), ground[q]);
             const assets::Rgba c = shaded ? season_colour(bare, Season::Winter) : under_snow(bare, thick[q]);
             out[k][to] = c.r;
             out[k][to + 1] = c.g;

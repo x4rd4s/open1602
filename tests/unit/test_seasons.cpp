@@ -1041,9 +1041,35 @@ TEST_CASE("seasons: the natives' and the pirates' buildings have snow drawn in e
     CHECK(!pictures[4].snow.empty());
 }
 
+TEST_CASE("seasons: drawn snow slides off the eaves unevenly, the same at each zoom level") {
+    using Kind = render::SnowShape::Kind;
+    static constexpr std::array<render::SnowShape, 1> kSlope{
+        {{1, 0, Kind::Area, {{0, 0}, {64, 0}, {64, 32}, {0, 32}}}}};
+    const auto eaves = [&](std::uint32_t zoom) {  // how far down the snow reaches in each column
+        const std::uint32_t side = 64U >> zoom;
+        const auto cover = render::snow_cover(kSlope, Kind::Area, 0, 0, side, side, zoom);
+        std::vector<float> depth(side, 0.0F);
+        for (std::size_t p = 0; p < cover.size(); ++p) {
+            depth[p % side] += cover[p] * static_cast<float>(1U << zoom);
+        }
+        return depth;
+    };
+    const auto large = eaves(0);
+    CHECK(std::ranges::max(large) <= 32.0F);
+    const float least = std::ranges::min(std::span(large).subspan(8, 48));  // the steep edges melt too
+    CHECK(least >= 20.0F);
+    CHECK(std::ranges::max(large) - least >= 3.0F);
+    const auto small = eaves(1);
+    for (std::size_t x = 4; x + 4 < small.size(); ++x) {
+        CHECK(std::abs(small[x] - 0.5F * (large[2 * x] + large[2 * x + 1])) < 2.5F);
+    }
+    CHECK(std::ranges::count(render::snow_cover(kSlope, Kind::Ground, 0, 0, 64, 64, 0), 0.0F) == 64 * 64);
+}
+
 TEST_CASE("seasons: drawn snow lies where it is drawn, bare stays as in summer, at each zoom level") {
     // One tile of clay with a patch of the meadow's green in its wall; sprite 1 is that meadow.
     static constexpr assets::Rgba kClay{190, 160, 100, 255};
+    static constexpr assets::Rgba kShadow{18, 40, 8, 255};  // the grass in the hut's shadow, right in front
     class Hut final : public render::SpriteSource {
     public:
         explicit Hut(std::uint32_t zoom) : m_side(64U >> zoom) {}
@@ -1054,7 +1080,8 @@ TEST_CASE("seasons: drawn snow lies where it is drawn, bare stays as in summer, 
         bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
             rgba.clear();
             for (std::uint32_t p = 0; p < m_side * m_side; ++p) {
-                const assets::Rgba c = i == 1 || p / m_side >= m_side * 3 / 4 ? kGrass : kClay;
+                const bool shade = i == 0 && p % m_side * 4 / m_side == 2;
+                const assets::Rgba c = i == 1 || p / m_side >= m_side * 3 / 4 ? (shade ? kShadow : kGrass) : kClay;
                 rgba.insert(rgba.end(), {c.r, c.g, c.b, c.a});
             }
             return true;
@@ -1065,7 +1092,8 @@ TEST_CASE("seasons: drawn snow lies where it is drawn, bare stays as in summer, 
     };
     // The sprite's upper left pixel is (0, -33): its foot lies on the tile's lower edge.
     using Kind = render::SnowShape::Kind;
-    static constexpr std::array<render::SnowShape, 4> kSnow{{
+    static constexpr std::array<render::SnowShape, 5> kSnow{{
+        {1, 0, Kind::Ground, {{0, -33}, {64, -33}, {64, 31}, {0, 31}}},
         {1, 0, Kind::Area, {{0, -33}, {64, -33}, {64, -13}, {0, -13}}},
         {1, 0, Kind::Bare, {{40, -33}, {64, -33}, {64, -13}, {40, -13}}},
         {1, 0, Kind::Bare, {{0, 0}, {32, 0}, {32, 31}, {0, 31}}},
@@ -1087,6 +1115,7 @@ TEST_CASE("seasons: drawn snow lies where it is drawn, bare stays as in summer, 
         CHECK(at(20, 33).b > 180);        // the top of the edge
         CHECK(same(at(20, 42), kClay));   // the wall under it
         CHECK(same(at(10, 56), kGrass));  // green, drawn bare
+        CHECK(at(40, 56).b > 140);        // the shaded grass
         CHECK(at(50, 56).b > 180);        // the grass beside it
     }
 }

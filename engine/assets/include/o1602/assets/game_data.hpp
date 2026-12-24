@@ -458,6 +458,20 @@ inline constexpr std::array<std::uint32_t, 4> kKontors{kKontor1, 22103, 22105, 2
 }
 inline constexpr std::uint32_t kShipyardBig = 22111;
 inline constexpr std::uint32_t kShipyardSmall = 22115;
+/// The natives' buildings of the two looks, clay houses and thatched huts: the chief's, two others
+/// with a second record each that looks the same, and the ruin.
+inline constexpr std::uint32_t kClayChief = 22201;
+inline constexpr std::uint32_t kClayTower = 22202;
+inline constexpr std::uint32_t kClayHouses = 22203;
+inline constexpr std::uint32_t kClayTowerAlt = 22204;
+inline constexpr std::uint32_t kClayHousesAlt = 22205;
+inline constexpr std::uint32_t kClayRuin = 22210;
+inline constexpr std::uint32_t kThatchChief = 22231;
+inline constexpr std::uint32_t kThatchHuts = 22232;
+inline constexpr std::uint32_t kThatchPen = 22233;
+inline constexpr std::uint32_t kThatchHutsAlt = 22234;
+inline constexpr std::uint32_t kThatchPenAlt = 22235;
+inline constexpr std::uint32_t kThatchRuin = 22240;
 inline constexpr std::uint32_t kPirateKontor = 22221;
 inline constexpr std::uint32_t kPirateHouse1 = 22222;
 inline constexpr std::uint32_t kPirateHouse2 = 22223;

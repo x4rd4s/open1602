@@ -19,9 +19,10 @@ namespace o1602::render {
 /// largest zoom level, counted from the upper left corner of the diamond of the building's back tile.
 struct SnowShape {
     enum class Kind : std::uint8_t {
-        Area,  ///< snow all over the outline: a roof
-        Bare,  ///< none inside the outline, nor of the shapes before it: what stands before a roof, a mossy wall
-        Edge,  ///< snow along the line, `depth` pixels deep: the top of a wall, a beam, a stake
+        Ground,  ///< the grass inside the outline, in shade too: under snow like the meadow's
+        Area,    ///< snow all over the outline: a roof
+        Bare,    ///< none inside the outline, nor of the shapes before it: what stands before a roof, a mossy wall
+        Edge,    ///< snow along the line, `depth` pixels deep: the top of a wall, a beam, a stake
     };
     struct Point {
         std::int16_t x = 0;
@@ -45,9 +46,11 @@ struct SnowShape {
 /// The snow drawn on the building with this id in `rotation`; empty: none drawn.
 [[nodiscard]] std::span<const SnowShape> drawn_snow(std::uint32_t building, std::uint32_t rotation) noexcept;
 
-/// How thick the snow of `shapes` lies on each pixel, 0 .. 1 (soft at its edges; -1: bare), of a picture of
+/// How thick the snow of `shapes` lies on each pixel, 0 .. 1 (soft and uneven at its edges; -1: bare), either
+/// that on the ground (`kind` Ground: the outlines alone) or that on the building, of a picture of
 /// `width` x `height` at zoom level `zoom` whose upper left pixel is (left, top) from the points' origin.
-[[nodiscard]] std::vector<float> snow_cover(std::span<const SnowShape> shapes, std::int32_t left, std::int32_t top,
-                                            std::uint32_t width, std::uint32_t height, std::uint32_t zoom);
+[[nodiscard]] std::vector<float> snow_cover(std::span<const SnowShape> shapes, SnowShape::Kind kind, std::int32_t left,
+                                            std::int32_t top, std::uint32_t width, std::uint32_t height,
+                                            std::uint32_t zoom);
 
 }  // namespace o1602::render
