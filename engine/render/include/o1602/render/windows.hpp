@@ -28,11 +28,14 @@ struct WindowRules {
     float min_wall_share = 0.75F;       ///< and most of the pixels around it are wall, not more glass or shadow
     float max_black_value = 0.035F;     ///< the black core of dark glass (HSV value)
     std::uint32_t min_black = 4;        ///< dark glass has this many core pixels: slate gaps are dark grey-blue
-    /// Dark glass with less wall around it than this share is mostly black core (min_black_share): the
-    /// dark gaps at the edges of roofs and gables are partly grey. 0: no such check (dark_glass_rules).
-    float full_wall_share = 0.0F;
+    /// Dark glass of up to max_gap_area pixels with less wall around it than this share is mostly black
+    /// core (min_black_share): the dark gaps at the edges of roofs and gables are partly grey. Larger
+    /// glass is a window half in the shade.
+    float full_wall_share = 0.96F;
     float min_black_share = 0.8F;
-    std::uint32_t min_area = 4;  ///< pixels of one pane
+    std::uint32_t max_gap_area = 12;
+    std::uint32_t min_area = 4;       ///< pixels of one pane
+    std::uint32_t min_dark_area = 6;  ///< of dark glass: a chimney's mouth is smaller
     std::uint32_t max_area = 40;
     std::uint32_t min_side = 2;   ///< its width and height at least
     std::uint32_t max_side = 12;  ///< and at most
@@ -74,7 +77,7 @@ using RestFrames = std::unordered_map<std::uint32_t, std::uint32_t>;
 [[nodiscard]] RestFrames painted_light_sprites(const assets::BuildingTable& buildings);
 
 /// The rules for the dark glass sprites: no blue glass, and the many dark gaps at the edges of
-/// their roofs and gables (the workshops') are no windows.
+/// their roofs and gables (the workshops') are no windows, whatever their size.
 [[nodiscard]] WindowRules dark_glass_rules(WindowRules rules) noexcept;
 
 /// Where the lit windows of a terrain sprite lie in the atlas: the first of its kWindowVariants

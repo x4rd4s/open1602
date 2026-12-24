@@ -123,8 +123,8 @@ TEST_CASE("windows: the dark glass rules take no half grey gap at a roof's edge,
     Sprite s(24, 16);
     s.wall(0, 0, 24, 16);
     s.pane(3, 6, 2, 3);               // a window: black, in the wall
-    s.pane(10, 5, 3, 2);              // a gap: half black ...
-    s.fill(10, 7, 3, 2, 18, 18, 18);  // ... half dark grey
+    s.pane(10, 5, 3, 2);              // a large gap: partly black ...
+    s.fill(10, 7, 3, 3, 18, 18, 18);  // ... mostly dark grey
     s.fill(9, 6, 1, 2, 21, 15, 10);   // and beside it dark wood, no wall
     std::uint16_t count = 0;
     const auto all = render::find_windows(s.rgba, s.width, s.height, render::WindowRules{}, count);
@@ -135,6 +135,23 @@ TEST_CASE("windows: the dark glass rules take no half grey gap at a roof's edge,
     CHECK(s.at(ids, 3, 6) == 1);
     CHECK(s.at(ids, 11, 5) == 0);
     CHECK(!render::dark_glass_rules({}).blue_glass);
+}
+
+TEST_CASE("windows: a small half grey gap in a roof and a chimney's small mouth are no windows") {
+    Sprite s(24, 16);
+    s.wall(0, 0, 24, 16);
+    s.pane(3, 6, 2, 3);               // a window
+    s.pane(10, 5, 3, 2);              // a gap: half black ...
+    s.fill(10, 7, 3, 2, 18, 18, 18);  // ... half dark grey
+    s.fill(9, 6, 1, 2, 21, 15, 10);   // and beside it more shade
+    s.pane(18, 6, 2, 3);              // a chimney's mouth, its rim in one corner
+    s.wall(18, 6, 1, 1);
+    std::uint16_t count = 0;
+    const auto ids = render::find_windows(s.rgba, s.width, s.height, render::WindowRules{}, count);
+    CHECK(count == 1);
+    CHECK(s.at(ids, 3, 6) == 1);
+    CHECK(s.at(ids, 11, 5) == 0);
+    CHECK(s.at(ids, 19, 7) == 0);
 }
 
 TEST_CASE("windows: a pane cut by the sprite's edge is still one") {

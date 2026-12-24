@@ -161,8 +161,8 @@ std::vector<std::uint16_t> find_windows(std::span<const std::uint8_t> rgba, std:
         }
         glass_v /= static_cast<float>(pane.size());
         const bool sunlit = lit * 2 > pane.size();
-        if (!sunlit && black < rules.min_black) {
-            continue;  // a gap in a slate roof or a shaded corner, not glass
+        if (!sunlit && (black < rules.min_black || pane.size() < rules.min_dark_area)) {
+            continue;  // a gap in a slate roof, a shaded corner or a chimney's mouth, not glass
         }
         if (sunlit && height - 1 - y1 < rules.min_blue_below) {
             continue;  // blue paving on the ground
@@ -189,7 +189,8 @@ std::vector<std::uint16_t> find_windows(std::span<const std::uint8_t> rgba, std:
         if (around == 0 || static_cast<float>(wall) < rules.min_wall_share * static_cast<float>(around)) {
             continue;  // in a shadow or among more dark pixels: no window
         }
-        if (!sunlit && static_cast<float>(wall) < rules.full_wall_share * static_cast<float>(around) &&
+        if (!sunlit && pane.size() <= rules.max_gap_area &&
+            static_cast<float>(wall) < rules.full_wall_share * static_cast<float>(around) &&
             static_cast<float>(black) < rules.min_black_share * static_cast<float>(pane.size())) {
             continue;  // a dark gap at a roof's edge, half in the wall
         }
@@ -776,8 +777,7 @@ RestFrames painted_light_sprites(const assets::BuildingTable& buildings) {
 
 WindowRules dark_glass_rules(WindowRules rules) noexcept {
     rules.blue_glass = false;
-    rules.full_wall_share = 0.96F;
-    rules.min_area = 6;
+    rules.max_gap_area = rules.max_area;
     return rules;
 }
 
