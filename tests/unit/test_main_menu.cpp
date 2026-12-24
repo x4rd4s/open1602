@@ -313,10 +313,14 @@ TEST_CASE("main menu: the list of scenarios, a mission screen with its parts, th
     CHECK(menu.screen() == MainMenu::Screen::Host);
     CHECK(menu.back());
     CHECK(menu.screen() == MainMenu::Screen::Base);
-    // "Neues Spiel" on the end screen finds the scenario again by its name.
-    CHECK(menu.open_mission("insel"));
-    CHECK(menu.screen() == MainMenu::Screen::Mission);
-    CHECK(!menu.open_mission("Nowhere"));
+    // "Neues Spiel" on the end screen: the scenarios, even if the savegames were listed last.
+    click(menu, base_layout(), 30002);
+    click(menu, host_layout(), 31003);
+    CHECK(texts(menu) != list);
+    menu.open_scenarios();
+    CHECK(menu.screen() == MainMenu::Screen::Host);
+    CHECK(texts(menu) == list);
+    CHECK(menu.back());
     CHECK(menu.screen() == MainMenu::Screen::Base);
 }
 

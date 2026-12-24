@@ -945,6 +945,7 @@ private:
     bool m_fetching_packages = false;  ///< the game joined last was asked for its packages
     bool m_migrating = false;          ///< following a successor, its game not here yet
     std::string m_successor_name;      ///< the one followed
+    bool m_left_multiplayer = false;   ///< the end screen shows a multiplayer game whose session was left
     /// The local player's commands: to m_state's simulation, or to m_session while there is one.
     CommandSink m_command_sink;
     std::unique_ptr<net::LanBrowser> m_lan_browser;  ///< while the multiplayer menu looks for games

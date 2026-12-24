@@ -3278,6 +3278,7 @@ void MapViewer::apply_hud(const Hud::Action& action) {
                 }
                 // Leaving a multiplayer game leaves its session: the others go on without us (or
                 // learn that the host left), and the menu can open or join the next one.
+                const bool multiplayer = m_session != nullptr;
                 end_session();
                 // The game's voice messages end with it, not in the main menu.
                 if (m_sound) {
@@ -3289,6 +3290,7 @@ void MapViewer::apply_hud(const Hud::Action& action) {
                         m_hud->open_menu();  // the tutorial has no score sheet
                     } else {
                         show_end_screen(local_outcome(), false, m_local_player == sim::kNoPlayer);
+                        m_left_multiplayer = multiplayer;
                     }
                 } else {
                     m_running = false;
@@ -4711,6 +4713,7 @@ void MapViewer::apply_menu() {
     if (m_hud && m_hud->end_screen_active()) {
         if (const auto choice = m_hud->take_end_choice()) {
             m_hud->close_end_screen(*choice);
+            const bool multiplayer = std::exchange(m_left_multiplayer, false) || m_session != nullptr;
             // A test game of the editor's map ends back in the editor, as its quit key does.
             if (*choice != EndScreen::Choice::Resume && m_test_play && m_test_play->running) {
                 editor_end_test_play();
@@ -4724,10 +4727,13 @@ void MapViewer::apply_menu() {
             if (*choice != EndScreen::Choice::Resume && m_sound) {
                 m_sound->stop_voices();
             }
-            // "Neues Spiel": the mission screen of the same scenario alone, the main menu with
-            // several players.
-            if (*choice == EndScreen::Choice::NewGame && humans() == 1 && m_hud->menu() != nullptr) {
-                m_hud->menu()->open_mission(sim::game_identity(m_state->world).name);
+            // "Neues Spiel": where the next game of the same kind is chosen.
+            if (*choice == EndScreen::Choice::NewGame && m_hud->menu() != nullptr) {
+                if (multiplayer) {
+                    open_multiplayer_menu();
+                } else {
+                    m_hud->menu()->open_scenarios();
+                }
             }
         }
         return;

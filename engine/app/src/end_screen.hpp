@@ -34,7 +34,7 @@ public:
     /// What the player chose.
     enum class Choice : std::uint8_t {
         MainMenu,  ///< "Hauptmenü"
-        NewGame,   ///< "Neues Spiel": the same scenario's mission screen (single player)
+        NewGame,   ///< "Neues Spiel": the scenario list, or the multiplayer menu
         Resume,    ///< Escape: back to the game (the sheet while it runs; Open1602 after a win)
     };
 

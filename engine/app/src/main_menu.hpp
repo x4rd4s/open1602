@@ -248,9 +248,9 @@ public:
     void set_tutorial_chapter(std::uint8_t chapter) noexcept { m_tutorial_chapter = chapter; }
     /// The file of a chapter of the tutorial, empty if there is none.
     [[nodiscard]] std::filesystem::path tutorial_file(std::uint8_t chapter);
-    /// "Neues Spiel" on the end screen: the mission screen of the scenario called `name`
-    /// (Windows-1252), else the main menu. True if the scenario was found.
-    bool open_mission(std::string_view name);
+    /// "Neues Spiel" on the end screen: the single player screen with the list of scenarios (the
+    /// main menu if the installation lacks its layout).
+    void open_scenarios();
 
     /// The screen's gadgets, relative to the full screen region.
     [[nodiscard]] std::vector<ui::DrawItem> draw(const std::array<const ui::Font*, ui::kFontSlots>& fonts);

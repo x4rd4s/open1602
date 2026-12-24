@@ -212,7 +212,8 @@ the end screen after victory or defeat as in the original (ENDE.GAD; after a vic
 on with the game, which the original ends, with a hint over the buttons; with more players than its
 four coats of arms, or players in further colours, these become a strip of all players in the order
 of their points, with the rank under each, the scroll arrows of TRANSFER.GAD on both sides and the
-shown player's rank under the name; Left and Right go through the players). Buildings are picked by
+shown player's rank under the name; Left and Right go through the players; "Neues Spiel" leads to
+the scenario list, after a multiplayer game to the multiplayer menu). Buildings are picked by
 their pictures as the units are (2026-10-22): a click on any visible pixel of a building selects it,
 also where the picture reaches over the tiles behind it, and the front-most picture wins, a building
 in front of a unit included (`render::tiles_at_pixel`). Pictures that cannot be selected (ground,

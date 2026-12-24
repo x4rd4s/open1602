@@ -846,22 +846,17 @@ std::filesystem::path MainMenu::tutorial_file(std::uint8_t chapter) {
     return {};
 }
 
-bool MainMenu::open_mission(std::string_view name) {
+void MainMenu::open_scenarios() {
     open();
-    if (!m_host || !m_mission || name.empty()) {
-        return false;
+    if (!m_host) {
+        return;
     }
     load_scenarios();
-    for (std::size_t i = 0; i < m_scenarios.size(); ++i) {
-        const MenuScenario& s = m_scenarios[i];
-        if (!s.separator &&
-            (lower(s.name) == lower(name) || lower(annokit::core::path_to_utf8(s.base)) == lower(name))) {
-            select_scenario(i);
-            m_screen = Screen::Mission;
-            return true;
-        }
-    }
-    return false;
+    m_mode = ListMode::New;
+    m_first = 0;
+    m_host->set_selected(kNewGame, true);
+    m_host->set_selected(kLoadGame, false);
+    m_screen = Screen::Host;
 }
 
 void MainMenu::select_scenario(std::size_t index) {
