@@ -341,21 +341,21 @@ std::vector<std::pair<std::uint32_t, std::uint32_t>> road_sprites(const assets::
 std::vector<std::pair<std::uint32_t, std::uint32_t>> wall_sprites(const assets::BuildingTable& buildings) {
     namespace kind = assets::kind;
     return building_sprite_ranges(buildings, [](const assets::BuildingType& b) {
-        return (b.kind >= kind::kGate && b.kind <= kind::kTowerBeach) || b.kind == kind::kBridge || b.native;
+        return (b.kind >= kind::kGate && b.kind <= kind::kTowerBeach) || b.kind == kind::kBridge;
     });
 }
 
-std::vector<std::vector<TileSprite>> building_pictures(const assets::BuildingTable& buildings) {
-    std::vector<std::vector<TileSprite>> out;
+std::vector<BuildingPicture> building_pictures(const assets::BuildingTable& buildings) {
+    std::vector<BuildingPicture> out;
     std::vector<std::uint32_t> firsts;  // several ids share their pictures
     for (const assets::BuildingType& b : buildings.types()) {
-        if (b.tile_count() < 2) {
-            continue;
-        }
         const std::uint32_t rotations = b.rotate > 0 ? 4 : 1;
         const std::uint32_t frames = std::max(b.anim_count, 1U);
         for (std::uint32_t r = 0; r < rotations; ++r) {
-            std::vector<TileSprite> picture;
+            BuildingPicture picture{.sprites = {}, .snow = drawn_snow(b.id, r)};
+            if (b.tile_count() < 2 && picture.snow.empty()) {
+                continue;
+            }
             for (std::uint32_t f = 0; f < frames; ++f) {
                 const std::uint32_t first = b.gfx + r * b.rotate + (b.anim_count > 1 ? f * b.anim_add : 0);
                 if (std::find(firsts.begin(), firsts.end(), first) != firsts.end()) {
@@ -365,10 +365,10 @@ std::vector<std::vector<TileSprite>> building_pictures(const assets::BuildingTab
                 // As the map lays the building out: the sprite of rotation r on the tiles of rotation r.
                 sim::for_each_footprint(b, 0, 0, static_cast<std::uint8_t>(r),
                                         [&](std::int32_t x, std::int32_t y, std::uint32_t k) {
-                                            picture.push_back(TileSprite{first + k, x, y, f});
+                                            picture.sprites.push_back(TileSprite{first + k, x, y, f});
                                         });
             }
-            if (!picture.empty()) {
+            if (!picture.sprites.empty()) {
                 out.push_back(std::move(picture));
             }
         }
@@ -848,7 +848,7 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
 SeasonSource::SeasonSource(const SpriteSource& source, Season season, std::vector<bool> nature,
                            const std::vector<bool>& ground, std::vector<bool> forest, std::uint32_t zoom,
                            std::vector<bool> bare, std::vector<bool> walls, std::vector<std::uint8_t> tones,
-                           std::vector<std::vector<TileSprite>> pictures)
+                           std::vector<BuildingPicture> pictures)
     : m_source(source),
       m_season(season),
       m_zoom(zoom),
@@ -862,15 +862,15 @@ SeasonSource::SeasonSource(const SpriteSource& source, Season season, std::vecto
     const auto flag = [](const std::vector<bool>& f, std::uint32_t i) { return i < f.size() && f[i]; };
     if (season == Season::Winter) {
         m_picture_of.assign(source.count(), -1);
-        for (std::vector<TileSprite>& picture : pictures) {
+        for (BuildingPicture& picture : pictures) {
             const bool takes =
-                !picture.empty() && std::all_of(picture.begin(), picture.end(), [&](const TileSprite& t) {
+                !picture.sprites.empty() && std::ranges::all_of(picture.sprites, [&](const TileSprite& t) {
                     return t.sprite < source.count() && !flag(m_nature, t.sprite) && !flag(m_bare, t.sprite);
                 });
             if (!takes) {
                 continue;
             }
-            for (const TileSprite& t : picture) {
+            for (const TileSprite& t : picture.sprites) {
                 m_picture_of[t.sprite] = static_cast<std::int32_t>(m_pictures.size());
             }
             m_pictures.push_back(std::move(picture));
@@ -925,7 +925,7 @@ bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) cons
         lock.lock();
         bool found = false;
         for (std::size_t k = 0; k < made.size(); ++k) {
-            const std::uint32_t sprite = m_pictures[p][k].sprite;
+            const std::uint32_t sprite = m_pictures[p].sprites[k].sprite;
             if (sprite == i) {
                 rgba = std::move(made[k]);
                 found = !rgba.empty();
@@ -955,8 +955,10 @@ bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) cons
 }
 
 std::vector<std::vector<std::uint8_t>> SeasonSource::snow_picture(std::size_t p) const {
-    const std::vector<TileSprite>& picture = m_pictures[p];
+    const std::vector<TileSprite>& picture = m_pictures[p].sprites;
+    const std::span<const SnowShape> drawn = m_pictures[p].snow;
     std::vector<std::vector<std::uint8_t>> out(picture.size());
+    std::vector<std::vector<std::uint8_t>> plain(picture.size());  // before its grass was coloured
     // Each sprite where the map draws it: its left edge at its tile's, its foot at the tile's bottom.
     const auto tw = static_cast<std::int32_t>(64U >> std::min(m_zoom, 2U));
     const std::int32_t th = tw / 2;
@@ -979,6 +981,7 @@ std::vector<std::vector<std::uint8_t>> SeasonSource::snow_picture(std::size_t p)
             out[k].clear();
             continue;
         }
+        plain[k] = out[k];
         colour_grass(t.sprite, out[k]);
         at.left = (t.x - t.y) * (tw / 2);
         at.top = (t.x + t.y) * (th / 2) + th - 1 - static_cast<std::int32_t>(at.height);
@@ -1032,8 +1035,14 @@ std::vector<std::vector<std::uint8_t>> SeasonSource::snow_picture(std::size_t p)
     // frame, what moves before the roof (a mill's sails and their shadow) would leave holes in it.
     const std::vector<std::uint8_t> still = frames > 1 ? still_picture(shown) : shown.front();
     const std::uint32_t first = picture.front().sprite;
-    const std::vector<float> thick =
-        roof_snow(still, width, height, m_zoom, first < m_walls.size() && m_walls[first], foot);
+    std::vector<float> thick =
+        drawn.empty() ? roof_snow(still, width, height, m_zoom, first < m_walls.size() && m_walls[first], foot)
+                      : snow_cover(drawn, min_x, min_y, width, height, m_zoom);
+    for (std::size_t q = 0; !drawn.empty() && q < n; ++q) {
+        if (thick[q] > 0.0F && snowy(still, q)) {
+            thick[q] = 0.0F;  // grass under snow already: twice as white it would rim the shade beside it
+        }
+    }
     for (std::uint32_t f = 0; f < frames; ++f) {
         const std::vector<bool> before =
             frames > 1 ? moving_pixels(shown[f], still, width, height) : std::vector<bool>(n);
@@ -1044,7 +1053,7 @@ std::vector<std::vector<std::uint8_t>> SeasonSource::snow_picture(std::size_t p)
             }
             // Grass in a passing shadow, too dark for colour_grass: the still picture knows its snow.
             const bool shaded = frames > 1 && snowy(still, q) && !snowy(shown[f], q);
-            if (!shaded && (thick[q] <= 0.0F || before[q])) {
+            if (!shaded && (thick[q] == 0.0F || before[q])) {
                 continue;
             }
             const auto k = static_cast<std::size_t>(owner[f][q]);
@@ -1052,6 +1061,10 @@ std::vector<std::vector<std::uint8_t>> SeasonSource::snow_picture(std::size_t p)
             const std::size_t x = q % width - static_cast<std::size_t>(at.left - min_x);
             const std::size_t y = q / width - static_cast<std::size_t>(at.top - min_y);
             const std::size_t to = (y * at.width + x) * 4;
+            if (thick[q] < 0.0F) {  // drawn bare
+                std::copy_n(&plain[k][to], 3, &out[k][to]);
+                continue;
+            }
             const assets::Rgba bare{out[k][to], out[k][to + 1], out[k][to + 2], 255};
             const assets::Rgba c = shaded ? season_colour(bare, Season::Winter) : under_snow(bare, thick[q]);
             out[k][to] = c.r;

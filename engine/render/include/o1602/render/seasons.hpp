@@ -20,6 +20,7 @@
 
 #include "o1602/assets/building_table.hpp"
 #include "o1602/assets/palette.hpp"
+#include "o1602/render/drawn_snow.hpp"
 #include "o1602/render/island_renderer.hpp"
 #include "o1602/render/sprite_source.hpp"
 
@@ -89,9 +90,8 @@ enum class LeafTone : std::uint8_t { Green, Golden, Red, Brown, Yellow };
 /// kerbs share the colours of slate), only their verges' grass turns white.
 [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> road_sprites(const assets::BuildingTable& buildings);
 
-/// The walls', palisades', gates', towers', bridges' and the natives' sprites, in ranges like
-/// nature_sprites: the faces of their stakes and planks share the colours of shingles, so snow lies
-/// only on their tops.
+/// The walls', palisades', gates', towers' and bridges' sprites, in ranges like nature_sprites: the
+/// faces of their stakes and planks share the colours of shingles, so snow lies only on their tops.
 [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> wall_sprites(const assets::BuildingTable& buildings);
 
 /// A sprite of a building of several tiles and the tile it lies on, counted from the building's
@@ -103,10 +103,16 @@ struct TileSprite {
     std::uint32_t frame = 0;  ///< of the building's animation
 };
 
-/// The pictures of the buildings of several tiles, one for each rotation, each its tiles' sprites in
-/// all frames of its animation. Their snow is found in the whole picture at once (SeasonSource), so
-/// it does not end at the edges of the tiles' sprites and lies alike in every frame.
-[[nodiscard]] std::vector<std::vector<TileSprite>> building_pictures(const assets::BuildingTable& buildings);
+/// A building's picture in one rotation: its tiles' sprites in all frames of its animation. Its snow
+/// is laid on the whole picture at once (SeasonSource), so it does not end at the edges of the
+/// tiles' sprites and lies alike in every frame.
+struct BuildingPicture {
+    std::vector<TileSprite> sprites;
+    std::span<const SnowShape> snow{};  ///< drawn by hand (drawn_snow); empty: found in the picture (snow_on_roofs)
+};
+
+/// The pictures of the buildings of several tiles and of those with snow drawn by hand.
+[[nodiscard]] std::vector<BuildingPicture> building_pictures(const assets::BuildingTable& buildings);
 
 /// Snow on the roofs of a building's RGBA sprite (`width` x `height`, alpha 0 or 255) of zoom level
 /// `zoom` (0: the largest pictures), for winter: found in the sprite itself, as the windows are.
@@ -131,14 +137,14 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
 /// winter the other sprites get snow on their roofs (snow_on_roofs) for zoom level `zoom`, but
 /// not those of `bare`: the docks (dock_sprites; theirs is in pictures of their own,
 /// DockSnowSource) and the roads (road_sprites); the walls (`walls`, wall_sprites) only on top. The
-/// sprites of a building of several tiles (`pictures`, building_pictures) get theirs together. Safe
+/// sprites of a building's picture (`pictures`, building_pictures) get theirs together. Safe
 /// to read from several threads at once.
 class SeasonSource final : public SpriteSource {
 public:
     SeasonSource(const SpriteSource& source, Season season, std::vector<bool> nature,
                  const std::vector<bool>& ground = {}, std::vector<bool> forest = {}, std::uint32_t zoom = 0,
                  std::vector<bool> bare = {}, std::vector<bool> walls = {}, std::vector<std::uint8_t> tones = {},
-                 std::vector<std::vector<TileSprite>> pictures = {});
+                 std::vector<BuildingPicture> pictures = {});
     [[nodiscard]] std::uint32_t count() const override { return m_source.count(); }
     void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override {
         m_source.size(i, width, height);
@@ -160,11 +166,11 @@ private:
     std::vector<bool> m_ground;
     std::vector<bool> m_bare;
     std::vector<bool> m_walls;
-    std::vector<std::uint8_t> m_tones;                ///< autumn_tree_tones
-    std::vector<std::uint32_t> m_grass;               ///< the ground's grass colours (rgb_key), sorted
-    std::vector<std::uint32_t> m_dark_grass;          ///< its dark greens (rgb_key), sorted
-    std::vector<std::vector<TileSprite>> m_pictures;  ///< those that take snow
-    std::vector<std::int32_t> m_picture_of;           ///< per sprite: its picture, -1 none
+    std::vector<std::uint8_t> m_tones;        ///< autumn_tree_tones
+    std::vector<std::uint32_t> m_grass;       ///< the ground's grass colours (rgb_key), sorted
+    std::vector<std::uint32_t> m_dark_grass;  ///< its dark greens (rgb_key), sorted
+    std::vector<BuildingPicture> m_pictures;  ///< those that take snow
+    std::vector<std::int32_t> m_picture_of;   ///< per sprite: its picture, -1 none
     // The sprites of a picture are made together: the others wait in m_made for their turn.
     mutable std::mutex m_mutex;
     mutable std::condition_variable m_picture_done;

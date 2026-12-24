@@ -2,6 +2,7 @@
 // Seasons over the map (render::season_at, season_colour, SeasonSource, SeasonSprites).
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <span>
 #include <string>
@@ -946,7 +947,7 @@ TEST_CASE("seasons: a building of two tiles takes its snow as a whole, not cut a
     std::vector<std::uint8_t> apart;
     REQUIRE(render::SeasonSource(source, render::Season::Winter, none, none).pixels(1, apart));
     CHECK(apart[at(40, 5)] == 60);  // alone: no sky over the second sprite, no snow
-    const std::vector<std::vector<render::TileSprite>> pictures{{{0, 0, 0}, {1, 1, 0}}};
+    const std::vector<render::BuildingPicture> pictures{{.sprites = {{0, 0, 0}, {1, 1, 0}}}};
     const render::SeasonSource together(source, render::Season::Winter, none, none, {}, 0, {}, {}, {}, pictures);
     std::vector<std::uint8_t> first;
     std::vector<std::uint8_t> second;
@@ -992,8 +993,8 @@ TEST_CASE("seasons: the snow on an animated building's roof stays when something
     };
     const Mill source;
     const std::vector<bool> none(5, false);
-    const std::vector<std::vector<render::TileSprite>> pictures{
-        {{0, 0, 0, 0}, {1, 0, 0, 1}, {2, 0, 0, 2}, {3, 0, 0, 3}, {4, 0, 0, 4}}};
+    const std::vector<render::BuildingPicture> pictures{
+        {.sprites = {{0, 0, 0, 0}, {1, 0, 0, 1}, {2, 0, 0, 2}, {3, 0, 0, 3}, {4, 0, 0, 4}}}};
     const render::SeasonSource winter(source, render::Season::Winter, none, none, {}, 0, {}, {}, {}, pictures);
     for (std::uint32_t i = 0; i < 5; ++i) {
         std::vector<std::uint8_t> rgba;
@@ -1007,5 +1008,85 @@ TEST_CASE("seasons: the snow on an animated building's roof stays when something
                 CHECK(rgba[p] > 140);  // the roof beside it and in its shadow under snow
             }
         }
+    }
+}
+
+TEST_CASE("seasons: the natives' and the pirates' buildings have snow drawn in every rotation") {
+    for (const std::uint32_t building : {22201U, 22202U, 22203U, 22204U, 22205U, 22210U, 22231U, 22232U, 22233U, 22234U,
+                                         22235U, 22240U, 22221U, 22222U, 22223U, 22224U}) {
+        for (std::uint32_t r = 0; r < 4; ++r) {
+            const auto shapes = render::drawn_snow(building, r);
+            CHECK(!shapes.empty());
+            CHECK(std::ranges::all_of(shapes, [&](const render::SnowShape& s) { return s.rotation == r; }));
+        }
+    }
+    CHECK(!render::drawn_snow(22241, 0).empty());  // the tower of a single tile, on land and on the beach
+    CHECK(!render::drawn_snow(22242, 0).empty());
+    CHECK(render::drawn_snow(20601, 0).empty());
+
+    const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
+    const auto table = assets::BuildingTable::from_cod(
+        assets::cod::parse("Objekt: HAUS\n"
+                           "  @Nummer: 0\n  Id: 22202\n  Gfx: 10\n  Size: 2, 2\n  Kind: 14\n  Rotate: 4\n"
+                           "  @Nummer: +1\n  Id: 22241\n  Gfx: 40\n  Size: 1, 1\n  Kind: 6\n"
+                           "  @Nummer: +1\n  Id: 20501\n  Gfx: 50\n  Size: 1, 1\n  Kind: 14\n"
+                           "EndObj\n",
+                           types));
+    REQUIRE(table.ok());
+    const auto pictures = render::building_pictures(*table);
+    REQUIRE(pictures.size() == 5);  // the house's rotations and the tower; the other tile takes its snow alone
+    CHECK(pictures[1].sprites.front().sprite == 14);
+    CHECK(pictures[1].snow.data() == render::drawn_snow(22202, 1).data());
+    CHECK(pictures[4].sprites.front().sprite == 40);
+    CHECK(!pictures[4].snow.empty());
+}
+
+TEST_CASE("seasons: drawn snow lies where it is drawn, bare stays as in summer, at each zoom level") {
+    // One tile of clay with a patch of the meadow's green in its wall; sprite 1 is that meadow.
+    static constexpr assets::Rgba kClay{190, 160, 100, 255};
+    class Hut final : public render::SpriteSource {
+    public:
+        explicit Hut(std::uint32_t zoom) : m_side(64U >> zoom) {}
+        [[nodiscard]] std::uint32_t count() const override { return 2; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override {
+            width = height = m_side;
+        }
+        bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
+            rgba.clear();
+            for (std::uint32_t p = 0; p < m_side * m_side; ++p) {
+                const assets::Rgba c = i == 1 || p / m_side >= m_side * 3 / 4 ? kGrass : kClay;
+                rgba.insert(rgba.end(), {c.r, c.g, c.b, c.a});
+            }
+            return true;
+        }
+
+    private:
+        std::uint32_t m_side;
+    };
+    // The sprite's upper left pixel is (0, -33): its foot lies on the tile's lower edge.
+    using Kind = render::SnowShape::Kind;
+    static constexpr std::array<render::SnowShape, 4> kSnow{{
+        {1, 0, Kind::Area, {{0, -33}, {64, -33}, {64, -13}, {0, -13}}},
+        {1, 0, Kind::Bare, {{40, -33}, {64, -33}, {64, -13}, {40, -13}}},
+        {1, 0, Kind::Bare, {{0, 0}, {32, 0}, {32, 31}, {0, 31}}},
+        {1, 0, Kind::Edge, {{0, -1}, {64, -1}}, 4.0F},
+    }};
+    for (std::uint32_t zoom = 0; zoom < 3; ++zoom) {
+        const Hut source(zoom);
+        const render::SeasonSource winter(source, render::Season::Winter, {}, {false, true}, {}, zoom, {}, {}, {},
+                                          {{.sprites = {{0, 0, 0}}, .snow = kSnow}});
+        std::vector<std::uint8_t> rgba;
+        REQUIRE(winter.pixels(0, rgba));
+        const auto at = [&](std::uint32_t x, std::uint32_t y) {  // in pixels of the largest zoom level
+            const std::size_t p = (std::size_t{y >> zoom} * (64U >> zoom) + (x >> zoom)) * 4;
+            return assets::Rgba{rgba[p], rgba[p + 1], rgba[p + 2], rgba[p + 3]};
+        };
+        CHECK(at(20, 10).b > 180);        // the roof
+        CHECK(same(at(50, 10), kClay));   // what stands before it
+        CHECK(same(at(20, 26), kClay));   // the wall
+        CHECK(at(20, 33).b > 180);        // the top of the edge
+        CHECK(same(at(20, 42), kClay));   // the wall under it
+        CHECK(same(at(10, 56), kGrass));  // green, drawn bare
+        CHECK(at(50, 56).b > 180);        // the grass beside it
     }
 }
