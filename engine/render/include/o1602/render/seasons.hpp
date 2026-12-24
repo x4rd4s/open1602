@@ -209,7 +209,7 @@ private:
 /// The docks of the map's commands drawn in the picture of their place (DockSnowTable).
 void dock_snow_commands(std::span<DrawCommand> map, const DockSnowTable& table);
 
-/// The southern islands in winter (Open1602): no snow lies in the tropics, so their tiles are
+/// The islands of the southern half of the map (snow_free) in winter (Open1602): no snow lies there, so their tiles are
 /// drawn from a copy of the terrain in summer's colours with winter's cold water
 /// (SouthWinterSource), which meets the sea around them without a seam.
 class SouthWinterSource final : public SpriteSource {

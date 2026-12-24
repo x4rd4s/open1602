@@ -216,6 +216,9 @@ private:
     }
     [[nodiscard]] bool fits(const Rect& r) const;
     [[nodiscard]] std::uint8_t band(const Rect& r) const;
+    /// The climate of the half of the map `r` lies in; an island of the middle band takes it unless a
+    /// start needs the other.
+    [[nodiscard]] std::uint8_t half(const Rect& r) const;
     [[nodiscard]] std::uint8_t draw_size();
     /// Shapes::Own: whether islands get their own sizes; their sides as the landscape says.
     [[nodiscard]] bool free_sizes() const noexcept { return m_s.shapes == WorldSettings::Shapes::Own; }
@@ -380,6 +383,10 @@ std::uint8_t Planner::band(const Rect& r) const {
         return 1;
     }
     return 2;
+}
+
+std::uint8_t Planner::half(const Rect& r) const {
+    return 2 * static_cast<std::uint32_t>(r.cy()) < m_s.height ? climate::kNorth : climate::kSouth;
 }
 
 std::uint8_t Planner::draw_size() {
@@ -856,9 +863,8 @@ bool Planner::place_for_climate(std::size_t start, std::uint8_t climate, bool la
 void Planner::decide_climates() {
     std::vector<bool> free(m_islands.size());
     for (std::size_t i = 0; i < m_islands.size(); ++i) {
-        const std::uint8_t b = band(m_islands[i].rect);
-        free[i] = b == kEither;
-        m_islands[i].climate = b == kEither ? static_cast<std::uint8_t>(m_random.below(climate::kCount)) : b;
+        free[i] = band(m_islands[i].rect) == kEither;
+        m_islands[i].climate = half(m_islands[i].rect);
     }
     if (m_s.starts == WorldSettings::Starts::Together) {
         return;
@@ -1202,8 +1208,7 @@ annokit::core::Result<WorldPlan> Planner::run() {
     }
     for (Planned& island : m_islands) {
         if (island.climate == kEither) {
-            const std::uint8_t b = band(island.rect);
-            island.climate = b == kEither ? static_cast<std::uint8_t>(m_random.below(climate::kCount)) : b;
+            island.climate = half(island.rect);
         }
     }
     choose_templates();

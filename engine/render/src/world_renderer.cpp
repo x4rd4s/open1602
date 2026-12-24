@@ -1653,8 +1653,7 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                 if (commands.size() == first) {
                     continue;
                 }
-                if (layers.south.count != 0 && map != nullptr &&
-                    (world.islands()[wc.island].header.climate & 1U) == assets::climate::kSouth) {
+                if (layers.south.count != 0 && map != nullptr && snow_free(world, world.islands()[wc.island])) {
                     for (std::size_t k = first; k < commands.size(); ++k) {
                         commands[k].sprite = layers.south.sprite(commands[k].sprite);
                     }

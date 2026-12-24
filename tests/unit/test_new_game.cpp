@@ -728,8 +728,9 @@ TEST_CASE("new game: an own world with six players: the plan's size and starts, 
     // And the same on every platform (golden hash, DS-2): a planned world, five computers.
     // The computers' state version 5 (the slots counted); the revised bread chain by default; the
     // military's state version 4 (the unit that goes first); up to 16 cities on an island by default (only the rules'
-    // bytes); improved computers that see only what their ships saw; the aggressor among the characters dealt.
-    test::check_golden("six players after 60 s", a.state_hash(), 0x98708e65e9cb6999ULL);
+    // bytes); improved computers that see only what their ships saw; the aggressor among the characters dealt; the
+    // planned islands north or south by the equator.
+    test::check_golden("six players after 60 s", a.state_hash(), 0x0679daa1ec4581d4ULL);
 }
 
 TEST_CASE("new game: an own world gives a package's climate its share of the islands of its like") {

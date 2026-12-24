@@ -2731,7 +2731,7 @@ void MapViewer::draw_weather() {
     const bool paused = m_state->simulation.paused();
     const std::uint64_t step = paused ? 0 : delta;
     constexpr float kChangePerSecond = 0.4F;
-    // No snow falls in the tropics: over the southern islands winter brings rain.
+    // No snow falls over the southern half of the map: winter brings rain there.
     const float tropics = snow && m_weather_cheat != WeatherCheat::Snow ? m_tropics_in_view : 0.0F;
     m_rain_shown = render::approach(m_rain_shown, snow ? strength * tropics : strength, kChangePerSecond, step);
     m_snow_shown = render::approach(m_snow_shown, snow ? strength * (1.0F - tropics) : 0.0F, kChangePerSecond, step);
@@ -2778,7 +2778,7 @@ void MapViewer::draw_weather() {
 }
 
 void MapViewer::update_tropics_in_view() {
-    // The share of the land on screen that lies on southern islands, from a coarse grid of screen
+    // The share of the land on screen that lies on snow-free islands, from a coarse grid of screen
     // points; over open sea it keeps the last land's.
     std::int32_t w = 0;
     std::int32_t h = 0;
@@ -2797,7 +2797,7 @@ void MapViewer::update_tropics_in_view() {
                 continue;  // open sea
             }
             ++land;
-            south += (m_state->world.islands()[island].header.climate & 1U) == assets::climate::kSouth ? 1 : 0;
+            south += render::snow_free(m_state->world, m_state->world.islands()[island]) ? 1 : 0;
         }
     }
     if (land > 0) {

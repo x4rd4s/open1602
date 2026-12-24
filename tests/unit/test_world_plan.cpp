@@ -161,6 +161,31 @@ TEST_CASE("world plan: the same settings and seed give the same plan, another se
     CHECK(differs);
 }
 
+TEST_CASE("world plan: the equator parts north and south, but for the islands a start needs") {
+    std::size_t wrong = 0;
+    std::size_t islands = 0;
+    for (std::uint64_t seed = 1; seed <= 30; ++seed) {
+        for (const auto starts : {sim::WorldSettings::Starts::Together, sim::WorldSettings::Starts::Spread}) {
+            sim::WorldSettings s;
+            s.starts = starts;
+            s.seed = seed;
+            auto p = sim::plan_world(s, templates());
+            REQUIRE(p.ok());
+            for (const auto& i : p->plan.islands) {
+                const Box b = box(i);
+                const bool other = (2 * (b.y + b.h / 2) < s.height) != (i.climate == assets::climate::kNorth);
+                if (starts == sim::WorldSettings::Starts::Together) {
+                    CHECK(!other);  // no start area to make fair
+                } else {
+                    wrong += other ? 1U : 0U;
+                    ++islands;
+                }
+            }
+        }
+    }
+    CHECK(wrong * 100 < islands * 22);  // drawn at random it was a quarter
+}
+
 TEST_CASE("world plan: any size from 200 to 4000 tiles and up to sim::kMaxPlayers players") {
     struct Case {
         std::uint32_t w, h;

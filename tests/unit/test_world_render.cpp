@@ -256,13 +256,14 @@ TEST_CASE("world renderer: islands replace the sea, buildings use their elevatio
     CHECK(cy == 30 * 4 + 4);
 }
 
-TEST_CASE("world renderer: in winter the southern islands are drawn from their copy of the terrain") {
+TEST_CASE("world renderer: in winter the islands of the southern half are drawn from their copy of the terrain") {
     const auto table = make_table();
     sim::World world;
-    auto north = make_island(10, 20, 2, 2);
+    // The place decides, not the climate: each island has the other half's. The map is 350 high.
+    auto north = make_island(10, 173, 2, 2);
+    north.header.climate = assets::climate::kSouth;
     REQUIRE(north.map.place(*table.by_id(20100), 0, 0, 0, 0).ok());
-    auto south = make_island(30, 20, 2, 2);
-    south.header.climate = assets::climate::kSouth;
+    auto south = make_island(30, 174, 2, 2);
     REQUIRE(south.map.place(*table.by_id(20100), 0, 0, 0, 0).ok());
     REQUIRE(world.add_island(std::move(north)).ok());
     REQUIRE(world.add_island(std::move(south)).ok());
@@ -284,9 +285,11 @@ TEST_CASE("world renderer: in winter the southern islands are drawn from their c
         winter += c.sprite >= 100 && c.sprite < 104 ? 1U : 0U;
         sea_copies += c.sprite >= 5010 && c.sprite < 5014 ? 1U : 0U;
     }
-    CHECK(summer == 4);                        // the southern house
-    CHECK(winter == 4);                        // the northern one as it was
-    CHECK(sea_copies == 0);                    // the open sea stays winter's
+    CHECK(summer == 4);      // the southern house
+    CHECK(winter == 4);      // the northern one as it was
+    CHECK(sea_copies == 0);  // the open sea stays winter's
+    CHECK(!render::snow_free(world, world.islands()[0]));
+    CHECK(render::snow_free(world, world.islands()[1]));
     CHECK(layers.south.sprite(1000) == 1000);  // beyond the terrain: not a copy
 }
 

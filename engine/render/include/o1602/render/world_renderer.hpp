@@ -394,6 +394,12 @@ private:
     std::vector<std::uint8_t> m_phase;
 };
 
+/// Whether `island` keeps free of snow and autumn: its middle lies in the southern half of the map
+/// (the north is the top). By the place and not by the island's climate, which either half can have.
+[[nodiscard]] inline bool snow_free(const sim::World& world, const sim::WorldIsland& island) noexcept {
+    return 2 * std::uint64_t{island.y} + island.map.height() >= world.height();
+}
+
 struct WorldLayers {
     SpriteExtent extent;
     /// Ships with their player flags. Needs the figure table and an atlas containing SHIP.BSH of the
@@ -425,8 +431,8 @@ struct WorldLayers {
     const SpriteTints* sprite_checker = nullptr;
     /// Cells a demolish preview took out of the map, drawn as their checker (GhostCells).
     const GhostCells* ghost_cells = nullptr;
-    /// Winter: the tiles of the southern islands drawn from their copy of the terrain without snow
-    /// (WorldGraphics::south).
+    /// Winter and autumn: the tiles of the islands in the southern half (snow_free) drawn from their
+    /// copy of the terrain without snow (WorldGraphics::south).
     SouthTerrain south;
     /// The river mouths' pictures for a dock behind them (WorldGraphics::docked_mouths).
     const DockedMouthTable* docked_mouths = nullptr;
