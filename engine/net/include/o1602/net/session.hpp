@@ -98,8 +98,8 @@ struct SessionConfig {
     /// it again. Without: the slot gives no orders until its player is back.
     bool computer_takes_over = true;
     std::uint32_t take_over_ms = 60'000;
-    /// (Host, also after a host migration) Only the host's player pauses, resumes and sets the
-    /// speed of the game; the others' speed orders are not carried out (MS-20: one player could
+    /// (Host, also after a host migration) Only the host, playing or watching, pauses, resumes and
+    /// sets the speed of the game; the others' speed orders are not carried out (MS-20: one player could
     /// keep the game paused). Without it, every player may do all three.
     bool host_controls_speed = false;
     /// (Host, also after a host migration) How long, in real time, a game for a computer that
@@ -127,7 +127,7 @@ struct SessionConfig {
     /// they only read it.
     bool spectators_chat = true;
     /// (Host, also after a host migration) Spectators may pause, resume and set the speed of the
-    /// game, for everyone; not while host_controls_speed holds.
+    /// game, for everyone; not while host_controls_speed holds. A host that watches always may.
     bool spectators_speed = false;
     /// (Host migration) How long a computer whose host left tries to get into the successor's game;
     /// the successor may notice the host's leaving a few seconds later than the others.
@@ -370,9 +370,9 @@ private:
     void receive(annokit::net::LinkId link, std::span<const std::uint8_t> bytes);
     void hello(Peer& peer, const Hello& m);
     void commands(Peer& peer, CommandBatch& m);
-    /// A spectator's speed order, carried out for everyone if the game lets spectators set the speed
-    /// (SessionConfig::spectators_speed); false if it does not.
-    bool spectator_speed(sim::Command command);
+    /// Carries out the speed order of someone without a slot, for everyone; false if `command` is
+    /// another order or the game has not started. The caller checks whether they may set the speed.
+    bool insert_speed(sim::Command command);
     void progress(Peer& peer, const Progress& m);
     void load_progress(Peer& peer, const LoadProgress& m);
     /// While the game starts (m_starting): whether its first frame still waits for a player; once

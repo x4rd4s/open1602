@@ -180,9 +180,10 @@ struct Host {
     std::unique_ptr<net::HostSession> session;
     std::vector<net::SessionEvent> events;
 
-    explicit Host(annokit::net::LoopbackNetwork& network, net::SessionConfig config = {}, Game g = Game::fresh())
+    explicit Host(annokit::net::LoopbackNetwork& network, net::SessionConfig config = {}, Game g = Game::fresh(),
+                  net::Seat seat = 0)
         : game(std::move(g)) {
-        session = std::make_unique<net::HostSession>(network.listen(), *game.simulation, buildings(), 0, "Gastgeber",
+        session = std::make_unique<net::HostSession>(network.listen(), *game.simulation, buildings(), seat, "Gastgeber",
                                                      kContent, config);
     }
 
@@ -995,6 +996,42 @@ TEST_CASE("net: with the setting, a spectator sets the speed for everyone; witho
     wim.session->submit(sim::GameSpeedOrder{sim::kNoPlayer, sim::GameSpeedOrder::Op::SetSpeed, 4});
     run_for(network, host, all, 1000);
     CHECK(host.game.simulation->speed() == 1U);
+}
+
+TEST_CASE("net: a host that only watches sets the speed whatever the settings; a player's orders stay refused") {
+    using Op = sim::GameSpeedOrder::Op;
+    for (const bool host_only : {true, false}) {
+        annokit::net::LoopbackNetwork network(5, 0);
+        net::SessionConfig config;
+        config.host_controls_speed = host_only;
+        Host host(network, config, Game::fresh(), sim::kNoPlayer);
+        Computer anna(network, "Anna");
+        run_for(network, host, {&anna}, 2000);
+        REQUIRE(host.session->local_seat() == sim::kNoPlayer);
+        REQUIRE(anna.session->playing());
+        CHECK(host.session->may_change_speed());
+        CHECK(anna.session->may_change_speed() == !host_only);
+
+        const auto order = [&](Op op, std::uint32_t speed) {
+            host.session->submit(sim::GameSpeedOrder{sim::kNoPlayer, op, speed});
+            run_for(network, host, {&anna}, 1000);
+        };
+        order(Op::SetSpeed, 4);
+        CHECK(host.game.simulation->speed() == 4U);
+        CHECK(anna.game.simulation->speed() == 4U);
+        order(Op::Pause, 4);
+        CHECK(host.game.simulation->paused());
+        CHECK(anna.game.simulation->paused());
+        order(Op::Resume, 4);
+        CHECK(!host.game.simulation->paused());
+        CHECK(!anna.game.simulation->paused());
+
+        // Watching still gives no say in anybody's slot.
+        const std::string name = host.game.world->players()[1].name;
+        host.session->submit(sim::PlayerRename{1, "Mallory"});
+        run_for(network, host, {&anna}, 1000);
+        CHECK(host.game.world->players()[1].name == name);
+    }
 }
 
 TEST_CASE("net: a slot's token is good only for the one it was given to") {

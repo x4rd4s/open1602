@@ -259,16 +259,17 @@ HostSession::~HostSession() {
 
 void HostSession::submit(sim::Command command) {
     if (m_seat == sim::kNoPlayer) {
-        spectator_speed(std::move(command));
+        // The host always sets the speed, also while it only watches; it gives no other orders.
+        insert_speed(std::move(command));
         return;
     }
     queue(m_seat, std::move(command));
 }
 
-bool HostSession::spectator_speed(sim::Command command) {
+bool HostSession::insert_speed(sim::Command command) {
     // A spectator plays no slot: its speed orders go in as the host's own insertions, for everyone.
     auto* order = std::get_if<sim::GameSpeedOrder>(&command);
-    if (!started() || order == nullptr || !m_config.spectators_speed || m_config.host_controls_speed) {
+    if (!started() || order == nullptr) {
         return false;
     }
     order->player = sim::kNoPlayer;
@@ -632,8 +633,11 @@ void HostSession::commands(Peer& peer, CommandBatch& m) {
     }
     if (peer.seat == sim::kNoPlayer) {
         // Spectators give no orders; the speed only if the game lets them, a few times a second.
+        if (!m_config.spectators_speed || m_config.host_controls_speed) {
+            return;
+        }
         for (sim::Command& c : m.commands) {
-            if (peer.game_orders < kMaxGameOrdersPerSecond && spectator_speed(std::move(c))) {
+            if (peer.game_orders < kMaxGameOrdersPerSecond && insert_speed(std::move(c))) {
                 ++peer.game_orders;
             }
         }
