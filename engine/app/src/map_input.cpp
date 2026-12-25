@@ -1025,8 +1025,15 @@ void MapInput::run_action(const ui::KeyBinding& b) {
             // The pipette: the building under the mouse becomes the order, as the player can order
             // it (a grown house as the first house, a road crossing as a road, a ripe field sown).
             if (const auto spot = spot_at_mouse()) {
+                // In the fog of war the one the player last saw there.
+                const sim::MapCell* seen = simulation().vision().remembered(world(), local(), spot->island,
+                                                                            static_cast<std::uint32_t>(spot->x),
+                                                                            static_cast<std::uint32_t>(spot->y));
                 const auto at = sim::building_at(world(), m_buildings, spot->island, {spot->x, spot->y});
-                if (const assets::BuildingType* pick = at ? m_tool.orderable(*at->type) : nullptr) {
+                const assets::BuildingType* type = seen != nullptr ? m_buildings.by_sprite(seen->sprite)
+                                                   : at            ? at->type
+                                                                   : nullptr;
+                if (const assets::BuildingType* pick = type != nullptr ? m_tool.orderable(*type) : nullptr) {
                     if (m_hud) {
                         (void)m_hud->show_in_build_menu(pick->id);  // the panel shows what is in hand
                     }

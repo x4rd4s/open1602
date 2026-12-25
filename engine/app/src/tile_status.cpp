@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "tile_status.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
+#include <ranges>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -129,6 +131,39 @@ const sim::City* known_city_at(const sim::World& world, const sim::Vision& visio
     // A city founded or taken over in the fog since is not the one the player saw.
     const sim::City* city = world.city(island, seen->city);
     return city != nullptr && city->owner == seen->owner ? city : nullptr;
+}
+
+SeenGround::SeenGround(sim::World& world, const sim::Vision& vision, sim::PlayerId local, const sim::BuildOrder& order)
+    : m_world(world), m_island(order.island) {
+    if (!vision.fog() || !vision.tracks(local) || order.items.empty() || m_island >= world.islands().size()) {
+        return;
+    }
+    // The largest footprint and the 4 tiles around it in which a building looks for a road.
+    constexpr std::int32_t kAround = 12;
+    const auto [left, right] = std::ranges::minmax(order.items | std::views::transform(&sim::BuildItem::x));
+    const auto [top, bottom] = std::ranges::minmax(order.items | std::views::transform(&sim::BuildItem::y));
+    sim::IslandMap& map = world.island(m_island).map;
+    const std::int32_t x1 = std::min(right + kAround, static_cast<std::int32_t>(map.width()) - 1);
+    const std::int32_t y1 = std::min(bottom + kAround, static_cast<std::int32_t>(map.height()) - 1);
+    for (std::int32_t y = std::max(top - kAround, 0); y <= y1; ++y) {
+        for (std::int32_t x = std::max(left - kAround, 0); x <= x1; ++x) {
+            const auto ux = static_cast<std::uint32_t>(x);
+            const auto uy = static_cast<std::uint32_t>(y);
+            const sim::MapCell* seen = vision.remembered(world, local, m_island, ux, uy);
+            const sim::MapCell now = map.top(ux, uy);
+            if (seen != nullptr && (seen->sprite != now.sprite || seen->rotation != now.rotation ||
+                                    seen->owner != now.owner || seen->city != now.city)) {
+                m_kept.push_back({ux, uy, now});
+                map.set_top_cell(ux, uy, *seen);
+            }
+        }
+    }
+}
+
+SeenGround::~SeenGround() {
+    for (const Kept& k : m_kept) {
+        m_world.island(m_island).map.set_top_cell(k.x, k.y, k.cell);
+    }
 }
 
 std::string unit_status(const sim::World& world, const ui::UnitRef& unit, const assets::FigureTable& figures,
