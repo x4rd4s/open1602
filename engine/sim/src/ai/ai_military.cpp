@@ -655,11 +655,15 @@ std::vector<const CostBuilding*> Engine::castles_in(const City& c) const {
     return out;
 }
 
+/// Whether `c` has cannons for a unit beyond those it keeps for its towers and ships.
+static bool cannons_to_spare(const City& c) {
+    return c.stock(ware::kCannons) > 127;
+}
+
 bool Engine::arms_in_stock(const City& c, std::uint32_t family) const {
     const assets::FigureType* t = m_sim.m_figures != nullptr ? m_sim.m_figures->get(family) : nullptr;
-    // Cannons beyond those a city keeps for its towers and ships, as recruit() asks for.
     return t != nullptr && c.stock(t->combat.weapon_ware) >= t->combat.weapon_amount &&
-           (family != figure::kUnitFamilies[3] || c.stock(ware::kCannons) > 127);
+           (family != figure::kUnitFamilies[3] || cannons_to_spare(c));
 }
 
 bool Engine::front_recruits(const AiPlayer& p, const City& c) const {
@@ -1110,7 +1114,7 @@ void Engine::recruit(AiPlayer& p) {
             if (armed(kSlotMuskets, figure::kUnitFamilies[2]) && c->stock(ware::kMuskets) > 31) {
                 order(figure::kUnitFamilies[2]);
             }
-            if (armed(kSlotCannons, figure::kUnitFamilies[3]) && c->stock(ware::kCannons) > 127) {
+            if (armed(kSlotCannons, figure::kUnitFamilies[3]) && cannons_to_spare(*c)) {
                 order(figure::kUnitFamilies[3]);
             }
             const bool cavalry = armed(kSlotSwords, figure::kUnitFamilies[1]);
