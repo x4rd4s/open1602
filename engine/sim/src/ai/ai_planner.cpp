@@ -312,6 +312,32 @@ bool Engine::restores_kontor(const AiPlayer& p) const {
     return rivals() && !p.pirates;
 }
 
+bool Engine::wood_first(AiPlayer& p, const City& c, const CityPlan& r) {
+    // Open1602 (issue 1044): a city without wood and woodcutter builds a woodcutter, which takes no
+    // wood, before all else. The orders ask for one after buildings that wait for wood, or not at
+    // all, so the city waited for a trader to bring wood. A colony is supplied by ship while its
+    // Kontor stands.
+    if (!rivals() || p.pirates) {
+        return false;
+    }
+    const Tile kontor = c.warehouse_x && c.warehouse_y ? tile(c.island, *c.warehouse_x, *c.warehouse_y) : Tile{};
+    const bool razed = kontor.valid() && kontor.prod == prod::kKontor && kontor.type->destroyed;
+    const assets::BuildingType* next = by_id(razed ? id::kontor(1) : std::uint32_t{id::kMarket});
+    if (next == nullptr || (r.stage == stage::kColony && !razed)) {
+        return false;
+    }
+    if (r.slots[kSlotWoodcutter].count == 0 && c.stock(m_buildings.materials().wood) < next->build_cost.wood) {
+        const std::size_t before = p.stack.size();
+        (void)need(p, kSlotWoodcutter, 1);
+        if (p.stack.size() > before) {
+            log(p, "city %u/%u: no wood, a woodcutter first", r.island, r.city);
+            return true;
+        }
+    }
+    // A razed Kontor comes next (kontor_restore): the order would spend its wood and tools.
+    return razed && !affordable(p, c, *next);
+}
+
 void Engine::buy_for_kontor(AiPlayer& p, const City& c) {
     // Open1602 (issue 1038): a razed Kontor still trades, but the computer bought nothing there: a
     // city that lacked the wood or tools for a new one had none for good, whatever gold it had.
@@ -1444,6 +1470,9 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
         nothing_to_do(p);
     };
 
+    if (wood_first(p, c, r)) {
+        return;
+    }
     // Open1602: a city that cannot feed its inhabitants builds food producers first. A founded city
     // and the pioneers follow their orders (the fisher before the houses); need_houses asks for
     // food there.

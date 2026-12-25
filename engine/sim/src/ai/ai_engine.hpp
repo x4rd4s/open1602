@@ -1235,6 +1235,9 @@ private:
         std::uint8_t ware;
         std::uint32_t limit;
     };
+    /// Asks for a woodcutter where a city has neither one nor the wood for a market or, razed, its
+    /// Kontor; whether the city's order waits for it or for that Kontor.
+    bool wood_first(AiPlayer& p, const City& c, const CityPlan& r);
     /// The goods a razed Kontor needs to be built again, on its trade list.
     void buy_for_kontor(AiPlayer& p, const City& c);
     /// The trade list buys `wanted` and nothing else.
