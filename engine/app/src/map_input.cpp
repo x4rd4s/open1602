@@ -1850,7 +1850,9 @@ std::optional<BuildTool::Spot> MapInput::spot_at_mouse() const {
         return std::nullopt;
     }
     const auto& cell = world().cell(tile->x, tile->y);
-    if (cell.island == sim::World::kSea) {
+    // Land the player has not explored (Rules::map_visibility) is black, like the sea beside it: no
+    // tool may tell the two apart, or what stands there.
+    if (cell.island == sim::World::kSea || !simulation().vision().explored(world(), local(), tile->x, tile->y)) {
         return std::nullopt;
     }
     return BuildTool::Spot{cell.island, cell.local_x, cell.local_y};
