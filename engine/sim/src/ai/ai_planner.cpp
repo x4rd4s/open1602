@@ -200,6 +200,15 @@ void Engine::subsidy(AiPlayer& p, std::int32_t m) {
 // ---------------------------------------------------------------------------------------------
 // Kontor settings and production switches
 
+namespace {
+
+/// How much a city that wants `target` of a ware buys: a quarter more.
+std::uint32_t buy_limit(std::uint32_t target) {
+    return target + target / 4;
+}
+
+}  // namespace
+
 void Engine::buy_settings(AiPlayer& p, City& c, CityPlan& r) {
     if (!c.warehouse_x || !c.warehouse_y) {
         return;
@@ -222,7 +231,7 @@ void Engine::buy_settings(AiPlayer& p, City& c, CityPlan& r) {
             return;  // already wanted, by an improved computer's need
         }
         if (c.stock(w) < target) {
-            wanted.push_back({w, target + target / 4});
+            wanted.push_back({w, buy_limit(target)});
             counted += counts ? 1U : 0U;
         }
     };
@@ -317,7 +326,7 @@ void Engine::buy_for_kontor(AiPlayer& p, const City& c) {
     for (const auto& [ware, need] :
          {std::pair{m.tools, cost.tools}, std::pair{m.wood, cost.wood}, std::pair{m.bricks, cost.bricks}}) {
         if (c.stock(ware) < need && wanted.size() < razed.type->max_wares2) {
-            wanted.push_back({ware, need + need / 4});
+            wanted.push_back({ware, buy_limit(need)});
         }
     }
     set_buying(p, c, wanted);
