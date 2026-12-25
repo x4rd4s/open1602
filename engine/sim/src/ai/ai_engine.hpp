@@ -733,6 +733,9 @@ public:
     /// (production_switches): torn down, its fields would be swept with it and cost the whole
     /// plantation again once the ware sells or is wanted (gate f25, g4-202 P1).
     [[nodiscard]] static bool may_shed(const assets::BuildingType& b, const WareSet& keep) noexcept;
+    /// Whether gold `money` that changes by `net` a minute is gone within the hour a building is
+    /// weighed over (worth_demolishing): from then on costs nobody needs are cut (issue 1045).
+    [[nodiscard]] static bool heading_for_debt(std::int64_t money, std::int64_t net) noexcept;
     /// Whether a luxury crop is planted on an island of `fertility` (island_fertility): where it
     /// grows fully; where it grows half only as a last resort: while the computer's cities lack
     /// its good now (`lacking`, goods_short), trade does not cover it (`traded`: a partner offers
@@ -1246,13 +1249,15 @@ private:
     [[nodiscard]] bool restores_kontor(const AiPlayer& p) const;
     void sell_settings(AiPlayer& p, City& c, CityPlan& r);
     void production_switches(AiPlayer& p, City& c);
-    /// Deep in debt: tears down the city's producers of wares none of the computer's cities needs.
+    /// heading_for_debt with the gold and net income of `p`.
+    [[nodiscard]] bool heading_for_debt(const AiPlayer& p) const;
+    /// Heading for debt: tears down the city's producers of wares none of the computer's cities needs.
     void shed_producers(AiPlayer& p, City& c);
     void shed_public(AiPlayer& p, City& c);
     /// With `sales` also the wares its cities sold in the last hour (sold_wares): kept standing in
     /// debt (shed_producers), not kept running (production_switches).
     [[nodiscard]] WareSet needed_wares(const AiPlayer& p, bool soon, bool sales) const;
-    /// Whether it switches off what it does not need: in debt, or for its army's upkeep.
+    /// Whether it switches off what it does not need: heading for debt, or for its army's upkeep.
     [[nodiscard]] bool saving_costs(const AiPlayer& p) const;
     void tax_rates(AiPlayer& p, City& c);
     /// Whether `p` is in debt and losing money, so that tax_rates taxes up to just content.
@@ -1373,8 +1378,15 @@ private:
     /// Improved computers: a workshop for `w` in the current city where it has the workshop's raw
     /// material in store and none yet; whether one was planned.
     bool workshop_for(AiPlayer& p, const City& c, std::uint8_t w);
-    /// The lowest class that needs the public building of slot `def` (0: none from the citizens on).
-    [[nodiscard]] std::size_t gate_class(const ComputerSlot& def) const;
+    /// The lowest class from `from` on that needs the public building of slot `def` (0: none).
+    [[nodiscard]] std::size_t gate_class(const ComputerSlot& def, std::size_t from = 2) const;
+    /// The lowest class that has any use of the public building of slot `def`: one that needs it,
+    /// and the citizens for the gallows (0: every class).
+    [[nodiscard]] std::size_t user_class(const ComputerSlot& def) const;
+    /// Whether a house of `c` has all its class needs, but not without the building of slot `def`.
+    [[nodiscard]] bool houses_depend(const City& c, const ComputerSlot& def) const;
+    /// Whether anybody of class `k` or above lives in `c`.
+    [[nodiscard]] static bool lives_from(const City& c, std::size_t k) noexcept;
     static constexpr std::uint32_t kAscentStockMinutes = 5;
     /// Open1602: what one producer of `b` makes in a city, 1/32 t a minute (made_per_minute).
     [[nodiscard]] std::uint32_t made_per_minute(const City& c, const assets::BuildingType& b) const;

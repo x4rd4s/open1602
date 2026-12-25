@@ -63,6 +63,7 @@ information fit in and the controls follow today's real-time strategy games (202
 | Ctrl+B | fertility view: the tiles of the island tinted green where the selected farm's crop bears and red where not (Open1602; with a field, plantation or farm in the build tool, for its crop; never on by itself) |
 | M | unit identification: the coat of arms on a pole over each own land unit, on / off (History Edition; none over ships or other players' units) |
 | Double-click (or a second click) on an own building with a catchment | the circles of all own buildings of its type on the island lit together, also while building (Open1602; one click: its own circle, as in the original) |
+| Placing a public building (tavern, chapel, doctor, ...) | besides the yellow border of its own circle, a blue border around what the player's others of its type on the island reach (Open1602) |
 
 **Windows**
 
@@ -115,7 +116,8 @@ game.
 The fourth entry is the move tool (as later Anno games; the game setting "Moving buildings"): a
 click picks up one of the player's buildings, which then hangs at the mouse by its middle, turns
 with the building keys and goes where the next click puts it, within its city and also over its
-own old place. It keeps its level, inhabitants, stock and production; free by default, or paid as
+own old place. The border of its catchment moves with it, as while placing a building. It keeps its
+level, inhabitants, stock and production; free by default, or paid as
 a new building with the demolish refund for the old place. Kontors, markets, towers, castles, city
 gates, a shipyard at work and burning or plague-struck buildings stay (a triumphal arch moves); the status line says why. A right
 click puts the building in hand back.

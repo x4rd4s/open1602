@@ -843,7 +843,8 @@ under threat, a computer accepts a deficit and gives up only at 2000 gold in deb
 failed a look ends in debt as before. An army beyond its budget only stops growing: disbanding
 costs gold, so a computer disbands only in debt (below), and only a soldier whose upkeep pays that
 cost back within half an hour.
-While it is at its army's budget arming or at war, or in debt, it switches off the producers of
+While it is at its army's budget arming or at war, or its gold runs out (it loses gold, and at that
+rate would be in debt within an hour), it switches off the producers of
 what none of its cities needs now (no inhabitants want it, nothing of its own works it into a
 wanted good, no building material, no weapons while it arms or fights) until it can afford them
 again.
@@ -851,11 +852,12 @@ again.
 More than 1000 gold in debt with a falling purse, an improved computer cuts its running costs: it
 disbands soldiers beyond half the army its inhabitants allow (not at war or under threat), and
 switches off every producer with 10 t of its ware in stock until the stock is down to 4 t.
-More than 5000 gold in debt with a falling purse, it weighs switching off against tearing down:
+While its gold runs out, it also weighs switching off against tearing down:
 a producer whose ware the next class of one of its cities will want, or a weapon at war, only goes
 off; another is torn down where the idle costs it would go on costing and what the game refunds
-for it (the demolish refund rule) outweigh building it again, a few per visit of a city. More
-than 10,000 gold in debt, whatever no city needs now goes, whatever it refunds. It also gives up the city that costs it most (its
+for it (the demolish refund rule) outweigh building it again, a few per visit of a city. A workshop
+goes too when it stands idle and none of its cities makes its raw material (a butcher without
+cattle). More than 10,000 gold in debt, whatever no city needs now goes, whatever it refunds. It also gives up the city that costs it most (its
 running costs above its taxes), if that saves 50 gold a minute and a quarter of the deficit, a
 quarter of an hour after the last; never its home city or its largest, nor a city that makes what
 another of its cities lacks.
@@ -954,9 +956,11 @@ ware: the goods went back and forth between two cities a minute apart. A good of
 whose gate is held that the city can work from its store (the tailor's clothes from cloth) gets its
 workshop before a colony is sought.
 
-More than 10,000 gold in debt with a falling purse, it also tears down, in its home island's city, a
-public building that lets houses rise into a class when nobody of that class or above lives there
-any more, one a visit. A repair that has had no material for fifteen of the yard's cycles while
+While its gold runs out, it also tears down a public building that only citizens or better use
+(tavern, school, bath house, church, theatre, college, gallows) when nobody of such a class lives in
+the city any more, one a visit. It keeps a building that houses still depend on (a church in place
+of a chapel), one whose class can rise now, and one that costs less to keep than to build again;
+more than 10,000 gold in debt only the first counts. It builds no gallows where no citizens live. A repair that has had no material for fifteen of the yard's cycles while
 neither the yard nor the city holds any is stopped, and no repair starts there until it does. A
 ship on a route that surrendered to the pirates sails on once they plundered it or none lies within
 24 tiles: the white flag stays up until a ship's next job, and a ship on a route gets none.
