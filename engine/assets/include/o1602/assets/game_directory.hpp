@@ -72,6 +72,10 @@ public:
     /// Other editions stay as they are.
     void choose_language(std::string_view language);
 
+    /// The languages choose_language() can take ("de", "en"), sorted: those of the History Edition's
+    /// language folders and the English of its own folders. Empty for other editions.
+    [[nodiscard]] std::vector<std::string> languages() const;
+
     /// Takes the files of a language (is_language_file()) from `folder` before all others: another
     /// installation, e.g. a Polish edition's texts and speech over an English edition's scenarios.
     /// Fails, and changes nothing, if `folder` has no Text.cod.

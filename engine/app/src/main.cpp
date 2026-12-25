@@ -210,6 +210,7 @@ int run_program(int argc, char** argv) {
             std::fprintf(stderr, "open1602: language_folder ignored: %s\n", used.error().message.c_str());
         }
     }
+    options.game_folder_fixed = search.fixed;
     const assets::GameDirectory* game = &*search.game;
     std::string savegame_path;
     if (const std::string& savegame = command.savegame; !savegame.empty()) {
@@ -287,12 +288,12 @@ int run_program(int argc, char** argv) {
     }
     const int code = (*viewer)->run();
     const std::optional<app::MapViewer::Restart> restart = (*viewer)->restart();
-    viewer->reset();  // the window and the sound are gone before the new version starts
+    viewer->reset();  // the window and the sound are gone before the program starts again
     if (restart) {
         app::end_log_for_restart(code);
         if (auto started = annokit::update::start_program(restart->program, restart->arguments); !started) {
-            app::report_fatal("The update is installed, but Open1602 could not be started again: " +
-                              started.error().message + "\nStart it yourself.");
+            app::report_fatal("Open1602 could not be started again: " + started.error().message +
+                              "\nStart it yourself.");
             return 1;
         }
     }

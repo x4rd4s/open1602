@@ -2917,6 +2917,13 @@ DisplayModel MapViewer::display_model() const {
     model.controller = m_gamepad.controller();
     model.in_game = m_hud && !m_hud->menu_active() && !m_hud->editing();
     model.multiplayer = m_session != nullptr;
+    model.game_folder = annokit::core::path_to_utf8(m_game.root());
+    model.folder_fixed = m_options.game_folder_fixed;
+    model.language = ui::current_language();
+    if (m_options.language.empty() && m_game.language_installation().empty()) {
+        model.languages = m_game.languages();
+    }
+    model.installation_changeable = installation_changeable();
     return model;
 }
 
@@ -3240,7 +3247,7 @@ void MapViewer::apply_hud(const Hud::Action& action) {
             m_tool.set_orient_to_road(action.step != 0);
             break;
         case Hud::Action::Kind::Answer:
-            if (answer_update_question(action.step)) {
+            if (answer_update_question(action.step) || answer_installation_question(action.step)) {
                 break;
             }
             if (m_fetch_offer) {
@@ -4757,6 +4764,7 @@ void MapViewer::apply_menu() {
     if (const auto display = m_hud->take_display_change()) {
         apply_display(*display);  // the window "Einstellungen" over the main menu
     }
+    apply_installation();
     for (const OptionsEvent& e : m_hud->take_option_events()) {
         apply_sound_option(e);  // its tab "Sound"; without a game the others have nothing to act on
     }

@@ -141,6 +141,21 @@ std::string primary_language(std::string_view code) {
     return lower_ascii(code.substr(0, code.find_first_of("-_.@")));
 }
 
+/// The History Edition's language folders below `root` (Loca/de-DE, ...), sorted by name.
+std::vector<fs::path> language_folders(const fs::path& root) {
+    std::vector<fs::path> folders;
+    if (const auto loca = annokit::core::find_case_insensitive(root, "Loca")) {
+        std::error_code ec;
+        for (fs::directory_iterator it(*loca, ec), last; !ec && it != last; it.increment(ec)) {
+            if (it->is_directory(ec)) {
+                folders.push_back(it->path());
+            }
+        }
+    }
+    std::sort(folders.begin(), folders.end());
+    return folders;
+}
+
 /// The language of the user's system ("de", "en", ...); empty if unknown.
 std::string system_language() {
 #if defined(_WIN32)
@@ -273,6 +288,19 @@ void GameDirectory::choose_language(std::string_view language) {
     }
 }
 
+std::vector<std::string> GameDirectory::languages() const {
+    std::vector<std::string> out;
+    for (const fs::path& folder : language_folders(m_root)) {
+        out.push_back(primary_language(annokit::core::path_to_utf8(folder.filename())));
+    }
+    if (!out.empty() && annokit::core::find_case_insensitive(m_root, "Text.cod")) {
+        out.emplace_back("en");
+    }
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
+}
+
 annokit::core::Result<GameDirectory> GameDirectory::from_environment() {
     const auto root = environment_path(kEnvVar);
     if (!root || root->empty()) {
@@ -391,21 +419,10 @@ std::vector<fs::path> GameDirectory::folders_named_1602(const fs::path& parent) 
 }
 
 std::optional<fs::path> GameDirectory::language_folder(const fs::path& root, std::string_view language) {
-    const auto loca = annokit::core::find_case_insensitive(root, "Loca");
-    if (!loca) {
-        return std::nullopt;
-    }
-    std::vector<fs::path> folders;
-    std::error_code ec;
-    for (fs::directory_iterator it(*loca, ec), last; !ec && it != last; it.increment(ec)) {
-        if (it->is_directory(ec)) {
-            folders.push_back(it->path());
-        }
-    }
+    const std::vector<fs::path> folders = language_folders(root);
     if (folders.empty()) {
         return std::nullopt;
     }
-    std::sort(folders.begin(), folders.end());
     const auto of_language = [&](const std::string& wanted) -> std::optional<fs::path> {
         if (wanted.empty()) {
             return std::nullopt;

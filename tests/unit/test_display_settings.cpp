@@ -543,3 +543,36 @@ TEST_CASE("display menu: opened again, no button stays highlighted") {
     menu.opened();
     CHECK(hover_fills() == resting);
 }
+
+TEST_CASE("display menu: the rows of the installation and the language") {
+    ui::set_language(ui::kFallbackLanguage);
+    using Menu = app::DisplayMenu;
+    using Item = Menu::Item;
+    Menu menu;
+    menu.set_scale(1.0);
+    menu.set_page(Menu::Page::Game);
+    app::DisplayModel model;
+    model.game_folder = "/games/Anno 1602/";
+    model.language = "de";
+    model.languages = {"de", "en"};
+    model.installation_changeable = true;
+    CHECK(Menu::value_text(model, Item::GameFolder) == "Anno 1602");
+    CHECK(Menu::value_text(model, Item::Language) == "Deutsch");
+    CHECK(Menu::language_name("xx") == "xx");  // no texts in it: its code
+    const auto click = [&](Item item) {
+        const std::int32_t y = Menu::kRowY + Menu::row_of(item) * Menu::kRowH + 12;
+        (void)menu.mouse(Menu::kValueX + 20, y, true, model);
+        return menu.mouse(Menu::kValueX + 20, y, false, model);
+    };
+    CHECK(click(Item::GameFolder) == Menu::Result::GameFolder);
+    CHECK(click(Item::Language) == Menu::Result::Language);
+    model.languages.clear();  // the only language of the installation
+    CHECK(click(Item::Language) == Menu::Result::None);
+    model.folder_fixed = true;  // --game-dir
+    CHECK(click(Item::GameFolder) == Menu::Result::None);
+    model.folder_fixed = false;
+    model.languages = {"de", "en"};
+    model.installation_changeable = false;  // in a game
+    CHECK(click(Item::GameFolder) == Menu::Result::None);
+    CHECK(click(Item::Language) == Menu::Result::None);
+}

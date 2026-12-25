@@ -27,7 +27,10 @@ CrossOver, and in Steam's libraries and their Proton prefixes, also a library on
 Steam Deck's microSD card (a folder whose name contains "1602"). The game files are only read, so the installation can stay under Program Files. If it
 finds none, Open1602 asks for the folder of the installation with the system's folder dialog and
 remembers it (`game_folder` in `settings.cfg` in the user's data folder); it asks again only when
-that folder is moved or deleted. On Linux the dialog needs the desktop portal or `zenity`.
+that folder is moved or deleted. Another installation is chosen in the main menu under "Settings",
+tab "Gameplay", row "Anno 1602 folder"; Open1602 then starts again with it, and savegames and settings
+stay. The row is grey during a game and when `--game-dir` or `ANNO1602_DIR` names the folder. On Linux
+the dialog needs the desktop portal or `zenity`.
 
 Open1602 looks in this order: `--game-dir DIR` on the command line, the environment variable
 `ANNO1602_DIR`, the folder chosen in the dialog, the usual folders above, and only then asks. A

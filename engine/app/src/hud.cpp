@@ -1951,6 +1951,12 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
                 m_option_events.push_back(OptionsEvent{OptionsEvent::Kind::Audio});
                 m_option_events.push_back(OptionsEvent{OptionsEvent::Kind::TestEffects});
                 break;
+            case DisplayMenu::Result::GameFolder:
+                m_installation_request = DisplayMenu::Item::GameFolder;
+                break;
+            case DisplayMenu::Result::Language:
+                m_installation_request = DisplayMenu::Item::Language;
+                break;
             case DisplayMenu::Result::Close:
                 m_display_open = false;
                 break;

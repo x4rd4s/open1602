@@ -23,6 +23,7 @@
 #include "catchment_view.hpp"
 #include "command_sink.hpp"
 #include "event_presenter.hpp"
+#include "game_folder_dialog.hpp"
 #include "game_sound.hpp"
 #include "game_state.hpp"
 #include "gamepad_input.hpp"
@@ -118,7 +119,8 @@ public:
     /// made if it is missing.
     [[nodiscard]] static std::filesystem::path own_scenario_folder();
 
-    /// What starts the new version once run() has returned: "Restart now" after an update.
+    /// What starts the program again once run() has returned: "Restart now" after an update or a
+    /// change of the installation.
     struct Restart {
         std::filesystem::path program;
         std::vector<std::string> arguments;
@@ -316,6 +318,16 @@ private:
     void handle_update(MainMenu& menu, UpdateMenu::Event::Kind action);
     /// The answer to one of the updates' questions; false if no such question was asked.
     bool answer_update_question(std::int32_t step);
+    /// Whether the settings may change the installation now: from the main menu alone, because
+    /// Open1602 starts again with it (viewer_installation.cpp).
+    [[nodiscard]] bool installation_changeable() const;
+    /// What the settings' rows "Anno 1602 folder" and "Language" asked for, and the folder dialog's
+    /// answer (each frame of the main menu).
+    void apply_installation();
+    /// The answer to a question of these rows; false if no such question was asked.
+    bool answer_installation_question(std::int32_t step);
+    /// Ends this run and starts the program again, as `why` says in the log.
+    void restart_program(const char* why);
     /// The end screen of a decided game, when it is due (EventPresenter::end_screen_due). Called
     /// every frame the game runs.
     void check_end_screen(std::uint64_t now);
@@ -1132,11 +1144,18 @@ private:
     bool m_update_offered = false;  ///< the newer version found at the start was offered once
     std::string m_update_notice;    ///< what the last action of the screen "Updates" did
     std::optional<Restart> m_restart;
-    AppSettings m_app_settings;              ///< settings.cfg in the user's data folder
-    SaveSlots m_slots;                       ///< names of the savegames of the panel DISK
-    std::uint64_t m_slots_revision = 0;      ///< counts the changes of m_slots
-    std::uint64_t m_slots_shown = 0;         ///< the revision the menu has
-    const MainMenu* m_slots_menu = nullptr;  ///< the menu that has it
+    /// Which question about the installation waits for its answer.
+    enum class InstallationQuestion : std::uint8_t { None, UseFolder, ChooseAgain, Language };
+    InstallationQuestion m_installation_question = InstallationQuestion::None;
+    std::shared_ptr<FolderPick> m_folder_pick;                ///< the folder dialog while it is open
+    std::filesystem::path m_folder_tried;                     ///< where the folder dialog starts again
+    std::optional<assets::GameDirectory> m_new_installation;  ///< waits for "Restart now"
+    std::vector<std::string> m_language_options;              ///< of the question for the language
+    AppSettings m_app_settings;                               ///< settings.cfg in the user's data folder
+    SaveSlots m_slots;                                        ///< names of the savegames of the panel DISK
+    std::uint64_t m_slots_revision = 0;                       ///< counts the changes of m_slots
+    std::uint64_t m_slots_shown = 0;                          ///< the revision the menu has
+    const MainMenu* m_slots_menu = nullptr;                   ///< the menu that has it
     std::size_t m_sprites_drawn = 0;
     std::size_t m_batches_drawn = 0;  ///< draw calls of the map's sprites in the last frame (FB-7)
     BuildTool m_tool;

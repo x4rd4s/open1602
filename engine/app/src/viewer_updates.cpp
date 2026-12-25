@@ -36,6 +36,19 @@ const char* target_name(UpdateTarget::Kind kind) {
 
 }  // namespace
 
+void MapViewer::restart_program(const char* why) {
+    if (m_updater) {
+        m_restart = Restart{m_updater->target().restart_program, m_updater->target().restart_arguments};
+    } else if (auto executable = annokit::update::executable_path()) {
+        UpdateTarget target = locate_update_target(*executable);
+        m_restart = Restart{std::move(target.restart_program), std::move(target.restart_arguments)};
+    } else {
+        std::fprintf(stderr, "restart: %s\n", executable.error().message.c_str());
+    }
+    std::fprintf(stderr, "quit: restart %s\n", why);
+    m_running = false;
+}
+
 void MapViewer::start_updater() {
     // Only an interactive start with the main menu: no network in scripted runs and tests.
     if (!m_options.menu || m_options.max_frames > 0 || !m_options.input.empty()) {
@@ -148,11 +161,8 @@ void MapViewer::handle_update(MainMenu& menu, UpdateMenu::Event::Kind action) {
             if (m_updater->status().phase != Updater::Phase::Installed) {
                 break;
             }
-            const UpdateTarget& target = m_updater->target();
-            m_restart = Restart{target.restart_program, target.restart_arguments};
             save_settings();
-            std::fprintf(stderr, "quit: restart after an update\n");
-            m_running = false;
+            restart_program("after an update");
             break;
         }
         case Kind::ToggleCheck:

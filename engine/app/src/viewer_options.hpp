@@ -64,6 +64,8 @@ struct ViewerOptions {
     /// The language of Open1602's own texts ("de", "en", ...); empty: settings.cfg, else the
     /// language of the installation (ui/localization.hpp).
     std::string language;
+    /// The installation was named by --game-dir or ANNO1602_DIR: the settings cannot change it.
+    bool game_folder_fixed = false;
     /// Start in the main menu instead of a game (no game was named on the command line).
     bool menu = false;
     /// Start in the editor (--editor, ADR 0013): with the file `editor_file`, or a new map if it is

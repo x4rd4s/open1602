@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <iterator>
+#include <memory>
 #include <mutex>
 #include <span>
 #include <system_error>
@@ -87,48 +88,18 @@ Answer ask(const std::string& problem) {
     return pressed == 1 ? Answer::Choose : Answer::Quit;
 }
 
-/// What the folder dialog answered; its callback may come on another thread.
-struct Pick {
-    std::mutex mutex;
-    bool done = false;
-    bool failed = false;
-    std::string folder;  ///< UTF-8; empty when the player cancelled
-    std::string error;
-};
-
+/// The callback of open_folder_dialog(); `userdata` is its own share of the answer.
 void SDLCALL on_folder(void* userdata, const char* const* filelist, int /*filter*/) {
-    auto* pick = static_cast<Pick*>(userdata);
-    const std::lock_guard lock(pick->mutex);
+    const std::unique_ptr<std::shared_ptr<FolderPick>> share(static_cast<std::shared_ptr<FolderPick>*>(userdata));
+    FolderPick& pick = **share;
+    const std::lock_guard lock(pick.mutex);
     if (filelist == nullptr) {
-        pick->failed = true;
-        pick->error = SDL_GetError();
+        pick.failed = true;
+        pick.error = SDL_GetError();
     } else if (filelist[0] != nullptr) {
-        pick->folder = filelist[0];
+        pick.folder = filelist[0];
     }
-    pick->done = true;
-}
-
-/// The system's folder dialog, starting in `start`; waits for it on the main thread, handling the
-/// events some systems need meanwhile.
-void choose_folder(Pick& pick, const fs::path& start) {
-    const SDL_PropertiesID props = SDL_CreateProperties();
-    const std::string title = tr_utf8("game_folder.dialog_title");
-    const std::string location = start.empty() ? std::string() : annokit::core::path_to_utf8(start / "");  // inside it
-    SDL_SetStringProperty(props, SDL_PROP_FILE_DIALOG_TITLE_STRING, title.c_str());
-    if (!location.empty()) {
-        SDL_SetStringProperty(props, SDL_PROP_FILE_DIALOG_LOCATION_STRING, location.c_str());
-    }
-    SDL_ShowFileDialogWithProperties(SDL_FILEDIALOG_OPENFOLDER, on_folder, &pick, props);
-    for (;;) {
-        {
-            const std::lock_guard lock(pick.mutex);
-            if (pick.done) {
-                break;
-            }
-        }
-        (void)SDL_WaitEventTimeout(nullptr, 20);
-    }
-    SDL_DestroyProperties(props);
+    pick.done = true;
 }
 
 /// Where the folder dialog starts: in the folder last tried, or above the one that is gone.
@@ -166,6 +137,28 @@ void save_game_folder(const fs::path& settings_file, const fs::path& folder) {
 }
 
 }  // namespace
+
+FolderPick::~FolderPick() {
+    SDL_DestroyProperties(properties);
+}
+
+std::shared_ptr<FolderPick> open_folder_dialog(const fs::path& tried, SDL_Window* window) {
+    auto pick = std::make_shared<FolderPick>();
+    pick->properties = SDL_CreateProperties();
+    const std::string title = tr_utf8("game_folder.dialog_title");
+    SDL_SetStringProperty(pick->properties, SDL_PROP_FILE_DIALOG_TITLE_STRING, title.c_str());
+    if (const fs::path start = start_folder(tried); !start.empty()) {
+        const std::string location = annokit::core::path_to_utf8(start / "");  // inside it
+        SDL_SetStringProperty(pick->properties, SDL_PROP_FILE_DIALOG_LOCATION_STRING, location.c_str());
+    }
+    if (window != nullptr) {
+        SDL_SetPointerProperty(pick->properties, SDL_PROP_FILE_DIALOG_WINDOW_POINTER, window);
+    }
+    // The callback has its own share: the answer may come after the caller stopped waiting.
+    auto share = std::make_unique<std::shared_ptr<FolderPick>>(pick);
+    SDL_ShowFileDialogWithProperties(SDL_FILEDIALOG_OPENFOLDER, on_folder, share.release(), pick->properties);
+    return pick;
+}
 
 std::string startup_language(std::string_view command_line, std::string_view settings) {
     if (!command_line.empty()) {
@@ -218,8 +211,15 @@ std::optional<assets::GameDirectory> ask_for_game_folder(const GameFolderSearch&
             case Answer::Choose:
                 break;
         }
-        Pick pick;
-        choose_folder(pick, start_folder(tried));
+        const auto answer = open_folder_dialog(tried);
+        const auto closed = [&] {
+            const std::lock_guard lock(answer->mutex);
+            return answer->done;
+        };
+        while (!closed()) {
+            (void)SDL_WaitEventTimeout(nullptr, 20);
+        }
+        const FolderPick& pick = *answer;
         if (pick.failed) {
             return give_up("no folder dialog: " + pick.error);
         }
