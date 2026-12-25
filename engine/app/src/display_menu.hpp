@@ -10,6 +10,8 @@
 
 #include <array>
 #include <cstdint>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "display_settings.hpp"
@@ -21,12 +23,17 @@ namespace o1602::app {
 
 struct DisplayModel {
     DisplaySettings settings;
-    audio::AudioSettings audio;     ///< the tab "Sound": music and effects, their volumes
-    WindowSize window;              ///< the window's size now (window coordinates)
-    std::vector<WindowSize> sizes;  ///< the sizes offered (window_sizes_for)
-    bool controller = false;        ///< a controller or a handheld: roads with two clicks unless chosen
-    bool in_game = false;           ///< over a game (not the main menu or the editor): save, load and quit
-    bool multiplayer = false;       ///< in a multiplayer game no game is loaded
+    audio::AudioSettings audio;            ///< the tab "Sound": music and effects, their volumes
+    WindowSize window;                     ///< the window's size now (window coordinates)
+    std::vector<WindowSize> sizes;         ///< the sizes offered (window_sizes_for)
+    bool controller = false;               ///< a controller or a handheld: roads with two clicks unless chosen
+    bool in_game = false;                  ///< over a game (not the main menu or the editor): save, load and quit
+    bool multiplayer = false;              ///< in a multiplayer game no game is loaded
+    std::string game_folder;               ///< the installation played with (UTF-8)
+    bool folder_fixed = false;             ///< named by --game-dir or ANNO1602_DIR: not to be changed here
+    std::string language;                  ///< of Open1602's texts ("de")
+    std::vector<std::string> languages;    ///< those the installation offers instead; none: a fixed one
+    bool installation_changeable = false;  ///< in the main menu alone: a change starts Open1602 again
 };
 
 class DisplayMenu {
@@ -35,7 +42,21 @@ public:
     /// Quit: the buttons of a game (DisplayModel::in_game). AudioHeld: a volume slider moves
     /// (DisplayModel::audio is heard, not yet saved); Audio, EffectVolume: DisplayModel::audio
     /// changed for good, the latter by letting go of the effects' slider (time for a test sound).
-    enum class Result : std::uint8_t { None, Changed, Close, Keys, Save, Load, Quit, AudioHeld, Audio, EffectVolume };
+    /// GameFolder, Language: the row was clicked, the viewer asks for the new one.
+    enum class Result : std::uint8_t {
+        None,
+        Changed,
+        Close,
+        Keys,
+        Save,
+        Load,
+        Quit,
+        AudioHeld,
+        Audio,
+        EffectVolume,
+        GameFolder,
+        Language
+    };
     /// The tabs, left to right.
     enum class Page : std::uint8_t { Screen, Sound, Controls, World, Game };
     static constexpr std::size_t kPages = 5;
@@ -67,9 +88,11 @@ public:
         Music,
         MusicVolume,
         Effects,
-        EffectVolume
+        EffectVolume,
+        GameFolder,
+        Language
     };
-    static constexpr std::size_t kItems = 27;
+    static constexpr std::size_t kItems = 29;
     /// The window's size in design units (it is centred over the map).
     static constexpr std::int32_t kWidth = 680;
     static constexpr std::int32_t kHeight = 506;  // the hint below the rows has up to three lines
@@ -109,6 +132,8 @@ public:
     [[nodiscard]] static Page page_of(Item item);
     [[nodiscard]] static std::int32_t row_of(Item item);
 
+    /// A language's own name for itself ("Deutsch"), or its code where Open1602 has no texts in it.
+    [[nodiscard]] static std::string language_name(std::string_view code);
     /// The text of a row's value (for the buttons and the tests).
     [[nodiscard]] static std::string value_text(const DisplayModel& model, Item item);
     /// What a left click on a row does to the model; false if the row cannot be changed now.
@@ -118,7 +143,8 @@ public:
 
 private:
     static bool choose(DisplayModel& model, Item item, bool forward);
-    void layout(const DisplayModel& model);
+    /// `font`: the form's, to fit the installation's path; the mouse does without.
+    void layout(const DisplayModel& model, const ui::Font* font = nullptr);
 
     ui::Form m_form;
     Page m_page = Page::Screen;

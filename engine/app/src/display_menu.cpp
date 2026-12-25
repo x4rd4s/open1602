@@ -3,8 +3,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <string>
 #include <string_view>
+
+#include "annokit/core/file.hpp"
 
 #include "o1602/ui/localization.hpp"
 
@@ -71,6 +74,8 @@ constexpr std::array<Page, DisplayMenu::kItems> kPageOf = {
     Page::Sound,     // MusicVolume
     Page::Sound,     // Effects
     Page::Sound,     // EffectVolume
+    Page::Game,      // GameFolder
+    Page::Game,      // Language
 };
 
 constexpr bool fits_the_group() {
@@ -88,20 +93,60 @@ constexpr bool fits_the_group() {
 static_assert(fits_the_group(), "a tab has more rows than its group holds");
 
 constexpr std::array<std::string_view, DisplayMenu::kItems> kLabels = {
-    "display.mode",         "display.size",
-    "display.ui_scale",     "display.zoom",
-    "display.zoom_drawing", "display.vsync",
-    "display.unit_orders",  "display.edge_scroll",
-    "display.edge_speed",   "display.grab_mouse",
-    "display.goods_trend",  "display.rival_wars",
-    "display.event_speed",  "display.offscreen_orders",
-    "display.plant_fields", "display.click_roads",
-    "display.quick_build",  "display.graphics",
-    "display.day_night",    "display.seasons",
-    "display.show_date",    "display.precipitation",
-    "display.autosave",     "display.music",
-    "display.music_volume", "display.effects",
-    "display.effect_volume"};
+    "display.mode",          "display.size",
+    "display.ui_scale",      "display.zoom",
+    "display.zoom_drawing",  "display.vsync",
+    "display.unit_orders",   "display.edge_scroll",
+    "display.edge_speed",    "display.grab_mouse",
+    "display.goods_trend",   "display.rival_wars",
+    "display.event_speed",   "display.offscreen_orders",
+    "display.plant_fields",  "display.click_roads",
+    "display.quick_build",   "display.graphics",
+    "display.day_night",     "display.seasons",
+    "display.show_date",     "display.precipitation",
+    "display.autosave",      "display.music",
+    "display.music_volume",  "display.effects",
+    "display.effect_volume", "display.game_folder",
+    "display.language"};
+
+/// UTF-8 as the texts of the current language are drawn.
+std::string shown(std::string_view utf8) {
+    return ui::from_utf8(utf8, ui::text_encoding(ui::current_language()));
+}
+
+/// The end of the installation's path, which fits the button; the whole path is below the rows.
+std::string folder_name(std::string_view utf8) {
+    std::filesystem::path path = annokit::core::path_from_utf8(utf8);
+    if (!path.has_filename()) {
+        path = path.parent_path();
+    }
+    return shown(annokit::core::path_to_utf8(path.filename()));
+}
+
+/// The hint below the rows of a tab.
+std::string hint(const DisplayModel& model, DisplayMenu::Page page) {
+    std::string text = ui::tr(kPageHints[static_cast<std::size_t>(page)]);
+    if (page == DisplayMenu::Page::Game && (model.folder_fixed || !model.installation_changeable)) {
+        text += '\n';
+        text += ui::tr(model.folder_fixed ? "display.hint.folder_fixed" : "display.hint.folder_in_menu");
+    }
+    return text;
+}
+
+/// The hint with the installation's path in one line of `width` design units: a longer path loses
+/// folders at its start, since its end tells the installations apart.
+std::string folder_hint(const ui::Font* font, std::string_view folder, std::int32_t width) {
+    const std::string path = shown(folder);
+    std::string text = ui::tr("display.hint.folder", {path});
+    for (std::size_t cut = 0; ui::text_width(font, text) > width;) {
+        cut = path.find_first_of("/\\", cut + 1);
+        if (cut == std::string::npos) {
+            break;  // the last folder alone is too long: the form cuts its end
+        }
+        text = ui::tr("display.hint.folder", {"..." + path.substr(cut)});
+    }
+    return text;
+}
 
 std::string on_off(bool on) {
     return ui::tr(on ? "display.on" : "display.off");
@@ -158,6 +203,12 @@ std::int32_t DisplayMenu::row_of(Item item) {
         row += kPageOf[i] == page ? 1 : 0;
     }
     return row;
+}
+
+std::string DisplayMenu::language_name(std::string_view code) {
+    const ui::Catalogue texts = ui::builtin_catalogue(code, ui::text_encoding(ui::current_language()));
+    const std::string* name = texts.find("language.name");
+    return name != nullptr ? *name : std::string(code);
 }
 
 std::string DisplayMenu::value_text(const DisplayModel& model, Item item) {
@@ -230,6 +281,10 @@ std::string DisplayMenu::value_text(const DisplayModel& model, Item item) {
             return on_off(model.audio.effects);
         case Item::EffectVolume:
             return ui::tr("display.percent", {std::to_string(volume_percent(model.audio.effect_volume))});
+        case Item::GameFolder:
+            return folder_name(model.game_folder);
+        case Item::Language:
+            return language_name(model.language);
     }
     return {};
 }
@@ -348,13 +403,16 @@ bool DisplayMenu::choose(DisplayModel& model, Item item, bool forward) {
             volume = next;
             return changed;
         }
+        case Item::GameFolder:
+        case Item::Language:
+            return false;  // asked for by the viewer (Result::GameFolder, Result::Language)
     }
     return false;
 }
 
 std::vector<ui::DrawItem> DisplayMenu::draw(const DisplayModel& model,
                                             const std::array<const ui::Font*, ui::kFontSlots>& fonts) {
-    layout(model);
+    layout(model, m_form.font(fonts));
     return m_form.draw(fonts);
 }
 
@@ -413,6 +471,12 @@ DisplayMenu::Result DisplayMenu::mouse(std::int32_t x, std::int32_t y, bool down
             *volume = volume_at(m_form.slid_to());
             return item == Item::EffectVolume ? Result::EffectVolume : Result::Audio;
         }
+        if (item == Item::GameFolder) {
+            return Result::GameFolder;
+        }
+        if (item == Item::Language) {
+            return Result::Language;
+        }
         if (!choose(model, item, forward)) {
             return Result::None;
         }
@@ -421,7 +485,7 @@ DisplayMenu::Result DisplayMenu::mouse(std::int32_t x, std::int32_t y, bool down
     return Result::None;
 }
 
-void DisplayMenu::layout(const DisplayModel& model) {
+void DisplayMenu::layout(const DisplayModel& model, const ui::Font* font) {
     ui::Form& f = m_form;
     f.clear();
     const std::int32_t height = DisplayMenu::height(model);
@@ -446,7 +510,9 @@ void DisplayMenu::layout(const DisplayModel& model) {
                           !(item == Item::EdgeSpeed && !model.settings.edge_scroll) &&
                           !(item == Item::ShowDate && !model.settings.seasons) &&
                           !(item == Item::MusicVolume && !model.audio.music) &&
-                          !(item == Item::EffectVolume && !model.audio.effects);
+                          !(item == Item::EffectVolume && !model.audio.effects) &&
+                          !(item == Item::GameFolder && (model.folder_fixed || !model.installation_changeable)) &&
+                          !(item == Item::Language && (model.languages.size() < 2 || !model.installation_changeable));
         f.label(Rect{kLabelX, y, kLabelW, kRowH - 4}, ui::tr(kLabels[i]), Align::Left, used ? Tone::Normal : Tone::Dim);
         const Id id = kItem + static_cast<Id>(i);
         const Rect value{kValueX, y, kValueW, kRowH - 6};
@@ -467,11 +533,23 @@ void DisplayMenu::layout(const DisplayModel& model) {
                     Align::Right, used ? Tone::Normal : Tone::Dim);
             continue;
         }
+        if (item == Item::GameFolder || item == Item::Language) {
+            f.button(id, value, value_text(model, item), used);
+            continue;
+        }
         f.cycle_button(id, value, value_text(model, item), used);
     }
     const std::int32_t below = kGroupY + kGroupH + 8;
-    f.paragraph(Rect{kSide, below, kWidth - 2 * kSide, kHeight - below - 60},
-                ui::tr(kPageHints[static_cast<std::size_t>(m_page)]), Tone::Dim);
+    if (m_page == Page::Game) {
+        // The installation's path in the last of the hint's three lines, which the hint leaves free.
+        constexpr std::int32_t kLine = 22;
+        constexpr std::int32_t kLineW = kWidth - 2 * kSide;
+        f.paragraph(Rect{kSide, below, kLineW, 2 * kLine}, hint(model, m_page), Tone::Dim, kLine);
+        f.label(Rect{kSide, below + 2 * kLine, kLineW, kLine},
+                folder_hint(font, model.game_folder, kLineW - 2 * ui::kTextPadding), Align::Left, Tone::Dim);
+    } else {
+        f.paragraph(Rect{kSide, below, kWidth - 2 * kSide, kHeight - below - 60}, hint(model, m_page), Tone::Dim);
+    }
     if (model.in_game) {
         // The game's own row above the bottom one, as a modern game's menu on Escape.
         constexpr std::int32_t kGap = 12;

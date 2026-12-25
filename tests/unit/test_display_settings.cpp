@@ -2,6 +2,7 @@
 // How the game is shown (engine/app/src/display_settings.hpp, display_menu.hpp): the display.*
 // lines of settings.cfg, the window sizes and interface sizes offered, the window "Einstellungen".
 
+#include <algorithm>
 #include <string>
 
 #include "../test_framework.hpp"
@@ -542,4 +543,45 @@ TEST_CASE("display menu: opened again, no button stays highlighted") {
     CHECK(hover_fills() > resting);
     menu.opened();
     CHECK(hover_fills() == resting);
+}
+
+TEST_CASE("display menu: the rows of the installation and the language") {
+    ui::set_language(ui::kFallbackLanguage);
+    using Menu = app::DisplayMenu;
+    using Item = Menu::Item;
+    Menu menu;
+    menu.set_scale(1.0);
+    menu.set_page(Menu::Page::Game);
+    app::DisplayModel model;
+    model.game_folder = "/games/Anno 1602/";
+    model.language = "de";
+    model.languages = {"de", "en"};
+    model.installation_changeable = true;
+    CHECK(Menu::value_text(model, Item::GameFolder) == "Anno 1602");
+    CHECK(Menu::value_text(model, Item::Language) == "Deutsch");
+    CHECK(Menu::language_name("xx") == "xx");  // no texts in it: its code
+    const auto click = [&](Item item) {
+        const std::int32_t y = Menu::kRowY + Menu::row_of(item) * Menu::kRowH + 12;
+        (void)menu.mouse(Menu::kValueX + 20, y, true, model);
+        return menu.mouse(Menu::kValueX + 20, y, false, model);
+    };
+    CHECK(click(Item::GameFolder) == Menu::Result::GameFolder);
+    CHECK(click(Item::Language) == Menu::Result::Language);
+    // Below the rows the whole path, or the end of one too long for the line (9 units a letter here).
+    const auto shows = [&](const std::string& text) {
+        const auto items = menu.draw(model, {});
+        return std::any_of(items.begin(), items.end(), [&](const ui::DrawItem& d) { return d.text == text; });
+    };
+    CHECK(shows("Anno 1602 folder: /games/Anno 1602/"));
+    model.game_folder = "/home/somebody/Games/Prefixes/default/Program Files (x86)/games/Anno 1602 - History Edition";
+    CHECK(shows("Anno 1602 folder: .../games/Anno 1602 - History Edition"));
+    model.languages.clear();  // the only language of the installation
+    CHECK(click(Item::Language) == Menu::Result::None);
+    model.folder_fixed = true;  // --game-dir
+    CHECK(click(Item::GameFolder) == Menu::Result::None);
+    model.folder_fixed = false;
+    model.languages = {"de", "en"};
+    model.installation_changeable = false;  // in a game
+    CHECK(click(Item::GameFolder) == Menu::Result::None);
+    CHECK(click(Item::Language) == Menu::Result::None);
 }

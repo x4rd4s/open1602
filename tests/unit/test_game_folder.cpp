@@ -45,12 +45,14 @@ TEST_CASE("game folder: --game-dir, then ANNO1602_DIR, then the saved folder") {
     auto found = app::find_game_folder(sa, sc, sb);
     REQUIRE(found.game);
     CHECK(found.game->root() == a);
+    CHECK(found.fixed);
     found = app::find_game_folder("", sc, "\"" + sb + "\"");  // quotes around the variable's value
     REQUIRE(found.game);
     CHECK(found.game->root() == b);
     found = app::find_game_folder("", sc, std::nullopt);
     REQUIRE(found.game);
     CHECK(found.game->root() == c);
+    CHECK(!found.fixed);                                      // the settings may change it
     found = app::find_game_folder("", sc, std::string(" "));  // set, but empty: as if not set
     REQUIRE(found.game);
     CHECK(found.game->root() == c);
@@ -88,6 +90,24 @@ TEST_CASE("game folder: the folder chosen, or the one installation in it") {
     // Two installations inside: the player has to say which.
     make_installation(base / "GOG Games" / "Anno 1602 Copy");
     CHECK(!app::open_chosen_folder(base / "GOG Games"));
+    std::filesystem::remove_all(base);
+}
+
+TEST_CASE("game folder: a language the new installation does not have goes back to auto") {
+    const auto base = test::temp_path("o1602-test-game-folder-language");
+    std::filesystem::remove_all(base);
+    for (const char* name : {"History", "History moved", "Plain", "Plain moved"}) {
+        make_installation(base / name);
+    }
+    for (const char* name : {"History", "History moved"}) {
+        std::filesystem::create_directories(base / name / "Loca" / "de-DE");
+        std::ofstream(base / name / "Text.cod") << "";
+    }
+    const auto open = [&](const char* name) { return app::open_chosen_folder(base / name).value(); };
+    CHECK(app::language_after_change(open("History"), open("Plain"), "de") == "auto");
+    CHECK(app::language_after_change(open("History"), open("History moved"), "de") == "de");
+    CHECK(app::language_after_change(open("Plain"), open("Plain moved"), "en") == "en");  // the player's own choice
+    CHECK(app::language_after_change(open("Plain"), open("History"), "auto") == "auto");
     std::filesystem::remove_all(base);
 }
 

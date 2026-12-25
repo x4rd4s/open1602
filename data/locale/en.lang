@@ -1155,6 +1155,8 @@ display.music = Music
 display.music_volume = Music volume
 display.effects = Effects
 display.effect_volume = Effects volume
+display.game_folder = Anno 1602 folder
+display.language = Language
 display.minutes = {1} min
 display.on = on
 display.off = off
@@ -1163,6 +1165,17 @@ display.hint.sound = Which music titles are played is chosen in the game, in the
 display.hint.controls = Zoom: the mouse wheel, twice or half the size with Ctrl+Plus and Ctrl+Minus.
 display.hint.world = The date is shown only with the seasons.
 display.hint.game = Autosave counts game time and keeps the game as “lastgame”.
+# {1}: the installation's path
+display.hint.folder = Anno 1602 folder: {1}
+display.hint.folder_fixed = The folder is set at the start.
+display.hint.folder_in_menu = The folder and the language can be changed in the main menu.
+display.game_folder.ask = Use this Anno 1602 installation?\n{1}\nOpen1602 starts again for this. Savegames and settings are kept.
+# {1}: a language the installation has the texts of, but not the spoken messages
+display.language.no_speech = {1} (without speech)
+display.language.ask = Which language should the game have?\nOpen1602 starts again for this. Savegames and settings are kept.
+display.restart = Restart now
+display.cancel = Cancel
+display.game_folder.no_dialog = The folder dialog could not be opened.\nThe folder can also be set as game_folder in settings.cfg.
 display.close = Close
 display.keys = Keys ...
 display.back_to_game = Back to game

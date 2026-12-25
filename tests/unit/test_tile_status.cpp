@@ -265,3 +265,58 @@ TEST_CASE("tile status: whose city a tile is only as far as the player has seen 
     world.city(0, 0)->owner = kMe + 2;
     CHECK(!known(v, kMe, 0));
 }
+
+TEST_CASE("tile status: an order in the fog of war is judged by the ground as last seen") {
+    constexpr sim::PlayerId kRival = 1;
+    const assets::BuildingTable buildings = make_buildings();
+    sim::World world{100, 60};
+    std::vector<sim::Player> players(2);
+    players[0].role = sim::PlayerRole::Human;
+    players[1].role = sim::PlayerRole::Computer;
+    world.set_players(players);
+    sim::IslandMap map(40, 1);
+    for (std::int32_t x = 0; x < 40; ++x) {
+        REQUIRE(map.place(*buildings.by_id(20101), x, 0, 0, 0, sim::kNoPlayer, sim::MapCell::kNoCity).ok());
+    }
+    map.capture_ground();
+    assets::IslandHeader header;
+    header.width = 40;
+    header.height = 1;
+    REQUIRE(world.add_island(sim::WorldIsland{header, std::move(map), 50, 30}).ok());
+    world.island(0).discover(kMe);
+    sim::Vision v;
+    v.reset(world, sim::MapVisibility::Fog);
+
+    // A rival settles in the fog.
+    sim::City city;
+    city.owner = kRival;
+    world.add_city(city);
+    sim::MapCell taken = world.islands()[0].map.top(20, 0);
+    taken.owner = kRival;
+    taken.city = 0;
+    world.island(0).map.set_top_cell(20, 0, taken);
+
+    sim::BuildOrder order;
+    order.player = kMe;
+    order.items.push_back({20501, 20, 0, 0, 0});
+    const auto refusal = [&] { return sim::plan_build(world, buildings, order).items.at(0).refusal; };
+    CHECK(refusal() == sim::BuildRefusal::ForeignCity);
+    {
+        const app::SeenGround seen(world, v, kMe, order);
+        CHECK(refusal() != sim::BuildRefusal::ForeignCity);
+    }
+    CHECK(world.islands()[0].map.top(20, 0).owner == kRival);  // put back
+    CHECK(refusal() == sim::BuildRefusal::ForeignCity);
+    {
+        const app::SeenGround seen(world, v, sim::kNoPlayer, order);  // a spectator sees all
+        CHECK(refusal() == sim::BuildRefusal::ForeignCity);
+    }
+
+    // Once a unit has seen the city, the fog keeps it.
+    world.add_soldier(sim::make_soldier(70, 30, 0, kMe, 0));
+    v.update(world);
+    world.soldiers().clear();
+    v.update(world);
+    const app::SeenGround seen(world, v, kMe, order);
+    CHECK(refusal() == sim::BuildRefusal::ForeignCity);
+}

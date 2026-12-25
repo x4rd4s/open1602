@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "game_folder.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <system_error>
 #include <utility>
@@ -25,6 +26,7 @@ fs::path typed_path(std::string_view text) {
 
 GameFolderSearch named(annokit::core::Result<GameDirectory> dir) {
     GameFolderSearch out;
+    out.fixed = true;
     if (dir) {
         out.game = std::move(dir).value();
     } else {
@@ -83,6 +85,14 @@ annokit::core::Result<GameDirectory> open_chosen_folder(const fs::path& folder) 
         return inside.front();
     }
     return dir;  // none or several: the player chooses again
+}
+
+std::string language_after_change(const GameDirectory& from, const GameDirectory& to, std::string_view language) {
+    const auto has = [&](const GameDirectory& game) {
+        const std::vector<std::string> languages = game.languages();
+        return std::find(languages.begin(), languages.end(), language) != languages.end();
+    };
+    return has(from) && !has(to) ? std::string("auto") : std::string(language);
 }
 
 std::string folder_problem(const fs::path& folder) {

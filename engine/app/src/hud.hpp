@@ -503,6 +503,10 @@ public:
         }
         return m_display_model.settings;
     }
+    /// The row of the installation or the language clicked in the window "Einstellungen" since the last call.
+    [[nodiscard]] std::optional<DisplayMenu::Item> take_installation_request() noexcept {
+        return std::exchange(m_installation_request, std::nullopt);
+    }
     void close_help() noexcept { m_help.reset(); }
     /// Closes the build menu's pop-up of a category (public buildings ...); false if none was open.
     bool close_build_popup() noexcept {
@@ -840,6 +844,7 @@ private:
     DisplayModel m_display_model;
     bool m_display_open = false;
     bool m_display_changed = false;
+    std::optional<DisplayMenu::Item> m_installation_request;
     /// Top left of the window "Einstellungen" on the screen (centred on the map).
     [[nodiscard]] ui::Rect display_rect() const;
     [[nodiscard]] ui::Rect keys_rect() const;

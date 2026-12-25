@@ -1772,8 +1772,11 @@ void MapViewer::render() {
                 if (const auto order = m_tool.build_order(m_state->world, m_local_player, *spot)) {
                     // Blueprints are placed as the buildings would be, without paying.
                     const bool blueprint = m_tool.blueprint() && !order->ship;
-                    const sim::BuildPlan plan = blueprint ? sim::plan_blueprints(m_state->world, m_buildings, *order)
-                                                          : sim::plan_build(m_state->world, m_buildings, *order);
+                    const sim::BuildPlan plan = [&] {
+                        const SeenGround seen(m_state->world, m_state->simulation.vision(), m_local_player, *order);
+                        return blueprint ? sim::plan_blueprints(m_state->world, m_buildings, *order)
+                                         : sim::plan_build(m_state->world, m_buildings, *order);
+                    }();
                     m_pending_bill = plan.shown;
                     if (plan.city != sim::MapCell::kNoCity) {
                         m_pending_city.emplace(order->island, plan.city);
@@ -2917,6 +2920,13 @@ DisplayModel MapViewer::display_model() const {
     model.controller = m_gamepad.controller();
     model.in_game = m_hud && !m_hud->menu_active() && !m_hud->editing();
     model.multiplayer = m_session != nullptr;
+    model.game_folder = annokit::core::path_to_utf8(m_game.root());
+    model.folder_fixed = m_options.game_folder_fixed;
+    model.language = ui::current_language();
+    if (m_options.language.empty() && m_game.language_installation().empty()) {
+        model.languages = m_game.languages();
+    }
+    model.installation_changeable = installation_changeable();
     return model;
 }
 
@@ -3240,7 +3250,7 @@ void MapViewer::apply_hud(const Hud::Action& action) {
             m_tool.set_orient_to_road(action.step != 0);
             break;
         case Hud::Action::Kind::Answer:
-            if (answer_update_question(action.step)) {
+            if (answer_update_question(action.step) || answer_installation_question(action.step)) {
                 break;
             }
             if (m_fetch_offer) {
@@ -4757,6 +4767,7 @@ void MapViewer::apply_menu() {
     if (const auto display = m_hud->take_display_change()) {
         apply_display(*display);  // the window "Einstellungen" over the main menu
     }
+    apply_installation();
     for (const OptionsEvent& e : m_hud->take_option_events()) {
         apply_sound_option(e);  // its tab "Sound"; without a game the others have nothing to act on
     }
@@ -5098,7 +5109,11 @@ void MapViewer::preview_move(const BuildTool::Spot& spot,
     }
     const sim::Rules& rules = m_state->simulation.rules();
     const bool pay = rules.moving == sim::Moving::Rebuild;
-    const sim::BuildPlan plan = sim::plan_move(world, m_buildings, *order, pay);
+    const sim::BuildPlan plan = [&] {
+        const SeenGround seen(world, m_state->simulation.vision(), m_local_player,
+                              sim::move_build_order(piece, *order));
+        return sim::plan_move(world, m_buildings, *order, pay);
+    }();
     if (plan.items.size() != 1 || plan.items[0].type == nullptr) {
         return;
     }

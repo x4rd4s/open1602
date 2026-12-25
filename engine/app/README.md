@@ -49,7 +49,7 @@ The game executable `open1602` (`Open1602.app` on macOS) and the wiring of all m
   do at the start, without a window, so the tests cover it.
 - `game_folder.*`, `game_folder_dialog.*`: which installation the game plays with (`--game-dir`,
   `ANNO1602_DIR`, the folder chosen before, the usual folders) and the folder dialog when none is
-  found.
+  found. `viewer_installation.cpp` changes it, and the language, from the settings of the main menu.
 - `endless_setup.*`, `game_settings_menu.*`: the settings of a new game and its start dialog (ADR 0008).
 - `goods_window.*`, `goods_tabs.cpp`, `goods_window_parts.hpp`, `parchment.*`,
   `production_utilisation.*`: the window "Warenbilanz" (ADR 0012) on its parchment, and how busy a
