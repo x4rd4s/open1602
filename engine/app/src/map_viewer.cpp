@@ -1500,17 +1500,23 @@ render::TileLighting MapViewer::tile_lighting() const {
         if (!m_app_settings.display.classic_graphics) {
             l.foreign_borders();
         }
-        // A building with a catchment being placed: the border of its circle at the mouse (none for
-        // a further Kontor, which holds no land).
+        // A building with a catchment being placed or moved: the border of its circle at the mouse
+        // (none for a further Kontor, which holds no land).
         const assets::BuildingType* b = m_tool.mode() == BuildTool::Mode::Build ? m_tool.selected() : nullptr;
-        const auto spot = m_input->spot_at_mouse();
+        auto spot = m_input->spot_at_mouse();
+        std::optional<sim::TilePos> moved_from;
+        if (const auto order = spot ? m_tool.move_order(m_local_player, *spot) : std::nullopt) {
+            b = m_tool.move_hand()->type;
+            spot = BuildTool::Spot{order->island, order->x, order->y};  // the mouse holds it by its middle
+            moved_from = order->from;
+        }
         if (b != nullptr && spot && shows_catchment(*b) &&
             !planned_further_kontor(m_state->world, m_buildings, spot->island, *b, sim::TilePos{spot->x, spot->y})) {
             l.outline(world_catchment(spot->island,
                                       sim::catchment_of(*b, m_tool.rotation(), sim::TilePos{spot->x, spot->y})));
             // What the player's public buildings of its type already reach on the island.
             for (const sim::Catchment& area :
-                 public_coverage(m_state->world, m_buildings, m_local_player, spot->island, *b)) {
+                 public_coverage(m_state->world, m_buildings, m_local_player, spot->island, *b, moved_from)) {
                 l.cover(world_catchment(spot->island, area));
             }
         }

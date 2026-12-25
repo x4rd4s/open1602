@@ -123,7 +123,7 @@ std::optional<CatchmentCircles> catchment_circles(const sim::World& world, const
 
 std::vector<sim::Catchment> public_coverage(const sim::World& world, const assets::BuildingTable& buildings,
                                             sim::PlayerId player, std::uint16_t island,
-                                            const assets::BuildingType& type) {
+                                            const assets::BuildingType& type, std::optional<sim::TilePos> moved_from) {
     std::vector<sim::Catchment> out;
     if (!shows_catchment(type) || type.prod_kind < sim::prod::kPublicFirst || type.prod_kind > sim::prod::kPublicLast ||
         player == sim::kNoPlayer || island >= world.islands().size()) {
@@ -131,7 +131,7 @@ std::vector<sim::Catchment> public_coverage(const sim::World& world, const asset
     }
     const sim::IslandMap& map = world.islands()[island].map;
     for (const sim::Production& p : world.productions()) {
-        if (!p.used || p.island != island) {
+        if (!p.used || p.island != island || moved_from == sim::TilePos{p.x, p.y}) {
             continue;
         }
         if (const auto rotation = origin_of(map, buildings, type, player, p.x, p.y)) {
