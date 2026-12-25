@@ -382,7 +382,8 @@ Later Anno games open their buildings from a menu at the mouse; Open1602 has one
   lines as on the panel, moved over the map and kept inside it; the build mode goes on, and the
   category's remembered building is in hand at once, as a press on its button does. The middle puts
   its building in hand. A right click or Escape closes the ring, a click beside the pop-up closes
-  the pop-up.
+  the pop-up. The click that picks a category ends there: moving with the button still down
+  selects nothing in the pop-up, its icons need a click of their own (issue #1052).
 
 It changes only what is in hand, never the game: no command, nothing in a savegame or a
 multiplayer game.

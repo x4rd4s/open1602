@@ -1394,6 +1394,8 @@ void MapInput::handle_event(const SDL_Event& event) {
                 // The quick build menu takes every click: the left button picks, the right one closes it.
                 if (event.button.button == SDL_BUTTON_LEFT) {
                     m_sound.click();
+                    // The press ends here: still held, it must not pick an icon of the pop-up that opens under it.
+                    m_left_down = false;
                     m_hud->quick_build_aim_at(static_cast<std::int32_t>(event.button.x),
                                               static_cast<std::int32_t>(event.button.y));
                     if (const auto a = m_hud->pick_quick_build()) {

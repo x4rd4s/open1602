@@ -663,6 +663,26 @@ TEST_CASE("side panel build menu: the quick build menu opens a category's pop-up
     CHECK(b.panel.popup() == nullptr);
 }
 
+TEST_CASE("side panel build menu: the click that opened a pop-up over the map picks nothing in it") {
+    Build b;
+    b.panel.set_scale(1.0);
+    const BuildPanel::Floating at{-400, 300, ui::Rect{-800, 0, 800, 600}};
+    (void)b.panel.open_category(kDemolishButton, at.x, at.y, b.available, at);
+    REQUIRE(b.panel.popup() != nullptr);
+    // MapInput keeps that press to itself: the mouse moves over an icon as if no button were down,
+    // and the release does nothing.
+    const auto [x, y] = centre(*b.panel.popup(), ui::kPopupSlot + 4);
+    bool consumed = false;
+    CHECK(!b.panel.mouse(x, y, false, b.available, consumed).has_value());
+    CHECK(!b.panel.mouse(x, y, false, b.available, consumed).has_value());
+    CHECK(b.panel.popup_open());
+    CHECK(b.panel.demolish());
+    // The next click picks it.
+    const auto a = b.release_on(4);
+    REQUIRE(a.has_value());
+    CHECK(a->kind == BuildPanel::Action::Kind::Templates);
+}
+
 TEST_CASE("side panel build menu: the building picked last is the quick build menu's middle") {
     Build b;
     b.panel.set_scale(1.0);
