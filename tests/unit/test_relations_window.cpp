@@ -35,7 +35,8 @@ struct Table {
     render::BannerTable banners = render::BannerTable::original();
     RelationsWindow window{app::GoodsStyle{}};
 
-    /// `count` players in the original's four colours in turn, then the pirates; all at peace.
+    /// `count` players in the original's four colours in turn, then the pirates, at war with all; the
+    /// others at peace.
     explicit Table(std::size_t count) {
         std::vector<sim::Player> p(count + 1);
         for (std::size_t i = 0; i < count; ++i) {
@@ -112,11 +113,11 @@ TEST_CASE("relations window: every player's wars, alliances and trade treaties, 
 
 TEST_CASE("relations window: a war with the pirates shows their skull, not a player's coat of arms") {
     ui::set_package_icons(ui::builtin_icons());
-    const auto pirate = ui::package_icon_sprite("open1602:pirate");
+    const auto pirate = ui::package_icon_sprite("open1602:pirate_arms");
     REQUIRE(pirate.has_value());
     Table t(3);
-    t.both(1, 3, &sim::Relation::peace, Treaty::None);
-    CHECK(t.arms(1, 1).empty());  // no pirates in this world
+    t.both(0, 3, &sim::Relation::peace, Treaty::Signed);  // bought; the others are at war from the start
+    CHECK(t.arms(1, 1).empty());                          // no pirates in this world
     sim::City nest;
     nest.owner = 3;
     t.world.set_cities({nest});

@@ -170,6 +170,9 @@ TEST_CASE("diplomacy strip: wars with the pirates and the natives, while the wor
     }
     CHECK((diplomacy::enemies(world, 3) == std::vector<sim::PlayerId>{13, 14}));
     CHECK(diplomacy::wars_text(world, 3) == "P3 is at war with Pirates, Natives");
+    // Another player, from the start at war with the pirates alone, until it has peace.
+    CHECK((diplomacy::enemies(world, 4) == std::vector<sim::PlayerId>{13}));
+    d.relation(4, 13).peace = sim::Treaty::Signed;
     CHECK(diplomacy::enemies(world, 4).empty());
     CHECK(diplomacy::partners(world, 3).size() == 11);  // they get no treaties window
 }
