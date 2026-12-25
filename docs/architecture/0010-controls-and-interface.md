@@ -206,7 +206,7 @@ range, pursue them and then continue; soldiers sent against a building fight an 
 before the building, and go after one that shoots at them from beyond their own range; in the savegame `STNC`), hold position (they
 only shoot at enemies in range, do not pursue), quicksave and quickload (F5, F9) and the
 explore button next to repair and pirates in the ship window (U-013), ship and city list (L,
-Shift+L), diplomacy window with tribute (V; confirmation before breaking a peace treaty; with more
+Shift+L; the city list shows each city's inhabitants, as the city window counts them), diplomacy window with tribute (V; confirmation before breaking a peace treaty; with more
 than the three partners VERTRAG.GAD has rows for, a strip of their coats of arms in the frames of
 PIRATORD.GAD heads the window and the chosen partner's treaties, hand and tribute follow on the same
 page; offers not answered yet stay in the status bar as the treaty message icon in the partner's
