@@ -3100,11 +3100,11 @@ Hud::Resources MapViewer::resources() const {
     } else if (m_state->simulation.speed() != 1) {
         r.speed = ui::tr("hud.speed", {std::to_string(m_state->simulation.speed())});
     }
-    // The city a pending build order builds in, else the city on the tile under the mouse.
-    std::uint16_t island_index = 0;
-    std::uint8_t city_index = sim::MapCell::kNoCity;
+    // The city a pending build order builds in, else the city on the tile under the mouse as far as
+    // the player knows it. A spectator (no player of its own) sees every city, as in the city list.
+    const sim::City* city = nullptr;
     if (m_pending_city) {
-        std::tie(island_index, city_index) = *m_pending_city;
+        city = m_state->world.city(m_pending_city->first, m_pending_city->second);
     } else {
         const auto tile = m_input->tile_at_mouse();
         if (!tile || tile->x >= m_state->world.width() || tile->y >= m_state->world.height()) {
@@ -3114,13 +3114,10 @@ Hud::Resources MapViewer::resources() const {
         if (cell.island == sim::World::kSea) {
             return r;
         }
-        island_index = cell.island;
-        city_index = m_state->world.islands()[cell.island].map.top(cell.local_x, cell.local_y).city;
+        city = known_city_at(m_state->world, m_state->simulation.vision(), m_local_player, cell.island, cell.local_x,
+                             cell.local_y);
     }
-    const sim::WorldIsland& island = m_state->world.islands()[island_index];
-    const sim::City* city = m_state->world.city(island_index, city_index);
-    // A spectator (no player of its own) sees every city, as in the city list.
-    if (city == nullptr || (m_local_player != sim::kNoPlayer && !island.discovered_by(m_local_player))) {
+    if (city == nullptr) {
         return r;
     }
     const sim::Player* owner = m_state->world.player(city->owner);

@@ -115,6 +115,22 @@ std::string menu_name(std::uint32_t id, const assets::TextTable& texts) {
     return {};
 }
 
+const sim::City* known_city_at(const sim::World& world, const sim::Vision& vision, sim::PlayerId local,
+                               std::uint16_t island, std::uint32_t x, std::uint32_t y) {
+    const sim::WorldIsland& isl = world.islands()[island];
+    if ((local != sim::kNoPlayer && !isl.discovered_by(local)) ||
+        !vision.explored(world, local, isl.x + x, isl.y + y)) {
+        return nullptr;
+    }
+    const sim::MapCell* seen = vision.remembered(world, local, island, x, y);
+    if (seen == nullptr) {
+        return world.city(island, isl.map.top(x, y).city);
+    }
+    // A city founded or taken over in the fog since is not the one the player saw.
+    const sim::City* city = world.city(island, seen->city);
+    return city != nullptr && city->owner == seen->owner ? city : nullptr;
+}
+
 std::string unit_status(const sim::World& world, const ui::UnitRef& unit, const assets::FigureTable& figures,
                         const assets::TextTable& texts) {
     const auto behaviour = [&](sim::PlayerId owner) {

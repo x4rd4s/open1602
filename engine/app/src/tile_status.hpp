@@ -12,6 +12,7 @@
 #include "o1602/assets/building_table.hpp"
 #include "o1602/assets/figure_table.hpp"
 #include "o1602/assets/text_table.hpp"
+#include "o1602/sim/vision.hpp"
 #include "o1602/sim/world.hpp"
 #include "o1602/ui/unit_selection.hpp"
 
@@ -30,6 +31,12 @@ namespace o1602::app {
                                       sim::PlayerId local, const assets::BuildingTable& buildings,
                                       const assets::TextTable& texts, std::span<const sim::Climate> climates = {},
                                       const sim::MapCell* seen = nullptr);
+
+/// The city on tile (x, y) of `island` as far as player `local` knows it, for the top line; nullptr
+/// for none, on an island or a tile not discovered yet, and in the fog of war for a city the player
+/// has not seen there. A spectator knows every city.
+[[nodiscard]] const sim::City* known_city_at(const sim::World& world, const sim::Vision& vision, sim::PlayerId local,
+                                             std::uint16_t island, std::uint32_t x, std::uint32_t y);
 
 /// The status line over a ship or a land unit: "Schiff", "Piratenschiff" or "Freier Händler" by
 /// its owner, a trade cart "Fahrender Händler", a unit by its kind ([FIGKIND] "Infanterist" ...), the natives' warriors
