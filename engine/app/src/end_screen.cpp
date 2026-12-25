@@ -343,7 +343,10 @@ void EndScreen::draw_ranks(std::vector<ui::DrawItem>& out) const {
     }
 }
 
-std::optional<EndScreen::Choice> EndScreen::mouse(std::int32_t x, std::int32_t y, bool down) {
+std::optional<EndScreen::Choice> EndScreen::mouse(std::int32_t x, std::int32_t y, bool down, ui::MouseButton button) {
+    if (button != ui::MouseButton::Left) {
+        return !down && m_view_only ? std::optional(Choice::Resume) : std::nullopt;
+    }
     if (!m_panel) {
         return std::nullopt;
     }

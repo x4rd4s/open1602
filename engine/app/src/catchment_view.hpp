@@ -50,10 +50,12 @@ struct CatchmentCircles {
                                                                 std::uint16_t x, std::uint16_t y, bool same_type);
 
 /// The circles of all public buildings (tavern, chapel, doctor, ...) of `type` that `player` has on
-/// `island`, shown while another one is placed there. None for other types.
+/// `island`, shown while another one is placed there, or one of them is moved: its old place
+/// `moved_from` is left out. None for other types.
 [[nodiscard]] std::vector<sim::Catchment> public_coverage(const sim::World& world,
                                                           const assets::BuildingTable& buildings, sim::PlayerId player,
-                                                          std::uint16_t island, const assets::BuildingType& type);
+                                                          std::uint16_t island, const assets::BuildingType& type,
+                                                          std::optional<sim::TilePos> moved_from = std::nullopt);
 
 /// Another owner's Kontor or market place at (x, y) on `island` (any tile of it) whose trade window
 /// opens for `player` (a trade treaty with its owner, as with the natives from the start): the
