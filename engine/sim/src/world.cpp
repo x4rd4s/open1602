@@ -142,6 +142,24 @@ void World::reveal_islands(Reveal reveal, std::uint16_t island) {
     }
 }
 
+void World::share_discoveries() {
+    for (std::size_t a = 0; a < m_players.size(); ++a) {
+        for (std::size_t b = a + 1; b < m_players.size(); ++b) {
+            const auto pa = static_cast<PlayerId>(a);
+            const auto pb = static_cast<PlayerId>(b);
+            if (!m_diplomacy.allied(pa, pb)) {
+                continue;
+            }
+            for (WorldIsland& isl : m_islands) {
+                if (isl.discovered_by(pa) != isl.discovered_by(pb)) {
+                    isl.discover(pa);
+                    isl.discover(pb);
+                }
+            }
+        }
+    }
+}
+
 void World::explore_islands() {
     for (WorldIsland& isl : m_islands) {
         for (std::size_t p = 0; p < m_players.size(); ++p) {

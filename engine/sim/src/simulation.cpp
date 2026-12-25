@@ -1167,6 +1167,7 @@ void Simulation::trim_events() {
 
 void Simulation::vision_step() {
     if (m_vision.active() && m_time_ms % Vision::kPeriodMs == 0) {
+        m_world->share_discoveries();
         m_vision.update(*m_world, m_figures, m_buildings);
     }
 }
