@@ -69,6 +69,7 @@ information fit in and the controls follow today's real-time strategy games (202
 | Key | Function |
 |---|---|
 | B | build menu |
+| J | quick build menu at the mouse (Open1602) |
 | K | military mode |
 | I | status/info |
 | O | options |
@@ -363,7 +364,7 @@ the right button held still opens the quick build menu while no units are select
 Later Anno games open their buildings from a menu at the mouse; Open1602 has one as well (issue
 #939), a ring around the pointer (`app::QuickBuildRing`, `quick_build.hpp`):
 
-- **Opening:** the right button held still on the map for 250 ms (`MapDrag::held`), the key `Q`
+- **Opening:** the right button held still on the map for 250 ms (`MapDrag::held`), the key `J`
   (`quick_build`, its own row in the key settings), or the build menu's controller button held. Not
   in the editor, for a spectator, with a menu, question or window that takes the input open, nor
   with the right button while own units are selected (it gives their orders). A short right click
