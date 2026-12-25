@@ -1167,7 +1167,7 @@ display.hint.world = The date is shown only with the seasons.
 display.hint.game = Autosave counts game time and keeps the game as “lastgame”.
 # {1}: the installation's path
 display.hint.folder = Anno 1602 folder: {1}
-display.hint.folder_fixed = Anno 1602 folder, set by --game-dir or ANNO1602_DIR: {1}
+display.hint.folder_fixed = The folder is set by the command line or by ANNO1602_DIR.
 display.hint.folder_in_menu = The folder and the language can be changed in the main menu.
 display.game_folder.ask = Use this Anno 1602 installation?\n{1}\nOpen1602 starts again for this. Savegames and settings are kept.
 # {1}: a language the installation has the texts of, but not the spoken messages

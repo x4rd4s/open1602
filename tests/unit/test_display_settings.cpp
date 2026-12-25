@@ -2,6 +2,7 @@
 // How the game is shown (engine/app/src/display_settings.hpp, display_menu.hpp): the display.*
 // lines of settings.cfg, the window sizes and interface sizes offered, the window "Einstellungen".
 
+#include <algorithm>
 #include <string>
 
 #include "../test_framework.hpp"
@@ -566,6 +567,14 @@ TEST_CASE("display menu: the rows of the installation and the language") {
     };
     CHECK(click(Item::GameFolder) == Menu::Result::GameFolder);
     CHECK(click(Item::Language) == Menu::Result::Language);
+    // Below the rows the whole path, or the end of one too long for the line (9 units a letter here).
+    const auto shows = [&](const std::string& text) {
+        const auto items = menu.draw(model, {});
+        return std::any_of(items.begin(), items.end(), [&](const ui::DrawItem& d) { return d.text == text; });
+    };
+    CHECK(shows("Anno 1602 folder: /games/Anno 1602/"));
+    model.game_folder = "/home/somebody/Games/Prefixes/default/Program Files (x86)/games/Anno 1602 - History Edition";
+    CHECK(shows("Anno 1602 folder: .../games/Anno 1602 - History Edition"));
     model.languages.clear();  // the only language of the installation
     CHECK(click(Item::Language) == Menu::Result::None);
     model.folder_fixed = true;  // --game-dir

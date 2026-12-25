@@ -143,7 +143,8 @@ public:
 
 private:
     static bool choose(DisplayModel& model, Item item, bool forward);
-    void layout(const DisplayModel& model);
+    /// `font`: the form's, to fit the installation's path; the mouse does without.
+    void layout(const DisplayModel& model, const ui::Font* font = nullptr);
 
     ui::Form m_form;
     Page m_page = Page::Screen;

@@ -123,14 +123,27 @@ std::string folder_name(std::string_view utf8) {
     return shown(annokit::core::path_to_utf8(path.filename()));
 }
 
+/// The hint below the rows of a tab.
 std::string hint(const DisplayModel& model, DisplayMenu::Page page) {
     std::string text = ui::tr(kPageHints[static_cast<std::size_t>(page)]);
-    if (page == DisplayMenu::Page::Game) {
+    if (page == DisplayMenu::Page::Game && (model.folder_fixed || !model.installation_changeable)) {
         text += '\n';
-        text += ui::tr(model.folder_fixed              ? "display.hint.folder_fixed"
-                       : model.installation_changeable ? "display.hint.folder"
-                                                       : "display.hint.folder_in_menu",
-                       {shown(model.game_folder)});
+        text += ui::tr(model.folder_fixed ? "display.hint.folder_fixed" : "display.hint.folder_in_menu");
+    }
+    return text;
+}
+
+/// The hint with the installation's path in one line of `width` design units: a longer path loses
+/// folders at its start, since its end tells the installations apart.
+std::string folder_hint(const ui::Font* font, std::string_view folder, std::int32_t width) {
+    const std::string path = shown(folder);
+    std::string text = ui::tr("display.hint.folder", {path});
+    for (std::size_t cut = 0; ui::text_width(font, text) > width;) {
+        cut = path.find_first_of("/\\", cut + 1);
+        if (cut == std::string::npos) {
+            break;  // the last folder alone is too long: the form cuts its end
+        }
+        text = ui::tr("display.hint.folder", {"..." + path.substr(cut)});
     }
     return text;
 }
@@ -399,7 +412,7 @@ bool DisplayMenu::choose(DisplayModel& model, Item item, bool forward) {
 
 std::vector<ui::DrawItem> DisplayMenu::draw(const DisplayModel& model,
                                             const std::array<const ui::Font*, ui::kFontSlots>& fonts) {
-    layout(model);
+    layout(model, m_form.font(fonts));
     return m_form.draw(fonts);
 }
 
@@ -472,7 +485,7 @@ DisplayMenu::Result DisplayMenu::mouse(std::int32_t x, std::int32_t y, bool down
     return Result::None;
 }
 
-void DisplayMenu::layout(const DisplayModel& model) {
+void DisplayMenu::layout(const DisplayModel& model, const ui::Font* font) {
     ui::Form& f = m_form;
     f.clear();
     const std::int32_t height = DisplayMenu::height(model);
@@ -528,6 +541,12 @@ void DisplayMenu::layout(const DisplayModel& model) {
     }
     const std::int32_t below = kGroupY + kGroupH + 8;
     f.paragraph(Rect{kSide, below, kWidth - 2 * kSide, kHeight - below - 60}, hint(model, m_page), Tone::Dim);
+    if (m_page == Page::Game) {
+        constexpr std::int32_t kLine = 22;  // the third line of the hint
+        constexpr std::int32_t kLineW = kWidth - 2 * kSide;
+        f.label(Rect{kSide, below + 2 * kLine, kLineW, kLine},
+                folder_hint(font, model.game_folder, kLineW - 2 * ui::kTextPadding), Align::Left, Tone::Dim);
+    }
     if (model.in_game) {
         // The game's own row above the bottom one, as a modern game's menu on Escape.
         constexpr std::int32_t kGap = 12;
