@@ -252,6 +252,10 @@ inline constexpr std::uint8_t kDimBrightness = 158;
 
 /// Colour of the dashed border of a catchment circle.
 inline constexpr assets::Rgba kCircleOutline{255, 230, 0, 255};
+/// Colour of the dashed border around what the player's buildings of the type being placed reach.
+inline constexpr assets::Rgba kCoverageOutline{90, 190, 255, 255};
+/// The darker dashes one pixel row below them, so that the border stands out from snow too.
+inline constexpr assets::Rgba kCoverageShadow{0, 30, 110, 255};
 
 /// Tiles drawn darker, as the original does while the player builds (the fourth byte of its world
 /// map cells picks a shading table): only the land the player can build on stays lit. A clicked
@@ -286,6 +290,9 @@ public:
     /// Adds the border of the circle `area` (world tiles) without narrowing the lit land: a circle
     /// of its own, apart from the lit one.
     TileLighting& outline(const sim::Catchment& area);
+    /// Adds the circle `area` (world tiles) to the covered land, which gets one common border in its own
+    /// colour, without narrowing the lit land.
+    TileLighting& cover(const sim::Catchment& area);
     /// Draws the border of every other player's land as a dotted line, as the History Edition does
     /// while the player builds.
     TileLighting& foreign_borders() noexcept {
@@ -305,6 +312,8 @@ public:
     [[nodiscard]] bool active() const noexcept { return m_kind != Kind::None; }
     /// Whether a circle gets a dashed border.
     [[nodiscard]] bool outlined() const noexcept { return !m_outline.empty(); }
+    /// Whether there is covered land with a border.
+    [[nodiscard]] bool covered() const noexcept { return !m_covered.empty(); }
     /// How many circles are lit.
     [[nodiscard]] std::size_t circles() const noexcept { return m_lit.size(); }
     /// Whether world tile (x, y) lies in a lit circle.
@@ -322,6 +331,10 @@ public:
     }
     /// Whether world tile (x, y) lies in the circle with the dashed border.
     [[nodiscard]] bool in_outline(std::int64_t x, std::int64_t y) const noexcept { return m_outline.contains(x, y); }
+    /// Whether world tile (x, y) lies in the covered land.
+    [[nodiscard]] bool in_covered(std::int64_t x, std::int64_t y) const noexcept {
+        return std::any_of(m_covered.begin(), m_covered.end(), [&](const Circle& c) { return c.contains(x, y); });
+    }
     /// Whether world tile (x, y) is dimmed; `cell` is its top island cell, nullptr for water.
     [[nodiscard]] bool dimmed(std::int64_t x, std::int64_t y, const sim::MapCell* cell) const noexcept;
     /// The same for a tile of a building whose footprint covers `footprint` (world tiles): the
@@ -347,8 +360,9 @@ private:
 
     Kind m_kind = Kind::None;
     sim::PlayerId m_player = sim::kNoPlayer;
-    std::vector<Circle> m_lit;  ///< the land of the clicked building(s) (Kind::Circle)
-    Circle m_outline;           ///< the building being placed
+    std::vector<Circle> m_lit;      ///< the land of the clicked building(s) (Kind::Circle)
+    Circle m_outline;               ///< the building being placed
+    std::vector<Circle> m_covered;  ///< the standing buildings of its type
     bool m_foreign_borders = false;
     bool m_water = false;  ///< the water in the m_lit circles stays lit
     // The buildings whose harbour water stays lit (world == nullptr: none).

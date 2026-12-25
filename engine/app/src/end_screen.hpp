@@ -25,6 +25,7 @@
 #include "o1602/assets/gad.hpp"
 #include "o1602/render/banner.hpp"
 #include "o1602/sim/score.hpp"
+#include "o1602/ui/form.hpp"
 #include "o1602/ui/panel.hpp"
 
 namespace o1602::app {
@@ -35,7 +36,7 @@ public:
     enum class Choice : std::uint8_t {
         MainMenu,  ///< "Hauptmenü"
         NewGame,   ///< "Neues Spiel": the scenario list, or the multiplayer menu
-        Resume,    ///< Escape: back to the game (the sheet while it runs; Open1602 after a win)
+        Resume,    ///< Escape or a right click: back to the game (the sheet while it runs; Open1602 after a win)
     };
 
     /// `ende`: the layout ENDE.GAD, nothing if the installation lacks it (the screen is black).
@@ -61,8 +62,11 @@ public:
     /// Everything to draw over the whole 1024 x 768 design, relative to its top left, in pixels
     /// at scale().
     [[nodiscard]] std::vector<ui::DrawItem> draw(const std::array<const ui::Font*, ui::kFontSlots>& fonts) const;
-    /// The mouse relative to the design's top left, in pixels.
-    std::optional<Choice> mouse(std::int32_t x, std::int32_t y, bool down);
+    /// The mouse relative to the design's top left, in pixels. As in the original, a right click
+    /// anywhere closes a running game's sheets, when the button is let go, and does nothing on the
+    /// final screen.
+    std::optional<Choice> mouse(std::int32_t x, std::int32_t y, bool down,
+                                ui::MouseButton button = ui::MouseButton::Left);
     /// Escape: back to a running game, or into a won one (Open1602: the original has no keys on
     /// its final screen and ends the game).
     [[nodiscard]] std::optional<Choice> back() const noexcept;

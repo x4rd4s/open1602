@@ -405,6 +405,11 @@ void GameSound::ships(const sim::World& world, const assets::FigureTable& figure
         const auto about_ship = [&](MessageId id, std::optional<sim::PlayerId> about = std::nullopt) {
             message(id, ship_tile, about, {}, true, e.ship);
         };
+        // Open1602: a rival's ship the local player does not see gives no spot to jump to.
+        const auto about_rival_ship = [&](MessageId id) {
+            const bool seen = ship_tile && (!m_audible || m_audible(ship_tile->first, ship_tile->second));
+            message(id, seen ? ship_tile : std::nullopt, e.player, {}, true, e.ship);
+        };
         const auto island_tile = [&]() -> std::optional<std::pair<double, double>> {
             if (e.island >= world.islands().size()) {
                 return std::nullopt;
@@ -428,7 +433,7 @@ void GameSound::ships(const sim::World& world, const assets::FigureTable& figure
                 if (e.player == local) {
                     about_ship(kMsgShipLaunched);
                 } else {
-                    about_ship(kMsgRivalShip, e.player);  // the icon in the rival's colour
+                    about_rival_ship(kMsgRivalShip);
                 }
                 break;
             case sim::ShipEvent::Kind::ShipRepaired:
@@ -459,7 +464,7 @@ void GameSound::ships(const sim::World& world, const assets::FigureTable& figure
                 break;
             case sim::ShipEvent::Kind::OfferedForSale:
                 if (e.player != local) {
-                    about_ship(kMsgShipForSale, e.player);  // the seller's colour
+                    about_rival_ship(kMsgShipForSale);
                 }
                 break;
             case sim::ShipEvent::Kind::CropsExplored:

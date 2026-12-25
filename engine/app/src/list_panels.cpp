@@ -2,9 +2,10 @@
 //
 // The ship list and the city list (SHIPLIST.GAD, STADTLST.GAD): opened from the player status or with L and
 // Shift+L, 13 rows a page; a click on a name goes there (a ship is also selected). Open1602 (FB-6):
-// the mouse wheel scrolls row by row, a click on the heading orders the list (ships by name, idle
-// first or damaged first; cities by name, own first or largest first), the city list also shows the pirates' nests the
-// player has discovered, and the list is gathered a few times a second rather than every frame.
+// the city list shows each city's inhabitants, the mouse wheel scrolls row by row, a click on the heading orders the
+// list (ships by name, idle first or damaged first; cities by name, own first or largest first), the city list also
+// shows the pirates' nests the player has discovered, and the list is gathered a few times a second rather than every
+// frame.
 #include <algorithm>
 #include <array>
 #include <optional>
@@ -16,6 +17,7 @@
 #include "banner_graphic.hpp"
 #include "panel_common.hpp"
 
+#include "o1602/sim/mission.hpp"
 #include "o1602/ui/localization.hpp"
 
 namespace o1602::app {
@@ -23,7 +25,35 @@ namespace o1602::app {
 namespace {
 
 constexpr std::size_t kRows = 13;
+constexpr std::int32_t kShipBase = 61000;
+constexpr std::int32_t kCityBase = 63000;
 constexpr std::uint64_t kCollectMs = 500;  ///< game time between two gatherings of an open list
+
+// Gadgets of a row, + row, from the list's first Id.
+constexpr std::int32_t kName = 31;
+constexpr std::int32_t kCount = 71;  ///< Open1602: a city's inhabitants, right-aligned on the name's line
+
+// The count's place in design units.
+constexpr std::int32_t kCountInset = 5;  ///< from the right end of the name's gadget
+constexpr std::int32_t kCountGap = 6;    ///< between a cut name and the count
+constexpr std::int32_t kDigitWidth = 11;
+
+/// The city list's layout with the inhabitants beside every name.
+assets::GadgetLayout with_counts(assets::GadgetLayout layout, std::int32_t base) {
+    for (std::int32_t row = 0; row < static_cast<std::int32_t>(kRows); ++row) {
+        const assets::Gadget* name = layout.find(base + kName + row);
+        if (name == nullptr) {
+            continue;
+        }
+        assets::Gadget count = *name;
+        count.id = base + kCount + row;
+        count.kind = assets::GadgetKind::TextRight;
+        count.no_select = true;  // a click on it is one on the name
+        count.offset[0] = static_cast<std::int16_t>(name->size[0] - kCountInset);
+        layout.gadgets.push_back(count);
+    }
+    return layout;
+}
 
 /// The orders of a list: the original's (the ship or city table), then Open1602's.
 enum class Order : std::uint8_t { Table, Name, Idle, Damaged, Own, Largest };
@@ -46,7 +76,9 @@ Order next_order(Order order, bool ships, bool spectating) noexcept {
 class ListPanel final : public SelectionPanel {
 public:
     ListPanel(assets::GadgetLayout layout, bool ships)
-        : m_panel(std::move(layout), 1.0), m_ships(ships), m_base(ships ? 61000 : 63000) {
+        : m_panel(ships ? std::move(layout) : with_counts(std::move(layout), kCityBase), 1.0),
+          m_ships(ships),
+          m_base(ships ? kShipBase : kCityBase) {
         const assets::GadgetLayout& l = m_panel.layout();
         if (const auto g = l.index_of(m_base + kArms)) {
             m_arms = l.gadgets[*g].gfx;
@@ -85,7 +117,7 @@ public:
         for (std::size_t k = 0; k < kRows; ++k) {
             const std::int32_t row = static_cast<std::int32_t>(k);
             const bool shown = m_first + k < m_rows.size();
-            for (const std::int32_t id : {kBoard, kName, kIcon}) {
+            for (const std::int32_t id : {kBoard, kName, kIcon, kCount}) {
                 m_panel.set_visible(m_base + id + row, shown);
             }
             if (!shown) {
@@ -93,6 +125,9 @@ public:
             }
             const Row& r = m_rows[m_first + k];
             m_panel.set_text(m_base + kName + row, r.name);
+            if (!m_ships) {
+                show_count(row, r.inhabitants);
+            }
             if (r.owner) {
                 // Cities, and a spectator's ships: the small coat of arms of the owner (icons 4..7).
                 set_banner_graphic(m_panel, m_base + kIcon + row, render::BannerArt::arms_at(m_icons + kCityIcons),
@@ -185,9 +220,19 @@ private:
     static constexpr std::int32_t kPageDown = 5;  ///< the next 13
     static constexpr std::int32_t kPageUp = 6;
     static constexpr std::int32_t kBoard = 11;
-    static constexpr std::int32_t kName = 31;
     static constexpr std::int32_t kIcon = 51;
     static constexpr std::int32_t kCityIcons = 4;  ///< the cities' small coats of arms after the ships' icons
+
+    /// The inhabitants of a row's city, the name cut to end before them; nothing for a pirates' nest.
+    void show_count(std::int32_t row, std::optional<std::uint32_t> inhabitants) {
+        const std::string count = inhabitants ? std::to_string(*inhabitants) : std::string();
+        m_panel.set_text(m_base + kCount + row, count);
+        if (const assets::Gadget* name = m_panel.layout().find(m_base + kName + row)) {
+            const std::int32_t taken =
+                count.empty() ? 0 : kCountInset + kCountGap + kDigitWidth * static_cast<std::int32_t>(count.size());
+            m_panel.set_fit(m_base + kName + row, true, name->size[0] - taken);
+        }
+    }
 
     /// The first row of the last page as the page buttons reach it.
     [[nodiscard]] std::size_t last_first() const noexcept {
@@ -215,11 +260,11 @@ private:
 
     struct Row {
         std::string name;
-        std::int32_t icon = 0;               ///< ships: 0 trade route, 1 anchored, 2 under way
-        double health = 1.0;                 ///< ships: 0..1
-        std::optional<sim::PlayerId> owner;  ///< cities: whose coat of arms
-        std::uint32_t inhabitants = 0;       ///< cities
-        bool own = false;                    ///< cities: the local player's
+        std::int32_t icon = 0;                     ///< ships: 0 trade route, 1 anchored, 2 under way
+        double health = 1.0;                       ///< ships: 0..1
+        std::optional<sim::PlayerId> owner;        ///< cities: whose coat of arms
+        std::optional<std::uint32_t> inhabitants;  ///< cities but the pirates' nests, with the workers
+        bool own = false;                          ///< cities: the local player's
         std::uint32_t ship = 0;
         double x = 0.0;  ///< world tile to go to
         double y = 0.0;
@@ -261,12 +306,15 @@ private:
         // adds the pirates' nests the player has discovered, while their Kontor stands (the
         // original lists no pirates). A spectator (no player of its own) sees every city.
         const bool watching = panel_detail::spectating(c);
-        for (const sim::City& city : w.cities()) {
+        const std::vector<std::uint32_t> workers = sim::city_workers(w, c.buildings);
+        for (std::size_t i = 0; i < w.cities().size(); ++i) {
+            const sim::City& city = w.cities()[i];
             const sim::Player* owner = w.player(city.owner);
             if (owner == nullptr || city.island >= w.islands().size()) {
                 continue;
             }
-            if (w.behaviour(*owner) == sim::FactionBehaviour::Pirates) {
+            const bool pirates = w.behaviour(*owner) == sim::FactionBehaviour::Pirates;
+            if (pirates) {
                 if ((!watching && !w.islands()[city.island].discovered_by(c.local)) ||
                     !sim::kontor_open(w, c.buildings, city)) {
                     continue;
@@ -281,8 +329,8 @@ private:
             r.name = city_name(city);
             r.owner = city.owner;
             r.own = city.owner == c.local;
-            for (const std::uint32_t n : city.inhabitants) {
-                r.inhabitants += n;
+            if (!pirates) {
+                r.inhabitants = sim::city_einwohner(city, workers[i]);
             }
             r.x = island.x + (city.warehouse_x ? *city.warehouse_x : island.map.width() / 2.0);
             r.y = island.y + (city.warehouse_y ? *city.warehouse_y : island.map.height() / 2.0);

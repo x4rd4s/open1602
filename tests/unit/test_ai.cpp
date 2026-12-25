@@ -3364,6 +3364,39 @@ TEST_CASE("ai: a computer walls the sea's shore, not a lake's inside its island,
     }
 }
 
+TEST_CASE("ai: gallows nobody uses go before the gold runs out, not while there is plenty (issue 1045)") {
+    // Its citizens gone after a raid, a computer kept paying for buildings until it was 10000 gold
+    // in debt. The robbers a gallows keeps away come only to citizens and better.
+    const auto stands = [](std::int32_t money, bool citizens, bool classic) {
+        Game g(true, 50'000);
+        g.buildings = make_buildings(
+            "  @Nummer: 13\n  Id: 20841\n  Kind: 14\n  Gfx: 100\n  Size: 1, 1\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 25\n    Radius: 16\n    Kosten: 40, 40\n  EndObj\n"
+            "  Objekt: HAUS_BAUKOST\n    Money: 100\n  EndObj\n");
+        sim::Rules rules;
+        rules.bugs.classic_ai = classic;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        found_city(g, s);
+        sim::City* city = computer_city(g);
+        REQUIRE(city != nullptr);
+        sim::BuildOrder order;
+        order.player = kComputer;
+        order.island = city->island;
+        order.items = {{20841, 40, 18, 0, 0}};
+        REQUIRE(sim::execute_build(g.world, g.buildings, order, {}, nullptr).placed == 1);
+        g.world.player(kComputer)->money = money;
+        for (int k = 0; k < 6; ++k) {
+            city->inhabitants = citizens ? std::vector<std::uint32_t>{0, 0, 10} : std::vector<std::uint32_t>{10};
+            run(s, 10'000);
+        }
+        return g.buildings.by_sprite(g.world.islands()[city->island].map.top(40, 18).sprite)->id == 20841;
+    };
+    CHECK(!stands(1'000, false, false));  // gone within the hour at 40 a minute
+    CHECK(stands(20'000, false, false));  // no hurry
+    CHECK(stands(1'000, true, false));    // citizens live there
+    CHECK(stands(1'000, false, true));    // the original's computers: as before
+}
+
 TEST_CASE("ai: a wall the city grew past is demolished") {
     Game g(true, 50'000);
     g.buildings = make_buildings(kWallRecords);

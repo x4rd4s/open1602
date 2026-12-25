@@ -29,9 +29,8 @@ constexpr std::size_t kLockFromClass = 2;   // the citizens
 constexpr std::int64_t kLockMoney = 0;      // improved computers lock the material only in debt
 constexpr std::int64_t kUnlockMoney = 3000;
 constexpr std::int64_t kLeanMoney = -1000;      // improved computers below this cut running costs
-constexpr std::int64_t kShedMoney = -5000;      // ... and below this tear down producers nobody needs,
-constexpr std::size_t kShedPerVisit = 4;        // ... a few per visit of the city
-constexpr std::int64_t kShedFarMoney = -10000;  // ... and below this whatever they refund
+constexpr std::size_t kShedPerVisit = 4;        // producers nobody needs torn down per visit of a city
+constexpr std::int64_t kShedFarMoney = -10000;  // below this whatever they refund
 
 }  // namespace
 
@@ -689,11 +688,11 @@ Engine::WareSet Engine::needed_wares(const AiPlayer& p, bool soon, bool sales) c
 }
 
 bool Engine::saving_costs(const AiPlayer& p) const {
-    // Deep in debt with the gold still falling, or arming with an army that is at its budget.
+    // Its gold runs out (heading_for_debt), or arming with an army that is at its budget.
     if (!rivals() || p.pirates) {
         return false;
     }
-    if (player(p).money < kLeanMoney && net_income(p) < 0) {
+    if (heading_for_debt(p)) {
         return true;
     }
     const Strategy& st = p.strategy;
@@ -703,13 +702,13 @@ bool Engine::saving_costs(const AiPlayer& p) const {
 }
 
 void Engine::shed_producers(AiPlayer& p, City& c) {
-    // Open1602: an improved computer deep in debt and still losing gold gets rid of the producers
+    // Open1602: an improved computer whose gold runs out (heading_for_debt) gets rid of the producers
     // of the city whose ware none of its cities needs (needed_wares). It weighs switching off
     // against tearing down as a player does: one whose ware it will want soon (the next class of a
     // city, weapons at war) only goes off (production_switches); another is torn down where the
     // idle costs it would still cost and what the game refunds outweigh building it again later
     // (worth_demolishing, by the game's refund rule), else it stays switched off. A few at a time.
-    if (!rivals() || p.pirates || player(p).money >= kShedMoney || net_income(p) >= 0) {
+    if (!rivals() || p.pirates || !heading_for_debt(p)) {
         return;
     }
     // Far in debt nothing is kept for later: what no city needs now goes, whatever it refunds.
@@ -752,8 +751,7 @@ void Engine::shed_producers(AiPlayer& p, City& c) {
         done += demolish_tile(p, x, y) != 0 ? 1U : 0U;
     }
     if (done != 0) {
-        log(p, "city %u/%u: tears down %zu producers nobody needs in debt (gold %d)", c.island, c.index, done,
-            player(p).money);
+        log(p, "city %u/%u: tears down %zu producers nobody needs (gold %d)", c.island, c.index, done, player(p).money);
     }
     if (auto& last = p.debt_kept[{c.island, c.index}]; last.standing != selling || last.farms != farms) {
         last.standing = selling;
@@ -766,27 +764,25 @@ void Engine::shed_producers(AiPlayer& p, City& c) {
 }
 
 void Engine::shed_public(AiPlayer& p, City& c) {
-    // Open1602: an improved computer far in debt and still losing gold tears down a public
-    // building that lets houses rise into a class (gate_class) when nobody of that class or above
-    // lives in the city any more: a church and a bath house for merchants who had left kept
-    // costing 835 gold a minute against 424 of taxes. One a visit.
-    if (!rivals() || p.pirates || player(p).money >= kShedFarMoney || net_income(p) >= 0 || c.island != p.island) {
+    // Open1602: an improved computer whose gold runs out tears down a public building that only a
+    // class from the citizens on uses (user_class) when nobody of that class or above lives in the
+    // city any more: a church and a bath house for merchants who had left kept costing 835 gold a
+    // minute against 424 of taxes. One a visit, and not yet in debt (issue 1045): a raided city
+    // ran through its gold on them. Until it is far in debt it keeps one whose class can rise now
+    // (need_public built it for that) and one that costs less to keep than to build again; a
+    // chapel always (settlers and the pioneers who rise need it), and a church that stands in for one.
+    if (!rivals() || p.pirates || !heading_for_debt(p) || c.island != p.island) {
         return;
     }
-    const auto lives_from = [&](std::size_t k) {
-        for (std::size_t i = k; i < c.inhabitants.size(); ++i) {
-            if (c.inhabitants[i] != 0) {
-                return true;
-            }
-        }
-        return false;
-    };
+    const bool far = player(p).money < kShedFarMoney;
     std::vector<std::uint32_t> unused;
     for (const ComputerSlot& def : slots()) {
         if (def.kind != ComputerSlot::Kind::Public) {
             continue;
         }
-        if (const std::size_t g = gate_class(def); g != 0 && !lives_from(g)) {
+        const std::size_t g = user_class(def);
+        if (g >= kLockFromClass && !lives_from(c, g) && !houses_depend(c, def) &&
+            (far || def.service == house_service::kGalgen || !ascent_ready(p, c, g))) {
             unused.push_back(def.building);
         }
     }
@@ -803,12 +799,14 @@ void Engine::shed_public(AiPlayer& p, City& c) {
                 continue;
             }
             const assets::BuildingType* b = m_buildings.by_sprite(cell.sprite);
-            if (b == nullptr || std::ranges::find(unused, b->id) == unused.end()) {
+            if (b == nullptr || std::ranges::find(unused, b->id) == unused.end() ||
+                (!far &&
+                 !worth_demolishing(b->running_cost, build_value(b->build_cost), m_sim.rules().refund_share(), true))) {
                 continue;
             }
             if (demolish_tile(p, tx, ty) != 0) {
-                log(p, "city %u/%u: tears down a public building nobody uses in debt (gold %d)", c.island, c.index,
-                    player(p).money);
+                log(p, "city %u/%u: tears down public building %u nobody uses (gold %d, income %d)", c.island, c.index,
+                    b->id, player(p).money, net_income(p));
                 return;
             }
         }
@@ -1043,6 +1041,14 @@ std::int32_t Engine::unit_upkeep_estimate(const AiPlayer& p) const {
 
 std::int32_t Engine::net_income(const AiPlayer& p) const {
     return civil_income(p) - military_cost(p);
+}
+
+bool Engine::heading_for_debt(std::int64_t money, std::int64_t net) noexcept {
+    return net < 0 && money + net * kDemolishMinutes < 0;
+}
+
+bool Engine::heading_for_debt(const AiPlayer& p) const {
+    return heading_for_debt(player(p).money, net_income(p));
 }
 
 std::int32_t Engine::earned_income(const AiPlayer& p) const {
@@ -2317,19 +2323,42 @@ bool Engine::workshop_for(AiPlayer& p, const City& c, std::uint8_t w) {
     return false;
 }
 
-std::size_t Engine::gate_class(const ComputerSlot& def) const {
-    // The lowest class from the citizens on whose houses cannot do without the building: all the
-    // other public buildings and the market do not serve it.
+std::size_t Engine::gate_class(const ComputerSlot& def, std::size_t from) const {
+    // The lowest class from `from` on whose houses cannot do without the building: all the other
+    // public buildings and the market do not serve it.
     House h;
     h.market = true;
     h.services = static_cast<assets::ServiceBits>(~def.service);
     const std::size_t n = m_buildings.resident_classes().size();
-    for (std::size_t k = kLockFromClass; k < n; ++k) {
+    for (std::size_t k = from; k < n; ++k) {
         if (!has_services(h, m_buildings, static_cast<std::uint8_t>(k))) {
             return k;
         }
     }
     return 0;
+}
+
+std::size_t Engine::user_class(const ComputerSlot& def) const {
+    // Robbers come only to houses of citizens and better, so nobody below them uses the gallows.
+    return def.service == house_service::kGalgen ? kLockFromClass : gate_class(def, 0);
+}
+
+bool Engine::houses_depend(const City& c, const ComputerSlot& def) const {
+    return std::ranges::any_of(m_world.houses(), [&](const House& h) {  // ai-view: eigen: its own city's houses
+        House without = h;
+        without.services &= static_cast<assets::ServiceBits>(~def.service);
+        return h.island == c.island && h.city == c.index && has_services(h, m_buildings, h.resident_class) &&
+               !has_services(without, m_buildings, h.resident_class);
+    });
+}
+
+bool Engine::lives_from(const City& c, std::size_t k) noexcept {
+    for (std::size_t i = k; i < c.inhabitants.size(); ++i) {
+        if (c.inhabitants[i] != 0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 std::uint8_t Engine::lacking_ware(const City& c, bool content_too) const {
@@ -3348,6 +3377,10 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
     // The public building of the slot (computer_slots.hpp); none for a removed one.
     const ComputerSlot* def = computer_slot(slots(), which);
     if (def == nullptr || def->kind != ComputerSlot::Kind::Public) {
+        return false;
+    }
+    // Open1602 (issue 1045): no gallows where nobody uses them; shed_public would tear them down again.
+    if (rivals() && def->service == house_service::kGalgen && !lives_from(*c, user_class(*def))) {
         return false;
     }
     // The Kapelle always checks its flag; gallows and fountains ignore `cov`. Open1602 (p48): an

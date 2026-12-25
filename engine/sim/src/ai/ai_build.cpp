@@ -2120,8 +2120,12 @@ bool Engine::demolish_surplus(AiPlayer& p, const City& c, CityPlan& r, const Til
     if (const ComputerSlot* k = computer_slot(slots(), *slot);
         k != nullptr && k->process_from != kNoProducer && (t.raw == 0 || c.stock(t.raw) == 0)) {
         const std::uint32_t fed = processors_fed(c, r, *k);
-        // One more than that stays: the next producers of the raw material keep it busy.
-        spare = s.count > fed + 1;
+        // One more than that stays: the next producers of the raw material keep it busy. Not when
+        // the gold runs out and no city makes the raw material: a butcher without cattle (issue 1045).
+        const bool dead = heading_for_debt(p) && std::ranges::none_of(view(p).own_cities(), [&](const City* o) {
+                              return supply(*o, t.raw) != 0;
+                          });
+        spare = s.count > fed + (dead ? 0U : 1U);
         far = s.count > 2 * fed + 2;
     }
     // Open1602: not a producer switched off while its good fills the warehouse. The city asks

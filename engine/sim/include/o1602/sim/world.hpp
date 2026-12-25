@@ -656,6 +656,9 @@ public:
     /// leaves alone; it shows an island only when a city is founded there). No ship event: nobody
     /// sailed there.
     void reveal_islands(Reveal reveal, std::uint16_t island = kSea);
+    /// Allies share the islands they discovered (while the map is not all visible, sim::Vision). No
+    /// ship event either.
+    void share_discoveries();
     /// Rules::reveal_resources: every player has explored every island, its crops and all its ore
     /// and gold deposits, as if a ship of theirs had explored it. No ship event: nobody sailed there.
     void explore_islands();

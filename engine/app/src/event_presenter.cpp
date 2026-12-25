@@ -52,12 +52,40 @@ std::optional<std::pair<double, double>> city_spot(const sim::World& world, cons
     return std::make_pair(isl.x + isl.map.width() / 2.0, isl.y + isl.map.height() / 2.0);
 }
 
-/// A player's largest city, for a message about the player as a whole (diplomacy).
-std::optional<std::pair<double, double>> player_spot(const sim::World& world, sim::PlayerId player) {
+/// Whether `local` knows of `c`: the whole map is visible to them, or its Kontor stands on the map as
+/// they see it (in the fog of war: as they last saw it).
+bool city_known(const sim::World& world, const sim::Vision& vision, sim::PlayerId local, const sim::City& c) {
+    if (c.owner == local || !vision.tracks(local)) {
+        return true;
+    }
+    if (c.island >= world.islands().size() || !c.warehouse_x || !c.warehouse_y) {
+        return false;
+    }
+    const sim::WorldIsland& isl = world.islands()[c.island];
+    const std::uint32_t x = *c.warehouse_x;
+    const std::uint32_t y = *c.warehouse_y;
+    if (x >= isl.map.width() || y >= isl.map.height() || !isl.discovered_by(local) ||
+        !vision.explored(world, local, isl.x + x, isl.y + y)) {
+        return false;
+    }
+    const sim::MapCell* before = vision.remembered(world, local, c.island, x, y);
+    return (before != nullptr ? *before : isl.map.top(x, y)).owner == c.owner;
+}
+
+/// city_spot() of a city `local` knows of. Open1602: a message about any other gives no spot to jump
+/// to, so it does not show where the city lies.
+std::optional<std::pair<double, double>> known_city_spot(const sim::World& world, const sim::Vision& vision,
+                                                         sim::PlayerId local, const sim::City* c) {
+    return c != nullptr && city_known(world, vision, local, *c) ? city_spot(world, c) : std::nullopt;
+}
+
+/// A player's largest city `local` knows of, for a message about the player as a whole (diplomacy).
+std::optional<std::pair<double, double>> player_spot(const sim::World& world, const sim::Vision& vision,
+                                                     sim::PlayerId local, sim::PlayerId player) {
     const sim::City* best = nullptr;
     std::uint64_t most = 0;
     for (const sim::City& c : world.cities()) {
-        if (c.owner != player) {
+        if (c.owner != player || !city_known(world, vision, local, c)) {
             continue;
         }
         std::uint64_t n = 0;
@@ -209,7 +237,7 @@ std::string EventPresenter::rival_won_text(const sim::Player& winner, std::strin
     return ui::tr("message.won", {winner.name.empty() ? label : std::string_view(winner.name)});
 }
 
-std::vector<Notice> EventPresenter::city_events(const sim::World& world, sim::PlayerId local,
+std::vector<Notice> EventPresenter::city_events(const sim::World& world, const sim::Vision& vision, sim::PlayerId local,
                                                 const std::vector<sim::CityEvent>& events) {
     std::vector<Notice> out;
     for (const sim::CityEvent& e : events) {
@@ -224,7 +252,8 @@ std::vector<Notice> EventPresenter::city_events(const sim::World& world, sim::Pl
                 // The icon in the rival's colour, like the rival's new ship (it showed the local
                 // player's colour while pointing at the rival's city).
                 out.emplace_back(announce(static_cast<std::uint16_t>(e.message + 0x0C),
-                                          city_spot(world, world.city(e.island, e.city)), e.owner));
+                                          known_city_spot(world, vision, local, world.city(e.island, e.city)),
+                                          e.owner));
             }
             continue;
         }
@@ -494,23 +523,20 @@ std::vector<Notice> EventPresenter::construction_events(const sim::World& world,
             const bool pirates = founder != nullptr && world.behaviour(*founder) == sim::FactionBehaviour::Pirates;
             if (c->owner != local && !pirates && e.island < world.islands().size()) {
                 const sim::WorldIsland& i = world.islands()[e.island];
-                // Open1602: a city where the local player has not explored the map gives no spot to
-                // jump to, so the message does not show where it lies.
-                const bool explored = e.x < 0 || e.y < 0 ||
-                                      vision.explored(world, local, i.x + static_cast<std::uint32_t>(e.x),
-                                                      i.y + static_cast<std::uint32_t>(e.y));
-                out.emplace_back(announce(
-                    0x0E,
-                    explored ? std::optional(std::make_pair(i.x + i.map.width() / 2.0, i.y + i.map.height() / 2.0))
-                             : std::nullopt,
-                    c->owner));
+                out.emplace_back(
+                    announce(0x0E,
+                             city_known(world, vision, local, *c)
+                                 ? std::optional(std::make_pair(i.x + i.map.width() / 2.0, i.y + i.map.height() / 2.0))
+                                 : std::nullopt,
+                             c->owner));
             }
         }
     }
     return out;
 }
 
-std::vector<Notice> EventPresenter::diplomacy_notices(const sim::World& world, sim::PlayerId local,
+std::vector<Notice> EventPresenter::diplomacy_notices(const sim::World& world, const sim::Vision& vision,
+                                                      sim::PlayerId local,
                                                       const std::vector<sim::DiplomacyNotice>& notices) const {
     static constexpr std::array<std::uint16_t, 9> kMessages = {0x4D, 0x4E, 0x4F, 0x50, 0x51, 0x52, 0x49, 0x4A, 0x4B};
     std::vector<Notice> out;
@@ -526,7 +552,7 @@ std::vector<Notice> EventPresenter::diplomacy_notices(const sim::World& world, s
             Announcement a = announce(n.kind == K::AllianceEnded                                    ? 0x4D
                                       : n.kind == K::AllianceSigned || n.kind == K::TributeReceived ? 0x4F
                                                                                                     : 0x4E,
-                                      player_spot(world, n.from), n.from);
+                                      player_spot(world, vision, local, n.from), n.from);
             a.text = n.kind == K::TributeReceived
                          ? ui::tr("message.tribute_received", {player_name(*from), grouped(n.gold)})
                      : n.kind == K::HelpAsked
@@ -545,10 +571,10 @@ std::vector<Notice> EventPresenter::diplomacy_notices(const sim::World& world, s
                                   n.kind == sim::DiplomacyNotice::Kind::FoundingTolerated;
             // The icon in the colour of the partner who acted (Open1602: with up to eleven partners the
             // message alone does not tell who).
-            out.emplace_back(
-                announce(kMessages[static_cast<std::size_t>(n.kind)],
-                         founding ? city_spot(world, world.city(n.island, n.city)) : player_spot(world, n.from),
-                         n.from != sim::kNoPlayer ? std::optional<sim::PlayerId>(n.from) : std::nullopt));
+            out.emplace_back(announce(kMessages[static_cast<std::size_t>(n.kind)],
+                                      founding ? known_city_spot(world, vision, local, world.city(n.island, n.city))
+                                               : player_spot(world, vision, local, n.from),
+                                      n.from != sim::kNoPlayer ? std::optional<sim::PlayerId>(n.from) : std::nullopt));
         } else if (m_rival_wars && n.from != local &&
                    (n.kind == sim::DiplomacyNotice::Kind::PeaceBroken ||
                     n.kind == sim::DiplomacyNotice::Kind::PeaceSigned)) {
@@ -561,7 +587,8 @@ std::vector<Notice> EventPresenter::diplomacy_notices(const sim::World& world, s
                 continue;
             }
             const bool war = n.kind == sim::DiplomacyNotice::Kind::PeaceBroken;
-            Announcement a = announce(kMessages[static_cast<std::size_t>(n.kind)], player_spot(world, n.from), n.from);
+            Announcement a = announce(kMessages[static_cast<std::size_t>(n.kind)],
+                                      player_spot(world, vision, local, n.from), n.from);
             a.text = ui::tr(war ? "message.rival_war" : "message.rival_peace", {player_name(*from), player_name(*to)});
             a.voice = false;
             out.emplace_back(std::move(a));

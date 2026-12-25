@@ -704,6 +704,58 @@ TEST_CASE("world renderer: a catchment circle lights the land, its border is das
     }
 }
 
+TEST_CASE("world renderer: covered land gets one border in its own colour around overlapping circles") {
+    const auto table = make_table();
+    sim::World world;
+    REQUIRE(world.add_island(make_island(10, 20, 2, 2)).ok());
+    const render::AnimationClock clock(table);
+    sim::Catchment a;
+    a.centre = sim::TilePos{10, 20};
+    a.radius = 3;
+    sim::Catchment b = a;
+    b.centre.x += 3;
+    render::TileLighting lighting = render::TileLighting::territory(0);
+    CHECK(!lighting.covered());
+    lighting.cover(a).cover(b);
+    CHECK(lighting.covered());
+    CHECK(!lighting.outlined());
+    sim::MapCell own;
+    own.sprite = 100;
+    own.owner = 0;
+    CHECK(!lighting.dimmed(10, 10, &own));  // the lit land stays as it is
+
+    render::WorldView view;
+    view.zoom = render::Zoom::Small;
+    render::Viewport all;
+    render::world_pixel_size(view, all.width, all.height);
+    render::WorldLayers layers;
+    layers.extent = render::SpriteExtent{16, 8};
+    layers.lighting = &lighting;
+    std::vector<render::DrawCommand> commands;
+    render::build_world_draw_list(world, table, clock, view, all, layers, commands);
+    const auto in = [&](std::int32_t x, std::int32_t y) {
+        return lighting.in_covered(x, y) ? std::size_t{1} : std::size_t{0};
+    };
+    std::size_t expected = 0;
+    for (std::int32_t y = 10; y < 30; ++y) {
+        for (std::int32_t x = 0; x < 25; ++x) {
+            expected += in(x, y) * (4 - in(x - 1, y) - in(x + 1, y) - in(x, y - 1) - in(x, y + 1));
+        }
+    }
+    std::size_t edges = 0;
+    std::size_t shadows = 0;
+    for (const auto& c : commands) {
+        if (c.sprite == render::DrawCommand::kOverlayOutline) {
+            const bool shadow = c.tint.b == render::kCoverageShadow.b;
+            CHECK((shadow || c.tint.b == render::kCoverageOutline.b));
+            (shadow ? shadows : edges) += static_cast<std::size_t>(std::popcount(static_cast<unsigned>(c.edges)));
+        }
+    }
+    CHECK(expected > 0);
+    CHECK(edges == expected);
+    CHECK(shadows == expected);  // the darker dashes below each edge
+}
+
 TEST_CASE("world renderer: another player's land gets a dotted border while building (History Edition)") {
     const auto table = make_table();
     sim::World world;

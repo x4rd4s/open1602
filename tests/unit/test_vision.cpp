@@ -361,6 +361,57 @@ TEST_CASE("vision: in the fog what was never seen of an island shows as it is on
     CHECK(!v.remembered(s.world, 0, 0, 2, 2)->empty());  // as last seen
 }
 
+TEST_CASE("vision: allies share what they see and explored, until the alliance ends") {
+    for (const sim::PlayerRole role : {sim::PlayerRole::Human, sim::PlayerRole::Computer}) {
+        Sea s;
+        auto players = s.world.players();
+        players[1].role = role;
+        s.world.set_players(players);
+        s.world.add_ship(sim::make_ship("Theirs", 40, 45, 23, 1));
+        const assets::FigureTable figures = make_figures();
+        sim::Rules rules = sim::Rules::open1602();
+        rules.map_visibility = sim::MapVisibility::Fog;
+        sim::Simulation simulation(s.world, s.buildings, figures, rules);
+        const sim::Vision& v = simulation.vision();
+        const auto half_second = [&] {
+            for (int t = 0; t < 10; ++t) {
+                simulation.tick();
+            }
+        };
+        s.world.ships()[1].x = 85;  // away from where it was: explored by them, in their fog
+        s.world.island(0).discover(1);
+        s.world.island(0).explore(1);
+        half_second();
+        CHECK(!v.explored(s.world, 0, 85, 45));
+        CHECK(!v.explored(s.world, 0, 40, 45));
+        CHECK(!v.knows(0, 0));
+        CHECK(!s.world.islands()[0].discovered_by(0));
+
+        using Order = sim::DiplomacyOrder;
+        s.world.diplomacy().set_peace(s.world, 0, 1, sim::Treaty::Signed, 0);
+        REQUIRE(simulation.execute(Order{0, 1, Order::Kind::Alliance, sim::Treaty::Offered}).accepted);
+        half_second();
+        CHECK(!v.explored(s.world, 0, 85, 45));  // an offer shares nothing
+        REQUIRE(simulation.execute(Order{1, 0, Order::Kind::Alliance, sim::Treaty::Signed}).accepted);
+        half_second();
+        CHECK(v.visible(s.world, 0, 85, 45));
+        CHECK(v.knows(0, 0));
+        CHECK(s.world.islands()[0].discovered_by(0));
+        CHECK(!s.world.islands()[0].explored_by(0));  // its crops stay with who explored them
+        if (role == sim::PlayerRole::Human) {
+            CHECK(v.explored(s.world, 0, 40, 45));  // explored before the alliance
+            CHECK(!v.visible(s.world, 0, 40, 45));
+            CHECK(v.visible(s.world, 1, 10, 10));
+        }
+
+        REQUIRE(simulation.execute(Order{0, 1, Order::Kind::Alliance, sim::Treaty::None}).accepted);
+        half_second();
+        CHECK(v.explored(s.world, 0, 85, 45));
+        CHECK(!v.visible(s.world, 0, 85, 45));
+        CHECK(v.knows(0, 0));
+    }
+}
+
 TEST_CASE("vision: a saved game continues with what was explored, the same on every computer") {
     Sea s;
     const assets::FigureTable figures = make_figures();

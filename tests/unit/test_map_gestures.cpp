@@ -32,18 +32,28 @@ TEST_CASE("map gestures: a left press becomes a selection rectangle after 5 pixe
 TEST_CASE("map gestures: the right button drags the map, almost in place it is a click") {
     app::MapDrag drag;
     CHECK(!drag.move(10.0, 10.0));  // no button: the map stays
-    drag.press();
-    CHECK(drag.move(1.0, -2.0));
-    CHECK(drag.release());  // 3 px: a click
+    drag.press(8.0);
+    for (int i = 0; i < 10; ++i) {  // a trembling hand: a long way, but never far from the start
+        CHECK(!drag.move(4.0, -4.0));
+        CHECK(!drag.move(-4.0, 4.0));
+    }
+    CHECK(!drag.move(0.0, 7.9));  // the map stays
+    CHECK(drag.dragging());
+    CHECK(drag.release());  // a click
     CHECK(!drag.dragging());
 
-    drag.press();
-    CHECK(drag.move(3.0, 0.0));
-    CHECK(drag.move(0.0, -1.0));
-    CHECK(!drag.release());  // 4 px: a drag
+    drag.press(8.0);
+    CHECK(!drag.move(5.0, 0.0));
+    CHECK(drag.move(3.0, 0.0));   // 8 px: the map follows
+    CHECK(drag.move(-8.0, 0.0));  // back at the start: still a drag
+    CHECK(!drag.release());
+
+    drag.press(0.0);  // the middle button: at once
+    CHECK(drag.move(1.0, 0.0));
+    CHECK(!drag.release());
     // Pressed on the panel (a right click on the minimap), released anywhere: no click on the map.
     CHECK(!drag.release());
-    drag.press();
+    drag.press(8.0);
     CHECK(drag.release());
     CHECK(!drag.release());
 }
@@ -51,16 +61,16 @@ TEST_CASE("map gestures: the right button drags the map, almost in place it is a
 TEST_CASE("map gestures: the right button held still opens the quick build menu once, and is no click then") {
     app::MapDrag drag;
     CHECK(!drag.held(500, 250));  // not pressed
-    drag.press();
+    drag.press(8.0);
     CHECK(!drag.held(200, 250));
-    CHECK(drag.move(1.0, 1.0));  // a little wobble does not count
+    CHECK(!drag.move(1.0, 1.0));  // a little wobble does not count
     CHECK(drag.held(50, 250));
     CHECK(!drag.dragging());
     CHECK(!drag.held(50, 250));    // once
     CHECK(!drag.move(10.0, 0.0));  // the map no longer follows
     CHECK(!drag.release());        // and no click
-    drag.press();
-    CHECK(drag.move(5.0, 0.0));  // a drag
+    drag.press(8.0);
+    CHECK(drag.move(9.0, 0.0));  // a drag
     CHECK(!drag.held(500, 250));
     CHECK(drag.dragging());
 }

@@ -274,6 +274,16 @@ TEST_CASE("end screen: the view during the game shows the own sheet only, as the
     CHECK(screen.shown_row() == 0);
 }
 
+TEST_CASE("end screen: a right click closes the sheets of a running game, not the final screen") {
+    EndScreen screen = make_screen();
+    screen.open(summary({500, 800}), true);
+    CHECK(!screen.mouse(1, 1, true, ui::MouseButton::Right));
+    CHECK(screen.mouse(1, 1, false, ui::MouseButton::Right) == EndScreen::Choice::Resume);
+    screen.open(summary({500, 800}), false);
+    CHECK(!screen.mouse(1, 1, true, ui::MouseButton::Right));
+    CHECK(!screen.mouse(1, 1, false, ui::MouseButton::Right));
+}
+
 TEST_CASE("end screen: a spectator's sheets during the game show every player, the leader first") {
     // Feedback 16, V3: a spectator, or anyone in a multiplayer game, chooses every player's sheet
     // while the game goes on; a spectator has none of its own and starts with the leader.

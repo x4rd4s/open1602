@@ -1419,14 +1419,11 @@ std::string MapViewer::tile_status() const {
     if (!spot) {
         return {};
     }
-    // Nothing about what the player has not explored; in the fog of war what they last saw there.
+    // In the fog of war what the player last saw there.
     const sim::WorldIsland& island = m_state->world.islands()[spot->island];
     const auto x = static_cast<std::uint32_t>(spot->x);
     const auto y = static_cast<std::uint32_t>(spot->y);
     const sim::Vision& vision = m_state->simulation.vision();
-    if (!vision.explored(m_state->world, m_local_player, island.x + x, island.y + y)) {
-        return {};
-    }
     return app::tile_status(island, spot->x, spot->y, m_local_player, m_buildings, *m_hud->texts(),
                             m_state->world.balance().climates,
                             vision.remembered(m_state->world, m_local_player, spot->island, x, y));
@@ -1500,14 +1497,25 @@ render::TileLighting MapViewer::tile_lighting() const {
         if (!m_app_settings.display.classic_graphics) {
             l.foreign_borders();
         }
-        // A building with a catchment being placed: the border of its circle at the mouse (none for
-        // a further Kontor, which holds no land).
+        // A building with a catchment being placed or moved: the border of its circle at the mouse
+        // (none for a further Kontor, which holds no land).
         const assets::BuildingType* b = m_tool.mode() == BuildTool::Mode::Build ? m_tool.selected() : nullptr;
-        const auto spot = m_input->spot_at_mouse();
+        auto spot = m_input->spot_at_mouse();
+        std::optional<sim::TilePos> moved_from;
+        if (const auto order = spot ? m_tool.move_order(m_local_player, *spot) : std::nullopt) {
+            b = m_tool.move_hand()->type;
+            spot = BuildTool::Spot{order->island, order->x, order->y};  // the mouse holds it by its middle
+            moved_from = order->from;
+        }
         if (b != nullptr && spot && shows_catchment(*b) &&
             !planned_further_kontor(m_state->world, m_buildings, spot->island, *b, sim::TilePos{spot->x, spot->y})) {
             l.outline(world_catchment(spot->island,
                                       sim::catchment_of(*b, m_tool.rotation(), sim::TilePos{spot->x, spot->y})));
+            // What the player's public buildings of its type already reach on the island.
+            for (const sim::Catchment& area :
+                 public_coverage(m_state->world, m_buildings, m_local_player, spot->island, *b, moved_from)) {
+                l.cover(world_catchment(spot->island, area));
+            }
         }
         return l;
     }
@@ -1764,8 +1772,11 @@ void MapViewer::render() {
                 if (const auto order = m_tool.build_order(m_state->world, m_local_player, *spot)) {
                     // Blueprints are placed as the buildings would be, without paying.
                     const bool blueprint = m_tool.blueprint() && !order->ship;
-                    const sim::BuildPlan plan = blueprint ? sim::plan_blueprints(m_state->world, m_buildings, *order)
-                                                          : sim::plan_build(m_state->world, m_buildings, *order);
+                    const sim::BuildPlan plan = [&] {
+                        const SeenGround seen(m_state->world, m_state->simulation.vision(), m_local_player, *order);
+                        return blueprint ? sim::plan_blueprints(m_state->world, m_buildings, *order)
+                                         : sim::plan_build(m_state->world, m_buildings, *order);
+                    }();
                     m_pending_bill = plan.shown;
                     if (plan.city != sim::MapCell::kNoCity) {
                         m_pending_city.emplace(order->island, plan.city);
@@ -2272,7 +2283,8 @@ void MapViewer::apply_production_events() {
     }
     // Messages for the local player.
     show_notices(m_events.production_events(m_state->world, m_local_player, production));
-    show_notices(m_events.city_events(m_state->world, m_local_player, m_state->simulation.take_city_events()));
+    show_notices(m_events.city_events(m_state->world, m_state->simulation.vision(), m_local_player,
+                                      m_state->simulation.take_city_events()));
     const std::vector<sim::ShipEvent> ship_events = m_state->simulation.take_ship_events();
     m_sound->ships(m_state->world, m_figures, ship_events, m_local_player, m_state->world.time_ms());
     show_notices(m_events.ship_events(m_state->world, m_local_player, ship_events));
@@ -3095,11 +3107,11 @@ Hud::Resources MapViewer::resources() const {
     } else if (m_state->simulation.speed() != 1) {
         r.speed = ui::tr("hud.speed", {std::to_string(m_state->simulation.speed())});
     }
-    // The city a pending build order builds in, else the city on the tile under the mouse.
-    std::uint16_t island_index = 0;
-    std::uint8_t city_index = sim::MapCell::kNoCity;
+    // The city a pending build order builds in, else the city on the tile under the mouse as far as
+    // the player knows it. A spectator (no player of its own) sees every city, as in the city list.
+    const sim::City* city = nullptr;
     if (m_pending_city) {
-        std::tie(island_index, city_index) = *m_pending_city;
+        city = m_state->world.city(m_pending_city->first, m_pending_city->second);
     } else {
         const auto tile = m_input->tile_at_mouse();
         if (!tile || tile->x >= m_state->world.width() || tile->y >= m_state->world.height()) {
@@ -3109,13 +3121,10 @@ Hud::Resources MapViewer::resources() const {
         if (cell.island == sim::World::kSea) {
             return r;
         }
-        island_index = cell.island;
-        city_index = m_state->world.islands()[cell.island].map.top(cell.local_x, cell.local_y).city;
+        city = known_city_at(m_state->world, m_state->simulation.vision(), m_local_player, cell.island, cell.local_x,
+                             cell.local_y);
     }
-    const sim::WorldIsland& island = m_state->world.islands()[island_index];
-    const sim::City* city = m_state->world.city(island_index, city_index);
-    // A spectator (no player of its own) sees every city, as in the city list.
-    if (city == nullptr || (m_local_player != sim::kNoPlayer && !island.discovered_by(m_local_player))) {
+    if (city == nullptr) {
         return r;
     }
     const sim::Player* owner = m_state->world.player(city->owner);
@@ -3353,8 +3362,8 @@ void MapViewer::apply_game_events() {
     m_sound->combat(m_state->world, m_figures, military, m_local_player, m_state->world.time_ms());
     m_combat.military(m_state->world, m_buildings, m_figures, military);
     m_events.set_rival_wars(m_app_settings.display.rival_wars);
-    show_notices(
-        m_events.diplomacy_notices(m_state->world, m_local_player, m_state->simulation.take_diplomacy_notices()));
+    show_notices(m_events.diplomacy_notices(m_state->world, m_state->simulation.vision(), m_local_player,
+                                            m_state->simulation.take_diplomacy_notices()));
     show_notices(m_events.game_events(m_state->world, m_local_player, m_state->simulation.take_game_events(),
                                       annokit::platform::ticks_ms()));
     apply_script_output();
@@ -5092,7 +5101,11 @@ void MapViewer::preview_move(const BuildTool::Spot& spot,
     }
     const sim::Rules& rules = m_state->simulation.rules();
     const bool pay = rules.moving == sim::Moving::Rebuild;
-    const sim::BuildPlan plan = sim::plan_move(world, m_buildings, *order, pay);
+    const sim::BuildPlan plan = [&] {
+        const SeenGround seen(world, m_state->simulation.vision(), m_local_player,
+                              sim::move_build_order(piece, *order));
+        return sim::plan_move(world, m_buildings, *order, pay);
+    }();
     if (plan.items.size() != 1 || plan.items[0].type == nullptr) {
         return;
     }

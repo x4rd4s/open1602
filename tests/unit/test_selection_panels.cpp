@@ -22,6 +22,7 @@
 #include "o1602/assets/own_figures.hpp"
 #include "o1602/assets/text_table.hpp"
 #include "o1602/render/combat_effects.hpp"
+#include "o1602/sim/mission.hpp"
 #include "o1602/sim/simulation.hpp"
 #include "o1602/sim/world.hpp"
 #include "o1602/ui/localization.hpp"
@@ -500,6 +501,12 @@ TEST_CASE("selection panels: the city list shows the own cities, not those witho
     CHECK(std::find(shown.begin(), shown.end(), "Zeta") != shown.end());
     CHECK(std::find(shown.begin(), shown.end(), "Alpha") != shown.end());
     CHECK(std::find(shown.begin(), shown.end(), "Other") == shown.end());
+    // Each with its inhabitants, workers included, as the city window counts them.
+    for (const std::uint8_t index : {std::uint8_t{0}, std::uint8_t{1}}) {
+        const sim::City& own = *t.world.city(0, index);
+        const std::uint32_t people = sim::city_einwohner(own, sim::city_workers(t.world, t.buildings, own));
+        CHECK(std::find(shown.begin(), shown.end(), std::to_string(people)) != shown.end());
+    }
 
     // In the table's order Zeta comes first; a click on it goes to its warehouse on the world map.
     std::vector<sim::Command> out;
@@ -1881,6 +1888,9 @@ TEST_CASE("selection panels: the city list shows a pirates' nest once its island
     CHECK(!listed());  // not found yet
     t.world.island(0).discover(kLocal);
     CHECK(listed());
+    // Without a number of inhabitants.
+    const auto rows = texts(*p);
+    CHECK(std::find(rows.begin(), rows.end(), "0") == rows.end());
     // A click on it goes to the nest's Kontor.
     std::vector<sim::Command> out;
     p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 63031}, list, c, out);

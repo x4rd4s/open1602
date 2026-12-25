@@ -134,6 +134,24 @@ TEST_CASE("catchment view: towers, which are not listed among the productions, a
     CHECK(c->circles[1].centre.x == 5);
 }
 
+TEST_CASE("catchment view: placing a public building shows the player's others of its type") {
+    const assets::BuildingTable buildings = make_buildings();
+    const sim::World world = make_world(buildings);
+    const auto chapels = app::public_coverage(world, buildings, 0, 0, *buildings.by_id(kChapel));
+    REQUIRE(chapels.size() == 2);  // not player 1's
+    CHECK(chapels[0].centre.x == 0);
+    CHECK(chapels[1].centre.x == 10);
+    // The one being moved leaves its old place.
+    const auto others = app::public_coverage(world, buildings, 0, 0, *buildings.by_id(kChapel), sim::TilePos{0, 2});
+    REQUIRE(others.size() == 1);
+    CHECK(others[0].centre.x == 10);
+    CHECK(app::public_coverage(world, buildings, 0, 0, *buildings.by_id(kTavern)).size() == 1);
+    CHECK(app::public_coverage(world, buildings, 1, 0, *buildings.by_id(kTavern)).empty());
+    CHECK(app::public_coverage(world, buildings, 0, 0, *buildings.by_id(kTower)).empty());  // not public
+    CHECK(app::public_coverage(world, buildings, 0, 0, *buildings.by_id(kHouse)).empty());
+    CHECK(app::public_coverage(world, buildings, 0, 5, *buildings.by_id(kChapel)).empty());  // no such island
+}
+
 TEST_CASE("catchment view: nothing for houses, other players' buildings and empty tiles") {
     const assets::BuildingTable buildings = make_buildings();
     const sim::World world = make_world(buildings);

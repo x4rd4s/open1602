@@ -217,6 +217,8 @@ public:
     /// A menu, a question or a window over the map takes the mouse, or a name is typed: no edge
     /// scrolling now.
     [[nodiscard]] bool edge_scroll_paused() const noexcept;
+    /// How far the mouse may slip during a right click before it drags the map, in pixels of this screen.
+    [[nodiscard]] double click_tolerance() const;
     /// Every frame, in the menu as in the game: the platform's text input runs exactly while a
     /// name is typed.
     void sync_text_input();
@@ -271,7 +273,7 @@ public:
     [[nodiscard]] std::optional<render::TilePos> build_tile_at_mouse() const;
     /// The editor's right button draws a stroke (the brush shown in the colour of erasing).
     [[nodiscard]] bool right_stroke() const noexcept { return m_right_stroke; }
-    /// Island tile under the mouse, nullopt over the sea.
+    /// Island tile under the mouse, nullopt over the sea and where the player has not explored the map.
     [[nodiscard]] std::optional<BuildTool::Spot> spot_at_mouse() const;
     /// The ship or land unit under the mouse, as a click would pick it.
     [[nodiscard]] std::optional<ui::UnitRef> unit_at_mouse() const;
