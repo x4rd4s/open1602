@@ -9,6 +9,7 @@
 
 #include "../test_framework.hpp"
 #include "keys_menu.hpp"
+#include "panel_common.hpp"
 #include "selection.hpp"
 
 #include "o1602/assets/gad.hpp"
@@ -98,6 +99,17 @@ TEST_CASE("data: the layouts of GADDATA load; the panel's minimap area and butto
         CHECK(g->menu);
         CHECK(g->radio);
     }
+}
+
+TEST_CASE("data: the diplomacy overview's coats of arms are those of the treaties window (VERTRAG.GAD 56031)") {
+    const auto game = game_or_skip("GADDATA/VERTRAG.GAD");
+    const auto ctrl = assets::load_gad(game, "CTRL.GAD");
+    const auto treaties = assets::load_gad(game, "VERTRAG.GAD");
+    REQUIRE(ctrl.ok());
+    REQUIRE(treaties.ok());
+    const assets::Gadget* shield = treaties->find(56031);
+    REQUIRE(shield != nullptr);
+    CHECK(app::coat_of_arms_gfx(*ctrl) == shield->gfx);
 }
 
 TEST_CASE("data: the military button switches the mode once its duplicate is hidden (CTRL.GAD 30015)") {

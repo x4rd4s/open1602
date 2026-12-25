@@ -288,13 +288,17 @@ constexpr std::int32_t kArmsWidth = 32;
 constexpr std::int32_t kArmsHeight = 40;
 }  // namespace
 
+std::int32_t coat_of_arms_gfx(const assets::GadgetLayout& layout) {
+    return layout.constant("GFXPIRAT").value_or(543) + 5;
+}
+
 assets::GadgetLayout with_owner_heading(assets::GadgetLayout layout, const OwnerHeading& h) {
     const assets::Gadget* found = layout.find(h.name);
     if (found == nullptr) {
         return layout;
     }
     const assets::Gadget name = *found;
-    const std::int32_t gfx = layout.constant("GFXPIRAT").value_or(543) + 5;
+    const std::int32_t gfx = coat_of_arms_gfx(layout);
     // The name line beside the arms: from after the plate's round left end to a gap before them
     // (or from after them to the plate's end, if they stand left of its middle).
     constexpr std::int32_t kKnob = 24;

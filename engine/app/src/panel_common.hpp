@@ -206,6 +206,10 @@ struct ShipLayouts {
     /// TRADER.GAD, the trade cart's window; without it a cart shows the ship's.
     std::optional<assets::GadgetLayout> trader;
 };
+/// The first coat of arms (red) in TOOLS, counted from GFXPIRAT: the editions number the sprites
+/// differently, and TOOLS.INC has no constant for the arms themselves.
+[[nodiscard]] std::int32_t coat_of_arms_gfx(const assets::GadgetLayout& layout);
+
 /// Open1602: where a window's heading shows the owner of someone else's unit or ship. `name` is
 /// the name's text gadget on the plate; `arms_x` the left edge of the coat of arms (32 x 40, with
 /// its shadow, as the route's stops show a city's), from the plate's top 4 above the name; `cover`

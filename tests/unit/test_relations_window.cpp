@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "../test_framework.hpp"
+#include "panel_common.hpp"
 #include "relations_window.hpp"
 
 #include "o1602/sim/diplomacy.hpp"
@@ -157,4 +158,11 @@ TEST_CASE("relations window: many players stay inside the window, their arms ins
             }
         }
     }
+}
+
+TEST_CASE("relations window: the coats of arms move with the edition's sprite numbers") {
+    assets::GadgetLayout layout;
+    CHECK(app::coat_of_arms_gfx(layout) == kArms);
+    layout.constants["GFXPIRAT"] = 548;  // five sprites more before it
+    CHECK(app::coat_of_arms_gfx(layout) == kArms + 5);
 }

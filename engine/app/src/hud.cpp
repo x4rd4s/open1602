@@ -14,6 +14,7 @@
 #include "diplomacy_strip.hpp"
 #include "endless_setup.hpp"
 #include "names.hpp"
+#include "panel_common.hpp"
 #include "parchment.hpp"
 
 #include "annokit/platform/window.hpp"
@@ -264,6 +265,7 @@ Hud::Hud(SDL_Renderer* renderer, const assets::GameDirectory& game, const assets
         m_meldung = texts->section("MELDUNG");
         m_tutor_lines = texts->section("TUTOR");
     }
+    m_gfx_baumat = m_ctrl.layout().constant("GFXBAUMAT").value_or(m_gfx_baumat);
     const assets::TextTable* own = m_texts ? &*m_texts : nullptr;
     for (std::size_t i = 0; i < kEvents; ++i) {
         m_leist.set_hidden(kFirstEvent + static_cast<std::int32_t>(i), true);
@@ -390,7 +392,7 @@ Hud::Hud(SDL_Renderer* renderer, const assets::GameDirectory& game, const assets
             m_goods->set_class_names(std::move(classes));
         }
         m_relations = std::make_unique<RelationsWindow>(goods);
-        m_relations->set_graphics(m_ctrl.layout().constant("GFXWAPPEN").value_or(548), m_gfx_baumat);
+        m_relations->set_graphics(coat_of_arms_gfx(m_ctrl.layout()), m_gfx_baumat);
         m_goods_shadow = goods.shadow;
         m_goods_parchment = parchment_pixels(GoodsWindow::kWidth, GoodsWindow::kHeight);
         // The banners of the slots in exactly their colours (the palette has no pink and no violet),
@@ -459,7 +461,6 @@ Hud::Hud(SDL_Renderer* renderer, const assets::GameDirectory& game, const assets
     }
     m_ctrl.set_visible(side_mode::kMilitaryDuplicate, false);
     m_ctrl.set_selected(m_mode, true);
-    m_gfx_baumat = m_ctrl.layout().constant("GFXBAUMAT").value_or(m_gfx_baumat);
 }
 
 void Hud::draw_resources() {
