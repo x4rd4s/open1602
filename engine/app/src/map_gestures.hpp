@@ -40,13 +40,19 @@ private:
     bool m_rubber_band = false;
 };
 
-/// The right (or middle) button drags the map; released after less than 4 pixels of travel it is
-/// a click.
+/// The right (or middle) button drags the map once the mouse is `tolerance` pixels away from where
+/// it was pressed; until then the map stays, and released it is a click.
 class MapDrag {
 public:
-    void press() {
+    /// How far a hand may slip during a right click, in pixels at a display scale of 1.
+    static constexpr double kClickTolerance = 8.0;
+
+    void press(double tolerance) {
         m_dragging = true;
-        m_distance = 0.0;
+        m_moved = false;
+        m_tolerance = tolerance;
+        m_dx = 0.0;
+        m_dy = 0.0;
         m_held = 0;
     }
     /// The mouse moved by (dx, dy); true while the map follows it.
@@ -55,10 +61,11 @@ public:
     /// down on the panel, where the minimap already gave its order) is none, so that it does not
     /// send the selection to the tile under the mouse as well.
     bool release() {
-        const bool click = m_dragging && m_distance < 4.0;
+        const bool click = m_dragging && !m_moved;
         m_dragging = false;
         return click;
     }
+    /// The button is down on the map, whether or not the map follows yet.
     [[nodiscard]] bool dragging() const noexcept { return m_dragging; }
     /// Every frame while pressed: true once the button has been held `hold_ms` without moving the
     /// map (the quick build menu opens). It is no drag from then on: no scrolling, no click.
@@ -66,7 +73,10 @@ public:
 
 private:
     bool m_dragging = false;
-    double m_distance = 0.0;   ///< mouse travel while the button is held
+    bool m_moved = false;  ///< the mouse left the tolerance: a drag until the button goes up
+    double m_tolerance = 0.0;
+    double m_dx = 0.0;  ///< how far the mouse is from where the button was pressed
+    double m_dy = 0.0;
     std::uint32_t m_held = 0;  ///< milliseconds held
 };
 

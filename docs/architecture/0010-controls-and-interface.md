@@ -23,7 +23,8 @@ information fit in and the controls follow today's real-time strategy games (202
    first attacks it. The
    left-click controls of the original are a setting (below). The left button selects (click, box,
    Shift adds); Escape cancels and goes back one page. Dragging with the right or
-   middle button still scrolls the map.
+   middle button still scrolls the map; with the right button only once the mouse is 8 pixels (times
+   the display scale) from where it was pressed, so that a click with an unsteady hand stays a click.
 3. **Commands via the minimap:** a right-click on the minimap sends the selection there.
 4. **Command chains:** Shift + right-click appends a command to the unit's queue
    (waypoints). The queue belongs to the simulation (command with "append", deterministic,
@@ -205,7 +206,7 @@ range, pursue them and then continue; soldiers sent against a building fight an 
 before the building, and go after one that shoots at them from beyond their own range; in the savegame `STNC`), hold position (they
 only shoot at enemies in range, do not pursue), quicksave and quickload (F5, F9) and the
 explore button next to repair and pirates in the ship window (U-013), ship and city list (L,
-Shift+L), diplomacy window with tribute (V; confirmation before breaking a peace treaty; with more
+Shift+L; the city list shows each city's inhabitants, as the city window counts them), diplomacy window with tribute (V; confirmation before breaking a peace treaty; with more
 than the three partners VERTRAG.GAD has rows for, a strip of their coats of arms in the frames of
 PIRATORD.GAD heads the window and the chosen partner's treaties, hand and tribute follow on the same
 page; offers not answered yet stay in the status bar as the treaty message icon in the partner's

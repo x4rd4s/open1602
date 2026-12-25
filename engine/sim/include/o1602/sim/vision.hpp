@@ -10,6 +10,10 @@
 // wide and wobbling along it (shore_island()), not the whole rectangle of the island.
 // With the fog of war each player also remembers the islands' tiles as they last saw them, and sees
 // another player's buildings in the fog as they were then.
+// Allies (Diplomacy::allied) share it: a player also sees what their allies' ships, units, towers,
+// castles and land see, and takes over what the allies explored. When the alliance ends the shared
+// sight goes, what was explored stays. A computer ally's sea is not tracked: only its sight from
+// then on counts, and the islands it knows.
 //
 // It is part of the simulation's state: every computer of a multiplayer game computes the same,
 // the savegame keeps it, and the game's fingerprint covers it. With the whole map visible (the
@@ -139,8 +143,9 @@ private:
     void map_shores(const World& world, const assets::BuildingTable* buildings);
     /// The rows from `island`'s first to its last, with the sea knowing it reveals.
     [[nodiscard]] std::pair<std::uint32_t, std::uint32_t> island_rows(const WorldIsland& island) const noexcept;
-    /// Marks the islands `player` now knows as a whole, and the rows they cover as changed.
-    void learn(const World& world, Layer& layer, PlayerId player, std::vector<bool>& rows) const;
+    /// Marks the islands anyone of `party` (the layer's player and their allies) knows as a whole, and the rows they
+    /// cover as changed.
+    void learn(const World& world, Layer& layer, const std::vector<PlayerId>& party, std::vector<bool>& rows) const;
     /// Every tile of the buildings `bits` holds a tile of.
     void whole_buildings(const World& world, const assets::BuildingTable& buildings, Bits& bits) const;
     /// Remembers what the layer's player sees now of the islands, and what they never saw as it is.

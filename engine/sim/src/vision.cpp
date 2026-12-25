@@ -2,6 +2,7 @@
 #include "o1602/sim/vision.hpp"
 
 #include <algorithm>
+#include <array>
 #include <climits>
 #include <optional>
 #include <string>
@@ -167,18 +168,25 @@ void Vision::reset(const World& world, MapVisibility mode, bool crops_known, con
     update(world, figures, buildings);
 }
 
-void Vision::learn(const World& world, Layer& layer, PlayerId player, std::vector<bool>& rows) const {
+void Vision::learn(const World& world, Layer& layer, const std::vector<PlayerId>& party,
+                   std::vector<bool>& rows) const {
     const std::size_t n = world.islands().size();
     layer.known.resize(n);
     std::vector<bool> settled(n, false);
     for (const City& c : world.cities()) {
-        if (c.owner == player && c.island < n) {
+        if (c.island < n && std::find(party.begin(), party.end(), c.owner) != party.end()) {
             settled[c.island] = true;
         }
     }
+    const auto knows_whole = [&](PlayerId p, std::size_t i) {
+        const WorldIsland& isl = world.islands()[i];
+        return (m_crops_known ? isl.discovered_by(p) : isl.explored_by(p)) ||
+               (tracks(p) && knows(p, static_cast<std::uint16_t>(i)));
+    };
     for (std::size_t i = 0; i < n; ++i) {
         const WorldIsland& isl = world.islands()[i];
-        if (layer.known[i] || !(settled[i] || (m_crops_known ? isl.discovered_by(player) : isl.explored_by(player)))) {
+        if (layer.known[i] ||
+            !(settled[i] || std::any_of(party.begin(), party.end(), [&](PlayerId p) { return knows_whole(p, i); }))) {
             continue;
         }
         layer.known[i] = true;
@@ -353,6 +361,16 @@ void Vision::update(const World& world, const assets::FigureTable* figures, cons
             continue;
         }
         const auto player = static_cast<PlayerId>(p);
+        // The player and their allies, who share what they see.
+        std::vector<PlayerId> party{player};
+        std::array<bool, 256> ours{};
+        ours[player] = true;
+        for (std::size_t q = 0; q < world.players().size(); ++q) {
+            if (world.diplomacy().allied(player, static_cast<PlayerId>(q))) {
+                party.push_back(static_cast<PlayerId>(q));
+                ours[q] = true;
+            }
+        }
         const bool fog = this->fog();
         if (fog) {
             m_before = layer.visible;
@@ -361,17 +379,17 @@ void Vision::update(const World& world, const assets::FigureTable* figures, cons
         const Balance& b = world.balance();
         const auto range = [](std::uint32_t tiles) { return static_cast<std::int32_t>(tiles); };
         for (const Ship& ship : world.ships()) {
-            if (ship.owner == player && !ship.sinking) {
+            if (ours[ship.owner] && !ship.sinking) {
                 stamp_circle(layer.visible, ship.x, ship.y, range(ship_vision(b, ship, figures)));
             }
         }
         for (const Soldier& s : world.soldiers()) {
-            if (s.owner == player) {
+            if (ours[s.owner]) {
                 stamp_circle(layer.visible, s.pos_x / kPosUnit, s.pos_y / kPosUnit, range(b.vision_unit));
             }
         }
         for (const Tower& t : world.towers()) {
-            if (t.owner == player && t.island < world.islands().size()) {
+            if (ours[t.owner] && t.island < world.islands().size()) {
                 const WorldIsland& isl = world.islands()[t.island];
                 stamp_circle(layer.visible, static_cast<std::int32_t>(isl.x + t.x),
                              static_cast<std::int32_t>(isl.y + t.y), range(b.vision_tower));
@@ -382,15 +400,15 @@ void Vision::update(const World& world, const assets::FigureTable* figures, cons
                 continue;
             }
             const WorldIsland& isl = world.islands()[c.island];
-            if (c.x < isl.map.width() && c.y < isl.map.height() && isl.map.top(c.x, c.y).owner == player) {
+            if (c.x < isl.map.width() && c.y < isl.map.height() && ours[isl.map.top(c.x, c.y).owner]) {
                 stamp_circle(layer.visible, static_cast<std::int32_t>(isl.x + c.x),
                              static_cast<std::int32_t>(isl.y + c.y), range(b.vision_castle));
             }
         }
-        // The player's land, tile by tile, on the islands where they have a city.
+        // Their land, tile by tile, on the islands where they have a city.
         std::vector<bool> done(world.islands().size(), false);
         for (const City& c : world.cities()) {
-            if (c.owner != player || c.island >= done.size() || done[c.island]) {
+            if (!ours[c.owner] || c.island >= done.size() || done[c.island]) {
                 continue;
             }
             done[c.island] = true;
@@ -398,10 +416,10 @@ void Vision::update(const World& world, const assets::FigureTable* figures, cons
             for (std::uint32_t ly = 0; ly < isl.map.height(); ++ly) {
                 for (std::uint32_t lx = 0; lx < isl.map.width(); ++lx) {
                     const MapCell& top = isl.map.top(lx, ly);
-                    if (top.owner != player && isl.map.ground(lx, ly).owner != player) {
+                    if (!ours[top.owner] && !ours[isl.map.ground(lx, ly).owner]) {
                         continue;
                     }
-                    if (buildings != nullptr && top.owner == player && !top.empty()) {
+                    if (buildings != nullptr && ours[top.owner] && !top.empty()) {
                         market_sight(isl, *buildings, layer.visible, lx, ly);
                     }
                     const std::size_t i = std::size_t{isl.y + ly} * m_width + isl.x + lx;
@@ -415,12 +433,16 @@ void Vision::update(const World& world, const assets::FigureTable* figures, cons
             whole_buildings(world, *buildings, layer.visible);
         }
         for (std::size_t k = 0; k < layer.visible.size(); ++k) {
-            const bool grows = (layer.visible[k] & ~layer.explored[k]) != 0;
+            std::uint64_t seen = layer.visible[k];
+            for (const PlayerId ally : party) {
+                seen |= tracks(ally) ? m_layers[ally].explored[k] : 0;  // what an ally explored before
+            }
+            const bool grows = (seen & ~layer.explored[k]) != 0;
             sight |= fog && layer.visible[k] != m_before[k];
             if (!grows) {
                 continue;
             }
-            layer.explored[k] |= layer.visible[k];
+            layer.explored[k] |= seen;
             const std::size_t end = std::min<std::size_t>(k * 64 + 63, std::size_t{m_width} * m_height - 1) / m_width;
             for (std::size_t y = k * 64 / m_width; y <= end; ++y) {
                 rows[y] = true;
@@ -429,7 +451,7 @@ void Vision::update(const World& world, const assets::FigureTable* figures, cons
         if (fog) {
             remember(world, layer);
         }
-        learn(world, layer, player, rows);
+        learn(world, layer, party, rows);
     }
     std::vector<std::pair<std::uint32_t, std::uint32_t>> spans;
     for (std::uint32_t y = 0; y < m_height; ++y) {

@@ -217,6 +217,8 @@ public:
     /// A menu, a question or a window over the map takes the mouse, or a name is typed: no edge
     /// scrolling now.
     [[nodiscard]] bool edge_scroll_paused() const noexcept;
+    /// How far the mouse may slip during a right click before it drags the map, in pixels of this screen.
+    [[nodiscard]] double click_tolerance() const;
     /// Every frame, in the menu as in the game: the platform's text input runs exactly while a
     /// name is typed.
     void sync_text_input();

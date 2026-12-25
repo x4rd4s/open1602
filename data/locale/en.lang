@@ -537,7 +537,7 @@ diplomacy.alliance.offer = Offer alliance
 diplomacy.alliance.withdraw = Withdraw offer
 diplomacy.alliance.accept = Accept alliance
 diplomacy.alliance.end = End alliance
-diplomacy.alliance.help = Alliance: allies help each other in war
+diplomacy.alliance.help = Alliance: allies help each other in war and share their sight
 
 # The window of all players' relations (Shift+V, or a click on a partner's name in the diplomacy window)
 relations.title = Diplomacy: all players

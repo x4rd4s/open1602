@@ -816,7 +816,8 @@ it. An improved computer offers an alliance to a partner (stance) it likes well 
 more), accepts one from a mood of 20, keeps two allies at most and ends an alliance when its
 mood falls below -10 or it plans a war on the ally. Allies are partners: a computer never presses
 or attacks its ally, and its cities and troops on the computer's islands do not spoil the mood
-as a stranger's would. When a rival declares war on a computer, it asks each of its allies for help
+as a stranger's would. Unless the whole map is visible (`map_visibility`), allies also share
+what they see and the islands they discovered. When a rival declares war on a computer, it asks each of its allies for help
 (a human ally gets a message); a computer whose ally had war declared on it within the last half
 hour joins that war with a war plan of its own, unless it fights one already, rests after a war of its own, is short of gold
 or is allied with the enemy too. Scripts see alliances in `game.relation` and `on_diplomacy`.
