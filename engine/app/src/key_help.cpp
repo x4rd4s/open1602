@@ -34,7 +34,8 @@ constexpr std::size_t kPadPage = 5;
 /// The controller's buttons by button (as printed on a controller of `style`): the sticks, clicks
 /// and Shift (section 0), the keys (section 1).
 std::array<std::vector<KeyHelpLine>, 2> pad_lines(const std::function<std::string(ui::KeyAction)>& label,
-                                                  const std::vector<PadBinding>& bindings, PadStyle style) {
+                                                  const std::vector<PadBinding>& bindings, PadStyle style,
+                                                  bool original_mouse) {
     std::array<std::vector<KeyHelpLine>, 2> lines;
     lines[0].push_back(KeyHelpLine{ui::tr("keys.pad.left_stick"), ui::tr("keys.pad.pointer")});
     lines[0].push_back(KeyHelpLine{ui::tr("keys.pad.right_stick"), ui::tr("keys.pad.scroll")});
@@ -54,10 +55,12 @@ std::array<std::vector<KeyHelpLine>, 2> pad_lines(const std::function<std::strin
             }
             switch (b.does) {
                 case PadDoes::LeftClick:
-                    lines[0].push_back(KeyHelpLine{keys, ui::tr("keys.pad.left_click")});
+                    lines[0].push_back(KeyHelpLine{
+                        keys, ui::tr(original_mouse ? "keys.pad.left_click.original" : "keys.pad.left_click")});
                     break;
                 case PadDoes::RightClick:
-                    lines[0].push_back(KeyHelpLine{keys, ui::tr("keys.pad.right_click")});
+                    lines[0].push_back(KeyHelpLine{
+                        keys, ui::tr(original_mouse ? "keys.pad.right_click.original" : "keys.pad.right_click")});
                     break;
                 case PadDoes::Shift:
                     lines[0].push_back(KeyHelpLine{keys, ui::tr("keys.pad.shift")});
@@ -228,7 +231,8 @@ KeyHelpPlace key_help_place(KeyAction action) noexcept {
 
 std::array<KeyHelpPage, kKeyHelpPages> key_help_pages(const std::vector<KeyHelpEntry>& entries,
                                                       const std::function<std::string(ui::KeyAction)>& label,
-                                                      const std::vector<PadBinding>& pad, PadStyle style) {
+                                                      const std::vector<PadBinding>& pad, PadStyle style,
+                                                      bool original_mouse) {
     // One line per action, its keys joined in the order they come.
     std::vector<std::pair<KeyAction, std::string>> actions;
     for (const KeyHelpEntry& e : entries) {
@@ -257,7 +261,7 @@ std::array<KeyHelpPage, kKeyHelpPages> key_help_pages(const std::vector<KeyHelpE
         const KeyHelpPlace p = key_help_place(action);
         lines[p.page][p.section].push_back(KeyHelpLine{keys, label(action)});
     }
-    lines[kPadPage] = pad_lines(label, pad, style);
+    lines[kPadPage] = pad_lines(label, pad, style, original_mouse);
     for (std::size_t p = 0; p < kKeyHelpPages; ++p) {
         pages[p].title = ui::tr(kPageTitles[p]);
         for (std::size_t s = 0; s < 2; ++s) {
@@ -269,14 +273,15 @@ std::array<KeyHelpPage, kKeyHelpPages> key_help_pages(const std::vector<KeyHelpE
     return pages;
 }
 
-void add_click_lines(std::array<KeyHelpPage, kKeyHelpPages>& pages) {
+void add_click_lines(std::array<KeyHelpPage, kKeyHelpPages>& pages, bool original_mouse) {
     KeyHelpSection& units = section_at(pages, kClickPlace);
     const std::string keys = ui::tr("keys.modifier.shift") + ui::tr("keys.click");
     for (const char* text : kShiftClicks) {
         units.lines.push_back(KeyHelpLine{keys, ui::tr(text)});
     }
     units.lines.push_back(
-        KeyHelpLine{ui::tr("keys.modifier.shift") + ui::tr("keys.click.right"), ui::tr("keys.click.append")});
+        KeyHelpLine{ui::tr("keys.modifier.shift") + ui::tr(original_mouse ? "keys.click" : "keys.click.right"),
+                    ui::tr("keys.click.append")});
     section_at(pages, kTwicePlace)
         .lines.push_back(KeyHelpLine{ui::tr("keys.click.twice"), ui::tr("keys.click.catchments")});
     section_at(pages, kTwicePlace)

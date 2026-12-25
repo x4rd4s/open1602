@@ -47,6 +47,7 @@ public:
         Zoom,
         ZoomDrawing,
         Vsync,
+        UnitOrders,
         EdgeScroll,
         EdgeSpeed,
         GrabMouse,
@@ -68,10 +69,10 @@ public:
         Effects,
         EffectVolume
     };
-    static constexpr std::size_t kItems = 26;
+    static constexpr std::size_t kItems = 27;
     /// The window's size in design units (it is centred over the map).
     static constexpr std::int32_t kWidth = 680;
-    static constexpr std::int32_t kHeight = 476;  // the hint below the rows has up to three lines
+    static constexpr std::int32_t kHeight = 506;  // the hint below the rows has up to three lines
     /// Over a game the row of save, load and quit makes the window this much higher.
     static constexpr std::int32_t kGameRowH = 48;
     [[nodiscard]] static constexpr std::int32_t height(const DisplayModel& model) noexcept {

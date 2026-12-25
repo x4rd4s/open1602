@@ -32,6 +32,7 @@ TEST_CASE("display settings: written to settings.cfg and read back") {
     s.display.offscreen_orders = false;
     s.display.plant_fields = true;
     s.display.click_roads = false;
+    s.display.original_mouse = true;
     s.display.quick_build = false;
     s.display.classic_graphics = true;
     s.display.day_night = true;
@@ -41,6 +42,7 @@ TEST_CASE("display settings: written to settings.cfg and read back") {
     s.display.autosave_minutes = 30;
     const std::string text = app::write_settings(s);
     CHECK(text.find("display.window = 1600x900\n") != std::string::npos);
+    CHECK(text.find("display.unit_orders = left\n") != std::string::npos);
     CHECK(text.find("display.graphics = classic\n") != std::string::npos);
     CHECK(text.find("display.event_speed = attacks\n") != std::string::npos);
     const app::AppSettings back = app::parse_settings(text, app::AppSettings{});
@@ -64,6 +66,7 @@ TEST_CASE("display settings: written to settings.cfg and read back") {
     CHECK(!none.display.click_roads.has_value());                // automatic: on with a controller
     CHECK(!app::click_roads_on(none.display, false));            // a drag, as in the original
     CHECK(app::click_roads_on(none.display, true));
+    CHECK(!none.display.original_mouse);    // Open1602: the right button gives the orders
     CHECK(none.display.quick_build);        // Open1602: the right button held opens the quick build menu
     CHECK(!none.display.classic_graphics);  // Open1602's look
     CHECK(!none.display.day_night);         // always day, as in the original
@@ -86,6 +89,7 @@ TEST_CASE("display settings: damaged lines keep what was there") {
     CHECK(!app::read_display_line(d, "fullscreen", "maybe"));
     CHECK(!app::read_display_line(d, "unknown", "on"));
     CHECK(!app::read_display_line(d, "graphics", "on"));
+    CHECK(!app::read_display_line(d, "unit_orders", "middle"));
     CHECK(!app::read_display_line(d, "event_speed", "fast"));
     CHECK(d.event_speed == app::EventSpeed::Normal);
     CHECK(d == app::DisplaySettings{});
@@ -218,6 +222,10 @@ TEST_CASE("display menu: each row chooses its next value") {
     CHECK(app::DisplayMenu::choose_next(model, Item::ClickRoads));
     CHECK(model.settings.click_roads == false);
     CHECK(app::DisplayMenu::value_text(model, Item::ClickRoads) == "off");
+    CHECK(app::DisplayMenu::value_text(model, Item::UnitOrders) == "right click (modern)");
+    CHECK(app::DisplayMenu::choose_next(model, Item::UnitOrders));
+    CHECK(model.settings.original_mouse);
+    CHECK(app::DisplayMenu::value_text(model, Item::UnitOrders) == "left click (classic)");
     CHECK(app::DisplayMenu::value_text(model, Item::QuickBuild) == "on");
     CHECK(app::DisplayMenu::choose_next(model, Item::QuickBuild));
     CHECK(!model.settings.quick_build);

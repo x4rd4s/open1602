@@ -57,15 +57,17 @@ struct KeyHelpEntry {
 /// keys of an action are joined (each once), the actions keep the order of ui::KeyAction; a
 /// section without keys is left out, a page without sections stays (its tab is still there). The
 /// gamepad's page holds the buttons `pad` named as a controller of `style` prints them: the sticks
-/// and clicks, then the keys they press.
+/// and clicks, then the keys they press. With `original_mouse` (DisplaySettings) the left click gives
+/// the orders.
 [[nodiscard]] std::array<KeyHelpPage, kKeyHelpPages> key_help_pages(
     const std::vector<KeyHelpEntry>& entries, const std::function<std::string(ui::KeyAction)>& label,
-    const std::vector<PadBinding>& pad = default_pad_bindings(), PadStyle style = PadStyle::Xbox);
+    const std::vector<PadBinding>& pad = default_pad_bindings(), PadStyle style = PadStyle::Xbox,
+    bool original_mouse = false);
 
 /// Adds the clicks with a modifier that windows know and no key binding names (Shift on the castle's
 /// send-out arrow, on cannons in a ship's hold) to the units of the units and ships page, and the
 /// building clicked twice (the circles of all of its type on the island) to the map.
-void add_click_lines(std::array<KeyHelpPage, kKeyHelpPages>& pages);
+void add_click_lines(std::array<KeyHelpPage, kKeyHelpPages>& pages, bool original_mouse = false);
 
 /// The rows line `line` of section `section` takes: its text wrapped to the width of its column.
 /// Without one every line takes one row.

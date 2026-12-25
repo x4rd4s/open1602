@@ -110,6 +110,10 @@ TEST_CASE("key help: the clicks with Shift in windows join the units, also witho
     REQUIRE(none[3].sections.size() == 1);
     REQUIRE(none[3].sections[0].lines.size() == 5);
     CHECK(none[3].sections[0].lines[4].keys == "Shift+right click");
+    auto original = app::key_help_pages({}, label, app::default_pad_bindings(), app::PadStyle::Xbox, true);
+    app::add_click_lines(original, true);  // the original's mouse: orders with the left button
+    CHECK(original[3].sections[0].lines[4].keys == "Shift+click");
+    CHECK(original.back().sections[0].lines[3].text == "Right click: back, deselect");
     CHECK(none[3].sections[0].heading == "Ships and units selected");
     // A building clicked twice and the right button held (the quick build menu) join the map.
     REQUIRE(none[0].sections.size() == 1);

@@ -29,6 +29,23 @@ inline constexpr std::int32_t kMilitaryDuplicate = 30015;
     return mode == side_mode::kOptions && selected ? side_mode::kInfo : mode;
 }
 
+/// What a left click on the map hit: a unit, a building with a window, or anything else (ground,
+/// water, a road).
+enum class ClickedOn : std::uint8_t { OwnUnit, ForeignUnit, Building, Elsewhere };
+
+/// Whether a left click gives the player's selected units an order instead of selecting. With the
+/// original's mouse (`original_mouse`), as in the original: Ctrl always orders; without it a click
+/// on an own unit selects, one on somebody else's unit or a building orders only in the military
+/// mode, and one elsewhere orders. Otherwise only Ctrl beside the units does (ADR 0010).
+[[nodiscard]] constexpr bool left_click_orders(bool original_mouse, std::int32_t mode, ClickedOn on,
+                                               bool ctrl) noexcept {
+    const bool unit = on == ClickedOn::OwnUnit || on == ClickedOn::ForeignUnit;
+    if (!original_mouse) {
+        return ctrl && !unit;
+    }
+    return ctrl || on == ClickedOn::Elsewhere || (on != ClickedOn::OwnUnit && mode == side_mode::kMilitary);
+}
+
 /// What the player selected on the map.
 struct Selection {
     /// ShipList, CityList, Diplomacy: the windows behind the player status (no object selected).

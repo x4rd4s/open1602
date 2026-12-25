@@ -21,7 +21,7 @@ information fit in and the controls follow today's real-time strategy games (202
    attacks another player's buildings, as in the original's military mode; their Kontor only when it may
    not trade there (a trade treaty; the pirates keep theirs at war), else it sails there to trade, and F
    first attacks it. The
-   left-click controls of the original are a setting. The left button selects (click, box,
+   left-click controls of the original are a setting (below). The left button selects (click, box,
    Shift adds); Escape cancels and goes back one page. Dragging with the right or
    middle button still scrolls the map.
 3. **Commands via the minimap:** a right-click on the minimap sends the selection there.
@@ -337,6 +337,26 @@ window. A key of a real keyboard hides it.
   an offset per unit.
 - Deviations from the original in the controls are not bugs in the sense of ADR 0006, but
   interface settings; the simulation is not affected by them.
+
+## Orders with the left button (2026-12-25)
+
+„Einstellungen“, tab „Steuerung“, row „Befehle an Einheiten“ (issue #1042; `display.unit_orders` in
+settings.cfg) chooses between Open1602's right click (the default) and the left click of the original.
+It applies at once, to a controller's clicks too; `--original-mouse` switches the left click on whatever
+the setting says. With the left click (`app::left_click_orders`), as in the original:
+
+| Click with own units selected | Info mode | Military mode |
+|---|---|---|
+| Ground, water | order: go there | order: go there |
+| Own unit | select it | select it |
+| Another player's unit | select it | order: attack |
+| Building | select it | order on the building |
+| Ctrl + any of these | order on it | order on it |
+
+The right button and Escape go back: a waiting target click, a page, the build tool, the selection.
+Kept from Open1602: Shift appends the order, a double click selects all visible units of a kind,
+dragging with the right button scrolls, a right click on the minimap sends the selection there, and
+the right button held still opens the quick build menu while no units are selected.
 
 ## Quick build menu (2026-12-17)
 

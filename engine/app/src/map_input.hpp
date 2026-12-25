@@ -146,8 +146,6 @@ public:
         GameSound& sound;
         annokit::platform::Window& window;
         Hud* hud;  ///< null without the panel
-        /// The original's mouse: the left button gives orders too, the right one only cancels.
-        bool original_mouse = false;
         /// Ask before scuttling, disbanding and declaring war by an attack.
         bool confirm = true;
         /// The key settings file of the command line (--keys); empty: the one in the user's folder.
@@ -171,6 +169,9 @@ public:
     void release_left() noexcept { m_left_down = false; }
     /// Roads and walls with two clicks (DisplaySettings::click_roads); off: by a drag, as in the original.
     void set_click_roads(bool on) noexcept { m_click_roads = on; }
+    /// The original's mouse (DisplaySettings::original_mouse, --original-mouse): the left button
+    /// selects and gives orders, the right one goes back.
+    void set_original_mouse(bool on) noexcept { m_original_mouse = on; }
     /// The right button held still on the map opens the quick build menu (DisplaySettings::quick_build).
     void set_quick_build_hold(bool on) noexcept { m_quick_build_hold = on; }
     /// Every frame: the right button held still long enough opens the quick build menu.
@@ -334,6 +335,8 @@ private:
     /// kBehindEverything.
     [[nodiscard]] std::optional<render::TileHit> building_tile_at(double sx, double sy,
                                                                   const BuildingFilter& wanted) const;
+    /// The building with a window (`selectable`) whose picture is at (sx, sy).
+    [[nodiscard]] std::optional<render::TileHit> selectable_at(double sx, double sy) const;
     static constexpr std::int32_t kBehindEverything = std::numeric_limits<std::int32_t>::min();
     /// Where a unit is drawn on screen: its box (x, y, w, h).
     [[nodiscard]] std::optional<std::array<double, 4>> unit_box(const ui::UnitRef& ref) const;
@@ -378,8 +381,8 @@ private:
     GameSound& m_sound;
     annokit::platform::Window& m_window;
     Hud* m_hud;
-    bool m_original_mouse;
     bool m_confirm;
+    bool m_original_mouse = false;    ///< set_original_mouse
     bool m_click_roads = false;       ///< set_click_roads
     bool m_quick_build_hold = true;   ///< set_quick_build_hold
     bool m_right_hold = false;        ///< the right button went down on the map: held still, the quick build menu opens

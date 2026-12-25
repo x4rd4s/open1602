@@ -72,6 +72,9 @@ struct DisplaySettings {
     /// a drag (a drag still builds as well). Unset: on with a controller or on a handheld
     /// (click_roads_on), off otherwise, as in the original.
     std::optional<bool> click_roads;
+    /// The original's mouse: the left button selects and gives orders, the right one goes back;
+    /// off: the right button gives the orders (ADR 0010).
+    bool original_mouse = false;
     /// The right mouse button held still on the map opens the quick build menu (Open1602); a
     /// right click stays a right click either way.
     bool quick_build = true;

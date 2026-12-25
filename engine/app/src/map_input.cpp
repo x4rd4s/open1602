@@ -139,7 +139,6 @@ MapInput::MapInput(const Parts& parts)
       m_sound(parts.sound),
       m_window(parts.window),
       m_hud(parts.hud),
-      m_original_mouse(parts.original_mouse),
       m_confirm(parts.confirm),
       m_keys_file(parts.keys_file) {
     setup_keys();
@@ -498,8 +497,9 @@ void MapInput::show_key_help() {
         }
         entries.push_back(KeyHelpEntry{b.action, std::move(key)});
     }
-    auto pages = key_help_pages(entries, [](KeyAction a) { return action_label(a); }, m_pad, m_pad_style);
-    add_click_lines(pages);
+    auto pages =
+        key_help_pages(entries, [](KeyAction a) { return action_label(a); }, m_pad, m_pad_style, m_original_mouse);
+    add_click_lines(pages, m_original_mouse);
     m_hud->show_help(std::move(pages));
 }
 
@@ -1854,6 +1854,13 @@ std::optional<BuildTool::Spot> MapInput::spot_at_mouse() const {
     return BuildTool::Spot{cell.island, cell.local_x, cell.local_y};
 }
 
+std::optional<render::TileHit> MapInput::selectable_at(double sx, double sy) const {
+    return building_tile_at(sx, sy, [&](std::uint16_t island, const sim::SubTile& t) {
+        return t.building != nullptr && world().islands()[island].map.contains(t.origin_x, t.origin_y) &&
+               selectable(*t.building);
+    });
+}
+
 void MapInput::select_building_at_mouse(const Selection& before) {
     if (!m_hud) {
         return;
@@ -1863,11 +1870,7 @@ void MapInput::select_building_at_mouse(const Selection& before) {
     Selection sel;
     // A building: its origin, so that every tile of it selects the same. Picked by its picture:
     // a click anywhere on it, also where it reaches over the tiles behind it.
-    const auto hit = building_tile_at(m_mouse_x, m_mouse_y, [&](std::uint16_t island, const sim::SubTile& t) {
-        return t.building != nullptr && w.islands()[island].map.contains(t.origin_x, t.origin_y) &&
-               selectable(*t.building);
-    });
-    if (hit) {
+    if (const auto hit = selectable_at(m_mouse_x, m_mouse_y)) {
         const sim::SubTile t = w.islands()[hit->island].map.sub_tile(buildings, hit->local_x, hit->local_y);
         sel.kind = Selection::Kind::Building;
         sel.island = hit->island;
@@ -2323,7 +2326,14 @@ void MapInput::map_left_up(double x, double y, std::uint16_t mod, int clicks) {
         selection_changed(true);
         return;
     }
+    const bool commanding = !m_units.empty() && m_units.owner(world()) == local();
+    const std::int32_t panel_mode = m_hud ? m_hud->mode() : Hud::kModeInfo;
     if (const auto unit = unit_at(x, y)) {
+        const ClickedOn on = ui::unit_owner(world(), *unit) == local() ? ClickedOn::OwnUnit : ClickedOn::ForeignUnit;
+        if (commanding && !m_units.contains(*unit) && left_click_orders(m_original_mouse, panel_mode, on, ctrl)) {
+            map_order(x, y, shift, ctrl);
+            return;
+        }
         if (ctrl || clicks >= 2) {
             // All of this kind on screen.
             const ui::Rect v = m_hud ? m_hud->game_view() : ui::Rect{0, 0, 1 << 15, 1 << 15};
@@ -2338,7 +2348,8 @@ void MapInput::map_left_up(double x, double y, std::uint16_t mod, int clicks) {
     }
     // Ctrl + left click is a command on the object in both mappings, as in the original
     // ("command on this object"): wounded soldiers onto their own doctor to be healed.
-    if ((m_original_mouse || ctrl) && !m_units.empty() && m_units.owner(world()) == local()) {
+    if (commanding && left_click_orders(m_original_mouse, panel_mode,
+                                        selectable_at(x, y) ? ClickedOn::Building : ClickedOn::Elsewhere, ctrl)) {
         map_order(x, y, shift, ctrl);
         return;
     }

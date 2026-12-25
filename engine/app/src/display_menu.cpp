@@ -31,7 +31,7 @@ constexpr std::int32_t kTabY = 58;
 constexpr std::int32_t kTabH = 36;
 constexpr std::int32_t kTabGap = 8;
 constexpr std::int32_t kGroupY = 106;
-constexpr std::int32_t kMostRows = 7;  ///< the group as high as the fullest tab's, so the window keeps its size
+constexpr std::int32_t kMostRows = 8;  ///< the group as high as the fullest tab's, so the window keeps its size
 constexpr std::int32_t kGroupH = 12 + kMostRows * DisplayMenu::kRowH + 12;
 constexpr std::int32_t kLabelX = 40;
 constexpr std::int32_t kPercentW = 96;  ///< the value beside a slider
@@ -50,6 +50,7 @@ constexpr std::array<Page, DisplayMenu::kItems> kPageOf = {
     Page::Controls,  // Zoom
     Page::Controls,  // ZoomDrawing
     Page::Screen,    // Vsync
+    Page::Controls,  // UnitOrders
     Page::Controls,  // EdgeScroll
     Page::Controls,  // EdgeSpeed
     Page::Controls,  // GrabMouse
@@ -86,32 +87,21 @@ constexpr bool fits_the_group() {
 }
 static_assert(fits_the_group(), "a tab has more rows than its group holds");
 
-constexpr std::array<std::string_view, DisplayMenu::kItems> kLabels = {"display.mode",
-                                                                       "display.size",
-                                                                       "display.ui_scale",
-                                                                       "display.zoom",
-                                                                       "display.zoom_drawing",
-                                                                       "display.vsync",
-                                                                       "display.edge_scroll",
-                                                                       "display.edge_speed",
-                                                                       "display.grab_mouse",
-                                                                       "display.goods_trend",
-                                                                       "display.rival_wars",
-                                                                       "display.event_speed",
-                                                                       "display.offscreen_orders",
-                                                                       "display.plant_fields",
-                                                                       "display.click_roads",
-                                                                       "display.quick_build",
-                                                                       "display.graphics",
-                                                                       "display.day_night",
-                                                                       "display.seasons",
-                                                                       "display.show_date",
-                                                                       "display.precipitation",
-                                                                       "display.autosave",
-                                                                       "display.music",
-                                                                       "display.music_volume",
-                                                                       "display.effects",
-                                                                       "display.effect_volume"};
+constexpr std::array<std::string_view, DisplayMenu::kItems> kLabels = {
+    "display.mode",         "display.size",
+    "display.ui_scale",     "display.zoom",
+    "display.zoom_drawing", "display.vsync",
+    "display.unit_orders",  "display.edge_scroll",
+    "display.edge_speed",   "display.grab_mouse",
+    "display.goods_trend",  "display.rival_wars",
+    "display.event_speed",  "display.offscreen_orders",
+    "display.plant_fields", "display.click_roads",
+    "display.quick_build",  "display.graphics",
+    "display.day_night",    "display.seasons",
+    "display.show_date",    "display.precipitation",
+    "display.autosave",     "display.music",
+    "display.music_volume", "display.effects",
+    "display.effect_volume"};
 
 std::string on_off(bool on) {
     return ui::tr(on ? "display.on" : "display.off");
@@ -192,6 +182,8 @@ std::string DisplayMenu::value_text(const DisplayModel& model, Item item) {
             return ui::tr(s.smooth_zoom ? "display.zoom_smooth" : "display.zoom_pixels");
         case Item::Vsync:
             return on_off(s.vsync);
+        case Item::UnitOrders:
+            return ui::tr(s.original_mouse ? "display.unit_orders.left" : "display.unit_orders.right");
         case Item::EdgeScroll:
             return on_off(s.edge_scroll);
         case Item::EdgeSpeed:
@@ -273,6 +265,9 @@ bool DisplayMenu::choose(DisplayModel& model, Item item, bool forward) {
             return true;
         case Item::Vsync:
             s.vsync = !s.vsync;
+            return true;
+        case Item::UnitOrders:
+            s.original_mouse = !s.original_mouse;
             return true;
         case Item::EdgeScroll:
             s.edge_scroll = !s.edge_scroll;

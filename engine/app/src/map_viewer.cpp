@@ -520,7 +520,7 @@ annokit::core::Result<std::unique_ptr<MapViewer>> MapViewer::create(const assets
     viewer->m_input = std::make_unique<MapInput>(
         MapInput::Parts{*viewer, viewer->m_buildings, viewer->m_figures, viewer->m_state, viewer->m_local_player,
                         viewer->m_camera, viewer->m_tool, viewer->m_command_sink, *viewer->m_sound, *viewer->m_window,
-                        viewer->m_hud.get(), options.original_mouse, options.confirm, options.keys_file});
+                        viewer->m_hud.get(), options.confirm, options.keys_file});
     if (viewer->m_local_player < viewer->m_state->world.unit_groups().size()) {
         viewer->m_input->restore_groups(viewer->m_state->world.unit_groups()[viewer->m_local_player]);
     }
@@ -1006,6 +1006,7 @@ int MapViewer::run() {
         last = now;
         m_gamepad.frame(delta, *m_input, m_window->sdl_window());
         m_input->set_click_roads(click_roads_on(m_app_settings.display, m_gamepad.controller()));
+        m_input->set_original_mouse(m_options.original_mouse || m_app_settings.display.original_mouse);
         m_input->set_quick_build_hold(m_app_settings.display.quick_build);
         m_input->quick_build_frame(delta);
         // A video that starts now plays in the minimap's window only while one is on screen.

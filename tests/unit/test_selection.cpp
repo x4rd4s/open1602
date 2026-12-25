@@ -109,6 +109,33 @@ TEST_CASE("selection: a building or unit selected from the settings shows in the
     CHECK(app::mode_after_selecting(m::kBuild, true) == m::kBuild);
 }
 
+TEST_CASE("selection: which left clicks order the selected units, with the original's mouse and without") {
+    namespace m = app::side_mode;
+    using On = app::ClickedOn;
+    const auto original = [](std::int32_t mode, On on, bool ctrl) {
+        return app::left_click_orders(true, mode, on, ctrl);
+    };
+    // Info mode: ground and water take the order; units and buildings are looked at.
+    CHECK(original(m::kInfo, On::Elsewhere, false));
+    CHECK(!original(m::kInfo, On::Building, false));
+    CHECK(!original(m::kInfo, On::ForeignUnit, false));
+    CHECK(!original(m::kInfo, On::OwnUnit, false));
+    // Military mode: buildings and others' units as well (an attack), own units are selected.
+    CHECK(original(m::kMilitary, On::Elsewhere, false));
+    CHECK(original(m::kMilitary, On::Building, false));
+    CHECK(original(m::kMilitary, On::ForeignUnit, false));
+    CHECK(!original(m::kMilitary, On::OwnUnit, false));
+    for (const On on : {On::OwnUnit, On::ForeignUnit, On::Building, On::Elsewhere}) {
+        CHECK(original(m::kInfo, on, true));                             // Ctrl: an order on this object
+        CHECK(!app::left_click_orders(false, m::kMilitary, on, false));  // the right button orders
+    }
+    // The right button's mouse: Ctrl + click selects all units of a kind, elsewhere it orders.
+    CHECK(!app::left_click_orders(false, m::kInfo, On::OwnUnit, true));
+    CHECK(!app::left_click_orders(false, m::kInfo, On::ForeignUnit, true));
+    CHECK(app::left_click_orders(false, m::kInfo, On::Building, true));
+    CHECK(app::left_click_orders(false, m::kInfo, On::Elsewhere, true));
+}
+
 TEST_CASE("selection: a switch shows the state clicked for until the game has it") {
     app::PendingSwitch lock;
     CHECK(!lock.shown(7, false, 1000));
