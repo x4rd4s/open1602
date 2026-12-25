@@ -2622,6 +2622,9 @@ bool MapInput::cancel_action() {
 }
 
 void MapInput::selection_changed(bool box) {
+    // The windows are told now; follow_selection() telling them again would take away the building
+    // the same click selects after the units.
+    (void)m_units.take_changed();
     if (!m_hud) {
         return;
     }
