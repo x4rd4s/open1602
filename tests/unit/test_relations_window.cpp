@@ -14,6 +14,7 @@
 
 #include "o1602/sim/diplomacy.hpp"
 #include "o1602/ui/localization.hpp"
+#include "o1602/ui/package_icons.hpp"
 
 using namespace o1602;
 using app::RelationsWindow;
@@ -119,7 +120,7 @@ TEST_CASE("relations window: a war with the pirates shows their skull, not a pla
     sim::City nest;
     nest.owner = 3;
     t.world.set_cities({nest});
-    CHECK(t.arms(1, 1) == Arms{*pirate - kArms});
+    CHECK((t.arms(1, 1) == Arms{*pirate - kArms}));
     CHECK(t.arms(0, 1).empty());
     ui::set_package_icons({});
 }
