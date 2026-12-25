@@ -1405,8 +1405,9 @@ const Engine::CartReach& Engine::cart_reach(const AiPlayer& p) const {
         }
         const MapCell& cell = map.top(pr.x, pr.y);
         const assets::BuildingType* b = cell.empty() ? nullptr : m_buildings.by_sprite(cell.sprite);
-        if (cell.city != p.city || b == nullptr || b->destroyed || b->ware != ware::kAll ||
-            (b->prod_kind != prod::kMarket && b->prod_kind != prod::kKontor)) {
+        // A razed Kontor still sends its cart; a razed market soon falls to rubble.
+        if (cell.city != p.city || b == nullptr || b->ware != ware::kAll ||
+            (b->prod_kind != prod::kKontor && (b->prod_kind != prod::kMarket || b->destroyed))) {
             continue;
         }
         const TilePos origin{pr.x, pr.y};

@@ -979,6 +979,10 @@ veins of ore kept for them.
 An improved computer whose Kontor was razed buys the wood and tools for a new one at the ruin, which
 still trades a little, and builds it again at any stage. The original's computer gets the goods as
 gifts and builds it again only from its second stage on.
+A city with neither a woodcutter nor the wood for a market builds a woodcutter first, whatever its
+order says: it takes tools and gold only, and the ruin of a Kontor still sends its cart for the wood.
+A colony whose Kontor stands is left out, as ships supply it. Until a razed Kontor can be paid for,
+its city builds nothing else of its order.
 
 So that a player can still sell to their Kontors, an improved computer keeps 1000 gold that the
 free trader and its own ships' purchases do not touch; a player's ship selling to its Kontor is paid

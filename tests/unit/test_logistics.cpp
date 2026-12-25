@@ -472,6 +472,19 @@ TEST_CASE("logistics: a city without a standing market or Kontor holds 10 t of e
     CHECK(town.city().capacity == 10 * 32);
 }
 
+TEST_CASE("logistics: a destroyed Kontor still sends its cart, in a city without a standing market or Kontor") {
+    Town town;
+    town.place(kDestroyedKontor, 2, 3);
+    town.place(kWeaver, 14, 4);
+    town.finish({{2, 3}, {14, 4}});
+    town.production(14, 4).stock = 2 * 32;
+    sim::Simulation simulation(town.world, town.buildings, town.figures);
+    for (std::uint32_t ms = 0; ms < 120'000; ms += sim::Simulation::kTickMs) {
+        simulation.tick();
+    }
+    CHECK(town.city().stock(kCloth) == 2 * 32);
+}
+
 TEST_CASE("logistics: after loading a city holds no more than its warehouse takes") {
     Town town;
     town.place(kKontor, 24, 3);

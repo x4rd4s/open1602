@@ -2685,6 +2685,82 @@ TEST_CASE("ai: a colony moves its Kontor up to the computer's best one when that
     CHECK(!moved_up(with([](Case& k) { k.classic = true; })));               // the original's computers
 }
 
+TEST_CASE("ai: a city without wood and woodcutter builds a woodcutter before what waits for wood (issue 1044)") {
+    // Its Kontor razed, no market and no wood left, and no trader sells any: the ruin's cart still
+    // fetches, so a woodcutter, which takes tools only, brings the wood for the new Kontor. The
+    // fisher, which waits for wood, stands before the woodcutter in a founded city's order.
+    const auto woodcutters = [](bool razed, std::uint32_t wood, std::uint32_t tools) {
+        Game g;
+        g.buildings = make_buildings(
+            // Woodcutter, market, fisher, the razed Kontor.
+            "  @Nummer: 13\n  Id: 20701\n  Kind: 14\n  Gfx: 30\n  Size: 2, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 2\n    Ware: 23\n    Rohstoff: 53\n    Rohmenge: 1\n"
+            "    Prodmenge: 1\n    Maxlager: 4\n    Interval: 20\n    Radius: 3\n  EndObj\n"
+            "  Objekt: HAUS_BAUKOST\n    Werkzeug: 2\n    Money: 50\n  EndObj\n"
+            "  @Nummer: 14\n  Id: 20809\n  Kind: 14\n  Gfx: 40\n  Size: 4, 3\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 16\n  EndObj\n"
+            "  Objekt: HAUS_BAUKOST\n    Werkzeug: 4\n    Holz: 10\n    Money: 200\n  EndObj\n"
+            "  @Nummer: 15\n  Id: 21051\n  Kind: 14\n  Gfx: 60\n  Size: 1, 1\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 4\n    Ware: 14\n    Rohstoff: 57\n    Radius: 5\n  EndObj\n"
+            "  Objekt: HAUS_BAUKOST\n    Werkzeug: 3\n    Holz: 5\n    Money: 100\n  EndObj\n"
+            "  @Nummer: 16\n  Id: 22121\n  Kind: 35\n  Gfx: 70\n  Size: 2, 3\n  Strandflg: 1\n  PlaceFlg: 1\n"
+            "  KreuzBase: 12\n  Destroyflg: 1\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 8\n    Radius: 8\n    Maxlager: 20\n    Maxware: 1, 3\n  EndObj\n"
+            "  @Nummer: 17\n  Id: 20605\n  Kind: 14\n  Gfx: 80\n  Size: 2, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 0\n    Radius: 6\n  EndObj\n");
+        for (const std::uint32_t id : {kKontor, std::uint32_t{22121}, std::uint32_t{20809}}) {
+            g.buildings.by_id(id)->ware = sim::ware::kAll;
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        found_city(g, s, 0);
+        sim::City* city = nullptr;
+        for (const sim::City& c : g.world.cities()) {
+            city = c.owner == kComputer ? g.world.city(c.island, c.index) : city;
+        }
+        REQUIRE(city != nullptr);
+        const auto& m = g.buildings.materials();
+        city->ensure_ware(std::max(m.wood, m.tools));
+        city->goods[m.tools] = 0;  // only its first roads
+        run(s, 10'000);
+        sim::IslandMap& map = g.world.island(1).map;
+        if (razed) {
+            const sim::MapCell k = map.top(*city->warehouse_x, *city->warehouse_y);
+            REQUIRE(map.place(*g.buildings.by_id(22121), *city->warehouse_x, *city->warehouse_y, k.rotation, 0,
+                              kComputer, city->index)
+                        .ok());
+            // Somebody still lives there, so the razed city is not given up.
+            REQUIRE(map.place(*g.buildings.by_id(20605), 30, 22, 0, 0, kComputer, city->index).ok());
+            sim::House home;
+            home.island = 1;
+            home.x = 30;
+            home.y = 22;
+            home.city = city->index;
+            home.inhabitants64 = 4 * 64;
+            g.world.add_house(home);
+        }
+        const auto count = [&] {
+            std::size_t n = 0;
+            for (const sim::Production& p : g.world.productions()) {
+                const assets::BuildingType* b =
+                    p.used && p.island == 1 ? g.buildings.by_sprite(map.top(p.x, p.y).sprite) : nullptr;
+                n += b != nullptr && b->id == 20701 ? 1 : 0;
+            }
+            return n;
+        };
+        REQUIRE(count() == 0);
+        (void)run_until(s, 180'000, [&] {
+            city->goods[m.wood] = wood * 32;  // no trader brings any
+            city->goods[m.tools] = tools * 32;
+            return count() != 0;
+        });
+        return count();
+    };
+    CHECK(woodcutters(true, 0, 3) == 1);
+    CHECK(woodcutters(false, 0, 3) == 1);
+    // With wood enough for the new Kontor its last tools are kept for it.
+    CHECK(woodcutters(true, 5, 2) == 0);
+}
+
 TEST_CASE("ai: a farm leaves the trees of the city's woodcutter standing (S-122)") {
     // A woodcutter in the wood west of the Kontor and a tobacco plantation next to it, both on the
     // road the computer lays from its Kontor. The original plants the tobacco over the woodcutter's

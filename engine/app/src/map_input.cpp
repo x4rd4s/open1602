@@ -255,7 +255,7 @@ ui::KeyBindings MapInput::default_keys() {
     general(chord(SDLK_ESCAPE), KeyAction::Cancel);
     // Windows
     general(chord(SDLK_B), KeyAction::ModeBuild);
-    general(chord(SDLK_Q), KeyAction::QuickBuild);
+    general(chord(SDLK_J), KeyAction::QuickBuild);  // Q turns the view
     general(chord(SDLK_K), KeyAction::ModeMilitary);
     general(chord(SDLK_I), KeyAction::ModeInfo);
     general(chord(SDLK_O), KeyAction::ModeOptions);
