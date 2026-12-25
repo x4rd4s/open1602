@@ -64,7 +64,7 @@ save.time = {1}:{2} Std.
 
 # Key overview (F1)
 keys.title = Tastenbelegung
-keys.footer = Tab oder Pfeil links / rechts: Seite wechseln; Klick außerhalb oder F1 schließt; Controller: A auf einen Reiter, B schließt
+keys.footer = Tab oder Pfeil links / rechts: Seite wechseln; Klick außerhalb oder F1 schließt; Controller: LB / RB, B schließt
 keys.page.map_game = Karte & Spiel
 keys.page.windows = Fenster
 keys.page.building = Bauen
