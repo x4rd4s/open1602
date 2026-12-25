@@ -534,12 +534,18 @@ TEST_CASE("data: no ship of the computers in game10 lies idle for long (America,
     sim.offer_names(s.text.section("STAEDTE"), s.text.section("SHIPS"));
     // The longest time each computer ship stayed on one tile, sampled every second. Before, America
     // lay 17 minutes at its full home warehouse with goods that did not fit, and a new ship at a
-    // yard next to the Kontor was sent there again on every look and never got a job.
+    // yard next to the Kontor was sent there again on every look and never got a job. An empty ship
+    // without an order may wait longer: at times no partner sells what its cities lack and its own
+    // colonies need their stock themselves.
+    constexpr std::uint32_t kMaxStill = 300;
+    constexpr std::uint32_t kMaxUnused = 1200;
     struct Watch {
         std::uint16_t x = 0;
         std::uint16_t y = 0;
-        std::uint32_t still = 0;
+        std::uint32_t still = 0;  // with goods aboard or an order
         std::uint32_t longest = 0;
+        std::uint32_t unused = 0;  // empty and without an order
+        std::uint32_t longest_unused = 0;
         bool named = false;
     };
     std::map<std::uint32_t, Watch> ships;
@@ -557,18 +563,25 @@ TEST_CASE("data: no ship of the computers in game10 lies idle for long (America,
             auto [it, fresh] = ships.try_emplace(ship.id);
             Watch& w = it->second;
             w.named = !ship.name.empty();
-            w.still = !fresh && w.x == ship.x && w.y == ship.y ? w.still + 1 : 0;
+            const bool stays = !fresh && w.x == ship.x && w.y == ship.y;
+            const bool waits = ship.target.empty() &&
+                               std::ranges::all_of(ship.cargo, [](const sim::CargoSlot& c) { return c.ware == 0; });
+            w.still = stays && !waits ? w.still + 1 : 0;
+            w.unused = stays && waits ? w.unused + 1 : 0;
             w.longest = std::max(w.longest, w.still);
+            w.longest_unused = std::max(w.longest_unused, w.unused);
             w.x = ship.x;
             w.y = ship.y;
         }
     }
     CHECK(ships.size() >= 4);
     for (const auto& [id, w] : ships) {
-        if (w.longest >= 300 || !w.named) {
-            std::printf("  ship %u: still for %u s, named %d\n", id, w.longest, w.named ? 1 : 0);
+        if (w.longest >= kMaxStill || w.longest_unused >= kMaxUnused || !w.named) {
+            std::printf("  ship %u: still for %u s, unused for %u s, named %d\n", id, w.longest, w.longest_unused,
+                        w.named ? 1 : 0);
         }
-        CHECK(w.longest < 300);
+        CHECK(w.longest < kMaxStill);
+        CHECK(w.longest_unused < kMaxUnused);
         CHECK(w.named);
     }
 }

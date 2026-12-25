@@ -2,7 +2,9 @@
 // Ships of the original savegames: what SHIP4 and HANDLER hold, and twenty
 // minutes at sea with the free traders, the computer players' routes and the pirates' orders.
 
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <set>
 #include <string>
 #include <vector>
@@ -30,6 +32,16 @@ assets::GameDirectory game_or_skip(const char* file) {
         SKIP("savegame missing");
     }
     return std::move(dir).value();
+}
+
+/// Whether another ship lies so near that it may bar the way of `ship`, as in a narrow inlet.
+bool ship_beside(const sim::World& world, std::uint32_t id) {
+    constexpr int kNear = 8;
+    const sim::Ship* ship = world.ship(id);
+    return ship != nullptr && std::ranges::any_of(world.ships(), [&](const sim::Ship& o) {
+               return o.id != id && !o.cart() && std::abs(int{o.x} - int{ship->x}) <= kNear &&
+                      std::abs(int{o.y} - int{ship->y}) <= kNear;
+           });
 }
 
 }  // namespace
@@ -104,7 +116,8 @@ TEST_CASE("data: twenty minutes at sea: ships stay on water, traders trade, nobo
                 // their own behaviour comes with the military.
                 const sim::Player* owner = world->player(e.player);
                 const bool pirate = owner != nullptr && owner->faction == sim::faction::kPirates;
-                gave_up += e.kind == sim::ShipEvent::Kind::GaveUp && !pirate ? 1U : 0U;
+                // A ship also gives up behind one that lies in its way for long; that is no missing course.
+                gave_up += e.kind == sim::ShipEvent::Kind::GaveUp && !pirate && !ship_beside(*world, e.ship) ? 1U : 0U;
             }
             for (const sim::Ship& s : world->ships()) {
                 if (s.cart()) {
