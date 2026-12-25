@@ -2085,8 +2085,8 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
         }
         return std::nullopt;
     }
-    if (button != ui::MouseButton::Left && (m_help || m_question || m_end_active || !m_menu_active || !m_menu)) {
-        return std::nullopt;  // the right button only goes through the values of the menus' dialogs
+    if (button != ui::MouseButton::Left && (m_help || m_question || !m_menu_active || (!m_menu && !m_end_active))) {
+        return std::nullopt;  // the right button is for the values of the menus' dialogs and the score sheets
     }
     // Mouse motion also comes here with down == false: only a release after a press is a click.
     if (m_help) {
@@ -2152,7 +2152,7 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
         std::int32_t ox = 0;
         std::int32_t oy = 0;
         menu_origin(ox, oy);
-        if (const auto choice = m_end.mouse(x - ox, y - oy, down)) {
+        if (const auto choice = m_end.mouse(x - ox, y - oy, down, button)) {
             m_end_choice = choice;
         }
         return std::nullopt;
