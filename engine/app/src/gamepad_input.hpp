@@ -41,6 +41,8 @@ private:
     [[nodiscard]] SDL_Joystick* virtual_pad();
     /// The D-pad's step, once the windows have seen the mouse where it is (their buttons now).
     void navigate(PadDirection direction, SDL_Window* window);
+    /// The pointer to a place in output pixels, as the windows and the map count them.
+    static void warp(double x, double y, SDL_Window* window);
     /// The same for the window's next tab: a click on it.
     void turn_tab(bool forward, SDL_Window* window);
 
@@ -49,7 +51,8 @@ private:
     SDL_Joystick* m_virtual = nullptr;   ///< the scripted input's controller
     std::uint32_t m_navigate_event = 0;  ///< our events that carry a D-pad step or a tab's (the next one); 0: none
     GamepadMapper m_mapper;
-    std::uint32_t m_revision = 0;  ///< of the player's buttons in m_mapper (MapInput::pad_revision)
+    PadPlace m_place = PadPlace::Map;  ///< in the last frame
+    std::uint32_t m_revision = 0;      ///< of the player's buttons in m_mapper (MapInput::pad_revision)
 };
 
 }  // namespace o1602::app

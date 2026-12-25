@@ -77,6 +77,9 @@ std::string row_label(const KeyRow& row) {
     if (row.does == PadDoes::RightClick) {
         return ui::tr("keys.settings.right_click");
     }
+    if (row.does == PadDoes::TileStep) {
+        return ui::tr("keys.pad.tile_step");
+    }
     std::string text = action_label(row.action);
     // On the editor's own page "Editor: " before its actions says nothing.
     const std::string prefix = ui::tr("keys.page.editor") + ": ";

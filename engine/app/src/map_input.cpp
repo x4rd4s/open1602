@@ -551,6 +551,10 @@ void MapInput::handle_key(int key, int scancode, std::uint16_t mod, std::optiona
             return;
         }
     }
+    if (pad == ui::KeyAction::QuickBuild && !window_takes_input()) {
+        pad_quick_build(true);  // its button let go before a frame opened the menu
+        return;
+    }
     const ui::KeyPress press = key_press(key, scancode, mod);
     const auto pressed = [&](ui::KeyContext context) {
         return pad ? std::optional<ui::KeyBinding>(ui::KeyBinding{context, {}, *pad, 0})
@@ -785,9 +789,84 @@ bool MapInput::window_takes_input() const noexcept {
 }
 
 PadPlace MapInput::pad_place() const noexcept {
-    return window_takes_input()                             ? PadPlace::Window
-           : m_hud != nullptr && m_hud->quick_build_popup() ? PadPlace::Popup
-                                                            : PadPlace::Map;
+    return window_takes_input()                                                 ? PadPlace::Window
+           : m_hud != nullptr && m_quick_build_pad && m_hud->quick_build_open() ? PadPlace::Ring
+           : m_hud != nullptr && m_hud->quick_build_popup()                     ? PadPlace::Popup
+                                                                                : PadPlace::Map;
+}
+
+std::int32_t MapInput::tool_elevation(render::TilePos tile) const {
+    const sim::World& w = world();
+    const render::Zoom zoom = m_camera.view().zoom;
+    if (m_tool.mode() != BuildTool::Mode::Build) {
+        return render::tile_elevation(w, m_buildings, local(), tile.x, tile.y, zoom);
+    }
+    // As in the original, a building to place is aimed at a flat meadow on every tile of an island
+    // (beaches, slopes and rocks included) and at the sea beyond: a beach's or a rock's own
+    // height and picture would put it a tile inland or behind the mountain.
+    const bool land = tile.x < w.width() && tile.y < w.height() && w.cell(tile.x, tile.y).island != sim::World::kSea;
+    const assets::BuildingType* ground = land ? m_buildings.by_id(assets::id::kMeadow) : m_buildings.open_sea();
+    return ground != nullptr ? ground->posoffs * render::tile_width(zoom) / 64 : 0;
+}
+
+std::optional<std::pair<double, double>> MapInput::pad_tile_step(PadDirection direction) {
+    if (window_takes_input()) {
+        return std::nullopt;
+    }
+    const auto tile_at_point = [&](double x, double y) {
+        return m_camera.ground_tile_at_screen(x, y, [&](render::TilePos t) { return tool_elevation(t); });
+    };
+    const ui::Rect view =
+        m_hud ? m_hud->game_view() : ui::Rect{0, 0, m_camera.screen_width(), m_camera.screen_height()};
+    const auto mx = static_cast<std::int32_t>(m_mouse_x);
+    const auto my = static_cast<std::int32_t>(m_mouse_y);
+    if (!view.contains(mx, my) || (m_hud && m_hud->covers(mx, my))) {
+        return std::pair{view.x + view.w / 2.0, view.y + view.h / 2.0};  // from the panel back over the map
+    }
+    const auto from = tile_at_point(m_mouse_x, m_mouse_y);
+    if (!from) {
+        return std::nullopt;
+    }
+    const render::WorldView& v = m_camera.view();
+    const double half_w = render::tile_width(v.zoom) / 2.0;
+    const double half_h = render::tile_height(v.zoom) / 2.0;
+    const double dx = direction == PadDirection::Up || direction == PadDirection::Right ? half_w : -half_w;
+    const double dy = direction == PadDirection::Down || direction == PadDirection::Right ? half_h : -half_h;
+    const auto to_screen = [&](double px, double py) {
+        double ox = 0.0;
+        double oy = 0.0;
+        m_camera.screen_origin(ox, oy);
+        return std::pair{px * m_camera.scale() - ox, py * m_camera.scale() - oy};
+    };
+    const auto [cx, cy] = render::world_pixel_of(v, from->x + 0.5, from->y + 0.5);
+    // At a coast the raised land in front hides the sea tile behind it: on to the first one in sight.
+    for (int n = 1; n <= 4; ++n) {
+        const double px = cx + n * dx;
+        const double flat = cy + n * dy;
+        const auto tile = render::world_tile_at(v, px, flat);
+        if (!tile) {
+            return std::nullopt;  // the map's edge
+        }
+        const double py = flat - tool_elevation(*tile);
+        std::pair<double, double> to = to_screen(px, py);
+        if (const auto seen = tile_at_point(to.first, to.second); n < 4 && seen && *seen == *from) {
+            continue;
+        }
+        // Two tiles of the map stay in sight around the pointer.
+        const double margin_x = std::min(4.0 * half_w * m_camera.scale(), view.w / 3.0);
+        const double margin_y = std::min(4.0 * half_h * m_camera.scale(), view.h / 3.0);
+        const double sx = to.first - std::clamp(to.first, view.x + margin_x, view.x + view.w - margin_x);
+        const double sy = to.second - std::clamp(to.second, view.y + margin_y, view.y + view.h - margin_y);
+        if (sx != 0.0 || sy != 0.0) {
+            m_camera.scroll(sx, sy);
+            to = to_screen(px, py);
+        }
+        if (!view.contains(static_cast<std::int32_t>(to.first), static_cast<std::int32_t>(to.second))) {
+            return std::nullopt;
+        }
+        return to;
+    }
+    return std::nullopt;
 }
 
 void MapInput::pad_zoom(double notches) {
@@ -1829,8 +1908,12 @@ void MapInput::pad_quick_build(bool down) {
         return;
     }
     if (down) {
-        m_quick_build_pad = !m_hud->quick_build_open() && m_hud->open_quick_build(static_cast<std::int32_t>(m_mouse_x),
-                                                                                  static_cast<std::int32_t>(m_mouse_y));
+        // At the pointer, or in the view's middle when that is over the side panel.
+        const ui::Rect view = m_hud->game_view();
+        m_quick_build_pad =
+            !m_hud->quick_build_open() &&
+            (m_hud->open_quick_build(static_cast<std::int32_t>(m_mouse_x), static_cast<std::int32_t>(m_mouse_y)) ||
+             m_hud->open_quick_build(view.x + view.w / 2, view.y + view.h / 2));
         return;
     }
     if (m_quick_build_pad && m_hud->quick_build_open()) {
@@ -1873,19 +1956,7 @@ std::optional<render::TilePos> MapInput::build_tile_at_mouse() const {
     if (m_hud && m_hud->modal()) {
         return std::nullopt;
     }
-    // As in the original, a building to place is aimed at a flat meadow on every tile of an island
-    // (beaches, slopes and rocks included) and at the sea beyond: a beach's or a rock's own
-    // height and picture would put it a tile inland or behind the mountain.
-    const sim::World& w = world();
-    const std::int32_t tw = render::tile_width(m_camera.view().zoom);
-    const assets::BuildingType* land = m_buildings.by_id(assets::id::kMeadow);
-    const assets::BuildingType* sea = m_buildings.open_sea();
-    const std::int32_t land_height = land != nullptr ? land->posoffs * tw / 64 : 0;
-    const std::int32_t sea_height = sea != nullptr ? sea->posoffs * tw / 64 : 0;
-    return m_camera.ground_tile_at_screen(m_mouse_x, m_mouse_y, [&](render::TilePos t) {
-        return t.x < w.width() && t.y < w.height() && w.cell(t.x, t.y).island != sim::World::kSea ? land_height
-                                                                                                  : sea_height;
-    });
+    return m_camera.ground_tile_at_screen(m_mouse_x, m_mouse_y, [&](render::TilePos t) { return tool_elevation(t); });
 }
 
 std::optional<ui::UnitRef> MapInput::unit_at_mouse() const {

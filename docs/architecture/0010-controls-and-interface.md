@@ -291,25 +291,27 @@ their own (`app::GamepadMapper` in `gamepad.hpp`, SDL's side in `gamepad_input.h
 | Button | Action |
 |---|---|
 | B | cancel, back (as Escape, but with nothing to undo it opens no menu: Start does) |
-| Y | build menu |
+| Y / LB+Y | the quick build menu (see below) / the build menu |
 | RB / LB tapped alone or LB+RB | rotate view right / left; while building: rotate building / the other way |
 | RB / LB tapped in a window with tabs | the next / previous tab |
 | LT / RT | zoom out / in evenly while held; let go at once, by the step of a zoom key |
-| D-pad up / down / left / right | goods balance / military mode / ship list / city list |
+| D-pad up / down / left / right | goods balance / military mode / ship list / city list; while building the pointer to the next tile up right / down left / up left / down right, again and again while held |
 | LB+D-pad; the D-pad alone in a menu or a window that takes the input | the pointer to the next button that way |
-| Y held | the quick build menu: the left stick points, letting go picks (see below) |
 | Start | the window "Einstellungen" with save, load and quit, and back |
 | Back / LB+Back | pause / the key overview (F1) |
 | Left stick press / right stick press | jump to the last message / centre on the selection |
 
-The build menu's button (Y by default, wherever the player put `mode_build`) answers its release
-instead of its press, outside of a menu: let go within a quarter of a second it opens the build menu
-as before, held longer it opens the quick build menu (below) at the pointer. While that is open the
-pointer stays and the left stick points at a category (tilted less than half way: the middle);
-letting go of the button picks it (`GamepadMapper`, `PadMotion::quick_build`). In the pop-up of
-the category the left stick, once back in its middle, steps from icon to icon as the D-pad does
-(`PadPlace::Popup`), again and again while tilted. A button the player gave to the quick build menu
-itself (`quick_build`) opens it at once and picks when let go.
+The quick build menu's button (Y by default, wherever the player put `quick_build`) opens it at the
+pointer at once. While it is open the pointer stays and the left stick points at a category (tilted
+less than half way: the middle). Letting go of the button picks it; only tapped, the menu stays open,
+keeps what the stick pointed at last, and A or the button again picks, B closes (`GamepadMapper`,
+`PadPlace::Ring`). The build menu's button (`mode_build`) answers its release outside of a menu: let
+go within a quarter of a second it opens the build menu, held longer the quick build menu.
+
+In windows, menus and the pop-up of a category the left stick, once back in its middle, steps from
+button to button as the D-pad does (`PadMotion::step`), again and again while tilted. With A held it
+moves the pointer freely, so that a slider's knob can be dragged; its step target is the knob. A
+window without buttons leaves the stick the pointer.
 
 The D-pad's next button is the nearest clickable widget of a `ui::Form` or `ui::Panel` in that
 direction (sideways counting twice); the windows tell where theirs are when they see the mouse

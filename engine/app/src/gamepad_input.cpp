@@ -226,7 +226,20 @@ void GamepadInput::frame(std::uint32_t delta_ms, MapInput& input, SDL_Window* wi
     int w = 0;
     int h = 0;
     SDL_GetWindowSize(window, &w, &h);
-    const PadMotion m = m_mapper.frame(delta_ms, h, input.pad_place());
+    const PadPlace place = input.pad_place();
+    if (place != m_place) {
+        m_place = place;
+        // A move where the pointer is: the window that opened tells its buttons before the stick steps.
+        SDL_Event e{};
+        e.type = SDL_EVENT_MOUSE_MOTION;
+        e.motion.timestamp = SDL_GetTicksNS();
+        e.motion.windowID = SDL_GetWindowID(window);
+        SDL_GetMouseState(&e.motion.x, &e.motion.y);
+        SDL_PushEvent(&e);
+    }
+    // In a window without buttons the stick moves the pointer as over the map.
+    const bool no_buttons = place == PadPlace::Window && ui::pointer_targets().empty();
+    const PadMotion m = m_mapper.frame(delta_ms, h, no_buttons ? PadPlace::Map : place);
     input.pad_zoom(m.zoom);
     if (m.quick_build) {
         input.pad_quick_build(true);
@@ -238,6 +251,11 @@ void GamepadInput::frame(std::uint32_t delta_ms, MapInput& input, SDL_Window* wi
         PadOutput step{PadOutput::Kind::Navigate};
         step.direction = *m.step;
         apply({step}, input, window);
+    }
+    if (m.tile_step) {
+        if (const auto to = input.pad_tile_step(*m.tile_step)) {
+            warp(to->first, to->second, window);
+        }
     }
     if ((m.pointer_dx != 0 || m.pointer_dy != 0) && SDL_GetKeyboardFocus() == window) {
         float x = 0.0F;
@@ -292,9 +310,13 @@ void GamepadInput::navigate(PadDirection direction, SDL_Window* window) {
     SDL_GetMouseState(&x, &y);
     if (const auto to = pad_navigate(static_cast<std::int32_t>(x * density), static_cast<std::int32_t>(y * density),
                                      direction, ui::pointer_targets())) {
-        SDL_WarpMouseInWindow(window, static_cast<float>(to->first) / density,
-                              static_cast<float>(to->second) / density);
+        warp(to->first, to->second, window);
     }
+}
+
+void GamepadInput::warp(double x, double y, SDL_Window* window) {
+    const double density = std::max(static_cast<double>(SDL_GetWindowPixelDensity(window)), 0.01);
+    SDL_WarpMouseInWindow(window, static_cast<float>(x / density), static_cast<float>(y / density));
 }
 
 void GamepadInput::turn_tab(bool forward, SDL_Window* window) {

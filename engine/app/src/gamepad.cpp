@@ -18,6 +18,8 @@ using ui::KeyAction;
 using ui::KeyContext;
 
 constexpr double kDeadZone = 0.15;
+/// The stick points somewhere from here on.
+constexpr double kStickTilted = 0.5;
 /// Two presses of the same mouse button within this time are a double click (SDL's default).
 constexpr std::uint64_t kDoubleClickMs = 500;
 
@@ -27,6 +29,13 @@ std::size_t index(PadButton b) noexcept {
 
 bool is_dpad(PadButton b) noexcept {
     return b == PadButton::DpadUp || b == PadButton::DpadDown || b == PadButton::DpadLeft || b == PadButton::DpadRight;
+}
+
+PadDirection dpad_direction(PadButton b) noexcept {
+    return b == PadButton::DpadUp     ? PadDirection::Up
+           : b == PadButton::DpadDown ? PadDirection::Down
+           : b == PadButton::DpadLeft ? PadDirection::Left
+                                      : PadDirection::Right;
 }
 
 /// The buttons' names in pad.cfg, in the order of PadButton.
@@ -275,7 +284,8 @@ const std::vector<PadBinding>& default_pad_bindings() {
         {PadButton::A, PadDoes::LeftClick},
         {PadButton::X, PadDoes::RightClick},
         {PadButton::B, PadDoes::Key, KeyAction::Cancel},
-        {PadButton::Y, PadDoes::Key, KeyAction::ModeBuild},
+        {PadButton::Y, PadDoes::Key, KeyAction::QuickBuild},
+        {PadButton::Y, PadDoes::Key, KeyAction::ModeBuild, KeyContext::General, true},
         {PadButton::LeftShoulder, PadDoes::Shift},
         // LB tapped alone: the other way round, as LB+RB.
         {PadButton::LeftShoulder, PadDoes::Key, KeyAction::RotateViewLeft, KeyContext::General, true},
@@ -291,6 +301,10 @@ const std::vector<PadBinding>& default_pad_bindings() {
         {PadButton::DpadDown, PadDoes::Navigate, KeyAction::Cancel, KeyContext::General, true},
         {PadButton::DpadLeft, PadDoes::Navigate, KeyAction::Cancel, KeyContext::General, true},
         {PadButton::DpadRight, PadDoes::Navigate, KeyAction::Cancel, KeyContext::General, true},
+        {PadButton::DpadUp, PadDoes::TileStep, KeyAction::Cancel, KeyContext::Building},
+        {PadButton::DpadDown, PadDoes::TileStep, KeyAction::Cancel, KeyContext::Building},
+        {PadButton::DpadLeft, PadDoes::TileStep, KeyAction::Cancel, KeyContext::Building},
+        {PadButton::DpadRight, PadDoes::TileStep, KeyAction::Cancel, KeyContext::Building},
         {PadButton::DpadUp, PadDoes::Key, KeyAction::GoodsStatistics},
         {PadButton::DpadDown, PadDoes::Key, KeyAction::ModeMilitary},
         {PadButton::DpadLeft, PadDoes::Key, KeyAction::ShipList},
@@ -380,17 +394,20 @@ std::vector<PadOutput> GamepadMapper::button(PadButton button, bool down, KeyCon
     std::vector<PadOutput> out;
     std::optional<PadDoes>& held = m_held[index(button)];
     if (!down && m_build_held && m_build_held->button == button) {
-        if (m_quick_build) {
-            out.push_back({PadOutput::Kind::QuickBuildUp});
-        } else if (m_build_held->action == KeyAction::ModeBuild) {
+        if (!m_quick_build) {
             out.push_back({PadOutput::Kind::Key, false, 1, m_build_held->action});
-        }
+        } else if (m_build_held_ms >= kQuickBuildHoldMs || std::hypot(m_stick[0], m_stick[1]) >= kStickTilted) {
+            out.push_back({PadOutput::Kind::QuickBuildUp});
+        }  // only tapped: the quick build menu stays open
         m_build_held.reset();
         m_quick_build = false;
         held.reset();
         return out;
     }
     if (!down) {
+        if (m_tile_button == button) {
+            m_tile_button.reset();
+        }
         if (m_zoom_button == button) {
             m_zoom_rest += m_zoom_sign * std::max(0.0, kPadZoomStep - m_zoom_done);
             m_zoom_button.reset();
@@ -435,7 +452,8 @@ std::vector<PadOutput> GamepadMapper::button(PadButton button, bool down, KeyCon
     }
     // In a window the D-pad moves between the buttons as with LB held.
     const std::optional<PadBinding> b =
-        find(button, context, m_shift_held > 0 || (place != PadPlace::Map && is_dpad(button)));
+        find(button, context,
+             m_shift_held > 0 || ((place == PadPlace::Window || place == PadPlace::Popup) && is_dpad(button)));
     if (place == PadPlace::Window && button == PadButton::RightShoulder && m_shift_held == 0 &&
         (!b || (b->does == PadDoes::Key && b->action != KeyAction::Cancel))) {
         PadOutput o{PadOutput::Kind::Tab};  // as LB tapped, unless the player clicks or goes back with it
@@ -446,6 +464,18 @@ std::vector<PadOutput> GamepadMapper::button(PadButton button, bool down, KeyCon
     }
     if (!b) {
         return out;
+    }
+    if (place == PadPlace::Ring) {
+        // The quick build menu is open: a click or its button picks, the D-pad waits.
+        if (b->does == PadDoes::LeftClick ||
+            (b->does == PadDoes::Key && (b->action == KeyAction::QuickBuild || b->action == KeyAction::ModeBuild))) {
+            out.push_back({PadOutput::Kind::QuickBuildUp});
+            held = PadDoes::Key;
+            return out;
+        }
+        if (is_dpad(button)) {
+            return out;
+        }
     }
     switch (b->does) {
         case PadDoes::LeftClick:
@@ -473,7 +503,7 @@ std::vector<PadOutput> GamepadMapper::button(PadButton button, bool down, KeyCon
                 if (b->action == KeyAction::ModeBuild || b->action == KeyAction::QuickBuild) {
                     if (!m_build_held) {
                         m_build_held = b;  // its release or frame() tells which
-                        m_build_held_ms = b->action == KeyAction::QuickBuild ? kQuickBuildHoldMs : 0;
+                        m_build_held_ms = 0;
                     }
                     break;
                 }
@@ -488,14 +518,18 @@ std::vector<PadOutput> GamepadMapper::button(PadButton button, bool down, KeyCon
             break;
         case PadDoes::Navigate: {
             PadOutput o{PadOutput::Kind::Navigate};
-            o.direction = button == PadButton::DpadUp     ? PadDirection::Up
-                          : button == PadButton::DpadDown ? PadDirection::Down
-                          : button == PadButton::DpadLeft ? PadDirection::Left
-                                                          : PadDirection::Right;
+            o.direction = dpad_direction(button);
             out.push_back(o);
             held = PadDoes::Navigate;
             break;
         }
+        case PadDoes::TileStep:
+            m_tile_button = button;  // frame() steps while it is held
+            m_tile_direction = dpad_direction(button);
+            m_tile_wait_ms = kStickRepeatFirstMs;
+            m_tile_due = true;
+            held = PadDoes::TileStep;
+            break;
     }
     return out;
 }
@@ -526,7 +560,7 @@ std::optional<PadDirection> GamepadMapper::stick_step(double x, double y, std::u
         m_stick_direction.reset();
         return std::nullopt;
     }
-    if (m_stick_used || (!m_stick_direction && tilt < 0.5)) {
+    if (m_stick_used || (!m_stick_direction && tilt < kStickTilted)) {
         return std::nullopt;
     }
     const PadDirection direction = std::abs(x) > std::abs(y) ? (x < 0.0 ? PadDirection::Left : PadDirection::Right)
@@ -554,17 +588,35 @@ PadMotion GamepadMapper::frame(std::uint32_t delta_ms, std::int32_t screen_heigh
         m_zoom_done += notches;
     }
     const auto [x, y] = pad_dead_zone(m_stick[0], m_stick[1]);
-    if (m_build_held && !m_quick_build) {
+    if (m_build_held) {
         m_build_held_ms += delta_ms;
-        m_quick_build = m.quick_build = m_build_held_ms >= kQuickBuildHoldMs;
+        if (!m_quick_build) {
+            m_quick_build = m.quick_build =
+                m_build_held->action == KeyAction::QuickBuild || m_build_held_ms >= kQuickBuildHoldMs;
+        }
     }
-    if (m_quick_build || place != PadPlace::Popup) {
+    if (std::exchange(m_tile_due, false)) {
+        m.tile_step = m_tile_direction;
+    } else if (m_tile_button) {
+        if (m_tile_wait_ms > delta_ms) {
+            m_tile_wait_ms -= delta_ms;
+        } else {
+            m_tile_wait_ms = kStickRepeatMs;
+            m.tile_step = m_tile_direction;
+        }
+    }
+    const bool clicking = std::any_of(m_held.begin(), m_held.end(), [](const std::optional<PadDoes>& h) {
+        return h == PadDoes::LeftClick || h == PadDoes::RightClick;
+    });
+    const bool stepping = (place == PadPlace::Popup || place == PadPlace::Window) && !clicking;
+    if (m_quick_build || !stepping) {
         m_stick_used = true;
         m_stick_direction.reset();
     }
-    if (m_quick_build) {
-        // The stick aims in the quick build menu; the pointer stays where the menu opened.
-        m.aiming = true;
+    if (m_quick_build || place == PadPlace::Ring) {
+        // The stick aims in the quick build menu; the pointer stays where the menu opened. Without
+        // its button held, what it aimed at stays when the stick goes back.
+        m.aiming = m_quick_build || std::hypot(x, y) >= kStickTilted;
         m.aim_x = x;
         m.aim_y = y;
         m_rest_x = 0.0;
@@ -572,7 +624,7 @@ PadMotion GamepadMapper::frame(std::uint32_t delta_ms, std::int32_t screen_heigh
         std::tie(m.scroll_x, m.scroll_y) = pad_dead_zone(m_stick[2], m_stick[3]);
         return m;
     }
-    if (place == PadPlace::Popup) {
+    if (stepping) {
         m.step = stick_step(x, y, delta_ms);
         m_rest_x = 0.0;
         m_rest_y = 0.0;
@@ -608,6 +660,7 @@ std::vector<PadOutput> GamepadMapper::release_all() {
         }
     }
     m_zoom_rest = 0.0;
+    m_tile_due = false;
     m_trigger_down = {};
     m_stick = {};
     return out;

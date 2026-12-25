@@ -77,7 +77,8 @@ TEST_CASE("gamepad: the right shoulder turns the view, while building the buildi
     CHECK(key(PadButton::RightShoulder, KeyContext::Building) == KeyAction::RotateBuildingBack);
     CHECK(key(PadButton::RightShoulder, KeyContext::General) == KeyAction::RotateViewLeft);
     CHECK(key(PadButton::Back, KeyContext::General) == KeyAction::Help);
-    CHECK(key(PadButton::Y, KeyContext::General) == KeyAction::ModeBuild);  // no Shift binding: the plain one
+    CHECK(key(PadButton::Y, KeyContext::General) == KeyAction::ModeBuild);
+    CHECK(key(PadButton::Start, KeyContext::General) == KeyAction::GameMenu);  // no Shift binding: the plain one
     out = pad.button(PadButton::LeftShoulder, false, KeyContext::General, 0);
     REQUIRE(out.size() == 1);
     CHECK(out[0].kind == PadOutput::Kind::ShiftUp);
@@ -210,27 +211,27 @@ TEST_CASE("gamepad: the player's buttons in pad.cfg, what differs from the defau
     const std::vector<PadBinding>& defaults = app::default_pad_bindings();
     std::vector<PadBinding> pad = defaults;
     CHECK(app::write_pad_changes(pad, defaults).empty());
-    // Zoom in on LB+Y instead of RT (Y's build menu moves over), no right click, Pause added to RS.
+    // Zoom in on LB+Start instead of RT, no right click, Pause added to RS.
     app::pad_unbind(pad, PadBinding{PadButton::A, PadDoes::Key, KeyAction::ZoomIn});
     const auto taken =
-        app::pad_bind(pad, PadBinding{PadButton::Y, PadDoes::Key, KeyAction::ZoomIn, KeyContext::General, true});
-    CHECK(!taken);  // LB+Y was free: Y alone keeps the build menu
+        app::pad_bind(pad, PadBinding{PadButton::Start, PadDoes::Key, KeyAction::ZoomIn, KeyContext::General, true});
+    CHECK(!taken);  // LB+Start was free: Start alone keeps the menu
     app::pad_unbind(pad, PadBinding{PadButton::A, PadDoes::RightClick});
     const auto moved = app::pad_bind(pad, PadBinding{PadButton::RightStick, PadDoes::Key, KeyAction::Pause});
     REQUIRE(moved.has_value());
     CHECK(moved->action == KeyAction::CentreOnSelection);
     const std::string text = app::write_pad_changes(pad, defaults);
-    CHECK(text.find("general zoom_in = lb+y\n") != std::string::npos);
+    CHECK(text.find("general zoom_in = lb+start\n") != std::string::npos);
     CHECK(text.find("general right_click = none\n") != std::string::npos);
     CHECK(text.find("general pause = back, rs\n") != std::string::npos);
     CHECK(text.find("general centre_on_selection = none\n") != std::string::npos);
-    CHECK(text.find("mode_build") == std::string::npos);  // unchanged
+    CHECK(text.find("game_menu") == std::string::npos);  // unchanged
     std::vector<PadBinding> read = defaults;
     CHECK(app::read_pad_text("# a comment\n\n" + text, read).empty());
     CHECK(app::write_pad_changes(read, defaults) == text);
     app::GamepadMapper mapper(read);
-    CHECK(mapper.find(PadButton::Y, KeyContext::General, true)->action == KeyAction::ZoomIn);
-    CHECK(mapper.find(PadButton::Y, KeyContext::General, false)->action == KeyAction::ModeBuild);
+    CHECK(mapper.find(PadButton::Start, KeyContext::General, true)->action == KeyAction::ZoomIn);
+    CHECK(mapper.find(PadButton::Start, KeyContext::General, false)->action == KeyAction::GameMenu);
     CHECK(!mapper.find(PadButton::RightTrigger, KeyContext::General, false));
     CHECK(!mapper.find(PadButton::X, KeyContext::General, false));
     // LB stays Shift, LB+D-pad the steps; an unknown name or button changes nothing.
@@ -422,15 +423,89 @@ TEST_CASE("gamepad: in the quick build menu's pop-up the left stick steps from i
     CHECK(pad.frame(app::kQuickBuildHoldMs, 720, PadPlace::Popup).quick_build);
 }
 
-TEST_CASE("gamepad: a button given to the quick build menu opens it at once while it is held") {
-    std::vector<app::PadBinding> own = app::default_pad_bindings();
-    (void)app::pad_bind(own, app::PadBinding{PadButton::RightStick, app::PadDoes::Key, KeyAction::QuickBuild});
-    app::GamepadMapper pad(own);
-    CHECK(pad.button(PadButton::RightStick, true, KeyContext::General, 0).empty());
+TEST_CASE("gamepad: Y opens the quick build menu at once; held it picks when let go, tapped it stays open") {
+    using app::PadPlace;
+    app::GamepadMapper pad;
+    // Held, the stick points, let go: picked.
+    CHECK(pad.button(PadButton::Y, true, KeyContext::General, 0).empty());
     CHECK(pad.frame(16, 720).quick_build);
-    const auto out = pad.button(PadButton::RightStick, false, KeyContext::General, 0);
+    CHECK(!pad.frame(16, 720, PadPlace::Ring).quick_build);  // once
+    pad.stick(false, 1.0, 0.0);
+    app::PadMotion m = pad.frame(16, 720, PadPlace::Ring);
+    CHECK(m.aiming);
+    CHECK(m.pointer_dx == 0);
+    auto out = pad.button(PadButton::Y, false, KeyContext::General, 0, PadPlace::Ring);
     REQUIRE(out.size() == 1);
     CHECK(out[0].kind == PadOutput::Kind::QuickBuildUp);
+
+    // Tapped with the stick at rest: open until A picks; what the stick pointed at stays.
+    pad.stick(false, 0.0, 0.0);
+    (void)pad.button(PadButton::Y, true, KeyContext::General, 0);
+    CHECK(pad.frame(16, 720).quick_build);
+    CHECK(pad.button(PadButton::Y, false, KeyContext::General, 0, PadPlace::Ring).empty());
+    pad.stick(false, 0.0, -1.0);
+    CHECK(pad.frame(16, 720, PadPlace::Ring).aiming);
+    pad.stick(false, 0.0, 0.0);
+    m = pad.frame(16, 720, PadPlace::Ring);
+    CHECK(!m.aiming);
+    CHECK(m.pointer_dy == 0);
+    CHECK(pad.button(PadButton::DpadUp, true, KeyContext::General, 0, PadPlace::Ring).empty());
+    out = pad.button(PadButton::A, true, KeyContext::General, 0, PadPlace::Ring);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].kind == PadOutput::Kind::QuickBuildUp);
+    CHECK(pad.button(PadButton::A, false, KeyContext::Building, 0, PadPlace::Popup).empty());
+    // Its button picks as well.
+    out = pad.button(PadButton::Y, true, KeyContext::General, 0, PadPlace::Ring);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].kind == PadOutput::Kind::QuickBuildUp);
+    CHECK(pad.button(PadButton::Y, false, KeyContext::General, 0).empty());
+
+    // Down and up within a frame: it opens all the same.
+    CHECK(pad.button(PadButton::Y, true, KeyContext::General, 0).empty());
+    out = pad.button(PadButton::Y, false, KeyContext::General, 0);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].action == KeyAction::QuickBuild);
+}
+
+TEST_CASE("gamepad: in a window the left stick steps, with A held it moves the pointer") {
+    using app::PadPlace;
+    app::GamepadMapper pad;
+    (void)pad.frame(16, 720, PadPlace::Window);
+    pad.stick(false, 1.0, 0.0);
+    app::PadMotion m = pad.frame(16, 720, PadPlace::Window);
+    CHECK(m.step == PadDirection::Right);
+    CHECK(m.pointer_dx == 0);
+    (void)pad.button(PadButton::A, true, KeyContext::General, 0, PadPlace::Window);
+    m = pad.frame(16, 720, PadPlace::Window);
+    CHECK(!m.step);
+    CHECK(m.pointer_dx > 0);
+    (void)pad.button(PadButton::A, false, KeyContext::General, 0, PadPlace::Window);
+    CHECK(!pad.frame(16, 720, PadPlace::Window).step);  // the stick comes back to the middle first
+}
+
+TEST_CASE("gamepad: while building the D-pad steps over the map, again while held") {
+    app::GamepadMapper pad;
+    CHECK(pad.button(PadButton::DpadLeft, true, KeyContext::Building, 0).empty());
+    CHECK(pad.frame(16, 720).tile_step == PadDirection::Left);
+    CHECK(!pad.frame(app::kStickRepeatFirstMs - 1, 720).tile_step);
+    CHECK(pad.frame(1, 720).tile_step == PadDirection::Left);
+    CHECK(pad.frame(app::kStickRepeatMs, 720).tile_step == PadDirection::Left);
+    (void)pad.button(PadButton::DpadLeft, false, KeyContext::Building, 0);
+    CHECK(!pad.frame(1000, 720).tile_step);
+    // Let go before the frame: still one step.
+    (void)pad.button(PadButton::DpadUp, true, KeyContext::Building, 0);
+    (void)pad.button(PadButton::DpadUp, false, KeyContext::Building, 0);
+    CHECK(pad.frame(16, 720).tile_step == PadDirection::Up);
+    CHECK(!pad.frame(16, 720).tile_step);
+}
+
+TEST_CASE("gamepad: a slider's knob is what the D-pad and the stick go to") {
+    ui::Form form;
+    form.slider(1, ui::Rect{0, 0, 114, 10}, 1.0);
+    ui::begin_pointer_targets(200, 100);
+    (void)form.mouse(200, 100, false);
+    REQUIRE(ui::pointer_targets().size() == 1);
+    CHECK((ui::pointer_targets()[0] == ui::Rect{100, 0, 14, 10}));
 }
 
 TEST_CASE("gamepad: LB tapped is \"lb\" in pad.cfg") {
@@ -449,7 +524,9 @@ TEST_CASE("gamepad: LB tapped is \"lb\" in pad.cfg") {
 }
 
 TEST_CASE("gamepad: the build menu's button let go at once opens the build menu, held the quick build menu") {
-    app::GamepadMapper pad;
+    std::vector<app::PadBinding> own = app::default_pad_bindings();
+    (void)app::pad_bind(own, app::PadBinding{PadButton::Y, app::PadDoes::Key, KeyAction::ModeBuild});
+    app::GamepadMapper pad(own);
     // Tapped: nothing at the press, the key at the release.
     CHECK(pad.button(PadButton::Y, true, KeyContext::General, 0).empty());
     (void)pad.frame(100, 720);

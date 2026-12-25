@@ -194,6 +194,10 @@ public:
     [[nodiscard]] bool window_takes_input() const noexcept;
     /// What the controller works on now.
     [[nodiscard]] PadPlace pad_place() const noexcept;
+    /// The controller's D-pad while building: where the pointer goes to be on the middle of the next
+    /// tile, in screen pixels: up is the tile up and to the right on the screen, right the one down
+    /// and to the right, and so on round. Near the view's edge the map scrolls along. Nothing off the map.
+    [[nodiscard]] std::optional<std::pair<double, double>> pad_tile_step(PadDirection direction);
     /// Every frame: the controller zooms by notches of the mouse wheel (negative: in; 0: no zoom
     /// button is held). The original's zoom levels change once per step of a zoom key.
     void pad_zoom(double notches);
@@ -278,6 +282,8 @@ public:
     /// Map tile a building to place aims at under the mouse: every island tile counts as a flat
     /// meadow, the open sea as sea. None while a window takes all of the mouse.
     [[nodiscard]] std::optional<render::TilePos> build_tile_at_mouse() const;
+    /// How high the tool in hand sees a tile: a building to place on flat ground, else as it is drawn.
+    [[nodiscard]] std::int32_t tool_elevation(render::TilePos tile) const;
     /// The editor's right button draws a stroke (the brush shown in the colour of erasing).
     [[nodiscard]] bool right_stroke() const noexcept { return m_right_stroke; }
     /// Island tile under the mouse, nullopt over the sea and where the player has not explored the map.
