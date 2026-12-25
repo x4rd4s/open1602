@@ -23,6 +23,7 @@
 #include "o1602/assets/game_directory.hpp"
 #include "o1602/assets/own_figures.hpp"
 #include "o1602/assets/text_table.hpp"
+#include "o1602/render/banner.hpp"
 #include "o1602/render/combat_effects.hpp"
 #include "o1602/sim/mission.hpp"
 #include "o1602/sim/simulation.hpp"
@@ -1539,6 +1540,23 @@ TEST_CASE("selection panels: the alliance is a treaty of its own beside the othe
         CHECK(order->value == next);
     }
     CHECK(p->help(kAlliance, window, c)->starts_with(ui::tr("diplomacy.alliance.end")));
+    // The coats of arms: the partner's behind the own one, each in its player's pattern and colour.
+    const render::BannerTable banners = render::BannerTable::original();
+    PanelContext coloured{simulation, t.buildings, t.figures, &g.texts, kLocal};
+    coloured.banners = &banners;
+    t.world.player(kLocal)->banner = 0;
+    t.world.player(1)->banner = 1;
+    relate(sim::Treaty::Signed, sim::Treaty::None);
+    p->refresh(window, coloured);
+    std::vector<std::pair<std::int32_t, assets::Rgba>> arms;
+    for (const ui::DrawItem& item : p->panel().draw(kNoFonts)) {
+        if (item.kind == ui::DrawItem::Kind::Sprite && item.gfx >= assets::kFirstPackageIcon && item.tint) {
+            arms.emplace_back(item.gfx, item.tint->colour);
+        }
+    }
+    CHECK((arms == std::vector<std::pair<std::int32_t, assets::Rgba>>{
+                       {*ui::package_icon_sprite("open1602:alliance_arms_1"), banners.get(1)->colour},
+                       {*ui::package_icon_sprite("open1602:alliance_arms_0"), banners.get(0)->colour}}));
     // Without alliances (the original's computers) the original's three gadgets keep their places.
     const auto hand = p->panel().position(64007);
     sim::Rules rules = simulation.rules();

@@ -315,6 +315,7 @@ TEST_CASE("package icons: the alliance's treaty has a picture and a highlighted 
         REQUIRE(icon != nullptr);
         CHECK(icon->width == 23);
         CHECK(icon->height == 28);
+        CHECK(icon->tint);  // in the player's colour
     }
 }
 

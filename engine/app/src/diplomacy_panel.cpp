@@ -462,7 +462,8 @@ private:
         static constexpr std::array<std::array<std::int32_t, 2>, 3> kPlaces = {{{32, 48}, {4, 50}, {32, 52}}};
         static constexpr std::array<std::int32_t, 2> kBehind = {19, 2};
         const render::Banner* banner = c.banner(player);
-        const std::uint8_t pattern = banner != nullptr ? banner->art_pattern : std::uint8_t{3};
+        // One of the original's colours has its own pattern, any other the one its art takes.
+        const std::int32_t pattern = banner != nullptr ? banner->unit_variant.value_or(banner->art_pattern) : 3;
         const auto icon = ui::package_icon_sprite("open1602:alliance_arms_" + std::to_string(pattern));
         const auto treaty = page.position(kAlliance);
         const bool drawn = shown && icon && treaty && now != sim::Treaty::Signed;

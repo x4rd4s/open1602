@@ -513,7 +513,7 @@ diplomacy.alliance.offer = Bündnis anbieten
 diplomacy.alliance.withdraw = Angebot zurückziehen
 diplomacy.alliance.accept = Bündnis annehmen
 diplomacy.alliance.end = Bündnis kündigen
-diplomacy.alliance.help = {1}: Verbündete helfen sich im Krieg und teilen ihre Sicht
+diplomacy.alliance.help = {1}: Hilfe im Krieg, geteilte Sicht
 
 # The window of all players' relations (Shift+V, or a click on a partner's name in the diplomacy window)
 relations.title = Diplomatie: alle Spieler
