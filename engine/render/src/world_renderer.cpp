@@ -1431,7 +1431,7 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
     std::vector<DrawCommand>& outline = scratch.outline;
     outline.clear();
     const auto add_edges = [&](std::int32_t vx, std::int32_t vy, std::int32_t sx, std::int32_t row_bottom,
-                               const sim::MapCell* cell, const assets::Rgba& colour, const auto& inside) {
+                               const sim::MapCell* cell, bool coverage, const auto& inside) {
         const auto outside = [&](std::int32_t nx, std::int32_t ny) {
             if (nx < 0 || ny < 0 || nx >= view_w || ny >= view_h) {
                 return true;
@@ -1451,18 +1451,26 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
         }
         const assets::BuildingType* b = cell != nullptr && !cell->empty() ? buildings.by_sprite(cell->sprite) : nullptr;
         const std::int32_t elevation = b != nullptr ? b->posoffs * tw / 64 : sea_elevation;
-        DrawCommand c{DrawCommand::kOverlayOutline, sx, row_bottom - elevation, colour, static_cast<std::uint8_t>(tw)};
+        DrawCommand c{DrawCommand::kOverlayOutline, sx, row_bottom - elevation, kCircleOutline,
+                      static_cast<std::uint8_t>(tw)};
         c.edges = static_cast<std::uint8_t>(edges);
+        if (coverage) {
+            c.tint = kCoverageShadow;
+            ++c.y;
+            outline.push_back(c);
+            c.tint = kCoverageOutline;
+            --c.y;
+        }
         outline.push_back(c);
     };
     const auto add_outline = [&](std::int32_t vx, std::int32_t vy, std::uint32_t wx, std::uint32_t wy, std::int32_t sx,
                                  std::int32_t row_bottom, const sim::MapCell* cell) {
         if (covered && layers.lighting->in_covered(wx, wy)) {
-            add_edges(vx, vy, sx, row_bottom, cell, kCoverageOutline,
+            add_edges(vx, vy, sx, row_bottom, cell, true,
                       [&](std::uint32_t ox, std::uint32_t oy) { return layers.lighting->in_covered(ox, oy); });
         }
         if (circle && layers.lighting->in_outline(wx, wy)) {
-            add_edges(vx, vy, sx, row_bottom, cell, kCircleOutline,
+            add_edges(vx, vy, sx, row_bottom, cell, false,
                       [&](std::uint32_t ox, std::uint32_t oy) { return layers.lighting->in_outline(ox, oy); });
         }
     };
@@ -1471,7 +1479,7 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
         if (!layers.lighting->foreign(cell)) {
             return;
         }
-        add_edges(vx, vy, sx, row_bottom, cell, kCircleOutline, [&](std::uint32_t ox, std::uint32_t oy) {
+        add_edges(vx, vy, sx, row_bottom, cell, false, [&](std::uint32_t ox, std::uint32_t oy) {
             const sim::World::Cell& other = world.cell(ox, oy);
             const sim::MapCell* o = other.island == wc.island ? drawer.shown(ox, oy, other) : nullptr;
             return o != nullptr && o->owner == cell->owner && o->city == cell->city;

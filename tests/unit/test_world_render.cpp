@@ -743,14 +743,17 @@ TEST_CASE("world renderer: covered land gets one border in its own colour around
         }
     }
     std::size_t edges = 0;
+    std::size_t shadows = 0;
     for (const auto& c : commands) {
         if (c.sprite == render::DrawCommand::kOverlayOutline) {
-            edges += static_cast<std::size_t>(std::popcount(static_cast<unsigned>(c.edges)));
-            CHECK(c.tint.b == render::kCoverageOutline.b);
+            const bool shadow = c.tint.b == render::kCoverageShadow.b;
+            CHECK((shadow || c.tint.b == render::kCoverageOutline.b));
+            (shadow ? shadows : edges) += static_cast<std::size_t>(std::popcount(static_cast<unsigned>(c.edges)));
         }
     }
     CHECK(expected > 0);
     CHECK(edges == expected);
+    CHECK(shadows == expected);  // the darker dashes below each edge
 }
 
 TEST_CASE("world renderer: another player's land gets a dotted border while building (History Edition)") {
