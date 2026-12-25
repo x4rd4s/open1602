@@ -2315,9 +2315,9 @@ void Hud::message(MessageId id, sim::BannerId banner, std::optional<std::pair<do
     // A text of the message's own (a mod's) in the language of the game, else the original's.
     std::string shown = text.empty() ? m_messages->text(id, ui::current_language()) : std::string(text);
     // The same message at the same place (or the one it renews) only refreshes its time; a new one
-    // pushes the oldest out.
+    // pushes the oldest out. Without a place the banner tells two rivals apart.
     for (Event& e : m_events) {
-        if (e.id == id && e.tile == (renewed ? was : tile) && e.text == shown) {
+        if (e.id == id && e.tile == (renewed ? was : tile) && e.text == shown && (tile || e.banner == banner)) {
             e.tile = tile;
             e.time_ms = now_ms;
             return;

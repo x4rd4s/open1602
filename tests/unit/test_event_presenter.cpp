@@ -79,7 +79,7 @@ TEST_CASE("event presenter: city, disaster, drought and diplomacy messages for t
     sim::CityEvent their_lock = locked;
     their_lock.owner = kRival;
     their_lock.city = 1;
-    const auto city = g.presenter.city_events(g.world, kMe, {hunger, theirs, shortage, locked, their_lock});
+    const auto city = g.presenter.city_events(g.world, g.vision, kMe, {hunger, theirs, shortage, locked, their_lock});
     REQUIRE(city.size() == 2);
     CHECK(announcement(city[0])->message == 0x33);
     CHECK(announcement(city[1])->message == 0x48);  // "Das Volk bekommt kein Baumaterial"
@@ -102,7 +102,8 @@ TEST_CASE("event presenter: city, disaster, drought and diplomacy messages for t
     rival_small.city = 1;
     sim::CityEvent rival_big = rival_small;
     rival_big.message = 0x15;
-    const auto people = g.presenter.city_events(g.world, kMe, {spices, tavern, gallows, grown, rival_small, rival_big});
+    const auto people =
+        g.presenter.city_events(g.world, g.vision, kMe, {spices, tavern, gallows, grown, rival_small, rival_big});
     REQUIRE(people.size() == 4);
     CHECK(announcement(people[0])->message == 0x36);  // "Es fehlt an Gewürzen"
     CHECK(announcement(people[1])->message == 0x3C);  // "Euer Volk wünscht ein Wirtshaus"
@@ -114,21 +115,22 @@ TEST_CASE("event presenter: city, disaster, drought and diplomacy messages for t
     g.presenter.reset_game();
     sim::CityEvent mine_big = rival_big;
     mine_big.owner = kMe;
-    const auto watched = g.presenter.city_events(g.world, sim::kNoPlayer, {rival_big, mine_big, mine_big, grown});
+    const auto watched =
+        g.presenter.city_events(g.world, g.vision, sim::kNoPlayer, {rival_big, mine_big, mine_big, grown});
     REQUIRE(watched.size() == 2);
     CHECK(announcement(watched[0])->about == kRival);
     CHECK(announcement(watched[1])->about == kMe);
     CHECK(announcement(watched[1])->message == 0x21);
     g.presenter.reset_game();
-    CHECK(g.presenter.city_events(g.world, kMe, {rival_big}).size() == 1);
+    CHECK(g.presenter.city_events(g.world, g.vision, kMe, {rival_big}).size() == 1);
     // Another city of the same rival at the same size says nothing more, a larger size does (FB-30).
     sim::CityEvent rival_other = rival_big;
     rival_other.city = 3;
-    CHECK(g.presenter.city_events(g.world, kMe, {rival_other}).empty());
+    CHECK(g.presenter.city_events(g.world, g.vision, kMe, {rival_other}).empty());
     rival_other.message = 0x16;
-    CHECK(g.presenter.city_events(g.world, kMe, {rival_other}).size() == 1);
+    CHECK(g.presenter.city_events(g.world, g.vision, kMe, {rival_other}).size() == 1);
     g.presenter.reset_game();  // another game tells them again
-    CHECK(g.presenter.city_events(g.world, kMe, {rival_big}).size() == 1);
+    CHECK(g.presenter.city_events(g.world, g.vision, kMe, {rival_big}).size() == 1);
     // An event of an island the world does not have is left out, not read beyond the islands.
     sim::VolcanoEvent far;
     far.kind = sim::VolcanoEvent::Kind::Erupted;
@@ -165,7 +167,7 @@ TEST_CASE("event presenter: city, disaster, drought and diplomacy messages for t
     sim::DiplomacyNotice other = offer;
     other.to = kRival;
     other.from = kMe;
-    const auto diplomacy = g.presenter.diplomacy_notices(g.world, kMe, {offer, other});
+    const auto diplomacy = g.presenter.diplomacy_notices(g.world, g.vision, kMe, {offer, other});
     REQUIRE(diplomacy.size() == 1);
     CHECK(announcement(diplomacy[0])->message == 0x51);
     // The icon in the colour of who made the offer.
@@ -173,7 +175,7 @@ TEST_CASE("event presenter: city, disaster, drought and diplomacy messages for t
     // It points at the rival's city, at its Kontor once it has one.
     g.world.city(0, kRival)->warehouse_x = 4;
     g.world.city(0, kRival)->warehouse_y = 6;
-    const auto at_kontor = g.presenter.diplomacy_notices(g.world, kMe, {offer});
+    const auto at_kontor = g.presenter.diplomacy_notices(g.world, g.vision, kMe, {offer});
     REQUIRE(at_kontor.size() == 1);
     CHECK((announcement(at_kontor[0])->tile == std::make_pair(104.0, 56.0)));
 
@@ -186,7 +188,7 @@ TEST_CASE("event presenter: city, disaster, drought and diplomacy messages for t
     tolerated.city = kRival;
     sim::DiplomacyNotice protest = tolerated;
     protest.kind = sim::DiplomacyNotice::Kind::FoundingProtest;
-    const auto answers = g.presenter.diplomacy_notices(g.world, kMe, {tolerated, protest});
+    const auto answers = g.presenter.diplomacy_notices(g.world, g.vision, kMe, {tolerated, protest});
     REQUIRE(answers.size() == 2);
     CHECK(announcement(answers[0])->message == 0x4B);
     CHECK(announcement(answers[1])->message == 0x49);
@@ -211,7 +213,7 @@ TEST_CASE("event presenter: war and peace between two others go to the status ba
     offer.kind = sim::DiplomacyNotice::Kind::PeaceOffered;
     sim::DiplomacyNotice pirates = war;
     pirates.to = 3;
-    const auto told = g.presenter.diplomacy_notices(g.world, kMe, {war, peace, offer, pirates});
+    const auto told = g.presenter.diplomacy_notices(g.world, g.vision, kMe, {war, peace, offer, pirates});
     REQUIRE(told.size() == 2);
     const app::Announcement* a = announcement(told[0]);
     CHECK(a->message == 0x4D);
@@ -221,16 +223,16 @@ TEST_CASE("event presenter: war and peace between two others go to the status ba
     CHECK(a->text == "War: Blue player against Yellow player");
     CHECK(announcement(told[1])->text == "Peace: Blue player and Yellow player");
     // A spectator (no player of its own) hears of the same wars, not of the pirates'.
-    CHECK(g.presenter.diplomacy_notices(g.world, sim::kNoPlayer, {war, peace, offer, pirates}).size() == 2);
+    CHECK(g.presenter.diplomacy_notices(g.world, g.vision, sim::kNoPlayer, {war, peace, offer, pirates}).size() == 2);
     // The war on the local player is the original's message.
     war.to = kMe;
-    const auto mine = g.presenter.diplomacy_notices(g.world, kMe, {war});
+    const auto mine = g.presenter.diplomacy_notices(g.world, g.vision, kMe, {war});
     REQUIRE(mine.size() == 1);
     CHECK(announcement(mine[0])->voice);
     CHECK(announcement(mine[0])->text.empty());
     // Switched off.
     g.presenter.set_rival_wars(false);
-    CHECK(g.presenter.diplomacy_notices(g.world, kMe, {peace}).empty());
+    CHECK(g.presenter.diplomacy_notices(g.world, g.vision, kMe, {peace}).empty());
 }
 
 TEST_CASE("event presenter: a gift of gold names the giver and the amount, only to the receiver") {
@@ -240,13 +242,13 @@ TEST_CASE("event presenter: a gift of gold names the giver and the amount, only 
     gift.to = kMe;
     gift.from = kRival;
     gift.gold = 1500;
-    const auto told = g.presenter.diplomacy_notices(g.world, kMe, {gift});
+    const auto told = g.presenter.diplomacy_notices(g.world, g.vision, kMe, {gift});
     REQUIRE(told.size() == 1);
     const app::Announcement* a = announcement(told[0]);
     CHECK(!a->voice);
     CHECK(a->about == std::optional<sim::PlayerId>(kRival));
     CHECK(a->text == "Blue player gives you 1,500 gold");
-    CHECK(g.presenter.diplomacy_notices(g.world, kRival, {gift}).empty());
+    CHECK(g.presenter.diplomacy_notices(g.world, g.vision, kRival, {gift}).empty());
 }
 
 TEST_CASE("event presenter: a rival's new city shows in the rival's colour, an own one says nothing") {
@@ -265,31 +267,62 @@ TEST_CASE("event presenter: a rival's new city shows in the rival's colour, an o
     CHECK((a->tile == std::make_pair(110.0, 55.0)));  // the island's middle
 }
 
-TEST_CASE("event presenter: a rival's new city on an unexplored island gives no spot to jump to") {
+TEST_CASE("event presenter: a message about a rival's city the player does not know gives no spot to jump to") {
     Game g;
+    g.world.remove_city(0, kRival);
     REQUIRE(g.world.add_island(sim::WorldIsland{assets::IslandHeader{}, sim::IslandMap(20, 10), 200, 100}).ok());
     sim::City c;
     c.island = 1;
     c.owner = kRival;
     c.name = "Far";
+    c.warehouse_x = 5;
+    c.warehouse_y = 4;
     g.world.add_city(c);
-    g.vision.reset(g.world, sim::MapVisibility::Explored);
     sim::ConstructionEvent founded;
     founded.kind = sim::ConstructionEvent::Kind::CityFounded;
     founded.island = 1;
     founded.city = 0;
-    founded.x = 5;
-    founded.y = 4;
-    const auto unexplored = g.presenter.construction_events(g.world, g.vision, kMe, {founded});
-    REQUIRE(unexplored.size() == 1);
-    CHECK(announcement(unexplored[0])->message == 0x0E);
-    CHECK(!announcement(unexplored[0])->tile.has_value());
+    sim::CityEvent grown;
+    grown.kind = sim::CityEvent::Kind::Population;
+    grown.island = 1;
+    grown.city = 0;
+    grown.owner = kRival;
+    grown.message = 0x13;
+    sim::DiplomacyNotice offer;
+    offer.kind = sim::DiplomacyNotice::Kind::TradeOffered;
+    offer.to = kMe;
+    offer.from = kRival;
+    // Where the messages point: the new city, the grown one, the offer.
+    using Spot = std::optional<std::pair<double, double>>;
+    const auto spots = [&] {
+        g.presenter.reset_game();
+        std::vector<Spot> out;
+        for (const auto& notices : {g.presenter.construction_events(g.world, g.vision, kMe, {founded}),
+                                    g.presenter.city_events(g.world, g.vision, kMe, {grown}),
+                                    g.presenter.diplomacy_notices(g.world, g.vision, kMe, {offer})}) {
+            REQUIRE(notices.size() == 1);
+            out.push_back(announcement(notices[0])->tile);
+        }
+        return out;
+    };
+    const std::vector<Spot> hidden(3);
+    const std::vector<Spot> shown = {Spot({210.0, 105.0}), Spot({205.0, 104.0}), Spot({205.0, 104.0})};
+    sim::MapCell kontor;
+    kontor.owner = kRival;
+
+    g.vision.reset(g.world, sim::MapVisibility::Explored);
+    CHECK(spots() == hidden);  // not explored
 
     g.world.island(1).discover(kMe);
-    g.vision.reset(g.world, sim::MapVisibility::Explored);  // a discovered island counts as known
-    const auto known = g.presenter.construction_events(g.world, g.vision, kMe, {founded});
-    REQUIRE(known.size() == 1);
-    CHECK((announcement(known[0])->tile == std::make_pair(210.0, 105.0)));
+    g.vision.reset(g.world, sim::MapVisibility::Fog);  // a discovered island counts as known
+    g.world.island(1).map.set_top_cell(5, 4, kontor);
+    CHECK(spots() == hidden);  // built in the fog since
+
+    g.vision.reset(g.world, sim::MapVisibility::Fog);
+    CHECK(spots() == shown);  // the player saw it before the fog
+
+    g.vision.reset(g.world, sim::MapVisibility::Explored);
+    CHECK(spots() == shown);
 }
 
 TEST_CASE("event presenter: the pirates' new nest is not announced") {
@@ -495,7 +528,7 @@ TEST_CASE("event presenter: a good running short is told early, its shortage the
     told.warned = true;
     sim::CityEvent sudden = told;
     sudden.warned = false;
-    const auto notices = g.presenter.city_events(g.world, kMe, {low, rival, told, sudden});
+    const auto notices = g.presenter.city_events(g.world, g.vision, kMe, {low, rival, told, sudden});
     REQUIRE(notices.size() == 2);
     const app::Announcement* early = announcement(notices[0]);
     REQUIRE(early != nullptr);
@@ -579,7 +612,7 @@ TEST_CASE("event presenter: a level levels.toml gives a message tells it, or not
     church.infra = 5;
     sim::CityEvent theatre = reached;
     theatre.infra = 7;
-    const auto told = g.presenter.city_events(g.world, kMe, {reached, tavern, church, theatre});
+    const auto told = g.presenter.city_events(g.world, g.vision, kMe, {reached, tavern, church, theatre});
     REQUIRE(told.size() == 3);
     CHECK(announcement(told[0])->message == *messages.find("spice:harbour_open"));
     CHECK(announcement(told[0])->text == "Mine has a harbour.");
@@ -589,7 +622,7 @@ TEST_CASE("event presenter: a level levels.toml gives a message tells it, or not
 
     // Without the table the original's wishes, and a level of a package none.
     g.presenter.set_messages(nullptr);
-    const auto plain = g.presenter.city_events(g.world, kMe, {reached, church});
+    const auto plain = g.presenter.city_events(g.world, g.vision, kMe, {reached, church});
     REQUIRE(plain.size() == 1);
     CHECK(announcement(plain[0])->message == 0x3D);
 }

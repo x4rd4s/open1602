@@ -141,6 +141,10 @@ TEST_CASE("catchment view: placing a public building shows the player's others o
     REQUIRE(chapels.size() == 2);  // not player 1's
     CHECK(chapels[0].centre.x == 0);
     CHECK(chapels[1].centre.x == 10);
+    // The one being moved leaves its old place.
+    const auto others = app::public_coverage(world, buildings, 0, 0, *buildings.by_id(kChapel), sim::TilePos{0, 2});
+    REQUIRE(others.size() == 1);
+    CHECK(others[0].centre.x == 10);
     CHECK(app::public_coverage(world, buildings, 0, 0, *buildings.by_id(kTavern)).size() == 1);
     CHECK(app::public_coverage(world, buildings, 1, 0, *buildings.by_id(kTavern)).empty());
     CHECK(app::public_coverage(world, buildings, 0, 0, *buildings.by_id(kTower)).empty());  // not public
