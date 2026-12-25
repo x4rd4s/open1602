@@ -174,6 +174,8 @@ public:
     void set_original_mouse(bool on) noexcept { m_original_mouse = on; }
     /// The right button held still on the map opens the quick build menu (DisplaySettings::quick_build).
     void set_quick_build_hold(bool on) noexcept { m_quick_build_hold = on; }
+    /// The map zooms freely (DisplaySettings::free_zoom), not by the original's levels.
+    void set_free_zoom(bool on) noexcept { m_free_zoom = on; }
     /// Every frame: the right button held still long enough opens the quick build menu.
     void quick_build_frame(std::uint32_t delta_ms);
     /// The controller's build menu button held (`down`) opens the quick build menu at the pointer;
@@ -190,6 +192,11 @@ public:
     /// A menu, a question or a window over the map takes the input (the D-pad moves between its
     /// buttons).
     [[nodiscard]] bool window_takes_input() const noexcept;
+    /// What the controller works on now.
+    [[nodiscard]] PadPlace pad_place() const noexcept;
+    /// Every frame: the controller zooms by notches of the mouse wheel (negative: in; 0: no zoom
+    /// button is held). The original's zoom levels change once per step of a zoom key.
+    void pad_zoom(double notches);
     /// Where the game is for the keys now (building, units selected, the editor or else).
     [[nodiscard]] ui::KeyContext key_context() const;
     [[nodiscard]] const ui::KeyBindings& keys() const noexcept { return m_keys; }
@@ -301,7 +308,8 @@ private:
     [[nodiscard]] static ui::KeyBindings default_keys();
     /// Writes the key settings file: the defaults as comments, what differs from them as lines.
     void save_key_settings() const;
-    void handle_key(int key, int scancode, std::uint16_t mod);
+    /// `pad`: the action of a controller's button, which sent the key (nothing: a keyboard's key).
+    void handle_key(int key, int scancode, std::uint16_t mod, std::optional<ui::KeyAction> pad);
     void run_action(const ui::KeyBinding& binding);
     /// Switches the panel to a mode (and what that asks of the viewer).
     void set_mode(std::int32_t mode);
@@ -390,6 +398,8 @@ private:
     bool m_right_hold = false;        ///< the right button went down on the map: held still, the quick build menu opens
     bool m_quick_build_held = false;  ///< the quick build menu opened by the right button, still held
     bool m_quick_build_pad = false;   ///< the quick build menu opened by the controller
+    bool m_free_zoom = true;          ///< set_free_zoom
+    double m_pad_zoom_rest = 0.0;     ///< pad_zoom: notches of a step not full yet
     std::filesystem::path m_keys_file;
     std::filesystem::path m_keys_path;  ///< the key settings file read (or written) at the start
 

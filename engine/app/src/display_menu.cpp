@@ -495,8 +495,8 @@ void DisplayMenu::layout(const DisplayModel& model, const ui::Font* font) {
     constexpr auto kPagesN = static_cast<std::int32_t>(kPages);
     const std::int32_t tab_w = (kWidth - 2 * kSide - (kPagesN - 1) * kTabGap) / kPagesN;
     for (std::int32_t p = 0; p < kPagesN; ++p) {
-        f.button(kTab + p, Rect{kSide + p * (tab_w + kTabGap), kTabY, tab_w, kTabH},
-                 ui::tr(kPageLabels[static_cast<std::size_t>(p)]), true, static_cast<Page>(p) == m_page);
+        f.tab(kTab + p, Rect{kSide + p * (tab_w + kTabGap), kTabY, tab_w, kTabH},
+              ui::tr(kPageLabels[static_cast<std::size_t>(p)]), static_cast<Page>(p) == m_page);
     }
     f.panel(Rect{kSide, kGroupY, kWidth - 2 * kSide, kGroupH});
     for (std::size_t i = 0; i < kItems; ++i) {

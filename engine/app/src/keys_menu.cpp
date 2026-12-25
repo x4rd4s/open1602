@@ -289,9 +289,9 @@ void KeysMenu::layout(const KeysModel& model) {
     constexpr auto kTabW =
         (kWidth - 2 * kMargin - static_cast<std::int32_t>(kPages - 1) * kTabGap) / static_cast<std::int32_t>(kPages);
     for (std::size_t p = 0; p < kPages; ++p) {
-        f.button(kTab + static_cast<Id>(p),
-                 Rect{kMargin + static_cast<std::int32_t>(p) * (kTabW + kTabGap), kTabY, kTabW, 36},
-                 ui::tr(kPageTitles[p]), true, p == m_page);
+        f.tab(kTab + static_cast<Id>(p),
+              Rect{kMargin + static_cast<std::int32_t>(p) * (kTabW + kTabGap), kTabY, kTabW, 36},
+              ui::tr(kPageTitles[p]), p == m_page);
     }
     const std::vector<KeyRow> page = rows(model, m_page, m_pad);
     for (std::size_t i = 0; i < page.size() && i < 2 * kColumnRows; ++i) {

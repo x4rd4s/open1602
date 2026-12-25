@@ -63,7 +63,7 @@ TEST_CASE("key help: the last page lists the gamepad's sticks and clicks, then t
     const auto pages = app::key_help_pages({}, label);
     const app::KeyHelpPage& pad = pages.back();
     REQUIRE(pad.sections.size() == 2);
-    REQUIRE(pad.sections[0].lines.size() == 6);  // both sticks, A, X, LB, LB+D-pad
+    REQUIRE(pad.sections[0].lines.size() == 7);  // both sticks, A, X, LB, LB+D-pad, the tabs
     CHECK(pad.sections[0].lines[0].text == "Move the mouse pointer");
     bool rotate_back = false;
     bool quick_build = false;

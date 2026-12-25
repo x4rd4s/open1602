@@ -326,6 +326,10 @@ public:
     bool open_quick_build(std::int32_t x, std::int32_t y);
     [[nodiscard]] bool quick_build_open() const noexcept { return m_quick.is_open(); }
     void close_quick_build() noexcept { m_quick.close(); }
+    /// The pop-up of a category picked in the quick build menu is open.
+    [[nodiscard]] bool quick_build_popup() const noexcept {
+        return !m_editing && m_mode == kModeBuild && m_build && m_build->popup_floating();
+    }
     /// Aims in the open menu: at the mouse's place, or at a part (QuickBuildRing::part_of_stick).
     void quick_build_aim_at(std::int32_t x, std::int32_t y) { m_quick.aim_at(x, y); }
     void quick_build_aim(std::int32_t part) { m_quick.aim(part); }

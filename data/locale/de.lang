@@ -106,6 +106,7 @@ keys.pad.rt = RT
 keys.pad.dpad = Steuerkreuz
 keys.pad.tap = {1} kurz
 keys.pad.navigate = Zeiger zur nächsten Schaltfläche in dieser Richtung (in Menüs und Fenstern ohne LB)
+keys.pad.tabs = In Fenstern: voriger / nächster Reiter
 keys.pad.dpad_up = Steuerkreuz oben
 keys.pad.dpad_down = Steuerkreuz unten
 keys.pad.dpad_left = Steuerkreuz links

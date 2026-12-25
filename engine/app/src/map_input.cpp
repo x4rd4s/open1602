@@ -541,8 +541,21 @@ ui::KeyContext MapInput::key_context() const {
     return ui::KeyContext::General;
 }
 
-void MapInput::handle_key(int key, int scancode, std::uint16_t mod) {
+void MapInput::handle_key(int key, int scancode, std::uint16_t mod, std::optional<ui::KeyAction> pad) {
+    if (pad == ui::KeyAction::GameMenu && m_hud && !m_editor) {
+        // The controller's menu button: the window "Einstellungen" with save, load and quit, and back.
+        if (m_hud->display_open() && !m_hud->asking()) {
+            key = SDLK_ESCAPE;
+        } else if (!window_takes_input()) {
+            m_host.open_game_menu();
+            return;
+        }
+    }
     const ui::KeyPress press = key_press(key, scancode, mod);
+    const auto pressed = [&](ui::KeyContext context) {
+        return pad ? std::optional<ui::KeyBinding>(ui::KeyBinding{context, {}, *pad, 0})
+                   : m_keys.find_pressed(context, press);
+    };
     if (m_hud && m_hud->keys_open()) {
         // The window of the keys takes every key: the one an action waits for, or Escape.
         using Kind = KeysMenu::KeyKind;
@@ -565,7 +578,7 @@ void MapInput::handle_key(int key, int scancode, std::uint16_t mod) {
             (void)m_hud->back();
             return;
         }
-        if (const auto b = m_keys.find_pressed(ui::KeyContext::General, press);
+        if (const auto b = pressed(ui::KeyContext::General);
             b && (b->action == ui::KeyAction::Screenshot || b->action == ui::KeyAction::Quit ||
                   b->action == ui::KeyAction::Fullscreen || b->action == ui::KeyAction::Help)) {
             run_action(*b);
@@ -637,7 +650,10 @@ void MapInput::handle_key(int key, int scancode, std::uint16_t mod) {
         m_hud->close_relations();
         return;
     }
-    if (const auto b = m_keys.find_pressed(key_context(), press)) {
+    const auto b = pressed(key_context());
+    if (pad == ui::KeyAction::Cancel && m_hud && !m_editor && !m_hud->quick_build_open()) {
+        (void)cancel_action();  // only back: the controller has a button of its own for the menu
+    } else if (b) {
         run_action(*b);
     }
 }
@@ -766,6 +782,34 @@ void MapInput::scroll_with_keys(std::uint32_t delta_ms) {
 
 bool MapInput::window_takes_input() const noexcept {
     return m_hud != nullptr && (m_hud->menu_active() || m_hud->modal() || m_hud->keyboard_shown());
+}
+
+PadPlace MapInput::pad_place() const noexcept {
+    return window_takes_input()                             ? PadPlace::Window
+           : m_hud != nullptr && m_hud->quick_build_popup() ? PadPlace::Popup
+                                                            : PadPlace::Map;
+}
+
+void MapInput::pad_zoom(double notches) {
+    if (notches == 0.0 || window_takes_input() || (m_hud && m_hud->typing())) {
+        m_pad_zoom_rest = 0.0;
+        return;
+    }
+    std::int32_t w = 0;
+    std::int32_t h = 0;
+    m_window.output_size(w, h);
+    if (m_free_zoom) {
+        m_host.zoom_by(notches, w / 2.0, h / 2.0);
+        return;
+    }
+    if (notches * m_pad_zoom_rest < 0.0) {
+        m_pad_zoom_rest = 0.0;  // the other way
+    }
+    m_pad_zoom_rest += notches;
+    if (std::abs(m_pad_zoom_rest) > kPadZoomStep - 1e-6) {
+        m_host.zoom_by(std::copysign(kKeyZoomSteps, m_pad_zoom_rest), w / 2.0, h / 2.0);
+        m_pad_zoom_rest = 0.0;
+    }
 }
 
 void MapInput::scroll_with_pad(double x, double y, std::uint32_t delta_ms) {
@@ -1343,7 +1387,10 @@ void MapInput::handle_event(const SDL_Event& event) {
                 break;
             }
             handle_key(static_cast<int>(event.key.key), static_cast<int>(event.key.scancode),
-                       static_cast<std::uint16_t>(event.key.mod));
+                       static_cast<std::uint16_t>(event.key.mod),
+                       event.key.which == kPadDeviceId
+                           ? std::optional<ui::KeyAction>(static_cast<ui::KeyAction>(event.key.raw))
+                           : std::nullopt);
             break;
         case SDL_EVENT_TEXT_INPUT:
             if (m_hud && m_hud->typing() && event.text.text != nullptr) {

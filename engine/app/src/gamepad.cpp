@@ -376,19 +376,25 @@ std::optional<PadBinding> GamepadMapper::find(PadButton button, KeyContext conte
 }
 
 std::vector<PadOutput> GamepadMapper::button(PadButton button, bool down, KeyContext context, std::uint64_t now_ms,
-                                             bool menu) {
+                                             PadPlace place) {
     std::vector<PadOutput> out;
     std::optional<PadDoes>& held = m_held[index(button)];
     if (!down && m_build_held && m_build_held->button == button) {
-        out.push_back(m_quick_build ? PadOutput{PadOutput::Kind::QuickBuildUp}
-                                    : PadOutput{PadOutput::Kind::Key, false, 1, m_build_held->action});
+        if (m_quick_build) {
+            out.push_back({PadOutput::Kind::QuickBuildUp});
+        } else if (m_build_held->action == KeyAction::ModeBuild) {
+            out.push_back({PadOutput::Kind::Key, false, 1, m_build_held->action});
+        }
         m_build_held.reset();
         m_quick_build = false;
         held.reset();
         return out;
     }
     if (!down) {
-        m_repeat_at[index(button)] = 0;
+        if (m_zoom_button == button) {
+            m_zoom_rest += m_zoom_sign * std::max(0.0, kPadZoomStep - m_zoom_done);
+            m_zoom_button.reset();
+        }
         if (held == PadDoes::LeftClick || held == PadDoes::RightClick) {
             out.push_back({PadOutput::Kind::MouseUp, held == PadDoes::RightClick});
         } else if (held == PadDoes::Shift && --m_shift_held == 0) {
@@ -399,6 +405,10 @@ std::vector<PadOutput> GamepadMapper::button(PadButton button, bool down, KeyCon
                     PadOutput o{PadOutput::Kind::Captured};
                     o.button = button;
                     o.shift = true;
+                    out.push_back(o);
+                } else if (place == PadPlace::Window) {
+                    PadOutput o{PadOutput::Kind::Tab};
+                    o.direction = PadDirection::Left;
                     out.push_back(o);
                 } else if (const auto tap = find(button, context, true);
                            tap && tap->shift && tap->does == PadDoes::Key) {
@@ -423,8 +433,17 @@ std::vector<PadOutput> GamepadMapper::button(PadButton button, bool down, KeyCon
             return out;  // nothing held: its release does nothing
         }
     }
-    // In a menu the D-pad moves between the buttons as with LB held.
-    const std::optional<PadBinding> b = find(button, context, m_shift_held > 0 || (menu && is_dpad(button)));
+    // In a window the D-pad moves between the buttons as with LB held.
+    const std::optional<PadBinding> b =
+        find(button, context, m_shift_held > 0 || (place != PadPlace::Map && is_dpad(button)));
+    if (place == PadPlace::Window && button == PadButton::RightShoulder && m_shift_held == 0 &&
+        (!b || (b->does == PadDoes::Key && b->action != KeyAction::Cancel))) {
+        PadOutput o{PadOutput::Kind::Tab};  // as LB tapped, unless the player clicks or goes back with it
+        o.direction = PadDirection::Right;
+        out.push_back(o);
+        held = PadDoes::Key;
+        return out;
+    }
     if (!b) {
         return out;
     }
@@ -450,16 +469,22 @@ std::vector<PadOutput> GamepadMapper::button(PadButton button, bool down, KeyCon
             break;
         case PadDoes::Key:
             held = PadDoes::Key;
-            if (b->action == KeyAction::ModeBuild && !menu && !m_build_held) {
-                m_build_held = b;  // its release or frame() tells which
-                m_build_held_ms = 0;
-                break;
+            if (place != PadPlace::Window) {
+                if (b->action == KeyAction::ModeBuild || b->action == KeyAction::QuickBuild) {
+                    if (!m_build_held) {
+                        m_build_held = b;  // its release or frame() tells which
+                        m_build_held_ms = b->action == KeyAction::QuickBuild ? kQuickBuildHoldMs : 0;
+                    }
+                    break;
+                }
+                if (b->action == KeyAction::ZoomIn || b->action == KeyAction::ZoomOut) {
+                    m_zoom_button = button;  // frame() zooms while it is held
+                    m_zoom_sign = b->action == KeyAction::ZoomIn ? -1.0 : 1.0;
+                    m_zoom_done = 0.0;
+                    break;
+                }
             }
             out.push_back({PadOutput::Kind::Key, false, 1, b->action});
-            if (b->action == KeyAction::ZoomIn || b->action == KeyAction::ZoomOut) {
-                m_repeat_at[index(button)] = now_ms + kZoomRepeatMs;  // zooms on while held
-                m_repeat_action[index(button)] = b->action;
-            }
             break;
         case PadDoes::Navigate: {
             PadOutput o{PadOutput::Kind::Navigate};
@@ -481,7 +506,8 @@ void GamepadMapper::stick(bool right, double x, double y) noexcept {
     m_stick[i + 1] = y;
 }
 
-std::vector<PadOutput> GamepadMapper::trigger(bool right, double value, KeyContext context, std::uint64_t now_ms) {
+std::vector<PadOutput> GamepadMapper::trigger(bool right, double value, KeyContext context, std::uint64_t now_ms,
+                                              PadPlace place) {
     bool& down = m_trigger_down[right ? 1 : 0];
     // Two thresholds, so that a trigger resting near one does not flicker.
     const bool now_down = down ? value > 1.0 / 3.0 : value > 0.5;
@@ -489,21 +515,65 @@ std::vector<PadOutput> GamepadMapper::trigger(bool right, double value, KeyConte
         return {};
     }
     down = now_down;
-    return button(right ? PadButton::RightTrigger : PadButton::LeftTrigger, now_down, context, now_ms);
+    return button(right ? PadButton::RightTrigger : PadButton::LeftTrigger, now_down, context, now_ms, place);
 }
 
-PadMotion GamepadMapper::frame(std::uint32_t delta_ms, std::int32_t screen_height) noexcept {
+std::optional<PadDirection> GamepadMapper::stick_step(double x, double y, std::uint32_t delta_ms) noexcept {
+    // Two thresholds, so that a stick near one does not flicker.
+    const double tilt = std::hypot(x, y);
+    if (tilt < 0.3) {
+        m_stick_used = false;
+        m_stick_direction.reset();
+        return std::nullopt;
+    }
+    if (m_stick_used || (!m_stick_direction && tilt < 0.5)) {
+        return std::nullopt;
+    }
+    const PadDirection direction = std::abs(x) > std::abs(y) ? (x < 0.0 ? PadDirection::Left : PadDirection::Right)
+                                                             : (y < 0.0 ? PadDirection::Up : PadDirection::Down);
+    if (m_stick_direction != direction) {
+        m_stick_direction = direction;
+        m_stick_wait_ms = kStickRepeatFirstMs;
+        return direction;
+    }
+    if (m_stick_wait_ms > delta_ms) {
+        m_stick_wait_ms -= delta_ms;
+        return std::nullopt;
+    }
+    m_stick_wait_ms = kStickRepeatMs;
+    return direction;
+}
+
+PadMotion GamepadMapper::frame(std::uint32_t delta_ms, std::int32_t screen_height, PadPlace place) noexcept {
     PadMotion m;
+    m.zoom = std::exchange(m_zoom_rest, 0.0);
+    if (m_zoom_button) {
+        // After a long frame no jump: at most a step at once.
+        const double notches = std::min(kPadZoomPerSecond * delta_ms / 1000.0, kPadZoomStep);
+        m.zoom += m_zoom_sign * notches;
+        m_zoom_done += notches;
+    }
     const auto [x, y] = pad_dead_zone(m_stick[0], m_stick[1]);
     if (m_build_held && !m_quick_build) {
         m_build_held_ms += delta_ms;
         m_quick_build = m.quick_build = m_build_held_ms >= kQuickBuildHoldMs;
+    }
+    if (m_quick_build || place != PadPlace::Popup) {
+        m_stick_used = true;
+        m_stick_direction.reset();
     }
     if (m_quick_build) {
         // The stick aims in the quick build menu; the pointer stays where the menu opened.
         m.aiming = true;
         m.aim_x = x;
         m.aim_y = y;
+        m_rest_x = 0.0;
+        m_rest_y = 0.0;
+        std::tie(m.scroll_x, m.scroll_y) = pad_dead_zone(m_stick[2], m_stick[3]);
+        return m;
+    }
+    if (place == PadPlace::Popup) {
+        m.step = stick_step(x, y, delta_ms);
         m_rest_x = 0.0;
         m_rest_y = 0.0;
         std::tie(m.scroll_x, m.scroll_y) = pad_dead_zone(m_stick[2], m_stick[3]);
@@ -526,19 +596,6 @@ PadMotion GamepadMapper::frame(std::uint32_t delta_ms, std::int32_t screen_heigh
     return m;
 }
 
-std::vector<PadOutput> GamepadMapper::repeats(std::uint64_t now_ms) {
-    std::vector<PadOutput> out;
-    for (std::size_t i = 0; i < kPadButtons; ++i) {
-        std::uint64_t& at = m_repeat_at[i];
-        if (at != 0 && now_ms >= at) {
-            out.push_back({PadOutput::Kind::Key, false, 1, m_repeat_action[i]});
-            at = at + kZoomRepeatMs > now_ms ? at + kZoomRepeatMs
-                                             : now_ms + kZoomRepeatMs;  // no burst after a long frame
-        }
-    }
-    return out;
-}
-
 std::vector<PadOutput> GamepadMapper::release_all() {
     std::vector<PadOutput> out;
     m_shift_tap = false;   // gone, not tapped
@@ -550,6 +607,7 @@ std::vector<PadOutput> GamepadMapper::release_all() {
             out.insert(out.end(), up.begin(), up.end());
         }
     }
+    m_zoom_rest = 0.0;
     m_trigger_down = {};
     m_stick = {};
     return out;

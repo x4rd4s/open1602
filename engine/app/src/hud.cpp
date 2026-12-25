@@ -2100,7 +2100,7 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
         // Over everything: only its tabs are the D-pad's targets.
         ui::begin_pointer_targets(x, y);
         for (std::size_t p = 0; p < kKeyHelpPages; ++p) {
-            ui::add_pointer_target(x, y, help_tab(help_box(), p));
+            ui::add_pointer_tab(x, y, help_tab(help_box(), p), p == m_help_page);
         }
         // The key overview takes the click: on a tab it turns to that page, outside the window it
         // closes, elsewhere in it nothing happens (a click just beside a tab must not close it).

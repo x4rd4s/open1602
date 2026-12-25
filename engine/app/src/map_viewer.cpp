@@ -1015,6 +1015,7 @@ int MapViewer::run() {
         m_input->set_click_roads(click_roads_on(m_app_settings.display, m_gamepad.controller()));
         m_input->set_original_mouse(m_options.original_mouse || m_app_settings.display.original_mouse);
         m_input->set_quick_build_hold(m_app_settings.display.quick_build);
+        m_input->set_free_zoom(m_app_settings.display.free_zoom);
         m_input->quick_build_frame(delta);
         // A video that starts now plays in the minimap's window only while one is on screen.
         const bool video = m_video->frame(now, m_hud && !m_hud->menu_active());

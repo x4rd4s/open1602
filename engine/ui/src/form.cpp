@@ -235,6 +235,11 @@ void Form::button(Id id, Rect r, std::string text, bool enabled, bool selected) 
     m_widgets.push_back(std::move(w));
 }
 
+void Form::tab(Id id, Rect r, std::string text, bool selected, bool enabled) {
+    button(id, r, std::move(text), enabled, selected);
+    m_widgets.back().tab = true;
+}
+
 void Form::cycle_button(Id id, Rect r, std::string text, bool enabled) {
     button(id, r, std::move(text), enabled);
     m_widgets.back().cycles = true;
@@ -340,10 +345,13 @@ std::optional<Form::Id> Form::hit(std::int32_t x, std::int32_t y, MouseButton bu
 std::optional<Form::Id> Form::mouse(std::int32_t x, std::int32_t y, bool down, MouseButton button) {
     for (const Widget& w : m_widgets) {
         if (w.id >= 0 && w.enabled) {
-            add_pointer_target(
-                x, y,
-                Rect{static_cast<std::int32_t>(w.rect.x * m_scale), static_cast<std::int32_t>(w.rect.y * m_scale),
-                     static_cast<std::int32_t>(w.rect.w * m_scale), static_cast<std::int32_t>(w.rect.h * m_scale)});
+            const Rect r{static_cast<std::int32_t>(w.rect.x * m_scale), static_cast<std::int32_t>(w.rect.y * m_scale),
+                         static_cast<std::int32_t>(w.rect.w * m_scale), static_cast<std::int32_t>(w.rect.h * m_scale)};
+            if (w.tab) {
+                add_pointer_tab(x, y, r, w.on);
+            } else {
+                add_pointer_target(x, y, r);
+            }
         }
     }
     m_hovered = hit(x, y, MouseButton::Left);
