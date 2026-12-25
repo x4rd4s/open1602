@@ -83,8 +83,12 @@ struct Offer {
 [[nodiscard]] std::vector<Offer> open_offers(const sim::World& world, sim::PlayerId local);
 
 /// The other humans and computers still playing that `player` has no signed peace with (war, or
-/// a peace offered and not yet answered), by player number.
+/// a peace offered and not yet answered), by player number; then the pirates and the natives, if
+/// it is at war with them and the world has any (a city or a ship).
 [[nodiscard]] std::vector<sim::PlayerId> enemies(const sim::World& world, sim::PlayerId player);
+/// The name of a player as the wars show it, in the current language: the pirates and the natives by
+/// what they are (or as their package names them), everyone else by player_name().
+[[nodiscard]] std::string party_name(const sim::World& world, sim::PlayerId player);
 /// The help line over a partner's coat of arms, in the current language: who `player` is at war
 /// with, or that it is at peace with everyone.
 [[nodiscard]] std::string wars_text(const sim::World& world, sim::PlayerId player);

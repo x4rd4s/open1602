@@ -5,11 +5,25 @@
 
 #include "names.hpp"
 
+#include "o1602/assets/localized_names.hpp"
 #include "o1602/sim/diplomacy.hpp"
 #include "o1602/sim/world.hpp"
 #include "o1602/ui/localization.hpp"
 
 namespace o1602::app::diplomacy {
+
+namespace {
+
+/// The pirates or the natives, and in the world: a game without pirates has their player too.
+bool neutral_party(const sim::World& world, sim::PlayerId id) {
+    if (!world.acts_as(id, sim::FactionBehaviour::Pirates) && !world.acts_as(id, sim::FactionBehaviour::Natives)) {
+        return false;
+    }
+    return std::ranges::any_of(world.cities(), [id](const sim::City& c) { return c.owner == id; }) ||
+           std::ranges::any_of(world.ships(), [id](const sim::Ship& s) { return s.owner == id; });
+}
+
+}  // namespace
 
 std::array<std::int32_t, 2> strip_slot(std::size_t index, std::size_t count) noexcept {
     count = std::max<std::size_t>(count, 1);
@@ -78,7 +92,27 @@ std::vector<sim::PlayerId> enemies(const sim::World& world, sim::PlayerId player
             out.push_back(b);
         }
     }
+    for (std::size_t i = 0; i < std::min(world.players().size(), d.size()); ++i) {
+        const auto b = static_cast<sim::PlayerId>(i);
+        if (d.hostile(player, b) && neutral_party(world, b)) {
+            out.push_back(b);
+        }
+    }
     return out;
+}
+
+std::string party_name(const sim::World& world, sim::PlayerId player) {
+    const sim::Player* p = world.player(player);
+    if (p == nullptr) {
+        return {};
+    }
+    const sim::Faction& faction = world.faction(*p);
+    if (faction.behaviour == sim::FactionBehaviour::Pirates || faction.behaviour == sim::FactionBehaviour::Natives) {
+        return assets::name_in(
+            faction.names, ui::current_language(),
+            ui::tr(faction.behaviour == sim::FactionBehaviour::Pirates ? "diplomacy.pirates" : "diplomacy.natives"));
+    }
+    return player_name(*p);
 }
 
 std::string wars_text(const sim::World& world, sim::PlayerId player) {
@@ -88,7 +122,7 @@ std::string wars_text(const sim::World& world, sim::PlayerId player) {
     }
     std::string names;
     for (const sim::PlayerId b : enemies(world, player)) {
-        names += (names.empty() ? "" : ", ") + player_name(*world.player(b));
+        names += (names.empty() ? "" : ", ") + party_name(world, b);
     }
     return names.empty() ? ui::tr("diplomacy.no_wars", {player_name(*p)})
                          : ui::tr("diplomacy.wars", {player_name(*p), names});
