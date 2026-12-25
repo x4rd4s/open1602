@@ -416,3 +416,33 @@ TEST_CASE("sdl ui renderer: a sprite of the original a package draws anew is its
     s.canvas.read();
     CHECK(box(s.canvas, 2, 2, 11, 4, assets::Rgba{60, 0, 0, 255}));
 }
+
+TEST_CASE("sdl ui renderer: pictures the game makes while it runs draw like sprites (kMadePictures)") {
+    Setup s;
+    std::vector<std::int32_t> asked;
+    s.ui.set_pictures([&](std::int32_t gfx) {
+        asked.push_back(gfx);
+        render::IconPixels p;
+        if (gfx != 7) {
+            p.error = "none";
+            return p;
+        }
+        p.width = 3;
+        p.height = 5;
+        for (int i = 0; i < 15; ++i) {
+            p.rgba.insert(p.rgba.end(), {0, 200, 0, 255});
+        }
+        return p;
+    });
+    auto made = item(ui::DrawItem::Kind::Sprite, 2, 2);
+    made.block = ui::kMadePictures;
+    made.gfx = 7;
+    auto missing = made;
+    missing.x = 12;
+    missing.gfx = 8;
+    s.ui.draw({made, missing}, 0, 0, 1.0);
+    s.ui.draw({made, missing}, 0, 0, 1.0);
+    s.canvas.read();
+    CHECK(box(s.canvas, 2, 2, 5, 7, assets::Rgba{0, 200, 0, 255}));
+    CHECK(asked == (std::vector<std::int32_t>{7, 8}));  // made once each
+}

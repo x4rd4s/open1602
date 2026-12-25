@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -522,6 +523,12 @@ public:
     void release_textures() { m_renderer->release_textures(); }
     /// The packages' icons changed (ui::set_package_icons()): their pictures are read again.
     void forget_package_icons() { m_renderer->forget_package_icons(); }
+    /// What draws the sprites of sheet ui::kMadePictures (the fields on a farm's button).
+    void set_pictures(std::function<render::IconPixels(std::int32_t gfx)> pictures) {
+        m_renderer->set_pictures(std::move(pictures));
+    }
+    /// The key that plants a farm's fields, for its button's help line (PanelContext::plant_key).
+    void set_plant_key(std::function<std::string()> key) { m_plant_key = std::move(key); }
     /// The render device was lost and the renderer made again: the frame draws with the new one
     /// (release_textures() went before the old one did).
     void set_renderer(SDL_Renderer* renderer) noexcept {
@@ -898,6 +905,7 @@ private:
     std::vector<std::uint8_t> m_goods_parchment;  ///< its ground, RGBA (parchment.hpp)
     std::uint8_t m_goods_shadow = 0;
     bool m_goods_trend = true;
+    std::function<std::string()> m_plant_key;
     /// The window "Warenbilanz" on the screen (centred on the map).
     [[nodiscard]] ui::Rect goods_rect() const;
     std::unique_ptr<RelationsWindow> m_relations;

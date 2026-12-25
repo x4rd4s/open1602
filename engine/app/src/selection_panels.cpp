@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "banner_graphic.hpp"
+#include "farm_fields.hpp"
 #include "panel_common.hpp"
 #include "production_utilisation.hpp"
 
@@ -20,6 +21,7 @@
 #include "o1602/ui/build_menu.hpp"
 #include "o1602/ui/localization.hpp"
 #include "o1602/ui/package_icons.hpp"
+#include "o1602/ui/resources.hpp"
 #include "o1602/ui/text_format.hpp"
 
 namespace o1602::app {
@@ -152,6 +154,31 @@ constexpr ProductionIds kProd{37002,
 constexpr ProductionIds kPlantage{41002, 41008, 41003, 41004, 41005, 41006, 41009, 41010, {}, {41021, 41022, 41023}};
 constexpr ProductionIds kMine{46002, 46006, 0, 0, 46003, 46004, 46007, 46008, {}, {46021, 46022, 46023}};
 
+/// Open1602's own in PLANTAGE.GAD: the button that plants the farm's fields, right of the market
+/// cart's, and the mark on it (a plus, for a pasture a cross).
+constexpr std::int32_t kPlant = 41101;
+constexpr std::int32_t kPlantMark = 41102;
+/// The plus in TOOLS.BSH, orange and, pressed, white.
+constexpr std::int32_t kGfxPlus = 372;
+constexpr std::int32_t kGfxPlusPressed = 374;
+
+assets::GadgetLayout with_plant_button(assets::GadgetLayout layout) {
+    assets::Gadget g;
+    g.id = kPlant;
+    g.kind = assets::GadgetKind::Graphic;
+    g.block = ui::kMadePictures;
+    g.pos = {155, 668};
+    g.size = {82, 76};
+    layout.gadgets.push_back(g);
+    g.id = kPlantMark;
+    g.no_select = true;
+    g.block = 0;  // TOOLS
+    g.pos = {208, 668};
+    g.size = {28, 36};
+    layout.gadgets.push_back(g);
+    return layout;
+}
+
 class ProductionPanel final : public SimplePanel {
 public:
     ProductionPanel(assets::GadgetLayout layout, const ProductionIds& ids, std::int32_t gfx_ware)
@@ -172,6 +199,7 @@ public:
         m_panel.set_text(m_ids.cost_value, std::to_string(p->enabled ? b->running_cost : b->idle_cost));
         m_panel.set_selected(m_ids.stop, m_stop.shown(switch_key(s), !p->enabled, c.now_ms));
         m_panel.set_selected(m_ids.pickup, m_pickup.shown(switch_key(s), p->no_pickup(), c.now_ms));
+        refresh_plant(s, c);
 
         const std::string tons = c.text("GAME", kGameTons);
         const auto show = [&](const auto& group, bool on) {
@@ -231,6 +259,10 @@ public:
             sw.op = sim::ProductionSwitch::Op::Pickup;
             sw.on = !banned;
             out.emplace_back(sw);
+        } else if (id == kPlant) {
+            for (sim::Command& order : farm_orders(c.world(), c.buildings, c.local, s.island, s.x, s.y)) {
+                out.push_back(std::move(order));
+            }
         }
     }
 
@@ -249,6 +281,9 @@ public:
         }
         if (id == m_ids.pickup) {
             return help_line(c, kHelpPickup + (p->no_pickup() ? 1 : 0));
+        }
+        if (id == kPlant) {
+            return plant_help(c);
         }
         if (id == m_ids.product[2] || id == m_ids.product_b[2]) {
             return help_line(c, kHelpProduct);
@@ -272,10 +307,63 @@ public:
     }
 
 private:
+    /// How often the fields left to plant are counted while the window stays open.
+    static constexpr std::uint64_t kCountMs = 500;
+
+    void refresh_plant(const Selection& s, const PanelContext& c) {
+        if (m_panel.layout().find(kPlant) == nullptr) {
+            return;  // a workshop or a mine
+        }
+        if (m_work_of != switch_key(s) || c.now_ms < m_counted_ms || c.now_ms - m_counted_ms >= kCountMs) {
+            m_work = farm_work(c.world(), c.buildings, c.local, s.island, s.x, s.y);
+            m_work_of = switch_key(s);
+            m_counted_ms = c.now_ms;
+        }
+        // Not at a hunter's or a fisher's, and not for a spectator.
+        m_panel.set_visible(kPlant, m_work.has_value());
+        m_panel.set_visible(kPlantMark, m_work.has_value());
+        if (!m_work) {
+            return;
+        }
+        m_panel.set_graphic(kPlant, static_cast<std::int32_t>(m_work->sprite) * 2, 1);
+        const std::int32_t plus = m_panel.held() == kPlant ? kGfxPlusPressed : kGfxPlus;
+        m_panel.set_graphic(kPlantMark, m_work->fells ? ui::package_icon_sprite("open1602:fell").value_or(plus) : plus,
+                            0);
+        m_panel.set_inactive(kPlant, m_work->count == 0);
+        m_panel.set_inactive(kPlantMark, m_work->count == 0);
+    }
+
+    /// "Plant all farm fields (F): 12 fields, 60 gold".
+    [[nodiscard]] std::optional<std::string> plant_help(const PanelContext& c) const {
+        if (!m_work) {
+            return std::nullopt;
+        }
+        const std::string key = c.plant_key ? c.plant_key() : std::string();
+        std::string text = ui::tr(m_work->fells   ? "farm.fell"
+                                  : m_work->trees ? "farm.plant_trees"
+                                                  : "farm.plant_fields");
+        if (!key.empty()) {
+            text += " (" + key + ")";
+        }
+        text += ": ";
+        if (m_work->count == 0) {
+            return text + ui::tr(m_work->short_of_gold ? "farm.no_gold"
+                                 : m_work->fells       ? "farm.no_trees"
+                                                       : "farm.no_room");
+        }
+        const std::string number = std::to_string(m_work->count);
+        text += m_work->trees ? ui::tr(m_work->count == 1 ? "farm.tree" : "farm.trees", {number})
+                              : ui::tr(m_work->count == 1 ? "farm.field" : "farm.fields", {number});
+        return m_work->fells ? text : text + ", " + ui::tr("build.cost", {std::to_string(m_work->cost)});
+    }
+
     ProductionIds m_ids;
     std::int32_t m_gfx_ware;
     PendingSwitch m_stop;
     PendingSwitch m_pickup;
+    std::optional<FarmWork> m_work;  ///< what the plant button would do for building m_work_of
+    std::optional<std::uint64_t> m_work_of;
+    std::uint64_t m_counted_ms = 0;
 };
 
 // ---- Public buildings ----------------------------------------------------------------------------
@@ -1791,7 +1879,7 @@ SelectionPanels::SelectionPanels(const assets::GameDirectory& game) {
     }
     if (auto l = load("PLANTAGE.GAD")) {
         const std::int32_t ware = l->constant("GFXWARE").value_or(192);
-        m_panels["PLANTAGE"] = std::make_unique<ProductionPanel>(std::move(*l), kPlantage, ware);
+        m_panels["PLANTAGE"] = std::make_unique<ProductionPanel>(with_plant_button(std::move(*l)), kPlantage, ware);
     }
     if (auto l = load("BERGWERK.GAD")) {
         const std::int32_t ware = l->constant("GFXWARE").value_or(192);

@@ -25,6 +25,7 @@ add_library(o1602_menus
     ../src/editor_chrome.cpp
     ../src/editor_panel.cpp
     ../src/end_screen.cpp
+    ../src/farm_fields.cpp
     ../src/fertility_view.cpp
     ../src/endless_setup.cpp
     ../src/event_presenter.cpp

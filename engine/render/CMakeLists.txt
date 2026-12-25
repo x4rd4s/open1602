@@ -14,6 +14,7 @@ add_library(o1602_render
     src/combat_effects.cpp
     src/baked_shadow.cpp
     src/day_light.cpp
+    src/field_picture.cpp
     src/figure_animation.cpp
     src/flag_tint.cpp
     src/dither.cpp

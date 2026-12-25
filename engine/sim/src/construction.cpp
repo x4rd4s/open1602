@@ -751,16 +751,6 @@ struct Planner {
     }
 };
 
-/// The palm of a southern island for a tree (record + RandAnz * RandAdd).
-const assets::BuildingType* palm_or_self(const assets::BuildingTable& buildings, const WorldIsland& island,
-                                         const assets::BuildingType& b) {
-    if ((island.header.climate & 1U) == 0 || crop_ware(buildings, b) != ware::kTree) {
-        return &b;
-    }
-    const assets::BuildingType* palm = buildings.by_record(b.record + std::uint32_t{b.rand_count} * b.rand_add);
-    return palm != nullptr ? palm : &b;
-}
-
 /// Ground under a wall or tower that makes it a beach variant: beach walls and
 /// towers, beach, fisher huts, beach ruins, piers, shipyards.
 bool beach_for_variant(std::int32_t k) noexcept {

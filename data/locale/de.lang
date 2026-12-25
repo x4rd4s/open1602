@@ -464,6 +464,17 @@ city.default = Stadt {2} auf Insel {1}
 ship.default = Schiff {1}
 # A hold of cannons in an own ship's window ({1}: the goods, as "10t Cannons")
 ship.cannon_hold = {1} (Klick: eine Kanone montieren, Umschalt+Klick: so viele wie Platz haben)
+# The button in a farm's window that plants its fields: what it does, then what is left to do
+farm.plant_fields = Alle Felder bepflanzen
+farm.plant_trees = Bäume pflanzen
+farm.fell = Bäume auf der Weide fällen
+farm.field = {1} Feld
+farm.fields = {1} Felder
+farm.tree = {1} Baum
+farm.trees = {1} Bäume
+farm.no_room = kein Platz mehr frei
+farm.no_trees = keine Bäume mehr da
+farm.no_gold = nicht genug Gold
 # The mounted cannons of an own ship ({1}: the game's text, as "2 Cannons")
 ship.cannons_mounted = {1} (Umschalt+Klick: alle in den Laderaum abrüsten)
 # The button that takes a mounted cannon off ({1}: its help line from the game's texts)

@@ -112,6 +112,15 @@ std::uint8_t crop_ware(const assets::BuildingTable& buildings, const assets::Bui
     return ripe != nullptr ? ripe->ware : 0;
 }
 
+const assets::BuildingType* palm_or_self(const assets::BuildingTable& buildings, const WorldIsland& island,
+                                         const assets::BuildingType& b) noexcept {
+    if ((island.header.climate & 1U) == 0 || crop_ware(buildings, b) != ware::kTree) {
+        return &b;
+    }
+    const assets::BuildingType* palm = buildings.by_record(b.record + std::uint32_t{b.rand_count} * b.rand_add);
+    return palm != nullptr ? palm : &b;
+}
+
 std::size_t advance_growth(World& world, const assets::BuildingTable& buildings, std::uint32_t dt_ms) {
     GrowthState& g = world.growth();
     bool ticked = false;

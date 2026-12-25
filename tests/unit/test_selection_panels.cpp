@@ -95,6 +95,7 @@ struct Game {
             ids.push_back(id);
         }
         write(root / "GADDATA" / "PROD.GAD", gad(ids));
+        write(root / "GADDATA" / "PLANTAGE.GAD", gad({41002}));
         ids.clear();
         for (std::int32_t id = 61002; id <= 61063; ++id) {
             ids.push_back(id);
@@ -341,6 +342,14 @@ std::vector<std::string> texts(SelectionPanel& panel) {
     return out;
 }
 
+/// Whether gadget `id` of the window shown answers the mouse (hidden ones do not).
+bool answers(SelectionPanel& p, std::int32_t id) {
+    const auto at = p.panel().position(id);
+    REQUIRE(at.has_value());
+    (void)p.panel().mouse((*at)[0] + 5, (*at)[1] + 5, false);
+    return p.panel().hovered() == std::optional<std::int32_t>(id);
+}
+
 }  // namespace
 
 TEST_CASE("selection panels: an own workshop opens the production window with its running cost") {
@@ -412,15 +421,94 @@ void add_ships(sim::World& world) {
     world.add_ship(sim::make_ship("Foreign", 25, 30, 0, kOther, 2));
 }
 
-/// Whether gadget `id` of the window shown answers the mouse (hidden ones do not).
-bool answers(SelectionPanel& p, std::int32_t id) {
-    const auto at = p.panel().position(id);
-    REQUIRE(at.has_value());
-    (void)p.panel().mouse((*at)[0] + 5, (*at)[1] + 5, false);
-    return p.panel().hovered() == std::optional<std::int32_t>(id);
-}
-
 }  // namespace
+
+TEST_CASE("selection panels: a farm's window plants its fields with a button, as the key does") {
+    Game g("o1602-test-selection-plant");
+    const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
+    // Ground, the grain field of the build menu growing and ripe, a grain farm and a hunter.
+    auto table = assets::BuildingTable::from_cod(assets::cod::parse(
+        "Objekt: HAUS\n"
+        "  @Nummer: 0\n  Id: 20101\n  Kind: 11\n  Gfx: 0\n  Size: 1, 1\n"
+        "  @Nummer: 1\n  Id: 21301\n  Kind: 10\n  Gfx: 1\n  Size: 1, 1\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 10\n    Interval: 300\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Money: 5\n  EndObj\n"
+        "  @Nummer: 2\n  Id: 21302\n  Kind: 10\n  Gfx: 9\n  Size: 1, 1\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 9\n    Ware: 46\n  EndObj\n"
+        "  @Nummer: 3\n  Id: 20599\n  Kind: 14\n  Gfx: 20\n  Size: 1, 1\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 2\n    Ware: 6\n    Rohstoff: 46\n    Radius: 1\n  EndObj\n"
+        "  @Nummer: 4\n  Id: 20596\n  Kind: 14\n  Gfx: 30\n  Size: 1, 1\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 2\n    Ware: 11\n    Rohstoff: 54\n    Radius: 1\n  EndObj\n"
+        "EndObj\n",
+        types));
+    REQUIRE(table.ok());
+    const assets::BuildingTable buildings = std::move(table).value();
+    const assets::FigureTable figures;
+    sim::World world{40, 40};
+    sim::IslandMap map(12, 8);
+    for (std::int32_t y = 0; y < 8; ++y) {
+        for (std::int32_t x = 0; x < 12; ++x) {
+            const std::uint32_t id = y != 2 ? 20101U : x == 2 ? 20599U : x == 8 ? 20596U : 20101U;
+            REQUIRE(map.place(*buildings.by_id(id), x, y, 0, 0, kLocal, 3).ok());
+        }
+    }
+    sim::WorldIsland island{assets::IslandHeader{}, std::move(map), 4, 4};
+    island.header.fertility = 0xFFFFFFFFU;
+    REQUIRE(world.add_island(std::move(island)).ok());
+    std::vector<sim::Player> players(2);
+    players[kLocal].role = sim::PlayerRole::Human;
+    players[kLocal].money = 1000;
+    world.set_players(players);
+    sim::City city;
+    city.island = 0;
+    city.index = 3;
+    city.owner = kLocal;
+    world.add_city(city);
+    for (const std::uint16_t x : {std::uint16_t{2}, std::uint16_t{8}}) {
+        sim::Production p;
+        p.x = x;
+        p.y = 2;
+        world.set_production(p);
+    }
+    sim::Simulation simulation(world, buildings, figures);
+    SelectionPanels panels(*g.dir);
+    PanelContext c{simulation, buildings, figures, &g.texts, kLocal};
+    c.plant_key = [] { return std::string("F"); };
+
+    constexpr std::int32_t kPlant = 41101;
+    SelectionPanel* p = panels.panel_for(bakery_at(2), c);
+    REQUIRE(p != nullptr);
+    p->refresh(bakery_at(2), c);
+    CHECK(answers(*p, kPlant));
+    const auto help = p->help(kPlant, bakery_at(2), c);
+    REQUIRE(help.has_value());
+    CHECK(*help == "Plant all fields (F): 8 fields, 40 gold");
+    std::vector<sim::Command> out;
+    p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, kPlant}, bakery_at(2), c, out);
+    REQUIRE(out.size() == 1);
+    CHECK(std::holds_alternative<sim::BuildOrder>(out[0]));
+
+    // All planted: once counted again the button is faded and says why; a click orders nothing.
+    simulation.execute(out[0]);
+    const auto faded = [&] {
+        const auto items = p->panel().draw(kNoFonts);
+        return std::count_if(items.begin(), items.end(), [](const ui::DrawItem& d) { return d.faded; });
+    };
+    CHECK(faded() == 0);
+    c.now_ms = 600;
+    p->refresh(bakery_at(2), c);
+    CHECK(faded() == 2);  // the field and the plus on it
+    CHECK(p->help(kPlant, bakery_at(2), c) == std::optional<std::string>("Plant all fields (F): no room left"));
+    out.clear();
+    p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, kPlant}, bakery_at(2), c, out);
+    CHECK(out.empty());
+
+    // A hunter has no fields: no button.
+    REQUIRE(panels.panel_for(bakery_at(8), c) == p);
+    p->refresh(bakery_at(8), c);
+    CHECK(!answers(*p, kPlant));
+    CHECK(p->help(kPlant, bakery_at(8), c) == std::nullopt);
+}
 
 TEST_CASE("selection panels: the ship list shows the own ships 13 a page, ordered on a click on the heading") {
     Game g("o1602-test-selection-shiplist");

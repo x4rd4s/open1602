@@ -84,6 +84,8 @@ struct PanelContext {
         sprite_size{};
     /// The wrecks of ships sunk a moment ago (their windows show them to read); none without it.
     const render::CombatEffects* wrecks = nullptr;
+    /// The key that plants a farm's fields as the key overview names it; empty for none.
+    std::function<std::string()> plant_key{};
     [[nodiscard]] const sim::World& world() const noexcept { return simulation.world(); }
     /// A ship of the world or, gone from it, the ship whose wreck is still on the water.
     [[nodiscard]] const sim::Ship* ship(std::uint32_t id) const;

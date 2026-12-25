@@ -47,6 +47,7 @@
 #include "o1602/assets/text_table.hpp"
 #include "o1602/assets/unlock_levels.hpp"
 #include "o1602/audio/package_music.hpp"
+#include "o1602/render/field_picture.hpp"
 #include "o1602/render/river_holes.hpp"
 #include "o1602/render/world_renderer.hpp"
 #include "o1602/sim/construction.hpp"
@@ -510,6 +511,12 @@ annokit::core::Result<std::unique_ptr<MapViewer>> MapViewer::create(const assets
             viewer->m_hud->set_messages(&viewer->m_messages);
             viewer->m_hud->set_own_units(viewer->m_own_units);
             viewer->m_hud->set_own_ships(viewer->m_own_ships);
+            viewer->m_hud->set_pictures([self = viewer.get()](std::int32_t gfx) {
+                render::IconPixels tile =
+                    render::terrain_picture(self->m_game, self->m_palette, self->m_package_images,
+                                            self->m_sprite_redirects, static_cast<std::uint32_t>(gfx / 2));
+                return tile.error.empty() ? render::field_button(tile, gfx % 2 != 0) : tile;
+            });
             viewer->m_hud->set_available([self = viewer.get()](std::uint32_t id) {
                 const sim::Player* p = self->m_state->world.player(self->m_local_player);
                 const assets::BuildingType* b = self->m_buildings.by_id(id);
@@ -4327,6 +4334,9 @@ void MapViewer::reload_mods(bool again) {
         m_package_images = std::move(rules.images);
         m_sprite_redirects = std::move(rules.redirects);
         m_package_flags = std::move(rules.flags);
+        if (m_hud) {
+            m_hud->forget_package_icons();  // a farm's button shows its field as the map does
+        }
         start_preloading();
         reload_graphics();
     }

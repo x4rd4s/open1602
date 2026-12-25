@@ -12,6 +12,7 @@
 #include <tuple>
 #include <utility>
 
+#include "farm_fields.hpp"
 #include "key_help.hpp"
 #include "order_questions.hpp"
 
@@ -142,6 +143,12 @@ MapInput::MapInput(const Parts& parts)
       m_confirm(parts.confirm),
       m_keys_file(parts.keys_file) {
     setup_keys();
+    if (m_hud) {
+        m_hud->set_plant_key([this] {
+            const std::vector<ui::KeyChord> keys = m_keys.keys(ui::KeyAction::PlantFields);
+            return keys.empty() ? std::string() : key_label(keys.front());
+        });
+    }
 }
 
 bool MapInput::editor_key(ui::KeyAction action) noexcept {
@@ -1924,45 +1931,7 @@ void MapInput::plant_fields() {
 }
 
 void MapInput::plant_fields_at(std::uint16_t island, std::int32_t x, std::int32_t y) {
-    const sim::World& w = world();
-    if (island >= w.islands().size() || !w.islands()[island].map.contains(x, y)) {
-        return;
-    }
-    const sim::SubTile t =
-        w.islands()[island].map.sub_tile(m_buildings, static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
-    if (t.building == nullptr || t.building->raw_ware == 0) {
-        return;
-    }
-    // A pasture has no field to plant: its key takes the trees of its catchment down, each as a
-    // click of the player's demolishing it would.
-    const std::uint8_t raw = t.building->raw_ware;
-    if (raw == sim::ware::kGrass) {
-        std::vector<sim::Command> orders;
-        for (const sim::TilePos& at : sim::pasture_clearing(w, m_buildings, local(), island, {x, y})) {
-            orders.emplace_back(sim::DemolishOrder{local(), island, at, at});
-        }
-        if (!orders.empty()) {
-            submit(std::move(orders), false, false);
-        }
-        return;
-    }
-    // The farm's field from the build menu.
-    const auto is_field = [&](const assets::BuildingType& field) {
-        const assets::BuildingType* ripe =
-            field.prod_kind == sim::prod::kGrowing ? sim::ripe_record(m_buildings, field) : nullptr;
-        return ripe != nullptr && ripe->ware == raw && ui::build_menu().category_of(field.id) != nullptr;
-    };
-    for (const assets::BuildingType& field : m_buildings.types()) {
-        if (!is_field(field)) {
-            continue;
-        }
-        if (auto order = sim::plant_fields_order(w, m_buildings, local(), island, {x, y}, field.id,
-                                                 static_cast<std::uint32_t>(w.time_ms()));
-            order && !order->items.empty()) {
-            submit({std::move(*order)}, false, false);
-        }
-        return;
-    }
+    submit(farm_orders(world(), m_buildings, local(), island, x, y), false, false);
 }
 
 void MapInput::toggle_gates() {

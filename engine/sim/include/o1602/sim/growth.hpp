@@ -48,6 +48,10 @@ namespace o1602::sim {
 /// The ware a worker gets from a tile of this record once it is ripe (0 if none): the ware of a
 /// ripe record, or of the ripe record that follows a growing one.
 [[nodiscard]] std::uint8_t crop_ware(const assets::BuildingTable& buildings, const assets::BuildingType& b) noexcept;
+/// The palm a southern island grows in place of tree `b` (record + RandAnz * RandAdd), else `b`.
+[[nodiscard]] const assets::BuildingType* palm_or_self(const assets::BuildingTable& buildings,
+                                                       const WorldIsland& island,
+                                                       const assets::BuildingType& b) noexcept;
 
 /// Advances the growth clocks by `dt_ms` and grows the entries of every class that ticked.
 /// Returns the number of tiles that became ripe.
