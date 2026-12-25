@@ -282,6 +282,19 @@ TEST_CASE("keys window: the controller's buttons, a click waits for one, LB held
     CHECK(!menu.pad());
 }
 
+TEST_CASE("keys window: an action with keys while building too names that row, the general one stays plain") {
+    ui::set_language(ui::kFallbackLanguage);
+    app::KeysModel m;
+    m.defaults.bind(KeyContext::General, {'c'}, KeyAction::PickBuilding);
+    m.defaults.bind(KeyContext::Building, {'c'}, KeyAction::PickBuilding);
+    m.defaults.bind(KeyContext::Building, {'r'}, KeyAction::RotateBuilding);
+    m.keys = m.defaults;
+    const auto text = [&](KeyContext c, KeyAction a) { return KeysMenu::action_text(m, KeyRow{c, a}, 2); };
+    CHECK(text(KeyContext::General, KeyAction::PickBuilding) == "Pick up building");
+    CHECK(text(KeyContext::Building, KeyAction::PickBuilding) == "Pick up building (build)");
+    CHECK(text(KeyContext::Building, KeyAction::RotateBuilding) == "Rotate building");  // no other row
+}
+
 TEST_CASE("keys window: the editor's page names its actions without \"Editor: \"") {
     ui::set_language(ui::kFallbackLanguage);
     const app::KeysModel m = model();

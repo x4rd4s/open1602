@@ -144,11 +144,11 @@ std::string KeysMenu::action_text(const KeysModel& model, const KeyRow& row, std
     if (row.does != PadDoes::Key) {
         return text;
     }
-    // An action with keys in two contexts names the context of each.
+    // An action with keys in two contexts: the row of the one beside the general keys names it.
     const std::vector<KeyRow> all = rows(model, page);
     const auto same = std::count_if(all.begin(), all.end(), [&](const KeyRow& r) { return r.action == row.action; });
-    if (same > 1) {
-        text += " (" + ui::tr("keys.context." + std::string(ui::KeyBindings::context_name(row.context))) + ")";
+    if (same > 1 && row.context != KeyContext::General) {
+        text += " (" + ui::tr("keys.settings.context." + std::string(ui::KeyBindings::context_name(row.context))) + ")";
     }
     return text;
 }
