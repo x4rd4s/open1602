@@ -121,6 +121,26 @@ std::optional<CatchmentCircles> catchment_circles(const sim::World& world, const
     return out;
 }
 
+std::vector<sim::Catchment> public_coverage(const sim::World& world, const assets::BuildingTable& buildings,
+                                            sim::PlayerId player, std::uint16_t island,
+                                            const assets::BuildingType& type) {
+    std::vector<sim::Catchment> out;
+    if (!shows_catchment(type) || type.prod_kind < sim::prod::kPublicFirst || type.prod_kind > sim::prod::kPublicLast ||
+        player == sim::kNoPlayer || island >= world.islands().size()) {
+        return out;
+    }
+    const sim::IslandMap& map = world.islands()[island].map;
+    for (const sim::Production& p : world.productions()) {
+        if (!p.used || p.island != island) {
+            continue;
+        }
+        if (const auto rotation = origin_of(map, buildings, type, player, p.x, p.y)) {
+            out.push_back(sim::catchment_of(type, *rotation, sim::TilePos{p.x, p.y}));
+        }
+    }
+    return out;
+}
+
 std::vector<sim::TilePos> foreign_trade_kontors(const sim::World& world, const assets::BuildingTable& buildings,
                                                 sim::PlayerId player, std::uint16_t island, std::uint16_t x,
                                                 std::uint16_t y) {

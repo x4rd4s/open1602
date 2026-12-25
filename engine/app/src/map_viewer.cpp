@@ -1508,6 +1508,11 @@ render::TileLighting MapViewer::tile_lighting() const {
             !planned_further_kontor(m_state->world, m_buildings, spot->island, *b, sim::TilePos{spot->x, spot->y})) {
             l.outline(world_catchment(spot->island,
                                       sim::catchment_of(*b, m_tool.rotation(), sim::TilePos{spot->x, spot->y})));
+            // What the player's public buildings of its type already reach on the island.
+            for (const sim::Catchment& area :
+                 public_coverage(m_state->world, m_buildings, m_local_player, spot->island, *b)) {
+                l.cover(world_catchment(spot->island, area));
+            }
         }
         return l;
     }
