@@ -1555,8 +1555,8 @@ TEST_CASE("selection panels: the alliance is a treaty of its own beside the othe
         }
     }
     CHECK((arms == std::vector<std::pair<std::int32_t, assets::Rgba>>{
-                       {*ui::package_icon_sprite("open1602:alliance_arms_1"), banners.get(1)->colour},
-                       {*ui::package_icon_sprite("open1602:alliance_arms_0"), banners.get(0)->colour}}));
+                       {*ui::package_icon_sprite("open1602:alliance_arms_1"), assets::Rgba{24, 110, 180, 255}},
+                       {*ui::package_icon_sprite("open1602:alliance_arms_0"), assets::Rgba{200, 60, 18, 255}}}));
     // Without alliances (the original's computers) the original's three gadgets keep their places.
     const auto hand = p->panel().position(64007);
     sim::Rules rules = simulation.rules();

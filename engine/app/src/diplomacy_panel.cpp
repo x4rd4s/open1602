@@ -476,7 +476,15 @@ private:
         const bool behind = id == kAlliancePartner;
         page.set_position(id, (*treaty)[0] + x + (behind ? kBehind[0] : 0),
                           (*treaty)[1] + y + (behind ? kBehind[1] : 0));
-        set_package_icon(page, id, *icon, banner);
+        // The original draws the coats of arms of its four colours softer than their banners.
+        static constexpr std::array<assets::Rgba, 4> kArmsColours = {
+            {{200, 60, 18, 255}, {24, 110, 180, 255}, {204, 168, 48, 255}, {225, 225, 215, 255}}};
+        std::optional<ui::ColourTint> tint;
+        if (banner != nullptr) {
+            const bool original = banner->unit_variant && *banner->unit_variant < kArmsColours.size();
+            tint = ui::ColourTint{original ? kArmsColours[*banner->unit_variant] : banner->colour, 1, 1, 0, 0};
+        }
+        page.set_graphic(id, *icon, 0, tint);
     }
 
     /// The other humans and computers, by player number.
