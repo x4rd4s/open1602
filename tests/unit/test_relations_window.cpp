@@ -109,6 +109,21 @@ TEST_CASE("relations window: every player's wars, alliances and trade treaties, 
     CHECK(std::ranges::none_of(t.window.form().widgets(), [](const auto& w) { return w.id == kRow + 4; }));
 }
 
+TEST_CASE("relations window: a war with the pirates shows their skull, not a player's coat of arms") {
+    ui::set_package_icons(ui::builtin_icons());
+    const auto pirate = ui::package_icon_sprite("open1602:pirate");
+    REQUIRE(pirate.has_value());
+    Table t(3);
+    t.both(1, 3, &sim::Relation::peace, Treaty::None);
+    CHECK(t.arms(1, 1).empty());  // no pirates in this world
+    sim::City nest;
+    nest.owner = 3;
+    t.world.set_cities({nest});
+    CHECK(t.arms(1, 1) == Arms{*pirate - kArms});
+    CHECK(t.arms(0, 1).empty());
+    ui::set_package_icons({});
+}
+
 TEST_CASE("relations window: a click on a player opens the treaties with it, not one's own row") {
     Table t(4);
     (void)t.draw();

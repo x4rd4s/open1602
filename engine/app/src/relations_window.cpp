@@ -122,7 +122,22 @@ std::vector<ui::DrawItem> RelationsWindow::draw(const sim::World& world, sim::Pl
     const std::int32_t arms_h = std::max(1, row_h - 12);
     const std::int32_t arms_w = std::max(1, arms_h * 4 / 5);
     const auto arms = [&](sim::PlayerId p, std::int32_t x, std::int32_t y, std::int32_t w, std::int32_t h) {
-        BannerSprite sprite = banner_sprite(art, banner_of(banners, world.player(p)));
+        const render::Banner* banner = banner_of(banners, world.player(p));
+        // The pirates and the natives have no coat of arms, unless a package draws one.
+        if (!package_arms_of(art, banner)) {
+            if (world.acts_as(p, sim::FactionBehaviour::Pirates)) {
+                if (const auto pirate = ui::package_icon_sprite("open1602:pirate")) {
+                    above.sprite(Rect{x, y, w, h}, *pirate);
+                    return;
+                }
+            } else if (world.acts_as(p, sim::FactionBehaviour::Natives)) {
+                if (const auto native = ui::package_icon_sprite("open1602:native")) {
+                    above.sprite(Rect{x, y + (h - w) / 2, w, w}, *native);  // a square picture
+                    return;
+                }
+            }
+        }
+        BannerSprite sprite = banner_sprite(art, banner);
         above.sprite(Rect{x, y, w, h}, sprite.gfx, std::move(sprite.tint));
     };
     const sim::Diplomacy& d = world.diplomacy();
