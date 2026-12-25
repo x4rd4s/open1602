@@ -94,6 +94,14 @@ TEST_CASE("ai debt: a farm with fields only goes off; other producers of a ware 
     CHECK(!Engine::may_shed(producer(assets::prod::kWorkshop, 0), keep));
 }
 
+TEST_CASE("ai debt: a computer cuts costs once its gold is gone within the hour (issue 1045)") {
+    CHECK(!Engine::heading_for_debt(6'000, -100));  // just an hour
+    CHECK(Engine::heading_for_debt(5'999, -100));
+    CHECK(Engine::heading_for_debt(-1, -1));
+    CHECK(!Engine::heading_for_debt(-5'000, 0));  // in debt, but not losing gold
+    CHECK(!Engine::heading_for_debt(100, 50));
+}
+
 TEST_CASE("ai luxury: a crop on half-fertile land only as the last resort") {
     // Gate f26, g4-202 P3: its tobacco goods came only by ship from partners; when none offered
     // them its citizens left (420 to 133). Its second island grows tobacco half. Merlin: only when
