@@ -428,7 +428,9 @@ pay upkeep from both pre-trade and projected income and keep `castle_reserve` af
 colony commitments.
 The normal building budget and placement rules still apply. Setting `castle_inhabitants`
 to zero disables this priority. Existing defensive exceptions still apply in the usual
-building orders. Further castles depend on growth and a shortfall in the army. The numbers are the table `[computer_military]` of
+building orders. Further castles depend on growth and a shortfall in the army. Every castle of an
+improved computer recruits, on whatever island: a city without a smithy arms its units from its stock,
+and a castle on an island shared with an enemy comes before those on islands without one. The numbers are the table `[computer_military]` of
 [`balance.toml`](balance.md#the-values):
 
 ```toml

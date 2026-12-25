@@ -420,6 +420,42 @@ TEST_CASE("ai military: a computer with a castle and a sword smith trains swords
     }
 }
 
+TEST_CASE("ai military: a castle on an island shared with an enemy recruits from the city's stock") {
+    // #1047: only the castles of one island recruited, and only in a city with a smithy.
+    Island a;
+    a.build(kKontor, 10, 8, kComputer, 0);
+    a.build(kMarket, 30, 8, kComputer, 0);
+    a.build(kCastle, 40, 8, kComputer, 0);
+    a.build(kSwordsmith, 46, 8, kComputer, 0);
+    a.world.city(0, 0)->inhabitants = {160};  // the home city, on an island of its own
+    a.add_island(10, 32, 60, 8);
+    a.build(kKontor, 2, 2, kComputer, 0, 2);  // no market: no guard post
+    a.build(kCastle, 10, 2, kComputer, 0, 2);
+    a.build(kKontor, 50, 2, kHuman, 1, 2);
+    a.world.city(2, 0)->inhabitants = {16};
+    a.world.city(2, 0)->goods.assign(48, 0);
+    a.world.city(2, 0)->goods[11] = 3 * 32;  // swords for one swordsman
+    for (std::int32_t k = 0; k < 2; ++k) {
+        a.add(kHuman, 2 * (100 + 2 + k), 2 * (10 + 4), 1);  // the army to outdo
+    }
+    a.war();
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    run(s, 4 * 60'000);
+    std::size_t home = 0;
+    std::size_t front = 0;
+    for (const sim::Soldier& soldier : a.world.soldiers()) {
+        home += soldier.home == sim::Target::building(0, 40, 8) ? 1U : 0U;
+        front += soldier.home == sim::Target::building(2, 10, 2) ? 1U : 0U;
+    }
+    for (const sim::CostBuilding& c : a.world.cost_buildings()) {
+        if (c.island == 2) {
+            CHECK(std::ranges::all_of(c.slots, [](const sim::CastleSlot& k) { return k.armed; }));
+        }
+    }
+    CHECK(front >= 1);
+    CHECK(home >= 1);  // without weapons left at the front, home goes on
+}
+
 TEST_CASE("ai military: an improved computer in debt adds no unit, by its budget neither") {
     // Gate f24: P7 refilled its army after a lost landing, ten units, the first at gold -686 by its
     // army budget, and slid into debt with its upkeep at half its civil income.

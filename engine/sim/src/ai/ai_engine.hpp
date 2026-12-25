@@ -1832,7 +1832,14 @@ private:
     /// Improved computers: a ship without a mission and with soldiers aboard takes them home.
     void troops_home(AiPlayer& p, ShipNote& n);
     [[nodiscard]] std::uint32_t free_holds(const Ship& s) const;
-    bool queue_unit(AiPlayer& p, const CastleEntry& castle, std::uint32_t family);
+    /// The castles standing in city `c` of its owner.
+    [[nodiscard]] std::vector<const CostBuilding*> castles_in(const City& c) const;
+    /// Whether city `c` holds the weapons of one unit of `family`.
+    [[nodiscard]] bool arms_in_stock(const City& c, std::uint32_t family) const;
+    /// Open1602 (#1047): whether `p` has an empty castle with weapons on an island shared with an
+    /// enemy, while `c`'s island has none: that castle recruits first.
+    [[nodiscard]] bool front_recruits(const AiPlayer& p, const City& c) const;
+    bool queue_unit(AiPlayer& p, const CostBuilding& castle, std::uint32_t family);
     bool guard_post(AiPlayer& p, City& c, CityPlan& r, std::int32_t& x, std::int32_t& y, bool& at_yard);
     void guard(AiPlayer& p, City& c, std::int32_t x, std::int32_t y, std::uint32_t n, bool castle_island);
     bool market_tower(AiPlayer& p, City& c, std::int32_t mx, std::int32_t my);
