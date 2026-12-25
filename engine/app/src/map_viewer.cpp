@@ -2272,7 +2272,8 @@ void MapViewer::apply_production_events() {
     }
     // Messages for the local player.
     show_notices(m_events.production_events(m_state->world, m_local_player, production));
-    show_notices(m_events.city_events(m_state->world, m_local_player, m_state->simulation.take_city_events()));
+    show_notices(m_events.city_events(m_state->world, m_state->simulation.vision(), m_local_player,
+                                      m_state->simulation.take_city_events()));
     const std::vector<sim::ShipEvent> ship_events = m_state->simulation.take_ship_events();
     m_sound->ships(m_state->world, m_figures, ship_events, m_local_player, m_state->world.time_ms());
     show_notices(m_events.ship_events(m_state->world, m_local_player, ship_events));
@@ -3353,8 +3354,8 @@ void MapViewer::apply_game_events() {
     m_sound->combat(m_state->world, m_figures, military, m_local_player, m_state->world.time_ms());
     m_combat.military(m_state->world, m_buildings, m_figures, military);
     m_events.set_rival_wars(m_app_settings.display.rival_wars);
-    show_notices(
-        m_events.diplomacy_notices(m_state->world, m_local_player, m_state->simulation.take_diplomacy_notices()));
+    show_notices(m_events.diplomacy_notices(m_state->world, m_state->simulation.vision(), m_local_player,
+                                            m_state->simulation.take_diplomacy_notices()));
     show_notices(m_events.game_events(m_state->world, m_local_player, m_state->simulation.take_game_events(),
                                       annokit::platform::ticks_ms()));
     apply_script_output();

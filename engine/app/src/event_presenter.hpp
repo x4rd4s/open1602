@@ -105,8 +105,8 @@ public:
     /// good running short is told early (Open1602: in the voice of „Es fehlt an …“, with how long
     /// the stock lasts); its shortage then only goes to the log. A rival's city growing past a size
     /// is told once for each rival and size (FB-30): eleven rivals would fill the status line.
-    [[nodiscard]] std::vector<Notice> city_events(const sim::World& world, sim::PlayerId local,
-                                                  const std::vector<sim::CityEvent>& events);
+    [[nodiscard]] std::vector<Notice> city_events(const sim::World& world, const sim::Vision& vision,
+                                                  sim::PlayerId local, const std::vector<sim::CityEvent>& events);
     /// Discoveries and exploring of the local player's ships, in the log (their voices come from
     /// GameSound::ships). Open1602 also tells, in the status bar only, when another player bought
     /// one of the local player's ships.
@@ -127,14 +127,15 @@ public:
     /// What building and demolishing did, in the log.
     void command_results(const std::vector<sim::CommandResult>& results) const;
     /// A rival founded a city (MELDUNG 0x0E, its icon in the rival's colour; at the island only where
-    /// `vision` says the local player explored the city's Kontor).
+    /// `vision` shows the local player the city's Kontor, as with every message about a rival's city).
     [[nodiscard]] std::vector<Notice> construction_events(const sim::World& world, const sim::Vision& vision,
                                                           sim::PlayerId local,
                                                           const std::vector<sim::ConstructionEvent>& events) const;
     /// Offers, treaties and broken peace (MELDUNG 0x4D..0x52), a computer's answer to a founding (0x49..0x4B).
     /// Open1602 also tells, in the status bar only, when two other players go to war or make peace
     /// (the original tells only the player concerned).
-    [[nodiscard]] std::vector<Notice> diplomacy_notices(const sim::World& world, sim::PlayerId local,
+    [[nodiscard]] std::vector<Notice> diplomacy_notices(const sim::World& world, const sim::Vision& vision,
+                                                        sim::PlayerId local,
                                                         const std::vector<sim::DiplomacyNotice>& notices) const;
     /// Victory, defeat and the end of the game: messages, videos, high scores, and the end screen
     /// that follows (`now_ms`: real time).
