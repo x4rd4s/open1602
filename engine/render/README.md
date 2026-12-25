@@ -15,6 +15,7 @@ SDL, so the tools and tests draw with the software rasteriser.
 | `combat_effects.hpp` | Hits, cannon smoke and wrecks, made from the simulation's events for the picture only |
 | `graphics_preloader.hpp` | Prepares the zoom levels' graphics on a background thread |
 | `text_cache.hpp` | The interface's text textures by text, font and colour (least recently used go first) |
+| `flowers.hpp` | The flowers of spring on the meadows beside forests and rivers: their pictures, where they stand, how they come up and wither |
 | `seasons.hpp` | The season from the game time and the terrain sheet in its colours, with snow on the roofs in winter (the atlas is made again at a change of season) |
 | `day_light.hpp` | The light of the hour for day and night over the map (a colour the map is multiplied with) and how strongly the lit windows shine |
 | `windows.hpp` | The window panes in the buildings' pictures, which light up at night, and the pictures and draw commands of their light |

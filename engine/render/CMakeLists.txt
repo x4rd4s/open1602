@@ -29,6 +29,7 @@ add_library(o1602_render
     src/shape_tint.cpp
     src/package_sprites.cpp
     src/river_holes.cpp
+    src/flowers.cpp
     src/season_fade.cpp
     src/seasons.cpp
     src/weather.cpp

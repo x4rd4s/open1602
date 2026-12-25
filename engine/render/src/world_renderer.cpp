@@ -1501,7 +1501,8 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
     std::int32_t grid_x0 = 0;
     std::int32_t grid_y0 = 0;
     std::int32_t grid_w = 0;
-    if (layers.veil != nullptr) {
+    const bool flowering = layers.flowers != nullptr && !layers.flowers->offsets.empty();
+    if (layers.veil != nullptr || flowering) {
         std::int32_t x_lo = view_w;
         std::int32_t x_hi = -1;
         for (std::int32_t d = d_begin; d <= d_end; ++d) {
@@ -1514,8 +1515,10 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
         grid_w = std::min(view_w - 1, x_hi + 3) - grid_x0 + 1;
         grid_y0 = std::max(0, d_begin - x_hi - 3);
         const std::int32_t grid_h = std::min(view_h - 1, d_end - x_lo + 3) - grid_y0 + 1;
-        scratch.veil.assign(
-            grid_w > 0 && grid_h > 0 ? static_cast<std::size_t>(grid_w) * static_cast<std::size_t>(grid_h) : 0, -1);
+        const std::size_t tiles =
+            grid_w > 0 && grid_h > 0 ? static_cast<std::size_t>(grid_w) * static_cast<std::size_t>(grid_h) : 0;
+        scratch.veil.assign(layers.veil != nullptr ? tiles : 0, -1);
+        scratch.flower_ground.assign(flowering ? tiles : 0, -1);
     }
     const auto veil_tile = [&](std::int32_t vx, std::int32_t vy) -> std::int32_t {
         vx = std::clamp(vx, 0, view_w - 1);
@@ -1589,6 +1592,61 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
         return b != nullptr && b->kind == assets::kind::kPier &&
                (layers.sprite_tints == nullptr || !layers.sprite_tints->contains(x, y));
     };
+    // The flowers of the row, drawn after its flat tiles: they lie on other pages of the atlas.
+    std::vector<DrawCommand>& flowers = scratch.flowers;
+    flowers.clear();
+    // Whether view tile (vx, vy) is forest or a river, looked at once a frame like the veil.
+    const auto forest_or_river = [&](std::int32_t vx, std::int32_t vy) {
+        if (vx < grid_x0 || vx >= grid_x0 + grid_w || vx >= view_w || vy < grid_y0 || vy >= view_h) {
+            return false;
+        }
+        const auto i = static_cast<std::size_t>(vy - grid_y0) * static_cast<std::size_t>(grid_w) +
+                       static_cast<std::size_t>(vx - grid_x0);
+        if (i >= scratch.flower_ground.size()) {
+            return false;
+        }
+        std::int8_t& kept = scratch.flower_ground[i];
+        if (kept < 0) {
+            std::uint32_t x = 0;
+            std::uint32_t y = 0;
+            rw.to_world(static_cast<std::uint32_t>(vx), static_cast<std::uint32_t>(vy), x, y);
+            const sim::MapCell* c = drawer.shown(x, y, world.cell(x, y));
+            const assets::BuildingType* b = c != nullptr && !c->empty() ? buildings.by_sprite(c->sprite) : nullptr;
+            kept = b != nullptr && flowers_grow_beside(*b) ? 1 : 0;
+        }
+        return kept != 0;
+    };
+    // The flowers of the meadow at view tile (vx, vy), world tile (wx, wy), drawn as `meadow`.
+    const auto add_flowers = [&](std::int32_t vx, std::int32_t vy, std::uint32_t wx, std::uint32_t wy,
+                                 const DrawCommand& meadow) {
+        const FlowerTable& table = *layers.flowers;
+        if (!table.drawn[FlowerTable::picture(wx, wy, kFlowerSteps, false)]) {
+            return;
+        }
+        std::int32_t distance = 3;
+        for (std::int32_t dy = -2; dy <= 2; ++dy) {
+            for (std::int32_t dx = -2; dx <= 2; ++dx) {
+                const std::int32_t far = std::max(std::abs(dx), std::abs(dy));
+                if (far < distance && forest_or_river(vx + dx, vy + dy)) {
+                    distance = far;
+                }
+            }
+        }
+        if (distance > 2) {
+            return;
+        }
+        const std::uint32_t step = flower_step(table.season, layers.season_progress, wx, wy);
+        const bool thin = distance == 2;
+        // The few flowers of a thin picture come and go together.
+        if (step == 0 || (thin && 2 * step < kFlowerSteps)) {
+            return;
+        }
+        const std::uint32_t picture = FlowerTable::picture(wx, wy, step, thin);
+        if (table.drawn[picture]) {
+            const FlowerOffset& at = table.offsets[picture];
+            commands.push_back(DrawCommand{table.first + picture, meadow.x + at.x, meadow.y + at.y});
+        }
+    };
     for (std::int32_t d = d_begin; d <= d_end; ++d) {
         const std::int32_t row_bottom = d * half_h + th - 1;
         const auto [vx_lo, vx_hi] = row_tiles(d);
@@ -1656,6 +1714,16 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                 }
                 const TileSprites drawn = drawer.tile(wx, wy, wc, sx, row_bottom, high_pass);
                 commands.insert(commands.end(), drawn.parts.begin(), drawn.parts.begin() + drawn.count);
+                bool flowered = false;
+                if (flowering && !high_pass && drawn.count != 0 && cell != nullptr && !cell->empty() &&
+                    !snow_free(world, world.islands()[wc.island])) {
+                    const assets::BuildingType* ground = buildings.by_sprite(cell->sprite);
+                    if (ground != nullptr && flowers_grow_on(*ground)) {
+                        const std::size_t before = commands.size();
+                        add_flowers(vx, vy, wx, wy, drawn.parts[drawn.count - 1U]);
+                        flowered = commands.size() > before;
+                    }
+                }
                 if (const sim::MapCell* ghost = layers.ghost_cells != nullptr && map != nullptr && !hidden
                                                     ? layers.ghost_cells->find(wx, wy)
                                                     : nullptr) {
@@ -1743,8 +1811,21 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                         }
                     }
                 }
+                if (flowered) {
+                    const auto at =
+                        std::find_if(commands.begin() + static_cast<std::ptrdiff_t>(first), commands.end(),
+                                     [&](const DrawCommand& c) {
+                                         return c.sprite - layers.flowers->first < layers.flowers->offsets.size();
+                                     });
+                    if (at != commands.end()) {  // else hidden by the veil
+                        flowers.push_back(*at);
+                        commands.erase(at);
+                    }
+                }
             }
             if (!high_pass) {
+                commands.insert(commands.end(), flowers.begin(), flowers.end());
+                flowers.clear();
                 commands.insert(commands.end(), overlays.begin(), overlays.end());
                 overlays.clear();
             }

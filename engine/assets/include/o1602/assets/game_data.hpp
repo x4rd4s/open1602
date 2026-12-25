@@ -493,6 +493,11 @@ inline constexpr std::uint32_t kSheepFarm = 21515;
 inline constexpr std::uint32_t kBigOreMountain = 21108;  ///< IDFELS+7: the mountain a volcano is
 inline constexpr std::uint32_t kRuin = 22601;            ///< IDRUINE: the first ruin record
 inline constexpr std::uint32_t kMeadow = 22722;          ///< IDWEIDE+21: what demolished forest becomes
+/// Whether `id` is one of the original's green meadows (not the dry land 22707 and 22708, nor the
+/// stony 22749 and 22750).
+[[nodiscard]] constexpr bool is_green_meadow(std::uint32_t id) noexcept {
+    return (id >= 22701 && id <= 22706) || (id >= 22721 && id <= 22748) || id == 22751 || id == 22752;
+}
 /// A ground record and the Randwachs (percent) Open1602 gives it.
 struct GroundGrowth {
     std::uint32_t id = 0;

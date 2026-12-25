@@ -389,6 +389,8 @@ int cmd_render_world(const Args& args) {
     layers.unit_tint = &graphics->unit_tint;
     layers.south = graphics->south;
     layers.docked_mouths = &graphics->docked_mouths;
+    layers.flowers = &graphics->flowers;
+    layers.season_progress = static_cast<float>(season_change.value_or(100)) / 100.0F;
     std::vector<render::DrawCommand> commands;
     render::build_world_draw_list(*world, *buildings, clock, view, viewport, layers, commands);
     std::vector<render::DrawCommand> scratch;

@@ -22,6 +22,7 @@
 #include "o1602/render/banner.hpp"
 #include "o1602/render/dither.hpp"
 #include "o1602/render/docked_mouths.hpp"
+#include "o1602/render/flowers.hpp"
 #include "o1602/render/island_renderer.hpp"
 #include "o1602/render/map_veil.hpp"
 #include "o1602/render/seasons.hpp"
@@ -450,6 +451,10 @@ struct WorldLayers {
     SouthTerrain south;
     /// The river mouths' pictures for a dock behind them (WorldGraphics::docked_mouths).
     const DockedMouthTable* docked_mouths = nullptr;
+    /// The flowers on the northern islands' meadows (WorldGraphics::flowers) and how far their season
+    /// has replaced the last one (season_progress).
+    const FlowerTable* flowers = nullptr;
+    float season_progress = 1.0F;
     /// Flags, smoke and status icons of buildings (collect_building_figures). Smoke and icons need
     /// the atlas bases of their sheets (`sheet_base`) and follow the buildings' production state.
     const std::vector<BuildingFigure>* building_figures = nullptr;
@@ -498,7 +503,9 @@ struct DrawListScratch {
     std::vector<std::pair<std::uint64_t, TileMark>> marks;  ///< by island and tile
     std::vector<DrawCommand> marked;
     std::vector<DrawCommand> outline;
-    std::vector<std::int16_t> veil;  ///< the veil's brightness of the tiles drawn, -1 not worked out yet
+    std::vector<DrawCommand> flowers;
+    std::vector<std::int8_t> flower_ground;  ///< per tile of the veil's grid: forest or river, -1 not looked at yet
+    std::vector<std::int16_t> veil;          ///< the veil's brightness of the tiles drawn, -1 not worked out yet
 };
 
 /// Shadow and body of a land figure (exposed for tests). The original keeps every figure at
