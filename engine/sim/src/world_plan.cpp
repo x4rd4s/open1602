@@ -32,7 +32,7 @@ using templates::kClassHeight;
 using templates::kClassWidth;
 using templates::kTemplateCount;
 using templates::template_path;
-// A band of the map that allows both climates; an island whose climate is not decided yet.
+// An island whose climate is not decided yet.
 constexpr std::uint8_t kEither = climate::kCount;
 
 constexpr std::uint32_t kEdge = 20;              // the original's plans keep 20 tiles to the map edge
@@ -215,10 +215,11 @@ private:
         }
     }
     [[nodiscard]] bool fits(const Rect& r) const;
-    [[nodiscard]] std::uint8_t band(const Rect& r) const;
-    /// The climate of the half of the map `r` lies in; an island of the middle band takes it unless a
-    /// start needs the other.
+    /// The climate of the half of the map `r` lies in; an island takes it unless a start needs the other.
     [[nodiscard]] std::uint8_t half(const Rect& r) const;
+    /// How far the middle of `r` lies beyond the equator in the half of the other climate, in half
+    /// tiles; 0 or less in the half of `climate`.
+    [[nodiscard]] std::int32_t beyond_equator(const Rect& r, std::uint8_t climate) const;
     [[nodiscard]] std::uint8_t draw_size();
     /// Shapes::Own: whether islands get their own sizes; their sides as the landscape says.
     [[nodiscard]] bool free_sizes() const noexcept { return m_s.shapes == WorldSettings::Shapes::Own; }
@@ -244,10 +245,15 @@ private:
     void choose_volcanoes();
     bool place_near(const Point& start, Dims dims, std::uint32_t min_r, std::uint32_t max_r, bool home);
     void decide_climates();
-    /// An island of `climate` within reach of the start, where the band allows the climate.
-    /// `last_resort`, when nothing else gives the start that climate: in any band and direction,
-    /// and islands of their own shape also smaller than the landscape's sides allow.
-    bool place_for_climate(std::size_t start, std::uint8_t climate, bool last_resort = false);
+    /// A new island of `climate` within reach of the start, at most `overlap` half tiles beyond the equator.
+    bool place_for_climate(std::size_t start, std::uint8_t climate, std::int32_t overlap);
+    /// The same as near to the start as there is room, also out of its reach and smaller than the
+    /// landscape's sides allow; none if an island of `climate` is as near already. False if the
+    /// world has no island of `climate` then.
+    bool place_nearest_for_climate(std::size_t start, std::uint8_t climate, std::int32_t overlap);
+    /// The sides of a new island for a climate a start lacks.
+    [[nodiscard]] Dims climate_dims();
+    bool place_if_fits(const Point& centre, const Dims& dims, std::uint8_t climate, std::int32_t overlap);
     void choose_templates();
     [[nodiscard]] std::vector<std::size_t> in_reach(std::size_t start) const;
     WorldPlan finish();
@@ -372,21 +378,13 @@ std::optional<Dims> Planner::smaller(const Dims& d, bool any_size) const {
     return Dims{w, h, class_of(w, h)};
 }
 
-std::uint8_t Planner::band(const Rect& r) const {
-    // The original: the north is the top third of the map, the south the bottom third;
-    // in between either.
-    const auto cy = static_cast<std::uint32_t>(r.cy());
-    if (cy <= m_s.height / 3) {
-        return 0;
-    }
-    if (cy >= 2 * m_s.height / 3) {
-        return 1;
-    }
-    return 2;
-}
-
 std::uint8_t Planner::half(const Rect& r) const {
     return 2 * static_cast<std::uint32_t>(r.cy()) < m_s.height ? climate::kNorth : climate::kSouth;
+}
+
+std::int32_t Planner::beyond_equator(const Rect& r, std::uint8_t climate) const {
+    const std::int32_t south = 2 * r.cy() - static_cast<std::int32_t>(m_s.height);
+    return climate == climate::kNorth ? south + 1 : -south;
 }
 
 std::uint8_t Planner::draw_size() {
@@ -439,10 +437,10 @@ void Planner::place_starts() {
         return nearest;
     };
     if (n <= 4) {
-        // Up to four: on a flat ellipse around the centre, all in the middle band (both climates
+        // Up to four: on a flat ellipse around the centre, all near the equator (both climates
         // near), turned so that the nearest two are as far apart as possible.
         const std::int32_t rx = w * 36 / 100;
-        const std::int32_t ry = h * 16 / 100;  // all starts in the middle band, both climates near
+        const std::int32_t ry = h * 16 / 100;  // all starts near the equator
         std::vector<Point> best;
         std::int64_t best_distance = -1;
         for (std::int32_t offset = 0; offset < kAngles / n; ++offset) {
@@ -822,58 +820,87 @@ std::vector<std::size_t> Planner::in_reach(std::size_t start) const {
     return out;
 }
 
-bool Planner::place_for_climate(std::size_t start, std::uint8_t climate, bool last_resort) {
-    // An island near the start whose centre lies in a band that allows the climate: directions
-    // towards that band first (north up), from far to near, middle islands before small ones.
-    const Point& st = m_starts[start];
+bool Planner::place_if_fits(const Point& centre, const Dims& dims, std::uint8_t climate, std::int32_t overlap) {
+    const Rect rect{centre.x - dims.w / 2, centre.y - dims.h / 2, dims.w, dims.h};
+    if (beyond_equator(rect, climate) > overlap || !fits(rect)) {
+        return false;
+    }
+    Planned p;
+    p.rect = rect;
+    p.size = dims.size;
+    p.climate = climate;
+    p.own = free_sizes();
+    m_islands.push_back(p);
+    return true;
+}
+
+Dims Planner::climate_dims() {
+    return free_sizes()
+               ? own_dims(std::clamp<std::int32_t>(50, std::max<std::int32_t>(shapes::kMinSide, m_s.landscape.min_side),
+                                                   std::max<std::int32_t>(shapes::kMinSide, m_s.landscape.max_side)))
+               : class_dims(2);
+}
+
+bool Planner::place_for_climate(std::size_t start, std::uint8_t climate, std::int32_t overlap) {
+    // Directions towards the climate's half first (north up), from far to near, middle islands
+    // before small ones.
+    const Point st = m_starts[start];
     const std::int32_t toward = climate == climate::kNorth ? 48 : 16;  // 1/64 turns: up or down
-    const Dims first =
-        free_sizes()
-            ? own_dims(std::clamp<std::int32_t>(50, std::max<std::int32_t>(shapes::kMinSide, m_s.landscape.min_side),
-                                                std::max<std::int32_t>(shapes::kMinSide, m_s.landscape.max_side)))
-            : class_dims(2);
-    for (std::optional<Dims> dims = first; dims; dims = smaller(*dims, last_resort)) {
-        const std::int32_t cw = dims->w;
-        const std::int32_t ch = dims->h;
+    for (std::optional<Dims> dims = climate_dims(); dims; dims = smaller(*dims)) {
         for (auto r = static_cast<std::int32_t>(m_reach * 95 / 100); r >= static_cast<std::int32_t>(m_reach * 25 / 100);
              r -= 3) {
-            // The half towards the band; as a last resort all around.
-            for (std::int32_t step = 0; step <= (last_resort ? kAngles - 1 : 32); ++step) {
+            for (std::int32_t step = 0; step <= kAngles / 2; ++step) {
                 const std::int32_t a = toward + ((step % 2 == 0) ? step / 2 : -(step + 1) / 2);
-                const std::int32_t cx = st.x + r * cosine(a) / 10000;
-                const std::int32_t cy = st.y + r * sine(a) / 10000;
-                const Rect rect{cx - cw / 2, cy - ch / 2, cw, ch};
-                const std::uint8_t b = band(rect);
-                if ((b != kEither && b != climate && !last_resort) || !fits(rect)) {
-                    continue;
+                if (place_if_fits(Point{st.x + r * cosine(a) / 10000, st.y + r * sine(a) / 10000}, *dims, climate,
+                                  overlap)) {
+                    return true;
                 }
-                Planned p;
-                p.rect = rect;
-                p.size = dims->size;
-                p.climate = climate;
-                p.own = free_sizes();
-                m_islands.push_back(p);
-                return true;
             }
         }
     }
     return false;
 }
 
+bool Planner::place_nearest_for_climate(std::size_t start, std::uint8_t climate, std::int32_t overlap) {
+    const Point st = m_starts[start];
+    std::int64_t nearest = std::int64_t{m_s.width} * m_s.width + std::int64_t{m_s.height} * m_s.height;
+    bool found = false;
+    for (const Planned& p : m_islands) {
+        if (p.climate == climate) {
+            nearest = std::min(nearest, distance2(p.rect.cx(), p.rect.cy(), st.x, st.y));
+            found = true;
+        }
+    }
+    const std::int32_t toward = climate == climate::kNorth ? 48 : 16;
+    const Dims first = climate_dims();
+    for (auto r = static_cast<std::int32_t>(m_reach * 25 / 100); std::int64_t{r} * r < nearest; r += 3) {
+        for (std::int32_t step = 0; step < kAngles; ++step) {
+            const std::int32_t a = toward + ((step % 2 == 0) ? step / 2 : -(step + 1) / 2);
+            const Point centre{st.x + r * cosine(a) / 10000, st.y + r * sine(a) / 10000};
+            for (std::optional<Dims> dims = first; dims; dims = smaller(*dims, true)) {
+                if (place_if_fits(centre, *dims, climate, overlap)) {
+                    return true;
+                }
+            }
+        }
+    }
+    return found;
+}
+
 void Planner::decide_climates() {
-    std::vector<bool> free(m_islands.size());
-    for (std::size_t i = 0; i < m_islands.size(); ++i) {
-        free[i] = band(m_islands[i].rect) == kEither;
-        m_islands[i].climate = half(m_islands[i].rect);
+    for (Planned& p : m_islands) {
+        p.climate = half(p.rect);
     }
     if (m_s.starts == WorldSettings::Starts::Together) {
         return;
     }
-    // Every start needs both climates within reach: the six crops grow three in each. A free
-    // island near the start changes its climate if no other start then lacks it (the home island
-    // last); failing that, one more island goes where its band allows the climate. A second
-    // northern island is wished for (sugar and wine never share an island in the original's
-    // passes), but only by changing climates.
+    // Every start needs both climates: the six crops grow three in each. An island near the start
+    // changes its climate if no other start then lacks it (the home island last), or one more
+    // island goes there. North and south overlap at the equator for that, no further than the start
+    // needs and at most over the middle third of the map, where the original too has both; a start
+    // still too far away gets the nearest island there is room for. A second northern island is
+    // wished for (sugar and wine never share an island in the original's passes), but only by
+    // changing climates and with half the overlap.
     std::array<std::uint32_t, 2> kNeeded = {1, 1};
     const auto count = [&](std::size_t s, std::uint8_t climate, std::optional<std::size_t> without) {
         std::uint32_t n = 0;
@@ -892,66 +919,43 @@ void Planner::decide_climates() {
         }
         return true;
     };
+    // The nearest to the equator of the islands near start `s` that may take `climate`, homes last.
+    const auto flip = [&](std::size_t s, std::uint8_t climate, std::int32_t overlap) {
+        std::optional<std::size_t> best;
+        const auto rank = [&](std::size_t i) {
+            return std::pair{m_islands[i].home, beyond_equator(m_islands[i].rect, climate)};
+        };
+        for (const std::size_t i : in_reach(s)) {
+            if (m_islands[i].climate != climate && beyond_equator(m_islands[i].rect, climate) <= overlap &&
+                may_flip(i) && (!best || rank(i) < rank(*best))) {
+                best = i;
+            }
+        }
+        if (best) {
+            m_islands[*best].climate = climate;
+        }
+        return best.has_value();
+    };
+    const auto most = static_cast<std::int32_t>(m_s.height / 3);  // half tiles: a sixth of the height
+    constexpr std::int32_t kSteps = 4;
     for (std::size_t s = 0; s < m_starts.size(); ++s) {
         for (std::uint8_t climate = 0; climate < climate::kCount; ++climate) {
-            while (count(s, climate, std::nullopt) < kNeeded[climate]) {
-                std::optional<std::size_t> flip;
-                for (const std::size_t i : in_reach(s)) {
-                    if (!free[i] || m_islands[i].climate == climate || !may_flip(i)) {
-                        continue;
-                    }
-                    if (!flip || (m_islands[*flip].home && !m_islands[i].home) ||
-                        (m_islands[*flip].home == m_islands[i].home && m_islands[i].size > m_islands[*flip].size)) {
-                        flip = i;
-                    }
-                }
-                if (flip) {
-                    m_islands[*flip].climate = climate;
-                    continue;
-                }
-                if (!place_for_climate(s, climate)) {
-                    // No room either: an island of the other band takes the climate after all.
-                    std::optional<std::size_t> any;
-                    for (const std::size_t i : in_reach(s)) {
-                        if (m_islands[i].climate != climate && may_flip(i) && (!any || m_islands[*any].home)) {
-                            any = i;
-                        }
-                    }
-                    if (any) {
-                        m_islands[*any].climate = climate;
-                        continue;
-                    }
-                    // On a large map the band may lie beyond reach, and large islands of their own
-                    // shape may leave no room near the start: a new island outside the band, a
-                    // smaller one if need be, rather than half the crops out of reach.
-                    if (place_for_climate(s, climate, true)) {
-                        free.push_back(band(m_islands.back().rect) == kEither);
-                        continue;
-                    }
-                    break;  // told below, unless an island for a later start gives it the climate
-                }
-                free.push_back(band(m_islands.back().rect) == kEither);
+            // An island there is already rather than one more: the world keeps the land asked for.
+            bool has = count(s, climate, std::nullopt) >= kNeeded[climate] || flip(s, climate, most / 2);
+            for (std::int32_t k = 0; k <= kSteps && !has; ++k) {
+                const std::int32_t overlap = most * k / kSteps;
+                has = flip(s, climate, overlap) || place_for_climate(s, climate, overlap);
+            }
+            if (!has && !place_nearest_for_climate(s, climate, most)) {
+                warn("no room for an island of the " + std::string(climate == climate::kNorth ? "north" : "south") +
+                     " for start " + std::to_string(s));
             }
         }
     }
     kNeeded = {2, 1};
     for (std::size_t s = 0; s < m_starts.size(); ++s) {
-        if (count(s, climate::kNorth, std::nullopt) >= 2) {
-            continue;
-        }
-        for (const std::size_t i : in_reach(s)) {
-            if (free[i] && m_islands[i].climate == climate::kSouth && may_flip(i)) {
-                m_islands[i].climate = climate::kNorth;
-                break;
-            }
-        }
-    }
-    for (std::size_t s = 0; s < m_starts.size(); ++s) {
-        for (std::uint8_t climate = 0; climate < climate::kCount; ++climate) {
-            if (count(s, climate, std::nullopt) == 0) {
-                warn("start " + std::to_string(s) + " has no island of the " +
-                     (climate == climate::kNorth ? "north" : "south") + " within reach");
-            }
+        if (count(s, climate::kNorth, std::nullopt) < kNeeded[climate::kNorth]) {
+            flip(s, climate::kNorth, most / 2);
         }
     }
 }

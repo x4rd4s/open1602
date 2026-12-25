@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <map>
 #include <set>
 #include <tuple>
@@ -57,6 +58,40 @@ Box box(const assets::ScenarioPlan::Island& i) {
     return Box{i.x, i.y, kWidth[i.size], kHeight[i.size]};
 }
 
+/// Shapes::Own: an island's rectangle, of its own sides or its template's class.
+Box own_box(const sim::WorldPlan& p, const assets::ScenarioPlan::Island& i) {
+    for (const auto& o : p.own_islands) {
+        if (o.number == i.number) {
+            return Box{i.x, i.y, o.width, o.height};
+        }
+    }
+    return box(i);
+}
+
+/// Both climates near a start: within its reach, or as near as the overlap of north and south at the
+/// equator (a sixth of the height to either side) allows, with some room for finding a place.
+template <class BoxOf>
+void check_climates(const sim::WorldPlan& p, const sim::StartArea& st, BoxOf box_of) {
+    std::array<double, 2> nearest{1e9, 1e9};
+    for (const auto& i : p.plan.islands) {
+        const Box r = box_of(i);
+        const double d =
+            std::hypot(static_cast<double>(r.x + r.w / 2 - st.x), static_cast<double>(r.y + r.h / 2 - st.y));
+        nearest[i.climate] = std::min(nearest[i.climate], d);
+    }
+    const double to_equator = static_cast<double>(p.height) / 2 - st.y;  // above 0: a start in the north
+    const double band = std::abs(to_equator) - static_cast<double>(p.height) / 6;
+    const std::size_t other = to_equator > 0 ? 1 : 0;
+    CHECK(nearest[1 - other] <= st.reach);
+    CHECK(nearest[other] <= std::max<double>(st.reach, band + st.reach));
+}
+
+/// How far an island lies beyond the equator in the half of the other climate, in tiles.
+double beyond_equator(const sim::WorldPlan& p, const assets::ScenarioPlan::Island& i, const Box& b) {
+    const double south = static_cast<double>(b.y + b.h / 2) - static_cast<double>(p.height) / 2;
+    return i.climate == assets::climate::kNorth ? south : -south;
+}
+
 /// Checks every rule of a plan; returns the number of islands.
 std::size_t check_plan(const sim::WorldPlan& p, const sim::WorldSettings& s) {
     CHECK(p.width == s.width);
@@ -99,17 +134,7 @@ std::size_t check_plan(const sim::WorldPlan& p, const sim::WorldSettings& s) {
             const auto& home = islands[st.home_island];
             CHECK((home.flags & sim::kPlanNoVillage) != 0);
             CHECK(home.size >= 2);
-            std::array<int, 2> climates{};
-            for (const auto& i : islands) {
-                const Box r = box(i);
-                const std::int64_t dx = r.x + r.w / 2 - st.x;
-                const std::int64_t dy = r.y + r.h / 2 - st.y;
-                if (dx * dx + dy * dy <= std::int64_t{st.reach} * st.reach) {
-                    ++climates[i.climate];
-                }
-            }
-            CHECK(climates[0] >= 1);  // both climates within reach of every start
-            CHECK(climates[1] >= 1);
+            check_climates(p, st, box);
         }
     }
     return islands.size();
@@ -184,6 +209,37 @@ TEST_CASE("world plan: the equator parts north and south, but for the islands a 
         }
     }
     CHECK(wrong * 100 < islands * 22);  // drawn at random it was a quarter
+}
+
+TEST_CASE("world plan: north and south overlap only near the equator, on any map") {
+    struct Case {
+        std::uint32_t w, h;
+        std::uint8_t players;
+    };
+    for (const Case c :
+         {Case{500, 350, 4}, Case{866, 606, 12}, Case{1000, 700, 12}, Case{2000, 1400, 12}, Case{4000, 4000, 12}}) {
+        for (const auto shapes : {sim::WorldSettings::Shapes::Templates, sim::WorldSettings::Shapes::Own}) {
+            for (std::uint64_t seed = 1; seed <= 5; ++seed) {
+                sim::WorldSettings s;
+                s.width = c.w;
+                s.height = c.h;
+                s.players = c.players;
+                s.shapes = shapes;
+                s.seed = seed;
+                auto p = sim::plan_world(s, templates());
+                REQUIRE(p.ok());
+                const auto box_of = [&](const auto& i) {
+                    return shapes == sim::WorldSettings::Shapes::Own ? own_box(*p, i) : box(i);
+                };
+                for (const auto& i : p->plan.islands) {
+                    CHECK(beyond_equator(*p, i, box_of(i)) * 6 <= s.height);
+                }
+                for (const sim::StartArea& st : p->starts) {
+                    check_climates(*p, st, box_of);
+                }
+            }
+        }
+    }
 }
 
 TEST_CASE("world plan: any size from 200 to 4000 tiles and up to sim::kMaxPlayers players") {
@@ -429,20 +485,6 @@ TEST_CASE("world plan: a fixed number of gold islands replaces the level's gold"
     CHECK(fixed->plan.islands.size() == by_level->plan.islands.size());
 }
 
-namespace {
-
-/// Shapes::Own: an island's rectangle, of its own sides or its template's class.
-Box own_box(const sim::WorldPlan& p, const assets::ScenarioPlan::Island& i) {
-    for (const auto& o : p.own_islands) {
-        if (o.number == i.number) {
-            return Box{i.x, i.y, o.width, o.height};
-        }
-    }
-    return box(i);
-}
-
-}  // namespace
-
 TEST_CASE("world plan: islands of their own size cover the land asked for, within the sides asked for") {
     using Landscape = sim::WorldSettings::Landscape;
     for (const std::uint8_t land : std::array<std::uint8_t, 3>{10, 25, 45}) {
@@ -540,9 +582,9 @@ TEST_CASE("world plan: islands of their own size: the same seed the same plan, f
     CHECK(giants * 4 <= a->own_islands.size());
 }
 
-TEST_CASE("world plan: large islands on a large map still leave every start both climates within reach") {
-    // Starts far from the band of a climate, and islands too large for room near the start: a
-    // smaller island of that climate goes near it, outside the band if need be.
+TEST_CASE("world plan: large islands on a large map still leave every start both climates near") {
+    // Starts far from the other climate, and islands too large for room near the start: a smaller
+    // island of that climate goes as near as the overlap at the equator allows.
     for (const std::uint64_t seed : {2U, 3U, 4U, 6U, 7U}) {
         sim::WorldSettings s = sim::settings_for_players(8);
         s.width = 4000;
@@ -557,17 +599,7 @@ TEST_CASE("world plan: large islands on a large map still leave every start both
         REQUIRE(plan.ok());
         CHECK(warnings.empty());
         for (const sim::StartArea& st : plan->starts) {
-            std::array<int, 2> climates{};
-            for (const auto& i : plan->plan.islands) {
-                const Box r = own_box(*plan, i);
-                const std::int64_t dx = r.x + r.w / 2 - st.x;
-                const std::int64_t dy = r.y + r.h / 2 - st.y;
-                if (dx * dx + dy * dy <= std::int64_t{st.reach} * st.reach) {
-                    ++climates[i.climate];
-                }
-            }
-            CHECK(climates[0] >= 1);
-            CHECK(climates[1] >= 1);
+            check_climates(*plan, st, [&](const auto& island) { return own_box(*plan, island); });
         }
     }
 }
