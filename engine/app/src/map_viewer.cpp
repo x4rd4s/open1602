@@ -1772,8 +1772,11 @@ void MapViewer::render() {
                 if (const auto order = m_tool.build_order(m_state->world, m_local_player, *spot)) {
                     // Blueprints are placed as the buildings would be, without paying.
                     const bool blueprint = m_tool.blueprint() && !order->ship;
-                    const sim::BuildPlan plan = blueprint ? sim::plan_blueprints(m_state->world, m_buildings, *order)
-                                                          : sim::plan_build(m_state->world, m_buildings, *order);
+                    const sim::BuildPlan plan = [&] {
+                        const SeenGround seen(m_state->world, m_state->simulation.vision(), m_local_player, *order);
+                        return blueprint ? sim::plan_blueprints(m_state->world, m_buildings, *order)
+                                         : sim::plan_build(m_state->world, m_buildings, *order);
+                    }();
                     m_pending_bill = plan.shown;
                     if (plan.city != sim::MapCell::kNoCity) {
                         m_pending_city.emplace(order->island, plan.city);
@@ -5098,7 +5101,11 @@ void MapViewer::preview_move(const BuildTool::Spot& spot,
     }
     const sim::Rules& rules = m_state->simulation.rules();
     const bool pay = rules.moving == sim::Moving::Rebuild;
-    const sim::BuildPlan plan = sim::plan_move(world, m_buildings, *order, pay);
+    const sim::BuildPlan plan = [&] {
+        const SeenGround seen(world, m_state->simulation.vision(), m_local_player,
+                              sim::move_build_order(piece, *order));
+        return sim::plan_move(world, m_buildings, *order, pay);
+    }();
     if (plan.items.size() != 1 || plan.items[0].type == nullptr) {
         return;
     }
