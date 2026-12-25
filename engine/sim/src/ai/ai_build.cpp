@@ -2531,7 +2531,7 @@ void Engine::kontor_restore(AiPlayer& p) {
     // Kontor I, because it compares the intact Ids).
     City* c = current_city(p);
     CityPlan* r = current_plan(p);
-    if (c == nullptr || r == nullptr || !c->warehouse_x || !c->warehouse_y || p.score <= 1) {
+    if (c == nullptr || r == nullptr || !c->warehouse_x || !c->warehouse_y || (p.score <= 1 && !restores_kontor(p))) {
         return;
     }
     const Tile t = tile(p.island, *c->warehouse_x, *c->warehouse_y);

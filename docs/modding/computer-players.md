@@ -974,6 +974,10 @@ Only the original's computers (`classic_ai`, computer opponents "as in the origi
 from nowhere. Improved computers live from their taxes and trade, as a player does: no steady money,
 no founding money or bricks, no subsidy, droughts as long as on a player's island, and no small
 veins of ore kept for them.
+An improved computer whose Kontor was razed buys the wood and tools for a new one at the ruin, which
+still trades a little, and builds it again at any stage. The original's computer gets the goods as
+gifts and builds it again only from its second stage on.
+
 So that a player can still sell to their Kontors, an improved computer keeps 1000 gold that the
 free trader and its own ships' purchases do not touch; a player's ship selling to its Kontor is paid
 from all of its gold.

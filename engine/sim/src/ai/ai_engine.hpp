@@ -1231,6 +1231,16 @@ private:
     /// Open1602 (p48): opens the doctor again while a house the plague can break out in lacks one.
     void doctor_gaps(AiPlayer& p, const City& c, CityPlan& r);
     void buy_settings(AiPlayer& p, City& c, CityPlan& r);
+    struct Want {
+        std::uint8_t ware;
+        std::uint32_t limit;
+    };
+    /// The goods a razed Kontor needs to be built again, on its trade list.
+    void buy_for_kontor(AiPlayer& p, const City& c);
+    /// The trade list buys `wanted` and nothing else.
+    void set_buying(AiPlayer& p, const City& c, std::span<const Want> wanted);
+    /// Whether the computer builds a razed Kontor again at any stage, with goods it buys.
+    [[nodiscard]] bool restores_kontor(const AiPlayer& p) const;
     void sell_settings(AiPlayer& p, City& c, CityPlan& r);
     void production_switches(AiPlayer& p, City& c);
     /// Deep in debt: tears down the city's producers of wares none of the computer's cities needs.

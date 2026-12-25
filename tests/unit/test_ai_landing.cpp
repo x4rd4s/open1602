@@ -46,8 +46,9 @@ constexpr std::uint16_t kShipFigure = 21;
 constexpr sim::PlayerId kHuman = 0;
 constexpr sim::PlayerId kComputer = 1;
 
-/// `food`: the global Nahrung (what an inhabitant eats), none without.
-assets::BuildingTable make_buildings(const std::string& food = "") {
+/// `food`: the global Nahrung (what an inhabitant eats), none without. With `kontor_cost` a Kontor
+/// takes wood and tools, and a razed one still trades, as in the game data.
+assets::BuildingTable make_buildings(const std::string& food = "", bool kontor_cost = false) {
     const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}, {"BGRUPPE", 5}};
     const auto doc = assets::cod::parse(
         (food.empty() ? std::string() : "Nahrung: " + food + "\n") +
@@ -58,7 +59,8 @@ assets::BuildingTable make_buildings(const std::string& food = "") {
             "  @Nummer: +1\n  Id: 20501\n  Kind: 23\n  Gfx: 2\n  Size: 1, 1\n  Wegspeed: 145, 120, 170, 100\n"
             "  @Nummer: +1\n  Id: 22101\n  Kind: 35\n  Gfx: 30\n  Size: 2, 3\n  Maxenergy: 20\n  NoShotFlg: 1\n"
             "  KreuzBase: 15\n  Ausbauflg: 1\n  Ruinenr: 255\n"
-            "  Objekt: HAUS_PRODTYP\n    Kind: 8\n    Radius: 14\n  EndObj\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 8\n    Radius: 14\n  EndObj\n" +
+            (kontor_cost ? "  Objekt: HAUS_BAUKOST\n    Werkzeug: 3\n    Holz: 6\n  EndObj\n" : "") +
             "  @Nummer: +1\n  Id: 20809\n  Kind: 14\n  Gfx: 40\n  Size: 4, 3\n  Maxenergy: 20\n  NoShotFlg: 1\n"
             "  Ruinenr: 255\n"
             "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 16\n  EndObj\n"
@@ -75,7 +77,10 @@ assets::BuildingTable make_buildings(const std::string& food = "") {
             "  Objekt: HAUS_PRODTYP\n    Kind: 15\n    Maxware: 3\n    Prodmenge: 2\n  EndObj\n"
             "  @Nummer: +1\n  Id: 21073\n  Kind: 30\n  Gfx: 120\n  Size: 1, 1\n  Wegspeed: 145, 120, 170, 100\n"
             "  @Nummer: +1\n  Id: 22121\n  Kind: 35\n  Gfx: 130\n  Size: 2, 3\n  Destroyflg: 1\n  NoShotFlg: 1\n"
-            "  KreuzBase: 15\n"
+            "  KreuzBase: 15\n" +
+            (kontor_cost ? "  Objekt: HAUS_PRODTYP\n    Kind: 8\n    Maxlager: 20\n    Maxware: 1, 3\n    Radius: 14\n"
+                           "  EndObj\n"
+                         : "") +
             "EndObj\n",
         types);
     auto table = assets::BuildingTable::from_cod(doc);
@@ -3411,4 +3416,35 @@ TEST_CASE("ai ships: a ship held in port waits its full number of logistics pass
             CHECK((pass == 15 || (b.a.world.ship(own)->order.empty() && !b.a.world.ship(own)->route.active)));
         }
     }
+}
+
+TEST_CASE("ai: an improved computer buys the wood and tools for a razed Kontor and builds it again (issue 1038)") {
+    // A raid razed its Kontor and markets and left. The city had no tools and bought none, whatever
+    // gold it had, and a computer below its second stage never built the Kontor again.
+    Coast a;
+    a.buildings = make_buildings("", true);
+    a.build(kKontor, 27, 14, kComputer, 0);
+    for (std::int32_t k = 0; k < 4; ++k) {
+        a.build(kHouse, 12 + 3 * k, 20, kComputer, 0);
+    }
+    REQUIRE(a.world.island(0).map.place(*a.buildings.by_id(kKontorDestroyed), 27, 14, 0, 0, kComputer, 0).ok());
+    const auto& m = a.buildings.materials();
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    run(s, 60'000);
+    sim::City* city = a.world.city(0, 0);
+    REQUIRE(city != nullptr);
+    for (const std::uint8_t ware : {m.wood, m.tools}) {
+        const sim::City::Trade* t = city->trade_of(ware);
+        REQUIRE(t != nullptr);
+        CHECK(t->buy);
+        CHECK(t->limit > 0);
+    }
+    const auto razed = [&] { return a.buildings.by_sprite(a.world.islands()[0].map.top(27, 14).sprite)->destroyed; };
+    CHECK(razed());
+    // A trader brought them.
+    city->ensure_ware(std::max(m.wood, m.tools));
+    city->goods[m.wood] = 7 * 32;
+    city->goods[m.tools] = 4 * 32;
+    run(s, 60'000);
+    CHECK(!razed());
 }
