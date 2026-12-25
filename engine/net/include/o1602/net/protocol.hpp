@@ -37,7 +37,9 @@ namespace o1602::net {
 /// 41: release 0.9.6: Rules::fire_over_at_towers, improved computers gathering a party before they
 /// storm a neighbour's towers, and their ships, carts, colonies and mines, which a build of 40 would
 /// play otherwise.
-inline constexpr std::uint16_t kProtocolVersion = 41;
+/// 42: release 0.9.7: improved computers buying what a razed Kontor needs and building it again,
+/// which a build of 41 would play otherwise.
+inline constexpr std::uint16_t kProtocolVersion = 42;
 
 /// The port Open1602 hosts on unless told otherwise (annokit::net::enet_listen).
 inline constexpr std::uint16_t kDefaultPort = 16020;
