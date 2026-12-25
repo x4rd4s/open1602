@@ -23,7 +23,8 @@ information fit in and the controls follow today's real-time strategy games (202
    first attacks it. The
    left-click controls of the original are a setting (below). The left button selects (click, box,
    Shift adds); Escape cancels and goes back one page. Dragging with the right or
-   middle button still scrolls the map.
+   middle button still scrolls the map; with the right button only once the mouse is 8 pixels (times
+   the display scale) from where it was pressed, so that a click with an unsteady hand stays a click.
 3. **Commands via the minimap:** a right-click on the minimap sends the selection there.
 4. **Command chains:** Shift + right-click appends a command to the unit's queue
    (waypoints). The queue belongs to the simulation (command with "append", deterministic,

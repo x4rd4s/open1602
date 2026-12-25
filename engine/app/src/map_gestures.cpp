@@ -2,7 +2,6 @@
 #include "map_gestures.hpp"
 
 #include <algorithm>
-#include <cmath>
 
 namespace o1602::app {
 
@@ -16,14 +15,17 @@ void LeftPress::move(double x, double y) {
 }
 
 bool MapDrag::move(double dx, double dy) {
-    if (m_dragging) {
-        m_distance += std::abs(dx) + std::abs(dy);
+    if (!m_dragging) {
+        return false;
     }
-    return m_dragging;
+    m_dx += dx;
+    m_dy += dy;
+    m_moved = m_moved || m_dx * m_dx + m_dy * m_dy >= m_tolerance * m_tolerance;
+    return m_moved;
 }
 
 bool MapDrag::held(std::uint32_t delta_ms, std::uint32_t hold_ms) noexcept {
-    if (!m_dragging || m_distance >= 4.0) {
+    if (!m_dragging || m_moved) {
         return false;
     }
     m_held += delta_ms;

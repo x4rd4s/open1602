@@ -787,6 +787,10 @@ void MapInput::scroll_with_pad(double x, double y, std::uint32_t delta_ms) {
     m_camera.scroll(x * distance, y * distance);
 }
 
+double MapInput::click_tolerance() const {
+    return MapDrag::kClickTolerance * static_cast<double>(m_window.display_scale());
+}
+
 bool MapInput::edge_scroll_paused() const noexcept {
     return m_hud != nullptr && (m_hud->modal() || m_hud->typing() || m_hud->menu_active());
 }
@@ -1472,10 +1476,11 @@ void MapInput::handle_event(const SDL_Event& event) {
                 const auto tile = tile_at_mouse();
                 m_right_stroke = tile && m_host.editor_stroke(tile, Host::Stroke::Begin, true);
                 if (!m_right_stroke) {
-                    m_drag.press();
+                    m_drag.press(click_tolerance());
                 }
             } else if (event.button.button == SDL_BUTTON_RIGHT || event.button.button == SDL_BUTTON_MIDDLE) {
-                m_drag.press();
+                // The middle button has no click to tell apart: the map follows it at once.
+                m_drag.press(event.button.button == SDL_BUTTON_RIGHT ? click_tolerance() : 0.0);
                 // Held still it opens the quick build menu (not with units selected: their orders).
                 m_right_hold = event.button.button == SDL_BUTTON_RIGHT && m_quick_build_hold && m_hud &&
                                m_units.empty() && !m_tool.dragging();
