@@ -2,6 +2,8 @@
 //
 // The window "Diplomatie: alle Spieler" over the map, Open1602's own: for every human and computer
 // still in the game the coats of arms of those it is at war with, allied with and trades with.
+// Wars with the pirates and the natives show too, as a skull and a native
+// on a shield.
 // Whoever is not named lives in peace with it. A player's row under the mouse is put into words at
 // the foot; a click on it opens the treaties with that player in the side panel. The window only
 // reads the world. It is drawn on the parchment of the window "Warenbilanz" (goods_window.hpp).

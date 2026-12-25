@@ -2010,6 +2010,15 @@ bool Engine::survey_tile(AiPlayer& p, const City& c, CityPlan& r, std::uint32_t 
             p.yard_y = static_cast<std::uint16_t>(y);
             return true;
         case prod::kMilitary:
+            // Open1602 (#1047): the list holds one island's castles, the home island's before
+            // another's; the original's mixes them under the island surveyed last.
+            if (!classic() && p.castle_island && *p.castle_island != p.island) {
+                if (!p.home_valid || p.home_island != p.island) {
+                    count(kSlotCastle);
+                    return true;
+                }
+                p.castles.clear();
+            }
             if (p.castles.size() < 3) {
                 CastleEntry e;
                 e.x = static_cast<std::uint16_t>(x);

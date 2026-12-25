@@ -146,6 +146,37 @@ TEST_CASE("diplomacy strip: a partner's wars") {
     CHECK(diplomacy::enemies(world, sim::kNoPlayer).empty());
 }
 
+TEST_CASE("diplomacy strip: wars with the pirates and the natives, while the world has any") {
+    ui::set_language("en");
+    sim::World world(64, 64);
+    world.set_players(twelve_players());
+    sim::Diplomacy& d = world.diplomacy();
+    d.resize(world.players().size());
+    for (const sim::PlayerId neutral : {sim::PlayerId{12}, sim::PlayerId{13}, sim::PlayerId{14}}) {
+        d.relation(3, neutral).peace = sim::Treaty::None;
+        d.relation(neutral, 3).peace = sim::Treaty::None;
+    }
+    // A game without pirates and villages: nobody to be at war with.
+    CHECK(diplomacy::enemies(world, 3).empty());
+    sim::City village;
+    village.owner = 14;
+    world.set_cities({village});
+    CHECK((diplomacy::enemies(world, 3) == std::vector<sim::PlayerId>{14}));
+    // Pirates without a nest, but at sea; the free trader's ship is no enemy to name.
+    for (const sim::PlayerId owner : {sim::PlayerId{12}, sim::PlayerId{13}}) {
+        sim::Ship ship;
+        ship.owner = owner;
+        world.add_ship(ship);
+    }
+    CHECK((diplomacy::enemies(world, 3) == std::vector<sim::PlayerId>{13, 14}));
+    CHECK(diplomacy::wars_text(world, 3) == "P3 is at war with Pirates, Natives");
+    // Another player, from the start at war with the pirates alone, until it has peace.
+    CHECK((diplomacy::enemies(world, 4) == std::vector<sim::PlayerId>{13}));
+    d.relation(4, 13).peace = sim::Treaty::Signed;
+    CHECK(diplomacy::enemies(world, 4).empty());
+    CHECK(diplomacy::partners(world, 3).size() == 11);  // they get no treaties window
+}
+
 TEST_CASE("diplomacy strip: the status bar names who offers what") {
     ui::set_language("en");
     CHECK(diplomacy::offer_text({3, true, false}, "Bertram") == "Bertram offers you a trade treaty");
