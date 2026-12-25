@@ -19,6 +19,9 @@ namespace o1602::ui {
 void begin_pointer_targets(std::int32_t screen_x, std::int32_t screen_y) noexcept;
 /// A clickable part `rect` of a window that sees the mouse at (x, y), both in its region's pixels.
 void add_pointer_target(std::int32_t x, std::int32_t y, const Rect& rect);
+/// Something lies over `rect` of the screen: targets added after this with their middle there are
+/// left out, until the next begin_pointer_targets().
+void cover_pointer_targets(const Rect& rect) noexcept;
 /// The targets since the last begin_pointer_targets(), each once.
 [[nodiscard]] const std::vector<Rect>& pointer_targets() noexcept;
 

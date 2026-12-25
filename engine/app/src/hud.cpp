@@ -1924,6 +1924,7 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
         if (r.contains(x, y)) {
             return std::nullopt;
         }
+        ui::cover_pointer_targets(r);
     }
     if (m_display_open && !m_end_active && !multiplayer_open() && !m_question && !m_help && keys_open()) {
         const ui::Rect r = keys_rect();

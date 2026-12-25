@@ -40,6 +40,13 @@ using TileElevation = std::function<std::int32_t(TilePos)>;
 /// the map.
 [[nodiscard]] std::optional<TilePos> world_ground_tile_at(const WorldView& view, double px, double py,
                                                           std::int32_t max_elevation, const TileElevation& elevation);
+/// World pixel of the middle, as it is drawn, of the next tile from `from` one step to the right
+/// (`right`) or left and down (`down`) or up the screen. A tile that raised land in front hides is
+/// passed over: no point shows it. Nothing at the map's edge.
+[[nodiscard]] std::optional<std::pair<double, double>> next_tile_in_sight(const WorldView& view, TilePos from,
+                                                                          bool right, bool down,
+                                                                          std::int32_t max_elevation,
+                                                                          const TileElevation& elevation);
 /// The same point in world tiles as fractions (tile (x, y) covers x..x+1, y..y+1), also outside
 /// the map: for the frame of the visible part on the minimap.
 [[nodiscard]] std::pair<double, double> world_point_at(const WorldView& view, double px, double py);

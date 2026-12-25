@@ -813,9 +813,6 @@ std::optional<std::pair<double, double>> MapInput::pad_tile_step(PadDirection di
     if (window_takes_input()) {
         return std::nullopt;
     }
-    const auto tile_at_point = [&](double x, double y) {
-        return m_camera.ground_tile_at_screen(x, y, [&](render::TilePos t) { return tool_elevation(t); });
-    };
     const ui::Rect view =
         m_hud ? m_hud->game_view() : ui::Rect{0, 0, m_camera.screen_width(), m_camera.screen_height()};
     const auto mx = static_cast<std::int32_t>(m_mouse_x);
@@ -823,50 +820,34 @@ std::optional<std::pair<double, double>> MapInput::pad_tile_step(PadDirection di
     if (!view.contains(mx, my) || (m_hud && m_hud->covers(mx, my))) {
         return std::pair{view.x + view.w / 2.0, view.y + view.h / 2.0};  // from the panel back over the map
     }
-    const auto from = tile_at_point(m_mouse_x, m_mouse_y);
+    const auto elevation = [&](render::TilePos t) { return tool_elevation(t); };
+    const auto from = m_camera.ground_tile_at_screen(m_mouse_x, m_mouse_y, elevation);
     if (!from) {
         return std::nullopt;
     }
     const render::WorldView& v = m_camera.view();
-    const double half_w = render::tile_width(v.zoom) / 2.0;
-    const double half_h = render::tile_height(v.zoom) / 2.0;
-    const double dx = direction == PadDirection::Up || direction == PadDirection::Right ? half_w : -half_w;
-    const double dy = direction == PadDirection::Down || direction == PadDirection::Right ? half_h : -half_h;
-    const auto to_screen = [&](double px, double py) {
-        double ox = 0.0;
-        double oy = 0.0;
-        m_camera.screen_origin(ox, oy);
-        return std::pair{px * m_camera.scale() - ox, py * m_camera.scale() - oy};
-    };
-    const auto [cx, cy] = render::world_pixel_of(v, from->x + 0.5, from->y + 0.5);
-    // At a coast the raised land in front hides the sea tile behind it: on to the first one in sight.
-    for (int n = 1; n <= 4; ++n) {
-        const double px = cx + n * dx;
-        const double flat = cy + n * dy;
-        const auto tile = render::world_tile_at(v, px, flat);
-        if (!tile) {
-            return std::nullopt;  // the map's edge
-        }
-        const double py = flat - tool_elevation(*tile);
-        std::pair<double, double> to = to_screen(px, py);
-        if (const auto seen = tile_at_point(to.first, to.second); n < 4 && seen && *seen == *from) {
-            continue;
-        }
-        // Two tiles of the map stay in sight around the pointer.
-        const double margin_x = std::min(4.0 * half_w * m_camera.scale(), view.w / 3.0);
-        const double margin_y = std::min(4.0 * half_h * m_camera.scale(), view.h / 3.0);
-        const double sx = to.first - std::clamp(to.first, view.x + margin_x, view.x + view.w - margin_x);
-        const double sy = to.second - std::clamp(to.second, view.y + margin_y, view.y + view.h - margin_y);
-        if (sx != 0.0 || sy != 0.0) {
-            m_camera.scroll(sx, sy);
-            to = to_screen(px, py);
-        }
-        if (!view.contains(static_cast<std::int32_t>(to.first), static_cast<std::int32_t>(to.second))) {
-            return std::nullopt;
-        }
-        return to;
+    const auto next =
+        render::next_tile_in_sight(v, *from, direction == PadDirection::Up || direction == PadDirection::Right,
+                                   direction == PadDirection::Down || direction == PadDirection::Right,
+                                   render::max_tile_elevation(v.zoom), elevation);
+    if (!next) {
+        return std::nullopt;  // the map's edge
     }
-    return std::nullopt;
+    std::pair<double, double> to;
+    m_camera.world_to_screen(next->first, next->second, to.first, to.second);
+    // Two tiles of the map stay in sight around the pointer.
+    const double margin_x = std::min(2.0 * render::tile_width(v.zoom) * m_camera.scale(), view.w / 3.0);
+    const double margin_y = std::min(2.0 * render::tile_height(v.zoom) * m_camera.scale(), view.h / 3.0);
+    const double sx = to.first - std::clamp(to.first, view.x + margin_x, view.x + view.w - margin_x);
+    const double sy = to.second - std::clamp(to.second, view.y + margin_y, view.y + view.h - margin_y);
+    if (sx != 0.0 || sy != 0.0) {
+        m_camera.scroll(sx, sy);
+        m_camera.world_to_screen(next->first, next->second, to.first, to.second);
+    }
+    if (!view.contains(static_cast<std::int32_t>(to.first), static_cast<std::int32_t>(to.second))) {
+        return std::nullopt;
+    }
+    return to;
 }
 
 void MapInput::pad_zoom(double notches) {

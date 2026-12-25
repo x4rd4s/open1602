@@ -195,6 +195,11 @@ TEST_CASE("gamepad: a form's buttons as targets on the screen, from the mouse's 
     CHECK((ui::pointer_targets()[0] == ui::Rect{320, 240, 60, 20}));
     ui::begin_pointer_targets(0, 0);
     CHECK(ui::pointer_targets().empty());
+    ui::cover_pointer_targets({0, 0, 100, 100});  // the keyboard on the screen, over a window's buttons
+    ui::add_pointer_target(0, 0, {10, 10, 40, 20});
+    ui::add_pointer_target(0, 0, {90, 10, 40, 20});
+    CHECK((ui::pointer_targets() == std::vector<ui::Rect>{{90, 10, 40, 20}}));
+    ui::begin_pointer_targets(0, 0);
 }
 
 TEST_CASE("gamepad: the D-pad keeps to its direction before it takes a button further aside") {

@@ -13,11 +13,16 @@ struct Targets {
     std::int32_t screen_y = 0;
     std::vector<Rect> rects;
     std::vector<PointerTab> tabs;
+    Rect covered;
 };
 
 Targets& targets() noexcept {
     static Targets t;
     return t;
+}
+
+bool hidden(const Targets& t, const Rect& on_screen) noexcept {
+    return t.covered.contains(on_screen.x + on_screen.w / 2, on_screen.y + on_screen.h / 2);
 }
 
 /// More than any window has; a runaway caller cannot grow the list without end.
@@ -35,15 +40,20 @@ void begin_pointer_targets(std::int32_t screen_x, std::int32_t screen_y) noexcep
     t.screen_y = screen_y;
     t.rects.clear();
     t.tabs.clear();
+    t.covered = Rect{};
 }
 
 void add_pointer_target(std::int32_t x, std::int32_t y, const Rect& rect) {
     Targets& t = targets();
     const Rect on_screen = to_screen(t, x, y, rect);
-    if (rect.w > 0 && rect.h > 0 && t.rects.size() < kMostTargets &&
+    if (rect.w > 0 && rect.h > 0 && t.rects.size() < kMostTargets && !hidden(t, on_screen) &&
         std::find(t.rects.begin(), t.rects.end(), on_screen) == t.rects.end()) {
         t.rects.push_back(on_screen);
     }
+}
+
+void cover_pointer_targets(const Rect& rect) noexcept {
+    targets().covered = rect;
 }
 
 const std::vector<Rect>& pointer_targets() noexcept {
@@ -58,7 +68,7 @@ void add_pointer_tab(std::int32_t x, std::int32_t y, const Rect& rect, bool sele
         std::find_if(t.tabs.begin(), t.tabs.end(), [&](const PointerTab& p) { return p.rect == on_screen; });
     if (known != t.tabs.end()) {
         known->selected = selected;
-    } else if (t.tabs.size() < kMostTargets) {
+    } else if (t.tabs.size() < kMostTargets && !hidden(t, on_screen)) {
         t.tabs.push_back(PointerTab{on_screen, selected});
     }
 }
