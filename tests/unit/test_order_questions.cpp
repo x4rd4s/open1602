@@ -110,6 +110,16 @@ TEST_CASE("order questions: breaking a signed peace asks, other diplomacy does n
     sim::DiplomacyOrder offer = breaking;
     offer.value = sim::Treaty::Offered;
     CHECK(!g.ask(offer).has_value());
+    // Soon after an alliance the question warns that the war breaks one's word; in the truce there is none.
+    const std::size_t plain = g.ask(breaking)->size();
+    g.world.set_time_ms(100 * 60'000);
+    g.world.diplomacy().relation(kMe, kOther).alliance_ended_ms = 90 * 60'000;
+    CHECK(mentions(g.ask(breaking), "Rot"));
+    CHECK(g.ask(breaking)->size() > plain);
+    g.world.diplomacy().relation(kMe, kOther).alliance_ended_ms = 99 * 60'000;
+    CHECK(!g.ask(breaking).has_value());
+    g.world.diplomacy().relation(kMe, kOther).alliance_ended_ms = 1;  // long ago
+    CHECK(g.ask(breaking)->size() == plain);
     g.set_peace(sim::Treaty::None);
     CHECK(!g.ask(breaking).has_value());  // no treaty to break
 }

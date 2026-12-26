@@ -122,7 +122,11 @@ bool Military::order(const SoldierOrder& o) {
         return false;
     }
     if (o.attack) {
-        declare_war_by_attack(units.front()->owner, o.target);
+        const PlayerId self = units.front()->owner;
+        declare_war_by_attack(self, o.target);
+        if (war_barred(self, o.target)) {
+            return false;
+        }
     }
     // Formation: slots one tile apart around the spot; each unit in order takes the
     // nearest free slot.
@@ -192,6 +196,10 @@ bool Military::order(const SoldierOrder& o) {
     return true;
 }
 
+bool Military::war_barred(PlayerId self, const Target& target) const {
+    return m_world->diplomacy().war_barred(self, owner_of(target), m_world->time_ms());
+}
+
 bool Military::declare_war_by_attack(PlayerId self, const Target& target) {
     const PlayerId other = owner_of(target);
     if (self == kNoPlayer || other == kNoPlayer || other == self) {
@@ -203,7 +211,9 @@ bool Military::declare_war_by_attack(PlayerId self, const Target& target) {
         other >= m_world->diplomacy().size() || m_world->diplomacy().relation(self, other).peace == Treaty::None) {
         return false;
     }
-    m_world->diplomacy().set_peace(*m_world, self, other, Treaty::None, m_world->time_ms());
+    if (!m_world->diplomacy().set_peace(*m_world, self, other, Treaty::None, m_world->time_ms())) {
+        return false;
+    }
     m_events.push_back(MilitaryEvent{MilitaryEvent::Kind::WarDeclared, {}, target, self, other});
     // The computers' trace (O1602_AI_LOG) names every war, also one an attack starts; it only writes.
     static const bool logging = annokit::core::environment_variable("O1602_AI_LOG").has_value();

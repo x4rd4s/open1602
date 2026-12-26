@@ -25,6 +25,7 @@ dialog.disband_unit = Disband the unit?\nThis costs {1} gold.
 dialog.break_peace = Break the peace treaty with {1}?\nThis means war.
 # {1}: the other player's name
 dialog.declare_war = An attack means war with {1}.\nDeclare war?
+dialog.war_breaks_word = {1}\nSo soon after the alliance this breaks your word:\nFor an hour no computer player allies with you.
 # {1}: the ship's name
 dialog.scuttle_ship = Scuttle the ship “{1}”?\nIts cargo is lost.
 dialog.dismiss_cart = Dismiss the trade cart “{1}”?\nIts cargo is lost.
@@ -558,6 +559,7 @@ diplomacy.alliance.withdraw = Withdraw offer
 diplomacy.alliance.accept = Accept alliance
 diplomacy.alliance.end = End alliance
 diplomacy.alliance.help = {1}: help in war, shared sight
+diplomacy.alliance.end_help = {1}: then 5 minutes of truce
 # How far a computer trusts the player as an ally: {1} one of the four words below
 diplomacy.trust = Trust: {1}
 diplomacy.trust.stranger = stranger
@@ -1390,6 +1392,11 @@ message.alliance_refused.gold = {1} refuses: “Your gold buys no alliance.”
 message.alliance_refused.mood = {1} refuses: “We are in no mood for an alliance with you.”
 message.alliance_refused.enemy = {1} refuses: “You are at war with our ally.”
 message.alliance_refused.allies = {1} refuses: “We are already bound to others.”
+message.alliance_refused.word = {1} refuses: “Your word is worth nothing.”
+message.word_broken = Broken word! {1} attacks {2}
+message.word_broken.own = Broken word! For an hour no alliance with computer players
+message.war_barred.ally = {1} is your ally. End the alliance first
+message.war_barred.truce = Truce: your alliance with {1} ended only just now
 message.help_asked = Your ally {1} asks for help against {2}
 message.tribute_received = {1} gives you {2} gold
 message.ship_bought = {1} has bought your ship {2} for {3} gold

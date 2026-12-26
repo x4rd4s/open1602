@@ -72,7 +72,16 @@ struct Relation {
     /// Open1602: how far computer a trusts b as an ally, in kTrustPoint per point, 0 .. kTrustMax. Time
     /// at peace with trade earns it (Diplomacy::grow_trust), broken treaties cost it; gold buys none.
     std::uint32_t trust = 0;
+    /// Open1602: when a last ended an alliance with b (not when b did), 0 if it did not or has allied or
+    /// fought with b since.
+    std::uint64_t alliance_ended_ms = 0;
 };
+/// After an alliance peace holds this long, so that both can bring their troops home and arm.
+inline constexpr std::uint64_t kTruceMs = 5 * 60'000;
+/// Who ended an alliance and declares war on the former ally within this time breaks their word ...
+inline constexpr std::uint64_t kWordMs = 30 * 60'000;
+/// ... and no computer makes an alliance with them for this long.
+inline constexpr std::uint64_t kWordBrokenMs = 60 * 60'000;
 inline constexpr std::uint32_t kTrustPoint = 12;  ///< a point a minute: one step per 5 s
 inline constexpr std::uint32_t kTrustMax = 100 * kTrustPoint;
 /// The trust of allies in a game saved before trust.
@@ -85,6 +94,7 @@ enum class AllianceRefusal : std::uint8_t {
     Mood,    ///< it does not like the player well enough
     Enemy,   ///< an ally asked it for help against the player
     Allies,  ///< it has as many allies as it wants
+    Word,    ///< the player broke their word lately
 };
 
 /// Messages for the players.
@@ -110,13 +120,17 @@ struct DiplomacyNotice {
         TributeReceived,
         /// Computer `from` refuses the alliance `to` offered (`refusal`).
         AllianceRefused,
+        /// `from` broke their word: war on the former ally `against`. Every settler gets it, `from` too.
+        WordBroken,
+        /// `to` cannot declare war on `from`: they are allies, or were until a moment ago.
+        WarBarred,
     };
     Kind kind = Kind::PeaceOffered;
     PlayerId to = kNoPlayer;    ///< the player who gets the message
     PlayerId from = kNoPlayer;  ///< the player who acted
     std::uint16_t island = 0;   ///< the founding answers: the computer's city on the island
     std::uint8_t city = 0;
-    PlayerId against = kNoPlayer;                      ///< HelpAsked: the enemy
+    PlayerId against = kNoPlayer;                      ///< HelpAsked: the enemy; WordBroken: the former ally
     std::uint32_t gold = 0;                            ///< TributeReceived: the amount
     AllianceRefusal refusal = AllianceRefusal::Trust;  ///< AllianceRefused: why
 };
@@ -142,6 +156,23 @@ public:
     [[nodiscard]] bool hostile(PlayerId a, PlayerId b) const noexcept;
     /// Whether a and b are allies (Open1602).
     [[nodiscard]] bool allied(PlayerId a, PlayerId b) const noexcept;
+    /// Whether the peace after an alliance of a and b still holds (kTruceMs; Open1602).
+    [[nodiscard]] bool truce(PlayerId a, PlayerId b, std::uint64_t now_ms) const noexcept;
+    /// Whether a can declare no war on b now: they are allies or in truce (Open1602).
+    [[nodiscard]] bool war_barred(PlayerId a, PlayerId b, std::uint64_t now_ms) const noexcept;
+    /// Whether a ended an alliance with b so lately that war on b would break a's word (Open1602).
+    [[nodiscard]] bool bound_by_word(PlayerId a, PlayerId b, std::uint64_t now_ms) const noexcept;
+    /// Whether a broke their word within kWordBrokenMs (Open1602).
+    [[nodiscard]] bool word_broken(PlayerId a, std::uint64_t now_ms) const noexcept;
+    /// When a last broke their word, 0 for never (savegames).
+    [[nodiscard]] std::uint64_t word_broken_ms(PlayerId a) const noexcept {
+        return a < m_word_broken.size() ? m_word_broken[a] : 0;
+    }
+    void set_word_broken_ms(PlayerId a, std::uint64_t time_ms) noexcept {
+        if (a < m_word_broken.size()) {
+            m_word_broken[a] = time_ms;
+        }
+    }
     /// Whether ships of a may trade at Kontors of b.
     [[nodiscard]] bool may_trade(PlayerId a, PlayerId b) const noexcept;
 
@@ -156,7 +187,7 @@ public:
 
     /// Peace treaty: player a sends value v towards b: None = war (or withdraws an
     /// offer, or breaks the treaty), Offered = offer, Signed = accept. Returns whether anything
-    /// changed.
+    /// changed. Open1602: no war while war_barred().
     bool set_peace(const World& world, PlayerId a, PlayerId b, Treaty v, std::uint64_t now_ms);
     /// Trade treaty, same values.
     bool set_trade(const World& world, PlayerId a, PlayerId b, Treaty v, std::uint64_t now_ms);
@@ -191,11 +222,15 @@ public:
     friend bool operator==(const Diplomacy& a, const Diplomacy& b) noexcept;
 
 private:
+    /// a breaks their word to b: the other computers trust a half as much, and every settler hears of it.
+    void break_word(const World& world, PlayerId a, PlayerId b, std::uint64_t now_ms);
+
     std::size_t m_count = 0;
     std::vector<Relation> m_pairs;  ///< a * count + b
     Relation m_scratch;             ///< what relation() gives for a pair that does not exist
     std::vector<std::array<DiplomacyEvent, kEvents>> m_events;
-    std::vector<PlayerId> m_blamed;  ///< last player who destroyed a's Kontor/market
+    std::vector<PlayerId> m_blamed;            ///< last player who destroyed a's Kontor/market
+    std::vector<std::uint64_t> m_word_broken;  ///< by player: word_broken_ms()
     EventBuffer<DiplomacyNotice> m_notices;
 };
 

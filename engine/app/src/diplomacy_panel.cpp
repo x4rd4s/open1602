@@ -223,7 +223,9 @@ public:
         if (m_tribute || m_strip_shown) {
             switch (id) {
                 case kAlliance:
-                    return ui::tr("diplomacy.alliance.help", {alliance_action(alliance_of(c, m_partner))}) +
+                    return ui::tr(alliance_of(c, m_partner) == sim::Treaty::Signed ? "diplomacy.alliance.end_help"
+                                                                                   : "diplomacy.alliance.help",
+                                  {alliance_action(alliance_of(c, m_partner))}) +
                            trust_text(c, m_partner);
                 case kTributeTrade:
                     return treaty_line(m_partner, true);

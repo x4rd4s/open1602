@@ -1321,6 +1321,7 @@ void GameScripts::dispatch_more(Package& package, const sim::TickEvents& events)
                            : e.kind == K::AllianceSigned  ? "alliance_signed"
                            : e.kind == K::AllianceEnded   ? "alliance_ended"
                            : e.kind == K::AllianceRefused ? "alliance_refused"
+                           : e.kind == K::WordBroken      ? "word_broken"
                            : e.kind == K::HelpAsked       ? "help_asked"
                                                           : nullptr;
         if (kind == nullptr) {

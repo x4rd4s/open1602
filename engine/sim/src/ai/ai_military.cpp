@@ -4902,7 +4902,7 @@ void Engine::diplomacy(AiPlayer& p) {
                 if (m < -90 || prev - m > 60) {
                     // Open1602: the aggressor declares no war from mood (stage_attack), it still bribes.
                     if (stronger(p, b)) {
-                        if (aggressor(p)) {
+                        if (aggressor(p) || d.war_barred(p.player, b, now_ms())) {
                             break;
                         }
                         log(p, "declares war on player %u (mood %d)", b, m);

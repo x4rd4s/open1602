@@ -1039,7 +1039,7 @@ TEST_CASE("save format: who played each player comes back (version 4 of PSTA)") 
     CHECK(bare.players()[0].owner == 0);
 }
 
-TEST_CASE("save format: alliances and trust come back (versions 2 and 3 of DIPL)") {
+TEST_CASE("save format: alliances and trust come back (versions 2 to 4 of DIPL)") {
     const auto buildings = make_buildings();
     sim::World world = make_world(buildings, false);
     const annokit::core::Bytes before = save(world, buildings);
@@ -1062,6 +1062,15 @@ TEST_CASE("save format: alliances and trust come back (versions 2 and 3 of DIPL)
     REQUIRE(again.ok());
     CHECK(again->diplomacy() == world.diplomacy());
     CHECK(save(*again, buildings) == trusted);
+    world.diplomacy().relation(1, 0).alliance_ended_ms = 123'456;
+    world.diplomacy().set_word_broken_ms(2, 234'567);
+    const annokit::core::Bytes ended = save(world, buildings);
+    auto third = sim::read_game(ended, buildings, nullptr);
+    REQUIRE(third.ok());
+    CHECK(third->diplomacy() == world.diplomacy());
+    CHECK(save(*third, buildings) == ended);
+    world.diplomacy().relation(1, 0).alliance_ended_ms = 0;
+    world.diplomacy().set_word_broken_ms(2, 0);
     world.diplomacy().relation(0, 3).trust = 0;
 
     // Without one, DIPL keeps the bytes of version 1.
