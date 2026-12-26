@@ -336,9 +336,10 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
         }
     }
     if (!options.lit_sprites.empty()) {
-        auto source = std::make_unique<WindowLightSource>(
-            *pointers.front(), options.lit_sprites, options.dark_glass_sprites, WindowRules{}, large,
-            large != nullptr ? 1U << static_cast<unsigned>(zoom) : 1U, options.painted_light_sprites);
+        auto source = std::make_unique<WindowLightSource>(*pointers.front(), options.lit_sprites,
+                                                          options.dark_glass_sprites, WindowRules{}, large,
+                                                          large != nullptr ? 1U << static_cast<unsigned>(zoom) : 1U,
+                                                          options.painted_light_sprites, options.lit_buildings);
         window_lights = source.get();
         sources.push_back(std::move(source));
         pointers.push_back(sources.back().get());

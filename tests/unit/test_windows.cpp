@@ -154,6 +154,22 @@ TEST_CASE("windows: a small half grey gap in a roof and a chimney's small mouth 
     CHECK(s.at(ids, 19, 7) == 0);
 }
 
+TEST_CASE("windows: a large grey shade on a roof is no window, a mostly black pane half in the shade is") {
+    Sprite s(24, 16);
+    s.wall(0, 0, 24, 16);
+    s.fill(3, 4, 3, 6, 18, 18, 18);  // a dark grey shade ...
+    s.pane(3, 4, 3, 2);              // ... a third of it black
+    s.pane(14, 4, 3, 6);             // a window: half black ...
+    s.fill(14, 7, 3, 3, 18, 18, 18);
+    s.fill(2, 5, 1, 2, 21, 15, 10);  // and beside both more shade
+    s.fill(13, 5, 1, 2, 21, 15, 10);
+    std::uint16_t count = 0;
+    const auto ids = render::find_windows(s.rgba, s.width, s.height, render::WindowRules{}, count);
+    CHECK(count == 1);
+    CHECK(s.at(ids, 4, 5) == 0);
+    CHECK(s.at(ids, 15, 5) == 1);
+}
+
 TEST_CASE("windows: a dark bar down a black pane belongs to it, a light one does not") {
     Sprite s(24, 16);
     s.wall(0, 0, 24, 16);
@@ -739,4 +755,43 @@ TEST_CASE("windows: the dark glass sprites take no blue for glass") {
     const auto table = lights.table(0);
     CHECK(table.size() == 1);
     CHECK(table.count(1) == 1);
+}
+
+TEST_CASE("windows: a building with few windows lights a larger share of them, the same and more") {
+    // Forty sprites with four windows each: buildings of one tile (four windows a view) or of ten.
+    class Town final : public render::SpriteSource {
+    public:
+        [[nodiscard]] std::uint32_t count() const override { return 40; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override {
+            m_house.size(1, width, height);
+        }
+        bool pixels(std::uint32_t, std::vector<std::uint8_t>& rgba) const override { return m_house.pixels(1, rgba); }
+
+    private:
+        House m_house;
+    };
+    const Town town;
+    const std::array<render::LitBuilding, 1> small{{{0, 40, 1}}};
+    const std::array<render::LitBuilding, 1> large{{{0, 40, 10}}};
+    const render::WindowLightSource few(town, {{0, 40}}, {}, render::WindowRules{}, nullptr, 1, {}, small);
+    const render::WindowLightSource many(town, {{0, 40}}, {}, render::WindowRules{}, nullptr, 1, {}, large);
+    REQUIRE(few.count() == many.count());
+    std::size_t few_lit = 0;
+    std::size_t many_lit = 0;
+    std::vector<std::uint8_t> a;
+    std::vector<std::uint8_t> b;
+    for (std::uint32_t i = 0; i < few.count(); ++i) {
+        REQUIRE(few.pixels(i, a));
+        REQUIRE(many.pixels(i, b));
+        for (const auto& [x, y] : {std::pair{3U, 4U}, {10U, 4U}, {3U, 10U}, {16U, 10U}}) {
+            const bool lit = pixel(a, 24, x, y)[3] == 255;
+            const bool also = pixel(b, 24, x, y)[3] == 255;
+            few_lit += lit ? 1U : 0U;
+            many_lit += also ? 1U : 0U;
+            CHECK((lit || !also));
+        }
+    }
+    // Of 480 windows about 352 and 315.
+    CHECK(few_lit > many_lit + 20);
+    CHECK(few_lit < many_lit + 60);
 }

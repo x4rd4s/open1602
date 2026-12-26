@@ -102,6 +102,8 @@ struct GraphicsOptions {
     std::vector<std::pair<std::uint32_t, std::uint32_t>> dark_glass_sprites{};
     /// Those of them that paint their windows lit while they work (painted_light_sprites).
     RestFrames painted_light_sprites{};
+    /// The buildings they belong to (lit_buildings).
+    std::vector<LitBuilding> lit_buildings{};
 };
 
 struct WorldGraphics {

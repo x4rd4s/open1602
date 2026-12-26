@@ -207,9 +207,10 @@ void find_panes(const std::vector<Pixel>& px, std::uint32_t width, std::uint32_t
         if (around == 0 || static_cast<float>(wall) < rules.min_wall_share * static_cast<float>(around)) {
             continue;  // in a shadow or among more dark pixels: no window
         }
-        if (!sunlit && pane.size() <= rules.max_gap_area &&
-            static_cast<float>(wall) < rules.full_wall_share * static_cast<float>(around) &&
-            static_cast<float>(black) < rules.min_black_share * static_cast<float>(pane.size())) {
+        const float min_black_share =
+            pane.size() <= rules.max_gap_area ? rules.min_black_share : rules.min_large_black_share;
+        if (!sunlit && static_cast<float>(wall) < rules.full_wall_share * static_cast<float>(around) &&
+            static_cast<float>(black) < min_black_share * static_cast<float>(pane.size())) {
             continue;  // a dark gap at a roof's edge, half in the wall
         }
         ++count;
@@ -324,8 +325,11 @@ constexpr std::uint32_t kPaintedLift = 64;
 constexpr int kGlowNear = 3;
 /// Opacity of the fire's glow in its middle (FireGlowSource).
 constexpr float kFireGlowAlpha = 220.0F;
-/// Share of the panes lit in each picture.
-constexpr std::array<float, kWindowVariants> kLitShare{0.55F, 0.75F, 0.9F};
+/// Share of the panes lit in each picture, and of a building that shows few of them.
+constexpr std::array<float, kWindowVariants> kLitShare{0.5F, 0.67F, 0.8F};
+constexpr std::array<float, kWindowVariants> kFewLitShare{0.55F, 0.75F, 0.9F};
+/// Few windows: at most this many in a view of the building, on average.
+constexpr std::uint64_t kFewWindows = 8;
 /// The night_glow by which every window is lit; the first light up at 1.
 constexpr std::uint32_t kLastLit = 200;
 
@@ -414,7 +418,7 @@ std::uint16_t add_work_glow(std::vector<std::uint16_t>& ids, std::uint16_t& pane
 
 WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& lit, const Ranges& dark_glass,
                                      const WindowRules& rules, const SpriteSource* large, std::uint32_t scale,
-                                     const RestFrames& painted) {
+                                     const RestFrames& painted, std::span<const LitBuilding> buildings) {
     if (large == nullptr || scale < 2 || scale > 4) {  // the zoom levels are 2 and 4 times smaller
         large = &terrain;
         scale = 1;
@@ -466,6 +470,7 @@ WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& 
             keep_panes(r.ids, r.panes, r.lit);
         }
     }
+    std::unordered_map<std::uint32_t, std::uint32_t> windows;  // by sprite
     for (const auto& [first, n] : lit) {
         for (std::uint64_t i = first; i < std::uint64_t{first} + n && i < terrain.count(); ++i) {
             const auto sprite = static_cast<std::uint32_t>(i);
@@ -507,6 +512,7 @@ WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& 
             if (panes == 0) {
                 continue;
             }
+            windows[sprite] = panes - (glow != 0 ? 1U : 0U);
             if (scale > 1) {
                 ids = shrink_windows(ids, lw, lh, rgba, w, h, scale);
             }
@@ -549,6 +555,20 @@ WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& 
             m_boxes.push_back(std::move(box));
         }
     }
+    std::unordered_set<std::uint32_t> few;
+    for (const LitBuilding& b : buildings) {
+        std::uint64_t sum = 0;
+        for (std::uint32_t k = 0; k < b.count; ++k) {
+            const auto it = windows.find(b.first + k);
+            sum += it != windows.end() ? it->second : 0U;
+        }
+        for (std::uint32_t k = 0; sum * b.tiles <= kFewWindows * b.count && k < b.count; ++k) {
+            few.insert(b.first + k);
+        }
+    }
+    for (Box& box : m_boxes) {
+        box.few = few.contains(box.sprite);
+    }
 }
 
 void WindowLightSource::size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const {
@@ -574,7 +594,8 @@ bool WindowLightSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba)
             return true;  // the picture shows them all lit
         }
         const std::uint32_t h = mix(box.picture * 2654435761U ^ (cell * 40503U) ^ (variant * 0x9e3779b9U));
-        return static_cast<float>(h >> 8U) / static_cast<float>(1U << 24U) < kLitShare[variant];
+        return static_cast<float>(h >> 8U) / static_cast<float>(1U << 24U) <
+               (box.few ? kFewLitShare : kLitShare)[variant];
     };
     rgba.assign(std::size_t{box.width} * box.height * 4, 0);
     for (std::uint32_t y = 0; y < box.height; ++y) {
@@ -802,6 +823,17 @@ std::vector<std::pair<std::uint32_t, std::uint32_t>> dark_glass_sprites(const as
         return lit_at_night(b) && (b.prod_kind == assets::prod::kMarket || b.prod_kind == assets::prod::kTower ||
                                    b.prod_kind == assets::prod::kWorkshop);
     });
+}
+
+std::vector<LitBuilding> lit_buildings(const assets::BuildingTable& buildings) {
+    std::vector<LitBuilding> out;
+    for (const assets::BuildingType& b : buildings.types()) {
+        const std::uint64_t count = assets::building_sprite_count(b);
+        if (lit_at_night(b) && count <= 0x10000U) {  // no real building has so many sprites
+            out.push_back({b.gfx, static_cast<std::uint32_t>(count), b.tile_count()});
+        }
+    }
+    return out;
 }
 
 RestFrames painted_light_sprites(const assets::BuildingTable& buildings) {
