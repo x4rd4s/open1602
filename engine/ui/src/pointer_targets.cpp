@@ -60,6 +60,16 @@ const std::vector<Rect>& pointer_targets() noexcept {
     return targets().rects;
 }
 
+std::optional<Rect> pointer_target_at(std::int32_t x, std::int32_t y, const std::vector<Rect>& targets) noexcept {
+    std::optional<Rect> best;
+    for (const Rect& r : targets) {
+        if (r.contains(x, y) && (!best || std::int64_t{r.w} * r.h < std::int64_t{best->w} * best->h)) {
+            best = r;
+        }
+    }
+    return best;
+}
+
 void add_pointer_tab(std::int32_t x, std::int32_t y, const Rect& rect, bool selected) {
     add_pointer_target(x, y, rect);
     Targets& t = targets();
@@ -86,6 +96,22 @@ std::optional<std::pair<std::int32_t, std::int32_t>> next_pointer_tab(bool forwa
     }
     const Rect& r = tabs[next].rect;
     return std::pair{r.x + r.w / 2, r.y + r.h / 2};
+}
+
+std::optional<std::pair<std::int32_t, std::int32_t>> first_pointer_target() noexcept {
+    const Targets& t = targets();
+    // Rather the top one than the left one.
+    const auto first = std::ranges::min_element(t.rects, {}, [](const Rect& r) { return r.x + 2 * r.y; });
+    if (first == t.rects.end()) {
+        return std::nullopt;
+    }
+    Rect at = *first;
+    if (std::ranges::find(t.tabs, at, &PointerTab::rect) != t.tabs.end()) {
+        if (const auto shown = std::ranges::find(t.tabs, true, &PointerTab::selected); shown != t.tabs.end()) {
+            at = shown->rect;
+        }
+    }
+    return std::pair{at.x + at.w / 2, at.y + at.h / 2};
 }
 
 }  // namespace o1602::ui

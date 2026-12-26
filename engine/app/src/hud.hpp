@@ -355,6 +355,7 @@ public:
     /// answer comes as Action::Answer from mouse() or answer().
     void ask(std::string question) {
         m_question = std::move(question);
+        ++m_question_number;
         m_choices.clear();
         m_modal_press = ModalPress::None;
     }
@@ -374,6 +375,7 @@ public:
     /// `step` the index of the option (Enter chooses the first, Escape the option `escape`).
     void ask_choice(std::string question, std::vector<ChoiceOption> options, std::size_t escape = 0) {
         m_question = std::move(question);
+        ++m_question_number;
         m_choices = std::move(options);
         m_escape_choice = escape;
         m_modal_press = ModalPress::None;
@@ -401,6 +403,17 @@ public:
     [[nodiscard]] bool modal() const noexcept {
         return m_question.has_value() || m_help.has_value() || m_display_open || m_goods_open || m_relations_open;
     }
+    /// The menu or window the controller works on, as a number of its own (each screen of the menus
+    /// has one); 0: the map.
+    [[nodiscard]] std::uint32_t window_id() const noexcept;
+    /// The middle of the button a window that opened starts with for the controller: of a question
+    /// "Nein" (it may mean war), else the one at the top left.
+    [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> pad_first_target();
+    /// The controller steps from button to button: the one it is on gets a frame, in place of the
+    /// pointer. `on` every frame.
+    void set_pad_steps(bool on) noexcept { m_pad_steps = on; }
+    /// The button with the frame now.
+    [[nodiscard]] std::optional<ui::Rect> pad_target() const;
     /// The window "Warenbilanz" over the map (goods_window.hpp): opened, or closed when open.
     void toggle_goods() noexcept {
         m_goods_open = !m_goods_open && m_goods != nullptr;
@@ -799,6 +812,7 @@ private:
     std::int32_t m_mode = kModeInfo;  ///< the original starts in the info mode
     std::unique_ptr<BuildPanel> m_build;
     QuickBuildRing m_quick;
+    bool m_pad_steps = false;  ///< set_pad_steps
     std::unique_ptr<InfoPanel> m_info;
     BuildPanel::Available m_available;
     Resources m_resources;
@@ -941,6 +955,7 @@ private:
     std::int32_t m_tutor_arrows_x = 0;  ///< TUTOR.GAD: the scroll arrows' left edge
     std::int32_t m_tutor_line = 0;      ///< first line of its text shown
     std::optional<std::string> m_question;
+    std::uint32_t m_question_number = 0;  ///< counts the questions asked (window_id: each is a window of its own)
     std::optional<std::array<KeyHelpPage, kKeyHelpPages>> m_help;
     std::size_t m_help_page = 0;
     /// Where the left button went down while the question or the key overview was shown: they
@@ -963,6 +978,7 @@ private:
     void draw_mission(const sim::World& world);
     /// The quick build menu over the map, if open.
     void draw_quick_build(const BuildPanel::Available& available);
+    void draw_pad_target();
     void draw_help();
     /// The key overview's window and the tab of page `page` in it, for drawing and clicks.
     [[nodiscard]] ui::Rect help_box() const;

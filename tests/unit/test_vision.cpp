@@ -463,6 +463,40 @@ TEST_CASE("vision: a building is seen whole or not at all, never cut at the edge
     CHECK(seen);
 }
 
+TEST_CASE("vision: sight returning across a word boundary refreshes a hidden change without another edit") {
+    Sea s;
+    assets::IslandHeader header;
+    header.width = 18;
+    header.height = 13;
+    REQUIRE(s.world.add_island(sim::WorldIsland{header, sim::IslandMap(18, 13), 61, 46}).ok());
+    sim::City city;
+    city.island = 1;
+    city.owner = 0;
+    city.index = 1;
+    s.world.add_city(city);
+    sim::Vision v;
+    v.reset(s.world, sim::MapVisibility::MapFog, false, nullptr, &s.buildings);
+    auto& map = s.world.island(1).map;
+    // The building spans world columns 63 and 64 on row 48, in two different visibility words.
+    REQUIRE(map.place(*s.buildings.by_id(20102), 2, 2, 0, 0, 1, 0).ok());
+    v.update(s.world, nullptr, &s.buildings);
+    REQUIRE(v.remembered(s.world, 0, 1, 3, 2) != nullptr);
+    CHECK(v.remembered(s.world, 0, 1, 3, 2)->empty());
+    s.ship().x = 74;
+    s.ship().y = 48;
+    v.update(s.world, nullptr, &s.buildings);
+    CHECK(v.visible(s.world, 0, 63, 49));
+    s.ship().x = 10;
+    v.update(s.world, nullptr, &s.buildings);
+    REQUIRE(v.remembered(s.world, 0, 1, 3, 2) != nullptr);
+    CHECK(!v.remembered(s.world, 0, 1, 3, 2)->empty());
+    // The partial last block was unowned until now.
+    CHECK(!v.visible(s.world, 0, 78, 58));
+    REQUIRE(map.place(*s.buildings.by_id(20101), 17, 12, 0, 0, 0, 1).ok());
+    v.update(s.world, nullptr, &s.buildings);
+    CHECK(v.visible(s.world, 0, 78, 58));
+}
+
 TEST_CASE("vision: a market place sees as far as it reaches, into others' land and onto the water") {
     Sea s;
     // The island's land is the computer's; the human's market of radius 6 at world (60..61, 24..25).

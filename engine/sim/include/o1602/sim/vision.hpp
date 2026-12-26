@@ -137,6 +137,8 @@ private:
         /// With the fog of war, by island: its tiles as last seen, row by row; empty until the
         /// player discovered it.
         std::vector<std::vector<MapCell>> seen;
+        /// Last revision checked for each block, by island. Rebuilt after loading.
+        std::vector<std::vector<std::uint64_t>> revisions;
         std::vector<bool> known;  ///< by island: known as a whole
     };
     static constexpr std::uint32_t kShoreMax = 8;  ///< the widest strip of sea knowing an island reveals
@@ -150,6 +152,10 @@ private:
     void learn(const World& world, Layer& layer, const std::vector<PlayerId>& party, std::vector<bool>& rows) const;
     /// Every tile of the buildings `bits` holds a tile of.
     void whole_buildings(const World& world, const assets::BuildingTable& buildings, Bits& bits) const;
+    /// Blocks with no owner on either layer need no land scan until they change.
+    std::vector<std::vector<std::uint64_t>> m_unowned;
+    /// Each set bit covers 64 columns in a band of 16 rows where sight grew this update.
+    std::vector<std::uint64_t> m_gained;
     /// Remembers what the layer's player sees now of the islands or saw at the update `before`, and what they never
     /// saw as it is. With `buildings` no part of a building is left whose other part they saw gone.
     void remember(const World& world, Layer& layer, const Bits& before, const assets::BuildingTable* buildings) const;

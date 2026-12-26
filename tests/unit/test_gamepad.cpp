@@ -210,6 +210,75 @@ TEST_CASE("gamepad: the D-pad keeps to its direction before it takes a button fu
     CHECK((app::pad_navigate(100, 100, app::PadDirection::Right, {buttons[0]}) == std::pair{120, 300}));
 }
 
+TEST_CASE("gamepad: down a list its rows come one by one, also from a tab beside them") {
+    // Tabs at the left, the settings' buttons at the right, "OK" right below the tabs.
+    const std::vector<ui::Rect> settings{{20, 20, 80, 24},   {110, 20, 80, 24},   {500, 60, 160, 24},
+                                         {500, 90, 160, 24}, {500, 120, 160, 24}, {20, 400, 80, 24}};
+    CHECK((app::pad_navigate(60, 32, PadDirection::Down, settings) == std::pair{580, 72}));
+    CHECK((app::pad_navigate(580, 72, PadDirection::Down, settings) == std::pair{580, 102}));
+    CHECK((app::pad_navigate(580, 132, PadDirection::Down, settings) == std::pair{60, 412}));
+    CHECK((app::pad_navigate(580, 72, PadDirection::Up, settings) == std::pair{150, 32}));
+    CHECK((app::pad_navigate(60, 32, PadDirection::Right, settings) == std::pair{150, 32}));
+    // A button on a row of its own rect: reached from the row's middle, and the row from it.
+    const std::vector<ui::Rect> rows{{0, 0, 300, 30}, {0, 30, 300, 30}, {260, 5, 20, 20}};
+    CHECK((app::pad_navigate(150, 15, PadDirection::Right, rows) == std::pair{270, 15}));
+    CHECK((app::pad_navigate(270, 15, PadDirection::Left, rows) == std::pair{150, 15}));
+    CHECK((app::pad_navigate(270, 15, PadDirection::Down, rows) == std::pair{150, 45}));
+    // Left of a slider its minus, not the picture that only reaches a little into its row.
+    const std::vector<ui::Rect> slider{{1094, 631, 124, 32}, {1060, 597, 35, 42}, {1063, 640, 25, 19}};
+    CHECK((app::pad_navigate(1156, 647, PadDirection::Left, slider) == std::pair{1075, 649}));
+    // Rows whose edges overlap a little are still one after the other.
+    const std::vector<ui::Rect> tight{{0, 0, 200, 20}, {0, 18, 200, 20}, {0, 36, 200, 20}};
+    CHECK((app::pad_navigate(100, 10, PadDirection::Down, tight) == std::pair{100, 28}));
+    CHECK((app::pad_navigate(100, 46, PadDirection::Up, tight) == std::pair{100, 28}));
+}
+
+TEST_CASE("gamepad: a panel's row whose frame is hidden is a target, one taken away is not") {
+    assets::GadgetLayout layout;
+    for (std::int32_t i = 0; i < 3; ++i) {
+        assets::Gadget g;
+        g.id = i + 1;
+        g.kind = assets::GadgetKind::Graphic;
+        g.pos = {0, 20 * i};
+        g.size = {100, 20};
+        layout.gadgets.push_back(g);
+    }
+    ui::Panel panel(std::move(layout), 1.0);
+    panel.set_hidden(2, true);
+    panel.set_visible(3, false);
+    ui::begin_pointer_targets(0, 0);
+    panel.add_targets(0, 0);
+    CHECK((ui::pointer_targets() == std::vector<ui::Rect>{{0, 0, 100, 20}, {0, 20, 100, 20}}));
+    ui::begin_pointer_targets(0, 0);
+}
+
+TEST_CASE("gamepad: a window opens at its top left button or the tab shown") {
+    ui::begin_pointer_targets(0, 0);
+    CHECK(!ui::first_pointer_target());
+    ui::add_pointer_target(0, 0, {700, 8, 30, 30});  // the cross
+    ui::add_pointer_target(0, 0, {14, 134, 700, 46});
+    ui::add_pointer_target(0, 0, {14, 88, 700, 46});
+    CHECK((ui::first_pointer_target() == std::pair{364, 111}));
+    ui::add_pointer_tab(0, 0, {14, 20, 80, 24}, false);
+    ui::add_pointer_tab(0, 0, {104, 20, 80, 24}, true);
+    CHECK((ui::first_pointer_target() == std::pair{144, 32}));
+    ui::begin_pointer_targets(0, 0);
+}
+
+TEST_CASE("gamepad: back in a window, the pointer goes back to its button there") {
+    using Point = app::PadTrail::Point;
+    app::PadTrail trail;
+    CHECK(!trail.enter(0, {1.0, 1.0}).opened);
+    CHECK(trail.enter(6, {10.0, 10.0}).opened);  // the settings over the map
+    CHECK(trail.enter(5, {20.0, 20.0}).opened);  // the keys from there
+    CHECK(!trail.enter(5, {30.0, 30.0}).opened);
+    auto change = trail.enter(6, {30.0, 30.0});
+    CHECK(!change.opened);
+    CHECK((change.back == Point{20.0, 20.0}));
+    CHECK(trail.enter(5, {21.0, 21.0}).opened);  // opened again: from its start
+    CHECK((trail.enter(0, {0.0, 0.0}).back == Point{10.0, 10.0}));
+}
+
 TEST_CASE("gamepad: the player's buttons in pad.cfg, what differs from the defaults, read back over them") {
     using app::PadBinding;
     using app::PadDoes;
@@ -420,12 +489,16 @@ TEST_CASE("gamepad: in the quick build menu's pop-up the left stick steps from i
     CHECK(!pad.frame(app::kStickRepeatMs - 1, 720, PadPlace::Popup).step);
     pad.stick(false, 1.0, 0.0);
     CHECK(pad.frame(16, 720, PadPlace::Popup).step == PadDirection::Right);  // another way: at once
-    // The D-pad steps too, and the build menu's button held opens the quick build menu again.
+    // The D-pad steps too, and the quick build menu's button picks as A does.
     const auto out = pad.button(PadButton::DpadLeft, true, KeyContext::Building, 0, PadPlace::Popup);
     REQUIRE(out.size() == 1);
     CHECK(out[0].kind == PadOutput::Kind::Navigate);
-    CHECK(pad.button(PadButton::Y, true, KeyContext::Building, 0, PadPlace::Popup).empty());
-    CHECK(pad.frame(app::kQuickBuildHoldMs, 720, PadPlace::Popup).quick_build);
+    const auto pick = pad.button(PadButton::Y, true, KeyContext::Building, 0, PadPlace::Popup);
+    REQUIRE(pick.size() == 2);
+    CHECK(pick[0].kind == PadOutput::Kind::MouseDown);
+    CHECK(pick[1].kind == PadOutput::Kind::MouseUp);
+    CHECK(!pad.frame(app::kQuickBuildHoldMs, 720, PadPlace::Map).quick_build);
+    CHECK(pad.button(PadButton::Y, false, KeyContext::Building, 0, PadPlace::Map).empty());
 }
 
 TEST_CASE("gamepad: Y opens the quick build menu at once; held it picks when let go, tapped it stays open") {

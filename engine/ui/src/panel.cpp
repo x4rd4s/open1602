@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "o1602/ui/build_menu.hpp"
 #include "o1602/ui/form.hpp"
 #include "o1602/ui/package_icons.hpp"
 #include "o1602/ui/pointer_targets.hpp"
@@ -196,6 +197,18 @@ std::optional<std::array<std::int32_t, 2>> Panel::position(std::int32_t id) cons
     return std::nullopt;
 }
 
+std::optional<Rect> Panel::rect_of(std::int32_t id) const {
+    const auto i = m_layout.index_of(id);
+    if (!i) {
+        return std::nullopt;
+    }
+    const assets::Gadget& g = m_layout.gadgets[*i];
+    const double scale = m_scale > 0.0 ? m_scale : 1.0;
+    const std::int32_t left = to_pixels(g.pos[0], scale);
+    const std::int32_t top = to_pixels(g.pos[1], scale);
+    return Rect{left, top, to_pixels(g.pos[0] + g.size[0], scale) - left, to_pixels(g.pos[1] + g.size[1], scale) - top};
+}
+
 void Panel::set_scroll(std::int32_t id, std::int32_t line) {
     if (const auto i = m_layout.index_of(id)) {
         m_state[*i].scroll = std::max(0, line);
@@ -262,12 +275,13 @@ void Panel::slide(std::size_t index, std::int32_t gx, std::int32_t gy) {
                   std::clamp(gy - g.pos[1] - g.slider_offset[1], 0, std::max<std::int32_t>(0, g.slider_size[1]));
 }
 
-std::vector<PanelEvent> Panel::mouse(std::int32_t x, std::int32_t y, bool down) {
-    std::vector<PanelEvent> events;
+void Panel::add_targets(std::int32_t x, std::int32_t y) const {
     for (std::size_t i = 0; i < m_layout.gadgets.size(); ++i) {
         const assets::Gadget& g = m_layout.gadgets[i];
         const State& s = m_state[i];
-        if (g.kind != GadgetKind::Unused && !g.no_select && !s.no_select && !s.hidden && !s.disabled && !s.hover_only) {
+        // Hidden ones answer the mouse as well: a list's rows show their frame only when selected.
+        if (g.kind != GadgetKind::Unused && g.id != kPopupBackdrop && !g.no_select && !s.no_select && !s.disabled &&
+            !s.hover_only) {
             const double scale = m_scale > 0.0 ? m_scale : 1.0;
             const std::int32_t left = to_pixels(g.pos[0], scale);
             const std::int32_t top = to_pixels(g.pos[1], scale);
@@ -276,6 +290,11 @@ std::vector<PanelEvent> Panel::mouse(std::int32_t x, std::int32_t y, bool down) 
                                     to_pixels(g.pos[1] + g.size[1], scale) - top});
         }
     }
+}
+
+std::vector<PanelEvent> Panel::mouse(std::int32_t x, std::int32_t y, bool down) {
+    std::vector<PanelEvent> events;
+    add_targets(x, y);
     const std::int32_t gx = m_scale > 0.0 ? trunc_scaled(x / m_scale) : x;
     const std::int32_t gy = m_scale > 0.0 ? trunc_scaled(y / m_scale) : y;
     const std::optional<std::size_t> over = hit(gx, gy);

@@ -290,7 +290,7 @@ their own (`app::GamepadMapper` in `gamepad.hpp`, SDL's side in `gamepad_input.h
 
 | Button | Action |
 |---|---|
-| B | cancel, back (as Escape, but with nothing to undo it opens no menu: Start does) |
+| B | cancel, back (as Escape, but with nothing to undo it opens no menu: Start does); from the settings in the side panel to the player status |
 | Y / LB+Y | the quick build menu (see below) / the build menu |
 | RB / LB tapped alone or LB+RB | rotate view right / left; while building: rotate building / the other way |
 | RB / LB tapped in a window with tabs | the next / previous tab |
@@ -304,7 +304,7 @@ their own (`app::GamepadMapper` in `gamepad.hpp`, SDL's side in `gamepad_input.h
 The quick build menu's button (Y by default, wherever the player put `quick_build`) opens it at the
 pointer at once. While it is open the pointer stays and the left stick points at a category (tilted
 less than half way: the middle). Letting go of the button picks it; only tapped, the menu stays open,
-keeps what the stick pointed at last, and A or the button again picks, B closes (`GamepadMapper`,
+keeps what the stick pointed at last, and A or the button again picks (also in the pop-up), B closes (`GamepadMapper`,
 `PadPlace::Ring`). The build menu's button (`mode_build`) answers its release outside of a menu: let
 go within a quarter of a second it opens the build menu, held longer the quick build menu.
 
@@ -313,8 +313,19 @@ button to button as the D-pad does (`PadMotion::step`), again and again while ti
 moves the pointer freely, so that a slider's knob can be dragged; its step target is the knob. A
 window without buttons leaves the stick the pointer.
 
-The D-pad's next button is the nearest clickable widget of a `ui::Form` or `ui::Panel` in that
-direction (sideways counting twice); the windows tell where theirs are when they see the mouse
+While the controller steps, the button it is on has a yellow frame and the pointer is hidden; a move
+of the mouse brings the pointer back. A window opens on its button at the top left (the tab shown,
+where that is a tab), a question on "Nein", the pop-up of a category on the building picked there last; back in a window
+left before, the pointer goes back to its button there (`app::PadTrail`, `Hud::window_id`).
+
+On the map the controller shows what A would select: yellow corners around a unit, a building's tiles
+tinted. A stick is less exact than a mouse, so a unit close by counts too where there is nothing else to
+click. With own units selected A orders where there is nothing to select, as X does everywhere; B
+deselects.
+
+The D-pad's next button is the next clickable widget of a `ui::Form` or `ui::Panel` in that direction:
+up and down the nearest row, then the button least to the side; left and right the same row first.
+The windows tell where theirs are when they see the mouse
 (`ui::pointer_targets`), so every window has it without code of its own. On the Steam Deck SDL opens
 Steam's keyboard while a name or a chat line is typed.
 

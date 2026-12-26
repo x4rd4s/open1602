@@ -268,12 +268,12 @@ Hud::Hud(SDL_Renderer* renderer, const assets::GameDirectory& game, const assets
     m_gfx_baumat = m_ctrl.layout().constant("GFXBAUMAT").value_or(m_gfx_baumat);
     const assets::TextTable* own = m_texts ? &*m_texts : nullptr;
     for (std::size_t i = 0; i < kEvents; ++i) {
-        m_leist.set_hidden(kFirstEvent + static_cast<std::int32_t>(i), true);
+        m_leist.set_visible(kFirstEvent + static_cast<std::int32_t>(i), false);
     }
     for (std::size_t k = 0; k < kOfferIcons; ++k) {
         m_leist.set_visible(kFirstOffer + static_cast<std::int32_t>(k), false);
     }
-    m_leist.set_hidden(kLeistArt, true);
+    m_leist.set_visible(kLeistArt, false);
     // The panels of the modes; without their layouts the head stays alone.
     if (auto bau = assets::load_gad(game, "BAU.GAD")) {
         m_build = std::make_unique<BuildPanel>(std::move(bau).value(), ui::build_menu(), own);
@@ -418,7 +418,7 @@ Hud::Hud(SDL_Renderer* renderer, const assets::GameDirectory& game, const assets
     }
     if (auto tutor = assets::load_gad(game, "TUTOR.GAD")) {
         m_tutor.emplace(std::move(tutor).value(), 1.0);
-        m_tutor->set_hidden(kTutorArt, true);
+        m_tutor->set_visible(kTutorArt, false);
         // The History Edition's TOOLS.INC puts five sprites more before it (GFXKAMPF).
         m_gfx_tutor = m_tutor->layout().constant("GFXTUTOR").value_or(m_gfx_tutor);
         // The gadgets at the window's right end (the scroll arrows) move with it on wide screens.
@@ -964,6 +964,63 @@ std::optional<Hud::Action> Hud::pick_quick_build() {
     return action;
 }
 
+std::uint32_t Hud::window_id() const noexcept {
+    // From the top down, as mouse() asks them.
+    enum : std::uint32_t { kMap, kKeyboard, kHelp, kEnd, kKeys, kDisplay, kGoods, kRelations, kPopup };
+    constexpr std::uint32_t kMultiplayer = 0x100;  // + its screen
+    constexpr std::uint32_t kMenu = 0x200;         // + its screen
+    constexpr std::uint32_t kQuestion = 0x10000;   // + its number
+    if (keyboard_shown()) {
+        return kKeyboard;
+    }
+    if (m_help) {
+        return kHelp;
+    }
+    if (m_question) {
+        return kQuestion + m_question_number;
+    }
+    if (m_end_active) {
+        return kEnd;
+    }
+    if (multiplayer_open()) {
+        return kMultiplayer + static_cast<std::uint32_t>(m_multiplayer->screen());
+    }
+    if (m_display_open) {
+        return keys_open() ? kKeys : kDisplay;
+    }
+    if (m_menu_active) {
+        return m_menu ? kMenu + static_cast<std::uint32_t>(m_menu->screen()) : kMenu;
+    }
+    return m_goods_open ? kGoods : m_relations_open ? kRelations : quick_build_popup() ? kPopup : kMap;
+}
+
+std::optional<ui::Rect> Hud::pad_target() const {
+    return m_pad_steps ? ui::pointer_target_at(m_mouse_x, m_mouse_y, ui::pointer_targets()) : std::nullopt;
+}
+
+void Hud::draw_pad_target() {
+    const std::optional<ui::Rect> r = pad_target();
+    if (!r) {
+        return;
+    }
+    // Yellow, on the button's edge, with a dark line around it so that it shows on gold frames too.
+    const auto frame = [&](std::int32_t out, std::int32_t width) {
+        const auto x = static_cast<float>(r->x - out);
+        const auto y = static_cast<float>(r->y - out);
+        const auto w = static_cast<float>(r->w + 2 * out);
+        const auto h = static_cast<float>(r->h + 2 * out);
+        const auto t = static_cast<float>(width);
+        const std::array<SDL_FRect, 4> sides{SDL_FRect{x, y, w, t}, SDL_FRect{x, y + h - t, w, t},
+                                             SDL_FRect{x, y, t, h}, SDL_FRect{x + w - t, y, t, h}};
+        SDL_RenderFillRects(m_sdl, sides.data(), static_cast<int>(sides.size()));
+    };
+    const auto width = std::max(2, static_cast<std::int32_t>(std::lround(2.0 * m_regions.scale)));
+    SDL_SetRenderDrawColor(m_sdl, 0, 0, 0, 255);
+    frame(width + 1, width + 2);
+    SDL_SetRenderDrawColor(m_sdl, 255, 224, 64, 255);
+    frame(width, width);
+}
+
 void Hud::draw_quick_build(const BuildPanel::Available& available) {
     if (!m_quick.is_open() || m_menu_active || !m_build) {
         return;
@@ -1358,6 +1415,25 @@ ui::Rect Hud::layout_question() {
     return {v.x + std::max(0, (v.w - w) / 2), v.y + std::max(0, (v.h - h) / 2), w, h};
 }
 
+std::optional<std::pair<std::int32_t, std::int32_t>> Hud::pad_first_target() {
+    if (m_question && m_choices.empty() && !m_help && !keyboard_shown()) {
+        const ui::Rect r = layout_question();
+        const double s = m_question_form.scale();
+        for (const ui::Form::Widget& w : m_question_form.widgets()) {
+            if (w.id == kQuestionNo) {
+                return std::pair{r.x + static_cast<std::int32_t>((w.rect.x + w.rect.w / 2) * s),
+                                 r.y + static_cast<std::int32_t>((w.rect.y + w.rect.h / 2) * s)};
+            }
+        }
+    }
+    if (quick_build_popup() && !modal() && !keyboard_shown()) {
+        if (const auto r = m_build->popup_start()) {
+            return std::pair{m_regions.side_panel.x + r->x + r->w / 2, m_regions.side_panel.y + r->y + r->h / 2};
+        }
+    }
+    return ui::first_pointer_target();
+}
+
 std::optional<Hud::Action> Hud::question_mouse(std::int32_t x, std::int32_t y, bool down) {
     const ui::Rect r = layout_question();
     const auto id = m_question_form.mouse(x - r.x, y - r.y, down);
@@ -1533,6 +1609,7 @@ void Hud::draw_menu() {
     draw_question();
     draw_help();
     draw_keyboard();
+    draw_pad_target();
 }
 
 void Hud::open_end_screen(sim::EndScreenSummary summary, bool view_only, bool every_player) {
@@ -2015,11 +2092,18 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
         if (button == ui::MouseButton::Left && m_mode == kModeInfo && m_selection.kind == Selection::Kind::Diplomacy &&
             m_regions.side_panel.contains(x, y)) {
             m_relations->leave();  // the treaties beside it stay usable
+            m_relations->add_targets(x - r.x, y - r.y);
         } else {
             if (button == ui::MouseButton::Right && !r.contains(x, y)) {
                 // A right click beside the window closes it, and does nothing else.
                 m_relations_open = down;
                 return std::nullopt;
+            }
+            std::optional<PanelContext> context;
+            if (SelectionPanel* p = m_mode == kModeInfo && m_selection.kind == Selection::Kind::Diplomacy
+                                        ? selection_panel(context)
+                                        : nullptr) {
+                p->panel().add_targets(x - m_regions.side_panel.x, y - m_regions.side_panel.y);
             }
             switch (m_relations->mouse(x - r.x, y - r.y, down, button)) {
                 case RelationsWindow::Result::Close:
@@ -2646,7 +2730,7 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
     for (std::size_t i = 0; i < kEvents; ++i) {
         const auto id = kFirstEvent + static_cast<std::int32_t>(i);
         if (i >= m_events.size()) {
-            m_leist.set_hidden(id, true);
+            m_leist.set_visible(id, false);
             continue;
         }
         const Event& e = m_events[i];
@@ -2662,7 +2746,7 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
         } else {
             m_leist.set_graphic(id, kGfxLeiste + 1 + 0x28 + type * 2, 1);
         }
-        m_leist.set_hidden(id, false);
+        m_leist.set_visible(id, true);
         if (m_leist.hovered() == id && !e.text.empty()) {
             status = e.text;
         } else if (m_leist.hovered() == id && def != nullptr && def->meldung && *def->meldung < m_meldung.size()) {
@@ -2900,6 +2984,7 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
         draw_question();
         draw_help();
         draw_keyboard();
+        draw_pad_target();
         return;
     }
     // A status bar wider than its art (wide windows): the art widened, the line at its right end.
@@ -2957,6 +3042,7 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
     draw_question();
     draw_help();
     draw_keyboard();
+    draw_pad_target();
 }
 
 }  // namespace o1602::app

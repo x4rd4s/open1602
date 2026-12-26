@@ -194,6 +194,22 @@ public:
     [[nodiscard]] bool window_takes_input() const noexcept;
     /// What the controller works on now.
     [[nodiscard]] PadPlace pad_place() const noexcept;
+    /// The menu or window open (Hud::window_id), and where the pointer starts in one that opened.
+    [[nodiscard]] std::uint32_t pad_window() const noexcept { return m_hud != nullptr ? m_hud->window_id() : 0; }
+    [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> pad_first_target() const {
+        return m_hud != nullptr ? m_hud->pad_first_target() : std::nullopt;
+    }
+    /// Whether (x, y) on the screen is the map, not a window or the panel over it.
+    [[nodiscard]] bool over_map(double x, double y) const;
+    /// Every frame: the controller moved the pointer last, not a mouse. Then clicks are less exact
+    /// (click_unit_at), what a click would pick shows, and A also orders.
+    void set_pad_points(bool on) noexcept;
+    /// What A would pick on the map now, for the map to show: a unit, or a building's tile (its origin).
+    struct PadHover {
+        std::optional<ui::UnitRef> unit;
+        std::optional<BuildTool::Spot> building;
+    };
+    [[nodiscard]] PadHover pad_hover() const;
     /// The controller's D-pad while building: where the pointer goes to be on the middle of the next
     /// tile, in screen pixels: up is the tile up and to the right on the screen, right the one down
     /// and to the right, and so on round. Near the view's edge the map scrolls along. Nothing off the map.
@@ -362,6 +378,9 @@ private:
     /// The unit under a screen point: the one whose visible pixel is there, unless a map tile is
     /// drawn over it; zoomed out, else a small one near it, the local player's first.
     [[nodiscard]] std::optional<ui::UnitRef> unit_at(double sx, double sy) const;
+    /// The unit a click at (sx, sy) selects: the one there; with the controller, over nothing else to
+    /// click, also the nearest close by.
+    [[nodiscard]] std::optional<ui::UnitRef> click_unit_at(double sx, double sy) const;
     /// The sunk ship whose wreck lies under a screen point (one the local player sees), by Ship::id.
     [[nodiscard]] std::optional<std::uint32_t> wreck_at(double sx, double sy) const;
     /// The editor's map clicked at the mouse: a unit, a building, an island or the sea.
@@ -414,9 +433,10 @@ private:
     std::vector<PadBinding> m_pad = default_pad_bindings();
     std::uint32_t m_pad_revision = 0;
     PadStyle m_pad_style = PadStyle::Xbox;
-    bool m_pad_used = false;   ///< a controller's button came after the keyboard's last key
-    PadWheel m_pad_wheel;      ///< the right stick over a menu or a window
-    bool m_pad_click = false;  ///< the controller clicked while its keyboard on the screen was hidden
+    bool m_pad_points = false;  ///< set_pad_points
+    bool m_pad_used = false;    ///< a controller's button came after the keyboard's last key
+    PadWheel m_pad_wheel;       ///< the right stick over a menu or a window
+    bool m_pad_click = false;   ///< the controller clicked while its keyboard on the screen was hidden
     void save_pad_settings() const;
     ui::UnitSelection m_units;  ///< the selected ships or land units
     CheatConsole m_cheats;

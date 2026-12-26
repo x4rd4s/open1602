@@ -658,7 +658,14 @@ void MapInput::handle_key(int key, int scancode, std::uint16_t mod, std::optiona
     }
     const auto b = pressed(key_context());
     if (pad == ui::KeyAction::Cancel && m_hud && !m_editor && !m_hud->quick_build_open()) {
-        (void)cancel_action();  // only back: the controller has a button of its own for the menu
+        // Only back: the controller has a button of its own for the menu.
+        if (m_hud->mode() == Hud::kModeOptions && !m_hud->menu_active() && m_pick == Pick::None) {
+            if (!m_hud->back()) {
+                set_mode(Hud::kModeInfo);
+            }
+        } else {
+            (void)cancel_action();
+        }
     } else if (b) {
         run_action(*b);
     }
@@ -795,6 +802,36 @@ PadPlace MapInput::pad_place() const noexcept {
            : m_hud != nullptr && m_quick_build_pad && m_hud->quick_build_open() ? PadPlace::Ring
            : m_hud != nullptr && m_hud->quick_build_popup()                     ? PadPlace::Popup
                                                                                 : PadPlace::Map;
+}
+
+bool MapInput::over_map(double x, double y) const {
+    const auto px = static_cast<std::int32_t>(x);
+    const auto py = static_cast<std::int32_t>(y);
+    return !m_hud || (m_hud->game_view().contains(px, py) && !m_hud->covers(px, py));
+}
+
+void MapInput::set_pad_points(bool on) noexcept {
+    m_pad_points = on;
+    if (m_hud) {
+        const PadPlace place = pad_place();
+        m_hud->set_pad_steps(on && (place == PadPlace::Window || place == PadPlace::Popup));
+    }
+}
+
+MapInput::PadHover MapInput::pad_hover() const {
+    PadHover hover;
+    if (!m_pad_points || m_editor || m_tool.active() || m_pick != Pick::None || pad_place() != PadPlace::Map ||
+        (m_hud && m_hud->picking()) || !over_map(m_mouse_x, m_mouse_y)) {
+        return hover;
+    }
+    hover.unit = click_unit_at(m_mouse_x, m_mouse_y);
+    if (!hover.unit) {
+        if (const auto hit = selectable_at(m_mouse_x, m_mouse_y)) {
+            const sim::SubTile t = world().islands()[hit->island].map.sub_tile(m_buildings, hit->local_x, hit->local_y);
+            hover.building = BuildTool::Spot{hit->island, t.origin_x, t.origin_y};
+        }
+    }
+    return hover;
 }
 
 std::int32_t MapInput::tool_elevation(render::TilePos tile) const {
@@ -1946,7 +1983,7 @@ std::optional<ui::UnitRef> MapInput::unit_at_mouse() const {
     if (m_hud && m_hud->modal()) {
         return std::nullopt;
     }
-    return unit_at(m_mouse_x, m_mouse_y);
+    return click_unit_at(m_mouse_x, m_mouse_y);
 }
 
 std::optional<BuildTool::Spot> MapInput::spot_at_mouse() const {
@@ -2343,6 +2380,35 @@ std::optional<ui::UnitRef> MapInput::unit_at(double sx, double sy) const {
     return best;
 }
 
+std::optional<ui::UnitRef> MapInput::click_unit_at(double sx, double sy) const {
+    const auto exact = unit_at(sx, sy);
+    if (exact || !m_pad_points || selectable_at(sx, sy)) {
+        return exact;
+    }
+    // A stick is less exact than a mouse: the unit whose picture is nearest within a fingertip's width.
+    std::int32_t w = 0;
+    std::int32_t h = 0;
+    m_window.output_size(w, h);
+    const double reach = h / 36.0;
+    std::optional<ui::UnitRef> best;
+    std::pair<double, double> best_d;
+    for (const ui::UnitCandidate& c : units_in(sx - reach, sy - reach, sx + reach, sy + reach)) {
+        const auto b = unit_box(c.ref);
+        if (!b) {
+            continue;
+        }
+        const auto& [x, y, bw, bh] = *b;
+        // To the picture's edge first (0 inside it), then to its middle.
+        const std::pair d{std::hypot(std::max({0.0, x - sx, sx - x - bw}), std::max({0.0, y - sy, sy - y - bh})),
+                          std::hypot(x + bw / 2 - sx, y + bh / 2 - sy)};
+        if (d.first <= reach && (!best || d < best_d)) {
+            best = c.ref;
+            best_d = d;
+        }
+    }
+    return best;
+}
+
 std::optional<std::uint32_t> MapInput::wreck_at(double sx, double sy) const {
     // shortcut: a box of a tile's width around the wreck's place, not its pixels; the debris is a
     // flat picture of about that size. Upgrade to command_hit if it ever needs to be exact.
@@ -2414,7 +2480,7 @@ void MapInput::map_left_up(double x, double y, std::uint16_t mod, int clicks) {
     }
     const bool commanding = !m_units.empty() && m_units.owner(world()) == local();
     const std::int32_t panel_mode = m_hud ? m_hud->mode() : Hud::kModeInfo;
-    if (const auto unit = unit_at(x, y)) {
+    if (const auto unit = click_unit_at(x, y)) {
         const ClickedOn on = ui::unit_owner(world(), *unit) == local() ? ClickedOn::OwnUnit : ClickedOn::ForeignUnit;
         if (commanding && !m_units.contains(*unit) && left_click_orders(m_original_mouse, panel_mode, on, ctrl)) {
             map_order(x, y, shift, ctrl);
@@ -2434,8 +2500,10 @@ void MapInput::map_left_up(double x, double y, std::uint16_t mod, int clicks) {
     }
     // Ctrl + left click is a command on the object in both mappings, as in the original
     // ("command on this object"): wounded soldiers onto their own doctor to be healed.
-    if (commanding && left_click_orders(m_original_mouse, panel_mode,
-                                        selectable_at(x, y) ? ClickedOn::Building : ClickedOn::Elsewhere, ctrl)) {
+    // The controller's A orders where there is nothing to select (Open1602; B deselects).
+    const ClickedOn on = selectable_at(x, y) ? ClickedOn::Building : ClickedOn::Elsewhere;
+    if (commanding && (left_click_orders(m_original_mouse, panel_mode, on, ctrl) ||
+                       (m_pad_points && on == ClickedOn::Elsewhere && !wreck_at(x, y)))) {
         map_order(x, y, shift, ctrl);
         return;
     }
@@ -2840,6 +2908,24 @@ void MapInput::draw_overlay() {
     }
     if (graphics != nullptr && !digits.empty()) {
         graphics->renderer->draw(digits, ox, oy, k);
+    }
+    // What the controller's A would pick: yellow corners around the unit.
+    if (const auto hover = pad_hover(); hover.unit) {
+        if (const auto b = unit_box(*hover.unit)) {
+            const auto t = static_cast<float>(std::max(2.0, std::round(k)));
+            const auto x0 = static_cast<float>((*b)[0]) - 2.0F * t;
+            const auto y0 = static_cast<float>((*b)[1]) - 2.0F * t;
+            const auto x1 = static_cast<float>((*b)[0] + (*b)[2]) + 2.0F * t;
+            const auto y1 = static_cast<float>((*b)[1] + (*b)[3]) + 2.0F * t;
+            const float len = std::max(3.0F * t, std::min(x1 - x0, y1 - y0) / 4.0F);
+            const std::array<SDL_FRect, 8> corners{
+                SDL_FRect{x0, y0, len, t},           SDL_FRect{x0, y0, t, len},
+                SDL_FRect{x1 - len, y0, len, t},     SDL_FRect{x1 - t, y0, t, len},
+                SDL_FRect{x0, y1 - t, len, t},       SDL_FRect{x0, y1 - len, t, len},
+                SDL_FRect{x1 - len, y1 - t, len, t}, SDL_FRect{x1 - t, y1 - len, t, len}};
+            SDL_SetRenderDrawColor(r, 255, 224, 64, 255);
+            SDL_RenderFillRects(r, corners.data(), static_cast<int>(corners.size()));
+        }
     }
     // The selection rectangle: a thin white outline.
     if (const auto& at = m_press.at(); m_press.rubber_band() && at) {

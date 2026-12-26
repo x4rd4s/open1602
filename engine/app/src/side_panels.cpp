@@ -338,6 +338,18 @@ std::optional<BuildPanel::LastBuilding> BuildPanel::last_building(const Availabl
     return LastBuilding{*id, b->sprite(m_gfx_bauhaus), name_of(*c, at->second)};
 }
 
+std::optional<ui::Rect> BuildPanel::popup_start() const {
+    if (!m_popup) {
+        return std::nullopt;
+    }
+    std::int32_t slot = ui::kPopupSlot;
+    if (const auto picked = m_picked.find(m_popup_category); picked != m_picked.end()) {
+        slot += static_cast<std::int32_t>(picked->second);
+    }
+    const auto r = m_popup->rect_of(slot);
+    return r ? r : m_popup->rect_of(ui::kPopupSlot);
+}
+
 std::optional<std::string> BuildPanel::category_name(std::int32_t button, const std::vector<std::string>& leiste) {
     if (const auto line = bau_help(button, false); line && *line < leiste.size()) {
         return leiste[*line];
@@ -362,6 +374,7 @@ std::optional<BuildPanel::Action> BuildPanel::mouse(std::int32_t x, std::int32_t
                 const auto index = static_cast<std::size_t>(e.id - ui::kPopupSlot);
                 if (c != nullptr && c->demolish) {
                     // The tools' pop-up: the tool picked.
+                    m_picked[m_popup_category] = index;
                     if (const auto tool = m_tools.at(index); tool && static_cast<Tool>(*tool) == Tool::Blueprint) {
                         // A switch: the menu goes back to what is in hand, the copy tool or the
                         // building shown last.

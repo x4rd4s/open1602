@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <climits>
 #include <optional>
 #include <string>
@@ -147,6 +148,7 @@ void Vision::reset(const World& world, MapVisibility mode, bool crops_known, con
     m_width = world.width();
     m_height = world.height();
     m_layers.clear();
+    m_unowned.clear();
     m_shore.clear();
     if (!active()) {
         return;
@@ -353,6 +355,7 @@ void Vision::update(const World& world, const assets::FigureTable* figures, cons
     if (!active() || world.width() != m_width || world.height() != m_height) {
         return;
     }
+    m_unowned.resize(world.islands().size());
     std::vector<bool> rows(m_height, false);  // where anyone explored more
     bool sight = false;                       // what anyone sees now changed (the fog of war)
     for (std::size_t p = 0; p < m_layers.size(); ++p) {
@@ -373,9 +376,9 @@ void Vision::update(const World& world, const assets::FigureTable* figures, cons
         }
         const bool fog = this->fog();
         if (fog) {
-            m_before = layer.visible;
+            m_before.swap(layer.visible);
         }
-        std::fill(layer.visible.begin(), layer.visible.end(), 0);
+        layer.visible.assign(layer.explored.size(), 0);
         const Balance& b = world.balance();
         const auto range = [](std::uint32_t tiles) { return static_cast<std::int32_t>(tiles); };
         for (const Ship& ship : world.ships()) {
@@ -413,32 +416,70 @@ void Vision::update(const World& world, const assets::FigureTable* figures, cons
             }
             done[c.island] = true;
             const WorldIsland& isl = world.islands()[c.island];
-            for (std::uint32_t ly = 0; ly < isl.map.height(); ++ly) {
-                for (std::uint32_t lx = 0; lx < isl.map.width(); ++lx) {
-                    const MapCell& top = isl.map.top(lx, ly);
-                    if (!ours[top.owner] && !ours[isl.map.ground(lx, ly).owner]) {
-                        continue;
+            const auto& map = isl.map;
+            auto& empty = m_unowned[c.island];
+            empty.resize(std::size_t{map.blocks_x()} * map.blocks_y());
+            constexpr auto side = IslandMap::kBlockSide;
+            for (std::size_t k = 0; k < empty.size(); ++k) {
+                if (empty[k] == map.block_revision(k)) {
+                    continue;
+                }
+                const auto x0 = static_cast<std::uint32_t>(k % map.blocks_x()) * side;
+                const auto y0 = static_cast<std::uint32_t>(k / map.blocks_x()) * side;
+                bool unowned = true;
+                for (auto y = y0; y < std::min(map.height(), y0 + side); ++y) {
+                    for (auto x = x0; x < std::min(map.width(), x0 + side); ++x) {
+                        const MapCell& top = map.top(x, y);
+                        const PlayerId ground = map.ground(x, y).owner;
+                        if (top.owner == kNoPlayer && ground == kNoPlayer) {
+                            continue;
+                        }
+                        unowned = false;
+                        if (!ours[top.owner] && !ours[ground]) {
+                            continue;
+                        }
+                        if (buildings != nullptr && ours[top.owner] && !top.empty()) {
+                            market_sight(isl, *buildings, layer.visible, x, y);
+                        }
+                        const std::size_t i = std::size_t{isl.y + y} * m_width + isl.x + x;
+                        if (isl.x + x < m_width && isl.y + y < m_height) {
+                            layer.visible[i / 64] |= std::uint64_t{1} << (i % 64);
+                        }
                     }
-                    if (buildings != nullptr && ours[top.owner] && !top.empty()) {
-                        market_sight(isl, *buildings, layer.visible, lx, ly);
-                    }
-                    const std::size_t i = std::size_t{isl.y + ly} * m_width + isl.x + lx;
-                    if (isl.x + lx < m_width && isl.y + ly < m_height) {
-                        layer.visible[i / 64] |= std::uint64_t{1} << (i % 64);
-                    }
+                }
+                if (unowned) {
+                    empty[k] = map.block_revision(k);
                 }
             }
         }
         if (buildings != nullptr) {
             whole_buildings(world, *buildings, layer.visible);
         }
+        std::vector<const Bits*> allies;
+        for (const PlayerId ally : party) {
+            if (ally != player && tracks(ally)) {
+                allies.push_back(&m_layers[ally].explored);
+            }
+        }
+        constexpr auto side = IslandMap::kBlockSide;
+        static_assert(kMaxWorldSide <= 64 * 64);
+        if (fog) {
+            m_gained.assign((m_height + side - 1) / side, 0);
+        }
         for (std::size_t k = 0; k < layer.visible.size(); ++k) {
-            std::uint64_t seen = layer.visible[k];
-            for (const PlayerId ally : party) {
-                seen |= tracks(ally) ? m_layers[ally].explored[k] : 0;  // what an ally explored before
+            const auto visible = layer.visible[k];
+            std::uint64_t seen = visible;
+            for (const Bits* ally : allies) {
+                seen |= (*ally)[k];
             }
             const bool grows = (seen & ~layer.explored[k]) != 0;
-            sight |= fog && layer.visible[k] != m_before[k];
+            if (fog && visible != m_before[k]) {
+                sight = true;
+                for (auto gain = visible & ~m_before[k]; gain != 0; gain &= gain - 1) {
+                    const auto tile = k * 64 + static_cast<std::size_t>(std::countr_zero(gain));
+                    m_gained[tile / m_width / side] |= std::uint64_t{1} << (tile % m_width / 64);
+                }
+            }
             if (!grows) {
                 continue;
             }
@@ -497,9 +538,23 @@ void Vision::whole_buildings(const World& world, const assets::BuildingTable& bu
     for (const WorldIsland& isl : world.islands()) {
         const IslandMap& map = isl.map;
         for (std::uint32_t ly = 0; ly < map.height(); ++ly) {
-            for (std::uint32_t lx = 0; lx < map.width(); ++lx) {
-                if (!bit(bits, isl.x + lx, isl.y + ly)) {
+            const std::uint32_t row = isl.y + ly;
+            if (row >= m_height || isl.x >= m_width) {
+                break;
+            }
+            const auto width = std::min(map.width(), m_width - isl.x);
+            const std::size_t first = std::size_t{row} * m_width + isl.x;
+            for (std::uint32_t lx = 0; lx < width; ++lx) {
+                // A building can reveal the next tile, so read the word again after each visible tile.
+                const std::size_t at = first + lx;
+                const auto visible = bits[at / 64] >> (at % 64);
+                if (visible == 0) {
+                    lx += 63U - static_cast<std::uint32_t>(at % 64);
                     continue;
+                }
+                lx += static_cast<std::uint32_t>(std::countr_zero(visible));
+                if (lx >= width) {
+                    break;
                 }
                 const MapCell& c = map.top(lx, ly);
                 const assets::BuildingType* b = c.empty() ? nullptr : buildings.by_sprite(c.sprite);
@@ -565,25 +620,55 @@ bool remembered_whole(const std::vector<MapCell>& seen, std::uint32_t width, con
 void Vision::remember(const World& world, Layer& layer, const Bits& before,
                       const assets::BuildingTable* buildings) const {
     layer.seen.resize(world.islands().size());
+    layer.revisions.resize(world.islands().size());
     for (std::size_t i = 0; i < world.islands().size(); ++i) {
         const WorldIsland& isl = world.islands()[i];
         std::vector<MapCell>& seen = layer.seen[i];
+        const IslandMap& map = isl.map;
+        auto& revisions = layer.revisions[i];
+        revisions.resize(std::size_t{map.blocks_x()} * map.blocks_y());
         if (seen.empty()) {
-            seen = top_cells(isl.map);
+            seen = top_cells(map);
+            for (std::size_t k = 0; k < revisions.size(); ++k) {
+                revisions[k] = map.block_revision(k);
+            }
             continue;
         }
         // What the player never saw of an island they do not know yet stays as it is: so it
         // shows as it is once they come to know the island.
         const bool known = i < layer.known.size() && layer.known[i];
-        for (std::uint32_t ly = 0; ly < isl.map.height(); ++ly) {
-            for (std::uint32_t lx = 0; lx < isl.map.width(); ++lx) {
-                if (bit(layer.visible, isl.x + lx, isl.y + ly) || bit(before, isl.x + lx, isl.y + ly) ||
-                    (!known && !bit(layer.explored, isl.x + lx, isl.y + ly))) {
-                    seen[std::size_t{ly} * isl.map.width() + lx] = isl.map.top(lx, ly);
+        constexpr auto side = IslandMap::kBlockSide;
+        bool checked = false;
+        std::size_t k = 0;
+        for (std::uint32_t y0 = 0; y0 < map.height(); y0 += side) {
+            for (std::uint32_t x0 = 0; x0 < map.width(); x0 += side, ++k) {
+                if (revisions[k] == map.block_revision(k)) {
+                    // Exploration and knowledge only grow. An unchanged block can need a new copy
+                    // only where sight returned. The block may straddle two bands in each direction.
+                    const auto y = isl.y + y0;
+                    const auto last_y = std::min(y + side, m_height) - 1;
+                    const auto gained = m_gained[y / side] | m_gained[last_y / side];
+                    const auto x = isl.x + x0;
+                    const auto last_x = std::min(x + side, m_width) - 1;
+                    if (((gained >> (x / 64) | gained >> (last_x / 64)) & 1U) == 0) {
+                        continue;
+                    }
                 }
+                for (auto y = y0; y < std::min(map.height(), y0 + side); ++y) {
+                    for (auto x = x0; x < std::min(map.width(), x0 + side); ++x) {
+                        MapCell& memory = seen[std::size_t{y} * map.width() + x];
+                        const MapCell& top = map.top(x, y);
+                        if (bit(layer.visible, isl.x + x, isl.y + y) || bit(before, isl.x + x, isl.y + y) ||
+                            (!known && !bit(layer.explored, isl.x + x, isl.y + y))) {
+                            memory = top;
+                        }
+                    }
+                }
+                revisions[k] = map.block_revision(k);
+                checked = true;
             }
         }
-        if (buildings == nullptr) {
+        if (buildings == nullptr || !checked) {
             continue;
         }
         // No half of a building stays in the fog when the player saw the other half gone.
@@ -749,6 +834,7 @@ annokit::core::Status Vision::load(annokit::core::ByteReader& in, std::uint16_t 
         for (std::size_t p = 0; p < m_layers.size(); ++p) {
             if (!m_layers[p].explored.empty()) {
                 remember(world, m_layers[p], m_layers[p].visible, nullptr);
+                m_layers[p].revisions.clear();  // the next update looks for half buildings everywhere
             }
         }
     }

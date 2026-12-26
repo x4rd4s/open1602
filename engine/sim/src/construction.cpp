@@ -1938,6 +1938,27 @@ public:
         }
     }
 
+    /// The direction a road without road neighbours takes: the one with more buildings at its two ends
+    /// (N + S 10, W + E 5), 0 when both have as many. The original leaves such a road as placed.
+    std::uint32_t building_axis(std::int32_t x, std::int32_t y) const {
+        const auto building = [&](std::int32_t tx, std::int32_t ty) {
+            switch (kind_at(m_world.islands()[m_island].map, m_buildings, tx, ty)) {
+                case kind::kBuilding:
+                case kind::kBeachHouse:
+                case kind::kMine:
+                case kind::kHq:
+                case kind::kHarbour:
+                case kind::kMill:
+                    return 1;
+                default:
+                    return 0;
+            }
+        };
+        const int north_south = building(x, y - 1) + building(x, y + 1);
+        const int west_east = building(x - 1, y) + building(x + 1, y);
+        return north_south > west_east ? 10U : west_east > north_south ? 5U : 0U;
+    }
+
     /// A road or wall tile takes the variant that matches its neighbours: straight, curve, T or
     /// cross of its KreuzBase family (masks N 8, E 4, S 2, W 1).
     void fit(std::int32_t x, std::int32_t y) {
@@ -1979,9 +2000,12 @@ public:
         const auto base = static_cast<std::uint32_t>(b->kreuz_base);
         std::uint32_t variant = 0;  // 0 straight, 1 curve, 2 T, 3 cross
         std::uint8_t rotation = 0;
-        switch (mask) {
+        if (mask == 0 && !road) {
+            return;  // alone: stays as placed
+        }
+        switch (mask == 0 ? building_axis(x, y) : mask) {
             case 0:
-                return;  // alone: stays as placed
+                return;  // no direction leads to more buildings: stays as placed
             case 1:
             case 4:
             case 5:

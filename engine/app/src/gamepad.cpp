@@ -6,9 +6,11 @@
 #include <cmath>
 #include <cstdlib>
 #include <string>
+#include <tuple>
 #include <utility>
 
 #include "o1602/ui/localization.hpp"
+#include "o1602/ui/pointer_targets.hpp"
 
 namespace o1602::app {
 
@@ -323,32 +325,71 @@ std::optional<std::pair<std::int32_t, std::int32_t>> pad_navigate(std::int32_t x
                                                                   const std::vector<ui::Rect>& targets) {
     const bool vertical = direction == PadDirection::Up || direction == PadDirection::Down;
     const bool forward = direction == PadDirection::Down || direction == PadDirection::Right;
-    // First within 45 degrees of the direction; only when nothing lies there, anything that way.
-    for (const bool cone : {true, false}) {
-        std::optional<std::pair<std::int32_t, std::int32_t>> best;
-        std::int64_t best_score = 0;
-        for (const ui::Rect& r : targets) {
-            if (r.contains(x, y)) {
-                continue;  // the one under the pointer
-            }
-            const std::int64_t cx = r.x + r.w / 2;
-            const std::int64_t cy = r.y + r.h / 2;
-            const std::int64_t along = (vertical ? cy - y : cx - x) * (forward ? 1 : -1);
-            const std::int64_t aside = std::abs(vertical ? cx - x : cy - y);
-            if (along <= 0 || (cone && aside > along)) {
-                continue;
-            }
-            const std::int64_t score = along + 2 * aside;
-            if (!best || score < best_score) {
-                best = std::pair{static_cast<std::int32_t>(cx), static_cast<std::int32_t>(cy)};
-                best_score = score;
-            }
+    const ui::Rect from = ui::pointer_target_at(x, y, targets).value_or(ui::Rect{x, y, 1, 1});
+    // Along the direction and across it: where a target starts and ends, forward counted up.
+    struct Span {
+        std::int64_t from;
+        std::int64_t to;
+    };
+    const auto along = [&](const ui::Rect& r) {
+        const std::int64_t a = vertical ? r.y : r.x;
+        const std::int64_t b = a + (vertical ? r.h : r.w);
+        return forward ? Span{a, b} : Span{-b, -a};
+    };
+    const auto across = [&](const ui::Rect& r) {
+        const std::int64_t a = vertical ? r.x : r.y;
+        return Span{a, a + (vertical ? r.w : r.h)};
+    };
+    const auto middle = [](const ui::Rect& r) { return ui::Rect{r.x + r.w / 2, r.y + r.h / 2, 1, 1}; };
+    std::optional<std::pair<std::int32_t, std::int32_t>> best;
+    std::tuple<bool, std::int64_t, std::int64_t> best_rank;
+    for (const ui::Rect& r : targets) {
+        // A button on its row, or the row under it: from middle to middle. Not rows whose edges overlap.
+        const bool nested = from.contains(r.x + r.w / 2, r.y + r.h / 2) || r.contains(x, y);
+        const Span here = along(nested ? middle(from) : from);
+        const Span there = along(nested ? middle(r) : r);
+        const std::int64_t gap = there.from - here.to;
+        // Beside rather than behind: they overlap by more than half of the smaller one.
+        if (r == from || there.from + there.to <= here.from + here.to ||
+            -2 * gap > std::min(there.to - there.from, here.to - here.from)) {
+            continue;
         }
-        if (best) {
-            return best;
+        const Span beside = across(from);
+        const Span side = across(r);
+        const std::int64_t aside = std::max<std::int64_t>({0, side.from - beside.to, beside.from - side.to});
+        const std::int64_t ahead = std::max<std::int64_t>(0, gap);
+        const auto cx = r.x + r.w / 2;
+        const auto cy = r.y + r.h / 2;
+        // Down a list its rows count, also from a tab far beside them; left and right the row does.
+        const std::int64_t mid = (side.from + side.to) / 2;
+        const std::int64_t own = (beside.from + beside.to) / 2;
+        const bool level = (mid >= beside.from && mid < beside.to) || (own >= side.from && own < side.to);
+        const std::tuple rank{!vertical && !level, vertical ? 4 * ahead + aside : ahead + 2 * aside,
+                              std::int64_t{std::abs(vertical ? cx - x : cy - y)}};
+        if (!best || rank < best_rank) {
+            best = std::pair{cx, cy};
+            best_rank = rank;
         }
     }
-    return std::nullopt;
+    return best;
+}
+
+PadTrail::Change PadTrail::enter(std::uint32_t window, Point pointer) {
+    Change change;
+    if (window == m_windows.back().first) {
+        return change;
+    }
+    m_windows.back().second = pointer;
+    const auto before =
+        std::ranges::find(m_windows, window, [](const std::pair<std::uint32_t, Point>& w) { return w.first; });
+    if (before != m_windows.end()) {
+        change.back = before->second;
+        m_windows.erase(before + 1, m_windows.end());
+        return change;
+    }
+    change.opened = true;
+    m_windows.emplace_back(window, pointer);
+    return change;
 }
 
 std::int32_t PadWheel::step(double y, std::uint32_t delta_ms) noexcept {
@@ -476,6 +517,13 @@ std::vector<PadOutput> GamepadMapper::button(PadButton button, bool down, KeyCon
         if (is_dpad(button)) {
             return out;
         }
+    }
+    if (place == PadPlace::Popup && b->does == PadDoes::Key && b->action == KeyAction::QuickBuild) {
+        // In the pop-up it opened the quick build menu's button picks as A does.
+        out.push_back({PadOutput::Kind::MouseDown});
+        out.push_back({PadOutput::Kind::MouseUp});
+        held = PadDoes::Key;
+        return out;
     }
     switch (b->does) {
         case PadDoes::LeftClick:

@@ -397,6 +397,31 @@ TEST_CASE("construction: roads fit to their neighbours, a drag stops when the go
     CHECK(island.world.players()[0].money == 2);
 }
 
+TEST_CASE("construction: a single road tile turns towards the buildings beside it") {
+    Island island;
+    island.found();
+    const auto rotation = [&](std::uint32_t x, std::uint32_t y) {
+        return island.world.islands()[0].map.top(x, y).rotation;
+    };
+    // Nothing beside it: as placed.
+    CHECK(island.build({{kRoad, 10, 14, 0, 0}}).placed == 1);
+    CHECK(rotation(10, 14) == 0);
+    // A house to the south turns it, one to the west as well leaves it as it is.
+    CHECK(island.build({{kHouse, 10, 15, 0, 0}}).placed == 1);
+    CHECK(rotation(10, 14) == 1);
+    CHECK(island.build({{kHouse, 8, 14, 0, 0}}).placed == 1);
+    CHECK(rotation(10, 14) == 1);
+    // Only the house to the west is left.
+    CHECK(island.demolish({10, 15}, {10, 15}) == 1);
+    CHECK(rotation(10, 14) == 0);
+    // Placed between buildings it is turned at once; a road beside it counts before them.
+    CHECK(island.demolish({10, 14}, {10, 14}) == 1);
+    CHECK(island.build({{kRoad, 10, 14, 1, 0}}).placed == 1);
+    CHECK(rotation(10, 14) == 0);
+    CHECK(island.build({{kRoad, 10, 13, 0, 0}}).placed == 1);
+    CHECK(rotation(10, 14) == 1);
+}
+
 TEST_CASE("construction: a building on a buried treasure gives its gold to the builder and tells") {
     Island island;
     island.found();

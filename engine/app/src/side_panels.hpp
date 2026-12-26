@@ -77,6 +77,9 @@ public:
     /// The category whose pop-up is open (its button), 0 if none.
     [[nodiscard]] std::int32_t popup_category() const noexcept { return m_popup ? m_popup_category : 0; }
     void close_popup() noexcept { m_popup.reset(); }
+    /// The icon the pop-up opens with for the controller, relative to the side panel: the one picked
+    /// last in its category, else its first.
+    [[nodiscard]] std::optional<ui::Rect> popup_start() const;
     /// A right click with the pop-up open (as in the original): an available icon under the mouse
     /// (relative to the side panel) is picked as by the left button, any other place only closes the
     /// pop-up and keeps what is in hand. Nothing if nothing was picked.

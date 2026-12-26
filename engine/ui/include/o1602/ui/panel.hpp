@@ -201,9 +201,13 @@ public:
     void set_size(std::int32_t id, std::int32_t w, std::int32_t h);
     /// Top left of a gadget's click area, nothing if the layout has no such gadget.
     [[nodiscard]] std::optional<std::array<std::int32_t, 2>> position(std::int32_t id) const;
+    /// A gadget's click area in pixels of the region, nothing if the layout has no such gadget.
+    [[nodiscard]] std::optional<Rect> rect_of(std::int32_t id) const;
 
     /// The mouse at (x, y) in pixels relative to the region, button down or up.
     std::vector<PanelEvent> mouse(std::int32_t x, std::int32_t y, bool down);
+    /// The gadgets as targets of the controller with the mouse at (x, y), as Form::add_targets().
+    void add_targets(std::int32_t x, std::int32_t y) const;
     /// Gadget Id under the mouse at the last call (for the status line's help text).
     [[nodiscard]] std::optional<std::int32_t> hovered() const;
     /// Gadget Id held down by the mouse now (a slider being dragged), nothing if none.
