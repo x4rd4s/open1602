@@ -156,7 +156,11 @@ public:
         }
     }
     /// Text of the status line when the mouse is on no gadget (the build tool's report).
-    void set_status(std::string text) { m_status = std::move(text); }
+    /// `notice`: a message shown for a few seconds, not what lies under the mouse.
+    void set_status(std::string text, bool notice = false) {
+        m_status = std::move(text);
+        m_status_notice = notice;
+    }
     /// The texts of Text.cod the windows show, null before they are loaded.
     [[nodiscard]] const assets::TextTable* texts() const noexcept { return m_texts ? &*m_texts : nullptr; }
     /// The view rotation for the compass, 0..3.
@@ -789,6 +793,7 @@ private:
     std::vector<std::string> m_meldung;  ///< Text.cod [MELDUNG]
     const MessageTable* m_messages = &MessageTable::original();
     std::string m_status;
+    bool m_status_notice = false;  ///< m_status is a message (set_status)
     std::uint8_t m_rotation = 0;
     std::uint8_t m_building_rotation = 0;
     std::int32_t m_mode = kModeInfo;  ///< the original starts in the info mode

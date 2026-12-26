@@ -2237,7 +2237,7 @@ void MapViewer::render() {
         const std::uint64_t now = annokit::platform::ticks_ms();
         if (const std::string* notice = m_events.notice(now);
             notice != nullptr && (!m_tool.active() || now < m_notice_over_tool_until)) {
-            m_hud->set_status(*notice);
+            m_hud->set_status(*notice, true);
         } else {
             if (m_tool_status.empty() && !m_tool.active()) {
                 const std::pair<double, double> mouse{m_input->mouse_x(), m_input->mouse_y()};

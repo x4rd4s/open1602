@@ -2743,7 +2743,8 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
         m_options->refresh(m_options_model);
         m_renderer->draw(m_options->panel().draw(m_renderer->fonts(s)), m_regions.side_panel.x, m_regions.side_panel.y,
                          s);
-        if (const auto text = m_options->help(m_leiste, m_options_model)) {
+        // A message ("Saving failed") goes before the help of the row still under the mouse.
+        if (const auto text = m_options->help(m_leiste, m_options_model); text && !m_status_notice) {
             status = *text;
         }
     }
