@@ -3708,7 +3708,6 @@ void MapViewer::answer_quit_game(QuitChoice choice) {
             if (const auto a = m_hud->open_savegames(true)) {
                 apply_hud(*a);
             }
-            m_events.notify(ui::tr("notice.save_then_quit"), "notice.save_then_quit", annokit::platform::ticks_ms());
             break;
         case QuitChoice::Discard:
             leave_game();

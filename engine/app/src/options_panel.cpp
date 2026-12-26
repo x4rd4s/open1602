@@ -612,6 +612,15 @@ bool OptionsPanel::wheel(std::int32_t notches, const OptionsModel& model) {
 
 std::optional<std::string> OptionsPanel::help(const std::vector<std::string>& leiste, const OptionsModel& model) {
     const auto id = panel().hovered();
+    if (m_then_quit && m_page == Page::Disk) {
+        // As long as saving ends the game the status bar says so; only what a savegame holds goes first.
+        const std::size_t slot = id && *id >= kSlotFrame && *id < kSlotFrame + 12
+                                     ? m_slot_first + static_cast<std::size_t>(*id - kSlotFrame)
+                                     : model.slot_details.size();
+        if (slot >= model.slot_details.size() || model.slot_details[slot].empty()) {
+            return ui::tr("notice.save_then_quit");
+        }
+    }
     if (!id) {
         return std::nullopt;
     }
