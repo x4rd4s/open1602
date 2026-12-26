@@ -468,12 +468,10 @@ void blit_draw_list(const std::vector<DrawCommand>& commands, const SpriteAtlas&
         }
         if (c.sprite == DrawCommand::kOverlayOutline) {
             for_each_outline_step(c, [&](std::int32_t x, std::int32_t y) {
-                const std::int32_t ty = c.y - origin_y + y;
-                if (ty < 0 || ty >= th) {
-                    return;
-                }
-                for (std::int32_t tx = c.x - origin_x + x; tx < c.x - origin_x + x + 2; ++tx) {
-                    if (tx >= 0 && tx < tw) {
+                const std::int32_t left = c.x - origin_x + x;
+                const std::int32_t top = c.y - origin_y + y;
+                for (std::int32_t ty = std::max(0, top); ty < std::min(th, top + outline_step_height(c)); ++ty) {
+                    for (std::int32_t tx = std::max(0, left); tx < std::min(tw, left + 2); ++tx) {
                         std::uint8_t* p =
                             &target
                                  .pixels[(static_cast<std::size_t>(ty) * target.width + static_cast<std::size_t>(tx)) *

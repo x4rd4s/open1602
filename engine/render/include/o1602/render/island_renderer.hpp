@@ -62,8 +62,8 @@ struct DrawCommand {
     /// in the colour `tint` (alpha = opacity), e.g. for the ownership view. (x, y) is its
     /// left / bottom corner box.
     static constexpr std::uint32_t kOverlayDiamond = 0xFFFFFFFF;
-    /// Not a sprite but a dashed outline along the edges `edges` of the same tile
-    /// diamond, in the colour `tint`: the border of a catchment circle.
+    /// Not a sprite but an outline along the edges `edges` of the same tile diamond, in the colour
+    /// `tint`: the border of a catchment circle. Dashed, or solid with `solid_rows`.
     static constexpr std::uint32_t kOverlayOutline = 0xFFFFFFFE;
     /// Not a sprite but the same tile diamond hatched: every second pixel (a checkerboard on the
     /// world's pixels, see hatch_pixel) in the colour `tint`. The area dragged out for fields or
@@ -111,7 +111,8 @@ struct DrawCommand {
     /// Rows at the bottom of the sprite left out: workers and animals standing in crops and young
     /// trees.
     std::uint16_t cut_bottom = 0;
-    std::uint8_t edges = 0;  ///< edges of an outline (kTopLeft ...)
+    std::uint8_t edges = 0;       ///< edges of an outline (kTopLeft ...)
+    std::uint8_t solid_rows = 0;  ///< an outline without gaps, this many pixels high (0: dashed, one pixel)
     /// Brightness at the middles of the sprite's sides (top, right, bottom, left: the corners of a
     /// tile's diamond), in between bilinear along the diamond's sides; times the colours of every
     /// mode: the soft edge of the map veil. Neighbouring tiles share their corners, so it runs on
@@ -135,17 +136,17 @@ struct DrawCommand {
     [[nodiscard]] bool shaded() const noexcept { return (shade[0] & shade[1] & shade[2] & shade[3]) != 255; }
 };
 
-/// The pixels of an outline command: calls `f(x, y)` for the left pixel of each lit two-pixel
-/// step, relative to the command's (x, y). The diamond is the one of kOverlayDiamond (rows
-/// y - w/2 .. y - 1); every other two rows are left out (the dashes), counted on the world's
-/// pixel rows so the dashes of neighbouring tiles line up and stay put while scrolling.
+/// The pixels of an outline command: calls `f(x, y)` for the top left pixel of each lit two-pixel
+/// step (outline_step_height pixels high), relative to the command's (x, y). The diamond is the one
+/// of kOverlayDiamond (rows y - w/2 .. y - 1); unless it is solid, every other two rows are left out (the dashes),
+/// counted on the world's pixel rows so the dashes of neighbouring tiles line up and stay put while scrolling.
 template <class F>
 void for_each_outline_step(const DrawCommand& c, F&& f) {
     const std::int32_t w = c.tint_size;
     const std::int32_t h = w / 2;
     for (std::int32_t row = 0; row < h; ++row) {
         const std::int32_t y = row - h;
-        if (((c.y + y) / 2) % 2 != 0) {
+        if (c.solid_rows == 0 && ((c.y + y) / 2) % 2 != 0) {
             continue;
         }
         const bool upper = row < h / 2;
@@ -159,6 +160,11 @@ void for_each_outline_step(const DrawCommand& c, F&& f) {
             f(cx + half - 2, y);
         }
     }
+}
+
+/// Height in pixels of the steps of an outline command.
+[[nodiscard]] constexpr std::int32_t outline_step_height(const DrawCommand& c) noexcept {
+    return c.solid_rows == 0 ? 1 : c.solid_rows;
 }
 
 /// Whether the pixel (x, y) of the draw list's coordinates is one of the hatched ones of

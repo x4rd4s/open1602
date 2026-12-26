@@ -267,20 +267,21 @@ std::size_t SdlSpriteRenderer::draw(const std::vector<DrawCommand>& commands, do
             m_indices.insert(m_indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
             continue;
         }
-        if (c.sprite == DrawCommand::kOverlayOutline) {  // dashed tile edges, 2 x 1 pixel steps
+        if (c.sprite == DrawCommand::kOverlayOutline) {  // tile edges in steps two pixels wide
             if (current != kUntextured) {
                 flush(current);
                 current = kUntextured;
             }
             const SDL_FColor colour{c.tint.r / 255.0F, c.tint.g / 255.0F, c.tint.b / 255.0F, 1.0F};
+            const float height = static_cast<float>(outline_step_height(c)) * s;
             for_each_outline_step(c, [&](std::int32_t x, std::int32_t y) {
                 const float x0 = sx(c.x + x);
                 const float y0 = sy(c.y + y);
                 const int base = static_cast<int>(m_vertices.size());
                 m_vertices.push_back(SDL_Vertex{{x0, y0}, colour, {0, 0}});
                 m_vertices.push_back(SDL_Vertex{{x0 + 2.0F * s, y0}, colour, {0, 0}});
-                m_vertices.push_back(SDL_Vertex{{x0 + 2.0F * s, y0 + s}, colour, {0, 0}});
-                m_vertices.push_back(SDL_Vertex{{x0, y0 + s}, colour, {0, 0}});
+                m_vertices.push_back(SDL_Vertex{{x0 + 2.0F * s, y0 + height}, colour, {0, 0}});
+                m_vertices.push_back(SDL_Vertex{{x0, y0 + height}, colour, {0, 0}});
                 m_indices.insert(m_indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
             });
             continue;

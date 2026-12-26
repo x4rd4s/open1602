@@ -748,12 +748,36 @@ TEST_CASE("world renderer: covered land gets one border in its own colour around
         if (c.sprite == render::DrawCommand::kOverlayOutline) {
             const bool shadow = c.tint.b == render::kCoverageShadow.b;
             CHECK((shadow || c.tint.b == render::kCoverageOutline.b));
+            CHECK(c.solid_rows == render::kCoverageRows + (shadow ? 2 : 0));
+            CHECK((!shadow || edges == 0));  // the whole rim lies under the line
             (shadow ? shadows : edges) += static_cast<std::size_t>(std::popcount(static_cast<unsigned>(c.edges)));
         }
     }
     CHECK(expected > 0);
     CHECK(edges == expected);
-    CHECK(shadows == expected);  // the darker dashes below each edge
+    CHECK(shadows == expected);  // the darker rim of each edge
+}
+
+TEST_CASE("world renderer: an outline is dashed one pixel high, or solid as high as asked") {
+    render::DrawCommand c{render::DrawCommand::kOverlayOutline, 0, 16, render::kCoverageOutline, 32};
+    c.edges = render::DrawCommand::kTopLeft | render::DrawCommand::kBottomRight;
+    const auto lit = [&] {
+        render::RgbaImage image;
+        image.width = 32;
+        image.height = 24;
+        image.pixels.assign(std::size_t{32} * 24 * 4, 0);
+        render::blit_draw_list({c}, render::SpriteAtlas{}, image, 0, 0);
+        std::size_t n = 0;
+        for (std::size_t i = 2; i < image.pixels.size(); i += 4) {
+            n += image.pixels[i] == render::kCoverageOutline.b ? 1U : 0U;
+        }
+        return n;
+    };
+    CHECK(lit() == 16);  // 8 of the 16 rows, two pixels each
+    c.solid_rows = 3;
+    CHECK(lit() == 96);  // all 16 rows, 2 x 3 pixels each
+    c.y = 1;             // cut off at the top of the picture: 3 + 2 + 1 rows are left
+    CHECK(lit() == 12);
 }
 
 TEST_CASE("world renderer: another player's land gets a dotted border while building (History Edition)") {
