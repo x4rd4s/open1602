@@ -438,11 +438,7 @@ void GamepadInput::apply(const std::vector<PadOutput>& outputs, MapInput& input,
             case PadOutput::Kind::Tab: {
                 // A window may have opened since the mouse last moved: a move where it is lets the
                 // windows tell their buttons first, then our event takes the step.
-                e.type = SDL_EVENT_MOUSE_MOTION;
-                e.motion.timestamp = SDL_GetTicksNS();
-                e.motion.windowID = SDL_GetWindowID(window);
-                SDL_GetMouseState(&e.motion.x, &e.motion.y);
-                SDL_PushEvent(&e);
+                push_motion(window);
                 if (m_navigate_event != 0) {
                     SDL_Event step{};
                     step.type = m_navigate_event + (o.kind == PadOutput::Kind::Tab ? 1 : 0);

@@ -344,8 +344,8 @@ std::optional<std::pair<std::int32_t, std::int32_t>> pad_navigate(std::int32_t x
     std::optional<std::pair<std::int32_t, std::int32_t>> best;
     std::tuple<bool, std::int64_t, std::int64_t> best_rank;
     for (const ui::Rect& r : targets) {
-        // A button on its row, or the row under it: from middle to middle.
-        const bool nested = r.x < from.x + from.w && from.x < r.x + r.w && r.y < from.y + from.h && from.y < r.y + r.h;
+        // A button on its row, or the row under it: from middle to middle. Not rows whose edges overlap.
+        const bool nested = from.contains(r.x + r.w / 2, r.y + r.h / 2) || r.contains(x, y);
         const Span here = along(nested ? middle(from) : from);
         const Span there = along(nested ? middle(r) : r);
         const std::int64_t gap = there.from - here.to;

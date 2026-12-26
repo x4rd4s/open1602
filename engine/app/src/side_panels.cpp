@@ -343,9 +343,7 @@ std::optional<ui::Rect> BuildPanel::popup_start() const {
         return std::nullopt;
     }
     std::int32_t slot = ui::kPopupSlot;
-    if (const ui::BuildCategory* c = m_menu->category(m_popup_category); c != nullptr && c->demolish) {
-        slot += static_cast<std::int32_t>(m_tools.index_of(static_cast<std::uint32_t>(m_tool)).value_or(0));
-    } else if (const auto picked = m_picked.find(m_popup_category); picked != m_picked.end()) {
+    if (const auto picked = m_picked.find(m_popup_category); picked != m_picked.end()) {
         slot += static_cast<std::int32_t>(picked->second);
     }
     const auto r = m_popup->rect_of(slot);
@@ -376,6 +374,7 @@ std::optional<BuildPanel::Action> BuildPanel::mouse(std::int32_t x, std::int32_t
                 const auto index = static_cast<std::size_t>(e.id - ui::kPopupSlot);
                 if (c != nullptr && c->demolish) {
                     // The tools' pop-up: the tool picked.
+                    m_picked[m_popup_category] = index;
                     if (const auto tool = m_tools.at(index); tool && static_cast<Tool>(*tool) == Tool::Blueprint) {
                         // A switch: the menu goes back to what is in hand, the copy tool or the
                         // building shown last.

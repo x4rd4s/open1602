@@ -966,9 +966,10 @@ std::optional<Hud::Action> Hud::pick_quick_build() {
 
 std::uint32_t Hud::window_id() const noexcept {
     // From the top down, as mouse() asks them.
-    enum : std::uint32_t { kMap, kKeyboard, kHelp, kQuestion, kEnd, kKeys, kDisplay, kGoods, kRelations, kPopup };
+    enum : std::uint32_t { kMap, kKeyboard, kHelp, kEnd, kKeys, kDisplay, kGoods, kRelations, kPopup };
     constexpr std::uint32_t kMultiplayer = 0x100;  // + its screen
     constexpr std::uint32_t kMenu = 0x200;         // + its screen
+    constexpr std::uint32_t kQuestion = 0x10000;   // + its number
     if (keyboard_shown()) {
         return kKeyboard;
     }
@@ -976,7 +977,7 @@ std::uint32_t Hud::window_id() const noexcept {
         return kHelp;
     }
     if (m_question) {
-        return kQuestion;
+        return kQuestion + m_question_number;
     }
     if (m_end_active) {
         return kEnd;
@@ -991,15 +992,6 @@ std::uint32_t Hud::window_id() const noexcept {
         return m_menu ? kMenu + static_cast<std::uint32_t>(m_menu->screen()) : kMenu;
     }
     return m_goods_open ? kGoods : m_relations_open ? kRelations : quick_build_popup() ? kPopup : kMap;
-}
-
-std::optional<std::pair<std::int32_t, std::int32_t>> Hud::pad_first_target() const {
-    if (quick_build_popup() && !modal() && !keyboard_shown()) {
-        if (const auto r = m_build->popup_start()) {
-            return std::pair{m_regions.side_panel.x + r->x + r->w / 2, m_regions.side_panel.y + r->y + r->h / 2};
-        }
-    }
-    return ui::first_pointer_target();
 }
 
 std::optional<ui::Rect> Hud::pad_target() const {
@@ -1421,6 +1413,25 @@ ui::Rect Hud::layout_question() {
     const auto w = static_cast<std::int32_t>(width * s);
     const auto h = static_cast<std::int32_t>(height * s);
     return {v.x + std::max(0, (v.w - w) / 2), v.y + std::max(0, (v.h - h) / 2), w, h};
+}
+
+std::optional<std::pair<std::int32_t, std::int32_t>> Hud::pad_first_target() {
+    if (m_question && m_choices.empty() && !m_help && !keyboard_shown()) {
+        const ui::Rect r = layout_question();
+        const double s = m_question_form.scale();
+        for (const ui::Form::Widget& w : m_question_form.widgets()) {
+            if (w.id == kQuestionNo) {
+                return std::pair{r.x + static_cast<std::int32_t>((w.rect.x + w.rect.w / 2) * s),
+                                 r.y + static_cast<std::int32_t>((w.rect.y + w.rect.h / 2) * s)};
+            }
+        }
+    }
+    if (quick_build_popup() && !modal() && !keyboard_shown()) {
+        if (const auto r = m_build->popup_start()) {
+            return std::pair{m_regions.side_panel.x + r->x + r->w / 2, m_regions.side_panel.y + r->y + r->h / 2};
+        }
+    }
+    return ui::first_pointer_target();
 }
 
 std::optional<Hud::Action> Hud::question_mouse(std::int32_t x, std::int32_t y, bool down) {

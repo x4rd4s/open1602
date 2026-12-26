@@ -100,7 +100,8 @@ std::optional<std::pair<std::int32_t, std::int32_t>> next_pointer_tab(bool forwa
 
 std::optional<std::pair<std::int32_t, std::int32_t>> first_pointer_target() noexcept {
     const Targets& t = targets();
-    const auto first = std::ranges::min_element(t.rects, {}, [](const Rect& r) { return std::pair{r.x + r.y, r.y}; });
+    // Rather the top one than the left one.
+    const auto first = std::ranges::min_element(t.rects, {}, [](const Rect& r) { return r.x + 2 * r.y; });
     if (first == t.rects.end()) {
         return std::nullopt;
     }

@@ -224,6 +224,10 @@ TEST_CASE("gamepad: down a list its rows come one by one, also from a tab beside
     CHECK((app::pad_navigate(150, 15, PadDirection::Right, rows) == std::pair{270, 15}));
     CHECK((app::pad_navigate(270, 15, PadDirection::Left, rows) == std::pair{150, 15}));
     CHECK((app::pad_navigate(270, 15, PadDirection::Down, rows) == std::pair{150, 45}));
+    // Rows whose edges overlap a little are still one after the other.
+    const std::vector<ui::Rect> tight{{0, 0, 200, 20}, {0, 18, 200, 20}, {0, 36, 200, 20}};
+    CHECK((app::pad_navigate(100, 10, PadDirection::Down, tight) == std::pair{100, 28}));
+    CHECK((app::pad_navigate(100, 46, PadDirection::Up, tight) == std::pair{100, 28}));
 }
 
 TEST_CASE("gamepad: a window opens at its top left button or the tab shown") {

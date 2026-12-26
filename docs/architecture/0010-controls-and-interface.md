@@ -315,7 +315,7 @@ window without buttons leaves the stick the pointer.
 
 While the controller steps, the button it is on has a yellow frame and the pointer is hidden; a move
 of the mouse brings the pointer back. A window opens on its button at the top left (the tab shown,
-where that is a tab), the pop-up of a category on the building picked there last; back in a window
+where that is a tab), a question on "Nein", the pop-up of a category on the building picked there last; back in a window
 left before, the pointer goes back to its button there (`app::PadTrail`, `Hud::window_id`).
 
 On the map the controller shows what A would select: yellow corners around a unit, a building's tiles
