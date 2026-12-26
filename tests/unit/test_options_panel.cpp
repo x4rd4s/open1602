@@ -329,6 +329,48 @@ TEST_CASE("options panel: the last game in the first slot loads but is never nam
     CHECK(events[0].value == 1);
 }
 
+TEST_CASE("options panel: only a game saved right after \"Ende\" quits") {
+    Options o;
+    OptionsModel model;
+    model.slot_names = {"lastgame", "Mine", ""};
+    model.reserved_slots = 1;
+    const auto save = [&] {
+        o.panel.refresh(model);
+        o.click(48062, model);
+        o.panel.refresh(model);
+        const auto events = o.click(48011, model);  // "Sichern"
+        REQUIRE(events.size() == 1);
+        CHECK(events[0].kind == OptionsEvent::Kind::Save);
+        return events[0].then_quit;
+    };
+    o.panel.opened();
+    o.panel.open_savegames(true);
+    CHECK(save());
+
+    // A new savegame, saved with Enter.
+    o.panel.refresh(model);
+    o.click(48063, model);
+    o.panel.type("New");
+    const auto entered = o.panel.key(13);
+    REQUIRE(entered.has_value());
+    CHECK(entered->then_quit);
+
+    // Escape, the mode entered again, "Laden" and "Ende" call it off.
+    CHECK(o.panel.back());
+    o.panel.open_savegames();
+    CHECK(!save());
+    o.panel.open_savegames(true);
+    o.panel.opened();
+    o.panel.open_savegames();
+    CHECK(!save());
+    for (const std::int32_t button : {48012, 48013}) {
+        o.panel.open_savegames(true);
+        o.panel.refresh(model);
+        CHECK(o.click(button, model).size() == 1);
+        CHECK(!save());
+    }
+}
+
 TEST_CASE("options panel: voice messages and videos per kind") {
     Options o;
     OptionsModel model;

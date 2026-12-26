@@ -56,6 +56,7 @@ struct OptionsEvent {
     Kind kind = Kind::Audio;
     std::size_t value = 0;
     std::string text{};
+    bool then_quit = false;  ///< Save: leave the game once it is saved
 };
 
 class OptionsPanel {
@@ -70,8 +71,12 @@ public:
     /// Back to the first page when the mode is entered.
     void opened() noexcept;
     /// The page of the savegames (DISK) at once: "Spiel speichern" or "Spiel laden" of the window
-    /// "Einstellungen".
-    void open_savegames() noexcept { m_page = Page::Disk; }
+    /// "Einstellungen". `then_quit`: the next game saved here ends the game ("Ende" with a savegame
+    /// of one's own); leaving the page, loading or "Ende" calls that off.
+    void open_savegames(bool then_quit = false) noexcept {
+        m_page = Page::Disk;
+        m_then_quit = then_quit;
+    }
     /// Escape: from a page back to the first; false on the first page.
     bool back();
 
@@ -113,6 +118,7 @@ private:
     std::size_t m_slot_rows_shown = 0;  ///< of them with savegames (the arrows may take the last)
     std::int32_t m_slots_down = 0;      ///< the arrows that scroll the savegames
     std::int32_t m_slots_up = 0;
+    bool m_then_quit = false;  ///< the next Save leaves the game (open_savegames)
     bool m_editing = false;
     bool m_new_slot = false;        ///< the name is typed into a free slot (Enter saves)
     std::string m_name;             ///< the name being typed

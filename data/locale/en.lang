@@ -9,7 +9,11 @@ language.detect = Red Player|Red player
 # Questions
 dialog.yes = Yes
 dialog.no = No
-dialog.quit_game = Quit the game?\nIt is saved as “lastgame”.
+dialog.quit_game = Quit the game?
+dialog.quit_game.last_game = Save as “lastgame” and quit
+dialog.quit_game.slot = Choose a savegame and quit
+dialog.quit_game.discard = Quit without saving
+dialog.quit_game.stay = Keep playing
 dialog.quit_test_game = End the test game?\nBack to the editor, nothing is kept.
 dialog.quit_anno = Quit Anno 1602?
 # A game with several human players that was saved on another computer (or before Open1602 knew
@@ -34,6 +38,7 @@ notice.test_play = Test game of the map: {1} leads back to the editor.
 notice.game_loaded = Game loaded: {1}
 notice.screenshot_saved = Screenshot saved: {1}
 # {1}: what went wrong
+notice.save_then_quit = Choose a savegame and save: the game ends after that.
 notice.save_failed = Saving failed: {1}
 notice.load_failed = Loading failed: {1}
 # {1}: how many problems

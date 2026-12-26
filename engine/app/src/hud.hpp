@@ -367,14 +367,19 @@ public:
         std::optional<sim::BannerId> banner;
     };
     /// A question over the map with one button per option; the answer comes as Action::Answer with
-    /// `step` the index of the option (Enter and Escape choose the first).
-    void ask_choice(std::string question, std::vector<ChoiceOption> options) {
+    /// `step` the index of the option (Enter chooses the first, Escape the option `escape`).
+    void ask_choice(std::string question, std::vector<ChoiceOption> options, std::size_t escape = 0) {
         m_question = std::move(question);
         m_choices = std::move(options);
+        m_escape_choice = escape;
         m_modal_press = ModalPress::None;
     }
     [[nodiscard]] bool choosing() const noexcept { return m_question.has_value() && !m_choices.empty(); }
     [[nodiscard]] std::size_t choice_count() const noexcept { return m_choices.size(); }
+    [[nodiscard]] std::size_t escape_choice() const noexcept { return m_escape_choice; }
+    /// The savegames of the side panel's settings, where a game is saved and loaded; with
+    /// `then_quit` the next game saved there ends the game.
+    std::optional<Action> open_savegames(bool then_quit = false);
     /// The key overview over the map (F1, ADR 0010) in pages with tabs, as in the History Edition.
     /// A click on a tab turns to its page, any other click closes it.
     void show_help(std::array<KeyHelpPage, kKeyHelpPages> pages) {
@@ -938,6 +943,7 @@ private:
     enum class ModalPress : std::uint8_t { None, Yes, No, Elsewhere };
     ModalPress m_modal_press = ModalPress::None;
     std::vector<ChoiceOption> m_choices;  ///< the options of ask_choice(), empty for yes and no
+    std::size_t m_escape_choice = 0;      ///< the option Escape takes
     /// The window of the question (ask, ask_choice), built as Open1602's other windows (the
     /// settings of a game): a heading, a button per answer, a field of a banner's colour beside it.
     ui::Form m_question_form;

@@ -216,6 +216,13 @@ private:
     /// Saves the game into a slot of the savegame list and names it there (slots.cfg, the panel,
     /// the menu).
     annokit::core::Status save_slot(std::size_t slot, std::string name);
+    /// The answers to "Ende", in the order of the question's buttons.
+    enum class QuitChoice : std::uint8_t { KeepAsLastGame, SaveInSlot, Discard, Stay };
+    void answer_quit_game(QuitChoice choice);
+    /// Keeps the game as lastgame; if that fails, says so in the status bar and returns false.
+    bool keep_last_game();
+    /// The end of the game without saving: its score sheet, then the menu (or the program ends).
+    void leave_game();
     /// Names a slot whose file was just written: slots.cfg, the panel and the menu.
     void remember_slot(std::size_t slot, std::string name, std::uint8_t humans);
     /// Human players in the game now (the savegame list shows them).

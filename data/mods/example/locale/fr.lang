@@ -6,7 +6,11 @@ language.name = Français
 # Questions
 dialog.yes = Oui
 dialog.no = Non
-dialog.quit_game = Quitter la partie ?\nElle est sauvegardée sous « lastgame ».
+dialog.quit_game = Quitter la partie ?
+dialog.quit_game.last_game = Sauvegarder sous « lastgame » et quitter
+dialog.quit_game.slot = Choisir une sauvegarde et quitter
+dialog.quit_game.discard = Quitter sans sauvegarder
+dialog.quit_game.stay = Continuer à jouer
 dialog.quit_anno = Quitter Anno 1602 ?
 
 # The display window

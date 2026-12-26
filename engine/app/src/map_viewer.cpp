@@ -3293,43 +3293,20 @@ void MapViewer::apply_hud(const Hud::Action& action) {
                 break;
             }
             if (std::exchange(m_quit_pending, false)) {
-                if (action.step == 0) {
-                    break;
-                }
-                if (m_hud && m_hud->menu_active()) {
-                    std::fprintf(stderr, "quit: \"Beenden\" in the main menu\n");
-                    m_running = false;
-                    break;
-                }
-                if (m_test_play && m_test_play->running) {
-                    editor_end_test_play();  // a test game is not kept: back to the editor
-                    break;
-                }
-                // "Ende": the game is kept as lastgame, then its score sheet (Open1602: the original
-                // goes straight to the main menu; no high score either way), or the end without a menu.
-                const auto status = save_slot(kLastGameSlot, std::string(kLastGameName));
-                if (!status) {
-                    std::fprintf(stderr, "lastgame: %s\n", status.error().message.c_str());
-                }
-                // Leaving a multiplayer game leaves its session: the others go on without us (or
-                // learn that the host left), and the menu can open or join the next one.
-                const bool multiplayer = m_session != nullptr;
-                end_session();
-                // The game's voice messages end with it, not in the main menu.
-                if (m_sound) {
-                    m_sound->stop_voices();
-                }
-                if (m_hud && m_hud->menu()) {
-                    m_events.drop_end_screen();
-                    if (sim::game_identity(m_state->world).mission_number == 0) {
-                        m_hud->open_menu();  // the tutorial has no score sheet
-                    } else {
-                        show_end_screen(local_outcome(), false, m_local_player == sim::kNoPlayer);
-                        m_left_multiplayer = multiplayer;
+                const bool in_menu = m_hud && m_hud->menu_active();
+                if (in_menu || (m_test_play && m_test_play->running)) {
+                    if (action.step == 0) {
+                        break;
                     }
-                } else {
-                    m_running = false;
+                    if (in_menu) {
+                        std::fprintf(stderr, "quit: \"Beenden\" in the main menu\n");
+                        m_running = false;
+                    } else {
+                        editor_end_test_play();  // a test game is not kept: back to the editor
+                    }
+                    break;
                 }
+                answer_quit_game(static_cast<QuitChoice>(action.step));
                 break;
             }
             if (m_pending_load) {
@@ -3720,6 +3697,61 @@ std::uint8_t MapViewer::human_players() const {
     return humans;
 }
 
+void MapViewer::answer_quit_game(QuitChoice choice) {
+    switch (choice) {
+        case QuitChoice::KeepAsLastGame:
+            if (keep_last_game()) {
+                leave_game();
+            }
+            break;
+        case QuitChoice::SaveInSlot:
+            if (const auto a = m_hud->open_savegames(true)) {
+                apply_hud(*a);
+            }
+            m_events.notify(ui::tr("notice.save_then_quit"), "notice.save_then_quit", annokit::platform::ticks_ms());
+            break;
+        case QuitChoice::Discard:
+            leave_game();
+            break;
+        case QuitChoice::Stay:
+            break;
+    }
+}
+
+bool MapViewer::keep_last_game() {
+    const auto status = save_slot(kLastGameSlot, std::string(kLastGameName));
+    if (!status) {
+        // The game goes on: it can be saved elsewhere, or left without saving.
+        std::fprintf(stderr, "lastgame: %s\n", status.error().message.c_str());
+        m_events.notify(ui::tr("notice.save_failed", {ui::error_text(status.error(), "save")}), "notice.save_failed",
+                        annokit::platform::ticks_ms());
+    }
+    return static_cast<bool>(status);
+}
+
+void MapViewer::leave_game() {
+    // Leaving a multiplayer game leaves its session: the others go on without us (or
+    // learn that the host left), and the menu can open or join the next one.
+    const bool multiplayer = m_session != nullptr;
+    end_session();
+    // The game's voice messages end with it, not in the main menu.
+    if (m_sound) {
+        m_sound->stop_voices();
+    }
+    if (!m_hud || !m_hud->menu()) {
+        m_running = false;
+        return;
+    }
+    // The score sheet (Open1602: the original goes straight to the main menu; no high score either way).
+    m_events.drop_end_screen();
+    if (sim::game_identity(m_state->world).mission_number == 0) {
+        m_hud->open_menu();  // the tutorial has no score sheet
+    } else {
+        show_end_screen(local_outcome(), false, m_local_player == sim::kNoPlayer);
+        m_left_multiplayer = multiplayer;
+    }
+}
+
 annokit::core::Status MapViewer::save_slot(std::size_t slot, std::string name) {
     if (auto status = save_game(slot_file(save_folder(), slot)); !status) {
         return status;
@@ -3899,6 +3931,12 @@ void MapViewer::apply_options() {
                                     "notice.save_failed", annokit::platform::ticks_ms());
                     break;
                 }
+                if (e.then_quit) {
+                    // lastgame too: "Spiel fortsetzen" goes on from here, not from an older autosave.
+                    keep_last_game();
+                    leave_game();
+                    break;
+                }
                 // The voice confirms it (voice 0x79, 2: files 121 or 123).
                 m_sound->speak(121, 2);
                 // As the original: after saving, the info mode.
@@ -3924,15 +3962,21 @@ void MapViewer::apply_options() {
             }
             case OptionsEvent::Kind::Quit:
                 // The original leaves at once (M1 in the report); Open1602 asks first.
-                if (m_options.confirm) {
-                    m_quit_pending = true;
-                    m_hud->ask(
-                        ui::tr(m_test_play && m_test_play->running ? "dialog.quit_test_game" : "dialog.quit_game"));
-                } else {
-                    m_quit_pending = true;
+                m_quit_pending = true;
+                if (const bool test = m_test_play && m_test_play->running; !m_options.confirm) {
                     Hud::Action yes{Hud::Action::Kind::Answer};
-                    yes.step = 1;
+                    yes.step = test ? 1 : static_cast<std::int32_t>(QuitChoice::KeepAsLastGame);
                     apply_hud(yes);
+                } else if (test) {
+                    m_hud->ask(ui::tr("dialog.quit_test_game"));
+                } else {
+                    // In the order of QuitChoice.
+                    m_hud->ask_choice(ui::tr("dialog.quit_game"),
+                                      {Hud::ChoiceOption{ui::tr("dialog.quit_game.last_game"), std::nullopt},
+                                       Hud::ChoiceOption{ui::tr("dialog.quit_game.slot"), std::nullopt},
+                                       Hud::ChoiceOption{ui::tr("dialog.quit_game.discard"), std::nullopt},
+                                       Hud::ChoiceOption{ui::tr("dialog.quit_game.stay"), std::nullopt}},
+                                      static_cast<std::size_t>(QuitChoice::Stay));
                 }
                 break;
             case OptionsEvent::Kind::Fullscreen: {

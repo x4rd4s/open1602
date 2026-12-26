@@ -607,10 +607,12 @@ void MapInput::handle_key(int key, int scancode, std::uint16_t mod, std::optiona
         return;
     }
     if (m_hud && m_hud->choosing()) {
-        // A choice: the keys 1 to 9 take that option, Enter and Escape the first.
+        // A choice: the keys 1 to 9 take that option, Enter the first, Escape its own.
         std::optional<int> index;
-        if (key == SDLK_RETURN || key == SDLK_KP_ENTER || key == SDLK_ESCAPE) {
+        if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
             index = 0;
+        } else if (key == SDLK_ESCAPE) {
+            index = static_cast<int>(m_hud->escape_choice());
         } else if (key >= static_cast<int>(SDLK_1) && key <= static_cast<int>(SDLK_9)) {
             const int n = key - static_cast<int>(SDLK_1);
             if (static_cast<std::size_t>(n) < m_hud->choice_count()) {
