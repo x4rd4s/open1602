@@ -241,9 +241,11 @@ public:
             m_name_bottom = sl.gadgets[*name].pos[1] + sl.gadgets[*name].size[1];
         }
         m_ship.set_visible(kDeadSlider, false);
-        m_transfer.set_selected(45003, true);
+        // 10 t and the first ware to start with, as in the original.
+        m_transfer.set_selected(45005, true);
+        m_transfer.set_selected(45031, true);
         m_transfer.set_selected(45141, true);
-        m_trade.set_selected(33003, true);
+        m_trade.set_selected(33005, true);
         if (const assets::Gadget* g = m_route.layout().find(kStopSymbol)) {
             m_gfx_stop = g->gfx;
         }

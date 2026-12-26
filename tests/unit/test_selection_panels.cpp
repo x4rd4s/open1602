@@ -1241,6 +1241,15 @@ TEST_CASE("selection panels: the trade cart button asks where a cart goes, then 
     w->refresh(selected, c);
     CHECK(&w->panel() != root);
     CHECK(w->panel().layout().find(45002) != nullptr);
+    // 10 t and the first ware are selected to start with: a click on the arrow loads that much.
+    CHECK(w->panel().selected(45005));
+    out.clear();
+    w->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 45001}, selected, c, out);
+    REQUIRE(out.size() == 1);
+    const auto* load = std::get_if<sim::CargoTransfer>(&out[0]);
+    REQUIRE(load != nullptr);
+    CHECK(load->ware == 22);
+    CHECK(load->amount == 10 * 32);
     // A right click on the exchange goes back to the cart's page, the cart stays selected.
     CHECK(w->steps_back());
 
@@ -2025,6 +2034,7 @@ TEST_CASE("selection panels: at the pirates' Kontor a ship trades and deals with
     p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 38005}, s, c, out);
     p->refresh(s, c);
     CHECK(&p->panel() != root);
+    CHECK(p->panel().selected(33005));  // 10 t to start with
     CHECK(p->steps_back());
     CHECK(p->back());
     CHECK(&p->panel() == root);
