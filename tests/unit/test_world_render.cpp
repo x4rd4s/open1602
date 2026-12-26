@@ -758,6 +758,77 @@ TEST_CASE("world renderer: covered land gets one border in its own colour around
     CHECK(shadows == expected);  // the darker rim of each edge
 }
 
+TEST_CASE("world renderer: the border of covered land does not tear where the ground rises (all rotations)") {
+    const auto table = make_table();
+    sim::World world(24, 34);  // small, for the pictures
+    auto island = make_island(5, 15, 12, 12);
+    for (std::int32_t y = 0; y < 12; y += 4) {  // raised land here and there, sea level between
+        for (std::int32_t x = 0; x < 12; x += 4) {
+            REQUIRE(island.map.place(*table.by_id(20100), x, y, 0, 0, 0, 0).ok());
+        }
+    }
+    REQUIRE(world.add_island(std::move(island)).ok());
+    const render::AnimationClock clock(table);
+    sim::Catchment area;
+    area.centre = sim::TilePos{11, 21};
+    area.radius = 4;
+    render::TileLighting lighting = render::TileLighting::territory(0);
+    lighting.cover(area);
+    // Separate pieces the blue line falls into on the picture.
+    const auto pieces = [](const std::vector<render::DrawCommand>& commands, const render::Viewport& all) {
+        render::RgbaImage image;
+        image.width = static_cast<std::uint32_t>(all.width);
+        image.height = static_cast<std::uint32_t>(all.height);
+        image.pixels.assign(std::size_t{image.width} * image.height * 4, 0);
+        render::blit_draw_list(commands, render::SpriteAtlas{}, image, all.left, all.top);
+        std::vector<bool> open(std::size_t{image.width} * image.height);
+        for (std::size_t i = 0; i < open.size(); ++i) {
+            open[i] = image.pixels[i * 4 + 2] == render::kCoverageOutline.b;
+        }
+        const std::size_t w = image.width;  // the line keeps clear of the picture's edges
+        std::size_t n = 0;
+        std::vector<std::size_t> todo;
+        for (std::size_t i = 0; i < open.size(); ++i) {
+            if (!open[i]) {
+                continue;
+            }
+            ++n;
+            open[i] = false;
+            todo.push_back(i);
+            while (!todo.empty()) {
+                const std::size_t at = todo.back();
+                todo.pop_back();
+                for (const std::size_t next : {at - 1, at + 1, at - w, at + w}) {
+                    if (next < open.size() && open[next]) {
+                        open[next] = false;
+                        todo.push_back(next);
+                    }
+                }
+            }
+        }
+        return n;
+    };
+    for (const render::Zoom zoom : {render::Zoom::Large, render::Zoom::Medium, render::Zoom::Small}) {
+        for (std::uint8_t rotation = 0; rotation < 4; ++rotation) {
+            render::WorldView view;
+            view.zoom = zoom;
+            view.rotation = rotation;
+            view = render::fit_view(view, world);
+            render::Viewport all;
+            render::world_pixel_size(view, all.width, all.height);
+            render::WorldLayers layers;
+            layers.extent = render::SpriteExtent{64, 32};
+            layers.lighting = &lighting;
+            std::vector<render::DrawCommand> commands;
+            render::build_world_draw_list(world, table, clock, view, all, layers, commands);
+            CHECK(pieces(commands, all) == 1);
+            const auto size = static_cast<std::uint8_t>(render::tile_width(zoom));
+            std::erase_if(commands, [&](const render::DrawCommand& c) { return c.tint_size != size; });
+            CHECK(pieces(commands, all) > 1);  // the tiles' edges alone do not meet
+        }
+    }
+}
+
 TEST_CASE("world renderer: an outline is dashed one pixel high, or solid as high as asked") {
     render::DrawCommand c{render::DrawCommand::kOverlayOutline, 0, 16, render::kCoverageOutline, 32};
     c.edges = render::DrawCommand::kTopLeft | render::DrawCommand::kBottomRight;
