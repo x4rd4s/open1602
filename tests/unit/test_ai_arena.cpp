@@ -762,14 +762,33 @@ TEST_CASE("ai arena: improved computers that like each other become allies, the 
         sim::Simulation s(a.world, a.buildings, a.figures, rules);
         bool allied = false;
         for (int minute = 0; minute < 10 && !allied; ++minute) {
-            // Gifts keep them fond of each other.
+            // Trade keeps them fond of each other.
             for (const auto& [x, y] : {std::pair{kFirst, kSecond}, std::pair{kSecond, kFirst}}) {
-                a.world.diplomacy().relation(x, y).tribute = 20'000;
+                a.world.diplomacy().relation(x, y).trade_mood = 20'000;
             }
             run(s, 60'000);
             allied = a.world.diplomacy().allied(kFirst, kSecond);
         }
         CHECK(allied == !classic);
+    }
+}
+
+TEST_CASE("ai arena: an improved computer takes an alliance offer after trade, not for gold or the asking") {
+    for (const bool traded : {false, true}) {
+        Arena a;
+        a.world.player(kFirst)->role = sim::PlayerRole::Human;
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::Diplomacy& d = a.world.diplomacy();
+        run(s, 60'000);
+        using Order = sim::DiplomacyOrder;
+        REQUIRE(s.execute(Order{kFirst, kSecond, Order::Kind::Alliance, sim::Treaty::Offered}).accepted);
+        for (int minute = 0; minute < 5; ++minute) {
+            sim::Relation& r = d.relation(kSecond, kFirst);
+            (traded ? r.trade_mood : r.tribute) = 20'000;
+            run(s, 60'000);
+        }
+        CHECK(d.mood(a.world, kSecond, kFirst, 0, a.world.time_ms()) > 20);
+        CHECK(d.allied(kFirst, kSecond) == traded);
     }
 }
 
@@ -816,7 +835,7 @@ TEST_CASE("ai arena: an improved computer's alliance offer stands through a dip 
         for (int step = 0; step < minutes * 6; ++step) {
             hold(5);  // the second offers nothing
             d.relation(kFirst, kSecond).damage = 0;
-            d.relation(kFirst, kSecond).tribute = 20'000;
+            d.relation(kFirst, kSecond).trade_mood = 20'000;
             run(s, 10'000);
             if (d.relation(kFirst, kSecond).alliance == sim::Treaty::Offered) {
                 return true;

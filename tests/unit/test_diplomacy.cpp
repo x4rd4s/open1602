@@ -386,7 +386,7 @@ TEST_CASE("diplomacy: alliances between players at peace, ended by war (Open1602
     CHECK(d.relation(0, 3).peace == Treaty::Signed);
 }
 
-TEST_CASE("diplomacy: offering an alliance over and over is one friendly gesture (Open1602)") {
+TEST_CASE("diplomacy: an alliance offer is no friendly gesture (Open1602)") {
     sim::World world(64, 64);
     world.set_players(original_players());
     using Order = sim::DiplomacyOrder;
@@ -396,12 +396,8 @@ TEST_CASE("diplomacy: offering an alliance over and over is one friendly gesture
             return e.type == DiplomacyEventType::FriendlyGesture && e.partner == 0;
         });
     };
-    // Offered and withdrawn ten times, then offered again: the partner remembers one gesture.
-    for (int i = 0; i < 10; ++i) {
-        CHECK(sim::apply_diplomacy(world, Order{0, 1, Order::Kind::Alliance, Treaty::Offered}));
-        CHECK(sim::apply_diplomacy(world, Order{0, 1, Order::Kind::Alliance, Treaty::None}));
-    }
+    // It would talk the partner into the alliance by itself.
     CHECK(sim::apply_diplomacy(world, Order{0, 1, Order::Kind::Alliance, Treaty::Offered}));
-    CHECK(gestures() == 1);
-    CHECK(d.mood(world, 1, 0, 0, world.time_ms()) <= 30);
+    CHECK(gestures() == 0);
+    CHECK(d.mood(world, 1, 0, 0, world.time_ms()) == 0);
 }

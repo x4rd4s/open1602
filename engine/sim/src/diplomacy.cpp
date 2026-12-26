@@ -358,9 +358,6 @@ bool Diplomacy::set_alliance(const World& world, PlayerId a, PlayerId b, Treaty 
             break;
         case Treaty::Offered:
             m_notices.push({DiplomacyNotice::Kind::AllianceOffered, b, a});
-            // A friendly gesture, but only one per partner: offered again after a withdrawal or a
-            // refusal, it is renewed, so that offering over and over does not pile up goodwill.
-            renew_event(b, a, DiplomacyEventType::FriendlyGesture, now_ms);
             ab.alliance = Treaty::Offered;
             ba.alliance = Treaty::Received;
             break;
@@ -373,18 +370,6 @@ bool Diplomacy::set_alliance(const World& world, PlayerId a, PlayerId b, Treaty 
             break;
     }
     return true;
-}
-
-void Diplomacy::renew_event(PlayerId a, PlayerId b, DiplomacyEventType type, std::uint64_t now_ms) {
-    if (a < m_count && type != DiplomacyEventType::None) {
-        for (DiplomacyEvent& e : m_events[a]) {
-            if (e.type == type && e.partner == b) {
-                e.time_ms = now_ms;
-                return;
-            }
-        }
-    }
-    add_event(a, b, type, now_ms);
 }
 
 void Diplomacy::add_event(PlayerId a, PlayerId b, DiplomacyEventType type, std::uint64_t now_ms) {
@@ -492,7 +477,7 @@ std::uint32_t city_development(const City& city) noexcept {
 }
 
 std::int32_t Diplomacy::mood(const World& world, PlayerId a, PlayerId b, std::uint32_t extra, std::uint64_t now_ms,
-                             bool trade) const {
+                             bool trade, bool tribute) const {
     if (a >= m_count || b >= m_count) {
         return 0;
     }
@@ -609,7 +594,9 @@ std::int32_t Diplomacy::mood(const World& world, PlayerId a, PlayerId b, std::ui
     const auto x = static_cast<std::int32_t>(std::min<std::uint64_t>(127, (size_b * 76 + size_a * 51) >> 14U));
     const auto f = static_cast<std::uint64_t>(
         interpolate({{0, 254}, {1, 213}, {4, 128}, {8, 96}, {12, 64}, {20, 51}, {40, 38}, {70, 25}, {127, 12}}, x));
-    m += static_cast<std::int32_t>(std::min<std::uint64_t>(110, (std::uint64_t{r.tribute} + extra) * f >> 12U));
+    if (tribute) {
+        m += static_cast<std::int32_t>(std::min<std::uint64_t>(110, (std::uint64_t{r.tribute} + extra) * f >> 12U));
+    }
     if (trade) {
         m += static_cast<std::int32_t>(std::min<std::uint64_t>(70, std::uint64_t{r.trade_mood} * f >> 12U));
     }

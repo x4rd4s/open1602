@@ -1329,6 +1329,8 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
         }
         const Relation& rel = d.relation(p.player, b);
         const std::int32_t mood = d.mood(m_world, p.player, b, 0, now);
+        // Gold buys no alliance, so that nobody pays for a look at an ally's island and attacks it.
+        const std::int32_t unpaid = d.mood(m_world, p.player, b, 0, now, true, false);
         switch (rel.alliance) {
             case Treaty::Signed:
                 if (mood < kAllianceEndMood || st.war_target == b) {
@@ -1346,16 +1348,16 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
                 }
                 break;
             case Treaty::Received:
-                if (allies < kMaxAllies && mood >= kAllianceMood / 2 && st.war_target != b) {
-                    log(p, "accepts an alliance with player %u (mood %d)", b, mood);
+                if (allies < kMaxAllies && unpaid >= kAllianceMood / 2 && st.war_target != b) {
+                    log(p, "accepts an alliance with player %u (mood %d)", b, unpaid);
                     order(b, DiplomacyOrder::Kind::Alliance, Treaty::Signed, kNoPlayer);
                     ++allies;
                 }
                 break;
             case Treaty::None:
-                if (allies < kMaxAllies && stance_of(p, b) == stance::kPartner && mood >= kAllianceMood &&
+                if (allies < kMaxAllies && stance_of(p, b) == stance::kPartner && unpaid >= kAllianceMood &&
                     rel.peace == Treaty::Signed && st.war_target != b && !withdrawn(b)) {
-                    log(p, "offers an alliance to player %u (mood %d)", b, mood);
+                    log(p, "offers an alliance to player %u (mood %d)", b, unpaid);
                     order(b, DiplomacyOrder::Kind::Alliance, Treaty::Offered, kNoPlayer);
                 }
                 break;

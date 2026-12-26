@@ -145,9 +145,6 @@ public:
     bool set_alliance(const World& world, PlayerId a, PlayerId b, Treaty v, std::uint64_t now_ms);
     /// Adds an event to a's memory about b.
     void add_event(PlayerId a, PlayerId b, DiplomacyEventType type, std::uint64_t now_ms);
-    /// Open1602: as add_event, but an event of that type a already holds about b is only renewed,
-    /// not added a second time.
-    void renew_event(PlayerId a, PlayerId b, DiplomacyEventType type, std::uint64_t now_ms);
     /// Damage player `victim` received from `attacker` (hits on ships, soldiers, buildings).
     void add_damage(PlayerId victim, PlayerId attacker, std::uint32_t damage) noexcept;
     /// Kontor trade worth `gold` between them: friendlier both ways.
@@ -156,9 +153,10 @@ public:
     /// How a feels about b: events, damage, territory, the attitude a
     /// scenario gives a (Player::scenario), tribute and trade. `extra` is tribute being offered
     /// (scaled like the counter). Without `trade` the trade's share is left out (the aggressor's
-    /// targets: trade alone does not spare a rival, tribute and gifts do).
+    /// targets: trade alone does not spare a rival, tribute and gifts do); without `tribute` the
+    /// tribute's (alliances: gold buys none).
     [[nodiscard]] std::int32_t mood(const World& world, PlayerId a, PlayerId b, std::uint32_t extra,
-                                    std::uint64_t now_ms, bool trade = true) const;
+                                    std::uint64_t now_ms, bool trade = true, bool tribute = true) const;
     /// The 5-second decay of the counters of player a: x 255/256.
     void decay(PlayerId a) noexcept;
 

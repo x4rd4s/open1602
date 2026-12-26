@@ -813,7 +813,7 @@ how each raid ended. A room colony refused by
 the diplomacy window's tribute page (and the strip of coats of arms) has a line below the
 treaties to offer one, withdraw the offer, accept one or end it; war between allies ends
 it. An improved computer offers an alliance to a partner (stance) it likes well (mood 40 and
-more), accepts one from a mood of 20, keeps two allies at most and ends an alliance when its
+more), accepts one from a mood of 20 (tribute counts for neither: gold buys no alliance), keeps two allies at most and ends an alliance when its
 mood falls below -10 or it plans a war on the ally. Allies are partners: a computer never presses
 or attacks its ally, and its cities and troops on the computer's islands do not spoil the mood
 as a stranger's would. Unless the whole map is visible (`map_visibility`), allies also share
