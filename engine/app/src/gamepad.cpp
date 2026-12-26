@@ -361,7 +361,10 @@ std::optional<std::pair<std::int32_t, std::int32_t>> pad_navigate(std::int32_t x
         const auto cx = r.x + r.w / 2;
         const auto cy = r.y + r.h / 2;
         // Down a list its rows count, also from a tab far beside them; left and right the row does.
-        const std::tuple rank{!vertical && aside > 0, vertical ? 4 * ahead + aside : ahead + 2 * aside,
+        const std::int64_t mid = (side.from + side.to) / 2;
+        const std::int64_t own = (beside.from + beside.to) / 2;
+        const bool level = (mid >= beside.from && mid < beside.to) || (own >= side.from && own < side.to);
+        const std::tuple rank{!vertical && !level, vertical ? 4 * ahead + aside : ahead + 2 * aside,
                               std::int64_t{std::abs(vertical ? cx - x : cy - y)}};
         if (!best || rank < best_rank) {
             best = std::pair{cx, cy};
