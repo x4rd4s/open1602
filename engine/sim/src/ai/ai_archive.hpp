@@ -460,6 +460,9 @@ void io(A& a, AiPlayer& p) {
     if (a.version() >= kStateWithRaidDeadline) {
         a(p.strategy.raid_until_ms);
     }
+    if (a.version() >= kStateWithAsksMade) {
+        a(p.strategy.asks_made);
+    }
 }
 
 template <class A>

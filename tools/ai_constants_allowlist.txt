@@ -172,3 +172,8 @@ ai_alliance_trust_level | engine/sim/include/o1602/sim/balance.hpp | derived fro
 kBalanceWithTrust | engine/sim/include/o1602/sim/balance.hpp | derived from: the name of the next BALA version, which saves ai_alliance_trust and ai_alliance_trust_level
 100 | engine/sim/include/o1602/sim/balance.hpp | derived from: the full scale of trust (kTrustMax / kTrustPoint), the upper bound of both values
 91 | engine/sim/include/o1602/sim/balance.hpp | derived from: the size of kBalanceFields, two entries more
+kStateWithAsksMade | engine/sim/src/ai/ai_state.hpp | derived from: next AIST version after 25 (kStateWithWidePostCursor + 1), for Strategy::asks_made
+kHelpedTrust | engine/sim/src/ai/ai_strategy.cpp | derived from: 20 minutes of peace with trade (one point each), as much as ai_alliance_trust asks for at first: who fights beside a computer has proved as much
+20 | engine/sim/src/ai/ai_strategy.cpp | derived from: kHelpedTrust
+kIgnoredTrust | engine/sim/src/ai/ai_strategy.cpp | derived from: less than kHelpedTrust, and two ignored calls take an ally of the hardest level from the trust it wants (50) below the half that ends the alliance
+15 | engine/sim/src/ai/ai_strategy.cpp | derived from: kIgnoredTrust

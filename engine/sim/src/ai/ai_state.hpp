@@ -83,7 +83,10 @@ inline constexpr std::uint32_t kStateWithRaidDeadline = kStateWithRaid + 1;
 /// Version 25: a city's guard post cursor of 32 bits (CityPlan::post_cursor), as an improved
 /// computer keeps a post for each of its markets; written only while a cursor is past 255.
 inline constexpr std::uint32_t kStateWithWidePostCursor = kStateWithRaidDeadline + 1;
-inline constexpr std::uint32_t kStateVersion = kStateWithWidePostCursor;
+/// Version 26: the asks for help a computer made to its allies (Strategy::asks_made), written only
+/// while one waits.
+inline constexpr std::uint32_t kStateWithAsksMade = kStateWithWidePostCursor + 1;
+inline constexpr std::uint32_t kStateVersion = kStateWithAsksMade;
 /// A help ask's key: the ally times this plus the enemy, one byte each (PlayerId).
 inline constexpr std::uint32_t kHelpKey = 256;
 inline constexpr std::uint32_t kFirstStateVersion = 1;
@@ -536,6 +539,9 @@ struct Strategy {
     /// Open1602 (P1.8): the asks for help it got, by ally * kHelpKey + enemy and game time; it joins a
     /// war on an ally only when asked, as a player learns of it only from the ally's message (state 19).
     std::vector<std::pair<std::uint32_t, std::uint64_t>> help_asks;
+    /// Open1602: the asks for help it made, as help_asks, until the ally fights the enemy too or
+    /// kHelpMs are over: its trust in the ally rises or falls by that (state 26).
+    std::vector<std::pair<std::uint32_t, std::uint64_t>> asks_made;
     /// Open1602 (feedback 19): the partners it withdrew an alliance offer from, by game time; it
     /// offers them none again for an hour (state 20).
     std::vector<std::pair<std::uint32_t, std::uint64_t>> offers_withdrawn;

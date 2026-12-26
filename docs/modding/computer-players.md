@@ -809,31 +809,36 @@ marked as a raid or conquest, open wars taken up, and
 how each raid ended. A room colony refused by
 `want_colony` logs the check that refused it, and a scenario that forbids colonies logs `room colony: no colonies`.
 
-**Alliances.** With improved computers (not `classic_ai`) players at peace can make an alliance:
-the diplomacy window's tribute page (and the strip of coats of arms) has a line below the
-treaties to offer one, withdraw the offer, accept one or end it. An improved computer offers an alliance to a partner (stance) it likes well (mood 40 and
-more), accepts one from a mood of 20 (tribute counts for neither: gold buys no alliance), keeps two allies at most and ends an alliance when its
-mood falls below -10 or it plans a war on the ally. It
-also wants trust: for each player it keeps 0 to 100 points, one more for every minute at peace with
-a trade treaty and trade of late. An ended trade treaty costs 10, an ended alliance half, war all of
-it. It neither offers nor accepts an alliance below 20 points on the easiest level and 10 more per
-level (`alliance_trust` and `alliance_trust_level` in [balance.md](balance.md)). A human whose offer
-it refuses gets a message with the reason, and the alliance's help line in the diplomacy window
-tells how far it trusts the player.
+**Alliances.** With improved computers (not `classic_ai`) players at peace can make an alliance: the
+diplomacy window's tribute page (and the strip of coats of arms) has a line below the treaties to
+offer one, withdraw the offer, accept one or end it. An improved computer offers an alliance to a
+partner (stance) it likes well (mood 40 and more), accepts one from a mood of 20 (tribute counts for
+neither: gold buys no alliance), keeps two allies at most and ends an alliance when its mood falls
+below -10 or it plans a war on the ally. It also wants trust: for each player it keeps 0 to 100
+points, one more for every minute at peace with a trade treaty and trade of late. An ended trade
+treaty costs 10, an ended alliance half, war all of it. It neither offers nor accepts an alliance
+below 20 points on the easiest level and 10 more per level (`alliance_trust` and
+`alliance_trust_level` in [balance.md](balance.md)). A human whose offer it refuses gets a message
+with the reason, and the alliance's help line in the diplomacy window tells how far it trusts the
+player.
 
-No one, human or computer, can declare war on an ally. The alliance has to be ended first, and after it peace holds for
-five minutes of truce: the shared sight ends at once, the troops can go home. Who ended the alliance and
-declares war within 30 minutes breaks their word: every player gets a message, the other computers
-trust them half as much, and for an hour no computer makes an alliance with them. A computer counts a
-stronger neighbour that ended their alliance as a threat for those 30 minutes and arms.
+No one, human or computer, can declare war on an ally. The alliance has to be ended first, and after
+it peace holds for five minutes of truce: the shared sight ends at once, the troops can go home. Who
+ended the alliance and declares war within 30 minutes breaks their word: every player gets a
+message, the other computers trust them half as much, and for an hour no computer makes an alliance
+with them. A computer counts a stronger neighbour that ended their alliance as a threat for those 30
+minutes and arms.
 
-Allies are partners: a computer never presses
-or attacks its ally, and its cities and troops on the computer's islands do not spoil the mood
-as a stranger's would. Unless the whole map is visible (`map_visibility`), allies also share
-what they see and the islands they discovered. When a rival declares war on a computer, it asks each of its allies for help
-(a human ally gets a message); a computer whose ally had war declared on it within the last half
-hour joins that war with a war plan of its own, unless it fights one already, rests after a war of its own, is short of gold
-or is allied with the enemy too. Scripts see alliances in `game.relation` and `on_diplomacy`.
+Allies are partners: a computer never presses or attacks its ally, and its cities and troops on the
+computer's islands do not spoil the mood as a stranger's would. Unless the whole map is visible
+(`map_visibility`), allies also share what they see and the islands they discovered. When a rival
+declares war on a computer, it asks each of its allies for help (a human ally gets a message). An
+ally at war with that rival within half an hour gains 20 points of its trust, another loses 15,
+unless a treaty keeps it from that war or the rival offers peace first. Below half the trust it
+wants of an ally the computer ends the alliance. A computer whose ally had war declared on it within
+the last half hour joins that war with a war plan of its own, unless it fights one already, rests
+after a war of its own, is short of gold or is allied with the enemy too. Scripts see alliances in
+`game.relation` and `on_diplomacy`.
 
 **Ore running low.** Where veins run out, an improved computer that mines iron watches the ore
 left in the veins of its own islands (a big vein its deep mines dig for good counts as endless).

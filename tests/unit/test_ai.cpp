@@ -1414,7 +1414,7 @@ TEST_CASE("ai: a guard post cursor past 255 survives saving (version 25), a smal
     state.players[0].plans[0].posts.assign(300, sim::ai::GuardPost{});
     state.players[0].plans[0].post_cursor = 299;
     annokit::core::ByteWriter out;
-    sim::ai::Saver saver(out);
+    sim::ai::Saver saver(out, sim::ai::kStateWithWidePostCursor);
     saver(state);
     const std::vector<std::uint8_t> bytes = out.take();
     annokit::core::ByteReader in(bytes);
