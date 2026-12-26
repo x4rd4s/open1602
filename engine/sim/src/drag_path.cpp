@@ -79,6 +79,26 @@ std::vector<DragStep> drag_path(const World& world, const assets::BuildingTable&
         return drag_passable(line, b->kind, gate_centre);
     };
 
+    // Open1602: a road goes over a river only straight across, where a bridge can stand (BuildTool
+    // lays it); the original's path also runs along the river, where nothing gets built.
+    const auto water = [&](std::int32_t x, std::int32_t y) {
+        if (!map.contains(x, y) || cell_of(x, y).empty()) {
+            return false;
+        }
+        const assets::BuildingType* b = buildings.by_sprite(cell_of(x, y).sprite);
+        return b != nullptr && (b->kind == sim::kind::kRiver || b->kind == sim::kind::kRiverCorner ||
+                                b->kind == sim::kind::kRiverMouth || b->kind == sim::kind::kBridge);
+    };
+    const auto along_river = [&](std::int32_t x, std::int32_t y, bool step_x) {
+        const assets::BuildingType* b = buildings.by_sprite(cell_of(x, y).sprite);
+        if (line != DragLine::Road || b == nullptr || b->kind != sim::kind::kRiver) {
+            return false;
+        }
+        const bool flows_x = water(x - 1, y) || water(x + 1, y);
+        const bool flows_y = water(x, y - 1) || water(x, y + 1);
+        return step_x ? flows_x && !flows_y : flows_y && !flows_x;
+    };
+
     std::vector<Reach> field(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), Open);
     const auto reach_of = [&](std::int32_t x, std::int32_t y) -> Reach& { return field[at(x, y)]; };
     const auto open = [&](std::int32_t x, std::int32_t y) {
@@ -100,7 +120,8 @@ std::vector<DragStep> drag_path(const World& world, const assets::BuildingTable&
             for (const Neighbour& n : kNeighbours) {
                 const std::int32_t x = p.x + n.dx;
                 const std::int32_t y = p.y + n.dy;
-                if (x < 0 || y < 0 || x >= w || y >= h || !open(x, y)) {
+                if (x < 0 || y < 0 || x >= w || y >= h || !open(x, y) || along_river(p.x, p.y, n.dx != 0) ||
+                    along_river(x, y, n.dx != 0)) {
                     continue;
                 }
                 reach_of(x, y) = n.reach;

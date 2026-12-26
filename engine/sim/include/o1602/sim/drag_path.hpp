@@ -9,6 +9,8 @@
 // with the neighbours visited north, south, west, east; in open land that is all steps along y,
 // then all along x. A cursor it cannot reach gives just the cursor tile.
 //
+// Unlike the original's, a road's path crosses a river only straight, where a bridge can stand.
+//
 // This is a pure function of the map, so the interface can show it as a preview and the build
 // order carries only its result. Other drag behaviours can live next to it later; the original is
 // the default.

@@ -34,6 +34,29 @@ bool multi_kind(const assets::BuildingType& b) noexcept {
     return b.prod_kind == sim::prod::kHouse || b.kind == sim::kind::kPier;
 }
 
+/// The bridge a dragged road gets over a river: stone for the paved road once the player may build
+/// it, else wood. nullptr if the game's data has none.
+const assets::BuildingType* bridge_for(const assets::BuildingTable& buildings, const assets::BuildingType& road,
+                                       const sim::Player* player) noexcept {
+    if (road.id == sim::id::kRoadStone) {
+        const assets::BuildingType* stone = buildings.by_id(sim::id::kBridgeStone);
+        if (stone != nullptr && (player == nullptr || player->unlocked(stone->infra))) {
+            return stone;
+        }
+    }
+    return buildings.by_id(sim::id::kBridgeWood);
+}
+
+/// Whether the tile is open straight river, which takes a bridge.
+bool river_at(const sim::IslandMap& map, const assets::BuildingTable& buildings, std::int32_t x, std::int32_t y) {
+    if (!map.contains(x, y)) {
+        return false;
+    }
+    const sim::MapCell& cell = map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
+    const assets::BuildingType* on = cell.empty() ? nullptr : buildings.by_sprite(cell.sprite);
+    return on != nullptr && on->kind == sim::kind::kRiver;
+}
+
 /// A well mixed number for a tile (splitmix64 finaliser): the same tile and seed always give the
 /// same number, so a tree keeps its look while the drag is shown.
 std::uint32_t tile_hash(std::uint32_t seed, std::uint16_t island, std::int32_t x, std::int32_t y) noexcept {
@@ -306,9 +329,21 @@ std::optional<sim::BuildOrder> BuildTool::build_order(const sim::World& world, s
     };
     if (const auto line = line_kind(*b); m_drag_start && line) {
         // The original's path search from the drag start to the cursor.
-        for (const sim::DragStep& step : sim::drag_path(world, *m_buildings, spot.island, *line, {start.x, start.y},
-                                                        {spot.x, spot.y}, m_rotation)) {
-            if (order.items.size() < kMaxItems) {
+        const std::vector<sim::DragStep> path =
+            sim::drag_path(world, *m_buildings, spot.island, *line, {start.x, start.y}, {spot.x, spot.y}, m_rotation);
+        // Open1602: a dragged road gets bridges over rivers. A click has no direction to lay one in.
+        const assets::BuildingType* bridge = *line == sim::DragLine::Road && path.size() > 1
+                                                 ? bridge_for(*m_buildings, *b, world.player(player))
+                                                 : nullptr;
+        for (const sim::DragStep& step : path) {
+            if (order.items.size() >= kMaxItems) {
+                break;
+            }
+            if (bridge != nullptr && river_at(world.islands()[spot.island].map, *m_buildings, step.x, step.y)) {
+                // A bridge's rotation is its river's direction, a quarter from the road's.
+                order.items.push_back(
+                    sim::BuildItem{bridge->id, step.x, step.y, static_cast<std::uint8_t>((step.rotation + 1) & 3), 0});
+            } else {
                 order.items.push_back(sim::BuildItem{b->id, step.x, step.y, step.rotation, 0});
             }
         }

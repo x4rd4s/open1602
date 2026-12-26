@@ -32,6 +32,10 @@ constexpr std::uint32_t kGrainRipe = 21306;
 constexpr std::uint32_t kFarm = 21401;
 constexpr std::uint32_t kGrownHouse = 20606;
 constexpr std::uint32_t kRoadCross = 20402;
+constexpr std::uint32_t kDirtRoad = 20411;
+constexpr std::uint32_t kWoodBridge = 21601;
+constexpr std::uint32_t kStoneBridge = 21603;
+constexpr std::uint32_t kRiver = 20105;
 
 assets::BuildingTable make_buildings() {
     const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
@@ -89,6 +93,15 @@ assets::BuildingTable make_buildings() {
         "  @Nummer: 18\n  Id: 20610\n  Kind: 14\n  Gfx: 82\n  Size: 2, 2\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 13\n  EndObj\n"
         "  Objekt: HAUS_BAUKOST\n    Holz: 3\n    Money: 20\n  EndObj\n"
+        // A dirt road, the two bridges (the stone one with a level to reach) and a river.
+        "  @Nummer: 19\n  Id: 20411\n  Kind: 1\n  Gfx: 90\n  Baugfx: 31\n  Size: 1, 1\n  KreuzBase: 19\n"
+        "  Objekt: HAUS_BAUKOST\n    Money: 1\n  EndObj\n"
+        "  @Nummer: 20\n  Id: 21601\n  Kind: 18\n  Gfx: 91\n  Baugfx: 32\n  Size: 1, 1\n"
+        "  Objekt: HAUS_BAUKOST\n    Holz: 1\n    Money: 5\n  EndObj\n"
+        "  @Nummer: 21\n  Id: 21603\n  Kind: 18\n  Gfx: 92\n  Baugfx: 33\n  Size: 1, 1\n"
+        "  Objekt: HAUS_PRODTYP\n    Bauinfra: 3\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Ziegel: 1\n    Money: 5\n  EndObj\n"
+        "  @Nummer: 22\n  Id: 20105\n  Kind: 16\n  Gfx: 93\n  Size: 1, 1\n"
         "EndObj\n",
         types);
     auto table = assets::BuildingTable::from_cod(doc);
@@ -131,8 +144,9 @@ TEST_CASE("build tool: the list holds what the build menu offers, in its order")
     }
     // By menu icon; ground, tree variants and the house without an icon are left out.
     // The monument costs nothing but is in the menu (#7: picking it kept the building before).
-    const std::vector<std::uint32_t> expected{kStoneWall, kField,    kGrain, kTree,       kRoad,     kKontor,
-                                              kKontor2,   kDwelling, kPier,  kGrownHouse, kMonument, kFarm};
+    const std::vector<std::uint32_t> expected{kStoneWall, kField,      kGrain,       kTree,     kRoad,
+                                              kDirtRoad,  kWoodBridge, kStoneBridge, kKontor,   kKontor2,
+                                              kDwelling,  kPier,       kGrownHouse,  kMonument, kFarm};
     CHECK(order == expected);
     CHECK(tool.select(kMonument));
     CHECK(tool.selected()->id == kMonument);
@@ -399,6 +413,46 @@ TEST_CASE("build tool: a road with two clicks keeps its start after the first") 
     tool.press({0, 2, 2});
     CHECK(!tool.anchor({0, 2, 2}));
     tool.release();
+}
+
+TEST_CASE("build tool: a dragged road gets bridges over a river") {
+    Map m;
+    for (std::int32_t y = 0; y < 20; ++y) {
+        REQUIRE(m.world.island(0).map.place(*m.buildings.by_id(kRiver), 5, y, 0, 0).ok());
+    }
+    app::BuildTool tool(m.buildings);
+    tool.set_mode(app::BuildTool::Mode::Build);
+    const auto over = [&](std::uint32_t road) {
+        REQUIRE(tool.select(road));
+        tool.press({0, 4, 3});
+        const auto order = tool.build_order(m.world, 0, {0, 6, 3});
+        tool.release();
+        REQUIRE(order.has_value());
+        REQUIRE(order->items.size() == 3);
+        CHECK(order->items[0].building == road);
+        CHECK(order->items[2].building == road);
+        CHECK(order->items[1].x == 5);
+        CHECK(order->items[1].rotation % 2 == 1);  // the river runs north to south
+        return order->items[1].building;
+    };
+    CHECK(over(kDirtRoad) == kWoodBridge);
+    CHECK(over(kRoad) == kWoodBridge);  // stone not unlocked yet
+    m.world.player(0)->infra_mask = 1U << 2U;
+    CHECK(over(kRoad) == kStoneBridge);
+    CHECK(over(kDirtRoad) == kWoodBridge);
+
+    // A click on the river stays a road, and a wall gets no bridge.
+    REQUIRE(tool.select(kDirtRoad));
+    tool.press({0, 5, 3});
+    CHECK(tool.build_order(m.world, 0, {0, 5, 3})->items[0].building == kDirtRoad);
+    tool.release();
+    REQUIRE(tool.select(kStoneWall));
+    tool.press({0, 4, 3});
+    const auto wall = tool.build_order(m.world, 0, {0, 6, 3});
+    REQUIRE(wall.has_value());
+    for (const sim::BuildItem& item : wall->items) {
+        CHECK(item.building == kStoneWall);
+    }
 }
 
 TEST_CASE("build tool: trees keep their variants during a drag") {

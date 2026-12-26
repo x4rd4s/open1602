@@ -18,6 +18,8 @@ constexpr std::uint32_t kGround = 20101;
 constexpr std::uint32_t kRock = 20102;
 constexpr std::uint32_t kGate = 20103;
 constexpr std::uint32_t kSquare = 20104;
+constexpr std::uint32_t kRiver = 20105;
+constexpr std::uint32_t kRiverCorner = 20106;
 
 assets::BuildingTable make_buildings() {
     const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
@@ -27,6 +29,8 @@ assets::BuildingTable make_buildings() {
         "  @Nummer: 1\n  Id: 20102\n  Kind: 15\n  Gfx: 1\n  Size: 1, 1\n"
         "  @Nummer: 2\n  Id: 20103\n  Kind: 3\n  Gfx: 2\n  Size: 3, 1\n"
         "  @Nummer: 3\n  Id: 20104\n  Kind: 13\n  Gfx: 5\n  Size: 1, 1\n"
+        "  @Nummer: 4\n  Id: 20105\n  Kind: 16\n  Gfx: 6\n  Size: 1, 1\n"
+        "  @Nummer: 5\n  Id: 20106\n  Kind: 17\n  Gfx: 7\n  Size: 1, 1\n"
         "EndObj\n",
         types);
     auto table = assets::BuildingTable::from_cod(doc);
@@ -34,8 +38,8 @@ assets::BuildingTable make_buildings() {
     return std::move(table).value();
 }
 
-/// An island from rows of '.' (ground), '#' (rock), 's' (square), 'g' (a gate of three tiles,
-/// written at its first tile).
+/// An island from rows of '.' (ground), '#' (rock), 's' (square), 'r' (river), 'c' (river
+/// corner), 'g' (a gate of three tiles, written at its first tile).
 struct Land {
     assets::BuildingTable buildings = make_buildings();
     sim::World world{400, 400};
@@ -56,7 +60,11 @@ struct Land {
         for (std::uint32_t y = 0; y < h; ++y) {
             for (std::uint32_t x = 0; x < w; ++x) {
                 const char c = lines[y][x];
-                const std::uint32_t id = c == '#' ? kRock : c == 's' ? kSquare : kGround;
+                const std::uint32_t id = c == '#'   ? kRock
+                                         : c == 's' ? kSquare
+                                         : c == 'r' ? kRiver
+                                         : c == 'c' ? kRiverCorner
+                                                    : kGround;
                 if (c == 'g' || (x > 0 && lines[y][x - 1] == 'g') || (x > 1 && lines[y][x - 2] == 'g')) {
                     continue;
                 }
@@ -147,4 +155,16 @@ TEST_CASE("drag path: only the start tile's city") {
     CHECK((land.drag({1, 1}, {3, 1}).size() == 3));
     CHECK((land.drag({1, 1}, {5, 1}, 2) == Path{{5, 1, 2}}));
     CHECK((land.drag({6, 1}, {4, 1}).size() == 3));
+}
+
+TEST_CASE("drag path: a road crosses a river only straight, where a bridge can stand") {
+    const Land river("..r..\n..r..\n..r..\n..r..\n");
+    CHECK((river.drag({0, 1}, {4, 1}) == Path{{0, 1, 0}, {1, 1, 0}, {2, 1, 0}, {3, 1, 0}, {4, 1, 0}}));
+    // Never along it, also not from or to a tile in it.
+    CHECK((river.drag({2, 0}, {2, 3}) == Path{{2, 0, 2}, {1, 0, 1}, {1, 1, 1}, {1, 2, 1}, {1, 3, 0}, {2, 3, 0}}));
+    // A river that bends: over one of its straight reaches, not over the corner.
+    const Land bend(".r...\n.crrr\n.....\n");
+    const Path over = bend.drag({0, 1}, {3, 0});
+    REQUIRE(over.size() == 5);
+    CHECK((over[2] == sim::DragStep{1, 0, 0}));
 }
