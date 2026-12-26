@@ -1586,6 +1586,48 @@ TEST_CASE("construction: the key \"plant all farm fields\" plants the farm's ope
     CHECK(island.at(12, 11)->kind == assets::kind::kRoad);
 }
 
+TEST_CASE("construction: \"plant all farm fields\" plants withered fields anew where the crop grows") {
+    const auto wither = [](Island& island, std::int32_t x, std::int32_t y) {
+        island.world.island(0).map.set_sprite(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y),
+                                              static_cast<std::uint16_t>(island.buildings.by_id(21304)->gfx));
+    };
+    const auto ordered = [](const Island& island, std::uint32_t field, std::int32_t x, std::int32_t y) {
+        const auto order = sim::plant_fields_order(island.world, island.buildings, 0, 0, {9, 12}, field);
+        REQUIRE(order);
+        return std::ranges::any_of(order->items, [&](const sim::BuildItem& i) { return i.x == x && i.y == y; });
+    };
+    Island island;  // the crop grows on every tile
+    island.found();
+    REQUIRE(island.build({{kPlantation, 9, 12, 0, 0}}).placed == 1);
+    wither(island, 11, 14);
+    CHECK(ordered(island, kField, 11, 14));
+    sim::BuildOrder order = *sim::plant_fields_order(island.world, island.buildings, 0, 0, {9, 12}, kField);
+    CHECK(sim::execute_build(island.world, island.buildings, order, island.names, nullptr).placed > 0);
+    CHECK(island.at(11, 14)->id == kField);
+
+    // Where the crop does not grow the withered field stays: planting it would only cost money.
+    Island barren(0, 1);
+    barren.found();
+    REQUIRE(barren.build({{kPlantation, 9, 12, 0, 0}}).placed == 1);
+    std::size_t planted = 0;
+    for (std::int32_t x = 7; x <= 12; ++x) {
+        wither(barren, x, 14);
+        const bool grows = sim::tile_fertile(barren.world, barren.buildings, 0, 46, x, 14);
+        CHECK(ordered(barren, kField, x, 14) == grows);
+        planted += grows ? 1U : 0U;
+    }
+    CHECK(planted < 6);
+
+    // Another crop's withered field: left alone while the drought it comes back from lasts.
+    Island other;
+    other.found();
+    REQUIRE(other.build({{kForester, 9, 12, 0, 0}}).placed == 1);
+    wither(other, 11, 14);
+    CHECK(ordered(other, kSapling, 11, 14));
+    other.world.island(0).drought.strength = 64;
+    CHECK(!ordered(other, kSapling, 11, 14));
+}
+
 TEST_CASE("construction: \"plant all farm fields\" at a forester leaves the standing forest") {
     Island island;
     island.found();
