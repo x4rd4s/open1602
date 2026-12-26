@@ -863,6 +863,9 @@ cattle). More than 10,000 gold in debt, whatever no city needs now goes, whateve
 running costs above its taxes), if that saves 50 gold a minute and a quarter of the deficit, a
 quarter of an hour after the last; never its home city or its largest, nor a city that makes what
 another of its cities lacks.
+A `weapons` entry builds no workshop that this would tear down again: in peace, with none of its
+ware sold in the last hour, no musket maker or cannon foundry that would run its gold out within
+the hour.
 
 **The budget.** An improved rival spends its gold from one budget, reckoned from what its own statistics windows
 show. A plan that costs gold, a building other than a house, producer, market or Kontor, a ship, a

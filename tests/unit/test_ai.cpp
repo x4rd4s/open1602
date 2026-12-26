@@ -3439,6 +3439,65 @@ TEST_CASE("ai: an ore mine without a smelter yet and a ware that sells stay whil
     CHECK(!producer("17", -1'500, true));  // in debt it goes off all the same
 }
 
+TEST_CASE("ai: no cannon foundry that would be torn down again while the gold runs out (issue 1117)") {
+    // The city's order built a foundry, and in peace the computer tore it down minutes later, up to
+    // 217 times a game.
+    const auto built = [](std::int32_t money, bool sold, bool classic) {
+        static constexpr std::uint32_t kSmelter = 20998;
+        static constexpr std::uint32_t kFoundry = 20999;
+        Game g(true, 50'000);
+        const auto workshop = [](const std::string& head, const std::string& wares) {
+            return "  @Nummer: " + head + "\n  Size: 1, 1\n  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Radius: 22\n    " +
+                   wares + "\n    Kosten: 40, 40\n  EndObj\n  Objekt: HAUS_BAUKOST\n    Money: 100\n  EndObj\n";
+        };
+        g.buildings = make_buildings(workshop("13\n  Id: 20998\n  Kind: 14\n  Gfx: 100", "Ware: 10\n    Rohstoff: 2") +
+                                     workshop("14\n  Id: 20999\n  Kind: 14\n  Gfx: 101", "Ware: 13\n    Rohstoff: 10"));
+        g.buildings.by_id(kKontor)->ware = sim::ware::kAll;
+        sim::Balance balance;
+        for (const sim::ComputerList list : {sim::ComputerList::Founded, sim::ComputerList::Pioneers}) {
+            balance.computer_orders.push_back({list, {sim::ComputerNeed{sim::ComputerNeed::Kind::Weapons}}});
+        }
+        REQUIRE(sim::valid(balance));
+        g.world.set_balance(balance);
+        sim::Rules rules;
+        rules.bugs.classic_ai = classic;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        found_city(g, s);
+        sim::City* city = computer_city(g);
+        REQUIRE(city != nullptr);
+        sim::BuildOrder order;
+        order.player = kComputer;
+        order.island = city->island;
+        order.items = {{kSmelter, 40, 18, 0, 0}};
+        REQUIRE(sim::execute_build(g.world, g.buildings, order, {}, nullptr).placed == 1);
+        g.world.player(kComputer)->money = money;
+        if (sold) {
+            city->ledger.add(sim::ware::kCannons, sim::GoodsFlow::Sold, 32);
+            city->ledger.close_minute(city->goods);
+        }
+        const sim::IslandMap& map = g.world.islands()[city->island].map;
+        bool foundry = false;
+        for (int k = 0; k < 30; ++k) {
+            city->inhabitants = {10};
+            city->ensure_ware(sim::ware::kOre);
+            city->goods[sim::ware::kOre] = 320;  // the smelter has work
+            run(s, 10'000);
+            for (std::uint32_t y = 0; y < map.height(); ++y) {
+                for (std::uint32_t x = 0; x < map.width(); ++x) {
+                    const assets::BuildingType* b = g.buildings.by_sprite(map.top(x, y).sprite);
+                    foundry = foundry || (b != nullptr && b->id == kFoundry);
+                }
+            }
+        }
+        CHECK(g.buildings.by_sprite(map.top(40, 18).sprite)->id == kSmelter);
+        return foundry;
+    };
+    CHECK(!built(2'000, false, false));  // it would go again
+    CHECK(built(20'000, false, false));  // it can afford one
+    CHECK(built(2'000, true, false));    // cannons earn gold
+    CHECK(built(2'000, false, true));    // the original's computers: as before
+}
+
 TEST_CASE("ai: a wall the city grew past is demolished") {
     Game g(true, 50'000);
     g.buildings = make_buildings(kWallRecords);

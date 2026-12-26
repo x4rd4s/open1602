@@ -834,8 +834,7 @@ void Engine::production_switches(AiPlayer& p, City& c) {
     const bool saving = saving_costs(p);
     // While its gold only runs out (heading_for_debt) what the next class wants and what sold lately
     // keeps running: taxes less costs leave the sales out, and tobacco that paid for the growth went
-    // off. In debt the sales keep a producer from being torn down (shed_producers), not running at a
-    // loss (gate f26, l2 404-p5: P13 at 38 gold and -74 a minute kept 8 running).
+    // off. In debt the sales only keep a producer from being torn down (shed_producers), not running.
     const bool early = player(p).money >= kLeanMoney && heading_for_debt(p);
     const WareSet needed = saving ? needed_wares(p, early, early) : WareSet{};
     std::uint32_t saved = 0;
@@ -3536,10 +3535,21 @@ bool Engine::weapons(AiPlayer& p) {
         !(p.home_valid && p.home_island == p.island && p.home_city == p.city)) {
         return false;
     }
-    if (!p.castles.empty() && (need(p, kSlotSwords, 1) || need(p, kSlotMuskets, 1))) {
+    // Open1602 (issue 1117): not one that shed_producers would tear down again, once paid for: nobody
+    // needs its ware (muskets and cannons in peace) and the gold runs out with its running costs.
+    const auto wanted = [&](std::uint8_t which) {
+        const auto d = need_def(slots(), which, m_world.balance().computer_producers);
+        const assets::BuildingType* b = !d ? nullptr : d->fixed != 0 ? by_id(d->fixed) : producer(d->ware, d->raw);
+        const bool shed = b != nullptr && rivals() && !p.pirates &&
+                          heading_for_debt(std::int64_t{player(p).money} - b->build_cost.money,
+                                           std::int64_t{net_income(p)} - b->running_cost) &&
+                          !needed_wares(p, true, true)[b->ware];
+        return !shed && need(p, which, 1);
+    };
+    if (!p.castles.empty() && (wanted(kSlotSwords) || wanted(kSlotMuskets))) {
         return true;
     }
-    return need(p, kSlotCannons, 1);
+    return wanted(kSlotCannons);
 }
 
 std::optional<std::int64_t> Engine::luxury_budget(const AiPlayer& p, std::int64_t net, std::int64_t money) noexcept {
