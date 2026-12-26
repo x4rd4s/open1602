@@ -558,6 +558,12 @@ diplomacy.alliance.withdraw = Withdraw offer
 diplomacy.alliance.accept = Accept alliance
 diplomacy.alliance.end = End alliance
 diplomacy.alliance.help = {1}: help in war, shared sight
+# How far a computer trusts the player as an ally: {1} one of the four words below
+diplomacy.trust = Trust: {1}
+diplomacy.trust.stranger = stranger
+diplomacy.trust.known = acquainted
+diplomacy.trust.reliable = reliable
+diplomacy.trust.close = close
 
 # The window of all players' relations (Shift+V, or a click on a partner's name in the diplomacy window)
 relations.title = Diplomacy: all players
@@ -1379,6 +1385,11 @@ message.rival_peace = Peace: {1} and {2}
 message.alliance_offered = {1} offers you an alliance
 message.alliance_signed = {1} is now your ally
 message.alliance_ended = {1} ends the alliance with you
+message.alliance_refused.trust = {1} refuses: “Trade with us for a while first.”
+message.alliance_refused.gold = {1} refuses: “Your gold buys no alliance.”
+message.alliance_refused.mood = {1} refuses: “We are in no mood for an alliance with you.”
+message.alliance_refused.enemy = {1} refuses: “You are at war with our ally.”
+message.alliance_refused.allies = {1} refuses: “We are already bound to others.”
 message.help_asked = Your ally {1} asks for help against {2}
 message.tribute_received = {1} gives you {2} gold
 message.ship_bought = {1} has bought your ship {2} for {3} gold

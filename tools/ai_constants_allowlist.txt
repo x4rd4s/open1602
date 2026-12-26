@@ -166,3 +166,9 @@ kExpedition | engine/sim/src/ai/ai_engine.hpp | derived from: standing complemen
 kStateWithWidePostCursor | engine/sim/src/ai/ai_state.hpp | derived from: next AIST version after 24 (kStateWithRaidDeadline + 1), for the 32-bit guard post cursor
 kCartInside | engine/sim/src/ai/ai_engine.hpp | derived from: the bit of a cart area tile inside the market's circle (the former per-market inside mask)
 kCartReached | engine/sim/src/ai/ai_engine.hpp | derived from: the bit of a cart area tile the market's carts reach on roads (the former per-market reach mask)
+ai_alliance_trust | engine/sim/include/o1602/sim/balance.hpp | derived from: the trust of an ally, one point per minute at peace with trade: about the 20 minutes a first trade treaty takes to show it holds (issue #1110); measured over 16 games of 300 minutes, no fewer alliances
+ai_alliance_trust_level | engine/sim/include/o1602/sim/balance.hpp | derived from: half of ai_alliance_trust more per difficulty level, so that the hardest asks for 50 of 100 points; measured with ai_alliance_trust
+20 | engine/sim/include/o1602/sim/balance.hpp | derived from: ai_alliance_trust
+kBalanceWithTrust | engine/sim/include/o1602/sim/balance.hpp | derived from: the name of the next BALA version, which saves ai_alliance_trust and ai_alliance_trust_level
+100 | engine/sim/include/o1602/sim/balance.hpp | derived from: the full scale of trust (kTrustMax / kTrustPoint), the upper bound of both values
+91 | engine/sim/include/o1602/sim/balance.hpp | derived from: the size of kBalanceFields, two entries more

@@ -223,7 +223,8 @@ public:
         if (m_tribute || m_strip_shown) {
             switch (id) {
                 case kAlliance:
-                    return ui::tr("diplomacy.alliance.help", {alliance_action(alliance_of(c, m_partner))});
+                    return ui::tr("diplomacy.alliance.help", {alliance_action(alliance_of(c, m_partner))}) +
+                           trust_text(c, m_partner);
                 case kTributeTrade:
                     return treaty_line(m_partner, true);
                 case kTributePeace:
@@ -402,6 +403,21 @@ private:
         static constexpr std::array<const char*, 4> kKeys = {"diplomacy.alliance.offer", "diplomacy.alliance.withdraw",
                                                              "diplomacy.alliance.accept", "diplomacy.alliance.end"};
         return ui::tr(kKeys[static_cast<std::size_t>(now)]);
+    }
+
+    /// How far a computer trusts the player as an ally, in words; empty for a person.
+    static std::string trust_text(const PanelContext& c, sim::PlayerId b) {
+        const sim::Player* partner = c.world().player(b);
+        if (partner == nullptr || partner->role != sim::PlayerRole::Computer) {
+            return {};
+        }
+        const std::uint32_t trust = c.world().diplomacy().relation(b, c.local).trust;
+        const std::uint32_t wanted = sim::alliance_trust(c.world());
+        const char* key = trust >= wanted + (sim::kTrustMax - wanted) / 2 ? "diplomacy.trust.close"
+                          : trust >= wanted                               ? "diplomacy.trust.reliable"
+                          : trust >= wanted / 2                           ? "diplomacy.trust.known"
+                                                                          : "diplomacy.trust.stranger";
+        return ". " + ui::tr("diplomacy.trust", {ui::tr(key)});
     }
 
     /// The icon of the alliance's treaty; the signed one bears its name, in English if there is none

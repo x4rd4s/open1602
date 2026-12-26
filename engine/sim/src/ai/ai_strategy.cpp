@@ -1316,6 +1316,20 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
     const auto withdrawn = [&](PlayerId b) {
         return std::ranges::any_of(st.offers_withdrawn, [&](const auto& w) { return w.first == b; });
     };
+    // A human hears why its offer is refused. A computer's offer stands until it is accepted or
+    // withdrawn: it would come again at every look.
+    const auto refuse = [&](PlayerId b, AllianceRefusal why) {
+        const Player* pl = m_world.player(b);
+        if (pl == nullptr || pl->role != PlayerRole::Human) {
+            return;
+        }
+        log(p, "refuses the alliance of player %u (reason %u)", b, static_cast<unsigned>(why));
+        order(b, DiplomacyOrder::Kind::Alliance, Treaty::None, kNoPlayer);
+        DiplomacyNotice n{DiplomacyNotice::Kind::AllianceRefused, b, p.player};
+        n.refusal = why;
+        m_world.diplomacy().notify(n);
+    };
+    const std::uint32_t wanted = alliance_trust(m_world);
     const bool resting = st.war_ended_ms != 0 && now - st.war_ended_ms < war_rest_ms(p);
     const std::size_t players = m_world.players().size();
     std::uint32_t allies = 0;
@@ -1348,7 +1362,18 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
                 }
                 break;
             case Treaty::Received:
-                if (allies < kMaxAllies && unpaid >= kAllianceMood / 2 && st.war_target != b) {
+                if (std::ranges::any_of(st.help_asks, [&](const auto& h) {
+                        return h.first % kHelpKey == b && d.allied(p.player, static_cast<PlayerId>(h.first / kHelpKey));
+                    })) {
+                    refuse(b, AllianceRefusal::Enemy);
+                } else if (allies >= kMaxAllies) {
+                    refuse(b, AllianceRefusal::Allies);
+                } else if (rel.trust < wanted) {
+                    refuse(b, AllianceRefusal::Trust);
+                } else if (unpaid < kAllianceMood / 2 || st.war_target == b) {
+                    refuse(b, mood >= kAllianceMood / 2 && st.war_target != b ? AllianceRefusal::Gold
+                                                                              : AllianceRefusal::Mood);
+                } else {
                     log(p, "accepts an alliance with player %u (mood %d)", b, unpaid);
                     order(b, DiplomacyOrder::Kind::Alliance, Treaty::Signed, kNoPlayer);
                     ++allies;
@@ -1356,7 +1381,7 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
                 break;
             case Treaty::None:
                 if (allies < kMaxAllies && stance_of(p, b) == stance::kPartner && unpaid >= kAllianceMood &&
-                    rel.peace == Treaty::Signed && st.war_target != b && !withdrawn(b)) {
+                    rel.trust >= wanted && rel.peace == Treaty::Signed && st.war_target != b && !withdrawn(b)) {
                     log(p, "offers an alliance to player %u (mood %d)", b, unpaid);
                     order(b, DiplomacyOrder::Kind::Alliance, Treaty::Offered, kNoPlayer);
                 }

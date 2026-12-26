@@ -549,7 +549,10 @@ std::vector<Notice> EventPresenter::diplomacy_notices(const sim::World& world, c
             }
             using K = sim::DiplomacyNotice::Kind;
             const sim::Player* against = world.player(n.against);
-            Announcement a = announce(n.kind == K::AllianceEnded                                    ? 0x4D
+            static constexpr std::array<const char*, 5> kRefusals = {
+                "message.alliance_refused.trust", "message.alliance_refused.gold", "message.alliance_refused.mood",
+                "message.alliance_refused.enemy", "message.alliance_refused.allies"};
+            Announcement a = announce(n.kind == K::AllianceEnded || n.kind == K::AllianceRefused    ? 0x4D
                                       : n.kind == K::AllianceSigned || n.kind == K::TributeReceived ? 0x4F
                                                                                                     : 0x4E,
                                       player_spot(world, vision, local, n.from), n.from);
@@ -558,6 +561,8 @@ std::vector<Notice> EventPresenter::diplomacy_notices(const sim::World& world, c
                      : n.kind == K::HelpAsked
                          ? ui::tr("message.help_asked",
                                   {player_name(*from), against != nullptr ? player_name(*against) : std::string()})
+                     : n.kind == K::AllianceRefused
+                         ? ui::tr(kRefusals[static_cast<std::size_t>(n.refusal)], {player_name(*from)})
                          : ui::tr(n.kind == K::AllianceOffered  ? "message.alliance_offered"
                                   : n.kind == K::AllianceSigned ? "message.alliance_signed"
                                                                 : "message.alliance_ended",

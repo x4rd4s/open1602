@@ -180,6 +180,10 @@ struct Balance {
     std::uint32_t ai_human_threat_percent = 15;  ///< humans count as stronger by this much per level above the second
     std::uint32_t ai_war_units = 6;              ///< a war is declared with an army of so many soldiers ...
     std::uint32_t ai_war_money = 1500;           ///< ... and so much gold in hand
+    /// The trust a computer wants of an ally ([computer_strategy], version kBalanceWithTrust): minutes
+    /// at peace with trade, up to 100.
+    std::uint32_t ai_alliance_trust = 20;        ///< on the easiest level ...
+    std::uint32_t ai_alliance_trust_level = 10;  ///< ... and so much more per level
     /// The improved computers' budget ([computer_budget], version kBalanceWithBudget): a plan that
     /// costs gold is made only while the gold, less what is set aside, stays above the cushion now
     /// and over the horizon.
@@ -242,9 +246,11 @@ inline constexpr std::uint16_t kBalanceWithBudget = 9;
 inline constexpr std::uint16_t kBalanceWithVision = 10;
 /// The version of the section BALA with a sight range for each ship type.
 inline constexpr std::uint16_t kBalanceWithShipVision = 11;
+/// The version of the section BALA with the trust a computer wants of an ally.
+inline constexpr std::uint16_t kBalanceWithTrust = 12;
 
 /// Every value, in the order of the section BALA.
-inline constexpr std::array<BalanceField, 89> kBalanceFields = {{
+inline constexpr std::array<BalanceField, 91> kBalanceFields = {{
     {"trader", "max_held", &Balance::trader_max_held, 1, 200},
     {"trader", "max_buy", &Balance::trader_max_buy, 1, 200},
     {"trader", "restock_seconds", &Balance::trader_restock_s, 1, 3600},
@@ -338,6 +344,8 @@ inline constexpr std::array<BalanceField, 89> kBalanceFields = {{
     {"vision", "small_merchant", &Balance::vision_small_merchant, 0, 64, kBalanceWithShipVision},
     {"vision", "small_warship", &Balance::vision_small_warship, 0, 64, kBalanceWithShipVision},
     {"vision", "large_warship", &Balance::vision_large_warship, 0, 64, kBalanceWithShipVision},
+    {"computer_strategy", "alliance_trust", &Balance::ai_alliance_trust, 0, 100, kBalanceWithTrust},
+    {"computer_strategy", "alliance_trust_level", &Balance::ai_alliance_trust_level, 0, 100, kBalanceWithTrust},
 }};
 
 /// The version of the section BALA that `balance` needs: the first that holds every value that is

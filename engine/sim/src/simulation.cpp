@@ -1181,6 +1181,9 @@ void Simulation::diplomacy_step() {
     for (std::size_t p = 0; p < m_world->players().size(); ++p) {
         m_world->diplomacy().decay(static_cast<PlayerId>(p));
     }
+    if (!m_rules.bugs.classic_ai) {
+        m_world->diplomacy().grow_trust(*m_world);
+    }
     pirates_reconsider(*m_world);
     players_tick();
 }

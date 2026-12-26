@@ -325,7 +325,7 @@ constexpr std::uint16_t max_version(std::uint32_t id) noexcept {
         return kWideScores;
     }
     if (id == kDiplomacy) {
-        return kDiplomacyAlliances;
+        return kDiplomacyTrust;
     }
     if (id == kRules || id == kScenarioRules) {
         return kRulesMoreKontors;
@@ -352,7 +352,7 @@ constexpr std::uint16_t max_version(std::uint32_t id) noexcept {
         return kWideClassPublic;
     }
     if (id == kBalance) {
-        return kBalanceWithShipVision;
+        return kBalanceWithTrust;
     }
     if (id == kFactions) {
         return kScriptedFactions;

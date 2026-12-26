@@ -534,6 +534,11 @@ diplomacy.alliance.withdraw = Angebot zurückziehen
 diplomacy.alliance.accept = Bündnis annehmen
 diplomacy.alliance.end = Bündnis kündigen
 diplomacy.alliance.help = {1}: Hilfe im Krieg, geteilte Sicht
+diplomacy.trust = Vertrauen: {1}
+diplomacy.trust.stranger = fremd
+diplomacy.trust.known = bekannt
+diplomacy.trust.reliable = verlässlich
+diplomacy.trust.close = vertraut
 
 # The window of all players' relations (Shift+V, or a click on a partner's name in the diplomacy window)
 relations.title = Diplomatie: alle Spieler
@@ -1312,6 +1317,11 @@ message.rival_peace = Frieden: {1} und {2}
 message.alliance_offered = {1} bietet Euch ein Bündnis an
 message.alliance_signed = {1} ist nun Euer Verbündeter
 message.alliance_ended = {1} kündigt das Bündnis mit Euch
+message.alliance_refused.trust = {1} lehnt ab: „Treibt erst eine Weile Handel mit uns.“
+message.alliance_refused.gold = {1} lehnt ab: „Euer Gold kauft kein Bündnis.“
+message.alliance_refused.mood = {1} lehnt ab: „Uns ist nicht nach einem Bündnis mit Euch.“
+message.alliance_refused.enemy = {1} lehnt ab: „Ihr führt Krieg gegen unseren Verbündeten.“
+message.alliance_refused.allies = {1} lehnt ab: „Wir sind bereits anderen verpflichtet.“
 message.help_asked = Euer Verbündeter {1} bittet um Hilfe gegen {2}
 message.tribute_received = {1} schenkt Euch {2} Gold
 message.ship_bought = {1} hat Euer Schiff {2} für {3} Taler gekauft

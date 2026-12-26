@@ -205,6 +205,14 @@ void io_relation(A& a, R& r, std::uint16_t version) {
     a.u32(r.tribute);
     a.u32(r.trade_mood);
     a.u32(r.damage);
+    if (version >= kDiplomacyTrust) {
+        a.u32(r.trust);
+        if constexpr (A::kReading) {
+            r.trust = std::min(r.trust, kTrustMax);
+        }
+    } else if constexpr (A::kReading) {
+        r.trust = r.alliance == Treaty::Signed ? kTrustOfOldAllies : 0;
+    }
 }
 
 template <class A, class E>
@@ -379,14 +387,19 @@ Decoded::ScorePart read_scores(Reader& in, std::uint16_t version) {
 
 std::uint16_t diplomacy_version(const World& w) {
     const Diplomacy& d = w.diplomacy();
+    std::uint16_t version = 1;
     for (std::size_t a = 0; a < d.size(); ++a) {
         for (std::size_t b = 0; b < d.size(); ++b) {
-            if (d.relation(static_cast<PlayerId>(a), static_cast<PlayerId>(b)).alliance != Treaty::None) {
-                return kDiplomacyAlliances;
+            const Relation& r = d.relation(static_cast<PlayerId>(a), static_cast<PlayerId>(b));
+            if (r.trust != 0 || r.alliance == Treaty::Signed) {
+                return kDiplomacyTrust;
+            }
+            if (r.alliance != Treaty::None) {
+                version = kDiplomacyAlliances;
             }
         }
     }
-    return 1;
+    return version;
 }
 
 void write_diplomacy(Writer& out, const World& w, std::uint16_t version) {

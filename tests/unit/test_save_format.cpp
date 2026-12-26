@@ -19,6 +19,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "../../engine/sim/src/save/section_io.hpp"
 #include "../test_framework.hpp"
 
 #include "annokit/core/compress.hpp"
@@ -1038,7 +1039,7 @@ TEST_CASE("save format: who played each player comes back (version 4 of PSTA)") 
     CHECK(bare.players()[0].owner == 0);
 }
 
-TEST_CASE("save format: alliances come back (version 2 of DIPL)") {
+TEST_CASE("save format: alliances and trust come back (versions 2 and 3 of DIPL)") {
     const auto buildings = make_buildings();
     sim::World world = make_world(buildings, false);
     const annokit::core::Bytes before = save(world, buildings);
@@ -1055,12 +1056,40 @@ TEST_CASE("save format: alliances come back (version 2 of DIPL)") {
     CHECK(loaded->diplomacy().relation(2, 1).alliance == sim::Treaty::Received);
     CHECK(save(*loaded, buildings) == bytes);
 
+    world.diplomacy().relation(0, 3).trust = 123;
+    const annokit::core::Bytes trusted = save(world, buildings);
+    auto again = sim::read_game(trusted, buildings, nullptr);
+    REQUIRE(again.ok());
+    CHECK(again->diplomacy() == world.diplomacy());
+    CHECK(save(*again, buildings) == trusted);
+    world.diplomacy().relation(0, 3).trust = 0;
+
     // Without one, DIPL keeps the bytes of version 1.
     world.diplomacy().relation(1, 2).alliance = sim::Treaty::None;
     world.diplomacy().relation(2, 1).alliance = sim::Treaty::None;
     world.diplomacy().relation(0, 3).alliance = sim::Treaty::None;
     world.diplomacy().relation(3, 0).alliance = sim::Treaty::None;
     CHECK(save(world, buildings) == before);
+}
+
+TEST_CASE("save format: allies of a game saved before trust (version 2 of DIPL) trust each other") {
+    const auto buildings = make_buildings();
+    sim::World world = make_world(buildings, false);
+    world.diplomacy().relation(0, 3).alliance = sim::Treaty::Signed;
+    world.diplomacy().relation(3, 0).alliance = sim::Treaty::Signed;
+    annokit::core::ByteWriter bytes;
+    sim::save::Writer out(bytes);
+    sim::save::write_diplomacy(out, world, sim::save::kDiplomacyAlliances);
+    const std::vector<std::uint8_t> old = bytes.take();
+    annokit::core::ByteReader reader(old);
+    sim::StateIn raw(reader);
+    sim::save::Reader in(raw);
+    const sim::Diplomacy d = sim::save::read_diplomacy(in, sim::save::kDiplomacyAlliances);
+    REQUIRE(in.ok());
+    CHECK(d.allied(0, 3));
+    CHECK(d.relation(0, 3).trust == sim::kTrustOfOldAllies);
+    CHECK(d.relation(3, 0).trust == sim::kTrustOfOldAllies);
+    CHECK(d.relation(1, 2).trust == 0);
 }
 
 TEST_CASE("save format: closed city gates come back (version 3 of PSTA)") {

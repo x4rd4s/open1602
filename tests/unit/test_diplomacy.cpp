@@ -401,3 +401,58 @@ TEST_CASE("diplomacy: an alliance offer is no friendly gesture (Open1602)") {
     CHECK(gestures() == 0);
     CHECK(d.mood(world, 1, 0, 0, world.time_ms()) == 0);
 }
+
+TEST_CASE("diplomacy: a computer's trust grows with peace and trade and falls with broken treaties (Open1602)") {
+    sim::World world(64, 64);
+    auto players = original_players();
+    players[1].role = sim::PlayerRole::Computer;
+    world.set_players(players);
+    sim::Diplomacy& d = world.diplomacy();
+    using Order = sim::DiplomacyOrder;
+    const auto trust = [&] { return d.relation(1, 0).trust; };
+    const auto minute = [&] {
+        for (int i = 0; i < 12; ++i) {
+            d.grow_trust(world);
+        }
+    };
+    d.relation(1, 0).trade_mood = 1000;
+    minute();
+    CHECK(trust() == 0);  // no trade treaty
+    CHECK(sim::apply_diplomacy(world, Order{0, 1, Order::Kind::Trade, Treaty::Offered}));
+    CHECK(sim::apply_diplomacy(world, Order{1, 0, Order::Kind::Trade, Treaty::Signed}));
+    minute();
+    CHECK(trust() == sim::kTrustPoint);
+    d.relation(1, 0).trade_mood = 0;
+    minute();
+    CHECK(trust() == sim::kTrustPoint);  // no trade
+    CHECK(d.relation(0, 1).trust == 0);  // a person decides for themselves
+
+    Order gold{0, 1, Order::Kind::Tribute};
+    gold.gold = 1000;
+    world.player(0)->money = 1000;
+    CHECK(sim::apply_diplomacy(world, gold));
+    CHECK(trust() == sim::kTrustPoint);
+
+    d.relation(1, 0).trust = sim::kTrustMax;
+    d.relation(1, 0).trade_mood = 1000;
+    minute();
+    CHECK(trust() == sim::kTrustMax);
+    CHECK(sim::apply_diplomacy(world, Order{0, 1, Order::Kind::Trade, Treaty::None}));
+    CHECK(trust() == 90 * sim::kTrustPoint);
+    CHECK(sim::apply_diplomacy(world, Order{0, 1, Order::Kind::Alliance, Treaty::Offered}));
+    CHECK(sim::apply_diplomacy(world, Order{1, 0, Order::Kind::Alliance, Treaty::Signed}));
+    CHECK(sim::apply_diplomacy(world, Order{0, 1, Order::Kind::Alliance, Treaty::None}));
+    CHECK(trust() == 45 * sim::kTrustPoint);
+    CHECK(sim::apply_diplomacy(world, Order{0, 1, Order::Kind::Peace, Treaty::None}));
+    CHECK(trust() == 0);
+}
+
+TEST_CASE("diplomacy: the trust a computer wants of an ally rises with the difficulty (Open1602)") {
+    sim::World world(64, 64);
+    auto settings = world.game_settings();
+    for (std::uint8_t level = 0; level < 4; ++level) {
+        settings.difficulty = level;
+        world.set_game_settings(settings);
+        CHECK(sim::alliance_trust(world) == (20U + 10U * level) * sim::kTrustPoint);
+    }
+}

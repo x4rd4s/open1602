@@ -41,7 +41,7 @@ script defines when something happens:
 | `on_drought(e)` | `e.kind` (`"started"`, `"over"`), `e.island` |
 | `on_ship(e)` | something happened to a ship: `e.kind` (below), `e.ship` (its id, as `game.ships` has it), `e.player` (its owner) |
 | `on_military(e)` | `e.kind` (below), `e.player` (who acted), `e.owner` (whom it happened to) |
-| `on_diplomacy(e)` | a treaty changed or was offered: `e.kind` (`"peace_offered"`, `"peace_signed"`, `"peace_broken"`, `"trade_offered"`, `"trade_signed"`, `"trade_ended"`, `"alliance_offered"`, `"alliance_signed"`, `"alliance_ended"`, `"help_asked"` with `e.against`, the enemy), `e.from` (who acted), `e.to` |
+| `on_diplomacy(e)` | a treaty changed or was offered: `e.kind` (`"peace_offered"`, `"peace_signed"`, `"peace_broken"`, `"trade_offered"`, `"trade_signed"`, `"trade_ended"`, `"alliance_offered"`, `"alliance_signed"`, `"alliance_ended"`, `"alliance_refused"`, `"help_asked"` with `e.against`, the enemy), `e.from` (who acted), `e.to` |
 
 The kinds of `on_city`:
 

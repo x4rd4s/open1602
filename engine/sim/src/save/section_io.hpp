@@ -326,6 +326,9 @@ inline constexpr std::uint16_t kWideScores = 2;
 /// DIPL version 2: every relation has the state of an alliance (Open1602) after the trade treaty.
 /// The writer takes it only when there is an alliance or an offer of one.
 inline constexpr std::uint16_t kDiplomacyAlliances = 2;
+/// DIPL version 3: every relation has the trust (Open1602) at its end. The writer takes it only with
+/// trust or a signed alliance; an alliance in version 2 is one from before trust.
+inline constexpr std::uint16_t kDiplomacyTrust = 3;
 /// GLDG version 2: the ledgers have the flow GoodsFlow::Withheld after the 16 of version 1. The
 /// writer takes it only when one booked it, so other games write the bytes of version 1 as before.
 inline constexpr std::uint16_t kLedgerWithheld = 2;
@@ -442,7 +445,8 @@ void write_missions(Writer& out, const World& w);
 [[nodiscard]] std::uint16_t scores_version(const World& w);
 void write_scores(Writer& out, const World& w, std::uint16_t version);
 [[nodiscard]] Decoded::ScorePart read_scores(Reader& in, std::uint16_t version);
-/// The DIPL version a world needs: kDiplomacyAlliances only with an alliance or an offer of one.
+/// The DIPL version a world needs: kDiplomacyTrust only with trust or an alliance, kDiplomacyAlliances
+/// only with an offer of one.
 [[nodiscard]] std::uint16_t diplomacy_version(const World& w);
 void write_diplomacy(Writer& out, const World& w, std::uint16_t version);
 [[nodiscard]] Diplomacy read_diplomacy(Reader& in, std::uint16_t version);

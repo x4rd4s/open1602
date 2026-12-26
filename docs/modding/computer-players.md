@@ -814,7 +814,13 @@ the diplomacy window's tribute page (and the strip of coats of arms) has a line 
 treaties to offer one, withdraw the offer, accept one or end it; war between allies ends
 it. An improved computer offers an alliance to a partner (stance) it likes well (mood 40 and
 more), accepts one from a mood of 20 (tribute counts for neither: gold buys no alliance), keeps two allies at most and ends an alliance when its
-mood falls below -10 or it plans a war on the ally. Allies are partners: a computer never presses
+mood falls below -10 or it plans a war on the ally. It
+also wants trust: for each player it keeps 0 to 100 points, one more for every minute at peace with
+a trade treaty and trade of late. An ended trade treaty costs 10, an ended alliance half, war all of
+it. It neither offers nor accepts an alliance below 20 points on the easiest level and 10 more per
+level (`alliance_trust` and `alliance_trust_level` in [balance.md](balance.md)). A human whose offer
+it refuses gets a message with the reason, and the alliance's help line in the diplomacy window
+tells how far it trusts the player. Allies are partners: a computer never presses
 or attacks its ally, and its cities and troops on the computer's islands do not spoil the mood
 as a stranger's would. Unless the whole map is visible (`map_visibility`), allies also share
 what they see and the islands they discovered. When a rival declares war on a computer, it asks each of its allies for help

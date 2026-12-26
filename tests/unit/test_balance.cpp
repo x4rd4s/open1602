@@ -822,3 +822,20 @@ TEST_CASE("balance: the sight range of each ship type is [vision], saved in BALA
     REQUIRE(loaded.ok());
     CHECK(loaded->balance() == balance);
 }
+
+TEST_CASE("balance: the trust a computer wants of an ally is [computer_strategy], saved in BALA version 12") {
+    sim::Balance balance;
+    std::vector<std::string> warnings;
+    sim::apply_balance_file(balance, "wary", "[computer_strategy]\nalliance_trust = 60\n", warnings);
+    CHECK(warnings.empty());
+    CHECK(balance.ai_alliance_trust == 60);
+    CHECK(sim::balance_version(balance) == sim::kBalanceWithTrust);
+    const auto buildings = make_buildings();
+    sim::World world(60, 40);
+    world.set_balance(balance);
+    auto bytes = sim::write_game(world, buildings);
+    REQUIRE(bytes.ok());
+    auto loaded = sim::read_game(*bytes, buildings);
+    REQUIRE(loaded.ok());
+    CHECK(loaded->balance() == balance);
+}
