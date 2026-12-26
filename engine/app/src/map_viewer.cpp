@@ -178,6 +178,8 @@ constexpr assets::Rgba kCopyMark{96, 160, 232, 110};
 constexpr assets::Rgba kBlueprintTint{255, 255, 255, 150};
 /// And a light blue over their ground, which tells them apart from what stands there.
 constexpr assets::Rgba kBlueprintMark{90, 150, 255, 100};
+/// What the controller's A would select.
+constexpr assets::Rgba kPadHoverMark{255, 224, 64, 90};
 /// Real time a frame may spend on ticks; the rest of the frame draws.
 constexpr int kTickBudgetMs = 25;
 /// The status line under a still mouse is worked out again this often (FB-1).
@@ -2008,6 +2010,24 @@ void MapViewer::render() {
                         m_tool_status = ui::tr("build.cost", {std::to_string(plan.bill.money)});
                     }
                 }
+            }
+        }
+        if (const auto hover = m_input->pad_hover().building) {
+            // What the controller's A would select: the building's tiles tinted yellow.
+            const sim::IslandMap& map = m_state->world.islands()[hover->island].map;
+            const sim::MapCell& top =
+                map.top(static_cast<std::uint32_t>(hover->x), static_cast<std::uint32_t>(hover->y));
+            std::uint32_t w = 1;
+            std::uint32_t h = 1;
+            if (const assets::BuildingType* type = m_buildings.by_sprite(top.sprite)) {
+                sim::rotated_size(*type, top.rotation, w, h);
+            }
+            for (std::uint32_t i = 0; i < w * h; ++i) {
+                render::TileMark mark{
+                    hover->island, static_cast<std::uint16_t>(hover->x + static_cast<std::int32_t>(i % w)),
+                    static_cast<std::uint16_t>(hover->y + static_cast<std::int32_t>(i / w)), kPadHoverMark};
+                mark.on_top = true;
+                m_tile_marks.push_back(mark);
             }
         }
         if (m_tool.copy_selecting()) {
@@ -5005,6 +5025,8 @@ void MapViewer::update_cursor(bool video_full_screen) {
     Shape shape = Shape::Arrow;
     if (video_full_screen) {
         shape = Shape::Hidden;
+    } else if (m_hud && m_hud->pad_target()) {
+        shape = Shape::Hidden;  // the button the controller is on has a frame
     } else if (m_hud && !m_hud->menu_active() && (m_hud->picking() || m_input->pick() != MapInput::Pick::None)) {
         shape = Shape::Target;
     }

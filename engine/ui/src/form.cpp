@@ -347,7 +347,7 @@ std::optional<Form::Id> Form::hit(std::int32_t x, std::int32_t y, MouseButton bu
     return std::nullopt;
 }
 
-std::optional<Form::Id> Form::mouse(std::int32_t x, std::int32_t y, bool down, MouseButton button) {
+void Form::add_targets(std::int32_t x, std::int32_t y) const {
     for (const Widget& w : m_widgets) {
         if (w.id >= 0 && w.enabled) {
             Rect part = w.rect;
@@ -363,6 +363,10 @@ std::optional<Form::Id> Form::mouse(std::int32_t x, std::int32_t y, bool down, M
             }
         }
     }
+}
+
+std::optional<Form::Id> Form::mouse(std::int32_t x, std::int32_t y, bool down, MouseButton button) {
+    add_targets(x, y);
     m_hovered = hit(x, y, MouseButton::Left);
     m_released = false;
     if (m_pressed && button != m_pressed_with) {

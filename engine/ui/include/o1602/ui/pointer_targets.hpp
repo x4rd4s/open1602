@@ -25,6 +25,10 @@ void cover_pointer_targets(const Rect& rect) noexcept;
 /// The targets since the last begin_pointer_targets(), each once.
 [[nodiscard]] const std::vector<Rect>& pointer_targets() noexcept;
 
+/// The target at (x, y): the smallest of those there (a button on a row).
+[[nodiscard]] std::optional<Rect> pointer_target_at(std::int32_t x, std::int32_t y,
+                                                    const std::vector<Rect>& targets) noexcept;
+
 /// A tab of a window, from left to right: a target the controller's shoulder buttons click too.
 struct PointerTab {
     Rect rect;
@@ -35,5 +39,8 @@ void add_pointer_tab(std::int32_t x, std::int32_t y, const Rect& rect, bool sele
 /// The middle of the tab after (`forward`) or before the one shown, round at the ends; nothing
 /// without tabs since the last begin_pointer_targets().
 [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> next_pointer_tab(bool forward) noexcept;
+/// The middle of the target a window opens with for the controller: the one at its top left, of its
+/// tabs the one shown.
+[[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> first_pointer_target() noexcept;
 
 }  // namespace o1602::ui

@@ -42,6 +42,8 @@ public:
     void open() noexcept { m_form.forget_mouse(); }
     /// The mouse is elsewhere: no row stays highlighted.
     void leave() noexcept { m_form.forget_mouse(); }
+    /// Its rows as targets of the controller while the mouse, at (x, y), is elsewhere.
+    void add_targets(std::int32_t x, std::int32_t y) const { m_form.add_targets(x, y); }
     /// Forgets the button held (the game lost the focus: its release may never come).
     void cancel_press() noexcept { m_form.cancel_press(); }
 

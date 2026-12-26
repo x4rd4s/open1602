@@ -964,6 +964,71 @@ std::optional<Hud::Action> Hud::pick_quick_build() {
     return action;
 }
 
+std::uint32_t Hud::window_id() const noexcept {
+    // From the top down, as mouse() asks them.
+    enum : std::uint32_t { kMap, kKeyboard, kHelp, kQuestion, kEnd, kKeys, kDisplay, kGoods, kRelations, kPopup };
+    constexpr std::uint32_t kMultiplayer = 0x100;  // + its screen
+    constexpr std::uint32_t kMenu = 0x200;         // + its screen
+    if (keyboard_shown()) {
+        return kKeyboard;
+    }
+    if (m_help) {
+        return kHelp;
+    }
+    if (m_question) {
+        return kQuestion;
+    }
+    if (m_end_active) {
+        return kEnd;
+    }
+    if (multiplayer_open()) {
+        return kMultiplayer + static_cast<std::uint32_t>(m_multiplayer->screen());
+    }
+    if (m_display_open) {
+        return keys_open() ? kKeys : kDisplay;
+    }
+    if (m_menu_active) {
+        return m_menu ? kMenu + static_cast<std::uint32_t>(m_menu->screen()) : kMenu;
+    }
+    return m_goods_open ? kGoods : m_relations_open ? kRelations : quick_build_popup() ? kPopup : kMap;
+}
+
+std::optional<std::pair<std::int32_t, std::int32_t>> Hud::pad_first_target() const {
+    if (quick_build_popup() && !modal() && !keyboard_shown()) {
+        if (const auto r = m_build->popup_start()) {
+            return std::pair{m_regions.side_panel.x + r->x + r->w / 2, m_regions.side_panel.y + r->y + r->h / 2};
+        }
+    }
+    return ui::first_pointer_target();
+}
+
+std::optional<ui::Rect> Hud::pad_target() const {
+    return m_pad_steps ? ui::pointer_target_at(m_mouse_x, m_mouse_y, ui::pointer_targets()) : std::nullopt;
+}
+
+void Hud::draw_pad_target() {
+    const std::optional<ui::Rect> r = pad_target();
+    if (!r) {
+        return;
+    }
+    // Yellow, on the button's edge, with a dark line around it so that it shows on gold frames too.
+    const auto frame = [&](std::int32_t out, std::int32_t width) {
+        const auto x = static_cast<float>(r->x - out);
+        const auto y = static_cast<float>(r->y - out);
+        const auto w = static_cast<float>(r->w + 2 * out);
+        const auto h = static_cast<float>(r->h + 2 * out);
+        const auto t = static_cast<float>(width);
+        const std::array<SDL_FRect, 4> sides{SDL_FRect{x, y, w, t}, SDL_FRect{x, y + h - t, w, t},
+                                             SDL_FRect{x, y, t, h}, SDL_FRect{x + w - t, y, t, h}};
+        SDL_RenderFillRects(m_sdl, sides.data(), static_cast<int>(sides.size()));
+    };
+    const auto width = std::max(2, static_cast<std::int32_t>(std::lround(2.0 * m_regions.scale)));
+    SDL_SetRenderDrawColor(m_sdl, 0, 0, 0, 255);
+    frame(width + 1, width + 2);
+    SDL_SetRenderDrawColor(m_sdl, 255, 224, 64, 255);
+    frame(width, width);
+}
+
 void Hud::draw_quick_build(const BuildPanel::Available& available) {
     if (!m_quick.is_open() || m_menu_active || !m_build) {
         return;
@@ -1533,6 +1598,7 @@ void Hud::draw_menu() {
     draw_question();
     draw_help();
     draw_keyboard();
+    draw_pad_target();
 }
 
 void Hud::open_end_screen(sim::EndScreenSummary summary, bool view_only, bool every_player) {
@@ -2015,11 +2081,18 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
         if (button == ui::MouseButton::Left && m_mode == kModeInfo && m_selection.kind == Selection::Kind::Diplomacy &&
             m_regions.side_panel.contains(x, y)) {
             m_relations->leave();  // the treaties beside it stay usable
+            m_relations->add_targets(x - r.x, y - r.y);
         } else {
             if (button == ui::MouseButton::Right && !r.contains(x, y)) {
                 // A right click beside the window closes it, and does nothing else.
                 m_relations_open = down;
                 return std::nullopt;
+            }
+            std::optional<PanelContext> context;
+            if (SelectionPanel* p = m_mode == kModeInfo && m_selection.kind == Selection::Kind::Diplomacy
+                                        ? selection_panel(context)
+                                        : nullptr) {
+                p->panel().add_targets(x - m_regions.side_panel.x, y - m_regions.side_panel.y);
             }
             switch (m_relations->mouse(x - r.x, y - r.y, down, button)) {
                 case RelationsWindow::Result::Close:
@@ -2900,6 +2973,7 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
         draw_question();
         draw_help();
         draw_keyboard();
+        draw_pad_target();
         return;
     }
     // A status bar wider than its art (wide windows): the art widened, the line at its right end.
@@ -2957,6 +3031,7 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
     draw_question();
     draw_help();
     draw_keyboard();
+    draw_pad_target();
 }
 
 }  // namespace o1602::app

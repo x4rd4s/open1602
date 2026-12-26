@@ -401,6 +401,16 @@ public:
     [[nodiscard]] bool modal() const noexcept {
         return m_question.has_value() || m_help.has_value() || m_display_open || m_goods_open || m_relations_open;
     }
+    /// The menu or window the controller works on, as a number of its own (each screen of the menus
+    /// has one); 0: the map.
+    [[nodiscard]] std::uint32_t window_id() const noexcept;
+    /// The middle of the button a window that opened starts with for the controller.
+    [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> pad_first_target() const;
+    /// The controller steps from button to button: the one it is on gets a frame, in place of the
+    /// pointer. `on` every frame.
+    void set_pad_steps(bool on) noexcept { m_pad_steps = on; }
+    /// The button with the frame now.
+    [[nodiscard]] std::optional<ui::Rect> pad_target() const;
     /// The window "Warenbilanz" over the map (goods_window.hpp): opened, or closed when open.
     void toggle_goods() noexcept {
         m_goods_open = !m_goods_open && m_goods != nullptr;
@@ -799,6 +809,7 @@ private:
     std::int32_t m_mode = kModeInfo;  ///< the original starts in the info mode
     std::unique_ptr<BuildPanel> m_build;
     QuickBuildRing m_quick;
+    bool m_pad_steps = false;  ///< set_pad_steps
     std::unique_ptr<InfoPanel> m_info;
     BuildPanel::Available m_available;
     Resources m_resources;
@@ -963,6 +974,7 @@ private:
     void draw_mission(const sim::World& world);
     /// The quick build menu over the map, if open.
     void draw_quick_build(const BuildPanel::Available& available);
+    void draw_pad_target();
     void draw_help();
     /// The key overview's window and the tab of page `page` in it, for drawing and clicks.
     [[nodiscard]] ui::Rect help_box() const;

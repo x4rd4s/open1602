@@ -237,11 +237,28 @@ private:
     bool m_quick_build = false;
 };
 
-/// Where the D-pad sends the pointer at (x, y): the middle of the nearest target in `direction`
-/// (sideways counting twice), none under the pointer; nothing when there is none that way.
+/// Where the D-pad sends the pointer at (x, y): the middle of the next target in `direction` from the
+/// one under the pointer. Up and down the next row counts, then the target there least to the side;
+/// left and right the same row first, then anything that way. Nothing when there is none.
 [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> pad_navigate(std::int32_t x, std::int32_t y,
                                                                                 PadDirection direction,
                                                                                 const std::vector<ui::Rect>& targets);
+
+/// Where the pointer stood in the menus and windows the controller went through, each named by a
+/// number (Hud::window_id): back in one, the pointer goes back to its button there.
+class PadTrail {
+public:
+    using Point = std::pair<double, double>;
+    /// The window (0: the map) in this frame, and the pointer before it changed.
+    struct Change {
+        bool opened = false;        ///< a new one: the pointer goes to its first button
+        std::optional<Point> back;  ///< back in one left before: the pointer stood here
+    };
+    [[nodiscard]] Change enter(std::uint32_t window, Point pointer);
+
+private:
+    std::vector<std::pair<std::uint32_t, Point>> m_windows{{0U, Point{}}};  ///< the last one is open
+};
 
 /// The right stick over a menu or a window: a mouse wheel for its lists. At full tilt about eight
 /// notches a second; the part of a notch is kept for the next frame.

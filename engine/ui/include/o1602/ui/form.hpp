@@ -174,6 +174,9 @@ public:
     /// released on it with the same button), if any. The right button clicks cycle buttons only;
     /// a button pressed while another is held is not seen.
     std::optional<Id> mouse(std::int32_t x, std::int32_t y, bool down, MouseButton button = MouseButton::Left);
+    /// The widgets as targets of the controller (pointer_targets.hpp) with the mouse at (x, y);
+    /// mouse() adds them itself. For a window that does not see the mouse now, but could.
+    void add_targets(std::int32_t x, std::int32_t y) const;
     /// Where the knob of slider `id` is dragged now, if it is held (to show its value meanwhile).
     [[nodiscard]] std::optional<double> sliding(Id id) const noexcept {
         return m_pressed == id && m_pressed_with == MouseButton::Left ? std::optional<double>(m_slide) : std::nullopt;

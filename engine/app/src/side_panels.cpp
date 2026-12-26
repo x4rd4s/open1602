@@ -338,6 +338,20 @@ std::optional<BuildPanel::LastBuilding> BuildPanel::last_building(const Availabl
     return LastBuilding{*id, b->sprite(m_gfx_bauhaus), name_of(*c, at->second)};
 }
 
+std::optional<ui::Rect> BuildPanel::popup_start() const {
+    if (!m_popup) {
+        return std::nullopt;
+    }
+    std::int32_t slot = ui::kPopupSlot;
+    if (const ui::BuildCategory* c = m_menu->category(m_popup_category); c != nullptr && c->demolish) {
+        slot += static_cast<std::int32_t>(m_tools.index_of(static_cast<std::uint32_t>(m_tool)).value_or(0));
+    } else if (const auto picked = m_picked.find(m_popup_category); picked != m_picked.end()) {
+        slot += static_cast<std::int32_t>(picked->second);
+    }
+    const auto r = m_popup->rect_of(slot);
+    return r ? r : m_popup->rect_of(ui::kPopupSlot);
+}
+
 std::optional<std::string> BuildPanel::category_name(std::int32_t button, const std::vector<std::string>& leiste) {
     if (const auto line = bau_help(button, false); line && *line < leiste.size()) {
         return leiste[*line];
