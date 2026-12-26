@@ -63,7 +63,7 @@ struct DrawCommand {
     /// left / bottom corner box.
     static constexpr std::uint32_t kOverlayDiamond = 0xFFFFFFFF;
     /// Not a sprite but an outline along the edges `edges` of the same tile diamond, in the colour
-    /// `tint`: the border of a catchment circle. Dashed, or solid with `solid_rows`.
+    /// `tint` (alpha = opacity): the border of a catchment circle. Dashed, or solid with `solid_rows`.
     static constexpr std::uint32_t kOverlayOutline = 0xFFFFFFFE;
     /// Not a sprite but the same tile diamond hatched: every second pixel (a checkerboard on the
     /// world's pixels, see hatch_pixel) in the colour `tint`. The area dragged out for fields or

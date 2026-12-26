@@ -476,9 +476,10 @@ void blit_draw_list(const std::vector<DrawCommand>& commands, const SpriteAtlas&
                             &target
                                  .pixels[(static_cast<std::size_t>(ty) * target.width + static_cast<std::size_t>(tx)) *
                                          4];
-                        p[0] = c.tint.r;
-                        p[1] = c.tint.g;
-                        p[2] = c.tint.b;
+                        const std::uint32_t a = c.tint.a;
+                        p[0] = static_cast<std::uint8_t>((c.tint.r * a + p[0] * (255 - a)) / 255);
+                        p[1] = static_cast<std::uint8_t>((c.tint.g * a + p[1] * (255 - a)) / 255);
+                        p[2] = static_cast<std::uint8_t>((c.tint.b * a + p[2] * (255 - a)) / 255);
                     }
                 }
             });

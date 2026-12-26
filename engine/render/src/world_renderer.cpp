@@ -6,7 +6,6 @@
 #include <cstdlib>
 #include <iterator>
 #include <numbers>
-#include <optional>
 
 #include "o1602/assets/figure_looks.hpp"
 #include "o1602/assets/game_data.hpp"
@@ -547,8 +546,8 @@ constexpr std::uint16_t kFigureShowGold = assets::figure::kShowGold;
 /// DrawCommand::self_lit of flames, which shine by themselves, and of units, so they can be seen in the dark.
 constexpr std::uint8_t kFireSelfLit = 255;
 constexpr std::uint8_t kUnitSelfLit = 128;
-/// Tile width of an outline command that draws an upright piece of the coverage border.
-constexpr std::uint8_t kUprightSize = 2;
+/// Posoffs of the original's flat land.
+constexpr std::int32_t kLandPosoffs = 20;
 
 const sim::CostBuilding* shipyard_at(const sim::World& world, std::uint16_t island, std::uint16_t x, std::uint16_t y) {
     const auto& yards = world.cost_buildings();
@@ -1447,14 +1446,17 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
     const bool borders = layers.lighting != nullptr && layers.lighting->foreign_borders_shown();
     std::vector<DrawCommand>& outline = scratch.outline;
     outline.clear();
-    std::vector<DrawCommand>& coverage_rim = scratch.coverage;
-    coverage_rim.clear();
-    const auto ground_elevation = [&](const sim::MapCell* cell) {
+    std::vector<DrawCommand>& coverage = scratch.coverage;
+    coverage.clear();
+    const auto elevation_of = [&](const sim::MapCell* cell) {
         const assets::BuildingType* b = cell != nullptr && !cell->empty() ? buildings.by_sprite(cell->sprite) : nullptr;
         return b != nullptr ? b->posoffs * tw / 64 : sea_elevation;
     };
+    // The coverage border runs at the height of the land over the sea too: following the ground, it
+    // would jump at every coast.
+    const std::int32_t land_elevation = kLandPosoffs * tw / 64;
     const auto add_edges = [&](std::int32_t vx, std::int32_t vy, std::int32_t sx, std::int32_t row_bottom,
-                               const sim::MapCell* cell, std::vector<DrawCommand>& out, const auto& inside) {
+                               std::int32_t elevation, std::vector<DrawCommand>& out, const auto& inside) {
         const auto outside = [&](std::int32_t nx, std::int32_t ny) {
             if (nx < 0 || ny < 0 || nx >= view_w || ny >= view_h) {
                 return true;
@@ -1472,73 +1474,19 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
         if (edges == 0) {
             return;
         }
-        DrawCommand c{DrawCommand::kOverlayOutline, sx, row_bottom - ground_elevation(cell), kCircleOutline,
+        DrawCommand c{DrawCommand::kOverlayOutline, sx, row_bottom - elevation, kCircleOutline,
                       static_cast<std::uint8_t>(tw)};
         c.edges = static_cast<std::uint8_t>(edges);
         out.push_back(c);
     };
-    // The coverage border is solid, so it must not tear where the ground rises or falls (coasts): an
-    // upright piece joins it to the next edge along the border when that lies lower.
-    const auto add_coverage = [&](std::int32_t vx, std::int32_t vy, std::int32_t sx, std::int32_t row_bottom,
-                                  const sim::MapCell* cell) {
-        const auto in = [&](std::uint32_t wx, std::uint32_t wy) { return layers.lighting->in_covered(wx, wy); };
-        const std::size_t before = coverage_rim.size();
-        add_edges(vx, vy, sx, row_bottom, cell, coverage_rim, in);
-        if (coverage_rim.size() == before) {
-            return;
-        }
-        coverage_rim.back().tint = kCoverageShadow;
-        coverage_rim.back().solid_rows = kCoverageRows + 2;
-        coverage_rim.back().y -= kCoverageRows / 2 + 1;
-        // Elevation of a covered tile beside this one; none for a tile outside.
-        const auto covered_elevation = [&](std::int32_t dx, std::int32_t dy) -> std::optional<std::int32_t> {
-            const std::int32_t nx = vx + dx;
-            const std::int32_t ny = vy + dy;
-            if (nx < 0 || ny < 0 || nx >= view_w || ny >= view_h) {
-                return std::nullopt;
-            }
-            std::uint32_t ox = 0;
-            std::uint32_t oy = 0;
-            rw.to_world(static_cast<std::uint32_t>(nx), static_cast<std::uint32_t>(ny), ox, oy);
-            return in(ox, oy) ? std::optional{ground_elevation(drawer.shown(ox, oy, world.cell(ox, oy)))}
-                              : std::nullopt;
-        };
-        const std::int32_t own = ground_elevation(cell);
-        for (const auto& [ox, oy] : std::array<std::array<std::int32_t, 2>, 4>{{{-1, 0}, {0, -1}, {1, 0}, {0, 1}}}) {
-            if (covered_elevation(ox, oy)) {
-                continue;  // no border on this side
-            }
-            for (const std::int32_t along : {-1, 1}) {
-                const std::int32_t ax = ox == 0 ? along : 0;
-                const std::int32_t ay = oy == 0 ? along : 0;
-                std::optional<std::int32_t> next = covered_elevation(ax, ay);
-                if (!next) {
-                    continue;  // the border turns around this tile
-                }
-                const std::int32_t dx = ox + ax;
-                const std::int32_t dy = oy + ay;
-                next = covered_elevation(dx, dy).value_or(*next);
-                if (*next >= own) {
-                    continue;
-                }
-                // The tile's corner between the two edges; a diamond two pixels wide is one step to
-                // each side of it.
-                DrawCommand c{DrawCommand::kOverlayOutline, sx + half_w + (dx - dy) * half_w / 2 - 1,
-                              row_bottom - half_h + (dx + dy) * half_h / 2 - own - kCoverageRows / 2, kCoverageShadow,
-                              kUprightSize};
-                c.edges = DrawCommand::kBottomLeft | DrawCommand::kBottomRight;
-                c.solid_rows = static_cast<std::uint8_t>(std::min(own - *next + kCoverageRows + 2, 255));
-                coverage_rim.push_back(c);
-            }
-        }
-    };
     const auto add_outline = [&](std::int32_t vx, std::int32_t vy, std::uint32_t wx, std::uint32_t wy, std::int32_t sx,
                                  std::int32_t row_bottom, const sim::MapCell* cell) {
         if (covered && layers.lighting->in_covered(wx, wy)) {
-            add_coverage(vx, vy, sx, row_bottom, cell);
+            add_edges(vx, vy, sx, row_bottom, land_elevation, coverage,
+                      [&](std::uint32_t ox, std::uint32_t oy) { return layers.lighting->in_covered(ox, oy); });
         }
         if (circle && layers.lighting->in_outline(wx, wy)) {
-            add_edges(vx, vy, sx, row_bottom, cell, outline,
+            add_edges(vx, vy, sx, row_bottom, elevation_of(cell), outline,
                       [&](std::uint32_t ox, std::uint32_t oy) { return layers.lighting->in_outline(ox, oy); });
         }
     };
@@ -1547,7 +1495,7 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
         if (!layers.lighting->foreign(cell)) {
             return;
         }
-        add_edges(vx, vy, sx, row_bottom, cell, outline, [&](std::uint32_t ox, std::uint32_t oy) {
+        add_edges(vx, vy, sx, row_bottom, elevation_of(cell), outline, [&](std::uint32_t ox, std::uint32_t oy) {
             const sim::World::Cell& other = world.cell(ox, oy);
             const sim::MapCell* o = other.island == wc.island ? drawer.shown(ox, oy, other) : nullptr;
             return o != nullptr && o->owner == cell->owner && o->city == cell->city;
@@ -1906,19 +1854,19 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
         }
     }
     commands.insert(commands.end(), marked.begin(), marked.end());
-    // All of the coverage border's rim before its line, so that no tile's rim cuts its neighbour's
+    // All of the coverage border's rim before its line, so that no tile's rim darkens its neighbour's
     // line; the circle at the mouse on top.
-    commands.insert(commands.end(), coverage_rim.begin(), coverage_rim.end());
-    for (DrawCommand& c : coverage_rim) {
-        c.tint = kCoverageOutline;
-        c.solid_rows = static_cast<std::uint8_t>(c.solid_rows - 2);
-        ++c.y;
-        if (c.tint_size == kUprightSize) {  // two pixels wide between the rim's outer ones
-            c.edges = DrawCommand::kBottomLeft;
-            ++c.x;
+    const auto add_coverage_lines = [&](std::int32_t dy, std::uint8_t height, const assets::Rgba& tint) {
+        for (DrawCommand c : coverage) {
+            c.y += dy;
+            c.solid_rows = height;
+            c.tint = tint;
+            commands.push_back(c);
         }
-    }
-    commands.insert(commands.end(), coverage_rim.begin(), coverage_rim.end());
+    };
+    add_coverage_lines(-1, 1, kCoverageShadow);
+    add_coverage_lines(kCoverageRows, 1, kCoverageShadow);
+    add_coverage_lines(0, kCoverageRows, kCoverageOutline);
     commands.insert(commands.end(), outline.begin(), outline.end());
 }
 

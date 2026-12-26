@@ -254,11 +254,11 @@ inline constexpr std::uint8_t kDimBrightness = 158;
 /// Colour of the dashed border of a catchment circle.
 inline constexpr assets::Rgba kCircleOutline{255, 230, 0, 255};
 /// Colour of the solid border around what the player's buildings of the type being placed reach.
-inline constexpr assets::Rgba kCoverageOutline{90, 190, 255, 255};
+inline constexpr assets::Rgba kCoverageOutline{90, 190, 255, 210};
 /// Its darker rim, one pixel above and below, so that the border stands out from snow too.
-inline constexpr assets::Rgba kCoverageShadow{0, 30, 110, 255};
+inline constexpr assets::Rgba kCoverageShadow{0, 30, 110, 150};
 /// Height of that border in pixels, without the rim: one pixel gets lost between houses and trees.
-inline constexpr std::uint8_t kCoverageRows = 3;
+inline constexpr std::uint8_t kCoverageRows = 2;
 
 /// Tiles drawn darker, as the original does while the player builds (the fourth byte of its world
 /// map cells picks a shading table): only the land the player can build on stays lit. A clicked

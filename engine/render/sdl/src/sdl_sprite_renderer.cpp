@@ -272,7 +272,7 @@ std::size_t SdlSpriteRenderer::draw(const std::vector<DrawCommand>& commands, do
                 flush(current);
                 current = kUntextured;
             }
-            const SDL_FColor colour{c.tint.r / 255.0F, c.tint.g / 255.0F, c.tint.b / 255.0F, 1.0F};
+            const SDL_FColor colour{c.tint.r / 255.0F, c.tint.g / 255.0F, c.tint.b / 255.0F, c.tint.a / 255.0F};
             const float height = static_cast<float>(outline_step_height(c)) * s;
             for_each_outline_step(c, [&](std::int32_t x, std::int32_t y) {
                 const float x0 = sx(c.x + x);
