@@ -432,7 +432,9 @@ TEST_CASE("build tool: a dragged road gets bridges over a river") {
         CHECK(order->items[0].building == road);
         CHECK(order->items[2].building == road);
         CHECK(order->items[1].x == 5);
-        CHECK(order->items[1].rotation % 2 == 1);  // the river runs north to south
+        if (order->items[1].building != road) {
+            CHECK(order->items[1].rotation % 2 == 1);  // the river runs north to south
+        }
         return order->items[1].building;
     };
     CHECK(over(kDirtRoad) == kWoodBridge);
@@ -440,6 +442,19 @@ TEST_CASE("build tool: a dragged road gets bridges over a river") {
     m.world.player(0)->infra_mask = 1U << 2U;
     CHECK(over(kRoad) == kStoneBridge);
     CHECK(over(kDirtRoad) == kWoodBridge);
+
+    // The paved road replaces a wooden bridge, which keeps its rotation; no other road replaces one.
+    auto& map = m.world.island(0).map;
+    REQUIRE(map.place(*m.buildings.by_id(kWoodBridge), 5, 3, 3, 0).ok());
+    CHECK(over(kRoad) == kStoneBridge);
+    CHECK(over(kDirtRoad) == kDirtRoad);  // refused there: the bridge stays
+    m.world.player(0)->infra_mask = 0;
+    CHECK(over(kRoad) == kRoad);  // no stone bridge yet
+    m.world.player(0)->infra_mask = 1U << 2U;
+    REQUIRE(map.place(*m.buildings.by_id(kStoneBridge), 5, 3, 3, 0).ok());
+    CHECK(over(kRoad) == kRoad);
+    CHECK(over(kDirtRoad) == kDirtRoad);
+    REQUIRE(map.place(*m.buildings.by_id(kRiver), 5, 3, 0, 0).ok());
 
     // A click on the river stays a road, and a wall gets no bridge.
     REQUIRE(tool.select(kDirtRoad));

@@ -47,14 +47,23 @@ const assets::BuildingType* bridge_for(const assets::BuildingTable& buildings, c
     return buildings.by_id(sim::id::kBridgeWood);
 }
 
-/// Whether the tile is open straight river, which takes a bridge.
-bool river_at(const sim::IslandMap& map, const assets::BuildingTable& buildings, std::int32_t x, std::int32_t y) {
-    if (!map.contains(x, y)) {
-        return false;
+/// The rotation `bridge` gets where a dragged road's step passes, nullopt where the road takes none:
+/// on open straight river it lies across the road, a wooden bridge gives way to a stone one as it lies.
+std::optional<std::uint8_t> bridge_rotation(const sim::IslandMap& map, const assets::BuildingTable& buildings,
+                                            const assets::BuildingType& bridge, const sim::DragStep& step) {
+    if (!map.contains(step.x, step.y)) {
+        return std::nullopt;
     }
-    const sim::MapCell& cell = map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
+    const sim::MapCell& cell = map.top(static_cast<std::uint32_t>(step.x), static_cast<std::uint32_t>(step.y));
     const assets::BuildingType* on = cell.empty() ? nullptr : buildings.by_sprite(cell.sprite);
-    return on != nullptr && on->kind == sim::kind::kRiver;
+    if (on != nullptr && on->kind == sim::kind::kRiver) {
+        return static_cast<std::uint8_t>((step.rotation + 1) & 3);
+    }
+    if (on != nullptr && on->kind == sim::kind::kBridge && on->build_cost.bricks == 0 &&
+        bridge.build_cost.bricks != 0) {
+        return cell.rotation;
+    }
+    return std::nullopt;
 }
 
 /// A well mixed number for a tile (splitmix64 finaliser): the same tile and seed always give the
@@ -339,10 +348,11 @@ std::optional<sim::BuildOrder> BuildTool::build_order(const sim::World& world, s
             if (order.items.size() >= kMaxItems) {
                 break;
             }
-            if (bridge != nullptr && river_at(world.islands()[spot.island].map, *m_buildings, step.x, step.y)) {
-                // A bridge's rotation is its river's direction, a quarter from the road's.
-                order.items.push_back(
-                    sim::BuildItem{bridge->id, step.x, step.y, static_cast<std::uint8_t>((step.rotation + 1) & 3), 0});
+            const auto turned = bridge != nullptr
+                                    ? bridge_rotation(world.islands()[spot.island].map, *m_buildings, *bridge, step)
+                                    : std::nullopt;
+            if (turned) {
+                order.items.push_back(sim::BuildItem{bridge->id, step.x, step.y, *turned, 0});
             } else {
                 order.items.push_back(sim::BuildItem{b->id, step.x, step.y, step.rotation, 0});
             }
