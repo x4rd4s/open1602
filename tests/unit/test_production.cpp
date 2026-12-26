@@ -283,6 +283,58 @@ TEST_CASE("production: smoke and status icons on buildings") {
     CHECK(!render::building_figure_sprites(yard, world, buildings, view, layers, 0, s));
 }
 
+TEST_CASE("production: the icon of a 4x4 shipyard is drawn over all of the building") {
+    const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
+    const auto doc = assets::cod::parse(
+        "Objekt: HAUS\n"
+        "  @Nummer: 0\n  Id: 22010\n  Gfx: 0\n  Size: 4, 4\n  Rotate: 16\n  Highflg: 1\n  Einhoffs: 3.0\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 14\n  EndObj\n"
+        "EndObj\n",
+        types);
+    const auto buildings = assets::BuildingTable::from_cod(doc);
+    REQUIRE(buildings.ok());
+    const auto figures = make_figures();
+    sim::World world{20, 20};
+    world.set_players({sim::Player{}});
+    sim::WorldIsland island{assets::IslandHeader{}, sim::IslandMap(8, 8), 5, 5};
+    REQUIRE(island.map.place(*buildings->by_id(22010), 2, 2, 0, 0, 0).ok());
+    island.discover(0);
+    REQUIRE(world.add_island(std::move(island)).ok());
+    world.add_cost_building(sim::CostBuilding{sim::CostBuilding::Kind::Shipyard, 0, 2, 2, false});  // switched off
+
+    const auto terrain = test::make_sheet(std::vector<std::pair<std::uint32_t, std::uint32_t>>(64, {64, 120}));
+    const auto effekte = test::make_sheet(std::vector<std::pair<std::uint32_t, std::uint32_t>>(40, {6, 8}));
+    const auto palette = test::make_palette();
+    const assets::SpriteSheet* sheets[] = {&terrain, &effekte};
+    auto atlas = render::SpriteAtlas::build(sheets, palette, 1024);
+    REQUIRE(atlas.ok());
+    const std::uint32_t icons = atlas->sheet_base(1);
+    const auto building_figures = render::collect_building_figures(world, *buildings, figures);
+    REQUIRE(building_figures.size() == 1);
+    render::WorldLayers layers;
+    layers.figures = &figures;
+    layers.atlas = &*atlas;
+    layers.sheet_base[static_cast<std::size_t>(assets::FigureSheet::Effekte)] = icons;
+    layers.building_figures = &building_figures;
+    layers.local_player = 0;
+    layers.extent = {64, 120};
+
+    const render::AnimationClock clock(*buildings);
+    for (const render::Zoom zoom : {render::Zoom::Large, render::Zoom::Medium, render::Zoom::Small}) {
+        for (std::uint8_t rotation = 0; rotation < 4; ++rotation) {
+            const render::WorldView view{zoom, rotation};
+            render::Viewport all;
+            render::world_pixel_size(view, all.width, all.height);
+            std::vector<render::DrawCommand> commands;
+            render::build_world_draw_list(world, *buildings, clock, view, all, layers, commands);
+            CHECK(std::count_if(commands.begin(), commands.end(),
+                                [&](const render::DrawCommand& c) { return c.sprite < icons; }) == 16);
+            REQUIRE(!commands.empty());
+            CHECK(commands.back().sprite >= icons);  // after the front tile too
+        }
+    }
+}
+
 namespace {
 
 /// A workshop: 1 t raw material per cycle, 1 t product, 20 s, store 4 t, kind HANDWERK.

@@ -930,6 +930,20 @@ bool building_figure_sprites(const BuildingFigure& figure, const sim::World& wor
         return false;
     }
     place_display_figure(view, r, *fig, figure.x, figure.y, z, c, out);
+    if (figure.role == BuildingFigureRole::Status) {
+        // The icon's own depth ends in the front row of a 4x4 building (the large shipyard), whose
+        // front tile would cover it: sort it at least one row in front of the building.
+        const sim::IslandMap& map = world.islands()[figure.island].map;
+        const sim::SubTile sub = map.sub_tile(buildings, figure.origin_x, figure.origin_y);
+        const std::int32_t half_h = tile_height(view.zoom) / 2;
+        const auto sides = static_cast<std::int32_t>(sub.building->size_x + sub.building->size_y);
+        double sx = 0.0;
+        double sy = 0.0;
+        project_point(view, figure.x, figure.y, sx, sy);
+        const std::int32_t front = static_cast<std::int32_t>(std::floor(sy)) + (sides - 2) * half_h / 2 + 1;
+        out.depth = std::max(out.depth, front);
+        out.row = floor_div(out.depth - 1, half_h);
+    }
     out.count = 1;
     return true;
 }
