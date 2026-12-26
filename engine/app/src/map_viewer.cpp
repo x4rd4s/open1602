@@ -727,6 +727,7 @@ void MapViewer::start_preloading() {
         options.lit_sprites = render::lit_sprites(m_buildings);
         options.dark_glass_sprites = render::dark_glass_sprites(m_buildings);
         options.painted_light_sprites = render::painted_light_sprites(m_buildings);
+        options.lit_buildings = render::lit_buildings(m_buildings);
     }
     // The thread works on its own copies: nothing it reads changes under it.
     m_preloader = std::make_unique<render::GraphicsPreloader>(

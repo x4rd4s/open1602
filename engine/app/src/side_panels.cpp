@@ -578,9 +578,9 @@ constexpr std::array<std::pair<std::int32_t, std::size_t>, 8> kInfoRows = {{
 
 namespace {
 
-/// INFO.GAD with a fourth picture button "Warenbilanz": the stock's crate behind the question mark
-/// of "Bewertung", as the ships' and cities' buttons show theirs. The row has no room for it, so
-/// the other three move apart, their shadows overlapping a little.
+/// INFO.GAD with a fourth picture button "Warenbilanz": a crate behind the question mark of
+/// "Bewertung", as the ships' and cities' buttons show theirs. The row has no room for it, so the
+/// other three move apart, their shadows overlapping a little.
 assets::GadgetLayout with_goods_button(assets::GadgetLayout info) {
     constexpr std::array<std::int32_t, 3> kButtonX = {183, 62, 4};  // as kInfoLists
     for (std::size_t i = 0; i < kInfoLists.size(); ++i) {
@@ -591,14 +591,16 @@ assets::GadgetLayout with_goods_button(assets::GadgetLayout info) {
     assets::Gadget crate;
     crate.id = kInfoGoods;
     crate.kind = assets::GadgetKind::Graphic;
-    crate.gfx = info.constant("GFXSTADT").value_or(435) + 3;
-    crate.press_offset = kInfoPress;
+    // The ship window's crate: the city window's casts a darker shadow than the buttons beside it.
+    crate.gfx = info.constant("GFXSHIP").value_or(363) + 16;
+    crate.press_offset = 1;
     crate.pos = {122, 683};  // the box takes the clicks on the question mark too
-    crate.offset = {11, 0};
+    crate.offset = {-1, -3};
     crate.size = {61, 62};
     assets::Gadget mark = crate;
     mark.id = kInfoGoodsMark;
     mark.no_select = true;
+    mark.press_offset = kInfoPress;
     mark.gfx = info.constant("GFXINFO").value_or(597) + 3;
     mark.offset = {0, 14};
     info.gadgets.push_back(crate);

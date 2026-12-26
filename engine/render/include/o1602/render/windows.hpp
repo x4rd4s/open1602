@@ -31,9 +31,10 @@ struct WindowRules {
     std::uint32_t min_black = 4;        ///< dark glass has this many core pixels: slate gaps are dark grey-blue
     /// Dark glass of up to max_gap_area pixels with less wall around it than this share is mostly black
     /// core (min_black_share): the dark gaps at the edges of roofs and gables are partly grey. Larger
-    /// glass is a window half in the shade.
+    /// glass needs less of it (min_large_black_share): a window half in the shade, but no shaded roof.
     float full_wall_share = 0.96F;
     float min_black_share = 0.8F;
+    float min_large_black_share = 0.4F;
     std::uint32_t max_gap_area = 12;
     std::uint32_t min_area = 4;       ///< pixels of one pane
     std::uint32_t min_dark_area = 6;  ///< of dark glass: a chimney's mouth is smaller
@@ -80,6 +81,16 @@ using RestFrames = std::unordered_map<std::uint32_t, std::uint32_t>;
 /// workshops), each to its resting picture (WindowLightSource's `painted`).
 [[nodiscard]] RestFrames painted_light_sprites(const assets::BuildingTable& buildings);
 
+/// A lit building's sprites: `count` from `first` on, `tiles` for each view (rotation and frame).
+struct LitBuilding {
+    std::uint32_t first = 0;
+    std::uint32_t count = 0;
+    std::uint32_t tiles = 1;
+};
+
+/// The buildings whose windows are lit at night (WindowLightSource's `buildings`).
+[[nodiscard]] std::vector<LitBuilding> lit_buildings(const assets::BuildingTable& buildings);
+
 /// The rules for the dark glass sprites: no blue glass, and the many dark gaps at the edges of
 /// their roofs and gables (the workshops') are no windows, whatever their size.
 [[nodiscard]] WindowRules dark_glass_rules(WindowRules rules) noexcept;
@@ -112,12 +123,13 @@ inline constexpr std::uint32_t kWindowVariants = 3;
 /// panes, so that the windows do not flicker with the animation: those of the resting picture that
 /// any of them paints lit, if any, all of them and all night (WindowLight::always). Each also lights
 /// what it paints warm and bright outside the panes, like an open forge.
+/// Those of `buildings` that show few windows light a larger share of them.
 class WindowLightSource final : public SpriteSource {
 public:
     using Ranges = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
     WindowLightSource(const SpriteSource& terrain, const Ranges& lit, const Ranges& dark_glass,
                       const WindowRules& rules, const SpriteSource* large = nullptr, std::uint32_t scale = 1,
-                      const RestFrames& painted = {});
+                      const RestFrames& painted = {}, std::span<const LitBuilding> buildings = {});
     [[nodiscard]] std::uint32_t count() const override {
         return static_cast<std::uint32_t>(m_boxes.size()) * kWindowVariants;
     }
@@ -137,6 +149,7 @@ private:
         std::uint32_t sprite_height = 0;
         /// Per pixel of the box: 0 transparent, 1 opaque, 2 + n pane n.
         std::vector<std::uint16_t> cells;
+        bool few = false;        ///< of a building with few windows
         bool painted = false;    ///< the panes are painted lit (`painted`): all of them shine
         std::uint16_t glow = 0;  ///< the cell of what glows at work (`painted`), always lit; 0 none
     };
