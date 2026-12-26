@@ -9,7 +9,9 @@
 // discovered). Knowing an island reveals its land and a strip of sea along its coast, 2 to 8 tiles
 // wide and wobbling along it (shore_island()), not the whole rectangle of the island.
 // With the fog of war each player also remembers the islands' tiles as they last saw them, and sees
-// another player's buildings in the fog as they were then.
+// another player's buildings in the fog as they were then. What goes out of sight is looked at once
+// more: a market place that falls takes its own sight along, and is still remembered as fallen. A
+// remembered building of which the player saw a part gone is forgotten as a whole.
 // Allies (Diplomacy::allied) share it: a player also sees what their allies' ships, units, towers,
 // castles and land see, and takes over what the allies explored. When the alliance ends the shared
 // sight goes, what was explored stays. A computer ally's sea is not tracked: only its sight from
@@ -148,8 +150,9 @@ private:
     void learn(const World& world, Layer& layer, const std::vector<PlayerId>& party, std::vector<bool>& rows) const;
     /// Every tile of the buildings `bits` holds a tile of.
     void whole_buildings(const World& world, const assets::BuildingTable& buildings, Bits& bits) const;
-    /// Remembers what the layer's player sees now of the islands, and what they never saw as it is.
-    void remember(const World& world, Layer& layer) const;
+    /// Remembers what the layer's player sees now of the islands or saw at the update `before`, and what they never
+    /// saw as it is. With `buildings` no part of a building is left whose other part they saw gone.
+    void remember(const World& world, Layer& layer, const Bits& before, const assets::BuildingTable* buildings) const;
 
     [[nodiscard]] bool bit(const Bits& bits, std::uint32_t x, std::uint32_t y) const noexcept {
         const std::size_t i = std::size_t{y} * m_width + x;

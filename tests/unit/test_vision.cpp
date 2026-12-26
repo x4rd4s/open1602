@@ -351,6 +351,7 @@ TEST_CASE("vision: in the fog what was never seen of an island shows as it is on
     CHECK(!v.explored(s.world, 0, 71, 29));
     s.ship().x = 10;
     s.ship().y = 10;
+    v.update(s.world);
     s.world.island(0).map.set_top_cell(11, 9, sim::MapCell{});  // torn down where no one saw it
     s.world.island(0).map.set_top_cell(2, 2, sim::MapCell{});   // and where the ship saw it
     s.world.island(0).explore(0);
@@ -480,6 +481,74 @@ TEST_CASE("vision: a market place sees as far as it reaches, into others' land a
     blind.reset(s.world, sim::MapVisibility::Fog);
     CHECK(!blind.visible(s.world, 0, 65, 25));
     CHECK(blind.visible(s.world, 0, 60, 24));
+}
+
+TEST_CASE("vision: a market place that falls is remembered as fallen, though its sight goes with it (issue 1097)") {
+    Sea s;
+    // An ally's market at world (64..65, 24..25), the only thing that sees it; around it a stranger's land.
+    auto players = s.world.players();
+    players.push_back(players[1]);
+    s.world.set_players(players);
+    REQUIRE(s.world.island(0).map.place(*s.buildings.by_id(20103), 4, 4, 0, 0, 2, 1).ok());
+    sim::City c;
+    c.island = 0;
+    c.owner = 2;
+    c.index = 1;
+    s.world.add_city(c);
+    s.world.diplomacy().set_peace(s.world, 0, 2, sim::Treaty::Signed, 0);
+    s.world.diplomacy().set_alliance(s.world, 0, 2, sim::Treaty::Signed, 0);
+    REQUIRE(s.world.diplomacy().allied(0, 2));
+    sim::Vision v;
+    v.reset(s.world, sim::MapVisibility::Fog, false, nullptr, &s.buildings);
+    REQUIRE(v.visible(s.world, 0, 64, 24));
+    // It falls, and its land with it.
+    const sim::MapCell fallen = s.world.islands()[0].map.top(3, 3);
+    for (std::uint32_t y = 4; y < 6; ++y) {
+        for (std::uint32_t x = 4; x < 6; ++x) {
+            s.world.island(0).map.set_top_cell(x, y, fallen);
+            s.world.island(0).map.set_ground_cell(x, y, fallen);
+        }
+    }
+    v.update(s.world, nullptr, &s.buildings);
+    CHECK(!v.visible(s.world, 0, 64, 24));
+    for (std::uint32_t y = 4; y < 6; ++y) {
+        for (std::uint32_t x = 4; x < 6; ++x) {
+            const sim::MapCell* seen = v.remembered(s.world, 0, 0, x, y);
+            REQUIRE(seen != nullptr);
+            CHECK(seen->sprite == fallen.sprite);
+        }
+    }
+}
+
+TEST_CASE("vision: a building remembered in the fog goes as a whole once a part is seen gone (issue 1097)") {
+    Sea s;
+    // The computer's 2 x 2 building at world (60..61, 20..21), seen by the ship, which then leaves.
+    REQUIRE(s.world.island(0).map.place(*s.buildings.by_id(20102), 0, 0, 0, 0, 1, 0).ok());
+    sim::Vision v;
+    s.ship().x = 58;
+    s.ship().y = 20;
+    v.reset(s.world, sim::MapVisibility::Fog, false, nullptr, &s.buildings);
+    REQUIRE(v.visible(s.world, 0, 61, 21));
+    s.ship().x = 10;
+    v.update(s.world, nullptr, &s.buildings);
+    v.update(s.world, nullptr, &s.buildings);
+    for (std::int32_t y = 0; y < 2; ++y) {
+        for (std::int32_t x = 0; x < 2; ++x) {
+            REQUIRE(s.world.island(0).map.place(*s.buildings.by_id(20101), x, y, 0, 0, 1, 0).ok());
+        }
+    }
+    const std::uint32_t building = s.buildings.by_id(20102)->gfx;
+    const std::uint32_t ground = s.buildings.by_id(20101)->gfx;
+    v.update(s.world, nullptr, &s.buildings);
+    REQUIRE(v.remembered(s.world, 0, 0, 0, 0) != nullptr);
+    CHECK(v.remembered(s.world, 0, 0, 0, 0)->sprite == building);  // unseen: as last seen, whole
+    // Up to where the ship sees one column of it.
+    while (!v.visible(s.world, 0, 60, 20)) {
+        REQUIRE(++s.ship().x < 60);
+        v.update(s.world, nullptr, &s.buildings);
+    }
+    REQUIRE(!v.visible(s.world, 0, 61, 21));
+    CHECK(v.remembered(s.world, 0, 0, 1, 1)->sprite == ground);
 }
 
 TEST_CASE("vision: explored + fog of war knows the whole map from the start, sees only near") {

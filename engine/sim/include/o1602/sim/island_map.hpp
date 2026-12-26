@@ -180,6 +180,9 @@ public:
     /// The same for the ground layer.
     [[nodiscard]] SubTile ground_sub_tile(const assets::BuildingTable& buildings, std::uint32_t x,
                                           std::uint32_t y) const;
+    /// The building `cell`, lying at (x, y), is part of.
+    [[nodiscard]] static SubTile sub_tile_of(const MapCell& cell, const assets::BuildingTable& buildings,
+                                             std::uint32_t x, std::uint32_t y);
 
     /// Builds the map from INSELHAUS entries (one entry per building at its origin).
     /// If `base` is given (the island template, see IslandHeader::template_path()), its tiles are
@@ -200,8 +203,6 @@ private:
     }
     void touch_all();
     [[nodiscard]] static std::uint64_t next_revision() noexcept;
-    static SubTile sub_tile_of(const MapCell& cell, const assets::BuildingTable& buildings, std::uint32_t x,
-                               std::uint32_t y);
 
     std::uint32_t m_width;
     std::uint32_t m_height;
