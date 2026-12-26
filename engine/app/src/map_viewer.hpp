@@ -798,8 +798,8 @@ private:
     void draw_window_lights(ZoomGraphics& graphics);
     /// Rain or snow over the map just drawn (m_weather).
     void draw_weather();
-    /// Measures m_tropics_in_view: the share of the land on screen on snow-free islands (render::snow_free).
-    void update_tropics_in_view();
+    /// Measures m_tropics_in_view and m_drought_in_view from the land on screen (render::LandWeather).
+    void update_land_in_view();
     /// The season the map should show now (DisplaySettings::seasons; summer in the editor).
     [[nodiscard]] render::Season wanted_season() const;
     /// How far `season` has replaced the last one on the map (render::season_progress), 1: wholly.
@@ -1003,7 +1003,8 @@ private:
     std::uint64_t m_weather_real_ms = 0;
     float m_rain_shown = 0.0F;
     float m_snow_shown = 0.0F;
-    float m_tropics_in_view = 0.0F;  ///< share of the land on screen on snow-free islands (update_tropics_in_view)
+    float m_tropics_in_view = 0.0F;  ///< share of the land on screen on snow-free islands (update_land_in_view)
+    bool m_drought_in_view = false;  ///< an island on screen has a drought (update_land_in_view)
     float m_storm_shown = 0.0F;      ///< 0 .. 1: how much of a thunderstorm the rain is
     /// The game time the weather last looked for lightning; the last strike's flash (on the
     /// weather's clock) and the thunder still to come after it.

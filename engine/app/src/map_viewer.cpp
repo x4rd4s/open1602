@@ -2764,12 +2764,11 @@ void MapViewer::draw_weather() {
     if (!m_state->simulation.paused()) {
         m_weather_ms += delta;
     }
-    float strength = render::precipitation(m_state->simulation.game_time_ms());
+    update_land_in_view();
+    // No rain or snow falls while an island on screen has a drought.
+    float strength = m_drought_in_view ? 0.0F : render::precipitation(m_state->simulation.game_time_ms());
     bool storm = render::thunderstorm(m_state->simulation.game_time_ms());
     bool snow = wanted_season() == render::Season::Winter;
-    if (snow) {
-        update_tropics_in_view();
-    }
     switch (m_weather_cheat) {
         case WeatherCheat::Off:
             break;
@@ -2835,32 +2834,26 @@ void MapViewer::draw_weather() {
     }
 }
 
-void MapViewer::update_tropics_in_view() {
-    // The share of the land on screen that lies on snow-free islands, from a coarse grid of screen
-    // points; over open sea it keeps the last land's.
+void MapViewer::update_land_in_view() {
+    // From a coarse grid of screen points; over open sea the share of snow-free land stays the last
+    // land's, but a drought left behind no longer keeps the rain away.
     std::int32_t w = 0;
     std::int32_t h = 0;
     m_window->output_size(w, h);
     constexpr int kSteps = 8;
-    int land = 0;
-    int south = 0;
+    render::LandWeather seen;
     for (int i = 0; i < kSteps; ++i) {
         for (int j = 0; j < kSteps; ++j) {
             const auto t = m_camera.tile_at_screen((i + 0.5) * w / kSteps, (j + 0.5) * h / kSteps);
-            if (!t || !m_state->world.contains(t->x, t->y)) {
-                continue;
+            if (t) {
+                seen.add(m_state->world, t->x, t->y);
             }
-            const std::uint16_t island = m_state->world.cell(t->x, t->y).island;
-            if (island >= m_state->world.islands().size()) {
-                continue;  // open sea
-            }
-            ++land;
-            south += render::snow_free(m_state->world, m_state->world.islands()[island]) ? 1 : 0;
         }
     }
-    if (land > 0) {
-        m_tropics_in_view = static_cast<float>(south) / static_cast<float>(land);
+    if (seen.land > 0) {
+        m_tropics_in_view = static_cast<float>(seen.snow_free) / static_cast<float>(seen.land);
     }
+    m_drought_in_view = seen.drought;
 }
 
 void MapViewer::cycle_weather() {

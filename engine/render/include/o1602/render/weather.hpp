@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Rain and snow over the map (Open1602, off by default; DisplaySettings::precipitation): showers
-// come and go with the game time alone, so every player of a multiplayer game sees the same
-// weather and nothing in the simulation changes. Snow falls in winter when the seasons are on;
-// the hardest rain showers are thunderstorms with lightning.
+// come and go with the game time alone, so every player of a multiplayer game has the same showers
+// and nothing in the simulation changes; none falls while an island in view has a drought
+// (LandWeather). Snow falls in winter when the seasons are on; the hardest rain showers are
+// thunderstorms with lightning.
 #pragma once
 
 #include <cstdint>

@@ -293,6 +293,26 @@ TEST_CASE("world renderer: in winter the islands of the southern half are drawn 
     CHECK(layers.south.sprite(1000) == 1000);  // beyond the terrain: not a copy
 }
 
+TEST_CASE("weather over the land in view: an island with a drought keeps the rain away, one out of view does not") {
+    sim::World world;
+    REQUIRE(world.add_island(make_island(10, 20, 2, 2)).ok());
+    REQUIRE(world.add_island(make_island(30, 300, 2, 2)).ok());
+    world.island(1).drought.strength = 1;  // the last trace of one
+    render::LandWeather seen;
+    seen.add(world, 0, 0);                           // open sea
+    seen.add(world, world.width(), world.height());  // off the map
+    CHECK(seen.land == 0);
+    seen.add(world, 10, 20);
+    CHECK(seen.land == 1);
+    CHECK(seen.snow_free == 0);
+    CHECK(!seen.drought);
+    seen.add(world, 30, 300);
+    seen.add(world, 10, 20);
+    CHECK(seen.land == 3);
+    CHECK(seen.snow_free == 1);
+    CHECK(seen.drought);
+}
+
 TEST_CASE("river holes: a transparent pixel in a river's ground takes the colour beside it, nothing else") {
     // 64 x 40, the ground at the bottom under 8 rows; red 200, a hole two pixels wide; 3 the meadow.
     class Holed final : public render::SpriteSource {

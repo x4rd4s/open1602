@@ -415,6 +415,16 @@ private:
     return 2 * std::uint64_t{island.y} + island.map.height() >= world.height();
 }
 
+/// What the land in view makes of the weather.
+struct LandWeather {
+    int land = 0;          ///< tiles looked at that lie on an island
+    int snow_free = 0;     ///< of these, on snow-free islands
+    bool drought = false;  ///< one of the islands has a drought (until its last trace is gone): no rain falls
+
+    /// Counts the tile (x, y); open sea and places off the map count for nothing.
+    void add(const sim::World& world, std::uint32_t x, std::uint32_t y) noexcept;
+};
+
 struct WorldLayers {
     SpriteExtent extent;
     /// Ships with their player flags. Needs the figure table and an atlas containing SHIP.BSH of the

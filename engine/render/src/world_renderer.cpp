@@ -1905,4 +1905,18 @@ void tiles_at_pixel(const sim::World& world, const assets::BuildingTable& buildi
     }
 }
 
+void LandWeather::add(const sim::World& world, std::uint32_t x, std::uint32_t y) noexcept {
+    if (!world.contains(x, y)) {
+        return;
+    }
+    const std::uint16_t index = world.cell(x, y).island;
+    if (index >= world.islands().size()) {
+        return;  // open sea
+    }
+    const sim::WorldIsland& island = world.islands()[index];
+    ++land;
+    snow_free += render::snow_free(world, island) ? 1 : 0;
+    drought = drought || island.drought.strength != 0;
+}
+
 }  // namespace o1602::render
