@@ -12,6 +12,8 @@ struct Targets {
     std::int32_t screen_x = 0;
     std::int32_t screen_y = 0;
     std::vector<Rect> rects;
+    std::vector<PointerTab> tabs;
+    Rect covered;
 };
 
 Targets& targets() noexcept {
@@ -19,8 +21,16 @@ Targets& targets() noexcept {
     return t;
 }
 
+bool hidden(const Targets& t, const Rect& on_screen) noexcept {
+    return t.covered.contains(on_screen.x + on_screen.w / 2, on_screen.y + on_screen.h / 2);
+}
+
 /// More than any window has; a runaway caller cannot grow the list without end.
 constexpr std::size_t kMostTargets = 1024;
+
+Rect to_screen(const Targets& t, std::int32_t x, std::int32_t y, const Rect& rect) noexcept {
+    return Rect{rect.x + t.screen_x - x, rect.y + t.screen_y - y, rect.w, rect.h};
+}
 
 }  // namespace
 
@@ -29,19 +39,53 @@ void begin_pointer_targets(std::int32_t screen_x, std::int32_t screen_y) noexcep
     t.screen_x = screen_x;
     t.screen_y = screen_y;
     t.rects.clear();
+    t.tabs.clear();
+    t.covered = Rect{};
 }
 
 void add_pointer_target(std::int32_t x, std::int32_t y, const Rect& rect) {
     Targets& t = targets();
-    const Rect on_screen{rect.x + t.screen_x - x, rect.y + t.screen_y - y, rect.w, rect.h};
-    if (rect.w > 0 && rect.h > 0 && t.rects.size() < kMostTargets &&
+    const Rect on_screen = to_screen(t, x, y, rect);
+    if (rect.w > 0 && rect.h > 0 && t.rects.size() < kMostTargets && !hidden(t, on_screen) &&
         std::find(t.rects.begin(), t.rects.end(), on_screen) == t.rects.end()) {
         t.rects.push_back(on_screen);
     }
 }
 
+void cover_pointer_targets(const Rect& rect) noexcept {
+    targets().covered = rect;
+}
+
 const std::vector<Rect>& pointer_targets() noexcept {
     return targets().rects;
+}
+
+void add_pointer_tab(std::int32_t x, std::int32_t y, const Rect& rect, bool selected) {
+    add_pointer_target(x, y, rect);
+    Targets& t = targets();
+    const Rect on_screen = to_screen(t, x, y, rect);
+    const auto known =
+        std::find_if(t.tabs.begin(), t.tabs.end(), [&](const PointerTab& p) { return p.rect == on_screen; });
+    if (known != t.tabs.end()) {
+        known->selected = selected;
+    } else if (t.tabs.size() < kMostTargets && !hidden(t, on_screen)) {
+        t.tabs.push_back(PointerTab{on_screen, selected});
+    }
+}
+
+std::optional<std::pair<std::int32_t, std::int32_t>> next_pointer_tab(bool forward) noexcept {
+    const std::vector<PointerTab>& tabs = targets().tabs;
+    if (tabs.empty()) {
+        return std::nullopt;
+    }
+    const auto shown = static_cast<std::size_t>(
+        std::find_if(tabs.begin(), tabs.end(), [](const PointerTab& p) { return p.selected; }) - tabs.begin());
+    std::size_t next = 0;  // none shown: the first
+    if (shown < tabs.size()) {
+        next = (shown + (forward ? 1 : tabs.size() - 1)) % tabs.size();
+    }
+    const Rect& r = tabs[next].rect;
+    return std::pair{r.x + r.w / 2, r.y + r.h / 2};
 }
 
 }  // namespace o1602::ui

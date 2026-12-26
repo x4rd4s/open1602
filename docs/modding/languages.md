@@ -24,7 +24,10 @@ ships, the menu art TOOLS.BSH and START.BSH, the videos) and the English ones in
 own folders. Open1602 reads a file from that language folder when it has it and from the
 installation otherwise, just as the History Edition does. With several language folders it takes
 the one of `--language` (or `language` in `settings.cfg`), else the one of the system's language,
-else English.
+else English. The row "Language" of the main menu's settings (tab "Gameplay") sets `language` to one of
+the installation's languages and starts Open1602 again. It is grey for editions with a single language,
+and with `--language` or `language_folder`. An installation in German alone has the English texts and
+videos, but not the English speech; the choice says so.
 
 ## The files of another installation
 

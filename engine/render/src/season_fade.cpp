@@ -12,6 +12,9 @@ namespace {
 
 /// The patches repeat every so many tiles.
 constexpr std::int64_t kPatchPeriod = 128;
+/// The last patch begins to turn so far into the change; each takes so long.
+constexpr float kLastPatch = 0.6F;
+constexpr float kPatchTurn = 0.3F;
 
 float ramp(float progress, float begin, float length) noexcept {
     return std::clamp((progress - begin) / length, 0.0F, 1.0F);
@@ -141,7 +144,7 @@ float season_share(SeasonTurn turn, float progress, double x, double y) noexcept
     switch (turn) {
         case SeasonTurn::Patches:
         case SeasonTurn::Sea:
-            return ramp(progress, 0.6F * patch_at(x, y), 0.3F);
+            return ramp(progress, kLastPatch * patch_at(x, y), kPatchTurn);
         case SeasonTurn::Yellow:
             return tree(0.0F);
         case SeasonTurn::Golden:
@@ -154,6 +157,10 @@ float season_share(SeasonTurn turn, float progress, double x, double y) noexcept
             break;
     }
     return std::clamp(progress, 0.0F, 1.0F);
+}
+
+float snow_melted_at(double x, double y) noexcept {
+    return kLastPatch * patch_at(x, y) + kPatchTurn;
 }
 
 void season_fade_commands(std::vector<DrawCommand>& commands, const SeasonFade& fade, float progress,

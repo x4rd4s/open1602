@@ -66,10 +66,19 @@ std::array<std::vector<KeyHelpLine>, 2> pad_lines(const std::function<std::strin
                     lines[0].push_back(KeyHelpLine{keys, ui::tr("keys.pad.shift")});
                     break;
                 case PadDoes::Key:
+                    if (b.action == ui::KeyAction::QuickBuild) {
+                        lines[1].push_back(KeyHelpLine{keys, ui::tr("keys.pad.quick_build")});
+                        break;
+                    }
                     lines[1].push_back(KeyHelpLine{keys, label(b.action)});
                     if (b.action == ui::KeyAction::ModeBuild) {  // held: the quick build menu (GamepadMapper)
                         lines[1].push_back(
-                            KeyHelpLine{keys + " " + ui::tr("keys.pad.held"), ui::tr("keys.pad.quick_build")});
+                            KeyHelpLine{keys + " " + ui::tr("keys.pad.held"), label(ui::KeyAction::QuickBuild)});
+                    }
+                    break;
+                case PadDoes::TileStep:
+                    if (b.button == PadButton::DpadUp) {  // one line for the four directions
+                        lines[1].push_back(KeyHelpLine{ui::tr("keys.pad.dpad"), ui::tr("keys.pad.tile_step")});
                     }
                     break;
                 case PadDoes::Navigate:
@@ -77,6 +86,9 @@ std::array<std::vector<KeyHelpLine>, 2> pad_lines(const std::function<std::strin
                         lines[0].push_back(
                             KeyHelpLine{pad_button_name(PadButton::LeftShoulder, style) + "+" + ui::tr("keys.pad.dpad"),
                                         ui::tr("keys.pad.navigate")});
+                        lines[0].push_back(KeyHelpLine{pad_button_name(PadButton::LeftShoulder, style) + " / " +
+                                                           pad_button_name(PadButton::RightShoulder, style),
+                                                       ui::tr("keys.pad.tabs")});
                     }
                     break;
             }

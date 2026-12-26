@@ -20,6 +20,7 @@ add_executable(open1602
     src/map_input.cpp
     src/video_controller.cpp
     src/video_player.cpp
+    src/viewer_installation.cpp
     src/viewer_updates.cpp
 )
 target_link_libraries(open1602 PRIVATE o1602::sim o1602::render_sdl annokit::platform o1602::audio o1602::ui annokit::video o1602::net o1602::menus o1602::script o1602::editor annokit::update)

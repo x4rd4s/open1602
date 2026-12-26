@@ -45,6 +45,7 @@ std::vector<assets::PackageIcon> builtin_icons() {
         icon.height = size->height;
         icon.data = f->data;
         icon.size = f->size;
+        icon.tint = std::string_view(f->name).starts_with("alliance_arms_");  // templates in player colour
         list.push_back(std::move(icon));
     }
     return list;

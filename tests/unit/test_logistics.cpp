@@ -2,6 +2,7 @@
 // Logistics: paths, carriers, market carts and the city warehouse.
 
 #include "../test_framework.hpp"
+#include "walker_view.hpp"
 
 #include "annokit/core/byte_reader.hpp"
 #include "annokit/core/byte_writer.hpp"
@@ -532,6 +533,19 @@ TEST_CASE("logistics: carts are not drawn on the tiles of buildings") {
     CHECK(!render::walker_visible_on(buildings.by_id(kForest)));
     CHECK(!render::walker_visible_on(buildings.by_id(kMarket)));
     CHECK(!render::walker_visible_on(nullptr));
+}
+
+TEST_CASE("logistics: a cart comes into view as if its tile had been looked at all along") {
+    Town town;
+    town.place(kMarket, 2, 2);  // hides the cart until it reaches the road
+    town.place(kKontor, 24, 3);
+    town.place(kWeaver, 8, 4);
+    town.finish({{2, 2}, {24, 3}, {8, 4}});
+    sim::Logistics logistics(town.world, town.buildings, town.figures);
+    town.production(8, 4).stock = 2 * 32;
+    logistics.handle(needs(town.index(2, 2), sim::kAllWares));
+    REQUIRE(logistics.walkers().size() == 1);
+    test::check_walkers_in_view(logistics, town.world, town.buildings, town.figures);
 }
 
 TEST_CASE("logistics: the simulation sends carriers when a workshop runs short") {

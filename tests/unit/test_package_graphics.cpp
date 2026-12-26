@@ -4,6 +4,7 @@
 // image and the sprites the atlas gets from it (engine/render/include/o1602/render/
 // package_sprites.hpp; docs/modding/graphics.md).
 
+#include <array>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -19,6 +20,7 @@
 #include "o1602/assets/cod_parser.hpp"
 #include "o1602/assets/own_buildings.hpp"
 #include "o1602/assets/package_graphics.hpp"
+#include "o1602/render/field_picture.hpp"
 #include "o1602/render/package_sprites.hpp"
 
 using namespace o1602;
@@ -350,4 +352,32 @@ TEST_CASE("graphics: the sprites of an image at the three zoom levels") {
     CHECK(w == 0);
     CHECK(placed.pixels(5, rgba));
     CHECK(rgba.empty());
+}
+
+TEST_CASE("field button: the tile stands on the turf, pressed with an outline, a large tile is cut off") {
+    const auto pixel = [](const render::IconPixels& p, std::uint32_t x, std::uint32_t y) {
+        const std::size_t i = (std::size_t{y} * p.width + x) * 4;
+        return std::array<int, 4>{p.rgba[i], p.rgba[i + 1], p.rgba[i + 2], p.rgba[i + 3]};
+    };
+    render::IconPixels tile;
+    for (const std::uint32_t height : {40U, 300U}) {
+        tile.width = 64;
+        tile.height = height;
+        tile.rgba.assign(std::size_t{64} * height * 4, 0);
+        for (std::size_t y = 0; y < height; ++y) {
+            const std::size_t i = (y * 64 + 32) * 4;  // one red column in the middle
+            tile.rgba[i] = tile.rgba[i + 3] = 255;
+        }
+        const render::IconPixels up = render::field_button(tile, false);
+        const render::IconPixels down = render::field_button(tile, true);
+        REQUIRE(up.width == render::kFieldButtonWidth);
+        REQUIRE(up.rgba.size() == std::size_t{up.width} * up.height * 4);
+        CHECK(pixel(up, 33, 40) == (std::array<int, 4>{255, 0, 0, 255}));
+        CHECK(pixel(up, 20, 46)[3] == 255);  // turf
+        CHECK(pixel(up, 0, 46)[3] == 0);
+        CHECK(pixel(down, 0, 46)[3] == 255);  // the outline
+        CHECK(pixel(down, 33, 40) == pixel(up, 33, 40));
+    }
+    // A picture that could not be read leaves the turf.
+    CHECK(pixel(render::field_button({}, false), 33, 46)[3] == 255);
 }

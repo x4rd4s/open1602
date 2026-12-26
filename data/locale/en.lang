@@ -81,7 +81,7 @@ save.time = {1}:{2} h
 
 # Key overview (F1)
 keys.title = Keys
-keys.footer = Tab or left / right arrow: change page; click outside or F1 closes; controller: A on a tab, B closes
+keys.footer = Tab or left / right arrow: change page; click outside or F1 closes; controller: LB / RB, B closes
 keys.page.map_game = Map & game
 keys.page.windows = Windows
 keys.page.building = Building
@@ -99,7 +99,7 @@ keys.heading.pad_pointer = Pointer and map
 keys.heading.pad_buttons = Buttons
 keys.pad.left_stick = Left stick
 keys.pad.right_stick = Right stick
-keys.pad.pointer = Move the mouse pointer
+keys.pad.pointer = Move the mouse pointer; in windows, to the next button (hold A: move freely)
 keys.pad.scroll = Scroll the map; over menus and windows, scroll lists
 keys.pad.left_click = Left click: select, build, press a button; hold and move: drag a frame
 keys.pad.right_click = Right click: order to the target
@@ -107,7 +107,7 @@ keys.pad.left_click.original = Left click: select, order to the target, build, p
 keys.pad.right_click.original = Right click: back, deselect
 keys.pad.shift = Hold: Shift (keep building, add to the selection, append orders)
 keys.pad.held = (hold)
-keys.pad.quick_build = Quick build menu: the left stick points, letting go picks; the middle: the building picked last
+keys.pad.quick_build = Quick build menu: the left stick points, letting go or A picks; the middle: the building picked last
 # Button names (A, B, X and Y as printed on the controller; on PlayStation cross, circle, square and triangle)
 keys.pad.a = A
 keys.pad.b = B
@@ -124,6 +124,8 @@ keys.pad.rt = RT
 keys.pad.dpad = D-pad
 keys.pad.tap = tap {1}
 keys.pad.navigate = Pointer to the next button that way (in menus and windows without LB)
+keys.pad.tile_step = While building: pointer to the next tile
+keys.pad.tabs = In windows: previous / next tab
 keys.pad.dpad_up = D-pad up
 keys.pad.dpad_down = D-pad down
 keys.pad.dpad_left = D-pad left
@@ -180,10 +182,12 @@ keyboard.space = Space
 keyboard.delete = Delete
 keyboard.enter = Enter
 keyboard.hide = Hide
-keys.context.general = everywhere
 keys.context.building = while building
 keys.context.units = units selected
 keys.context.editor = editor
+keys.settings.context.building = build
+keys.settings.context.units = units
+keys.settings.context.editor = editor
 # Clicks with a modifier in windows (F1, units and ships)
 keys.click = click
 keys.click.castle_all = Castle, send-out arrow: all trained units
@@ -255,12 +259,12 @@ keys.action.goods_statistics = Goods balance
 keys.action.chat = Chat (multiplayer)
 keys.action.rotate_building = Rotate building
 keys.action.rotate_building_back = Rotate building back
-keys.action.pick_building = Pick building at mouse
+keys.action.pick_building = Pick up building
 keys.action.demolish_tool = Demolish
 keys.action.copy_tool = Copy an area
 keys.action.save_template = Save template
-keys.action.blueprint_mode = Plan blueprints on/off
-keys.action.build_blueprints = Build all blueprints
+keys.action.blueprint_mode = Blueprints on/off
+keys.action.build_blueprints = Build blueprints
 keys.action.plant_fields = Plant all farm fields
 keys.action.toggle_gates = Open/close all city gates
 keys.action.group_store = Store group
@@ -489,6 +493,17 @@ city.default = City {2} on island {1}
 ship.default = Ship {1}
 # A hold of cannons in an own ship's window ({1}: the goods, as "10t Cannons")
 ship.cannon_hold = {1} (click: mount one, Shift+click: as many as fit)
+# The button in a farm's window that plants its fields: what it does, then what is left to do
+farm.plant_fields = Plant all fields
+farm.plant_trees = Plant trees
+farm.fell = Fell the trees on the pasture
+farm.field = {1} field
+farm.fields = {1} fields
+farm.tree = {1} tree
+farm.trees = {1} trees
+farm.no_room = no room left
+farm.no_trees = no trees left
+farm.no_gold = not enough gold
 # The mounted cannons of an own ship ({1}: the game's text, as "2 Cannons")
 ship.cannons_mounted = {1} (Shift+click: unmount all into the hold)
 # The button that takes a mounted cannon off ({1}: its help line from the game's texts)
@@ -537,7 +552,7 @@ diplomacy.alliance.offer = Offer alliance
 diplomacy.alliance.withdraw = Withdraw offer
 diplomacy.alliance.accept = Accept alliance
 diplomacy.alliance.end = End alliance
-diplomacy.alliance.help = Alliance: allies help each other in war and share their sight
+diplomacy.alliance.help = {1}: help in war, shared sight
 
 # The window of all players' relations (Shift+V, or a click on a partner's name in the diplomacy window)
 relations.title = Diplomacy: all players
@@ -1155,6 +1170,8 @@ display.music = Music
 display.music_volume = Music volume
 display.effects = Effects
 display.effect_volume = Effects volume
+display.game_folder = Anno 1602 folder
+display.language = Language
 display.minutes = {1} min
 display.on = on
 display.off = off
@@ -1163,6 +1180,17 @@ display.hint.sound = Which music titles are played is chosen in the game, in the
 display.hint.controls = Zoom: the mouse wheel, twice or half the size with Ctrl+Plus and Ctrl+Minus.
 display.hint.world = The date is shown only with the seasons.
 display.hint.game = Autosave counts game time and keeps the game as “lastgame”.
+# {1}: the installation's path
+display.hint.folder = Anno 1602 folder: {1}
+display.hint.folder_fixed = The folder is set at the start.
+display.hint.folder_in_menu = The folder and the language can be changed in the main menu.
+display.game_folder.ask = Use this Anno 1602 installation?\n{1}\nOpen1602 starts again for this. Savegames and settings are kept.
+# {1}: a language the installation has the texts of, but not the spoken messages
+display.language.no_speech = {1} (without speech)
+display.language.ask = Which language should the game have?\nOpen1602 starts again for this. Savegames and settings are kept.
+display.restart = Restart now
+display.cancel = Cancel
+display.game_folder.no_dialog = The folder dialog could not be opened.\nThe folder can also be set as game_folder in settings.cfg.
 display.close = Close
 display.keys = Keys ...
 display.back_to_game = Back to game

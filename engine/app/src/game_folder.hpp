@@ -23,6 +23,8 @@ struct GameFolderSearch {
     /// The installation found; if none, `error` says why and `ask` whether the player may choose one.
     std::optional<assets::GameDirectory> game;
     annokit::core::Error error{annokit::core::ErrorCode::NotFound, {}};
+    /// --game-dir or ANNO1602_DIR named the folder: the settings have no say.
+    bool fixed = false;
     /// No folder was named (or only the saved one, which no longer counts): the folder dialog may ask.
     bool ask = false;
     /// The saved folder that no longer counts, for the dialog to say so; empty if there was none.
@@ -38,6 +40,12 @@ struct GameFolderSearch {
 /// The folder the player chose in the dialog, or the single installation directly inside it (a
 /// player who picks "GOG Games" means the "Anno 1602" folder in it).
 [[nodiscard]] annokit::core::Result<assets::GameDirectory> open_chosen_folder(const std::filesystem::path& folder);
+
+/// The setting `language` (AppSettings::language) after changing from installation `from` to `to`: a
+/// language chosen among those of `from` that `to` does not have goes back to "auto", so that
+/// Open1602's own texts follow the new installation.
+[[nodiscard]] std::string language_after_change(const assets::GameDirectory& from, const assets::GameDirectory& to,
+                                                std::string_view language);
 
 /// Why `folder` is no installation, in the current language (UTF-8, for the system's dialogs): it
 /// does not exist, it holds several installations (the player chooses one), or a file of the game

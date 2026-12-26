@@ -311,6 +311,13 @@ SdlUiRenderer::Texture SdlUiRenderer::sprite(std::int32_t block, std::int32_t gf
         const std::optional<assets::Rgba> player =
             icon->tint && tinting ? std::optional<assets::Rgba>(tint->colour) : std::nullopt;
         t = package_icon(*icon, mode, colour, player);
+    } else if (block == ui::kMadePictures && m_pictures) {
+        IconPixels made = m_pictures(gfx);
+        if (made.error.empty()) {
+            t = picture(std::move(made), mode, colour);
+        } else {
+            std::fprintf(stderr, "interface: picture %d: %s\n", gfx, made.error.c_str());
+        }
     } else if (block >= 0 && block < static_cast<std::int32_t>(m_sheets.size()) &&
                m_sheets[static_cast<std::size_t>(block)] && gfx >= 0 &&
                static_cast<std::size_t>(gfx) < m_sheets[static_cast<std::size_t>(block)]->size()) {
@@ -356,10 +363,14 @@ SdlUiRenderer::Texture SdlUiRenderer::package_icon(const assets::PackageIcon& ic
         std::fprintf(stderr, "mods: icon %s: %s\n", icon.id.c_str(), picture.error.c_str());
         return Texture{};
     }
+    if (player && own_colours(mode)) {
+        tint_rgba(picture.rgba, *player);
+    }
+    return this->picture(std::move(picture), mode, colour);
+}
+
+SdlUiRenderer::Texture SdlUiRenderer::picture(IconPixels picture, int mode, std::int32_t colour) {
     if (own_colours(mode)) {
-        if (player) {
-            tint_rgba(picture.rgba, *player);
-        }
         if (mode != kModeSprite) {
             clear_raster(picture.rgba, picture.width, picture.height, mode);
         }
@@ -378,6 +389,11 @@ SdlUiRenderer::Texture SdlUiRenderer::package_icon(const assets::PackageIcon& ic
         }
     }
     return make(picture.rgba, static_cast<std::int32_t>(picture.width), static_cast<std::int32_t>(picture.height));
+}
+
+void SdlUiRenderer::set_pictures(std::function<IconPixels(std::int32_t gfx)> pictures) {
+    m_pictures = std::move(pictures);
+    forget_package_icons();
 }
 
 void SdlUiRenderer::forget_package_icons() {

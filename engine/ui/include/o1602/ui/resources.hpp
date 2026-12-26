@@ -47,6 +47,10 @@ enum class ArtSize : std::uint8_t { Small, Medium, Large };  ///< 640, 800, 1024
     return block >= 0 && block < 5 ? kFiles[block][static_cast<std::size_t>(size)] : std::string_view{};
 }
 
+/// The sheet number after the original's: pictures the program makes when they are first drawn
+/// (render::SdlUiRenderer::set_pictures()). A farm's fields: twice the terrain's sprite, + 1 pressed.
+inline constexpr std::int32_t kMadePictures = 5;
+
 /// Open1602's own font slot (font_file()).
 inline constexpr std::int32_t kOwnFontSlot = 3;
 

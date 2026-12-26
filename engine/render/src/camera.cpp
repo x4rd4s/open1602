@@ -83,6 +83,26 @@ std::optional<TilePos> world_ground_tile_at(const WorldView& view, double px, do
     return best ? best : world_tile_at(view, px, py);
 }
 
+std::optional<std::pair<double, double>> next_tile_in_sight(const WorldView& view, TilePos from, bool right, bool down,
+                                                            std::int32_t max_elevation,
+                                                            const TileElevation& elevation) {
+    const double dx = (right ? 1 : -1) * tile_width(view.zoom) / 2.0;
+    const double dy = (down ? 1 : -1) * tile_height(view.zoom) / 2.0;
+    auto [px, flat] = world_pixel_of(view, from.x + 0.5, from.y + 0.5);
+    for (;;) {
+        px += dx;
+        flat += dy;
+        const auto tile = world_tile_at(view, px, flat);
+        if (!tile) {
+            return std::nullopt;
+        }
+        const double py = flat - elevation(*tile);
+        if (world_ground_tile_at(view, px, py, max_elevation, elevation) == tile) {
+            return std::pair{px, py};
+        }
+    }
+}
+
 std::pair<double, double> world_point_at(const WorldView& view, double px, double py) {
     std::int32_t vw = 0;
     std::int32_t vh = 0;

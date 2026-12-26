@@ -235,6 +235,11 @@ void Form::button(Id id, Rect r, std::string text, bool enabled, bool selected) 
     m_widgets.push_back(std::move(w));
 }
 
+void Form::tab(Id id, Rect r, std::string text, bool selected, bool enabled) {
+    button(id, r, std::move(text), enabled, selected);
+    m_widgets.back().tab = true;
+}
+
 void Form::cycle_button(Id id, Rect r, std::string text, bool enabled) {
     button(id, r, std::move(text), enabled);
     m_widgets.back().cycles = true;
@@ -312,6 +317,11 @@ const Form::Widget* Form::held_slider() const noexcept {
     return nullptr;
 }
 
+Rect Form::knob(const Widget& slider, double position) noexcept {
+    const Rect& r = slider.rect;
+    return Rect{r.x + static_cast<std::int32_t>(std::lround(position * (r.w - kKnob))), r.y, kKnob, r.h};
+}
+
 double Form::slider_position(const Widget& slider, std::int32_t x) const noexcept {
     // The knob's middle follows the mouse, from half a knob in from either end.
     const double room = slider.rect.w - kKnob;
@@ -340,10 +350,17 @@ std::optional<Form::Id> Form::hit(std::int32_t x, std::int32_t y, MouseButton bu
 std::optional<Form::Id> Form::mouse(std::int32_t x, std::int32_t y, bool down, MouseButton button) {
     for (const Widget& w : m_widgets) {
         if (w.id >= 0 && w.enabled) {
-            add_pointer_target(
-                x, y,
-                Rect{static_cast<std::int32_t>(w.rect.x * m_scale), static_cast<std::int32_t>(w.rect.y * m_scale),
-                     static_cast<std::int32_t>(w.rect.w * m_scale), static_cast<std::int32_t>(w.rect.h * m_scale)});
+            Rect part = w.rect;
+            if (w.kind == Widget::Kind::Slider) {
+                part = knob(w, w.position);  // pressed there it does not jump
+            }
+            const Rect r{static_cast<std::int32_t>(part.x * m_scale), static_cast<std::int32_t>(part.y * m_scale),
+                         static_cast<std::int32_t>(part.w * m_scale), static_cast<std::int32_t>(part.h * m_scale)};
+            if (w.tab) {
+                add_pointer_tab(x, y, r, w.on);
+            } else {
+                add_pointer_target(x, y, r);
+            }
         }
     }
     m_hovered = hit(x, y, MouseButton::Left);
@@ -595,8 +612,7 @@ std::vector<DrawItem> Form::draw(const std::array<const Font*, kFontSlots>& font
                 // mouse drags it.
                 const double position = sliding == &w ? m_slide : w.position;
                 framed(Rect{w.rect.x, w.rect.y + (w.rect.h - kTrack) / 2, w.rect.w, kTrack}, m_style.field);
-                const auto knob_x = w.rect.x + static_cast<std::int32_t>(std::lround(position * (w.rect.w - kKnob)));
-                fill(Rect{knob_x, w.rect.y, kKnob, w.rect.h}, m_style.frame);
+                fill(knob(w, position), m_style.frame);
                 if (!w.enabled) {
                     raster(w.rect);
                 }

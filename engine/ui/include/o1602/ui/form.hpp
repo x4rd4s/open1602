@@ -111,6 +111,9 @@ public:
     void paragraph(Rect r, std::string text, Tone tone = Tone::Normal, std::int32_t line = 22,
                    std::string fallback = {});
     void button(Id id, Rect r, std::string text, bool enabled = true, bool selected = false);
+    /// A tab of the window, `selected` while its page is shown: a button that a controller's shoulder
+    /// buttons reach from anywhere in the window. Laid out from left to right.
+    void tab(Id id, Rect r, std::string text, bool selected, bool enabled = true);
     /// A button that goes through values: the left button chooses the next, the right one the
     /// previous (clicked_with() tells which). Other widgets answer the left button only.
     void cycle_button(Id id, Rect r, std::string text, bool enabled = true);
@@ -220,6 +223,7 @@ public:
         bool enabled = true;
         bool on = false;      ///< selected, checked, secret
         bool cycles = false;  ///< button: the right button chooses the previous value
+        bool tab = false;     ///< button: a tab
     };
     [[nodiscard]] const std::vector<Widget>& widgets() const noexcept { return m_widgets; }
 
@@ -228,6 +232,8 @@ private:
     [[nodiscard]] std::int32_t colour_of(Tone tone) const noexcept;
     /// The slider held now, if a slider is pressed.
     [[nodiscard]] const Widget* held_slider() const noexcept;
+    /// Where the knob of `slider` is at `position`, design units.
+    [[nodiscard]] static Rect knob(const Widget& slider, double position) noexcept;
     /// The knob's position for the mouse at x pixels over `slider`.
     [[nodiscard]] double slider_position(const Widget& slider, std::int32_t x) const noexcept;
 

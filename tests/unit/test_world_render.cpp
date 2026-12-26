@@ -1365,6 +1365,58 @@ TEST_CASE("camera: world_pixel_of undoes world_point_at in every rotation and le
     }
 }
 
+TEST_CASE("camera: a step to the next tile passes over those hidden behind raised land") {
+    // A raised island in the sea with a mountain on it.
+    const auto inside = [](render::TilePos t, std::uint32_t lo, std::uint32_t hi) {
+        return t.x >= lo && t.x < hi && t.y >= lo && t.y < hi;
+    };
+    for (const render::Zoom zoom : {render::Zoom::Small, render::Zoom::Medium, render::Zoom::Large}) {
+        const std::int32_t most = render::max_tile_elevation(zoom);
+        const auto elevation = [&](render::TilePos t) {
+            return inside(t, 104, 107) ? most : inside(t, 100, 112) ? 20 * render::tile_width(zoom) / 64 : 0;
+        };
+        for (std::uint8_t rotation = 0; rotation < 4; ++rotation) {
+            const render::WorldView view{zoom, rotation};
+            for (int d = 0; d < 4; ++d) {
+                const bool right = (d & 1) != 0;
+                const bool down = (d & 2) != 0;
+                for (std::uint32_t y = 92; y < 120; ++y) {
+                    for (std::uint32_t x = 92; x < 120; ++x) {
+                        const auto to = render::next_tile_in_sight(view, {x, y}, right, down, most, elevation);
+                        REQUIRE(to.has_value());
+                        const auto seen = render::world_ground_tile_at(view, to->first, to->second, most, elevation);
+                        REQUIRE(seen.has_value());
+                        // On in one row or column of the map, never beside it.
+                        CHECK((seen->x == x) != (seen->y == y));
+                        const auto [fx, fy] = render::world_pixel_of(view, x + 0.5, y + 0.5);
+                        const auto [sx, sy] = render::world_pixel_of(view, seen->x + 0.5, seen->y + 0.5);
+                        CHECK((sx > fx) == right);
+                        CHECK((sy > fy) == down);
+                        // Every tile passed over is hidden.
+                        const double half_w = render::tile_width(zoom) / 2.0;
+                        const double half_h = render::tile_height(zoom) / 2.0;
+                        const int steps = static_cast<int>(std::lround(std::abs(sx - fx) / half_w));
+                        for (int n = 1; n < steps; ++n) {
+                            const double px = fx + (right ? n : -n) * half_w;
+                            const double py = fy + (down ? n : -n) * half_h;
+                            const auto tile = render::world_tile_at(view, px, py);
+                            REQUIRE(tile.has_value());
+                            CHECK(render::world_ground_tile_at(view, px, py - elevation(*tile), most, elevation) !=
+                                  tile);
+                        }
+                    }
+                }
+            }
+            // At the map's corner two ways lead out of it.
+            int out = 0;
+            for (int d = 0; d < 4; ++d) {
+                out += render::next_tile_in_sight(view, {0, 0}, (d & 1) != 0, (d & 2) != 0, most, elevation) ? 0 : 1;
+            }
+            CHECK(out == 2);
+        }
+    }
+}
+
 TEST_CASE("camera: the free zoom keeps the point under the mouse across levels") {
     render::Camera camera;
     camera.set_screen(1280, 800, 1);

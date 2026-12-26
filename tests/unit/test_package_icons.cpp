@@ -300,6 +300,25 @@ TEST_CASE("package icons: Open1602's own icons are compiled in and come first") 
     }
 }
 
+TEST_CASE("package icons: the alliance's treaty has a picture and a highlighted one for each state") {
+    const std::vector<assets::PackageIcon> icons = ui::builtin_icons();
+    for (const char* state : {"none", "offered", "received", "signed_de", "signed_en"}) {
+        for (const char* suffix : {"", "_press"}) {
+            const auto* icon = assets::find_package_icon(icons, std::string("open1602:alliance_") + state + suffix);
+            REQUIRE(icon != nullptr);
+            CHECK(icon->width == 85);  // DiplomacyPanel::kAllianceSize
+            CHECK(icon->height == 92);
+        }
+    }
+    for (const char* pattern : {"0", "1", "2", "3"}) {
+        const auto* icon = assets::find_package_icon(icons, std::string("open1602:alliance_arms_") + pattern);
+        REQUIRE(icon != nullptr);
+        CHECK(icon->width == 23);
+        CHECK(icon->height == 28);
+        CHECK(icon->tint);  // in the player's colour
+    }
+}
+
 TEST_CASE("package icons: arms.toml draws a banner's coat of arms with an icon") {
     std::vector<assets::PackageIcon> icons(2);
     icons[0].id = "heraldry:lion";

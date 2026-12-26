@@ -650,6 +650,7 @@ SelectionPanel* Hud::selection_panel(std::optional<PanelContext>& context) {
     context->own_ships = m_own_ships;
     context->sprite_size = [this](std::int32_t block, std::int32_t gfx) { return m_renderer->sprite_size(block, gfx); };
     context->wrecks = m_wrecks;
+    context->plant_key = m_plant_key;
     return m_selection_panels->panel_for(m_selection, *context);
 }
 
@@ -1923,6 +1924,7 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
         if (r.contains(x, y)) {
             return std::nullopt;
         }
+        ui::cover_pointer_targets(r);
     }
     if (m_display_open && !m_end_active && !multiplayer_open() && !m_question && !m_help && keys_open()) {
         const ui::Rect r = keys_rect();
@@ -1950,6 +1952,12 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
                 m_options_model.audio = m_display_model.audio;
                 m_option_events.push_back(OptionsEvent{OptionsEvent::Kind::Audio});
                 m_option_events.push_back(OptionsEvent{OptionsEvent::Kind::TestEffects});
+                break;
+            case DisplayMenu::Result::GameFolder:
+                m_installation_request = DisplayMenu::Item::GameFolder;
+                break;
+            case DisplayMenu::Result::Language:
+                m_installation_request = DisplayMenu::Item::Language;
                 break;
             case DisplayMenu::Result::Close:
                 m_display_open = false;
@@ -2093,7 +2101,7 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
         // Over everything: only its tabs are the D-pad's targets.
         ui::begin_pointer_targets(x, y);
         for (std::size_t p = 0; p < kKeyHelpPages; ++p) {
-            ui::add_pointer_target(x, y, help_tab(help_box(), p));
+            ui::add_pointer_tab(x, y, help_tab(help_box(), p), p == m_help_page);
         }
         // The key overview takes the click: on a tab it turns to that page, outside the window it
         // closes, elsewhere in it nothing happens (a click just beside a tab must not close it).

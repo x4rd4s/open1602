@@ -49,6 +49,9 @@ enum class SeasonTurn : std::uint8_t {
 /// The share (0 .. 1) of the new season in a sprite at world tile (x, y), `progress` of the way.
 [[nodiscard]] float season_share(SeasonTurn turn, float progress, double x, double y) noexcept;
 
+/// The progress into spring at which the last snow at world tile (x, y) is gone (SeasonTurn::Patches), below 1.
+[[nodiscard]] float snow_melted_at(double x, double y) noexcept;
+
 /// The last season's pictures in the atlas while the next one replaces it.
 struct SeasonFade {
     static constexpr std::uint32_t kNone = 0xFFFFFFFF;

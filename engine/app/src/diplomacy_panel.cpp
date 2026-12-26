@@ -223,7 +223,7 @@ public:
         if (m_tribute || m_strip_shown) {
             switch (id) {
                 case kAlliance:
-                    return ui::tr("diplomacy.alliance.help");
+                    return ui::tr("diplomacy.alliance.help", {alliance_action(alliance_of(c, m_partner))});
                 case kTributeTrade:
                     return treaty_line(m_partner, true);
                 case kTributePeace:
@@ -291,8 +291,19 @@ private:
     static constexpr std::int32_t kLess = 64022;
     static constexpr std::int32_t kMore = 64023;
     static constexpr std::int32_t kSlider = 64024;
-    /// Open1602: the alliance's line below the treaties, on the tribute page and the strip.
-    static constexpr std::int32_t kAlliance = 64099;
+    /// Open1602: the alliance's treaty beside the other two, on the tribute page and the strip, and on
+    /// it the coats of arms of the partner and the local player (in front).
+    static constexpr std::int32_t kAlliance = 64097;
+    static constexpr std::int32_t kAlliancePartner = 64098;
+    static constexpr std::int32_t kAllianceOwn = 64099;
+    /// The size of its icons (data/icons/ui/alliance_*.png) and of the coats of arms on them.
+    static constexpr std::array<std::int16_t, 2> kAllianceSize = {85, 92};
+    static constexpr std::array<std::int16_t, 2> kAllianceArmsSize = {23, 28};
+    /// With alliances three treaties share the row: their left edges, and the hand beside the paying one.
+    static constexpr std::int32_t kTradeX = 6;
+    static constexpr std::int32_t kPeaceX = 81;
+    static constexpr std::int32_t kAllianceX = 169;
+    static constexpr std::int32_t kHandX = 190;
     // The strip (Open1602), added to a copy of TRIBUT: + place 0..kStripPlaces - 1
     static constexpr std::int32_t kStripArms = 64101;
     static constexpr std::int32_t kStripFrame = kStripArms + 256;
@@ -357,44 +368,24 @@ private:
         return layout;
     }
 
-    /// TRIBUT.GAD (or the strip) with a line of text for the alliance: below the trade and peace
-    /// treaties, centred under the partner's name, in the name's font and height. The text is drawn
-    /// with its foot at the gadget's foot, so the click area and the text are the same.
+    /// TRIBUT.GAD (or the strip) with the alliance's treaty right of the trade and peace treaties. It
+    /// is hidden, and the original's gadgets stay in place, until refresh_alliance() shows it.
     static assets::GadgetLayout with_alliance(assets::GadgetLayout layout) {
-        const assets::Gadget* name = layout.find(kTributeName);
-        if (name == nullptr) {
+        const assets::Gadget* trade = layout.find(kTributeTrade);
+        if (trade == nullptr) {
             return layout;
         }
-        std::int32_t below = name->pos[1] + name->size[1];
-        for (const std::int32_t id : {kTributeTrade, kTributePeace}) {
-            if (const assets::Gadget* t = layout.find(id)) {
-                below = std::max(below, t->pos[1] + t->size[1]);
-            }
+        const std::int32_t y = trade->pos[1];
+        for (const std::int32_t id : {kAlliance, kAlliancePartner, kAllianceOwn}) {
+            assets::Gadget g;
+            g.id = id;
+            g.kind = assets::GadgetKind::Graphic;
+            g.no_select = id != kAlliance;  // a click on the coats of arms is one on the treaty
+            g.pos = {kAllianceX, y};
+            g.size = {(id == kAlliance ? kAllianceSize : kAllianceArmsSize)[0],
+                      (id == kAlliance ? kAllianceSize : kAllianceArmsSize)[1]};
+            layout.gadgets.push_back(g);
         }
-        const std::int32_t height = std::max<std::int32_t>(name->size[1], 16);
-        assets::Gadget g;
-        g.id = kAlliance;
-        g.kind = assets::GadgetKind::TextCentre;
-        g.block = name->block;
-        g.colour = {ui::kTextInk, ui::kTextInkGreen};
-        g.pos = {name->pos[0], below + 4};
-        g.size = {name->size[0], height};
-        g.offset = {static_cast<std::int16_t>(name->size[0] / 2), static_cast<std::int16_t>(height - 2)};
-        // The tribute's controls below the treaties move down where the line would touch them (the
-        // strip, whose treaties sit lower).
-        const std::int32_t free_from = g.pos[1] + g.size[1] + 4;
-        std::int32_t first = free_from;
-        for (const assets::Gadget& c : layout.gadgets) {
-            if (c.id > kTributeHand && c.id < kAlliance && c.pos[1] >= below) {
-                first = std::min<std::int32_t>(first, c.pos[1]);
-            }
-        }
-        for (assets::Gadget& c : layout.gadgets) {
-            if (c.id > kTributeHand && c.id < kAlliance && c.pos[1] >= below) {
-                c.pos[1] += free_from - first;
-            }
-        }
-        layout.gadgets.push_back(g);
         return layout;
     }
 
@@ -406,21 +397,94 @@ private:
         return c.local < d.size() && b < d.size() ? d.relation(c.local, b).alliance : sim::Treaty::None;
     }
 
-    /// The alliance's line: what a click does, or nothing at war (allies are at peace).
+    /// What a click on the alliance's treaty does, in the current language.
+    static std::string alliance_action(sim::Treaty now) {
+        static constexpr std::array<const char*, 4> kKeys = {"diplomacy.alliance.offer", "diplomacy.alliance.withdraw",
+                                                             "diplomacy.alliance.accept", "diplomacy.alliance.end"};
+        return ui::tr(kKeys[static_cast<std::size_t>(now)]);
+    }
+
+    /// The icon of the alliance's treaty; the signed one bears its name, in English if there is none
+    /// in the current language.
+    static std::optional<std::int32_t> alliance_icon(sim::Treaty now, std::string_view suffix = {}) {
+        static constexpr std::array<const char*, 3> kNames = {"none", "offered", "received"};
+        const auto icon = [&](std::string_view name) {
+            return ui::package_icon_sprite("open1602:alliance_" + std::string(name) + std::string(suffix));
+        };
+        if (now != sim::Treaty::Signed) {
+            return icon(kNames[static_cast<std::size_t>(now)]);
+        }
+        const auto own = icon("signed_" + ui::current_language());
+        return own ? own : icon("signed_en");
+    }
+
+    /// Places of the gadgets that move when the alliance's treaty joins the other two.
+    struct Places {
+        std::array<std::int32_t, 2> trade{}, peace{}, hand{};
+    };
+    /// Where `layout` has them (the original's places), and with three treaties in a row and the hand
+    /// beside the paying one.
+    static std::array<Places, 2> treaty_places(const assets::GadgetLayout& layout) {
+        const auto at = [&](std::int32_t id) {
+            const assets::Gadget* g = layout.find(id);
+            return g != nullptr ? g->pos : std::array<std::int32_t, 2>{};
+        };
+        const Places original{at(kTributeTrade), at(kTributePeace), at(kTributeHand)};
+        return {original, Places{{kTradeX, original.trade[1]}, {kPeaceX, original.peace[1]}, {kHandX, at(kPay)[1]}}};
+    }
+
+    /// The alliance's treaty, or nothing at war (allies are at peace).
     void refresh_alliance(ui::Panel& page, const PanelContext& c) const {
         const sim::Diplomacy& d = c.world().diplomacy();
         const bool peace =
             c.local < d.size() && m_partner < d.size() && d.relation(c.local, m_partner).peace == sim::Treaty::Signed;
         const sim::Treaty now = alliance_of(c, m_partner);
-        const bool shown = alliances(c) && (peace || now != sim::Treaty::None);
+        const std::optional<std::int32_t> icon = alliance_icon(now);
+        const bool shown = icon && alliances(c) && (peace || now != sim::Treaty::None);
+        const Places& places = (&page == &m_strip ? m_strip_places : m_tribut_places)[alliances(c) ? 1 : 0];
+        page.set_position(kTributeTrade, places.trade[0], places.trade[1]);
+        page.set_position(kTributePeace, places.peace[0], places.peace[1]);
+        page.set_position(kTributeHand, places.hand[0], places.hand[1]);
         page.set_visible(kAlliance, shown);
-        if (!shown) {
+        if (shown) {
+            page.set_graphic(kAlliance, *icon, alliance_icon(now, "_press").value_or(*icon) - *icon);
+        }
+        refresh_alliance_arms(page, kAllianceOwn, c.local, shown, now, c);
+        refresh_alliance_arms(page, kAlliancePartner, m_partner, shown, now, c);
+    }
+
+    /// The coat of arms of `player` on the rolled treaty (the signed one has none), in the player's
+    /// colour and pattern.
+    static void refresh_alliance_arms(ui::Panel& page, std::int32_t id, sim::PlayerId player, bool shown,
+                                      sim::Treaty now, const PanelContext& c) {
+        // Where the icons leave room for the own coat of arms, by the treaty's state; the partner's
+        // stands behind it.
+        static constexpr std::array<std::array<std::int32_t, 2>, 3> kPlaces = {{{32, 48}, {4, 50}, {32, 52}}};
+        static constexpr std::array<std::int32_t, 2> kBehind = {19, 2};
+        const render::Banner* banner = c.banner(player);
+        // One of the original's colours has its own pattern, any other the one its art takes.
+        const std::int32_t pattern = banner != nullptr ? banner->unit_variant.value_or(banner->art_pattern) : 3;
+        const auto icon = ui::package_icon_sprite("open1602:alliance_arms_" + std::to_string(pattern));
+        const auto treaty = page.position(kAlliance);
+        const bool drawn = shown && icon && treaty && now != sim::Treaty::Signed;
+        page.set_visible(id, drawn);
+        page.set_no_select(id, true);
+        if (!drawn) {
             return;
         }
-        static constexpr std::array<const char*, 4> kKeys = {"diplomacy.alliance.offer", "diplomacy.alliance.withdraw",
-                                                             "diplomacy.alliance.accept", "diplomacy.alliance.end"};
-        page.set_text(kAlliance, ui::tr(kKeys[static_cast<std::size_t>(now)]));
-        page.set_selected(kAlliance, now == sim::Treaty::Signed);
+        const auto [x, y] = kPlaces[static_cast<std::size_t>(now)];
+        const bool behind = id == kAlliancePartner;
+        page.set_position(id, (*treaty)[0] + x + (behind ? kBehind[0] : 0),
+                          (*treaty)[1] + y + (behind ? kBehind[1] : 0));
+        // The original draws the coats of arms of its four colours softer than their banners.
+        static constexpr std::array<assets::Rgba, 4> kArmsColours = {
+            {{200, 60, 18, 255}, {24, 110, 180, 255}, {204, 168, 48, 255}, {225, 225, 215, 255}}};
+        std::optional<ui::ColourTint> tint;
+        if (banner != nullptr) {
+            const bool original = banner->unit_variant && *banner->unit_variant < kArmsColours.size();
+            tint = ui::ColourTint{original ? kArmsColours[*banner->unit_variant] : banner->colour, 1, 1, 0, 0};
+        }
+        page.set_graphic(id, *icon, 0, tint);
     }
 
     /// The other humans and computers, by player number.
@@ -581,6 +645,8 @@ private:
     ui::Panel m_vertrag;
     ui::Panel m_tribut;
     ui::Panel m_strip;
+    std::array<Places, 2> m_tribut_places = treaty_places(m_tribut.layout());  ///< without and with alliances
+    std::array<Places, 2> m_strip_places = treaty_places(m_strip.layout());
     bool m_strip_shown = false;  ///< more partners than VERTRAG has rows
     std::uint32_t m_serial = 0;  ///< the selection last seen (a new one may name a partner)
     std::size_t m_rows = diplomacy::kOriginalRows;

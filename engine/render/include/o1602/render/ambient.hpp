@@ -42,6 +42,7 @@ struct TileBox {
     double x1 = std::numeric_limits<double>::infinity();
     double y1 = std::numeric_limits<double>::infinity();
     [[nodiscard]] bool contains(double x, double y) const noexcept { return x >= x0 && x <= x1 && y >= y0 && y <= y1; }
+    [[nodiscard]] bool operator==(const TileBox&) const = default;
 };
 
 struct AmbientView {

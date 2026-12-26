@@ -68,8 +68,8 @@ std::int64_t nice_step(std::int64_t top) {
 void GoodsWindow::layout_tabs() {
     for (std::size_t i = 0; i < kTabs; ++i) {
         const auto x = kMargin + static_cast<std::int32_t>(i) * (kTabW + 4);
-        m_form.button(kTab + static_cast<Id>(i), Rect{x, kTabY, kTabW, kTabH}, ui::tr(kTabLabels[i]), true,
-                      static_cast<std::size_t>(m_tab) == i);
+        m_form.tab(kTab + static_cast<Id>(i), Rect{x, kTabY, kTabW, kTabH}, ui::tr(kTabLabels[i]),
+                   static_cast<std::size_t>(m_tab) == i);
     }
 }
 

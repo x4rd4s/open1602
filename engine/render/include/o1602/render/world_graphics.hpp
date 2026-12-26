@@ -24,6 +24,7 @@
 #include "o1602/render/banner.hpp"
 #include "o1602/render/dither.hpp"
 #include "o1602/render/docked_mouths.hpp"
+#include "o1602/render/flowers.hpp"
 #include "o1602/render/river_holes.hpp"
 #include "o1602/render/season_fade.hpp"
 #include "o1602/render/seasons.hpp"
@@ -139,6 +140,8 @@ struct WorldGraphics {
     SouthTerrain south;
     /// The river mouths cut for a dock behind them (GraphicsOptions::mouth_sprites), else empty.
     DockedMouthTable docked_mouths;
+    /// The flowers of spring, also while they wither into summer (fade_season), else empty.
+    FlowerTable flowers;
 
     [[nodiscard]] std::optional<std::uint32_t> sheet_base(assets::FigureSheet sheet) const noexcept {
         return base[static_cast<std::size_t>(sheet)];

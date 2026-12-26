@@ -77,6 +77,9 @@ std::string row_label(const KeyRow& row) {
     if (row.does == PadDoes::RightClick) {
         return ui::tr("keys.settings.right_click");
     }
+    if (row.does == PadDoes::TileStep) {
+        return ui::tr("keys.pad.tile_step");
+    }
     std::string text = action_label(row.action);
     // On the editor's own page "Editor: " before its actions says nothing.
     const std::string prefix = ui::tr("keys.page.editor") + ": ";
@@ -144,11 +147,11 @@ std::string KeysMenu::action_text(const KeysModel& model, const KeyRow& row, std
     if (row.does != PadDoes::Key) {
         return text;
     }
-    // An action with keys in two contexts names the context of each.
+    // An action with keys in two contexts: the row of the one beside the general keys names it.
     const std::vector<KeyRow> all = rows(model, page);
     const auto same = std::count_if(all.begin(), all.end(), [&](const KeyRow& r) { return r.action == row.action; });
-    if (same > 1) {
-        text += " (" + ui::tr("keys.context." + std::string(ui::KeyBindings::context_name(row.context))) + ")";
+    if (same > 1 && row.context != KeyContext::General) {
+        text += " (" + ui::tr("keys.settings.context." + std::string(ui::KeyBindings::context_name(row.context))) + ")";
     }
     return text;
 }
@@ -289,9 +292,9 @@ void KeysMenu::layout(const KeysModel& model) {
     constexpr auto kTabW =
         (kWidth - 2 * kMargin - static_cast<std::int32_t>(kPages - 1) * kTabGap) / static_cast<std::int32_t>(kPages);
     for (std::size_t p = 0; p < kPages; ++p) {
-        f.button(kTab + static_cast<Id>(p),
-                 Rect{kMargin + static_cast<std::int32_t>(p) * (kTabW + kTabGap), kTabY, kTabW, 36},
-                 ui::tr(kPageTitles[p]), true, p == m_page);
+        f.tab(kTab + static_cast<Id>(p),
+              Rect{kMargin + static_cast<std::int32_t>(p) * (kTabW + kTabGap), kTabY, kTabW, 36},
+              ui::tr(kPageTitles[p]), p == m_page);
     }
     const std::vector<KeyRow> page = rows(model, m_page, m_pad);
     for (std::size_t i = 0; i < page.size() && i < 2 * kColumnRows; ++i) {

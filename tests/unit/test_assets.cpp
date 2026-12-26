@@ -708,7 +708,11 @@ TEST_CASE("assets: the History Edition's files of a language come from its folde
     game->choose_language("fr");
     CHECK(test::same_file(game->resolve("Text.cod"), root / "Loca" / "fr-FR" / "Text.cod"));
     CHECK(test::same_file(game->resolve("ToolGfx/START.BSH"), root / "ToolGfx" / "START.BSH"));
-    game->choose_language("xx");  // none of that language: the folder stays
+    CHECK((game->languages() == std::vector<std::string>{"de", "en", "fr"}));
+    CHECK(!game->resolve("Speech8"));
+    std::filesystem::create_directories(root / "Loca" / "fr-FR" / "Speech8");
+    CHECK(game->resolve("Speech8").has_value());  // a folder is found as a file is
+    game->choose_language("xx");                  // none of that language: the folder stays
     CHECK(game->localized_root() == root / "Loca" / "fr-FR");
     std::filesystem::remove_all(root / "Loca" / "en-US");
     game->choose_language("en");  // no English folder: the installation's own files are English
@@ -720,10 +724,12 @@ TEST_CASE("assets: the History Edition's files of a language come from its folde
     std::filesystem::remove_all(root / "Loca" / "en-US");
     std::filesystem::remove_all(root / "Loca" / "fr-FR");
     CHECK(GameDirectory::language_folder(root, "xx") == root / "Loca" / "de-DE");
+    CHECK((game->languages() == std::vector<std::string>{"de", "en"}));  // its own files are English
     std::filesystem::remove_all(root / "Loca");
     auto plain = GameDirectory::open(root);
     REQUIRE(plain);
     CHECK(plain->localized_root().empty());
+    CHECK(plain->languages().empty());
     CHECK(test::same_file(plain->resolve("Text.cod"), root / "text.cod"));
     std::filesystem::remove_all(root);
 }

@@ -47,6 +47,7 @@
 #include "o1602/assets/text_table.hpp"
 #include "o1602/assets/unlock_levels.hpp"
 #include "o1602/audio/package_music.hpp"
+#include "o1602/render/field_picture.hpp"
 #include "o1602/render/river_holes.hpp"
 #include "o1602/render/world_renderer.hpp"
 #include "o1602/sim/construction.hpp"
@@ -510,6 +511,12 @@ annokit::core::Result<std::unique_ptr<MapViewer>> MapViewer::create(const assets
             viewer->m_hud->set_messages(&viewer->m_messages);
             viewer->m_hud->set_own_units(viewer->m_own_units);
             viewer->m_hud->set_own_ships(viewer->m_own_ships);
+            viewer->m_hud->set_pictures([self = viewer.get()](std::int32_t gfx) {
+                render::IconPixels tile =
+                    render::terrain_picture(self->m_game, self->m_palette, self->m_package_images,
+                                            self->m_sprite_redirects, static_cast<std::uint32_t>(gfx / 2));
+                return tile.error.empty() ? render::field_button(tile, gfx % 2 != 0) : tile;
+            });
             viewer->m_hud->set_available([self = viewer.get()](std::uint32_t id) {
                 const sim::Player* p = self->m_state->world.player(self->m_local_player);
                 const assets::BuildingType* b = self->m_buildings.by_id(id);
@@ -1008,6 +1015,7 @@ int MapViewer::run() {
         m_input->set_click_roads(click_roads_on(m_app_settings.display, m_gamepad.controller()));
         m_input->set_original_mouse(m_options.original_mouse || m_app_settings.display.original_mouse);
         m_input->set_quick_build_hold(m_app_settings.display.quick_build);
+        m_input->set_free_zoom(m_app_settings.display.free_zoom);
         m_input->quick_build_frame(delta);
         // A video that starts now plays in the minimap's window only while one is on screen.
         const bool video = m_video->frame(now, m_hud && !m_hud->menu_active());
@@ -1311,7 +1319,8 @@ void MapViewer::update(std::uint32_t delta_ms) {
         m_soldiers.sync(m_state->world, m_buildings, m_figures, m_tick_fraction, m_drawn_tiles);
         m_soldiers.advance(static_cast<std::uint32_t>(delta_ms), m_figures);
         m_walkers.update(m_state->simulation.logistics(), m_state->world, m_buildings, m_figures,
-                         static_cast<std::uint32_t>(delta_ms) * m_state->simulation.speed(), m_tick_fraction);
+                         static_cast<std::uint32_t>(delta_ms) * m_state->simulation.speed(), m_tick_fraction,
+                         m_drawn_tiles);
         m_carts.update(m_state->world, m_buildings, m_figures, m_ship_trail,
                        static_cast<std::uint32_t>(delta_ms) * m_state->simulation.speed());
         m_combat.frame(m_state->world, m_figures, m_tick_fraction);
@@ -1622,6 +1631,8 @@ render::WorldLayers MapViewer::world_layers(const ZoomGraphics& graphics) const 
     layers.dither = graphics.graphics.dither.sheets.empty() ? nullptr : &graphics.graphics.dither;
     layers.south = graphics.graphics.south;
     layers.docked_mouths = &graphics.graphics.docked_mouths;
+    layers.flowers = &graphics.graphics.flowers;
+    layers.season_progress = season_shown_progress(graphics.graphics.season);
     return layers;
 }
 
@@ -1704,6 +1715,11 @@ void MapViewer::render() {
 
     auto& graphics = m_graphics[static_cast<std::size_t>(m_camera.view().zoom)];
     if (graphics) {
+        // The camera moves while the game is paused too. Before the build preview changes the map.
+        if (const render::TileBox drawn = drawn_tiles(); drawn != m_drawn_tiles) {
+            m_drawn_tiles = drawn;
+            m_walkers.show(m_state->world, m_buildings, m_drawn_tiles);
+        }
         render::WorldLayers layers = world_layers(*graphics);
         collect_effects();
         layers.effects = &m_effects;
@@ -2329,6 +2345,25 @@ void MapViewer::collect_effects() {
     m_effects.insert(m_effects.end(), ambient.begin(), ambient.end());
 }
 
+render::TileBox MapViewer::drawn_tiles() const {
+    std::int32_t w = 0;
+    std::int32_t h = 0;
+    m_window->output_size(w, h);
+    constexpr double kMargin = 6.0;
+    double x0 = std::numeric_limits<double>::infinity();
+    double y0 = x0;
+    double x1 = -x0;
+    double y1 = -x0;
+    for (const auto& [u, v] : {std::pair{0.0, 0.0}, std::pair{1.0, 0.0}, std::pair{0.0, 1.0}, std::pair{1.0, 1.0}}) {
+        const auto [px, py] = m_camera.point_at_screen(u * w, v * h);
+        x0 = std::min(x0, px);
+        y0 = std::min(y0, py);
+        x1 = std::max(x1, px);
+        y1 = std::max(y1, py);
+    }
+    return render::TileBox{x0 - kMargin, y0 - kMargin, x1 + kMargin, y1 + kMargin};
+}
+
 void MapViewer::update_ambient() {
     // Decided tick by tick through the simulation's observer; here only the pictures and sounds.
     std::int32_t w = 0;
@@ -2353,25 +2388,8 @@ void MapViewer::update_ambient() {
             }
         }
     }
-    // What is drawn: the box of the screen's corners in world tiles (also beyond the map's edge),
-    // widened by a few tiles for tall pictures and high ground.
-    {
-        constexpr double kMargin = 6.0;
-        double bx0 = std::numeric_limits<double>::infinity();
-        double by0 = bx0;
-        double bx1 = -bx0;
-        double by1 = -bx0;
-        for (const auto& [u, v] :
-             {std::pair{0.0, 0.0}, std::pair{1.0, 0.0}, std::pair{0.0, 1.0}, std::pair{1.0, 1.0}}) {
-            const auto [px, py] = m_camera.point_at_screen(u * w, v * h);
-            bx0 = std::min(bx0, px);
-            by0 = std::min(by0, py);
-            bx1 = std::max(bx1, px);
-            by1 = std::max(by1, py);
-        }
-        view.drawn = render::TileBox{bx0 - kMargin, by0 - kMargin, bx1 + kMargin, by1 + kMargin};
-        m_drawn_tiles = view.drawn;
-    }
+    view.drawn = drawn_tiles();
+    m_drawn_tiles = view.drawn;
     view.islands.assign(m_state->world.islands().size(), false);
     for (std::size_t i = 0; i < m_state->world.islands().size(); ++i) {
         const sim::WorldIsland& island = m_state->world.islands()[i];
@@ -2920,6 +2938,13 @@ DisplayModel MapViewer::display_model() const {
     model.controller = m_gamepad.controller();
     model.in_game = m_hud && !m_hud->menu_active() && !m_hud->editing();
     model.multiplayer = m_session != nullptr;
+    model.game_folder = annokit::core::path_to_utf8(m_game.root());
+    model.folder_fixed = m_options.game_folder_fixed;
+    model.language = ui::current_language();
+    if (m_options.language.empty() && m_game.language_installation().empty()) {
+        model.languages = m_game.languages();
+    }
+    model.installation_changeable = installation_changeable();
     return model;
 }
 
@@ -3243,7 +3268,7 @@ void MapViewer::apply_hud(const Hud::Action& action) {
             m_tool.set_orient_to_road(action.step != 0);
             break;
         case Hud::Action::Kind::Answer:
-            if (answer_update_question(action.step)) {
+            if (answer_update_question(action.step) || answer_installation_question(action.step)) {
                 break;
             }
             if (m_fetch_offer) {
@@ -4320,6 +4345,9 @@ void MapViewer::reload_mods(bool again) {
         m_package_images = std::move(rules.images);
         m_sprite_redirects = std::move(rules.redirects);
         m_package_flags = std::move(rules.flags);
+        if (m_hud) {
+            m_hud->forget_package_icons();  // a farm's button shows its field as the map does
+        }
         start_preloading();
         reload_graphics();
     }
@@ -4760,6 +4788,7 @@ void MapViewer::apply_menu() {
     if (const auto display = m_hud->take_display_change()) {
         apply_display(*display);  // the window "Einstellungen" over the main menu
     }
+    apply_installation();
     for (const OptionsEvent& e : m_hud->take_option_events()) {
         apply_sound_option(e);  // its tab "Sound"; without a game the others have nothing to act on
     }

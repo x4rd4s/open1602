@@ -2614,14 +2614,14 @@ void EditorPanel::dialog_tabs(const EditorModel& model, const char* heading, Pag
     constexpr std::int32_t kTab = 150;
     const std::size_t n = model.player_slots.size();
     f.label(Rect{m_x, y, m_w - 4 * (kTab + kGap), 28}, ui::tr(heading), Align::Left, Tone::Heading);
-    f.button(kTabPlayers, Rect{m_x + m_w - 4 * kTab - 3 * kGap, y, kTab, kButtonH},
-             ui::tr("editor.players.tab_players"), true, page == Page::Players);
-    f.button(kTabRelations, Rect{m_x + m_w - 3 * kTab - 2 * kGap, y, kTab, kButtonH},
-             ui::tr("editor.players.tab_relations"), n > 1, page == Page::Relations);
-    f.button(kTabNeutrals, Rect{m_x + m_w - 2 * kTab - kGap, y, kTab, kButtonH}, ui::tr("editor.players.tab_neutrals"),
-             n > 0 && !model.neutrals.empty(), page == Page::Neutrals);
-    f.button(kTabAttitude, Rect{m_x + m_w - kTab, y, kTab, kButtonH}, ui::tr("editor.players.tab_attitude"), n > 0,
-             page == Page::Attitude);
+    f.tab(kTabPlayers, Rect{m_x + m_w - 4 * kTab - 3 * kGap, y, kTab, kButtonH}, ui::tr("editor.players.tab_players"),
+          page == Page::Players);
+    f.tab(kTabRelations, Rect{m_x + m_w - 3 * kTab - 2 * kGap, y, kTab, kButtonH},
+          ui::tr("editor.players.tab_relations"), page == Page::Relations, n > 1);
+    f.tab(kTabNeutrals, Rect{m_x + m_w - 2 * kTab - kGap, y, kTab, kButtonH}, ui::tr("editor.players.tab_neutrals"),
+          page == Page::Neutrals, n > 0 && !model.neutrals.empty());
+    f.tab(kTabAttitude, Rect{m_x + m_w - kTab, y, kTab, kButtonH}, ui::tr("editor.players.tab_attitude"),
+          page == Page::Attitude, n > 0);
 }
 
 void EditorPanel::layout_neutrals(const EditorModel& model) {

@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -325,6 +326,10 @@ public:
     bool open_quick_build(std::int32_t x, std::int32_t y);
     [[nodiscard]] bool quick_build_open() const noexcept { return m_quick.is_open(); }
     void close_quick_build() noexcept { m_quick.close(); }
+    /// The pop-up of a category picked in the quick build menu is open.
+    [[nodiscard]] bool quick_build_popup() const noexcept {
+        return !m_editing && m_mode == kModeBuild && m_build && m_build->popup_floating();
+    }
     /// Aims in the open menu: at the mouse's place, or at a part (QuickBuildRing::part_of_stick).
     void quick_build_aim_at(std::int32_t x, std::int32_t y) { m_quick.aim_at(x, y); }
     void quick_build_aim(std::int32_t part) { m_quick.aim(part); }
@@ -503,6 +508,10 @@ public:
         }
         return m_display_model.settings;
     }
+    /// The row of the installation or the language clicked in the window "Einstellungen" since the last call.
+    [[nodiscard]] std::optional<DisplayMenu::Item> take_installation_request() noexcept {
+        return std::exchange(m_installation_request, std::nullopt);
+    }
     void close_help() noexcept { m_help.reset(); }
     /// Closes the build menu's pop-up of a category (public buildings ...); false if none was open.
     bool close_build_popup() noexcept {
@@ -518,6 +527,12 @@ public:
     void release_textures() { m_renderer->release_textures(); }
     /// The packages' icons changed (ui::set_package_icons()): their pictures are read again.
     void forget_package_icons() { m_renderer->forget_package_icons(); }
+    /// What draws the sprites of sheet ui::kMadePictures (the fields on a farm's button).
+    void set_pictures(std::function<render::IconPixels(std::int32_t gfx)> pictures) {
+        m_renderer->set_pictures(std::move(pictures));
+    }
+    /// The key that plants a farm's fields, for its button's help line (PanelContext::plant_key).
+    void set_plant_key(std::function<std::string()> key) { m_plant_key = std::move(key); }
     /// The render device was lost and the renderer made again: the frame draws with the new one
     /// (release_textures() went before the old one did).
     void set_renderer(SDL_Renderer* renderer) noexcept {
@@ -840,6 +855,7 @@ private:
     DisplayModel m_display_model;
     bool m_display_open = false;
     bool m_display_changed = false;
+    std::optional<DisplayMenu::Item> m_installation_request;
     /// Top left of the window "Einstellungen" on the screen (centred on the map).
     [[nodiscard]] ui::Rect display_rect() const;
     [[nodiscard]] ui::Rect keys_rect() const;
@@ -893,6 +909,7 @@ private:
     std::vector<std::uint8_t> m_goods_parchment;  ///< its ground, RGBA (parchment.hpp)
     std::uint8_t m_goods_shadow = 0;
     bool m_goods_trend = true;
+    std::function<std::string()> m_plant_key;
     /// The window "Warenbilanz" on the screen (centred on the map).
     [[nodiscard]] ui::Rect goods_rect() const;
     std::unique_ptr<RelationsWindow> m_relations;

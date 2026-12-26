@@ -63,16 +63,16 @@ TEST_CASE("key help: the last page lists the gamepad's sticks and clicks, then t
     const auto pages = app::key_help_pages({}, label);
     const app::KeyHelpPage& pad = pages.back();
     REQUIRE(pad.sections.size() == 2);
-    REQUIRE(pad.sections[0].lines.size() == 6);  // both sticks, A, X, LB, LB+D-pad
-    CHECK(pad.sections[0].lines[0].text == "Move the mouse pointer");
+    REQUIRE(pad.sections[0].lines.size() == 7);  // both sticks, A, X, LB, LB+D-pad, the tabs
+    CHECK(pad.sections[0].lines[0].text.starts_with("Move the mouse pointer"));
     bool rotate_back = false;
     bool quick_build = false;
     for (const app::KeyHelpLine& l : pad.sections[1].lines) {
         rotate_back |= l.text == "rotate_building_back" && l.keys == "LB+RB (while building)";
-        quick_build |= l.keys == "Y (hold)" && l.text.starts_with("Quick build menu");
+        quick_build |= l.keys == "Y" && l.text.starts_with("Quick build menu");
     }
     CHECK(rotate_back);
-    CHECK(quick_build);  // the build menu's button held
+    CHECK(quick_build);  // its text says how to pick
 }
 
 TEST_CASE("key help: the keys of an action on one line, each once, in the order of the actions") {

@@ -28,6 +28,13 @@ bool hidden_in_buildings(sim::WalkerKind kind) noexcept {
     }
 }
 
+/// Figure kinds 0x0C, 0x0E, 0x10 and 0x11, which the crops and trees they stand in cut (case
+/// 0x0C): a woodcutter at work vanishes into the tree.
+bool cut_by_crops(sim::WalkerKind kind) noexcept {
+    return kind == sim::WalkerKind::Harvester || kind == sim::WalkerKind::Hunter || kind == sim::WalkerKind::Grazer ||
+           kind == sim::WalkerKind::Deer;
+}
+
 }  // namespace
 
 void WalkerFigures::capture(const sim::Logistics& logistics, const sim::World& world) {
@@ -44,8 +51,9 @@ void WalkerFigures::capture(const sim::Logistics& logistics, const sim::World& w
 
 void WalkerFigures::update(const sim::Logistics& logistics, const sim::World& world,
                            const assets::BuildingTable& buildings, const assets::FigureTable& figures,
-                           std::uint32_t dt_ms, double fraction) {
+                           std::uint32_t dt_ms, double fraction, const TileBox& view) {
     m_instances.clear();
+    m_unchecked.clear();
     m_trail.set_fraction(fraction);
     for (Slot& s : m_slots) {
         s.used = false;
@@ -108,17 +116,18 @@ void WalkerFigures::update(const sim::Logistics& logistics, const sim::World& wo
         if (w.kind != sim::WalkerKind::Deer) {
             f.island = w.island;
         }
-        // Workers, hunters, grazing animals and deer are cut by the crops and trees they stand in
-        // (case 0x0C): a woodcutter at work vanishes into the tree.
-        if (w.kind == sim::WalkerKind::Harvester || w.kind == sim::WalkerKind::Hunter ||
-            w.kind == sim::WalkerKind::Grazer || w.kind == sim::WalkerKind::Deer) {
-            f.crop = crop_cut(world, buildings, f.x, f.y);
-        }
         // Carriers, carts, doctors, firemen and robbers are drawn only on roads and open ground:
         // on the tiles of a building they are hidden, so a cart crossing the market
         // square into a producer next to it is not seen at all.
-        if (hidden_in_buildings(w.kind) && !walker_visible_at(world, buildings, f.x, f.y)) {
-            return;
+        const bool in_buildings = hidden_in_buildings(w.kind);
+        if (in_buildings || cut_by_crops(w.kind)) {
+            if (!view.contains(f.x, f.y)) {
+                m_unchecked.push_back(Unchecked{m_instances.size(), in_buildings});
+            } else if (!in_buildings) {
+                f.crop = crop_cut(world, buildings, f.x, f.y);
+            } else if (!walker_visible_at(world, buildings, f.x, f.y)) {
+                return;
+            }
         }
         f.direction = w.direction;
         f.anim = slot.state.anim;
@@ -128,6 +137,21 @@ void WalkerFigures::update(const sim::Logistics& logistics, const sim::World& wo
     for (Slot& s : m_slots) {
         s.active = s.used;
     }
+}
+
+void WalkerFigures::show(const sim::World& world, const assets::BuildingTable& buildings, const TileBox& view) {
+    std::erase_if(m_unchecked, [&](const Unchecked& u) {
+        FigureInstance& f = m_instances[u.instance];
+        if (!view.contains(f.x, f.y)) {
+            return false;
+        }
+        if (!u.in_buildings) {
+            f.crop = crop_cut(world, buildings, f.x, f.y);
+        } else if (!walker_visible_at(world, buildings, f.x, f.y)) {
+            f.crop = kCropHidden;
+        }
+        return true;
+    });
 }
 
 }  // namespace o1602::render

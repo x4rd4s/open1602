@@ -105,7 +105,7 @@ GamepadInput::GamepadInput() : m_ready(SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
     if (!m_ready) {
         std::fprintf(stderr, "warning: no gamepads: %s\n", SDL_GetError());
     }
-    m_navigate_event = SDL_RegisterEvents(1);
+    m_navigate_event = SDL_RegisterEvents(2);
 }
 
 GamepadInput::~GamepadInput() {
@@ -129,6 +129,10 @@ bool GamepadInput::controller() const {
 bool GamepadInput::handle(const SDL_Event& event, MapInput& input, SDL_Window* window) {
     if (m_navigate_event != 0 && event.type == m_navigate_event) {
         navigate(static_cast<PadDirection>(event.user.code), window);
+        return true;
+    }
+    if (m_navigate_event != 0 && event.type == m_navigate_event + 1) {
+        turn_tab(static_cast<PadDirection>(event.user.code) == PadDirection::Right, window);
         return true;
     }
     switch (event.type) {
@@ -168,8 +172,7 @@ bool GamepadInput::handle(const SDL_Event& event, MapInput& input, SDL_Window* w
                     input.pad_used(pad_style(pad));
                 }
                 sync(input);
-                apply(m_mapper.button(*button, event.gbutton.down, input.key_context(), now_ms(),
-                                      input.window_takes_input()),
+                apply(m_mapper.button(*button, event.gbutton.down, input.key_context(), now_ms(), input.pad_place()),
                       input, window);
             }
             return true;
@@ -193,8 +196,9 @@ bool GamepadInput::handle(const SDL_Event& event, MapInput& input, SDL_Window* w
                 case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER: {
                     const bool right = event.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
                     sync(input);
-                    apply(m_mapper.trigger(right, axis_value(event.gaxis.value), input.key_context(), now_ms()), input,
-                          window);
+                    apply(m_mapper.trigger(right, axis_value(event.gaxis.value), input.key_context(), now_ms(),
+                                           input.pad_place()),
+                          input, window);
                     break;
                 }
                 default:
@@ -219,16 +223,39 @@ void GamepadInput::frame(std::uint32_t delta_ms, MapInput& input, SDL_Window* wi
     if (m_pads.empty()) {
         return;
     }
-    apply(m_mapper.repeats(now_ms()), input, window);
     int w = 0;
     int h = 0;
     SDL_GetWindowSize(window, &w, &h);
-    const PadMotion m = m_mapper.frame(delta_ms, h);
+    const PadPlace place = input.pad_place();
+    if (place != m_place) {
+        m_place = place;
+        // A move where the pointer is: the window that opened tells its buttons before the stick steps.
+        SDL_Event e{};
+        e.type = SDL_EVENT_MOUSE_MOTION;
+        e.motion.timestamp = SDL_GetTicksNS();
+        e.motion.windowID = SDL_GetWindowID(window);
+        SDL_GetMouseState(&e.motion.x, &e.motion.y);
+        SDL_PushEvent(&e);
+    }
+    // In a window without buttons the stick moves the pointer as over the map.
+    const bool no_buttons = place == PadPlace::Window && ui::pointer_targets().empty();
+    const PadMotion m = m_mapper.frame(delta_ms, h, no_buttons ? PadPlace::Map : place);
+    input.pad_zoom(m.zoom);
     if (m.quick_build) {
         input.pad_quick_build(true);
     }
     if (m.aiming) {
         input.pad_quick_build_aim(m.aim_x, m.aim_y);
+    }
+    if (m.step) {
+        PadOutput step{PadOutput::Kind::Navigate};
+        step.direction = *m.step;
+        apply({step}, input, window);
+    }
+    if (m.tile_step) {
+        if (const auto to = input.pad_tile_step(*m.tile_step)) {
+            warp(to->first, to->second, window);
+        }
     }
     if ((m.pointer_dx != 0 || m.pointer_dy != 0) && SDL_GetKeyboardFocus() == window) {
         float x = 0.0F;
@@ -283,8 +310,43 @@ void GamepadInput::navigate(PadDirection direction, SDL_Window* window) {
     SDL_GetMouseState(&x, &y);
     if (const auto to = pad_navigate(static_cast<std::int32_t>(x * density), static_cast<std::int32_t>(y * density),
                                      direction, ui::pointer_targets())) {
-        SDL_WarpMouseInWindow(window, static_cast<float>(to->first) / density,
-                              static_cast<float>(to->second) / density);
+        warp(to->first, to->second, window);
+    }
+}
+
+void GamepadInput::warp(double x, double y, SDL_Window* window) {
+    const double density = std::max(static_cast<double>(SDL_GetWindowPixelDensity(window)), 0.01);
+    SDL_WarpMouseInWindow(window, static_cast<float>(x / density), static_cast<float>(y / density));
+}
+
+void GamepadInput::turn_tab(bool forward, SDL_Window* window) {
+    const auto to = ui::next_pointer_tab(forward);
+    if (!to) {
+        return;
+    }
+    const float density = std::max(SDL_GetWindowPixelDensity(window), 0.01F);
+    const float x = static_cast<float>(to->first) / density;
+    const float y = static_cast<float>(to->second) / density;
+    SDL_WarpMouseInWindow(window, x, y);
+    SDL_Event e{};
+    e.type = SDL_EVENT_MOUSE_MOTION;
+    e.motion.timestamp = SDL_GetTicksNS();
+    e.motion.windowID = SDL_GetWindowID(window);
+    e.motion.x = x;
+    e.motion.y = y;
+    SDL_PushEvent(&e);
+    for (const bool down : {true, false}) {
+        SDL_Event click{};
+        click.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+        click.button.timestamp = SDL_GetTicksNS();
+        click.button.windowID = SDL_GetWindowID(window);
+        click.button.which = kPadDeviceId;
+        click.button.button = SDL_BUTTON_LEFT;
+        click.button.down = down;
+        click.button.clicks = 1;
+        click.button.x = x;
+        click.button.y = y;
+        SDL_PushEvent(&click);
     }
 }
 
@@ -314,7 +376,8 @@ void GamepadInput::apply(const std::vector<PadOutput>& outputs, MapInput& input,
                 SDL_PushEvent(&e);
                 break;
             }
-            case PadOutput::Kind::Navigate: {
+            case PadOutput::Kind::Navigate:
+            case PadOutput::Kind::Tab: {
                 // A window may have opened since the mouse last moved: a move where it is lets the
                 // windows tell their buttons first, then our event takes the step.
                 e.type = SDL_EVENT_MOUSE_MOTION;
@@ -324,7 +387,7 @@ void GamepadInput::apply(const std::vector<PadOutput>& outputs, MapInput& input,
                 SDL_PushEvent(&e);
                 if (m_navigate_event != 0) {
                     SDL_Event step{};
-                    step.type = m_navigate_event;
+                    step.type = m_navigate_event + (o.kind == PadOutput::Kind::Tab ? 1 : 0);
                     step.user.code = static_cast<Sint32>(o.direction);
                     SDL_PushEvent(&step);
                 }
@@ -348,15 +411,17 @@ void GamepadInput::apply(const std::vector<PadOutput>& outputs, MapInput& input,
                 if (chords.empty()) {
                     chords = keys.keys(ui::KeyContext::General, o.action);
                 }
-                if (chords.empty()) {
-                    break;  // shortcut: an action without a key has none on the gamepad either, until the buttons are
-                            // set apart from the keys
+                // The key for the windows that know keys of their own (Escape); the game takes the action
+                // itself, which on some keyboard layouts another key's place would hide.
+                ui::KeyChord c = chords.empty() ? ui::KeyChord{} : chords.front();
+                if (o.action == ui::KeyAction::Cancel) {
+                    c = ui::KeyChord{SDLK_ESCAPE};  // also when the player took Escape from it
                 }
-                const ui::KeyChord& c = chords.front();
                 e.type = SDL_EVENT_KEY_DOWN;
                 e.key.timestamp = SDL_GetTicksNS();
                 e.key.windowID = SDL_GetWindowID(window);
                 e.key.which = kPadDeviceId;
+                e.key.raw = static_cast<Uint16>(o.action);
                 if (c.physical) {
                     e.key.scancode = static_cast<SDL_Scancode>(c.key);
                     e.key.key = SDL_GetKeyFromScancode(e.key.scancode, SDL_KMOD_NONE, false);

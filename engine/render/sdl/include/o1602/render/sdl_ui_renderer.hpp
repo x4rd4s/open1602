@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -19,6 +20,7 @@
 #include "o1602/assets/package_graphics.hpp"
 #include "o1602/assets/palette.hpp"
 #include "o1602/assets/sprite_sheet.hpp"
+#include "o1602/render/package_sprites.hpp"
 #include "o1602/render/text_cache.hpp"
 #include "o1602/ui/font.hpp"
 #include "o1602/ui/panel.hpp"
@@ -75,6 +77,9 @@ public:
     /// The packages' icons changed (ui::set_package_icons(), ui::set_interface_sprites()): the
     /// sprites are made again when next drawn.
     void forget_package_icons();
+    /// What draws the sprites of sheet ui::kMadePictures, asked once for each until the sprites are
+    /// made again; those made before go.
+    void set_pictures(std::function<IconPixels(std::int32_t gfx)> pictures);
     /// The renderer was made again (the device was lost): textures come from `renderer` from now
     /// on. release_textures() goes before the old renderer does.
     void set_renderer(SDL_Renderer* renderer) noexcept { m_renderer = renderer; }
@@ -94,6 +99,8 @@ private:
     /// A package's icon; a template icon (PackageIcon::tint) tinted in `player`, if given.
     Texture package_icon(const assets::PackageIcon& icon, int mode, std::int32_t colour,
                          std::optional<assets::Rgba> player);
+    /// An RGBA picture in a mode, or its shape in `colour` (mask, raster).
+    Texture picture(IconPixels picture, int mode, std::int32_t colour);
     /// The font of a slot and size: the large one where that size has none, nullptr for none.
     [[nodiscard]] const ui::Font* font(std::int32_t slot, ui::ArtSize size) const noexcept;
     /// Text in text colour `colour`, its letters in palette colour `ink` unless that is -1 (DrawItem::ink).
@@ -105,6 +112,7 @@ private:
     assets::Palette m_palette;
     ui::ArtSize m_size;
     std::array<std::optional<assets::SpriteSheet>, 5> m_sheets;
+    std::function<IconPixels(std::int32_t gfx)> m_pictures;
     /// Per art size (ui::ArtSize) the font slots.
     std::array<std::array<std::optional<ui::Font>, ui::kFontSlots>, 3> m_fonts;
     std::array<ui::Recolour, ui::kTextColours> m_colours{};

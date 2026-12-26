@@ -332,6 +332,7 @@ private:
     /// Gold on islands without it until `wanted` islands have gold.
     void top_up_gold(std::uint32_t wanted);
     [[nodiscard]] std::uint32_t gold_islands() const;
+    /// The islands within reach of the start, at least one of each climate.
     [[nodiscard]] std::vector<Slot*> in_reach(const StartArea& start) const;
 
     [[nodiscard]] std::vector<Mountain> mountains(const Slot& slot, int type, bool free_only) const;
@@ -1399,13 +1400,29 @@ void Generator::guarantee() {
 }
 
 std::vector<Slot*> Generator::in_reach(const StartArea& start) const {
+    // On a large map the other climate may begin beyond the reach (world_plan.cpp
+    // decide_climates): the nearest island of a climate counts as within it then.
     std::vector<Slot*> out;
+    std::array<bool, climate::kCount> has{};
+    std::array<Slot*, climate::kCount> nearest{};
+    std::array<std::int64_t, climate::kCount> distance{};
     const std::int64_t r2 = std::int64_t{start.reach} * start.reach;
     for (Slot* s : m_by_number) {
         const std::int64_t dx = std::int64_t{s->plan.x} + s->map->width() / 2 - start.x;
         const std::int64_t dy = std::int64_t{s->plan.y} + s->map->height() / 2 - start.y;
-        if (dx * dx + dy * dy <= r2 || s->plan.number == start.home_island) {
+        const std::int64_t d2 = dx * dx + dy * dy;
+        const std::size_t c = s->plan.climate & 1U;
+        if (d2 <= r2 || s->plan.number == start.home_island) {
             out.push_back(s);
+            has[c] = true;
+        } else if (nearest[c] == nullptr || d2 < distance[c]) {
+            nearest[c] = s;
+            distance[c] = d2;
+        }
+    }
+    for (std::size_t c = 0; c < has.size(); ++c) {
+        if (!has[c] && nearest[c] != nullptr) {
+            out.push_back(nearest[c]);
         }
     }
     return out;

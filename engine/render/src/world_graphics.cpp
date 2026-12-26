@@ -442,13 +442,21 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
         }
     }
     const std::size_t docked_source = pointers.size() - docked_mouths.size();
+    const FlowerSource* flowers = nullptr;
+    const std::size_t flower_source = pointers.size();
+    if (options.season == Season::Spring || (options.season == Season::Summer && options.fade_season)) {
+        auto source = std::make_unique<FlowerSource>(zoom, options.fade_season);
+        flowers = source.get();
+        sources.push_back(std::move(source));
+        pointers.push_back(sources.back().get());
+    }
     auto atlas = SpriteAtlas::build(
         std::span<const SpriteSource* const>(pointers), options.page_size, options.cancel,
         options.indexed_pages ? std::span<const assets::Rgba>(palette.colours()) : std::span<const assets::Rgba>());
     if (!atlas) {
         return atlas.error();
     }
-    WorldGraphics g{std::move(atlas).value(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}};
+    WorldGraphics g{std::move(atlas).value(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}};
     for (std::size_t i = 0; i < loaded.size(); ++i) {
         const auto k = static_cast<std::size_t>(loaded[i].id);
         g.base[k] = g.atlas.sheet_base(i);
@@ -513,6 +521,9 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
     if (window_lights != nullptr) {
         g.window_lights = window_lights->table(g.atlas.sheet_base(window_source));
         g.fire_glow = g.atlas.sheet_base(window_source + 1);
+    }
+    if (flowers != nullptr) {
+        g.flowers = flowers->table(g.atlas.sheet_base(flower_source), options.season);
     }
     if (dock_snow != nullptr) {
         g.dock_snow = dock_snow->table(g.atlas.sheet_base(dock_source));

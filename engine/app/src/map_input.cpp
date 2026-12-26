@@ -12,6 +12,7 @@
 #include <tuple>
 #include <utility>
 
+#include "farm_fields.hpp"
 #include "key_help.hpp"
 #include "order_questions.hpp"
 
@@ -142,6 +143,12 @@ MapInput::MapInput(const Parts& parts)
       m_confirm(parts.confirm),
       m_keys_file(parts.keys_file) {
     setup_keys();
+    if (m_hud) {
+        m_hud->set_plant_key([this] {
+            const std::vector<ui::KeyChord> keys = m_keys.keys(ui::KeyAction::PlantFields);
+            return keys.empty() ? std::string() : key_label(keys.front());
+        });
+    }
 }
 
 bool MapInput::editor_key(ui::KeyAction action) noexcept {
@@ -534,8 +541,25 @@ ui::KeyContext MapInput::key_context() const {
     return ui::KeyContext::General;
 }
 
-void MapInput::handle_key(int key, int scancode, std::uint16_t mod) {
+void MapInput::handle_key(int key, int scancode, std::uint16_t mod, std::optional<ui::KeyAction> pad) {
+    if (pad == ui::KeyAction::GameMenu && m_hud && !m_editor) {
+        // The controller's menu button: the window "Einstellungen" with save, load and quit, and back.
+        if (m_hud->display_open() && !m_hud->asking()) {
+            key = SDLK_ESCAPE;
+        } else if (!window_takes_input()) {
+            m_host.open_game_menu();
+            return;
+        }
+    }
+    if (pad == ui::KeyAction::QuickBuild && !window_takes_input()) {
+        pad_quick_build(true);  // its button let go before a frame opened the menu
+        return;
+    }
     const ui::KeyPress press = key_press(key, scancode, mod);
+    const auto pressed = [&](ui::KeyContext context) {
+        return pad ? std::optional<ui::KeyBinding>(ui::KeyBinding{context, {}, *pad, 0})
+                   : m_keys.find_pressed(context, press);
+    };
     if (m_hud && m_hud->keys_open()) {
         // The window of the keys takes every key: the one an action waits for, or Escape.
         using Kind = KeysMenu::KeyKind;
@@ -558,7 +582,7 @@ void MapInput::handle_key(int key, int scancode, std::uint16_t mod) {
             (void)m_hud->back();
             return;
         }
-        if (const auto b = m_keys.find_pressed(ui::KeyContext::General, press);
+        if (const auto b = pressed(ui::KeyContext::General);
             b && (b->action == ui::KeyAction::Screenshot || b->action == ui::KeyAction::Quit ||
                   b->action == ui::KeyAction::Fullscreen || b->action == ui::KeyAction::Help)) {
             run_action(*b);
@@ -630,7 +654,10 @@ void MapInput::handle_key(int key, int scancode, std::uint16_t mod) {
         m_hud->close_relations();
         return;
     }
-    if (const auto b = m_keys.find_pressed(key_context(), press)) {
+    const auto b = pressed(key_context());
+    if (pad == ui::KeyAction::Cancel && m_hud && !m_editor && !m_hud->quick_build_open()) {
+        (void)cancel_action();  // only back: the controller has a button of its own for the menu
+    } else if (b) {
         run_action(*b);
     }
 }
@@ -759,6 +786,90 @@ void MapInput::scroll_with_keys(std::uint32_t delta_ms) {
 
 bool MapInput::window_takes_input() const noexcept {
     return m_hud != nullptr && (m_hud->menu_active() || m_hud->modal() || m_hud->keyboard_shown());
+}
+
+PadPlace MapInput::pad_place() const noexcept {
+    return window_takes_input()                                                 ? PadPlace::Window
+           : m_hud != nullptr && m_quick_build_pad && m_hud->quick_build_open() ? PadPlace::Ring
+           : m_hud != nullptr && m_hud->quick_build_popup()                     ? PadPlace::Popup
+                                                                                : PadPlace::Map;
+}
+
+std::int32_t MapInput::tool_elevation(render::TilePos tile) const {
+    const sim::World& w = world();
+    const render::Zoom zoom = m_camera.view().zoom;
+    if (m_tool.mode() != BuildTool::Mode::Build) {
+        return render::tile_elevation(w, m_buildings, local(), tile.x, tile.y, zoom);
+    }
+    // As in the original, a building to place is aimed at a flat meadow on every tile of an island
+    // (beaches, slopes and rocks included) and at the sea beyond: a beach's or a rock's own
+    // height and picture would put it a tile inland or behind the mountain.
+    const bool land = tile.x < w.width() && tile.y < w.height() && w.cell(tile.x, tile.y).island != sim::World::kSea;
+    const assets::BuildingType* ground = land ? m_buildings.by_id(assets::id::kMeadow) : m_buildings.open_sea();
+    return ground != nullptr ? ground->posoffs * render::tile_width(zoom) / 64 : 0;
+}
+
+std::optional<std::pair<double, double>> MapInput::pad_tile_step(PadDirection direction) {
+    if (window_takes_input()) {
+        return std::nullopt;
+    }
+    const ui::Rect view =
+        m_hud ? m_hud->game_view() : ui::Rect{0, 0, m_camera.screen_width(), m_camera.screen_height()};
+    const auto mx = static_cast<std::int32_t>(m_mouse_x);
+    const auto my = static_cast<std::int32_t>(m_mouse_y);
+    if (!view.contains(mx, my) || (m_hud && m_hud->covers(mx, my))) {
+        return std::pair{view.x + view.w / 2.0, view.y + view.h / 2.0};  // from the panel back over the map
+    }
+    const auto elevation = [&](render::TilePos t) { return tool_elevation(t); };
+    const auto from = m_camera.ground_tile_at_screen(m_mouse_x, m_mouse_y, elevation);
+    if (!from) {
+        return std::nullopt;
+    }
+    const render::WorldView& v = m_camera.view();
+    const auto next =
+        render::next_tile_in_sight(v, *from, direction == PadDirection::Up || direction == PadDirection::Right,
+                                   direction == PadDirection::Down || direction == PadDirection::Right,
+                                   render::max_tile_elevation(v.zoom), elevation);
+    if (!next) {
+        return std::nullopt;  // the map's edge
+    }
+    std::pair<double, double> to;
+    m_camera.world_to_screen(next->first, next->second, to.first, to.second);
+    // Two tiles of the map stay in sight around the pointer.
+    const double margin_x = std::min(2.0 * render::tile_width(v.zoom) * m_camera.scale(), view.w / 3.0);
+    const double margin_y = std::min(2.0 * render::tile_height(v.zoom) * m_camera.scale(), view.h / 3.0);
+    const double sx = to.first - std::clamp(to.first, view.x + margin_x, view.x + view.w - margin_x);
+    const double sy = to.second - std::clamp(to.second, view.y + margin_y, view.y + view.h - margin_y);
+    if (sx != 0.0 || sy != 0.0) {
+        m_camera.scroll(sx, sy);
+        m_camera.world_to_screen(next->first, next->second, to.first, to.second);
+    }
+    if (!view.contains(static_cast<std::int32_t>(to.first), static_cast<std::int32_t>(to.second))) {
+        return std::nullopt;
+    }
+    return to;
+}
+
+void MapInput::pad_zoom(double notches) {
+    if (notches == 0.0 || window_takes_input() || (m_hud && m_hud->typing())) {
+        m_pad_zoom_rest = 0.0;
+        return;
+    }
+    std::int32_t w = 0;
+    std::int32_t h = 0;
+    m_window.output_size(w, h);
+    if (m_free_zoom) {
+        m_host.zoom_by(notches, w / 2.0, h / 2.0);
+        return;
+    }
+    if (notches * m_pad_zoom_rest < 0.0) {
+        m_pad_zoom_rest = 0.0;  // the other way
+    }
+    m_pad_zoom_rest += notches;
+    if (std::abs(m_pad_zoom_rest) > kPadZoomStep - 1e-6) {
+        m_host.zoom_by(std::copysign(kKeyZoomSteps, m_pad_zoom_rest), w / 2.0, h / 2.0);
+        m_pad_zoom_rest = 0.0;
+    }
 }
 
 void MapInput::scroll_with_pad(double x, double y, std::uint32_t delta_ms) {
@@ -1336,7 +1447,10 @@ void MapInput::handle_event(const SDL_Event& event) {
                 break;
             }
             handle_key(static_cast<int>(event.key.key), static_cast<int>(event.key.scancode),
-                       static_cast<std::uint16_t>(event.key.mod));
+                       static_cast<std::uint16_t>(event.key.mod),
+                       event.key.which == kPadDeviceId
+                           ? std::optional<ui::KeyAction>(static_cast<ui::KeyAction>(event.key.raw))
+                           : std::nullopt);
             break;
         case SDL_EVENT_TEXT_INPUT:
             if (m_hud && m_hud->typing() && event.text.text != nullptr) {
@@ -1775,8 +1889,12 @@ void MapInput::pad_quick_build(bool down) {
         return;
     }
     if (down) {
-        m_quick_build_pad = !m_hud->quick_build_open() && m_hud->open_quick_build(static_cast<std::int32_t>(m_mouse_x),
-                                                                                  static_cast<std::int32_t>(m_mouse_y));
+        // At the pointer, or in the view's middle when that is over the side panel.
+        const ui::Rect view = m_hud->game_view();
+        m_quick_build_pad =
+            !m_hud->quick_build_open() &&
+            (m_hud->open_quick_build(static_cast<std::int32_t>(m_mouse_x), static_cast<std::int32_t>(m_mouse_y)) ||
+             m_hud->open_quick_build(view.x + view.w / 2, view.y + view.h / 2));
         return;
     }
     if (m_quick_build_pad && m_hud->quick_build_open()) {
@@ -1819,19 +1937,7 @@ std::optional<render::TilePos> MapInput::build_tile_at_mouse() const {
     if (m_hud && m_hud->modal()) {
         return std::nullopt;
     }
-    // As in the original, a building to place is aimed at a flat meadow on every tile of an island
-    // (beaches, slopes and rocks included) and at the sea beyond: a beach's or a rock's own
-    // height and picture would put it a tile inland or behind the mountain.
-    const sim::World& w = world();
-    const std::int32_t tw = render::tile_width(m_camera.view().zoom);
-    const assets::BuildingType* land = m_buildings.by_id(assets::id::kMeadow);
-    const assets::BuildingType* sea = m_buildings.open_sea();
-    const std::int32_t land_height = land != nullptr ? land->posoffs * tw / 64 : 0;
-    const std::int32_t sea_height = sea != nullptr ? sea->posoffs * tw / 64 : 0;
-    return m_camera.ground_tile_at_screen(m_mouse_x, m_mouse_y, [&](render::TilePos t) {
-        return t.x < w.width() && t.y < w.height() && w.cell(t.x, t.y).island != sim::World::kSea ? land_height
-                                                                                                  : sea_height;
-    });
+    return m_camera.ground_tile_at_screen(m_mouse_x, m_mouse_y, [&](render::TilePos t) { return tool_elevation(t); });
 }
 
 std::optional<ui::UnitRef> MapInput::unit_at_mouse() const {
@@ -1924,45 +2030,7 @@ void MapInput::plant_fields() {
 }
 
 void MapInput::plant_fields_at(std::uint16_t island, std::int32_t x, std::int32_t y) {
-    const sim::World& w = world();
-    if (island >= w.islands().size() || !w.islands()[island].map.contains(x, y)) {
-        return;
-    }
-    const sim::SubTile t =
-        w.islands()[island].map.sub_tile(m_buildings, static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
-    if (t.building == nullptr || t.building->raw_ware == 0) {
-        return;
-    }
-    // A pasture has no field to plant: its key takes the trees of its catchment down, each as a
-    // click of the player's demolishing it would.
-    const std::uint8_t raw = t.building->raw_ware;
-    if (raw == sim::ware::kGrass) {
-        std::vector<sim::Command> orders;
-        for (const sim::TilePos& at : sim::pasture_clearing(w, m_buildings, local(), island, {x, y})) {
-            orders.emplace_back(sim::DemolishOrder{local(), island, at, at});
-        }
-        if (!orders.empty()) {
-            submit(std::move(orders), false, false);
-        }
-        return;
-    }
-    // The farm's field from the build menu.
-    const auto is_field = [&](const assets::BuildingType& field) {
-        const assets::BuildingType* ripe =
-            field.prod_kind == sim::prod::kGrowing ? sim::ripe_record(m_buildings, field) : nullptr;
-        return ripe != nullptr && ripe->ware == raw && ui::build_menu().category_of(field.id) != nullptr;
-    };
-    for (const assets::BuildingType& field : m_buildings.types()) {
-        if (!is_field(field)) {
-            continue;
-        }
-        if (auto order = sim::plant_fields_order(w, m_buildings, local(), island, {x, y}, field.id,
-                                                 static_cast<std::uint32_t>(w.time_ms()));
-            order && !order->items.empty()) {
-            submit({std::move(*order)}, false, false);
-        }
-        return;
-    }
+    submit(farm_orders(world(), m_buildings, local(), island, x, y), false, false);
 }
 
 void MapInput::toggle_gates() {

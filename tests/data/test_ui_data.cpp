@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "../test_framework.hpp"
+#include "key_help.hpp"
 #include "keys_menu.hpp"
 #include "panel_common.hpp"
 #include "selection.hpp"
@@ -217,6 +218,11 @@ TEST_CASE("data: every tab, action and button name of the window of the keys fit
         const bool editor = ui::KeyBindings::name(a).starts_with("editor");
         m.defaults.bind(editor ? ui::KeyContext::Editor : ui::KeyContext::General,
                         {static_cast<std::int32_t>(1000 + i)}, a);
+        // The tools of building have keys while building too; the gates and turning have one row only.
+        if (app::key_help_place(a).page == 2 && a != ui::KeyAction::ToggleGates && a != ui::KeyAction::RotateBuilding &&
+            a != ui::KeyAction::RotateBuildingBack) {
+            m.defaults.bind(ui::KeyContext::Building, {static_cast<std::int32_t>(2000 + i)}, a);
+        }
     }
     m.keys = m.defaults;
     m.key_label = [](const ui::KeyChord&) { return std::string("X"); };

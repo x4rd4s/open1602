@@ -4,6 +4,7 @@
 #include <algorithm>
 
 #include "../test_framework.hpp"
+#include "walker_view.hpp"
 
 #include "o1602/assets/cod_parser.hpp"
 #include "o1602/sim/growth.hpp"
@@ -162,6 +163,15 @@ TEST_CASE("deer: a grazing deer calls the hunter, who shoots it and brings 1 t")
     forest.world.set_time_ms(spot.respawn_ms);
     logistics.advance_islands();
     CHECK(forest.deer(logistics) == 1);
+}
+
+TEST_CASE("deer: deer and hunter come into view cut by the trees they stand in") {
+    Forest forest;
+    forest.world.island(0).deer_spots[0] = sim::DeerSpot{true, 9, 7, 0};
+    sim::Logistics logistics(forest.world, forest.buildings, forest.figures);
+    logistics.spawn_deer_at_spots();
+    test::check_walkers_in_view(logistics, forest.world, forest.buildings, forest.figures);
+    CHECK(logistics.stats().deer_hunted == 1);
 }
 
 TEST_CASE("deer: the census settles deer in dense forest") {

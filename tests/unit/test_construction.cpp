@@ -10,6 +10,7 @@
 #include "../test_framework.hpp"
 #include "build_tool.hpp"
 #include "catchment_view.hpp"
+#include "farm_fields.hpp"
 #include "order_questions.hpp"
 
 #include "o1602/assets/cod_parser.hpp"
@@ -46,7 +47,7 @@ constexpr std::uint32_t kKontor2 = 22002;
 constexpr std::uint32_t kMarket = 20701;
 constexpr std::uint32_t kHouse = 20801;
 constexpr std::uint32_t kField = 21301;
-constexpr std::uint32_t kSapling = 20211;
+constexpr std::uint32_t kSapling = 21303;  // the build menu's tree
 constexpr std::uint32_t kCastle = 21501;
 constexpr std::uint32_t kArch = 21502;
 constexpr std::uint32_t kWall = 22501;
@@ -102,7 +103,7 @@ assets::BuildingTable make_buildings(bool kontor_ruin = false) {
         "  Objekt: HAUS_BAUKOST\n    Money: 5\n  EndObj\n"
         "  @Nummer: 14\n  Id: 21302\n  Kind: 10\n  Gfx: 46\n  Size: 1, 1\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 9\n    Ware: 46\n  EndObj\n"
-        "  @Nummer: 15\n  Id: 21303\n  Kind: 10\n  Gfx: 47\n  Size: 1, 1\n"
+        "  @Nummer: 15\n  Id: 21304\n  Kind: 10\n  Gfx: 47\n  Size: 1, 1\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 10\n    Doerrflg: 1\n  EndObj\n"
         // A castle (Bauinfra 11: one per player).
         "  @Nummer: 16\n  Id: 21501\n  Kind: 14\n  Gfx: 50\n  Size: 2, 2\n"
@@ -128,7 +129,7 @@ assets::BuildingTable make_buildings(bool kontor_ruin = false) {
         "  @Nummer: 26\n  Id: 21073\n  Kind: 30\n  Gfx: 96\n  Size: 1, 1\n  Rotate: 1\n"
         // A tree the player plants: growing, ripe; no withered record.
         // A second variant (RandAnz 2) eleven records on.
-        "  @Nummer: 27\n  Id: 20211\n  Kind: 10\n  Gfx: 100\n  Size: 1, 1\n  AnimAnz: 5\n  AnimAdd: 1\n"
+        "  @Nummer: 27\n  Id: 21303\n  Kind: 10\n  Gfx: 100\n  Size: 1, 1\n  AnimAnz: 5\n  AnimAdd: 1\n"
         "  RandAnz: 2\n  RandAdd: 11\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 10\n    Interval: 900\n  EndObj\n"
         "  Objekt: HAUS_BAUKOST\n    Money: 5\n  EndObj\n"
@@ -1551,7 +1552,7 @@ TEST_CASE("construction: the key \"plant all farm fields\" plants the farm's ope
     // Nothing for another building, another player's farm or a field that is not its own.
     CHECK(!sim::plant_fields_order(island.world, island.buildings, 0, 0, {5, 10}, kField));
     CHECK(!sim::plant_fields_order(island.world, island.buildings, 1, 0, {9, 12}, kField));
-    CHECK(!sim::plant_fields_order(island.world, island.buildings, 0, 0, {9, 12}, 20211));
+    CHECK(!sim::plant_fields_order(island.world, island.buildings, 0, 0, {9, 12}, kSapling));
     // With money for all of it the tree gives way to a field and the road stays.
     island.world.player(0)->money = 100000;
     sim::BuildOrder all = *order;
@@ -3158,4 +3159,70 @@ TEST_CASE("more Kontors: a further Kontor's step up lies where it stands, its pi
         CHECK(up.items[0].upgrade);
         CHECK(up.items[0].rotation == 2);
     }
+}
+
+TEST_CASE("farm fields: the button's picture, count and cost are those of the order the key gives") {
+    Island island(0x2U, 1);
+    island.found();
+    REQUIRE(island.build({{kPlantation, 9, 12, 0, 0}, {kForester, 9, 8, 0, 0}, {kPasture, 6, 15, 0, 0}}).placed == 3);
+    const auto orders = [&](std::int32_t x, std::int32_t y, sim::PlayerId player = 0) {
+        return app::farm_orders(island.world, island.buildings, player, 0, x, y);
+    };
+    const auto work = [&](std::int32_t x, std::int32_t y, sim::PlayerId player = 0) {
+        return app::farm_work(island.world, island.buildings, player, 0, x, y);
+    };
+
+    // A planted tree in the pasture's reach.
+    sim::IslandMap& map = island.world.island(0).map;
+    map.set_sprite(5, 16, static_cast<std::uint16_t>(island.buildings.by_id(kTree)->gfx));
+
+    // The plantation: its ripe crop, five gold a field.
+    const auto fields = work(9, 12);
+    REQUIRE(fields.has_value());
+    CHECK(fields->sprite == 46);
+    CHECK(!fields->trees);
+    CHECK(!fields->fells);
+    CHECK(fields->count > 0);
+    CHECK(fields->cost == 5 * static_cast<std::int64_t>(fields->count));
+    const auto plant = orders(9, 12);
+    REQUIRE(plant.size() == 1);
+    const auto* order = std::get_if<sim::BuildOrder>(&plant[0]);
+    REQUIRE(order != nullptr);
+    CHECK(sim::execute_build(island.world, island.buildings, *order, island.names, nullptr).placed == fields->count);
+    // Everything planted: the button stays, with nothing to do.
+    REQUIRE(work(9, 12).has_value());
+    CHECK(work(9, 12)->count == 0);
+    CHECK(!work(9, 12)->short_of_gold);
+    CHECK(orders(9, 12).empty());
+
+    // The forester plants trees.
+    const auto trees = work(9, 8);
+    REQUIRE(trees.has_value());
+    CHECK(trees->sprite == 105);
+    CHECK(trees->trees);
+    CHECK(!trees->fells);
+
+    // The pasture has the trees in its reach taken down, for nothing.
+    const auto fell = work(6, 15);
+    REQUIRE(fell.has_value());
+    CHECK(fell->fells);
+    CHECK(fell->count > 0);
+    CHECK(fell->cost == 0);
+    CHECK(orders(6, 15).size() == fell->count);
+    CHECK(std::holds_alternative<sim::DemolishOrder>(orders(6, 15)[0]));
+
+    // Not for the other player, not for a building without fields, not off the island.
+    for (const auto& [x, y, player] :
+         {std::tuple{9, 12, 1}, std::tuple{5, 10, 0}, std::tuple{12, 25, 0}, std::tuple{-1, 99, 0}}) {
+        CHECK(!work(x, y, static_cast<sim::PlayerId>(player)).has_value());
+        CHECK(orders(x, y, static_cast<sim::PlayerId>(player)).empty());
+    }
+
+    // No gold: room, but not a single tree.
+    std::vector<sim::Player> players = island.world.players();
+    players[0].money = 0;
+    island.world.set_players(players);
+    REQUIRE(work(9, 8).has_value());
+    CHECK(work(9, 8)->count == 0);
+    CHECK(work(9, 8)->short_of_gold);
 }

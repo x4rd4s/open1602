@@ -44,10 +44,15 @@ enum class PadButton : std::uint8_t {
 inline constexpr std::size_t kPadButtons = 16;
 
 /// What a button does: a mouse button (held as long as the button), Shift (held as long), the key of
-/// an action, or the pointer to the next button of a window in the D-pad's direction.
-enum class PadDoes : std::uint8_t { LeftClick, RightClick, Shift, Key, Navigate };
+/// an action, the pointer to the next button of a window in the D-pad's direction, or the pointer a
+/// tile on over the map that way.
+enum class PadDoes : std::uint8_t { LeftClick, RightClick, Shift, Key, Navigate, TileStep };
 
 enum class PadDirection : std::uint8_t { Up, Down, Left, Right };
+
+/// What the controller works on now: the map, the open quick build menu, the icons of the pop-up it
+/// opened, or a menu or a window that takes the input.
+enum class PadPlace : std::uint8_t { Map, Ring, Popup, Window };
 
 /// A button's meaning in a context (ui::KeyContext::General applies where no other does), with
 /// Shift held (`shift`, the left shoulder) or without.
@@ -100,14 +105,24 @@ enum class PadStyle : std::uint8_t { Xbox, PlayStation, Nintendo, SteamDeck };
 /// What a button change asks of the platform layer.
 struct PadOutput {
     /// Captured: a button pressed while the window of the keys waits for one (capture()).
-    /// QuickBuildUp: the build menu's button let go after it opened the quick build menu
-    /// (PadMotion::quick_build).
-    enum class Kind : std::uint8_t { MouseDown, MouseUp, ShiftDown, ShiftUp, Key, Navigate, Captured, QuickBuildUp };
+    /// QuickBuildUp: picks what is aimed at in the quick build menu (its button let go, or A). Tab: the window's next
+    /// tab to the `direction` (Left or Right).
+    enum class Kind : std::uint8_t {
+        MouseDown,
+        MouseUp,
+        ShiftDown,
+        ShiftUp,
+        Key,
+        Navigate,
+        Tab,
+        Captured,
+        QuickBuildUp
+    };
     Kind kind = Kind::Key;
     bool right = false;                            ///< MouseDown, MouseUp: the right button
     std::uint8_t clicks = 1;                       ///< MouseDown: 2 for a double click
     ui::KeyAction action = ui::KeyAction::Cancel;  ///< Key
-    PadDirection direction = PadDirection::Up;     ///< Navigate
+    PadDirection direction = PadDirection::Up;     ///< Navigate, Tab
     PadButton button = PadButton::A;               ///< Captured
     bool shift = false;                            ///< Captured: with Shift (LB) held
 };
@@ -118,16 +133,32 @@ struct PadMotion {
     std::int32_t pointer_dy = 0;
     double scroll_x = 0.0;
     double scroll_y = 0.0;
-    /// The build menu's button has just been held long enough: the quick build menu opens.
+    /// The quick build menu opens: its button is down, or the build menu's was held long enough.
     bool quick_build = false;
     /// While it is open the left stick aims in it (each -1..1, past the dead zone) and the pointer stays.
     bool aiming = false;
     double aim_x = 0.0;
     double aim_y = 0.0;
+    /// Notches of the mouse wheel to zoom by (negative: in) while a zoom button is held.
+    double zoom = 0.0;
+    /// In a window and a pop-up the left stick steps from button to button instead of moving the
+    /// pointer; with a click held it moves the pointer there too (a slider's knob).
+    std::optional<PadDirection> step;
+    /// The D-pad moves the pointer a tile on over the map.
+    std::optional<PadDirection> tile_step;
 };
 
-/// How long the build menu's button is held before the quick build menu opens.
+/// How long the build menu's button is held before the quick build menu opens. The quick build menu's
+/// own button let go sooner, with the stick at rest, leaves it open.
 inline constexpr std::uint32_t kQuickBuildHoldMs = 250;
+/// A zoom button held zooms evenly, by this many notches of the mouse wheel a second; let go sooner,
+/// it still zooms by the step of a zoom key.
+inline constexpr double kPadZoomPerSecond = 10.0;
+inline constexpr double kPadZoomStep = 2.0;
+/// The left stick held tilted and the D-pad over the map step again after the first time, then
+/// every second one.
+inline constexpr std::uint32_t kStickRepeatFirstMs = 400;
+inline constexpr std::uint32_t kStickRepeatMs = 150;
 
 class GamepadMapper {
 public:
@@ -142,25 +173,25 @@ public:
 
     /// A button went down or up at `now_ms` while the game is in `context`. A button's release
     /// lets go of what its press held (a mouse button, Shift), whatever the context is by then. In
-    /// a menu or a window that takes the input (`menu`), the D-pad moves between its buttons.
-    /// Outside of one the build menu's button (ui::KeyAction::ModeBuild) answers its release: let
-    /// go at once it opens the build menu, held it opened the quick build menu (frame()).
+    /// a window and in a pop-up (`place`) the D-pad moves between the buttons; in a window RB and LB
+    /// tapped turn its tabs. Outside of a window the build menu's button (ui::KeyAction::ModeBuild)
+    /// answers its release: let go at once it opens the build menu, held it opened the quick build
+    /// menu (frame()). The quick build menu's button opens it at once; let go it picks, unless it was
+    /// only tapped: then the menu stays, and A or the button again picks.
     [[nodiscard]] std::vector<PadOutput> button(PadButton button, bool down, ui::KeyContext context,
-                                                std::uint64_t now_ms, bool menu = false);
+                                                std::uint64_t now_ms, PadPlace place = PadPlace::Map);
     /// A stick's position (each axis -1..1, down and right positive).
     void stick(bool right, double x, double y) noexcept;
     /// A trigger's position (0..1): a button once pulled more than half, let go below a third.
-    [[nodiscard]] std::vector<PadOutput> trigger(bool right, double value, ui::KeyContext context,
-                                                 std::uint64_t now_ms);
+    [[nodiscard]] std::vector<PadOutput> trigger(bool right, double value, ui::KeyContext context, std::uint64_t now_ms,
+                                                 PadPlace place = PadPlace::Map);
     /// The motion of a frame of `delta_ms` on a screen `screen_height` pixels high: at full tilt the
     /// pointer crosses the screen's height in about a second; the fraction of a pixel is kept for
     /// the next frame.
-    [[nodiscard]] PadMotion frame(std::uint32_t delta_ms, std::int32_t screen_height) noexcept;
+    [[nodiscard]] PadMotion frame(std::uint32_t delta_ms, std::int32_t screen_height,
+                                  PadPlace place = PadPlace::Map) noexcept;
     /// The controller is gone: everything it held is let go.
     [[nodiscard]] std::vector<PadOutput> release_all();
-    /// Every frame: a zoom button held zooms on, a step every kZoomRepeatMs after its press.
-    [[nodiscard]] std::vector<PadOutput> repeats(std::uint64_t now_ms);
-    static constexpr std::uint64_t kZoomRepeatMs = 200;
     /// LB let go within this time, with no other button meanwhile, is a tap: its own action.
     static constexpr std::uint64_t kTapMs = 500;
 
@@ -184,8 +215,22 @@ private:
     bool m_capture = false;
     bool m_shift_tap = false;         ///< Shift pressed, nothing else since: its release may be a tap
     std::uint64_t m_shift_since = 0;  ///< when Shift was pressed
-    std::array<std::uint64_t, kPadButtons> m_repeat_at{};  ///< the next zoom step of a held button (0: none)
-    std::array<ui::KeyAction, kPadButtons> m_repeat_action{};
+    /// The step of the left stick in a window in this frame, if it is due.
+    std::optional<PadDirection> stick_step(double x, double y, std::uint32_t delta_ms) noexcept;
+
+    std::optional<PadButton> m_zoom_button;  ///< the zoom button held
+    double m_zoom_sign = 0.0;                ///< its direction: -1 in, +1 out
+    double m_zoom_done = 0.0;                ///< notches zoomed since its press
+    double m_zoom_rest = 0.0;                ///< of a step let go early, for the next frame
+    /// The left stick in a window: tilted since before it opened (it must come back first), the
+    /// direction it stepped in and the time until it steps again.
+    bool m_stick_used = true;
+    std::optional<PadDirection> m_stick_direction;
+    std::uint32_t m_stick_wait_ms = 0;
+    std::optional<PadButton> m_tile_button;  ///< the D-pad's button that steps over the map
+    std::uint32_t m_tile_wait_ms = 0;        ///< until its next step
+    bool m_tile_due = false;                 ///< its first step, also when it is let go before the frame
+    PadDirection m_tile_direction = PadDirection::Up;
     /// The build menu's button held: its binding, how long, and whether the quick build menu opened.
     std::optional<PadBinding> m_build_held;
     std::uint32_t m_build_held_ms = 0;
