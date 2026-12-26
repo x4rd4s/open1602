@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <optional>
+#include <utility>
 
 #include "map_input.hpp"
 
@@ -357,8 +358,16 @@ void GamepadInput::follow_windows(const MapInput& input, SDL_Window* window) {
     const bool popup_closed = m_place == PadPlace::Popup && input.pad_place() == PadPlace::Map;
     m_place = input.pad_place();
     if (!m_points || SDL_GetKeyboardFocus() != window) {
+        m_pointed = false;
         m_first_in = 0;  // the mouse stays where the player put it
         return;
+    }
+    if (!std::exchange(m_pointed, true) && input.pad_place() == PadPlace::Window && m_first_in == 0 && !change.back) {
+        // The controller takes over from the mouse: with the pointer on no button, from the first one.
+        const auto [x, y] = pointer(window);
+        if (!ui::pointer_target_at(static_cast<std::int32_t>(x), static_cast<std::int32_t>(y), ui::pointer_targets())) {
+            m_first_in = 1;
+        }
     }
     // A building picked in the pop-up is in hand now: not back onto the side panel with it.
     if (change.back && !(popup_closed && !input.over_map(change.back->first, change.back->second))) {
