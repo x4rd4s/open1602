@@ -15,7 +15,8 @@
   clang-format 18 and fails on any difference, so format your changes with that version before a pull
   request ([tests/README.md](tests/README.md#before-a-pull-request)).
 - Everything in the repository is in **English**: documents, identifiers and code comments, log and
-  error messages, commit messages, PR titles and descriptions. Terms from the original game data
+  error messages, commit messages, PR titles and descriptions. The one exception is the German
+  translation of the guide for players, `docs/play-online.de.md`. Terms from the original game data
   (`Insel`, `Haus`, `Figur`) stay recognisable. In-game texts follow the language of the installed game;
   new texts go through the localisation ([docs/modding/languages.md](docs/modding/languages.md)).
 - Names: types `PascalCase`, functions/variables `snake_case`, members `m_name`, constants `kName`.

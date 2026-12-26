@@ -74,7 +74,8 @@ sudo ufw allow from 192.168.178.0/24 to any port 16020:16021 proto udp comment '
 
 A computer that only joins needs no rule to join, but its own firewall may drop the hosts' answers to
 the game search. It also needs the rule to take over the game when the host leaves (host migration).
-For players on the internet the host's router must forward port 16020.
+For players on the internet the host's router must forward port 16020; step by step, also without
+port forwarding: [play-online.md](play-online.md) ([Deutsch](play-online.de.md)).
 
 Tests that need the original data run when `ANNO1602_DIR` is set and skip themselves otherwise.
 How to run the tests, filter them and use their environment variables: [tests/README.md](../tests/README.md).

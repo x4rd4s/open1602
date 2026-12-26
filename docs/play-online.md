@@ -1,0 +1,100 @@
+# Playing Open1602 online: a guide for beginners
+
+*[Deutsche Fassung](play-online.de.md)*
+
+One of you is the **host**: the game runs on that person's PC and the others connect to it. There are two ways:
+
+| | Option 1: port forwarding | Option 2: Tailscale |
+|---|---|---|
+| What is it? | The host's router lets the other players in. | A free program connects your PCs as if they were in the same house. |
+| Who has to set something up? | only the host | everyone |
+| Does it work on every connection? | no, the host needs a public IPv4 address of their own | almost always |
+
+**Our advice:** if you do not know your way around your router, take option 2.
+
+## Preparation (all players)
+
+1. Install Anno 1602. The GOG edition ("Königsedition") and the History Edition can play together, also mixed.
+2. Download the newest version of Open1602: https://github.com/x4rd4s/open1602/releases. **Everyone needs the same version.** If you already have Open1602, update it in the main menu under "Updates".
+3. Unpack the download and start Open1602 once to see that it runs.
+4. If the host's firewall asks whether Open1602 may use the network: **allow it**, for private and public networks.
+
+## Option 1: port forwarding on the router
+
+Only the host does steps 1 to 3.
+
+**Step 1: Check whether it works on your connection**
+1. Open your router's page in the browser (FRITZ!Box: `http://fritz.box`) and sign in. The password is usually printed on the device.
+2. Find your IPv4 address there, four numbers with dots (FRITZ!Box: "Internet" > "Online Monitor").
+3. Open a page such as `https://whatismyipaddress.com` and compare the IPv4 address.
+4. If both are the same, go on. If they differ, or the router says "DS-Lite" or "CGNAT", take **option 2**.
+
+**Step 2: Forward port 16020**
+
+The setting is called "port forwarding", "port sharing" or "virtual server", depending on the router. Enter:
+- Name: **Open1602**
+- Protocol: **UDP** (not TCP)
+- Port, external and internal: **16020**
+- Device or target: the PC you play on
+
+On a FRITZ!Box (names may differ slightly between versions):
+1. Open "Internet" > "Permit Access" > "Port Sharing".
+2. Click "Add Device for Sharing" and choose the PC you play on.
+3. Choose "New Sharing" > "Port Sharing" > "Other application" and enter the values above, 16020 in every port field.
+4. Enable the sharing and save it with "OK" or "Apply".
+
+**Step 3: Pass on the address**
+
+Send the other players the IPv4 address from step 1, but only people you trust. It can change, for example when the router restarts, so check it before every session.
+
+Go on with "Starting the game".
+
+## Option 2: Tailscale
+
+**Step 1: Install it (everyone)**
+1. Download Tailscale: https://tailscale.com/download, and install it.
+2. On Windows, right click the Tailscale icon at the bottom right beside the clock (it may be behind the small arrow) and choose "Log in".
+3. Sign in in the browser, for example with a Google account. **Everyone uses an account of their own.** If Tailscale asks what you use it for, choose "Personal use". That is free.
+
+**Step 2: Share the PC (only the host)**
+1. Open https://console.tailscale.com/admin/machines. Your PC is in the list.
+2. In its row, click "…" and then "Share".
+3. Open "Copy invite link". With several players, switch on "Reusable link".
+4. Click "Copy share link" and send the link to the other players. Treat it like a password: whoever has it can reach your PC through Tailscale.
+
+**Step 3: Accept the invitation (all other players)**
+1. Open the link, sign in with your Tailscale account and accept the invitation.
+2. Open https://console.tailscale.com/admin/machines. The host's PC is now listed there.
+3. Copy its address from the "Addresses" column. It starts with **100.** and is the address you need in the game.
+
+You set this up only once. After that, Tailscale just has to be switched on for everyone while you play. Nothing changes on the router.
+
+## Starting the game (both options)
+
+**The host**
+1. Click "Multiplayer" in the main menu and enter a name at the top right under "Your name".
+2. Click "Create game".
+3. Choose "New endless game", "Scenario" or "Savegame".
+4. Enter a password on the right (recommended). "UDP port" stays at **16020**.
+5. Click "Open lobby" and wait until everyone is there and ready.
+6. Click "Start game". The computer plays the free slots.
+
+**The other players**
+1. Click "Multiplayer" in the main menu and enter your name.
+2. On the right, under "Connect directly", enter the host's address and the password. The game does not appear in the list by itself; that is normal.
+3. Click "Connect".
+4. Click "Ready" in the lobby.
+
+**Stopping and playing on later:** the host saves the game and leaves last. Next time, the host chooses "Create game" > "Savegame".
+
+## If it does not work
+
+| Message | What to do |
+|---|---|
+| "The host cannot be reached." | Is the lobby open and the address right? Does the host's firewall allow Open1602? Option 1: is it UDP, and the right PC? Option 2: is Tailscale switched on for both? |
+| "The host has another version of Open1602 …" | Everyone updates in the main menu under "Updates". |
+| "The host has other game data." | Someone's Anno 1602 files are changed or very old. Install the game again there (GOG edition or History Edition). |
+| "Wrong password." | Type the password again; upper and lower case matter. |
+| "The game needs mods …" | Install the same mods as the host. |
+
+If the host still cannot be reached with option 1, switch to option 2.

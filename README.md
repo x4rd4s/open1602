@@ -3,6 +3,11 @@
 **Open1602** is an open-source engine for *Anno 1602* (1998, Max Design / Sunflowers). It plays the
 complete original game, on modern Windows, macOS and Linux, with the data of your own copy of the game.
 
+**[Download](https://github.com/x4rd4s/open1602/releases)** ·
+**[Getting started](#getting-started)** ·
+**[Play online with friends](docs/play-online.md)** ·
+**[Online spielen: Anleitung auf Deutsch](docs/play-online.de.md)**
+
 The original is fully implemented: the endless game and the scenarios with their missions, building,
 economy and population, ships and trade, military, diplomacy, pirates, natives, disasters and computer
 opponents, in the original's menus and side panel. Original savegames load and can be exported again.
@@ -41,6 +46,13 @@ What is done in detail and what is still open: [docs/status.md](docs/status.md).
    Windows, `Open1602.app` on macOS. On Linux it is `bin/open1602` inside that folder. If you built the
    game yourself, it is in `bin/` of the source folder. The game opens in the main menu. **F1** shows
    the keys.
+
+### Playing online
+
+The step-by-step guide for beginners shows two ways, port forwarding on the router and Tailscale:
+**[English](docs/play-online.md)** · **[Deutsch](docs/play-online.de.md)**
+
+### More
 
 Details: [docs/install.md](docs/install.md) (game data, also unpacking the GOG installer without
 Windows, and building) and [docs/playing.md](docs/playing.md) (command line, data folder, log file,
