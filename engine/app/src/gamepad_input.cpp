@@ -316,9 +316,14 @@ void GamepadInput::script_axis(std::int32_t axis, std::int16_t value) {
 }
 
 void GamepadInput::navigate(PadDirection direction, SDL_Window* window) {
-    const auto [x, y] = pointer(window);
-    if (const auto to = pad_navigate(static_cast<std::int32_t>(x), static_cast<std::int32_t>(y), direction,
-                                     ui::pointer_targets())) {
+    const auto [px, py] = pointer(window);
+    const auto x = static_cast<std::int32_t>(px);
+    const auto y = static_cast<std::int32_t>(py);
+    if (std::exchange(m_drop_step, false) ||
+        (!m_pointed && m_place == PadPlace::Window && !ui::pointer_target_at(x, y, ui::pointer_targets()))) {
+        return;  // follow_windows() goes to the window's first button
+    }
+    if (const auto to = pad_navigate(x, y, direction, ui::pointer_targets())) {
         warp(to->first, to->second, window);
     }
 }
@@ -350,6 +355,7 @@ void GamepadInput::push_motion(SDL_Window* window) {
 }
 
 void GamepadInput::follow_windows(const MapInput& input, SDL_Window* window) {
+    m_drop_step = false;
     const PadTrail::Change change = m_trail.enter(input.pad_window(), pointer(window));
     if (change.opened || change.back) {
         push_motion(window);
@@ -367,6 +373,7 @@ void GamepadInput::follow_windows(const MapInput& input, SDL_Window* window) {
         const auto [x, y] = pointer(window);
         if (!ui::pointer_target_at(static_cast<std::int32_t>(x), static_cast<std::int32_t>(y), ui::pointer_targets())) {
             m_first_in = 1;
+            m_drop_step = true;
         }
     }
     // A building picked in the pop-up is in hand now: not back onto the side panel with it.

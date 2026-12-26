@@ -63,6 +63,7 @@ private:
     std::int32_t m_first_in = 0;    ///< frames until the window that opened has told its buttons; 0: none did
     bool m_points = false;          ///< the controller moved the pointer last, not a mouse
     bool m_pointed = false;         ///< m_points in the last frame
+    bool m_drop_step = false;       ///< that press took over from the mouse: it only shows the first button
     std::uint64_t m_warped_ms = 0;  ///< when it did
     std::uint32_t m_revision = 0;   ///< of the player's buttons in m_mapper (MapInput::pad_revision)
 };

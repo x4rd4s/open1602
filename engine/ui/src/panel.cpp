@@ -279,8 +279,9 @@ void Panel::add_targets(std::int32_t x, std::int32_t y) const {
     for (std::size_t i = 0; i < m_layout.gadgets.size(); ++i) {
         const assets::Gadget& g = m_layout.gadgets[i];
         const State& s = m_state[i];
-        if (g.kind != GadgetKind::Unused && g.id != kPopupBackdrop && !g.no_select && !s.no_select && !s.hidden &&
-            !s.disabled && !s.hover_only) {
+        // Hidden ones answer the mouse as well: a list's rows show their frame only when selected.
+        if (g.kind != GadgetKind::Unused && g.id != kPopupBackdrop && !g.no_select && !s.no_select && !s.disabled &&
+            !s.hover_only) {
             const double scale = m_scale > 0.0 ? m_scale : 1.0;
             const std::int32_t left = to_pixels(g.pos[0], scale);
             const std::int32_t top = to_pixels(g.pos[1], scale);

@@ -230,6 +230,25 @@ TEST_CASE("gamepad: down a list its rows come one by one, also from a tab beside
     CHECK((app::pad_navigate(100, 46, PadDirection::Up, tight) == std::pair{100, 28}));
 }
 
+TEST_CASE("gamepad: a panel's row whose frame is hidden is a target, one taken away is not") {
+    assets::GadgetLayout layout;
+    for (std::int32_t i = 0; i < 3; ++i) {
+        assets::Gadget g;
+        g.id = i + 1;
+        g.kind = assets::GadgetKind::Graphic;
+        g.pos = {0, 20 * i};
+        g.size = {100, 20};
+        layout.gadgets.push_back(g);
+    }
+    ui::Panel panel(std::move(layout), 1.0);
+    panel.set_hidden(2, true);
+    panel.set_visible(3, false);
+    ui::begin_pointer_targets(0, 0);
+    panel.add_targets(0, 0);
+    CHECK((ui::pointer_targets() == std::vector<ui::Rect>{{0, 0, 100, 20}, {0, 20, 100, 20}}));
+    ui::begin_pointer_targets(0, 0);
+}
+
 TEST_CASE("gamepad: a window opens at its top left button or the tab shown") {
     ui::begin_pointer_targets(0, 0);
     CHECK(!ui::first_pointer_target());

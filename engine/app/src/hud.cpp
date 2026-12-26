@@ -268,12 +268,12 @@ Hud::Hud(SDL_Renderer* renderer, const assets::GameDirectory& game, const assets
     m_gfx_baumat = m_ctrl.layout().constant("GFXBAUMAT").value_or(m_gfx_baumat);
     const assets::TextTable* own = m_texts ? &*m_texts : nullptr;
     for (std::size_t i = 0; i < kEvents; ++i) {
-        m_leist.set_hidden(kFirstEvent + static_cast<std::int32_t>(i), true);
+        m_leist.set_visible(kFirstEvent + static_cast<std::int32_t>(i), false);
     }
     for (std::size_t k = 0; k < kOfferIcons; ++k) {
         m_leist.set_visible(kFirstOffer + static_cast<std::int32_t>(k), false);
     }
-    m_leist.set_hidden(kLeistArt, true);
+    m_leist.set_visible(kLeistArt, false);
     // The panels of the modes; without their layouts the head stays alone.
     if (auto bau = assets::load_gad(game, "BAU.GAD")) {
         m_build = std::make_unique<BuildPanel>(std::move(bau).value(), ui::build_menu(), own);
@@ -418,7 +418,7 @@ Hud::Hud(SDL_Renderer* renderer, const assets::GameDirectory& game, const assets
     }
     if (auto tutor = assets::load_gad(game, "TUTOR.GAD")) {
         m_tutor.emplace(std::move(tutor).value(), 1.0);
-        m_tutor->set_hidden(kTutorArt, true);
+        m_tutor->set_visible(kTutorArt, false);
         // The History Edition's TOOLS.INC puts five sprites more before it (GFXKAMPF).
         m_gfx_tutor = m_tutor->layout().constant("GFXTUTOR").value_or(m_gfx_tutor);
         // The gadgets at the window's right end (the scroll arrows) move with it on wide screens.
@@ -2730,7 +2730,7 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
     for (std::size_t i = 0; i < kEvents; ++i) {
         const auto id = kFirstEvent + static_cast<std::int32_t>(i);
         if (i >= m_events.size()) {
-            m_leist.set_hidden(id, true);
+            m_leist.set_visible(id, false);
             continue;
         }
         const Event& e = m_events[i];
@@ -2746,7 +2746,7 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
         } else {
             m_leist.set_graphic(id, kGfxLeiste + 1 + 0x28 + type * 2, 1);
         }
-        m_leist.set_hidden(id, false);
+        m_leist.set_visible(id, true);
         if (m_leist.hovered() == id && !e.text.empty()) {
             status = e.text;
         } else if (m_leist.hovered() == id && def != nullptr && def->meldung && *def->meldung < m_meldung.size()) {
