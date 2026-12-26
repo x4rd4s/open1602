@@ -3616,6 +3616,19 @@ std::optional<BuildOrder> plant_fields_order(const World& world, const assets::B
         return std::nullopt;  // a pasture's key clears its trees instead (pasture_clearing)
     }
     const bool clears_forest = farm->raw_ware != ware::kTree;
+    // Trees grow on every tile, as when they are planted by hand (plan_build).
+    const assets::BuildingType* ripe_crop = ripe_record(buildings, *crop);
+    const bool grows_anywhere = ripe_crop == nullptr || withered_record(buildings, *ripe_crop) == nullptr;
+    // A withered field the farm's crop would grow on now. Not another crop's that comes back by
+    // itself once the drought is over.
+    const auto dead_field = [&](const assets::BuildingType& b, std::int32_t x, std::int32_t y) {
+        const assets::BuildingType* ripe = ripe_of_withered(buildings, b);
+        if (ripe == nullptr || (!grows_anywhere && !tile_fertile(world, buildings, island, farm->raw_ware, x, y))) {
+            return false;
+        }
+        return ripe->ware == farm->raw_ware || world.islands()[island].drought.strength == 0 ||
+               !tile_fertile_at(world, buildings, island, ripe->ware, x, y, 0);
+    };
     struct Spot {
         std::int32_t d = 0;
         std::int32_t x = 0;
@@ -3623,12 +3636,12 @@ std::optional<BuildOrder> plant_fields_order(const World& world, const assets::B
     };
     std::vector<Spot> spots;
     for_catchment(map, *farm, cell, origin, [&](std::int32_t x, std::int32_t y, std::int32_t d) {
-        // Open ground, and forest cleared for a crop; a woodcutter keeps the trees that stand.
-        // Roads, meadows, the fields of other farms and buildings stay as they are.
+        // Open ground, withered fields, and forest cleared for a crop; a woodcutter keeps the trees
+        // that stand. Roads, meadows, the fields of other farms and buildings stay as they are.
         const MapCell& c = map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
         const assets::BuildingType* b = c.empty() ? nullptr : buildings.by_sprite(c.sprite);
         const bool forest = b != nullptr && b->kind == kind::kForest && crop_ware(buildings, *b) == ware::kTree;
-        if (b == nullptr || (b->kind != kind::kGround && (!forest || !clears_forest))) {
+        if (b == nullptr || (b->kind != kind::kGround && (!forest || !clears_forest) && !dead_field(*b, x, y))) {
             return;
         }
         spots.push_back(Spot{d, x, y});
