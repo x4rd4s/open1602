@@ -334,7 +334,10 @@ void Engine::plan_strategy(AiPlayer& p) {
         st.stances[bi] = s;
         // An angry rival, or one at war with it, that is stronger and near is a threat; a peace
         // can end, but arming against every stronger neighbour at peace would set off a race.
-        threat = threat || ((s == stance::kHostile || rel.peace == Treaty::None) && near && theirs > own);
+        // One that ended its alliance with it lately may be about to attack.
+        threat =
+            threat || ((s == stance::kHostile || rel.peace == Treaty::None || d.bound_by_word(b, p.player, now_ms())) &&
+                       near && theirs > own);
         pressing = pressing || s == stance::kPressure;
     }
 
@@ -751,7 +754,7 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
         if (pl == nullptr || (pl->role == PlayerRole::Human && level == 0)) {
             continue;
         }
-        if (st.stances[bi] != stance::kPressure) {
+        if (st.stances[bi] != stance::kPressure || m_world.diplomacy().war_barred(p.player, b, now_ms())) {
             continue;
         }
         const std::uint64_t ratio = std::uint64_t{own} * 1000U / std::max<std::uint32_t>(1, view(p).threat(b));
@@ -1006,8 +1009,8 @@ bool Engine::surprise_target(const AiPlayer& p, PlayerId b) const {
            (pl->role == PlayerRole::Computer ||
             (pl->role == PlayerRole::Human &&
              (difficulty() != 0 || d.relation(p.player, b).peace != Treaty::Signed))) &&
-           m_world.behaviour(*pl) == FactionBehaviour::Settlers && !d.allied(p.player, b) && !appeased_by(p, b) &&
-           d.mood(m_world, p.player, b, 0, now_ms(), false) < kAggressorWarMood;
+           m_world.behaviour(*pl) == FactionBehaviour::Settlers && !d.war_barred(p.player, b, now_ms()) &&
+           !appeased_by(p, b) && d.mood(m_world, p.player, b, 0, now_ms(), false) < kAggressorWarMood;
 }
 
 bool Engine::aggressor_solvent(const AiPlayer& p) const {
@@ -1362,9 +1365,12 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
                 }
                 break;
             case Treaty::Received:
-                if (std::ranges::any_of(st.help_asks, [&](const auto& h) {
-                        return h.first % kHelpKey == b && d.allied(p.player, static_cast<PlayerId>(h.first / kHelpKey));
-                    })) {
+                if (d.word_broken(b, now)) {
+                    refuse(b, AllianceRefusal::Word);
+                } else if (std::ranges::any_of(st.help_asks, [&](const auto& h) {
+                               return h.first % kHelpKey == b &&
+                                      d.allied(p.player, static_cast<PlayerId>(h.first / kHelpKey));
+                           })) {
                     refuse(b, AllianceRefusal::Enemy);
                 } else if (allies >= kMaxAllies) {
                     refuse(b, AllianceRefusal::Allies);
@@ -1381,7 +1387,8 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
                 break;
             case Treaty::None:
                 if (allies < kMaxAllies && stance_of(p, b) == stance::kPartner && unpaid >= kAllianceMood &&
-                    rel.trust >= wanted && rel.peace == Treaty::Signed && st.war_target != b && !withdrawn(b)) {
+                    rel.trust >= wanted && !d.word_broken(b, now) && rel.peace == Treaty::Signed &&
+                    st.war_target != b && !withdrawn(b)) {
                     log(p, "offers an alliance to player %u (mood %d)", b, unpaid);
                     order(b, DiplomacyOrder::Kind::Alliance, Treaty::Offered, kNoPlayer);
                 }
@@ -1413,8 +1420,8 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
                     continue;
                 }
             }
-            if (st.war_target == kNoPlayer && !broke && !resting && !d.allied(p.player, x) && !appeased_by(p, x) &&
-                d.relation(p.player, x).peace != Treaty::None && asked(a, x) && war_supplied(p)) {
+            if (st.war_target == kNoPlayer && !broke && !resting && !d.war_barred(p.player, x, now) &&
+                !appeased_by(p, x) && d.relation(p.player, x).peace != Treaty::None && asked(a, x) && war_supplied(p)) {
                 log(p, "joins its ally %u in the war on player %u", a, x);
                 start_war(p, x);
             }

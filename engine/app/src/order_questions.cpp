@@ -65,6 +65,14 @@ const sim::City* kontor_city(const sim::World& world, const assets::BuildingTabl
     return nullptr;
 }
 
+/// The question `key` before a war of `by` on `other`, with a warning when that war breaks one's word.
+static std::string war_question(const sim::World& world, const char* key, sim::PlayerId by, const sim::Player& on,
+                                sim::PlayerId other) {
+    std::string question = ui::tr(key, {player_name(on)});
+    return world.diplomacy().bound_by_word(by, other, world.time_ms()) ? ui::tr("dialog.war_breaks_word", {question})
+                                                                       : question;
+}
+
 std::optional<std::string> order_question(const sim::World& world, const assets::BuildingTable& buildings,
                                           const assets::FigureTable& figures, sim::PlayerId local,
                                           const sim::Command& command) {
@@ -96,8 +104,9 @@ std::optional<std::string> order_question(const sim::World& world, const assets:
         const sim::Diplomacy& d = world.diplomacy();
         const sim::Player* p = world.player(o->partner);
         if (p != nullptr && o->player < d.size() && o->partner < d.size() &&
-            d.relation(o->player, o->partner).peace == sim::Treaty::Signed) {
-            return ui::tr("dialog.break_peace", {player_name(*p)});
+            d.relation(o->player, o->partner).peace == sim::Treaty::Signed &&
+            !d.war_barred(o->player, o->partner, world.time_ms())) {
+            return war_question(world, "dialog.break_peace", o->player, *p, o->partner);
         }
     }
     sim::Target target;
@@ -118,10 +127,11 @@ std::optional<std::string> order_question(const sim::World& world, const assets:
     const sim::Player* p = world.player(other);
     const sim::Diplomacy& d = world.diplomacy();
     if (p == nullptr || other == local || world.behaviour(*p) == sim::FactionBehaviour::Trader || local >= d.size() ||
-        other >= d.size() || d.relation(local, other).peace != sim::Treaty::Signed) {
+        other >= d.size() || d.relation(local, other).peace != sim::Treaty::Signed ||
+        d.war_barred(local, other, world.time_ms())) {
         return std::nullopt;
     }
-    return ui::tr("dialog.declare_war", {player_name(*p)});
+    return war_question(world, "dialog.declare_war", local, *p, other);
 }
 
 }  // namespace o1602::app

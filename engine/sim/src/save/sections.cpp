@@ -325,7 +325,7 @@ constexpr std::uint16_t max_version(std::uint32_t id) noexcept {
         return kWideScores;
     }
     if (id == kDiplomacy) {
-        return kDiplomacyTrust;
+        return kDiplomacyTruce;
     }
     if (id == kRules || id == kScenarioRules) {
         return kRulesMoreKontors;

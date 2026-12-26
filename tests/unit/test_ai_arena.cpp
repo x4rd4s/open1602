@@ -780,11 +780,13 @@ TEST_CASE("ai arena: an improved computer takes a trusted trader's alliance offe
         std::uint32_t trade;
         std::uint32_t tribute;
         std::optional<sim::AllianceRefusal> refusal;
+        bool word_broken = false;
     };
     using sim::AllianceRefusal;
     for (const Case& c :
          {Case{0, 20'000, 20'000, AllianceRefusal::Trust}, Case{sim::kTrustMax, 0, 20'000, AllianceRefusal::Gold},
-          Case{sim::kTrustMax, 0, 0, AllianceRefusal::Mood}, Case{sim::kTrustMax, 20'000, 0, {}}}) {
+          Case{sim::kTrustMax, 0, 0, AllianceRefusal::Mood}, Case{sim::kTrustMax, 20'000, 0, {}},
+          Case{sim::kTrustMax, 20'000, 0, AllianceRefusal::Word, true}}) {
         Arena a;
         a.world.player(kFirst)->role = sim::PlayerRole::Human;
         sim::Simulation s(a.world, a.buildings, a.figures);
@@ -794,6 +796,7 @@ TEST_CASE("ai arena: an improved computer takes a trusted trader's alliance offe
         r.trust = c.trust;
         r.trade_mood = c.trade;
         r.tribute = c.tribute;
+        d.set_word_broken_ms(kFirst, c.word_broken ? a.world.time_ms() : 0);
         const std::uint64_t before = d.notices().total();
         using Order = sim::DiplomacyOrder;
         REQUIRE(s.execute(Order{kFirst, kSecond, Order::Kind::Alliance, sim::Treaty::Offered}).accepted);
@@ -811,6 +814,37 @@ TEST_CASE("ai arena: an improved computer takes a trusted trader's alliance offe
             CHECK(d.relation(kSecond, kFirst).alliance == sim::Treaty::None);
         }
     }
+}
+
+TEST_CASE("ai arena: a ship ordered to attack an ally is refused, after the truce it is war") {
+    Arena a;
+    a.world.player(kFirst)->role = sim::PlayerRole::Human;
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    sim::Diplomacy& d = a.world.diplomacy();
+    const auto of = [&](sim::PlayerId owner) {
+        for (const sim::Ship& ship : a.world.ships()) {
+            if (ship.owner == owner) {
+                return ship.id;
+            }
+        }
+        return std::uint32_t{0};
+    };
+    sim::ShipOrder attack;
+    attack.player = kFirst;
+    attack.ship = of(kFirst);
+    attack.target = sim::Target::other_ship(of(kSecond));
+    attack.attack = true;
+    REQUIRE(d.set_alliance(a.world, kFirst, kSecond, sim::Treaty::Offered, a.world.time_ms()));
+    REQUIRE(d.set_alliance(a.world, kSecond, kFirst, sim::Treaty::Signed, a.world.time_ms()));
+    CHECK(!s.execute(attack).accepted);
+    CHECK(d.allied(kFirst, kSecond));
+    REQUIRE(d.set_alliance(a.world, kFirst, kSecond, sim::Treaty::None, a.world.time_ms()));
+    CHECK(!s.execute(attack).accepted);
+    CHECK(!d.hostile(kFirst, kSecond));
+    a.world.set_time_ms(a.world.time_ms() + sim::kTruceMs + 1);
+    CHECK(s.execute(attack).accepted);
+    CHECK(d.hostile(kFirst, kSecond));
+    CHECK(d.word_broken(kFirst, a.world.time_ms()));
 }
 
 TEST_CASE("ai arena: an improved computer's alliance offer stands through a dip in the mood, not a fall") {

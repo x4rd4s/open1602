@@ -155,6 +155,8 @@ public:
     /// is `self`, nobody or the free trader; pending peace offers end too. Returns whether the
     /// relation changed.
     bool declare_war_by_attack(PlayerId self, const Target& target);
+    /// Whether `self` cannot attack `target` now: its owner is an ally or in truce with `self` (Open1602).
+    [[nodiscard]] bool war_barred(PlayerId self, const Target& target) const;
     bool command(const SoldierCommand& command);
     bool castle(const CastleOrder& order);
     /// Sets the soldiers of `order`'s ship down at landing_cell(); a tree there falls into `construction`.
