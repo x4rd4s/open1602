@@ -665,14 +665,15 @@ bool Engine::accepts(const State& state) const {
             }
         }
         const Strategy& st = p.strategy;
+        const auto bad_ask = [&](const auto& h) {
+            return h.first / kHelpKey >= seen.size() || h.first % kHelpKey >= seen.size();
+        };
         if (st.character > character::kCount || st.goal > goal::kLand || st.stances.size() > seen.size() ||
             std::any_of(st.stances.begin(), st.stances.end(), [](std::uint8_t x) { return x > stance::kHostile; }) ||
             (st.war_target != kNoPlayer && (st.war_target >= seen.size() || st.war_target == p.player)) ||
             st.appeased.size() > seen.size() ||
             std::ranges::any_of(st.appeased, [&](PlayerId x) { return x >= seen.size() || x == p.player; }) ||
-            std::ranges::any_of(st.help_asks, [&](const auto& h) {
-                return h.first / kHelpKey >= seen.size() || h.first % kHelpKey >= seen.size();
-            })) {
+            std::ranges::any_of(st.help_asks, bad_ask) || std::ranges::any_of(st.asks_made, bad_ask)) {
             return false;
         }
     }
@@ -1543,6 +1544,9 @@ std::uint16_t ComputerPlayers::state_version() const noexcept {
     // Without public buildings of a kind of their own past the 19th bit the state fits version 5, and
     // a game writes the bytes it wrote before.
     constexpr std::uint64_t kNarrow = 0xFFFFFFFFU;
+    if (std::ranges::any_of(m_state->players, [](const auto& p) { return !p.strategy.asks_made.empty(); })) {
+        return static_cast<std::uint16_t>(ai::kStateWithAsksMade);
+    }
     for (const ai::AiPlayer& p : m_state->players) {
         if (std::ranges::any_of(p.plans, [](const ai::CityPlan& c) {
                 return c.post_cursor > std::numeric_limits<std::uint8_t>::max();

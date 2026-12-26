@@ -39,6 +39,9 @@ constexpr std::int32_t kAllianceEndMood = -10;
 constexpr std::uint32_t kMaxAllies = 2;
 constexpr std::uint64_t kHelpMs = 1'800'000;
 constexpr std::uint64_t kOfferPauseMs = 3'600'000;
+// An ally that joins the war within kHelpMs earns trust, another loses it.
+constexpr std::int32_t kHelpedTrust = 20;
+constexpr std::int32_t kIgnoredTrust = -15;
 constexpr std::uint64_t kGoalHoldMs = 600'000;  // a goal holds ten minutes, unless debt or a threat end it
 // Deeper in debt than kRestructureMoney, a city that saves kRestructureSaving a minute or more is
 // given up, a quarter of an hour after the last.
@@ -1315,6 +1318,22 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
         return std::ranges::any_of(st.help_asks,
                                    [&](const auto& h) { return h.first == std::uint32_t{a} * kHelpKey + x; });
     };
+    // Its own asks: not to be held against an ally that cannot declare that war, or once peace is offered.
+    std::erase_if(st.asks_made, [&](const auto& ask) {
+        const auto ally = static_cast<PlayerId>(ask.first / kHelpKey);
+        const auto enemy = static_cast<PlayerId>(ask.first % kHelpKey);
+        const bool helped = d.relation(ally, enemy).peace == Treaty::None;
+        if (!d.allied(p.player, ally) || d.war_barred(ally, enemy, now) ||
+            (!helped && d.relation(p.player, enemy).peace != Treaty::None)) {
+            return true;
+        }
+        if (!helped && now < ask.second + kHelpMs) {
+            return false;
+        }
+        log(p, "its ally %u %s against player %u", ally, helped ? "helps" : "does not help", enemy);
+        m_world.diplomacy().change_trust(p.player, ally, helped ? kHelpedTrust : kIgnoredTrust);
+        return true;
+    });
     std::erase_if(st.offers_withdrawn, [&](const auto& w) { return w.second + kOfferPauseMs <= now; });
     const auto withdrawn = [&](PlayerId b) {
         return std::ranges::any_of(st.offers_withdrawn, [&](const auto& w) { return w.first == b; });
@@ -1350,7 +1369,7 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
         const std::int32_t unpaid = d.mood(m_world, p.player, b, 0, now, true, false);
         switch (rel.alliance) {
             case Treaty::Signed:
-                if (mood < kAllianceEndMood || st.war_target == b) {
+                if (mood < kAllianceEndMood || st.war_target == b || rel.trust < wanted / 2) {
                     log(p, "ends the alliance with player %u (mood %d, damage %u, tribute %u, events %s)", b, mood,
                         rel.damage, rel.tribute, event_text(p.player, b).c_str());
                     order(b, DiplomacyOrder::Kind::Alliance, Treaty::None, kNoPlayer);
@@ -1409,6 +1428,7 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
             if (declared_on(p.player, x, every_ms)) {
                 log(p, "asks its ally %u for help against player %u", a, x);
                 order(a, DiplomacyOrder::Kind::AskHelp, Treaty::None, x);
+                st.asks_made.emplace_back(std::uint32_t{a} * kHelpKey + x, now);
             }
             // Its ally was attacked within the last half hour: it joins that war, unless it rests
             // after a war of its own (as before a war plan).

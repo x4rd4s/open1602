@@ -926,6 +926,55 @@ TEST_CASE("ai arena: an improved computer remembers an ally's ask for help throu
     }
 }
 
+TEST_CASE("ai arena: an ally that answers an improved computer's ask for help gains its trust, another loses it") {
+    // The enemy's offer of peace ends the matter, but help given before it counts.
+    for (const auto& [helps, peace] : {std::pair{false, false}, {true, false}, {false, true}, {true, true}}) {
+        Arena a;
+        // The first is a person, the enemy a third settler without a city.
+        a.world.player(kFirst)->role = sim::PlayerRole::Human;
+        auto players = a.world.players();
+        players.emplace_back();
+        a.world.set_players(players);
+        const auto enemy = static_cast<sim::PlayerId>(players.size() - 1);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::Diplomacy& d = a.world.diplomacy();
+        run(s, 60'000);
+        REQUIRE(d.set_alliance(a.world, kFirst, kSecond, sim::Treaty::Offered, a.world.time_ms()));
+        REQUIRE(d.set_alliance(a.world, kSecond, kFirst, sim::Treaty::Signed, a.world.time_ms()));
+        const std::uint32_t wanted = sim::alliance_trust(a.world);
+        d.relation(kSecond, kFirst).trust = wanted;
+        REQUIRE(d.set_peace(a.world, enemy, kSecond, sim::Treaty::None, a.world.time_ms()));
+        run(s, 60'000);
+        CHECK(s.computers().state_version() == 26);  // it asked and waits
+        const std::vector<std::uint8_t> bytes = saved(s.computers());
+        annokit::core::ByteReader in(bytes);
+        sim::ComputerPlayers computers(s);
+        REQUIRE(computers.load(in, 26).ok());
+        CHECK(saved(computers) == bytes);
+        CHECK(d.relation(kSecond, kFirst).trust == wanted);
+        if (helps) {
+            REQUIRE(d.set_peace(a.world, kFirst, enemy, sim::Treaty::None, a.world.time_ms()));
+        }
+        if (peace) {
+            REQUIRE(d.set_peace(a.world, enemy, kSecond, sim::Treaty::Offered, a.world.time_ms()));
+        }
+        for (int minute = 0; minute < 31; ++minute) {
+            if (!peace) {  // the war goes on
+                d.relation(kSecond, enemy).peace = sim::Treaty::None;
+                d.relation(enemy, kSecond).peace = sim::Treaty::None;
+            }
+            run(s, 60'000);
+        }
+        CHECK(s.computers().state_version() < 26);
+        if (helps) {
+            CHECK(d.relation(kSecond, kFirst).trust == wanted + 20 * sim::kTrustPoint);
+            CHECK(d.allied(kFirst, kSecond));
+        } else {
+            CHECK((d.relation(kSecond, kFirst).trust < wanted) == !peace);
+        }
+    }
+}
+
 TEST_CASE("ai arena: a measurement's delay of the first steps changes only when it is set") {
     // o1602-tool bench --ai-phase (tools/measure): runs of one world that differ by chance alone.
     const auto after = [](std::uint32_t delay) {

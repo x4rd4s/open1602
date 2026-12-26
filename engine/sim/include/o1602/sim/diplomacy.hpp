@@ -212,6 +212,8 @@ public:
     /// Open1602, every 5 seconds: the computers trust the settlers a little more whom they are at
     /// peace and have lately traded with.
     void grow_trust(const World& world) noexcept;
+    /// Open1602: a trusts b `points` more, or less if negative.
+    void change_trust(PlayerId a, PlayerId b, std::int32_t points) noexcept;
 
     [[nodiscard]] std::vector<DiplomacyNotice> take_notices() { return m_notices.take(); }
     /// The messages not taken yet (for the scripts: EventBuffer::since()).

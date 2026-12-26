@@ -526,6 +526,12 @@ void Diplomacy::grow_trust(const World& world) noexcept {
     }
 }
 
+void Diplomacy::change_trust(PlayerId a, PlayerId b, std::int32_t points) noexcept {
+    std::uint32_t& trust = relation(a, b).trust;
+    const std::int64_t changed = std::int64_t{trust} + std::int64_t{points} * kTrustPoint;
+    trust = static_cast<std::uint32_t>(std::clamp<std::int64_t>(changed, 0, kTrustMax));
+}
+
 std::uint32_t alliance_trust(const World& world) noexcept {
     const Balance& balance = world.balance();
     return std::min(
