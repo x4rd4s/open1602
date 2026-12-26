@@ -143,6 +143,11 @@ bool BuildPanel::moving() const noexcept {
     return c != nullptr && c->demolish && m_tool == Tool::Move;
 }
 
+bool BuildPanel::pipette() const noexcept {
+    const ui::BuildCategory* c = m_menu->category(m_category);
+    return c != nullptr && c->demolish && m_tool == Tool::Pipette;
+}
+
 void BuildPanel::show_tool(Tool tool) {
     for (const ui::BuildCategory& c : m_menu->categories) {
         if (c.demolish) {
@@ -175,8 +180,9 @@ ui::BuildCategory BuildPanel::tools_category(std::int32_t button) const {
     tools.rows.push_back({demolish, tool(Tool::Copy, "open1602:copy", "build.tool.copy"),
                           tool(Tool::Blueprint, "open1602:blueprint", "build.tool.blueprint"),
                           tool(Tool::Move, "open1602:move", "build.tool.move")});
-    // A row holds four icons: the templates above the tools.
-    tools.rows.push_back({tool(Tool::Templates, "open1602:templates", "build.tool.templates")});
+    // A row holds four icons: the templates and the pipette above the tools.
+    tools.rows.push_back({tool(Tool::Templates, "open1602:templates", "build.tool.templates"),
+                          tool(Tool::Pipette, "open1602:pipette", "build.tool.pipette")});
     return tools;
 }
 
@@ -208,6 +214,9 @@ BuildPanel::Action BuildPanel::shown_action(const Available& available) {
     }
     if (moving()) {
         return Action{Action::Kind::Move, 0, 0};
+    }
+    if (pipette()) {
+        return Action{Action::Kind::Pipette, 0, 0};
     }
     if (const auto id = current(available)) {
         return Action{Action::Kind::Pick, *id, 0};
@@ -401,9 +410,10 @@ std::optional<BuildPanel::Action> BuildPanel::mouse(std::int32_t x, std::int32_t
                         action = Action{Action::Kind::Templates, 0, 0};
                     } else if (tool && (static_cast<Tool>(*tool) != Tool::Move || m_moving)) {
                         m_tool = static_cast<Tool>(*tool);
-                        const auto kind = m_tool == Tool::Copy   ? Action::Kind::Copy
-                                          : m_tool == Tool::Move ? Action::Kind::Move
-                                                                 : Action::Kind::Demolish;
+                        const auto kind = m_tool == Tool::Copy      ? Action::Kind::Copy
+                                          : m_tool == Tool::Move    ? Action::Kind::Move
+                                          : m_tool == Tool::Pipette ? Action::Kind::Pipette
+                                                                    : Action::Kind::Demolish;
                         action = Action{kind, 0, 0};
                     }
                 } else if (c != nullptr) {

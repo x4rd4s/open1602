@@ -304,6 +304,10 @@ public:
     [[nodiscard]] bool right_stroke() const noexcept { return m_right_stroke; }
     /// Island tile under the mouse, nullopt over the sea and where the player has not explored the map.
     [[nodiscard]] std::optional<BuildTool::Spot> spot_at_mouse() const;
+    /// What the pipette takes at `spot`, as the player can order it (a grown house as the first
+    /// house, a road crossing as a road, a ripe field sown); in the fog of war the building the
+    /// player last saw there. nullptr if there is nothing to build.
+    [[nodiscard]] const assets::BuildingType* pipette_at(const BuildTool::Spot& spot) const;
     /// The ship or land unit under the mouse, as a click would pick it.
     [[nodiscard]] std::optional<ui::UnitRef> unit_at_mouse() const;
     [[nodiscard]] double mouse_x() const noexcept { return m_mouse_x; }
@@ -345,6 +349,8 @@ private:
     bool open_blueprint_at_mouse();
     /// G: closes the local player's gates to foreign soldiers, or opens them again.
     void toggle_gates();
+    /// The pipette: the building at `spot` becomes the order; nothing changes if there is none.
+    void pick_building(const BuildTool::Spot& spot);
     /// Closes the open pop-up of a build category, else lays the building in hand away (the
     /// original's right click). False if there was neither.
     bool cancel_build_step();

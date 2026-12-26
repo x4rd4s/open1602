@@ -1172,27 +1172,8 @@ void MapInput::run_action(const ui::KeyBinding& b) {
             m_tool.rotate(-1);
             break;
         case KeyAction::PickBuilding:
-            // The pipette: the building under the mouse becomes the order, as the player can order
-            // it (a grown house as the first house, a road crossing as a road, a ripe field sown).
             if (const auto spot = spot_at_mouse()) {
-                // In the fog of war the one the player last saw there.
-                const sim::MapCell* seen = simulation().vision().remembered(world(), local(), spot->island,
-                                                                            static_cast<std::uint32_t>(spot->x),
-                                                                            static_cast<std::uint32_t>(spot->y));
-                const auto at = sim::building_at(world(), m_buildings, spot->island, {spot->x, spot->y});
-                const assets::BuildingType* type = seen != nullptr ? m_buildings.by_sprite(seen->sprite)
-                                                   : at            ? at->type
-                                                                   : nullptr;
-                if (const assets::BuildingType* pick = type != nullptr ? m_tool.orderable(*type) : nullptr) {
-                    if (m_hud) {
-                        (void)m_hud->show_in_build_menu(pick->id);  // the panel shows what is in hand
-                    }
-                    set_mode(Hud::kModeBuild);
-                    if (m_tool.select(pick->id)) {
-                        m_tool.set_mode(BuildTool::Mode::Build);
-                        drop_units();
-                    }
-                }
+                pick_building(*spot);
             }
             break;
         case KeyAction::DemolishTool:
@@ -1757,6 +1738,8 @@ void MapInput::handle_event(const SDL_Event& event) {
                     // The copy tool's drag ends: the piece goes into the hand (nothing if it
                     // holds nothing of the player's own).
                     (void)m_tool.take_layout(world(), local(), *spot);
+                } else if (spot && m_tool.mode() == BuildTool::Mode::Pipette) {
+                    pick_building(*spot);
                 } else if (spot && m_tool.move_selecting()) {
                     // The move tool picks up the building clicked (nothing if it may not move).
                     (void)m_tool.take_move(world(), m_buildings, local(), *spot);
@@ -2087,6 +2070,29 @@ void MapInput::drop_units() {
     if (!m_units.empty()) {
         m_units.clear();
         selection_changed(false);
+    }
+}
+
+const assets::BuildingType* MapInput::pipette_at(const BuildTool::Spot& spot) const {
+    const sim::MapCell* seen = simulation().vision().remembered(
+        world(), local(), spot.island, static_cast<std::uint32_t>(spot.x), static_cast<std::uint32_t>(spot.y));
+    const auto at = sim::building_at(world(), m_buildings, spot.island, {spot.x, spot.y});
+    const assets::BuildingType* type = seen != nullptr ? m_buildings.by_sprite(seen->sprite) : at ? at->type : nullptr;
+    return type != nullptr ? m_tool.orderable(*type) : nullptr;
+}
+
+void MapInput::pick_building(const BuildTool::Spot& spot) {
+    const assets::BuildingType* pick = pipette_at(spot);
+    if (pick == nullptr) {
+        return;
+    }
+    if (m_hud) {
+        (void)m_hud->show_in_build_menu(pick->id);  // the panel shows what is in hand
+    }
+    set_mode(Hud::kModeBuild);
+    if (m_tool.select(pick->id)) {
+        m_tool.set_mode(BuildTool::Mode::Build);
+        drop_units();
     }
 }
 

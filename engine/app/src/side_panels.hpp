@@ -31,7 +31,18 @@ class BuildPanel {
 public:
     /// What a click asks for.
     struct Action {
-        enum class Kind : std::uint8_t { Pick, Demolish, Rotate, OrientToRoad, Copy, Blueprint, Move, Templates, Off };
+        enum class Kind : std::uint8_t {
+            Pick,
+            Demolish,
+            Rotate,
+            OrientToRoad,
+            Copy,
+            Blueprint,
+            Move,
+            Templates,
+            Pipette,
+            Off
+        };
         Kind kind = Kind::Pick;
         std::uint32_t building = 0;  ///< Pick: HAUS Id (Off: nothing of the category available)
         int step = 0;                ///< Rotate: -1 left, +1 right; OrientToRoad: 1 on, 0 off
@@ -99,7 +110,8 @@ public:
     /// building (or the copy tool) in hand.
     /// Move is offered only where the game's settings allow it (set_moving). Templates picks the
     /// copy tool and opens the list of the player's templates (Action::Kind::Templates).
-    enum class Tool : std::uint8_t { Demolish, Copy, Blueprint, Move, Templates };
+    /// Pipette takes the building clicked on the map in hand, as its key does. In the pop-up's order.
+    enum class Tool : std::uint8_t { Demolish, Copy, Blueprint, Move, Templates, Pipette };
     /// Shows the tools' category with `tool` picked: a key started the tool (Delete, Ctrl+C).
     void show_tool(Tool tool);
     /// The tools' pop-up as a category of the menu: icons "open1602:<tool>", names in the
@@ -110,6 +122,8 @@ public:
     void set_moving(bool allowed) noexcept { m_moving = allowed; }
     /// The tools' category is open with the move tool picked (Open1602).
     [[nodiscard]] bool moving() const noexcept;
+    /// The tools' category is open with the pipette picked (Open1602).
+    [[nodiscard]] bool pipette() const noexcept;
     /// Blueprint mode is on: the title says that what is placed becomes a blueprint.
     void set_blueprint(bool on) noexcept { m_blueprint = on; }
     /// Shows a building's category with it picked (a plantation's field).

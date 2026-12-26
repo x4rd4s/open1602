@@ -73,6 +73,7 @@ public:
             Move,          ///< build mode, the move tool (Open1602)
             Blueprint,     ///< blueprint mode on or off (Open1602)
             Templates,     ///< build mode, the copy tool, and the templates' list (Open1602)
+            Pipette,       ///< build mode, the pipette (Open1602)
             TurnBuilding,  ///< the building to place by `step` quarters
             ToolOff,       ///< another mode: no building tool
             OrientToRoad,  ///< buildings with a door turn to the road (`step` 1) or not (0)

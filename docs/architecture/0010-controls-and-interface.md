@@ -131,6 +131,9 @@ more. Each template is a small text file in the folder "templates" of the user's
 players can pass them on; they are never part of a savegame or a multiplayer game. Buildings the
 game does not know (a mod not loaded) are left out when a template is taken.
 
+The sixth entry, beside the templates in the row above the tools, is the pipette of the key C: the
+building under the mouse is tinted, and a click on it puts it in hand to be built again.
+
 **Settings dialogs** (start dialog of a game, window „Einstellungen“)
 
 | Key | Function |

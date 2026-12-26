@@ -684,6 +684,9 @@ std::optional<sim::MoveOrder> BuildTool::move_order(sim::PlayerId player, const 
 }
 
 std::string BuildTool::describe() const {
+    if (m_mode == Mode::Pipette) {
+        return "pipette (click a building)";
+    }
     if (m_mode == Mode::Move) {
         return m_move ? "move (building " + std::to_string(m_move->type != nullptr ? m_move->type->id : 0) +
                             " in hand, rotation " + std::to_string(m_rotation) + ")"

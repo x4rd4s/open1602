@@ -14,6 +14,8 @@
 // The move tool (Open1602, as in later Anno games; sim::Rules::moving) picks up one building of the
 // player with a click; it then hangs at the mouse by its middle, turns with the building keys and
 // goes where the next click puts it (sim::MoveOrder).
+//
+// The pipette (Open1602) waits for a click on a building, which the build tool then holds.
 #pragma once
 
 #include <cstdint>
@@ -37,7 +39,7 @@ namespace o1602::app {
 
 class BuildTool {
 public:
-    enum class Mode : std::uint8_t { Off, Build, Demolish, Copy, Move };
+    enum class Mode : std::uint8_t { Off, Build, Demolish, Copy, Move, Pipette };
 
     explicit BuildTool(const assets::BuildingTable& buildings);
 

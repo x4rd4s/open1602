@@ -413,7 +413,7 @@ TEST_CASE("side panel build menu: the templates are the fifth tool and take the 
     Build b;
     (void)b.press(kDemolishButton);
     REQUIRE(b.panel.popup_open());
-    // The row of one icon has the middle of its picture covered; the full row needs no patch.
+    // The row of two icons has the middle of its picture covered; the full row needs no patch.
     CHECK(!b.panel.popup()->position(ui::kPopupPatch).has_value());
     REQUIRE(b.panel.popup()->position(ui::kPopupPatch + 1).has_value());
     const std::vector<ui::DrawItem> drawn = b.panel.popup()->draw(kNoFonts);
@@ -427,9 +427,27 @@ TEST_CASE("side panel build menu: the templates are the fifth tool and take the 
     CHECK(b.panel.copy());
     const ui::BuildCategory tools = b.panel.tools_category(0);
     REQUIRE(tools.rows.size() == 2);  // four icons a row
-    REQUIRE(tools.rows[1].size() == 1);
+    REQUIRE(tools.rows[1].size() == 2);
     CHECK(tools.rows[1][0].picture == "open1602:templates");
     CHECK(tools.rows[1][0].name == "Templates");
+}
+
+TEST_CASE("side panel build menu: the pipette is the sixth tool and gives way to the building it takes") {
+    Build b;
+    (void)b.press(kDemolishButton);
+    REQUIRE(b.panel.popup_open());
+    const auto a = b.release_on(5);
+    REQUIRE(a.has_value());
+    CHECK(a->kind == BuildPanel::Action::Kind::Pipette);
+    CHECK(!b.panel.popup_open());
+    CHECK(b.panel.pipette());
+    CHECK(!b.panel.demolish());
+    b.refresh();
+    CHECK(shows(b.panel.panel(), "Pipette"));
+    CHECK(b.panel.tools_category(0).rows[1][1].picture == "open1602:pipette");
+    REQUIRE(b.panel.show(kSmith));  // the building clicked on the map
+    CHECK(!b.panel.pipette());
+    CHECK(b.panel.current(b.available) == kSmith);
 }
 
 TEST_CASE("side panel build menu: demolish, rotate and orient to the road") {

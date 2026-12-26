@@ -2044,6 +2044,11 @@ void MapViewer::render() {
                 }
             }
         }
+        if (m_tool.mode() == BuildTool::Mode::Pipette) {
+            if (const auto spot = m_input->spot_at_mouse()) {
+                preview_pipette(*spot);
+            }
+        }
         if (m_tool.mode() == BuildTool::Mode::Move) {
             if (const auto spot = m_input->spot_at_mouse()) {
                 preview_move(*spot, [&](std::uint16_t island, std::uint32_t x, std::uint32_t y) {
@@ -3263,6 +3268,10 @@ void MapViewer::apply_hud(const Hud::Action& action) {
             break;
         case Hud::Action::Kind::Move:
             m_tool.set_mode(BuildTool::Mode::Move);
+            m_input->drop_units();
+            break;
+        case Hud::Action::Kind::Pipette:
+            m_tool.set_mode(BuildTool::Mode::Pipette);
             m_input->drop_units();
             break;
         case Hud::Action::Kind::Templates:
@@ -5155,6 +5164,28 @@ std::size_t MapViewer::humans() const {
         n += p.role == sim::PlayerRole::Human && p.status != sim::PlayerStatus::Absent ? 1U : 0U;
     }
     return n;
+}
+
+void MapViewer::preview_pipette(const BuildTool::Spot& spot) {
+    const sim::World& world = m_state->world;
+    const auto at = sim::building_at(world, m_buildings, spot.island, {spot.x, spot.y});
+    // Not in the fog of war: the footprint would tell what stands there now.
+    if (at && m_input->pipette_at(spot) != nullptr &&
+        m_state->simulation.vision().remembered(world, m_local_player, spot.island, static_cast<std::uint32_t>(spot.x),
+                                                static_cast<std::uint32_t>(spot.y)) == nullptr) {
+        for (std::uint32_t j = 0; j < at->height; ++j) {
+            for (std::uint32_t i = 0; i < at->width; ++i) {
+                render::TileMark mark{
+                    spot.island, static_cast<std::uint16_t>(at->origin.x + static_cast<std::int32_t>(i)),
+                    static_cast<std::uint16_t>(at->origin.y + static_cast<std::int32_t>(j)), kCopyMark};
+                mark.on_top = true;
+                m_tile_marks.push_back(mark);
+            }
+        }
+    }
+    if (m_tool_status.empty()) {
+        m_tool_status = ui::tr("build.pipette.select");
+    }
 }
 
 void MapViewer::preview_move(const BuildTool::Spot& spot,

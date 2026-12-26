@@ -349,6 +349,8 @@ private:
     /// The window of the templates: what was asked in it, saved, renamed, deleted or taken into
     /// the copy tool's hand.
     void update_template_window();
+    /// The pipette: tints the building a click at `spot` would take.
+    void preview_pipette(const BuildTool::Spot& spot);
     /// The move tool at `spot`: the building it would pick up, or the one in hand drawn where it
     /// would go and taken off its old place, with the status line. Every tile changed in the map
     /// goes to `keep` first, which puts it back after drawing.

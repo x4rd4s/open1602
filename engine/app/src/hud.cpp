@@ -894,6 +894,9 @@ std::optional<Hud::Action> Hud::build_action(const BuildPanel::Action& a) {
         case BuildPanel::Action::Kind::Templates:
             r = Action{Action::Kind::Templates};
             break;
+        case BuildPanel::Action::Kind::Pipette:
+            r = Action{Action::Kind::Pipette};
+            break;
         case BuildPanel::Action::Kind::Off:
             r = Action{Action::Kind::ToolOff};
             break;
