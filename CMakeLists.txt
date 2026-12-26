@@ -16,6 +16,14 @@ if(CMAKE_HOST_WIN32 AND DEFINED ENV{VSCMD_ARG_TGT_ARCH}
         "only. Open the \"x64 Native Tools Command Prompt for VS 2026\" instead.")
 endif()
 
+# Without a build type CMake would build unoptimised and say nothing. Set before project(), which
+# picks Debug by itself for MSVC with Ninja.
+get_property(_o1602_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(NOT _o1602_multi_config AND NOT CMAKE_BUILD_TYPE AND NOT DEFINED ENV{CMAKE_BUILD_TYPE})
+    message(STATUS "Open1602: no build type given, using Release")
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type (Debug, Release, RelWithDebInfo, MinSizeRel)" FORCE)
+endif()
+
 project(Open1602
     VERSION 0.9.7
     DESCRIPTION "Open-source engine reimplementation for Anno 1602"
