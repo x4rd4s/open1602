@@ -620,12 +620,12 @@ TEST_CASE("side panel player status: the list buttons, the rating and the goods 
 TEST_CASE("info panel: the crate \"Warenbilanz\" stands between the ships and diplomacy and leaves them their clicks") {
     // The three list buttons where INFO.GAD has them.
     const assets::GadgetLayout gad = assets::parse_gad(
-        "GFXINFO = 500\nGFXSTADT = 400\nObjekt: GADGET\n"
+        "GFXINFO = 500\nGFXSHIP = 400\nObjekt: GADGET\n"
         "  @Nummer: 0\n  Id: 57031\n  Kind: 2\n  Gfxnr: 3\n  Pos: 175, 674\n  Size: 67, 85\n"
         "  @Nummer: 1\n  Id: 57032\n  Kind: 2\n  Gfxnr: 4\n  Pos: 99, 675\n  Size: 67, 66\n"
         "  @Nummer: 2\n  Id: 57033\n  Kind: 2\n  Gfxnr: 5\n  Pos: 30, 681\n  Size: 63, 61\nEndObj\n");
     InfoPanel panel{gad, nullptr};
-    CHECK(draws_sprite(panel.panel(), 403));  // the crate
+    CHECK(draws_sprite(panel.panel(), 416));  // the crate
     CHECK(draws_sprite(panel.panel(), 503));  // its question mark
     const auto click = [&](std::int32_t x) {
         (void)panel.mouse(x, 710, true);
