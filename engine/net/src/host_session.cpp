@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <algorithm>
 #include <chrono>
+#include <exception>
 #include <limits>
+#include <new>
 #include <random>
 #include <utility>
 
@@ -943,7 +945,13 @@ void HostSession::broadcast_frames() {
 void HostSession::start_packing() {
     // Written once for all computers it is due to now, on the game thread: the game as it is after
     // m_frames frames. Only the packing, which reads nothing but these bytes, goes to a worker.
-    auto sections = sim::encode_game(m_simulation->world(), *m_buildings, m_simulation);
+    annokit::core::Result<annokit::core::Bytes> sections =
+        annokit::core::make_error(annokit::core::ErrorCode::PlatformError, "not enough memory for the savegame");
+    try {
+        sections = sim::encode_game(m_simulation->world(), *m_buildings, m_simulation);
+    } catch (const std::bad_alloc&) {  // NOLINT(bugprone-empty-catch)
+        // As a game that cannot be written: the host plays on.
+    }
     for (const auto& p : m_peers) {
         if (!p->game_due) {
             continue;
@@ -966,9 +974,21 @@ void HostSession::start_packing() {
     if (!sections) {
         return;
     }
-    m_packing =
-        Packing{std::async(std::launch::async, [bytes = std::move(sections).value()] { return sim::pack_game(bytes); }),
-                m_frames, m_simulation->speed(), m_simulation->paused()};
+    try {
+        m_packing = Packing{
+            std::async(std::launch::async, [bytes = std::move(sections).value()] { return sim::pack_game(bytes); }),
+            m_frames, m_simulation->speed(), m_simulation->paused()};
+    } catch (const std::exception&) {  // no thread or no memory
+        refuse_packed();
+    }
+}
+
+void HostSession::refuse_packed() {
+    for (const auto& p : m_peers) {
+        if (std::exchange(p->packing, false)) {
+            drop(*p, RefuseReason::Closed);
+        }
+    }
 }
 
 void HostSession::deliver_packed(std::uint32_t real_ms) {
@@ -981,18 +1001,20 @@ void HostSession::deliver_packed(std::uint32_t real_ms) {
     } else if (m_packing->file.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
         return;
     }
-    auto file = m_packing->file.get();
-    const Packing packing = {{}, m_packing->frame, m_packing->speed, m_packing->paused, 0};
+    Packing packing = std::move(*m_packing);
     m_packing.reset();
-    if (!file || file->size() > kMaxSnapshotBytes) {
-        for (const auto& p : m_peers) {
-            if (std::exchange(p->packing, false)) {
-                drop(*p, RefuseReason::Closed);
-            }
+    try {
+        auto file = packing.file.get();
+        if (file && file->size() <= kMaxSnapshotBytes) {
+            m_game = encode(Snapshot{0, packing.frame, packing.speed, packing.paused, std::move(file).value()});
         }
+    } catch (const std::exception&) {  // NOLINT(bugprone-empty-catch)
+        // No memory for the packed game: those waiting for it cannot come in, the others play on.
+    }
+    if (!m_game) {
+        refuse_packed();
         return;
     }
-    m_game = encode(Snapshot{0, packing.frame, packing.speed, packing.paused, std::move(file).value()});
     for (const auto& p : m_peers) {
         if (std::exchange(p->packing, false) && !p->gone) {
             send_game(*p, packing.frame);

@@ -131,6 +131,7 @@ public:
     void clean_up();
 
 private:
+    void start(bool install);
     void run(bool install);
     void finish(Phase phase, Problem problem = Problem::None);
     void set(const std::function<void(Status&)>& change);

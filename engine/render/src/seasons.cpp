@@ -6,6 +6,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -951,6 +952,15 @@ bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) cons
             m_picture_done.wait(lock);
         }
         m_making[p] = 1;
+        // Also when there is no memory for the picture: the threads waiting for it try themselves.
+        const auto done = [&](std::uint8_t* making) {
+            if (!lock.owns_lock()) {
+                lock.lock();
+            }
+            *making = 0;
+            m_picture_done.notify_all();
+        };
+        const std::unique_ptr<std::uint8_t, decltype(done)> made_or_failed(&m_making[p], done);
         lock.unlock();
         std::vector<std::vector<std::uint8_t>> made = snow_picture(p);
         lock.lock();
@@ -964,8 +974,6 @@ bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) cons
                 m_made[sprite] = std::move(made[k]);
             }
         }
-        m_making[p] = 0;
-        m_picture_done.notify_all();
         return found;
     }
     if (!m_source.pixels(i, rgba)) {

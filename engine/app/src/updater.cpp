@@ -2,6 +2,8 @@
 #include "updater.hpp"
 
 #include <cstdio>
+#include <exception>
+#include <system_error>
 #include <utility>
 
 #include "annokit/core/data_file.hpp"
@@ -143,7 +145,7 @@ void Updater::check(bool background) {
         s.phase = Phase::Checking;
         s.background = background;
     });
-    m_worker = std::thread([this] { run(false); });
+    start(false);
 }
 
 void Updater::install() {
@@ -161,7 +163,7 @@ void Updater::install() {
         s.done = 0;
         s.total = 0;
     });
-    m_worker = std::thread([this] { run(true); });
+    start(true);
 }
 
 void Updater::cancel() {
@@ -192,6 +194,25 @@ annokit::core::Status Updater::restore_previous() {
 void Updater::clean_up() {
     if (m_config.target.kind == UpdateTarget::Kind::Package) {
         annokit::update::clean_up(m_config.target.installation);
+    }
+}
+
+void Updater::start(bool install) {
+    // No memory for a package or no thread: the update fails, the game goes on.
+    const auto failed = [this, install](const std::exception& e) {
+        std::fprintf(stderr, "update: %s\n", e.what());
+        finish(Phase::Failed, install ? Problem::InstallFailed : Problem::Offline);
+    };
+    try {
+        m_worker = std::thread([this, install, failed] {
+            try {
+                run(install);
+            } catch (const std::exception& e) {
+                failed(e);
+            }
+        });
+    } catch (const std::system_error& e) {
+        failed(e);
     }
 }
 

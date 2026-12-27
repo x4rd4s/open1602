@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <new>
 #include <string>
 #include <thread>
 #include <vector>
@@ -214,6 +215,13 @@ TEST_CASE("updater: the check believes only update information signed with the r
         Updater updater(config(http));
         updater.check(false);
         CHECK(settle(updater).problem == Updater::Problem::NoRelease);
+    }
+    {  // No memory: the check fails, the game goes on.
+        Updater::Config c = config(server(package));
+        c.client = []() -> annokit::core::Result<std::unique_ptr<update::HttpClient>> { throw std::bad_alloc(); };
+        Updater updater(std::move(c));
+        updater.check(false);
+        CHECK(settle(updater).phase == Updater::Phase::Failed);
     }
     {  // No connection.
         auto http = std::make_shared<FakeHttp>();

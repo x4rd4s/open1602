@@ -429,6 +429,8 @@ private:
     /// Sends a game packed by now to those it was packed for; after `real_ms` more of packing in
     /// all than SessionConfig::pack_wait_ms it waits for it.
     void deliver_packed(std::uint32_t real_ms);
+    /// The game being packed cannot be had: those waiting for it are refused.
+    void refuse_packed();
     void send_game(Peer& peer, std::uint64_t frame);
     void broadcast_frames();
     void forget_frames();

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "map_picture.hpp"
 
+#include <exception>
+#include <string>
 #include <utility>
 
 namespace o1602::app {
@@ -48,11 +50,16 @@ MapPicture::MapPicture(const Source& source, const render::MapPicturePlan& plan,
 annokit::core::Result<std::unique_ptr<MapPicture>> MapPicture::take(const Source& source,
                                                                     const render::MapPicturePlan& plan,
                                                                     SDL_Renderer* renderer, std::int32_t max_side) {
-    auto picture = render::SdlPicture::start(renderer, plan.width, plan.height, plan.shrink, max_side);
-    if (!picture) {
-        return picture.error();
+    try {
+        auto picture = render::SdlPicture::start(renderer, plan.width, plan.height, plan.shrink, max_side);
+        if (!picture) {
+            return picture.error();
+        }
+        return std::unique_ptr<MapPicture>(new MapPicture(source, plan, std::move(picture).value()));
+    } catch (const std::exception& e) {  // the copy of a large world may find no memory
+        return annokit::core::make_error(annokit::core::ErrorCode::PlatformError,
+                                         std::string("the picture could not be made: ") + e.what());
     }
-    return std::unique_ptr<MapPicture>(new MapPicture(source, plan, std::move(picture).value()));
 }
 
 annokit::core::Result<bool> MapPicture::draw_until(std::chrono::steady_clock::time_point deadline) {

@@ -6,9 +6,11 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <exception>
 #include <filesystem>
 #include <mutex>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <tuple>
 #include <type_traits>
@@ -165,21 +167,30 @@ bool VideoPlayer::start(std::uint16_t number, bool loop, std::uint8_t tracks) {
     // Reading 48 MB and decoding the sound stood the frames still for over 100 ms (FB-14). The
     // thread has its own copies; a stopped load ends unseen. The frames are read from the file as
     // they are shown, only the sound is decoded whole.
-    std::thread([state, file = *path, tracks] {
+    const auto load = [state, file = *path, tracks] {
         std::optional<Clip> video;
         std::vector<std::shared_ptr<const annokit::audio::Pcm>> sound;
         std::string error;
-        if (auto opened = open_clip(file, tracks, sound); !opened) {
-            error = opened.error().message;
-        } else {
-            video.emplace(std::move(*opened));
+        try {
+            if (auto opened = open_clip(file, tracks, sound); !opened) {
+                error = opened.error().message;
+            } else {
+                video.emplace(std::move(*opened));
+            }
+        } catch (const std::exception& e) {  // no memory for the sound: the video is passed over
+            error = e.what();
         }
         const std::lock_guard lock(state->mutex);
         state->video = std::move(video);
         state->audio = std::move(sound);
         state->error = std::move(error);
         state->done = true;
-    }).detach();
+    };
+    try {
+        std::thread(load).detach();
+    } catch (const std::system_error&) {
+        load();  // no thread to be had
+    }
     m_loading = std::move(state);
     m_number = number;
     m_loop = loop;

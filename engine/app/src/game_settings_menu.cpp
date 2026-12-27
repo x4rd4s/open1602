@@ -5,10 +5,12 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <exception>
 #include <random>
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 #include "o1602/ui/localization.hpp"
 
@@ -187,8 +189,15 @@ void GameSettingsMenu::wait_preview() {
 }
 
 void GameSettingsMenu::update_preview() {
+    const annokit::core::Error preview_failed =
+        annokit::core::make_error(annokit::core::ErrorCode::PlatformError, "not enough memory for the preview");
     if (m_pending.valid() && m_pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-        auto made = m_pending.get();
+        annokit::core::Result<sim::WorldPreview> made = preview_failed;
+        try {
+            made = m_pending.get();
+        } catch (const std::exception&) {  // NOLINT(bugprone-empty-catch)
+            // No memory for a world this large: the menu says so, and the settings can be changed.
+        }
         if (made) {
             m_preview = std::move(made).value();
             m_preview_error.clear();
@@ -218,7 +227,12 @@ void GameSettingsMenu::update_preview() {
     }
     m_preview_key = key;
     m_stop = std::make_shared<std::atomic<bool>>(false);
-    m_pending = std::async(std::launch::async, m_maker, m_setup, m_level, m_stop);
+    try {
+        m_pending = std::async(std::launch::async, m_maker, m_setup, m_level, m_stop);
+    } catch (const std::system_error&) {  // no thread
+        m_preview.reset();
+        m_preview_error = preview_failed.message;
+    }
 }
 
 void GameSettingsMenu::picture(const sim::WorldPreview& p) {

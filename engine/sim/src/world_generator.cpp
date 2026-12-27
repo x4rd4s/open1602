@@ -22,6 +22,7 @@
 #include "o1602/sim/island_map.hpp"
 #include "o1602/sim/island_shapes.hpp"
 #include "o1602/sim/island_templates.hpp"
+#include "o1602/sim/parallel.hpp"
 #include "o1602/sim/pathfinding.hpp"
 #include "o1602/sim/volcanoes.hpp"
 
@@ -718,14 +719,7 @@ void Generator::make_own_shapes(std::vector<Slot>& slots) const {
     constexpr unsigned kMostThreads = 8;
     const unsigned threads = static_cast<unsigned>(
         std::min<std::size_t>(std::clamp(std::thread::hardware_concurrency(), 1U, kMostThreads), work.size()));
-    std::vector<std::thread> helpers;
-    for (unsigned t = 1; t < threads; ++t) {
-        helpers.emplace_back(make);
-    }
-    make();
-    for (std::thread& t : helpers) {
-        t.join();
-    }
+    run_parallel(threads, make);
 }
 
 void Generator::give_own_shape(Slot& slot) {

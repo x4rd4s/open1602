@@ -137,9 +137,14 @@ annokit::core::Status SdlPicture::end() {
     }
     const std::size_t pitch = static_cast<std::size_t>(m_width) * 4;
     std::uint8_t* to = m_pixels.data() + static_cast<std::size_t>(m_y) * pitch + static_cast<std::size_t>(m_x) * 4;
-    m_work = std::async(std::launch::async,
-                        [read = std::move(read), w = part.width / m_shrink, h = part.height / m_shrink,
-                         shrink = m_shrink, to, pitch] { return put_part(read, w, h, shrink, to, pitch); });
+    try {
+        m_work = std::async(std::launch::async,
+                            [read = std::move(read), w = part.width / m_shrink, h = part.height / m_shrink,
+                             shrink = m_shrink, to, pitch] { return put_part(read, w, h, shrink, to, pitch); });
+    } catch (const std::exception& e) {  // no thread or no memory
+        return annokit::core::make_error(annokit::core::ErrorCode::PlatformError,
+                                         std::string("the picture could not be made: ") + e.what());
+    }
     skip();
     return annokit::core::Ok{};
 }

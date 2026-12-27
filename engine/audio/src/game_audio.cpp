@@ -6,8 +6,10 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <exception>
 #include <filesystem>
 #include <iterator>
+#include <system_error>
 #include <thread>
 
 #include "annokit/core/file.hpp"
@@ -618,7 +620,11 @@ void Music::start(const std::string& title) {
     std::packaged_task<annokit::core::Result<annokit::audio::Pcm>()> task(
         [file = *path] { return SoundBank::decode_file(file); });
     m_loading = Loading{title, task.get_future()};
-    std::thread(std::move(task)).detach();
+    try {
+        std::thread(std::move(task)).detach();
+    } catch (const std::system_error&) {
+        // No thread to be had: the future says so (take_loaded).
+    }
 }
 
 void Music::take_loaded(bool wait) {
@@ -630,7 +636,13 @@ void Music::take_loaded(bool wait) {
     }
     Loading loading = std::move(*m_loading);
     m_loading.reset();
-    auto pcm = loading.pcm.get();
+    annokit::core::Result<annokit::audio::Pcm> pcm =
+        annokit::core::make_error(annokit::core::ErrorCode::PlatformError, loading.title + ": not enough memory");
+    try {
+        pcm = loading.pcm.get();
+    } catch (const std::exception&) {
+        // As a file that cannot be played.
+    }
     if (!pcm) {
         std::fprintf(stderr, "music: %s; the track is passed over from now on\n", pcm.error().message.c_str());
         m_broken.insert(loading.title);

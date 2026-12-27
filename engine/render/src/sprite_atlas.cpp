@@ -8,6 +8,8 @@
 #include <thread>
 #include <tuple>
 
+#include "o1602/sim/parallel.hpp"
+
 namespace o1602::render {
 
 using annokit::core::ErrorCode;
@@ -280,14 +282,7 @@ annokit::core::Result<SpriteAtlas> SpriteAtlas::build(std::span<const SpriteSour
                     !atlas.m_palettes.empty() && to_indices(colour_index[0], decoded[j], pixels, indices[j]) ? 2 : 1;
             }
         };
-        std::vector<std::thread> threads;
-        for (unsigned t = 1; t < std::min<std::size_t>(workers, count); ++t) {
-            threads.emplace_back(work);
-        }
-        work();
-        for (std::thread& t : threads) {
-            t.join();
-        }
+        sim::run_parallel(std::min<std::size_t>(workers, count), work);
     };
 
     std::size_t batch_first = 0;

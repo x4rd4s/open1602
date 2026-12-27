@@ -15,6 +15,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <new>
 #include <optional>
 #include <random>
 #include <span>
@@ -1375,8 +1376,16 @@ void MapViewer::autosave_if_due() {
     // and writing the file read nothing of the game and run on a thread of their own.
     const auto started = std::chrono::steady_clock::now();
     const auto target = prepare_save(slot_file(save_folder(), kLastGameSlot));
-    auto sections = target ? sim::encode_game(m_state->world, m_buildings, &m_state->simulation)
-                           : annokit::core::Result<annokit::core::Bytes>(target.error());
+    annokit::core::Result<annokit::core::Bytes> sections =
+        target ? annokit::core::make_error(annokit::core::ErrorCode::PlatformError, "not enough memory")
+               : target.error();
+    try {
+        if (target) {
+            sections = sim::encode_game(m_state->world, m_buildings, &m_state->simulation);
+        }
+    } catch (const std::bad_alloc&) {  // NOLINT(bugprone-empty-catch)
+        // The game goes on without this autosave.
+    }
     if (!sections) {
         std::fprintf(stderr, "autosave: %s\n", sections.error().message.c_str());
         return;
@@ -1387,14 +1396,19 @@ void MapViewer::autosave_if_due() {
     job.started = started;
     job.capture_us = static_cast<std::uint64_t>(
         std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count());
-    job.written = std::async(std::launch::async,
-                             [file = *target, bytes = std::move(sections).value()]() -> annokit::core::Status {
-                                 auto packed = sim::pack_game(bytes, sim::SaveOptions{.compress = true, .fast = true});
-                                 if (!packed) {
-                                     return packed.error();
-                                 }
-                                 return write_save_file(file, *packed);
-                             });
+    try {
+        job.written = std::async(
+            std::launch::async, [file = *target, bytes = std::move(sections).value()]() -> annokit::core::Status {
+                auto packed = sim::pack_game(bytes, sim::SaveOptions{.compress = true, .fast = true});
+                if (!packed) {
+                    return packed.error();
+                }
+                return write_save_file(file, *packed);
+            });
+    } catch (const std::system_error& e) {  // no thread
+        std::fprintf(stderr, "autosave: %s\n", e.what());
+        return;
+    }
     m_autosave_job = std::move(job);
 }
 
@@ -5169,15 +5183,19 @@ void MapViewer::draw_map_picture(bool wait) {
     const std::filesystem::path path = next_screenshot_path("map");
     // shortcut: the encoder holds the picture unpacked and packed at once, about 1 GB for the largest
     // for some seconds; a PNG writer that works row by row if that is too much somewhere.
-    m_map_picture_job =
-        MapPictureJob{std::async(std::launch::async,
-                                 [path, width = static_cast<std::uint32_t>(plan.width),
-                                  height = static_cast<std::uint32_t>(plan.height), rgba = std::move(pixels).value()] {
-                                     std::error_code ec;
-                                     std::filesystem::create_directories(path.parent_path(), ec);
-                                     return annokit::core::write_png_rgba(path, width, height, rgba);
-                                 }),
-                      annokit::core::path_to_utf8(path.filename())};
+    try {
+        m_map_picture_job = MapPictureJob{
+            std::async(std::launch::async,
+                       [path, width = static_cast<std::uint32_t>(plan.width),
+                        height = static_cast<std::uint32_t>(plan.height), rgba = std::move(pixels).value()] {
+                           std::error_code ec;
+                           std::filesystem::create_directories(path.parent_path(), ec);
+                           return annokit::core::write_png_rgba(path, width, height, rgba);
+                       }),
+            annokit::core::path_to_utf8(path.filename())};
+    } catch (const std::system_error& e) {  // no thread
+        map_picture_failed(annokit::core::make_error(annokit::core::ErrorCode::PlatformError, e.what()));
+    }
 }
 
 void MapViewer::give_up_map_picture() {

@@ -3,7 +3,9 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdlib>
+#include <new>
 #include <span>
 #include <string>
 #include <vector>
@@ -13,6 +15,7 @@
 #include "o1602/assets/building_table.hpp"
 #include "o1602/assets/cod.hpp"
 #include "o1602/render/seasons.hpp"
+#include "o1602/render/sprite_atlas.hpp"
 
 using namespace o1602;
 
@@ -1118,4 +1121,40 @@ TEST_CASE("seasons: drawn snow lies where it is drawn, bare stays as in summer, 
         CHECK(at(40, 56).b > 140);        // the shaded grass
         CHECK(at(50, 56).b > 180);        // the grass beside it
     }
+}
+
+TEST_CASE("seasons: no memory for a building's picture ends neither the program nor the next try") {
+    class Short final : public render::SpriteSource {  // the first look at a picture fails
+    public:
+        mutable std::atomic<bool> fails{true};
+        [[nodiscard]] std::uint32_t count() const override { return 200; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override { width = height = 8; }
+        bool pixels(std::uint32_t, std::vector<std::uint8_t>& rgba) const override {
+            if (fails.exchange(false)) {
+                throw std::bad_alloc();
+            }
+            rgba.assign(std::size_t{8} * 8 * 4, 255);
+            return true;
+        }
+    };
+    const Short source;
+    const auto throws = [&](const auto& work) {
+        source.fails = true;
+        try {
+            work();
+        } catch (const std::bad_alloc&) {
+            return true;
+        }
+        return false;
+    };
+    const render::SeasonSource winter(source, render::Season::Winter, std::vector<bool>(200), {}, {}, 0, {}, {}, {},
+                                      {{.sprites = {{0, 0, 0}, {1, 1, 0}}}});
+    std::vector<std::uint8_t> rgba;
+    CHECK(throws([&] { (void)winter.pixels(0, rgba); }));
+    CHECK(winter.pixels(0, rgba));  // no longer waits for the try that failed
+
+    // The same on the threads of an atlas.
+    const render::SpriteSource* const sources[] = {&source};
+    CHECK(throws([&] { (void)render::SpriteAtlas::build(sources, 256); }));
+    CHECK(render::SpriteAtlas::build(sources, 256));
 }
