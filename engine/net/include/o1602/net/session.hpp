@@ -83,6 +83,9 @@ struct SessionConfig {
     /// behind the host at normal speed (30 s), as many times more at a higher speed, instead of
     /// running them all.
     std::uint32_t resync_behind = 600;
+    /// ... but not while it catches up: only after this long in which it did not come a tenth
+    /// nearer, each further time twice as long.
+    std::uint32_t catch_up_ms = 5'000;
     /// Commands one player may give per frame; more wait for the next frames, and beyond a few
     /// frames' worth they are dropped (a flood would stall everyone).
     std::uint32_t max_commands_per_frame = 256;
@@ -471,6 +474,8 @@ private:
     [[nodiscard]] bool seat_taken(Seat seat) const;
     /// A person's slot was left: the computer takes it over after a while (m_vacant).
     void vacate(Seat seat);
+    /// Begins or ends the lagging of a computer (Peer::lagging), measuring anew whether it catches up.
+    void set_lagging(Peer& peer, bool lagging) const;
     void take_over_vacant(std::uint32_t real_ms);
     [[nodiscard]] std::uint64_t slowest() const;
     /// Frames the host may be ahead of a computer at the current speed.

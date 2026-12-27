@@ -83,6 +83,9 @@ struct HostSession::Peer {
     std::uint64_t frames = 0;  ///< run, as last reported
     bool lagging = false;
     std::uint32_t stalls = 0;         ///< times the others stopped waiting for it
+    std::uint64_t behind = 0;         ///< frames behind when it last gained on the host, while lagging
+    std::uint32_t behind_ms = 0;      ///< since then
+    std::uint32_t reloads = 0;        ///< games sent for lagging since it last kept up
     std::uint64_t token = 0;          ///< to come back to its slot (0: it watches)
     std::uint64_t owner = 0;          ///< player_verifier of its player ID (0: none)
     std::uint32_t chat_lines = 0;     ///< in the current second
@@ -518,10 +521,11 @@ void HostSession::hello(Peer& peer, const Hello& m) {
         drop(peer, RefuseReason::Password);
         return;
     }
-    if (auto missing = assets::missing_packages(packages(), m.packages); !missing.empty()) {
+    std::vector<assets::ContentPackage> missing = assets::missing_packages(packages(), m.packages);
+    if (!missing.empty()) {
         // Sent only to a computer with the password, and only once its person agreed to them.
         const std::uint64_t bytes = share_bytes(missing);
-        if (!m.fetch_packages || bytes == 0 || !send_packages(peer, missing)) {
+        if (!m.fetch_packages || bytes == 0) {
             drop(peer, RefuseReason::Packages, std::move(missing), bytes);
             return;
         }
@@ -597,6 +601,10 @@ void HostSession::hello(Peer& peer, const Hello& m) {
                                        [&](const auto& p) { return p.get() != &peer && !p->gone && p->welcomed; });
     if (static_cast<std::uint64_t>(members) >= kMaxMembers) {
         drop(peer, RefuseReason::Full);  // the roster would not decode any more (LC-1)
+        return;
+    }
+    if (!missing.empty() && !send_packages(peer, missing)) {  // only now: hundreds of MB, maybe
+        drop(peer, RefuseReason::Packages, std::move(missing));
         return;
     }
     peer.welcomed = true;
@@ -677,10 +685,11 @@ void HostSession::progress(Peer& peer, const Progress& m) {
         peer.state = Peer::State::Playing;
         peer.loaded = 100;
         // Far behind after loading: it catches up without the others waiting for it.
-        peer.lagging = m_frames > peer.frames + ahead_frames();
+        set_lagging(peer, m_frames > peer.frames + ahead_frames());
         m_roster_changed = true;
     } else if (peer.lagging && m_frames <= peer.frames + ahead_frames()) {
-        peer.lagging = false;
+        set_lagging(peer, false);
+        peer.reloads = 0;
         m_roster_changed = true;
     }
     if (m.hash) {
@@ -900,7 +909,7 @@ void HostSession::watch_stalls(std::uint32_t real_ms, bool stalled) {
         m_held_ms = 0;
         for (const auto& p : m_peers) {
             if (holding(*p)) {
-                p->lagging = true;
+                set_lagging(*p, true);
                 ++p->stalls;
                 m_roster_changed = true;
                 SessionEvent e;
@@ -913,10 +922,28 @@ void HostSession::watch_stalls(std::uint32_t real_ms, bool stalled) {
         }
     }
     for (const auto& p : m_peers) {
-        if (!p->gone && p->lagging && !p->game_due && p->frames + resync_frames() < m_frames) {
-            p->game_due = true;  // quicker to load the game as it is now than to run all those frames
+        if (p->gone || !p->lagging || p->game_due) {
+            continue;
+        }
+        const std::uint64_t behind = m_frames - p->frames;
+        p->behind_ms += real_ms;
+        if (behind * 10 <= p->behind * 9) {
+            p->behind = behind;  // it catches up: loading the game again would only throw it back
+            p->behind_ms = 0;
+        } else if (behind > resync_frames() && p->behind_ms >= std::uint64_t{m_config.catch_up_ms}
+                                                                   << std::min(p->reloads, 6U)) {
+            // Quicker to load the game as it is now than to run all those frames. One that does not
+            // keep up even so gets the next one after twice the time each: every game sent costs all.
+            p->game_due = true;
+            ++p->reloads;
         }
     }
+}
+
+void HostSession::set_lagging(Peer& peer, bool lagging) const {
+    peer.lagging = lagging;
+    peer.behind = m_frames - std::min(m_frames, peer.frames);
+    peer.behind_ms = 0;
 }
 
 void HostSession::broadcast_frames() {
@@ -1066,7 +1093,8 @@ void HostSession::forget_frames() {
 void HostSession::update_lead(std::uint32_t real_ms) {
     std::uint32_t round_trip = 0;
     for (const auto& p : m_peers) {
-        if (!p->gone && p->state != Peer::State::Greeting) {
+        // One that loads or lags runs its frames late anyway, its link full of the game sent.
+        if (!p->gone && p->state == Peer::State::Playing && !p->lagging) {
             round_trip = std::max(round_trip, m_transport->round_trip_ms(p->link));
         }
     }
@@ -1153,14 +1181,8 @@ void HostSession::drop(Peer& peer, std::optional<RefuseReason> tell, std::vector
         if (peer.seat != sim::kNoPlayer) {
             occupy(m_lobby.seats[peer.seat], LobbySeat::Kind::Open);
             m_lobby_changed = true;
-            // A slot the computer held before the player came: the computer goes on with it.
-            // The host gives it in the player's stead (queue() takes orders only from those here).
-            if (std::find(m_computer_held.begin(), m_computer_held.end(), peer.seat) != m_computer_held.end()) {
-                if (started()) {
-                    insert(sim::PlayerControl{peer.seat, true});
-                }
-            } else if (started()) {
-                vacate(peer.seat);                          // a person's own slot: the computer after a while
+            if (started()) {
+                vacate(peer.seat);                          // the computer goes on with it after a while
                 reserve(peer.seat, m_config.take_over_ms);  // and nobody new until then (MS-5)
             }
         }
@@ -1175,7 +1197,9 @@ void HostSession::drop(Peer& peer, std::optional<RefuseReason> tell, std::vector
 }
 
 void HostSession::vacate(Seat seat) {
-    if (m_config.computer_takes_over &&
+    // A slot the computer held before a person came goes back to it whatever the setting.
+    const bool held = std::find(m_computer_held.begin(), m_computer_held.end(), seat) != m_computer_held.end();
+    if ((m_config.computer_takes_over || held) &&
         std::none_of(m_vacant.begin(), m_vacant.end(), [seat](const auto& v) { return v.first == seat; })) {
         m_vacant.emplace_back(seat, 0);
     }

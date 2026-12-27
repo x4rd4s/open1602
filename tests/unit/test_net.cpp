@@ -1159,7 +1159,9 @@ TEST_CASE("net: a computer that asks only to watch gets no slot, even a free one
 
 TEST_CASE("net: without a free slot a computer watches; other data or versions are refused") {
     annokit::net::LoopbackNetwork network(5, 0);
-    Host host(network);
+    net::SessionConfig soon;
+    soon.take_over_ms = 250;
+    Host host(network, soon);
     Computer a(network, "Anna");
     Computer b(network, "Bernd");
     Computer c(network, "Clara");  // the computer's slot: Clara takes it over
@@ -1175,7 +1177,7 @@ TEST_CASE("net: without a free slot a computer watches; other data or versions a
     CHECK(host.game.world->players()[3].name == "Clara");
     CHECK(host.session->roster().size() == 5);
 
-    // Clara leaves: the computer plays her slot again.
+    // Clara leaves: the computer plays her slot again after take_over_ms.
     network.cut(*c.transport);
     run_for(network, host, {&a, &b, &c, &w}, 500);
     CHECK(host.game.world->players()[3].role == sim::PlayerRole::Computer);
@@ -1270,6 +1272,18 @@ TEST_CASE("net: the host sends the packages a computer lacks once it asks for th
     REQUIRE(kept.size() == 1);
     CHECK(kept[0].content() == lighthouse);
     CHECK(unasked.session->end_reason() == net::EndReason::ProtocolError);
+
+    // Back after a broken connection: not sent again.
+    network.cut(*fetches.transport);
+    net::ClientSession back(*fetches.session, [&network] { return network.connect(); });
+    for (int i = 0; i < 100; ++i) {
+        network.advance(kStepMs);
+        host.session->update(kStepMs);
+        back.update(kStepMs);
+    }
+    CHECK(!back.ended());
+    CHECK(std::ranges::none_of(
+        back.take_events(), [](const net::SessionEvent& e) { return e.kind == net::SessionEvent::Kind::PackageKept; }));
 
     // More than the host sends: refused as if it did not share.
     annokit::net::LoopbackNetwork small(5, 0);
@@ -1402,6 +1416,30 @@ TEST_CASE("net: a lagging computer gets the game anew after the same game time a
     run_for(network, host, {&a, &b}, 3000);
     CHECK(b.game.loads == 2);
     CHECK(host.count(net::SessionEvent::Kind::Desync) == 0);
+}
+
+TEST_CASE("net: a computer that catches up, however far behind, does not get the game again and again") {
+    annokit::net::LoopbackNetwork network(20, 0);
+    net::SessionConfig config;
+    config.stall_ms = 1000;
+    config.resync_behind = 20;  // its game is older than that when it has loaded it
+    Host host(network, config);
+    Computer a(network, "Anna", 0, kContent, config);
+    run_for(network, host, {&a}, 5000);
+    Computer b(network, "Bernd", 0, kContent, config);
+    // Bernd's computer stands still while it loads, then runs half as fast again as the game.
+    run_for(network, host, {&a, &b}, 100);
+    run_for(network, host, {&a}, 4000);
+    for (int i = 0; i < 40; ++i) {
+        run_for(network, host, {&a}, 100);
+        run_for(network, host, {&a, &b}, 100);
+    }
+    CHECK(b.game.loads == 1);
+    CHECK(b.session->frames() + 60 > host.session->frames());
+    // One that stops for good after that gets it anew.
+    run_for(network, host, {&a}, 10'000);
+    run_for(network, host, {&a, &b}, 2000);
+    CHECK(b.game.loads == 2);
 }
 
 TEST_CASE("net: a long session keeps its memory and its frames in step") {
@@ -1822,8 +1860,10 @@ TEST_CASE("net: the computer holds an open slot until someone comes, and takes i
     CHECK(host_game.world->player(1)->name == "Anna");
     CHECK(anna->game.world->player(1)->role == sim::PlayerRole::Human);
 
-    anna.reset();  // she leaves: the computer goes on with her slot
+    anna.reset();  // she leaves: the computer goes on with her slot, once she had time to come back
     tick(3000, {});
+    CHECK(host_game.world->player(1)->role == sim::PlayerRole::Human);
+    tick(net::SessionConfig{}.take_over_ms, {});
     CHECK(host_game.world->player(1)->role == sim::PlayerRole::Computer);
     CHECK(host.lobby().seats[1].kind == net::LobbySeat::Kind::Open);
 
@@ -2052,9 +2092,9 @@ TEST_CASE("net: after the host changed, players come back into their slots, newc
     CHECK(d.session->local_seat() == 0);
     CHECK(a.game.world->player(0)->role == sim::PlayerRole::Human);
     CHECK(b.game.world->player(0)->name == "Dora");
-    // ... and Clara's slot, the computer's at the start, goes back to it when she leaves.
+    // ... and Clara's slot, the computer's at the start, goes back to it a while after she leaves.
     c.session.reset();
-    step_moved(next, moved, {&b, &w, &d}, 1000);
+    step_moved(next, moved, {&b, &w, &d}, net::SessionConfig{}.take_over_ms + 1000);
     CHECK(a.game.world->player(3)->role == sim::PlayerRole::Computer);
     CHECK(b.game.world->player(3)->role == sim::PlayerRole::Computer);
     CHECK(moved.fingerprints_matched() == moved.fingerprints_compared());
@@ -2206,7 +2246,9 @@ TEST_CASE("net: rectangles over a whole island take frames, not one long frame (
 
 TEST_CASE("net: an order the others could not read is not sent; a flood is dropped and told (MS-10, MS-17)") {
     annokit::net::LoopbackNetwork network(5, 0);
-    Host host(network);
+    net::SessionConfig soon;
+    soon.take_over_ms = 250;
+    Host host(network, soon);
     Computer a(network, "Anna");
     Computer b(network, "Bernd");
     Computer c(network, "Clara");

@@ -394,6 +394,7 @@ void ClientSession::package_files(PackageFiles& m) {
         end(EndReason::LoadFailed);
         return;
     }
+    m_hello.packages.push_back(whole.package);  // not sent again when it comes back or the host changes
     SessionEvent e;
     e.kind = SessionEvent::Kind::PackageKept;
     e.packages.push_back(whole.package);
