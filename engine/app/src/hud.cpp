@@ -1230,6 +1230,9 @@ bool Hud::covers(std::int32_t x, std::int32_t y) const noexcept {
 void Hud::set_editing(bool on) {
     const bool changed = m_editing != on;
     m_editing = on;
+    if (changed) {
+        m_minimap_sweep = {};
+    }
     if (changed && m_layout_w > 0) {
         (void)layout(m_layout_w, m_layout_h, m_layout_scale);
     }
@@ -2600,19 +2603,26 @@ bool Hud::refresh_minimap_island(const sim::World& world, const assets::Building
                                  std::uint32_t rows) {
     // Only islands change on the map: the sea between them stays as the full build drew it.
     const sim::WorldIsland& is = world.islands()[island];
-    const std::uint32_t x1 = std::min(m_world_w, is.x + is.map.width());
-    const std::uint32_t y1 = std::min({m_world_h, is.y + is.map.height(), is.y + first_row + rows});
+    const auto* vision = minimap_vision();
     bool changed = false;
-    for (std::uint32_t y = is.y + first_row; y < y1; ++y) {
-        for (std::uint32_t x = is.x; x < x1; ++x) {
-            const sim::World::Cell& c = world.cell(x, y);
-            if (c.island != island) {
-                continue;
+    const auto refresh = [&](std::uint32_t left, std::uint32_t top, std::uint32_t right, std::uint32_t bottom) {
+        for (auto y = is.y + top; y < is.y + bottom && y < m_world_h; ++y) {
+            for (auto x = is.x + left; x < is.x + right && x < m_world_w; ++x) {
+                const sim::World::Cell& c = world.cell(x, y);
+                if (c.island != island) {
+                    continue;
+                }
+                const std::array<std::uint8_t, 4> rgb =
+                    minimap_colour(world, buildings, banners, c, m_local, vision, x, y);
+                changed |= m_minimap.set(x, y, rgb);
             }
-            const std::array<std::uint8_t, 4> rgb =
-                minimap_colour(world, buildings, banners, c, m_local, minimap_vision(), x, y);
-            changed |= m_minimap.set(x, y, rgb);
         }
+    };
+    if (m_editing || vision != nullptr) {
+        refresh(0, first_row, is.map.width(), std::min(first_row + rows, is.map.height()));
+    } else {
+        const bool hidden = m_local != sim::kNoPlayer && !is.discovered_by(m_local);
+        m_minimap_sweep.changed_blocks(island, is.map, hidden, first_row, rows, refresh);
     }
     return changed;
 }
@@ -2852,6 +2862,7 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
         m_minimap_sight_revision = seen->sight_revision();
         m_minimap_changed = true;
     } else if (m_minimap_islands > 0) {
+        m_minimap_sweep.update_players(world.players());
         m_minimap_changed |=
             m_minimap_sweep.step(world.islands(), MinimapSweep::kTilesPerFrame,
                                  [&](std::size_t island, std::uint32_t first, std::uint32_t rows) {

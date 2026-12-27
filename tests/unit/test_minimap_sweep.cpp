@@ -63,3 +63,41 @@ TEST_CASE("minimap sweep: each island once per frame, at least one row") {
     // No islands: nothing to do.
     CHECK(step(sweep, {}, 100).empty());
 }
+
+TEST_CASE("minimap sweep: edits, discovery and banner changes invalidate the affected blocks") {
+    app::MinimapSweep sweep;
+    std::vector<sim::Player> players(1);
+    players[0].role = sim::PlayerRole::Human;
+    sweep.update_players(players);
+    sim::IslandMap map(19, 17);
+    const auto tiles = [&](bool hidden, std::uint32_t first, std::uint32_t rows) {
+        std::uint32_t count = 0;
+        sweep.changed_blocks(0, map, hidden, first, rows,
+                             [&](auto x0, auto y0, auto x1, auto y1) { count += (x1 - x0) * (y1 - y0); });
+        return count;
+    };
+    CHECK(tiles(true, 0, 17) == 19 * 17);
+    CHECK(tiles(true, 0, 17) == 0);
+    CHECK(tiles(false, 0, 17) == 19 * 17);
+    sim::MapCell land;
+    land.owner = 0;
+    map.set_ground_cell(18, 16, land);
+    CHECK(tiles(false, 0, 17) == 3);
+    CHECK(tiles(false, 0, 17) == 0);
+
+    // Touch the second half after the first half has already been drawn.
+    map.set_sprite(4, 2, 1);
+    CHECK(tiles(false, 0, 8) == 16 * 8);
+    map.set_sprite(4, 12, 2);
+    CHECK(tiles(false, 8, 9) == 16 * 8);
+    CHECK(tiles(false, 0, 17) == 16 * 16);
+    CHECK(tiles(false, 0, 17) == 0);
+    ++players[0].banner;
+    sweep.update_players(players);
+    CHECK(tiles(false, 0, 17) == 19 * 17);
+    players[0].role = sim::PlayerRole::Neutral;
+    sweep.update_players(players);
+    CHECK(tiles(false, 0, 17) == 19 * 17);
+    sweep.update_players(players);
+    CHECK(tiles(false, 0, 17) == 0);
+}

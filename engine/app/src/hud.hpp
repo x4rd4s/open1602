@@ -200,6 +200,7 @@ public:
     /// How players are shown: coats of arms and message icons in their colours. Kept, not copied.
     void set_banners(const render::BannerTable* banners) noexcept {
         m_banners = banners;
+        m_minimap_sweep = {};
         m_end.set_banners(banners);
     }
     /// The wrecks of sunk ships, whose windows can still be read. Kept, not copied.
