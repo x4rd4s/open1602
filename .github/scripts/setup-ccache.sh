@@ -14,7 +14,7 @@ case "$RUNNER_OS" in
     curl -sSfL --retry 3 -o "$RUNNER_TEMP/ccache.zip" \
       "https://github.com/ccache/ccache/releases/download/v4.14.2/$name.zip"
     echo "6993ce645e53192cec592ee23186200b574ac4c59097ecde8d9cfd681b47ae84 *$RUNNER_TEMP/ccache.zip" | sha256sum -c -
-    unzip -q "$RUNNER_TEMP/ccache.zip" -d "$RUNNER_TEMP"
+    cmake -E chdir "$RUNNER_TEMP" cmake -E tar xf ccache.zip # there is no unzip
     cygpath -w "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
     ;;
 esac
