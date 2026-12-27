@@ -566,6 +566,11 @@ public:
     [[nodiscard]] const std::vector<Player>& players() const noexcept { return m_players; }
     [[nodiscard]] const std::vector<Ship>& ships() const noexcept { return m_ships; }
     [[nodiscard]] std::vector<Ship>& ships() noexcept { return m_ships; }
+    /// Replaces the whole list.
+    void set_ships(std::vector<Ship> ships) {
+        m_ships = std::move(ships);
+        m_ship_index.reset();
+    }
     /// Player of an owner number, nullptr for "nobody" or unknown slots.
     [[nodiscard]] const Player* player(PlayerId owner) const noexcept {
         return owner < m_players.size() ? &m_players[owner] : nullptr;
@@ -699,7 +704,10 @@ public:
     /// Replace whole lists in their order (restoring a saved game, savegame_extension.hpp).
     void set_cities(std::vector<City> cities);
     void set_animals(std::vector<Animal> animals) { m_animals = std::move(animals); }
-    void set_soldiers(std::vector<Soldier> soldiers) { m_soldiers = std::move(soldiers); }
+    void set_soldiers(std::vector<Soldier> soldiers) {
+        m_soldiers = std::move(soldiers);
+        m_soldier_index.reset();
+    }
     void set_houses(std::vector<House> houses);
     /// All slots of the production list, used or free, and the free slots in the order they are
     /// taken again (last first).
@@ -870,6 +878,30 @@ public:
     [[nodiscard]] Random& random(RandomStream stream) noexcept { return m_random[stream]; }
     [[nodiscard]] const Random& random(RandomStream stream) const noexcept { return m_random[stream]; }
     void reseed(std::uint64_t seed) noexcept { m_random.reseed(seed); }
+
+    /// What starting a Simulation on this world changes of it, to put back when it only looked whether
+    /// the saved state can be read (Simulation::state_readable).
+    struct Probed {
+        std::vector<Ship> ships;
+        std::vector<City> cities;
+        RandomStreams random;
+        OriginalBugs original_bugs;
+        bool fertile_fields;
+        bool more_kontors;
+        std::uint32_t cities_per_island;
+    };
+    [[nodiscard]] Probed before_probe() const {
+        return {m_ships, m_cities, m_random, m_original_bugs, m_fertile_fields, m_more_kontors, m_cities_per_island};
+    }
+    void after_probe(Probed before) {
+        set_ships(std::move(before.ships));
+        m_cities = std::move(before.cities);
+        m_random = before.random;
+        m_original_bugs = before.original_bugs;
+        m_fertile_fields = before.fertile_fields;
+        m_more_kontors = before.more_kontors;
+        m_cities_per_island = before.cities_per_island;
+    }
 
     [[nodiscard]] const GrowthState& growth() const noexcept { return m_growth; }
     [[nodiscard]] GrowthState& growth() noexcept { return m_growth; }

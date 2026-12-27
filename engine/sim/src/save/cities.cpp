@@ -169,10 +169,13 @@ void io_productions(A& a, L& list, F& free) {
     a.list(list, 26, [&](auto& p) { io_production(a, p); });
     a.u32s(free);
     if constexpr (A::kReading) {
+        std::vector<bool> seen(list.size());
         for (const std::uint32_t f : free) {
-            if (f >= list.size() || list[f].used) {
-                a.fail();
+            if (f >= list.size() || list[f].used || seen[f]) {
+                a.fail();  // named twice, two new buildings would share the entry
+                return;
             }
+            seen[f] = true;
         }
     }
 }

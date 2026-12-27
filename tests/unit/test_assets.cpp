@@ -459,6 +459,30 @@ TEST_CASE("islands: an island of more than 255 tiles keeps its size, tiles and d
     CHECK(island.layers[0][0].bits == 0xDEADBEEF);
 }
 
+TEST_CASE("islands: a few bytes cannot claim more tiles than a world has (O1602ISL)") {
+    const auto load = [](std::uint16_t side, int count) {
+        std::vector<std::uint8_t> file;
+        for (int i = 0; i < count; ++i) {
+            std::vector<std::uint8_t> header = {static_cast<std::uint8_t>(i), 44, 24, 0};
+            header.resize(116, 0);
+            std::vector<std::uint8_t> large;
+            put_u16(large, side);
+            put_u16(large, side);
+            large.push_back(0);
+            put_chunk(file, "INSEL5", header);
+            put_chunk(file, std::string(assets::kLargeIslandChunk).c_str(), large);
+        }
+        auto chunks = assets::ChunkFile::from_bytes(file);
+        REQUIRE(chunks.ok());
+        return assets::load_islands(*chunks);
+    };
+    CHECK(load(4096, 1).ok());
+    CHECK(!load(65535, 1).ok());
+    CHECK(!load(4097, 1).ok());
+    CHECK(load(2048, 4).ok());
+    CHECK(!load(2048, 5).ok());
+}
+
 TEST_CASE("islands: INSEL5 takes its size class from the width, INSEL4 as stored") {
     const auto size_class = [](const char* chunk, std::uint8_t width, std::uint16_t stored) {
         std::vector<std::uint8_t> header = {1, width, 40, 0};

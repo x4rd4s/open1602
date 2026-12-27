@@ -458,6 +458,19 @@ void advance_volcanoes(World& world, const assets::BuildingTable& buildings, std
     lava.resize(kept);
 }
 
+bool lava_plausible(const LavaLump& p, std::uint64_t time_ms) noexcept {
+    constexpr std::uint64_t kSlackUs = 60'000'000;         // a minute: a leg ends within half a second
+    constexpr std::uint64_t kFlightUs = 600'000'000;       // ten minutes: a throw lands within seconds
+    constexpr std::int64_t kFar = std::int64_t{1} << 40;   // 16 million tiles
+    constexpr std::int64_t kFast = std::int64_t{1} << 28;  // 4096 tiles per second
+    const std::uint64_t now = time_ms * kUsPerMs;
+    const auto near = [&](std::int64_t v) { return v >= -kFar && v <= kFar; };
+    return p.launch_us <= p.leg_start_us && p.leg_start_us <= p.leg_end_us && p.leg_end_us - p.leg_start_us <= kLegUs &&
+           p.leg_end_us - p.launch_us <= kFlightUs && p.leg_end_us + kSlackUs >= now &&
+           p.leg_end_us <= now + kSlackUs && near(p.x) && near(p.y) && near(p.z) && near(p.dx) && near(p.dy) &&
+           near(p.dz) && p.speed >= 0 && p.speed <= kFast && p.heading < 64 && p.tilt < 32;
+}
+
 LavaPoint lava_position(const LavaLump& p, std::uint64_t now_us) noexcept {
     double f = 0.0;
     if (p.leg_end_us > p.leg_start_us && now_us > p.leg_start_us) {

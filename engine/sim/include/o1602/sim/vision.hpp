@@ -127,6 +127,9 @@ public:
     /// Takes the state save() wrote for `world`; unchanged and an error if it does not fit it.
     annokit::core::Status load(annokit::core::ByteReader& in, std::uint16_t version, const World& world,
                                const assets::BuildingTable& buildings);
+    /// Whether load() would take the state.
+    [[nodiscard]] static annokit::core::Status readable(annokit::core::ByteReader& in, std::uint16_t version,
+                                                        const World& world, const assets::BuildingTable& buildings);
 
 private:
     /// One bit per world tile, row by row.
@@ -141,6 +144,10 @@ private:
         std::vector<std::vector<std::uint64_t>> revisions;
         std::vector<bool> known;  ///< by island: known as a whole
     };
+    [[nodiscard]] static annokit::core::Result<std::vector<Layer>> read_layers(annokit::core::ByteReader& in,
+                                                                               std::uint16_t version,
+                                                                               const World& world,
+                                                                               const assets::BuildingTable& buildings);
     static constexpr std::uint32_t kShoreMax = 8;  ///< the widest strip of sea knowing an island reveals
 
     /// Works out shore_island() for every tile of `world` (m_shore); nothing without `buildings`.

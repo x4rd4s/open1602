@@ -635,7 +635,17 @@ bool Engine::accepts(const State& state) const {
     // a list (a negative road segment crashed the first step) or make a computer act twice a tick.
     constexpr std::int32_t kMaxSpan = 1 << 16;  // far beyond any road or distance on a 4096 map
     std::vector<bool> seen(m_world.players().size(), false);
+    // 0 is also the value of what is not set yet, in a world without islands too.
+    const auto known = [&](std::uint16_t island) { return island == 0 || island < m_world.islands().size(); };
+    const auto left_known = [&](const auto& left) { return known(left.first); };
     for (const AiPlayer& p : state.players) {
+        if (!known(p.island) || !known(p.home_island) || !known(p.yard_island) || !known(p.castle_island.value_or(0)) ||
+            !std::ranges::all_of(p.left_islands, left_known) || !std::ranges::all_of(p.strategy.freed_islands, known) ||
+            !known(p.reserved.island) || !std::ranges::all_of(p.plans, known, &CityPlan::island) ||
+            !std::ranges::all_of(p.ships, known, &ShipNote::patrol_island) || p.settle.island < -1 ||
+            p.settle.island > 0xFFFF || !known(static_cast<std::uint16_t>(std::max(p.settle.island, 0)))) {
+            return false;
+        }
         if (p.player >= seen.size() || seen[p.player]) {
             return false;
         }
@@ -653,7 +663,8 @@ bool Engine::accepts(const State& state) const {
         }
         const Search& s = p.search;
         const bool own_public = s.slot > kOwnPublicSlot - kMaxOwnPublic && s.slot <= kOwnPublicSlot;
-        if (s.segment < 0 || (s.slot >= kSlots + m_package_needs.size() && !own_public) || s.remaining < -kMaxSpan ||
+        if (s.segment < 0 || s.phase < 0 || s.phase > kMaxSpan ||
+            (s.slot >= kSlots + m_package_needs.size() && !own_public) || s.remaining < -kMaxSpan ||
             s.remaining > kMaxSpan || s.extra < -kMaxSpan || s.extra > kMaxSpan || s.target_x < -1 ||
             s.target_x > kMaxSpan || s.target_y < -1 || s.target_y > kMaxSpan || s.move_x < -1 || s.move_x > kMaxSpan ||
             s.move_y < -1 || s.move_y > kMaxSpan) {

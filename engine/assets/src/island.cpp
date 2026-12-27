@@ -122,6 +122,8 @@ annokit::core::Result<std::vector<IslandTile>> parse_tiles(std::span<const std::
     return tiles;
 }
 
+constexpr std::uint16_t kMaxLargeSide = 4096;  ///< tiles; as large as the largest world
+
 /// kLargeIslandChunk: the sizes and deposit places the header's bytes cannot hold.
 annokit::core::Status apply_large_island(IslandHeader& h, std::span<const std::uint8_t> data) {
     annokit::core::ByteReader r(data);
@@ -130,6 +132,11 @@ annokit::core::Status apply_large_island(IslandHeader& h, std::span<const std::u
     const auto count = r.u8();
     if (!width || !height || !count) {
         return make_error(ErrorCode::InvalidFormat, "O1602ISL chunk too small");
+    }
+    if (*width > kMaxLargeSide || *height > kMaxLargeSide) {
+        return make_error(ErrorCode::LimitExceeded, "island of " + std::to_string(*width) + " x " +
+                                                        std::to_string(*height) + " tiles, at most " +
+                                                        std::to_string(kMaxLargeSide) + " a side");
     }
     h.width = *width;
     h.height = *height;
@@ -226,6 +233,15 @@ annokit::core::Result<std::vector<Island>> load_islands(const ChunkFile& file) {
             }
             islands.back().layers.push_back(std::move(tiles).value());
         }
+    }
+    // A few bytes claim an island of any size, and each tile of it takes memory: together no more than
+    // the largest world has.
+    std::uint64_t claimed = 0;
+    for (const Island& island : islands) {
+        claimed += std::uint64_t{island.header.width} * island.header.height;
+    }
+    if (claimed > std::uint64_t{kMaxLargeSide} * kMaxLargeSide) {
+        return make_error(ErrorCode::LimitExceeded, "the islands claim more tiles than a world may have");
     }
     return islands;
 }

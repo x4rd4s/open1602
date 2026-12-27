@@ -18,7 +18,7 @@ namespace o1602::sim {
 
 namespace {
 
-annokit::core::Status damaged(const std::string& what) {
+annokit::core::Error damaged(const std::string& what) {
     return annokit::core::make_error(annokit::core::ErrorCode::InvalidFormat, "VISN: " + what);
 }
 
@@ -751,8 +751,9 @@ void Vision::save(annokit::core::ByteWriter& out, const World& world, const asse
     }
 }
 
-annokit::core::Status Vision::load(annokit::core::ByteReader& in, std::uint16_t version, const World& world,
-                                   const assets::BuildingTable& buildings) {
+annokit::core::Result<std::vector<Vision::Layer>> Vision::read_layers(annokit::core::ByteReader& in,
+                                                                      std::uint16_t version, const World& world,
+                                                                      const assets::BuildingTable& buildings) {
     if (version < 1 || version > kStateVersion) {
         return damaged("version " + std::to_string(version));
     }
@@ -825,9 +826,27 @@ annokit::core::Status Vision::load(annokit::core::ByteReader& in, std::uint16_t 
             }
         }
     }
-    m_width = *width;
-    m_height = *height;
-    m_layers = std::move(layers);
+    return layers;
+}
+
+annokit::core::Status Vision::readable(annokit::core::ByteReader& in, std::uint16_t version, const World& world,
+                                       const assets::BuildingTable& buildings) {
+    auto layers = read_layers(in, version, world, buildings);
+    if (!layers) {
+        return layers.error();
+    }
+    return annokit::core::Ok{};
+}
+
+annokit::core::Status Vision::load(annokit::core::ByteReader& in, std::uint16_t version, const World& world,
+                                   const assets::BuildingTable& buildings) {
+    auto layers = read_layers(in, version, world, buildings);
+    if (!layers) {
+        return layers.error();
+    }
+    m_width = world.width();
+    m_height = world.height();
+    m_layers = std::move(layers).value();
     map_shores(world, &buildings);
     if (fog()) {
         // A savegame without remembered tiles (version 1): the discovered islands as they are.

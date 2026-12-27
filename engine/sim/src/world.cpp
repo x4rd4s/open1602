@@ -924,6 +924,11 @@ void load_cities(World& world, const assets::GameState& state, const WarningSink
             warn("warehouse of unknown city " + std::to_string(w.island) + "/" + std::to_string(w.city));
             continue;
         }
+        if (!world.islands()[*island].map.contains(w.x, w.y)) {
+            warn("warehouse of city " + std::to_string(w.island) + "/" + std::to_string(w.city) +
+                 " outside its island");
+            continue;
+        }
         city->warehouse_x = w.x;
         city->warehouse_y = w.y;
         for (const auto& slot : w.wares) {

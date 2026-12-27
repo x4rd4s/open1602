@@ -42,6 +42,10 @@ public:
         return lookup(id);
     }
 
+    /// The whole list was replaced: built anew at the next find, even if the new one lies where the old
+    /// one lay.
+    void reset() noexcept { m_data = nullptr; }
+
     /// Before a change of the list through World: whether the index matches it now.
     template <typename T>
     [[nodiscard]] bool matches(const std::vector<T>& list, std::uint32_t next_id) const noexcept {

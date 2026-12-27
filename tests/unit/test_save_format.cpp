@@ -12,6 +12,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <span>
 #include <string>
@@ -295,8 +296,9 @@ sim::World make_world(const assets::BuildingTable& buildings, bool wide) {
             city.incoming.push_back(v.next<std::uint32_t>());
         }
         if (c == 0) {
-            city.warehouse_x = v.next<std::uint16_t>();
-            city.warehouse_y = v.next<std::uint16_t>();
+            const sim::IslandMap& map = world.islands()[city.island].map;
+            city.warehouse_x = static_cast<std::uint16_t>(v.next<std::uint16_t>() % map.width());
+            city.warehouse_y = static_cast<std::uint16_t>(v.next<std::uint16_t>() % map.height());
         }
         v(city.capacity);
         for (int k = 0; k < 3; ++k) {
@@ -653,6 +655,20 @@ sim::World make_world(const assets::BuildingTable& buildings, bool wide) {
     volcanoes.lava.push_back(lump);
 
     world.set_time_ms(v.next<std::uint32_t>() / 50 * 50);  // game time moves in ticks of 50 ms
+    {
+        // The lump as a throw of the last seconds, on a leg that ends soon: what validate() takes.
+        sim::LavaLump& p = world.volcanoes().lava.back();
+        const std::uint64_t now = world.time_ms() * 1000;
+        p.leg_end_us = now + 1 + p.leg_end_us % 250'000;
+        p.leg_start_us = now - p.leg_start_us % 250'000;
+        p.launch_us = p.leg_start_us - p.launch_us % 5'000'000;
+        for (std::int64_t* q : {&p.x, &p.y, &p.z, &p.dx, &p.dy, &p.dz}) {
+            *q %= std::int64_t{1} << 40;
+        }
+        p.speed = std::abs(p.speed % (std::int64_t{1} << 28));
+        p.heading %= 64;
+        p.tilt %= 32;
+    }
     world.set_city_name_index(v.next<std::uint32_t>());
     sim::World::GameSettings settings;
     v(settings.difficulty);
@@ -837,7 +853,7 @@ constexpr Golden kSaveNarrow[] = {
     {"PLAY", 1, 1, 143, 0xFF1BD500},
     {"PSTA", 1, 1, 96, 0xAE93529B},
     {"MISN", 1, 1, 302, 0xD6CFC995},
-    {"CITY", 1, 1, 474, 0x37ECCCBD},
+    {"CITY", 1, 1, 474, 0x20CA0FF4},
     {"CSTA", 1, 1, 42, 0x2AD09545},
     {"MLCK", 1, 1, 26, 0x763D1485},
     {"CPOP", 1, 1, 12, 0xB3A6798A},
@@ -849,7 +865,7 @@ constexpr Golden kSaveNarrow[] = {
     {"COST", 1, 1, 20, 0xFACEC437},
     {"ANIM", 1, 1, 20, 0x86AEF97B},
     {"DISA", 1, 1, 30, 0x5BCDD397},
-    {"VOLC", 1, 1, 122, 0x1FEE9F6C},
+    {"VOLC", 1, 1, 122, 0xFE94937D},
     {"FLEE", 1, 1, 1289, 0xCD0A3C2E},
     {"EPOC", 1, 1, 9, 0xD322D3E6},
     {"ARMY", 1, 1, 842, 0x53D74BB0},
@@ -873,7 +889,7 @@ constexpr Golden kSaveWide[] = {
     {"PLAY", 1, 1, 143, 0x177E459C},
     {"PSTA", 2, 1, 136, 0x25534BE0},
     {"MISN", 1, 1, 302, 0x93D421B5},
-    {"CITY", 1, 1, 473, 0x2E7EAC9E},
+    {"CITY", 1, 1, 473, 0xCF283D4B},
     {"CSTA", 1, 1, 42, 0x70987BC5},
     {"MLCK", 1, 1, 26, 0xC45417C3},
     {"CPOP", 1, 1, 12, 0x822F95B4},
@@ -885,7 +901,7 @@ constexpr Golden kSaveWide[] = {
     {"COST", 1, 1, 20, 0x5E0C98CB},
     {"ANIM", 1, 1, 20, 0x45A8858E},
     {"DISA", 1, 1, 30, 0x3FF2904C},
-    {"VOLC", 2, 1, 126, 0x3DB4583E},
+    {"VOLC", 2, 1, 126, 0x83DD04E0},
     {"FLEE", 3, 1, 2475, 0x78D4078B},
     {"EPOC", 1, 1, 11, 0xFD024085},
     {"ARMY", 1, 1, 842, 0x21ECF2E9},
@@ -909,7 +925,7 @@ constexpr Golden kChunkNarrow[] = {
     {"PLAY", 1, 1, 143, 0xFF1BD500},
     {"PSTA", 1, 1, 96, 0xAE93529B},
     {"MISN", 1, 1, 302, 0xD6CFC995},
-    {"CITY", 1, 1, 474, 0x37ECCCBD},
+    {"CITY", 1, 1, 474, 0x20CA0FF4},
     {"CSTA", 1, 1, 42, 0x2AD09545},
     {"MLCK", 1, 1, 26, 0x763D1485},
     {"CPOP", 1, 1, 12, 0xB3A6798A},
@@ -922,7 +938,7 @@ constexpr Golden kChunkNarrow[] = {
     {"SHIP", 1, 0, 127, 0xDA9C5944},
     {"ANIM", 1, 1, 20, 0x86AEF97B},
     {"DISA", 1, 1, 30, 0x5BCDD397},
-    {"VOLC", 1, 1, 122, 0x1FEE9F6C},
+    {"VOLC", 1, 1, 122, 0xFE94937D},
     {"FLEE", 1, 1, 1289, 0xCD0A3C2E},
     {"EPOC", 1, 1, 9, 0xD322D3E6},
     {"ARMY", 1, 1, 842, 0x53D74BB0},
@@ -941,7 +957,7 @@ constexpr Golden kChunkWide[] = {
     {"PLAY", 1, 1, 143, 0x177E459C},
     {"PSTA", 2, 1, 136, 0x25534BE0},
     {"MISN", 1, 1, 302, 0x93D421B5},
-    {"CITY", 1, 1, 473, 0x2E7EAC9E},
+    {"CITY", 1, 1, 473, 0xCF283D4B},
     {"CSTA", 1, 1, 42, 0x70987BC5},
     {"MLCK", 1, 1, 26, 0xC45417C3},
     {"CPOP", 1, 1, 12, 0x822F95B4},
@@ -954,7 +970,7 @@ constexpr Golden kChunkWide[] = {
     {"SHIP", 1, 0, 127, 0x0B22D35F},
     {"ANIM", 1, 1, 20, 0x45A8858E},
     {"DISA", 1, 1, 30, 0x3FF2904C},
-    {"VOLC", 2, 1, 126, 0x3DB4583E},
+    {"VOLC", 2, 1, 126, 0x83DD04E0},
     {"FLEE", 3, 1, 2475, 0x78D4078B},
     {"EPOC", 1, 1, 11, 0xFD024085},
     {"ARMY", 1, 1, 842, 0x21ECF2E9},

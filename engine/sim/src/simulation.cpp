@@ -115,11 +115,12 @@ annokit::core::Status Simulation::state_readable(World& world, const assets::Bui
         return annokit::core::Ok{};
     }
     // The tables may still hold the values of the game before (Balance::figures): what the probe fits
-    // to them, the ships' holds and health, must not stay in the world.
-    std::vector<Ship> ships = world.ships();
+    // to them, such as the ships' holds and health or the room of the warehouses, must not stay in
+    // the world.
+    World::Probed before = world.before_probe();
     Simulation probe(world, buildings, figures, Rules::open1602(), Parts{});
     auto status = probe.restore_state(world.simulation_state());
-    world.ships() = std::move(ships);
+    world.after_probe(std::move(before));
     return status;
 }
 
@@ -392,9 +393,11 @@ annokit::core::Status Simulation::restore_state(const std::vector<std::uint8_t>&
     } else {
         m_ai.reset();  // a later version's plans, or none: the computers look at the world anew
     }
-    if (vision && m_vision.active()) {
+    if (vision) {
+        // A probe (state_readable) has no vision of its own, and only looks whether it can be read.
         const auto load_vision = [&](annokit::core::ByteReader& r, std::uint16_t v) {
-            return m_vision.load(r, v, *m_world, *m_buildings);
+            return m_vision.active() ? m_vision.load(r, v, *m_world, *m_buildings)
+                                     : Vision::readable(r, v, *m_world, *m_buildings);
         };
         if (auto s = load_part(vision->body, kVisionPart, vision->version, load_vision); !s) {
             return s;

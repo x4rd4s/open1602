@@ -88,6 +88,10 @@ void roll_eruptions(World& world, const Rules& rules, std::vector<VolcanoEvent>*
 /// Lets the crater erupt now (kind 0x20). False if there is no such crater.
 bool erupt(World& world, CraterRef crater, std::uint16_t seed, bool message, std::vector<VolcanoEvent>* events);
 
+/// Whether a saved lump is one a throw can have made by game time `time_ms`, so that its flight ends
+/// after a few legs and stays within 64 bits.
+[[nodiscard]] bool lava_plausible(const LavaLump& lump, std::uint64_t time_ms) noexcept;
+
 /// Runs the eruptions and the lava up to the current game time: throws, flights and what the lava
 /// hits (fires go to `disasters`, destroyed buildings to `construction`).
 void advance_volcanoes(World& world, const assets::BuildingTable& buildings, std::uint32_t lava_speed,

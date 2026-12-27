@@ -5,8 +5,10 @@
 // original's chunks gave it.
 #include <algorithm>
 #include <memory>
+#include <set>
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 #include "section_io.hpp"
 
@@ -82,9 +84,13 @@ annokit::core::Status check(const World& w, const Decoded& d) {
         }
     }
     if (d.cities) {
+        std::set<std::pair<std::uint16_t, std::uint8_t>> numbers;
         for (const City& c : *d.cities) {
             if (!island_ok(w, c.island)) {
                 return bad("city on an unknown island");
+            }
+            if (!numbers.emplace(c.island, c.index).second) {
+                return bad("two cities with the same number on an island");
             }
         }
     }
@@ -532,7 +538,7 @@ annokit::core::Status apply_decoded(World& world, Decoded& d) {
             b.failed_launches = y.failed_launches;
             b.fetching = y.fetching;
         }
-        world.ships() = std::move(d.fleet->ships);
+        world.set_ships(std::move(d.fleet->ships));
         for (const Ship& ship : world.ships()) {
             world.set_next_ship_id(std::max(world.next_ship_id(), ship.id + 1));
         }

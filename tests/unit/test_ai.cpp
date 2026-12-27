@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <functional>
+#include <limits>
 #include <optional>
 #include <set>
 #include <span>
@@ -1239,6 +1241,26 @@ TEST_CASE("ai: a saved state with values out of range is refused, not run") {
     bad = good;
     bad.players[0].stack = {0xEE};
     CHECK(!loads(bad));
+    // Islands the world does not have, and a cursor that would take for ever to reach the map.
+    using sim::ai::AiPlayer;
+    const std::function<void(AiPlayer&)> damages[] = {
+        [](AiPlayer& p) { p.island = 200; },
+        [](AiPlayer& p) { p.home_island = 200; },
+        [](AiPlayer& p) { p.yard_island = 200; },
+        [](AiPlayer& p) { p.castle_island = std::uint16_t{200}; },
+        [](AiPlayer& p) { p.settle.island = 200; },
+        [](AiPlayer& p) { p.settle.island = -2; },
+        [](AiPlayer& p) { p.plans.emplace_back().island = 200; },
+        [](AiPlayer& p) { p.left_islands.emplace_back(std::uint16_t{200}, 1U); },
+        [](AiPlayer& p) { p.strategy.freed_islands.push_back(200); },
+        [](AiPlayer& p) { p.ships.emplace_back().patrol_island = 200; },
+        [](AiPlayer& p) { p.search.phase = std::numeric_limits<std::int32_t>::min(); },
+    };
+    for (const auto& damage : damages) {
+        bad = good;
+        damage(bad.players[0]);
+        CHECK(!loads(bad));
+    }
 }
 
 TEST_CASE("ai: a state of version 1 loads and goes on as the same state") {
