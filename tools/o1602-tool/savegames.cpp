@@ -947,7 +947,7 @@ int cmd_set_rules(const Args& args) {
     if (!bytes) {
         return fail(bytes.error());
     }
-    if (auto status = annokit::core::write_file(out, *bytes); !status) {
+    if (auto status = publish_file(out, *bytes, false); !status) {
         return fail(status.error());
     }
     std::printf("%s: several Kontors per city %s\n", out.string().c_str(), rules.more_kontors ? "on" : "off");

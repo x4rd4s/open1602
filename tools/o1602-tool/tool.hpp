@@ -57,17 +57,61 @@ inline constexpr std::string_view kFlags[] = {
 };
 /// The options whose value is a whole number.
 inline constexpr std::string_view kNumbers[] = {
-    "--anim",           "--count",   "--every",    "--first",   "--gold-islands", "--island",
-    "--level",          "--minutes", "--period",   "--players", "--reload-at",    "--reload-every",
-    "--reload-minutes", "--repeat",  "--rotation", "--seed",    "--simulate",     "--stars",
-    "--time",           "--wav",     "--zoom",
+    "--ai-phase",
+    "--anim",
+    "--army",
+    "--count",
+    "--every",
+    "--first",
+    "--gold-islands",
+    "--human-seat",
+    "--island",
+    "--level",
+    "--minutes",
+    "--period",
+    "--player",
+    "--players",
+    "--reload-at",
+    "--reload-every",
+    "--reload-minutes",
+    "--repeat",
+    "--rotation",
+    "--season",
+    "--season-change",
+    "--seed",
+    "--simulate",
+    "--stars",
+    "--time",
+    "--victory-all",
+    "--victory-computers",
+    "--victory-islands",
+    "--wav",
+    "--zoom",
 };
+/// The options whose value is two whole numbers, and what stands between them.
+inline constexpr std::pair<std::string_view, char> kPairs[] = {{"--size", 'x'}, {"--tile", ','}, {"--world", 'x'}};
 
 /// A whole number that is the whole text ("6O" is none, not 6).
 [[nodiscard]] inline std::optional<std::size_t> parse_number(std::string_view text) {
     std::size_t value = 0;
     const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
     if (ec != std::errc{} || ptr != text.data() + text.size()) {
+        return std::nullopt;
+    }
+    return value;
+}
+
+/// Two whole numbers that are the whole text, e.g. "120,80" or "1920x1080" ("120x" is none).
+[[nodiscard]] inline std::optional<std::pair<std::int32_t, std::int32_t>> parse_pair(std::string_view text,
+                                                                                     char separator) {
+    const char* const end = text.data() + text.size();
+    std::pair<std::int32_t, std::int32_t> value;
+    const auto first = std::from_chars(text.data(), end, value.first);
+    if (first.ec != std::errc{} || first.ptr == end || *first.ptr != separator) {
+        return std::nullopt;
+    }
+    const auto second = std::from_chars(first.ptr + 1, end, value.second);
+    if (second.ec != std::errc{} || second.ptr != end) {
         return std::nullopt;
     }
     return value;
@@ -101,6 +145,12 @@ struct Args {
                 problems.push_back(std::string(name) + ": '" + std::string(it->second) + "' is not a whole number");
             }
         }
+        for (const auto& [name, separator] : kPairs) {
+            if (const auto it = options.find(name); it != options.end() && !parse_pair(it->second, separator)) {
+                problems.push_back(std::string(name) + ": '" + std::string(it->second) +
+                                   "' is not two whole numbers with '" + separator + "' between them");
+            }
+        }
     }
 
     [[nodiscard]] bool flag(std::string_view name) const { return options.contains(name); }
@@ -114,21 +164,7 @@ struct Args {
     [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> pair(std::string_view name,
                                                                             char separator) const {
         const auto it = options.find(name);
-        if (it == options.end()) {
-            return std::nullopt;
-        }
-        const std::string_view v = it->second;
-        const auto sep = v.find(separator);
-        if (sep == std::string_view::npos) {
-            return std::nullopt;
-        }
-        std::int32_t a = 0;
-        std::int32_t b = 0;
-        if (std::from_chars(v.data(), v.data() + sep, a).ec != std::errc{} ||
-            std::from_chars(v.data() + sep + 1, v.data() + v.size(), b).ec != std::errc{}) {
-            return std::nullopt;
-        }
-        return std::pair{a, b};
+        return it == options.end() ? std::nullopt : parse_pair(it->second, separator);
     }
 };
 

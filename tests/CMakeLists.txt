@@ -263,6 +263,9 @@ if(TARGET o1602-tool)
     o1602_tool_test(bsh-export 0
         STDOUT "^wrote [^\\n]*sprites_sheet.png \\(4x2, 1 sprites\\)\\n$"
         ARGS bsh-export "${_files}/sprites.bsh" "${_files}/sprites" --palette "${_files}/palette.col" --sheet)
+    o1602_tool_test(bsh-export-too-large 1
+        STDERR "^error: sheet too large. use --first and --count for a part of it\\n$"
+        ARGS bsh-export "${_files}/wide.bsh" "${_files}/wide" --palette "${_files}/palette.col" --sheet)
     # set-rules: an unknown value, a file not of Open1602's, an output that exists (never overwritten).
     o1602_tool_test(set-rules-usage 2 STDERR "^usage:\\n" ARGS set-rules "${_files}/world.gam" "${_files}/out.o1602"
         --more-kontors maybe)
@@ -332,6 +335,11 @@ if(TARGET o1602-tool)
     o1602_tool_test(bench-two-files 2 STDERR "^usage:\\n" ARGS bench a.gam b.gam)
     # Arguments: a number that is none, an option without its value, a flag before a file.
     o1602_tool_test(bad-number 2 STDERR "^error: --minutes: '6O' is not a whole number\\n$" ARGS bench --minutes 6O)
+    foreach(_pair 120x 120 x80 120x80x 120,80)
+        o1602_tool_test(bad-pair-${_pair} 2
+            STDERR "^error: --world: '${_pair}' is not two whole numbers with 'x' between them\\n$"
+            ARGS new-world out.gam --world ${_pair})
+    endforeach()
     o1602_tool_test(missing-value 2 STDERR "^error: --seed needs a value\\n$" ARGS new-world out.gam --seed)
     o1602_tool_test(flag-before-file 0 STDOUT "\\n4 chunks\\n$" ARGS chunks --owners "${_files}/world.gam")
 endif()

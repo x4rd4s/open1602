@@ -189,10 +189,10 @@ int cmd_bsh_export(const Args& args) {
             images.push_back(std::move(image).value());
             continue;
         }
-        char name[64];
-        std::snprintf(name, sizeof(name), "%s_%05zu.png", stem.c_str(), i);
-        if (auto status =
-                annokit::core::write_png_rgba(out_dir / name, image->width, image->height, image->to_rgba(*palette));
+        char number[24];
+        std::snprintf(number, sizeof(number), "_%05zu.png", i);
+        if (auto status = annokit::core::write_png_rgba(out_dir / (stem + number), image->width, image->height,
+                                                        image->to_rgba(*palette));
             !status) {
             return fail(status.error());
         }
@@ -209,6 +209,10 @@ int cmd_bsh_export(const Args& args) {
         const auto columns =
             static_cast<std::uint32_t>(std::max<std::size_t>(1, std::min<std::size_t>(16, images.size())));
         const auto rows = static_cast<std::uint32_t>((images.size() + columns - 1) / columns);
+        if (std::uint64_t{cell_w} * columns * cell_h * rows > 200'000'000) {
+            return fail(annokit::core::make_error(annokit::core::ErrorCode::LimitExceeded,
+                                                  "sheet too large; use --first and --count for a part of it"));
+        }
         const std::uint32_t width = cell_w * columns;
         const std::uint32_t height = cell_h * rows;
         std::vector<std::uint8_t> rgba(std::size_t{width} * height * 4, 0);

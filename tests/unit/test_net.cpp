@@ -16,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <variant>
 #include <vector>
 
 #include "../test_framework.hpp"
@@ -402,7 +403,7 @@ TEST_CASE("net: damaged or hostile bytes give no message") {
         for (auto& b : noise) {
             b = static_cast<std::uint8_t>(r.next());
         }
-        noise[0] = static_cast<std::uint8_t>(r.below(16));
+        noise[0] = static_cast<std::uint8_t>(r.below(std::variant_size_v<net::Message>));
         if (const auto m = net::decode(noise)) {
             CHECK(net::encode(*m).size() <= noise.size() + 1024);
         }

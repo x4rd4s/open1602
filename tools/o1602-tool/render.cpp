@@ -105,11 +105,16 @@ int cmd_render_island(const Args& args) {
     options.zoom = static_cast<render::Zoom>(zoom);
     options.view_rotation = static_cast<std::uint8_t>(args.number("--rotation").value_or(0) & 3U);
     options.anim_step = static_cast<std::uint32_t>(args.number("--anim").value_or(0));
-    auto sheet = assets::SpriteSheet::load(*game->resolve(render::terrain_sheet_path(options.zoom)));
+    const auto sheet_path = game->resolve(render::terrain_sheet_path(options.zoom));
+    const auto palette_path = game->resolve(render::kTerrainPalettePath);
+    if (!sheet_path || !palette_path) {
+        return fail(annokit::core::make_error(annokit::core::ErrorCode::NotFound, "stadtfld.bsh or .col not found"));
+    }
+    auto sheet = assets::SpriteSheet::load(*sheet_path);
     if (!sheet) {
         return fail(sheet.error());
     }
-    auto palette = assets::Palette::load(*game->resolve(render::kTerrainPalettePath));
+    auto palette = assets::Palette::load(*palette_path);
     if (!palette) {
         return fail(palette.error());
     }
@@ -347,8 +352,11 @@ int cmd_render_world(const Args& args) {
     if (const auto tile = args.pair("--tile", ',')) {
         std::int32_t cx = 0;
         std::int32_t cy = 0;
-        render::world_tile_center(view, static_cast<std::uint32_t>(std::clamp(tile->first, 0, 499)),
-                                  static_cast<std::uint32_t>(std::clamp(tile->second, 0, 349)), cx, cy);
+        const auto on_map = [](std::int32_t at, std::uint32_t side) {
+            return std::min(static_cast<std::uint32_t>(std::max(0, at)), std::max(1U, side) - 1);
+        };
+        render::world_tile_center(view, on_map(tile->first, view.world_width), on_map(tile->second, view.world_height),
+                                  cx, cy);
         viewport.left = cx - viewport.width / 2;
         viewport.top = cy - viewport.height / 2;
     }

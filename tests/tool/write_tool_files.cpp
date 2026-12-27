@@ -97,6 +97,25 @@ annokit::core::Bytes sprites() {
     return writer.take();
 }
 
+/// Sixteen sprites that are small one by one, one 4096 wide and one 4096 high: too large side by side.
+annokit::core::Bytes wide_sprites() {
+    constexpr std::uint32_t kSprites = 16;
+    annokit::core::Bytes payload;
+    for (std::uint32_t i = 0; i < kSprites; ++i) {
+        put_u32(payload, kSprites * 4 + i * 20);  // the offset of the record
+    }
+    for (std::uint32_t i = 0; i < kSprites; ++i) {
+        put_u32(payload, i == 0 ? 4096 : 1);  // width
+        put_u32(payload, i == 1 ? 4096 : 1);  // height
+        put_u32(payload, 1);                  // type
+        put_u32(payload, 20);                 // length
+        put_u32(payload, 0xFF);               // no pixels
+    }
+    assets::ChunkWriter writer;
+    writer.add("BSH", payload);
+    return writer.take();
+}
+
 /// 256 grey RGBX entries.
 annokit::core::Bytes palette() {
     annokit::core::Bytes payload;
@@ -145,8 +164,9 @@ int main(int argc, char** argv) {
         const char* name;
         annokit::core::Bytes bytes;
     } files[] = {
-        {"world.gam", savegame()},  {"haeuser.cod", script()},      {"sprites.bsh", sprites()},
-        {"palette.col", palette()}, {"truncated.gam", truncated()}, {"own.o1602", own_save_head()},
+        {"world.gam", savegame()},    {"haeuser.cod", script()},      {"sprites.bsh", sprites()},
+        {"palette.col", palette()},   {"truncated.gam", truncated()}, {"own.o1602", own_save_head()},
+        {"wide.bsh", wide_sprites()},
     };
     for (const auto& [name, bytes] : files) {
         if (auto status = annokit::core::write_file(dir / name, bytes); !status) {
