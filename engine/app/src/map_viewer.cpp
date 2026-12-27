@@ -680,8 +680,9 @@ void MapViewer::warn_if_state_damaged() const {
 
 MapViewer::~MapViewer() {
     finish_autosave();  // the file it writes is complete before the program ends
-    // GPU resources must go before the renderer/window, which go before SDL_Quit: the textures of
-    // the video and the HUD as well as the world's sprites.
+    // The textures of the video and the HUD as well as the world's sprites, the sound's threads.
+    // The other members with something of SDL's follow by themselves: m_sdl and m_window, declared
+    // before all of them, go last.
     m_preloader.reset();  // cancels the zoom level being loaded
     m_map_picture.reset();
     m_video.reset();
@@ -693,8 +694,6 @@ MapViewer::~MapViewer() {
         g.reset();
     }
     m_sound.reset();
-    m_window.reset();
-    m_sdl.reset();
 }
 
 void MapViewer::start_preloading() {
@@ -1042,8 +1041,12 @@ int MapViewer::run() {
             std::int32_t w = 0;
             std::int32_t h = 0;
             m_window->output_size(w, h);
-            m_video->draw(w, h);
-            present();
+            if (nothing_shown()) {
+                SDL_Delay(16);
+            } else {
+                m_video->draw(w, h);
+                present();
+            }
         } else {
             m_input->sync_text_input();
             if (m_hud && m_hud->menu_active()) {
@@ -1166,6 +1169,9 @@ void MapViewer::handle_event(const SDL_Event& original) {
             std::int32_t w = 0;
             std::int32_t h = 0;
             m_window->output_size(w, h);
+            if (w <= 0 || h <= 0) {
+                break;  // minimised on some systems: everything stays laid out for the last size
+            }
             m_camera.set_screen(w, h, m_camera.scale());
             lay_out();
             follow_display_scale();  // a move to another screen may change both
@@ -1715,7 +1721,18 @@ const ZoomGraphics* MapViewer::graphics() const {
     return graphics ? &*graphics : nullptr;
 }
 
+bool MapViewer::nothing_shown() const {
+    std::int32_t w = 0;
+    std::int32_t h = 0;
+    m_window->output_size(w, h);
+    return w <= 0 || h <= 0 || (SDL_GetWindowFlags(m_window->sdl_window()) & SDL_WINDOW_MINIMIZED) != 0;
+}
+
 void MapViewer::render() {
+    if (nothing_shown()) {
+        SDL_Delay(16);  // the game goes on, and no present() waits for the screen
+        return;
+    }
     SDL_Renderer* r = m_window->sdl_renderer();
     SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
     SDL_RenderClear(r);
@@ -3003,6 +3020,9 @@ void MapViewer::open_game_menu() {
 }
 
 void MapViewer::remember_window_size() {
+    if (nothing_shown()) {
+        return;  // minimised: the size it comes back with counts
+    }
     if (m_hud) {
         WindowSize size;
         m_window->window_size(size.width, size.height);
@@ -3076,6 +3096,9 @@ void MapViewer::lay_out() {
     std::int32_t w = 0;
     std::int32_t h = 0;
     m_window->output_size(w, h);
+    if (w <= 0 || h <= 0) {
+        return;  // minimised: no scale fits into nothing
+    }
     const ui::Rect view =
         m_hud->layout(w, h, ui_scale_for(m_app_settings.display.ui_scale, w, h, m_window->display_scale()));
     m_camera.set_screen(view.w, view.h, m_camera.scale());
@@ -3111,6 +3134,9 @@ void MapViewer::recreate_renderer() {
     // Every texture goes before the old renderer does; the world's sprites with their renderers.
     give_up_map_picture();
     for (auto& g : m_graphics) {
+        g.reset();
+    }
+    for (auto& g : m_incoming) {
         g.reset();
     }
     if (m_hud) {

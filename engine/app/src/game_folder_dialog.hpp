@@ -8,7 +8,6 @@
 // settings.cfg or the system's language.
 #pragma once
 
-#include <SDL3/SDL_properties.h>
 #include <SDL3/SDL_video.h>
 #include <filesystem>
 #include <memory>
@@ -29,17 +28,11 @@ namespace o1602::app {
 
 /// What the system's folder dialog answered; its callback may come on another thread.
 struct FolderPick {
-    FolderPick() = default;
-    ~FolderPick();
-    FolderPick(const FolderPick&) = delete;
-    FolderPick& operator=(const FolderPick&) = delete;
-
     std::mutex mutex;  ///< guards the answer
     bool done = false;
     bool failed = false;
     std::string folder;  ///< UTF-8; empty when the player cancelled
     std::string error;
-    SDL_PropertiesID properties = 0;  ///< the dialog's, kept until it has closed
 };
 
 /// Opens the system's folder dialog in the folder `tried`, or above it if it is gone, over `window`

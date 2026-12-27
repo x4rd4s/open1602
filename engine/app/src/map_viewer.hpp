@@ -186,6 +186,8 @@ private:
     void handle_event(const SDL_Event& event);
     void update(std::uint32_t delta_ms);
     void render();
+    /// The window is minimised or has no size: drawing would be wasted, or divide by nothing.
+    [[nodiscard]] bool nothing_shown() const;
     void update_title(double fps);
     /// The frame rate and the tile under the mouse in the map's top right corner, as switched on.
     void draw_corner_info();
@@ -862,6 +864,9 @@ private:
     double m_zoom_anchor_x = 0.0;
     double m_zoom_anchor_y = 0.0;
 
+    /// Declared first, so that every member with something of SDL's goes before them.
+    std::unique_ptr<annokit::platform::SdlSystem> m_sdl;
+    std::unique_ptr<annokit::platform::Window> m_window;
     assets::GameDirectory m_game;
     /// The buildings as the running game has them: m_original_buildings with the values of its balance
     /// (sim::apply_building_values, docs/modding/balance.md).
@@ -992,9 +997,7 @@ private:
     std::optional<HostSetup> m_hosted;               ///< the game this computer hosts
     std::optional<sim::World> m_hosted_world;        ///< its scenario or savegame until the start
 
-    std::unique_ptr<annokit::platform::SdlSystem> m_sdl;
-    std::unique_ptr<annokit::platform::Window> m_window;
-    /// The map at a scale that is no whole number (after the window, before SDL quits).
+    /// The map at a scale that is no whole number.
     std::unique_ptr<render::SdlMapCanvas> m_map_canvas;
     /// Day and night over the map (DisplaySettings::day_night).
     std::unique_ptr<render::SdlDayLight> m_day_light;
@@ -1045,8 +1048,7 @@ private:
     /// After a device reset: the game goes on with a black map and the interface until the
     /// background has the zoom level shown, instead of standing still for seconds (FB-11).
     bool m_graphics_reloading = false;
-    annokit::platform::MouseCursors
-        m_cursors;  ///< the original's arrow and target (after the window, before SDL quits)
+    annokit::platform::MouseCursors m_cursors;  ///< the original's arrow and target
     std::array<std::optional<ZoomGraphics>, 3> m_graphics;
     std::unique_ptr<render::GraphicsPreloader> m_preloader;  ///< the CPU side of the zoom levels
 

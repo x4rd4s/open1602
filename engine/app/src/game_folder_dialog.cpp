@@ -138,25 +138,22 @@ void save_game_folder(const fs::path& settings_file, const fs::path& folder) {
 
 }  // namespace
 
-FolderPick::~FolderPick() {
-    SDL_DestroyProperties(properties);
-}
-
 std::shared_ptr<FolderPick> open_folder_dialog(const fs::path& tried, SDL_Window* window) {
     auto pick = std::make_shared<FolderPick>();
-    pick->properties = SDL_CreateProperties();
+    const SDL_PropertiesID properties = SDL_CreateProperties();
     const std::string title = tr_utf8("game_folder.dialog_title");
-    SDL_SetStringProperty(pick->properties, SDL_PROP_FILE_DIALOG_TITLE_STRING, title.c_str());
+    SDL_SetStringProperty(properties, SDL_PROP_FILE_DIALOG_TITLE_STRING, title.c_str());
     if (const fs::path start = start_folder(tried); !start.empty()) {
         const std::string location = annokit::core::path_to_utf8(start / "");  // inside it
-        SDL_SetStringProperty(pick->properties, SDL_PROP_FILE_DIALOG_LOCATION_STRING, location.c_str());
+        SDL_SetStringProperty(properties, SDL_PROP_FILE_DIALOG_LOCATION_STRING, location.c_str());
     }
     if (window != nullptr) {
-        SDL_SetPointerProperty(pick->properties, SDL_PROP_FILE_DIALOG_WINDOW_POINTER, window);
+        SDL_SetPointerProperty(properties, SDL_PROP_FILE_DIALOG_WINDOW_POINTER, window);
     }
     // The callback has its own share: the answer may come after the caller stopped waiting.
     auto share = std::make_unique<std::shared_ptr<FolderPick>>(pick);
-    SDL_ShowFileDialogWithProperties(SDL_FILEDIALOG_OPENFOLDER, on_folder, share.release(), pick->properties);
+    SDL_ShowFileDialogWithProperties(SDL_FILEDIALOG_OPENFOLDER, on_folder, share.release(), properties);
+    SDL_DestroyProperties(properties);  // SDL has copied what it needs, as in its own dialogs
     return pick;
 }
 

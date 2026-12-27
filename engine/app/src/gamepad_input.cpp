@@ -246,6 +246,9 @@ void GamepadInput::frame(std::uint32_t delta_ms, MapInput& input, SDL_Window* wi
     int w = 0;
     int h = 0;
     SDL_GetWindowSize(window, &w, &h);
+    if (w <= 0 || h <= 0) {
+        return;  // minimised: there is nowhere to point at
+    }
     const PadPlace place = input.pad_place();
     follow_windows(input, window);
     // In a window without buttons the stick moves the pointer as over the map.
