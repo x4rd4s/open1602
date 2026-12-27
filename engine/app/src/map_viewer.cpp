@@ -1697,12 +1697,6 @@ const ZoomGraphics* MapViewer::graphics() const {
 
 void MapViewer::render() {
     finish_map_picture();
-    if (std::exchange(m_map_picture_wanted, false) && !(m_hud && m_hud->menu_active())) {
-        if (const auto status = take_map_picture(); !status) {
-            notify(ui::tr("notice.screenshot_failed", {ui::error_text(status.error(), "map picture")}),
-                   "notice.screenshot_failed");
-        }
-    }
     SDL_Renderer* r = m_window->sdl_renderer();
     SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
     SDL_RenderClear(r);
@@ -2312,6 +2306,13 @@ void MapViewer::render() {
         }
     }
     present();
+    // Now that the note that it takes a moment is on the screen.
+    if (std::exchange(m_map_picture_wanted, false)) {
+        if (const auto status = take_map_picture(); !status) {
+            notify(ui::tr("notice.screenshot_failed", {ui::error_text(status.error(), "map picture")}),
+                   "notice.screenshot_failed");
+        }
+    }
 }
 
 void MapViewer::apply_production_events() {
@@ -5107,11 +5108,13 @@ void MapViewer::request_screenshot() {
 }
 
 void MapViewer::request_map_picture() {
-    if (m_map_picture_job) {
-        notify(ui::tr("notice.map_picture_busy"), {});  // one at a time: each takes much memory
+    // Drawing a map that has to be shrunk takes seconds, in which the connection could be lost.
+    if (m_session && render::map_picture_plan(render::fit_view(m_camera.view(), m_state->world)).shrink > 1) {
+        notify(ui::tr("notice.map_picture_multiplayer"), "notice.map_picture_multiplayer");
         return;
     }
-    m_map_picture_wanted = true;
+    notify(ui::tr("notice.map_picture_busy"), "notice.map_picture_busy");
+    m_map_picture_wanted = !m_map_picture_job;  // one at a time: each takes much memory
 }
 
 annokit::core::Status MapViewer::take_map_picture() {
@@ -5159,7 +5162,6 @@ annokit::core::Status MapViewer::take_map_picture() {
                                      return annokit::core::write_png_rgba(path, width, height, rgba);
                                  }),
                       annokit::core::path_to_utf8(path.filename())};
-    notify(ui::tr("notice.map_picture_busy"), "notice.map_picture_busy");
     return annokit::core::Ok{};
 }
 

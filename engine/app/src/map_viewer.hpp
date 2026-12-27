@@ -1197,7 +1197,7 @@ private:
         std::string file;
     };
     std::optional<MapPictureJob> m_map_picture_job;
-    bool m_map_picture_wanted = false;            ///< taken in the next render()
+    bool m_map_picture_wanted = false;            ///< taken after the next frame
     std::vector<render::EffectFigure> m_effects;  ///< volcano fire, lava, fights, scenery of this frame
     render::Ambient m_ambient;                    ///< life in the picture, no part of the game
     render::CombatEffects m_combat;               ///< hits, cannon smoke and wrecks, only a picture

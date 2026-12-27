@@ -39,6 +39,7 @@ notice.test_play = Test game of the map: {1} leads back to the editor.
 notice.game_loaded = Game loaded: {1}
 notice.screenshot_saved = Screenshot saved: {1}
 notice.map_picture_busy = The picture of the whole map is being saved ...
+notice.map_picture_multiplayer = This map is too large for a picture of all of it during a multiplayer game.
 # {1}: what went wrong
 notice.save_then_quit = Choose a savegame and save: the game ends after that.
 notice.save_failed = Saving failed: {1}
