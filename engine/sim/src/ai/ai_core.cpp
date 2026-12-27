@@ -543,9 +543,6 @@ Commitment Engine::logged_commitment(const AiPlayer& p, std::uint8_t crop) const
 
 void Engine::reset() {
     m_state.players.clear();
-    m_overviews.clear();
-    m_budgets.clear();
-    m_free_land.clear();
     for (std::size_t i = 0; i < m_world.players().size(); ++i) {
         const Player& pl = m_world.players()[i];
         if (!built_in(pl)) {
@@ -1528,7 +1525,9 @@ void Engine::log_supply() {
 // ComputerPlayers
 
 ComputerPlayers::ComputerPlayers(Simulation& simulation)
-    : m_state(std::make_unique<ai::State>()), m_engine(std::make_unique<ai::Engine>(simulation, *m_state)) {}
+    : m_simulation(simulation),
+      m_state(std::make_unique<ai::State>()),
+      m_engine(std::make_unique<ai::Engine>(simulation, *m_state)) {}
 
 ComputerPlayers::~ComputerPlayers() = default;
 
@@ -1537,6 +1536,7 @@ void ComputerPlayers::tick(std::uint32_t dt_ms) {
 }
 
 void ComputerPlayers::reset() {
+    m_engine = std::make_unique<ai::Engine>(m_simulation, *m_state);  // nothing remembered of another game
     m_engine->reset();
 }
 
@@ -1690,6 +1690,7 @@ annokit::core::Status ComputerPlayers::load(annokit::core::ByteReader& in, std::
                                          "AIST: the computers' state does not fit the world");
     }
     *m_state = std::move(state);
+    m_engine = std::make_unique<ai::Engine>(m_simulation, *m_state);  // nothing remembered of the state before
     return annokit::core::Ok{};
 }
 

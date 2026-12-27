@@ -629,6 +629,14 @@ TEST_CASE("ai arena: a game saved while the computers build goes on as if never 
         run(sb, 3 * 60'000);
         CHECK(sa.state_hash() == sb.state_hash());
         CHECK(saved(sa.computers()) == saved(sb.computers()));
+
+        // The state put into a running game: nothing the computers remembered before counts.
+        const auto state = saved(sa.computers());
+        annokit::core::ByteReader reader(state);
+        REQUIRE(sa.computers().load(reader, sa.computers().state_version()));
+        run(sa, 60'000);
+        run(sb, 60'000);
+        CHECK(sa.state_hash() == sb.state_hash());
     }
 }
 

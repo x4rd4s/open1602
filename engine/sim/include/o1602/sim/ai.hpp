@@ -41,7 +41,8 @@ public:
     /// One tick of game time (Simulation::kTickMs).
     void tick(std::uint32_t dt_ms);
 
-    /// Rebuilds the state of every computer player from the world (AI_Init).
+    /// Rebuilds the state of every computer player from the world (AI_Init). This and load() end the
+    /// two settings for measurements below.
     void reset();
     /// For measurements only (o1602-tool bench --ai-phase): each computer's first step comes
     /// `steps` steps later, so that runs of the same world show what chance alone moves. No game
@@ -133,6 +134,7 @@ public:
     [[nodiscard]] std::vector<LandUseView> land_use();
 
 private:
+    Simulation& m_simulation;
     std::unique_ptr<ai::State> m_state;
     std::unique_ptr<ai::Engine> m_engine;
 };
