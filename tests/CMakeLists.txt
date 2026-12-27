@@ -185,11 +185,16 @@ elseif(MSVC)
     target_compile_options(o1602_tests PRIVATE /wd4242 /wd4244)
 endif()
 
-# Two ctest entries: the unit tests, and the tests against the original game data, which skip
-# without ANNO1602_DIR. Exit code 77 means every selected test skipped; ctest shows "Skipped".
-add_test(NAME unit COMMAND o1602_tests --no-data)
+# The unit tests in parts that ctest runs side by side, and the tests against the original game
+# data, which skip without ANNO1602_DIR. Exit code 77 means every selected test skipped; ctest shows
+# "Skipped".
+set(_parts 8)
+foreach(_part RANGE 1 ${_parts})
+    add_test(NAME unit:${_part} COMMAND o1602_tests --no-data --shard ${_part}/${_parts})
+    set_tests_properties(unit:${_part} PROPERTIES SKIP_RETURN_CODE 77)
+endforeach()
 add_test(NAME data COMMAND o1602_tests --only-data)
-set_tests_properties(unit data PROPERTIES SKIP_RETURN_CODE 77)
+set_tests_properties(data PROPERTIES SKIP_RETURN_CODE 77)
 set_tests_properties(data PROPERTIES TIMEOUT 3600)  # it plays whole games of the original
 
 # The SDL layer has its own executable, built with the game (tests/sdl).

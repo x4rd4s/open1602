@@ -80,12 +80,12 @@
     { "name": "vcpkg",   "configurePreset": "vcpkg" }
   ],
   "testPresets": [
-    { "name": "debug",   "configurePreset": "debug",   "output": { "outputOnFailure": true } },
-    { "name": "release", "configurePreset": "release", "output": { "outputOnFailure": true } },
-    { "name": "asan",    "configurePreset": "asan",    "output": { "outputOnFailure": true } },
-    { "name": "tsan",    "configurePreset": "tsan",    "output": { "outputOnFailure": true } },
-    { "name": "ci",      "configurePreset": "ci",      "output": { "outputOnFailure": true } },
-    { "name": "coverage", "configurePreset": "coverage", "output": { "outputOnFailure": true } },
-    { "name": "vcpkg",   "configurePreset": "vcpkg",   "output": { "outputOnFailure": true } }
+    { "name": "debug",   "configurePreset": "debug",   "output": { "outputOnFailure": true }, "execution": { "jobs": 4 } },
+    { "name": "release", "configurePreset": "release", "output": { "outputOnFailure": true }, "execution": { "jobs": 4 } },
+    { "name": "asan",    "configurePreset": "asan",    "output": { "outputOnFailure": true }, "execution": { "jobs": 4 } },
+    { "name": "tsan",    "configurePreset": "tsan",    "output": { "outputOnFailure": true }, "execution": { "jobs": 4 } },
+    { "name": "ci",      "configurePreset": "ci",      "output": { "outputOnFailure": true }, "execution": { "jobs": 4 } },
+    { "name": "coverage", "configurePreset": "coverage", "output": { "outputOnFailure": true }, "execution": { "jobs": 4 } },
+    { "name": "vcpkg",   "configurePreset": "vcpkg",   "output": { "outputOnFailure": true }, "execution": { "jobs": 4 } }
   ]
 }

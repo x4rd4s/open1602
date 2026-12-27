@@ -22,7 +22,7 @@ ctest knows these tests:
 
 | ctest test | Runs | Command |
 |---|---|---|
-| `unit` | every test whose name does not start with `data:` | `o1602_tests --no-data` |
+| `unit:1` ... `unit:8` | every test whose name does not start with `data:`, in eight parts side by side | `o1602_tests --no-data --shard 1/8` ... |
 | `data` | only the `data:` tests (time limit one hour: some play whole games) | `o1602_tests --only-data` |
 | `tool:*` | smoke tests of `o1602-tool` (built with the tools): its commands on small synthetic files | see below |
 | `sdl` | the tests of the SDL layer (built with the game), on SDL's dummy drivers | `o1602_sdl_tests` |
@@ -31,8 +31,9 @@ The executable returns 0 when everything selected passed, 1 when a test failed o
 filter, and 77 when every selected test skipped. ctest reports exit code 77 as "Skipped", so without
 the original data the `data` test shows as skipped rather than passed.
 
-The executable can also be started directly. Any argument that is not `--no-data` or `--only-data`
-is a filter: only tests whose name contains that text run.
+The executable can also be started directly, `o1602_tests --no-data` for all unit tests one after the
+other. Any argument that is not `--no-data`, `--only-data` or `--shard I/N` is a filter: only tests
+whose name contains that text run.
 
 ```sh
 ./build/debug/tests/o1602_tests                       # everything

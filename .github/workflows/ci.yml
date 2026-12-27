@@ -64,6 +64,18 @@ jobs:
         with:
           arch: x64
 
+      - name: Set up ccache
+        shell: bash
+        run: .github/scripts/setup-ccache.sh
+
+      # Kept by the runs on main, read by those of the pull requests.
+      - name: Restore the compiler's cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-${{ github.job }}-${{ matrix.name }}-${{ github.sha }}
+          restore-keys: ccache-${{ github.job }}-${{ matrix.name }}-
+
       - name: Cache zlib (Windows)
         if: runner.os == 'Windows'
         id: zlib-cache
@@ -86,10 +98,17 @@ jobs:
         shell: bash
         run: >
           cmake --preset ${{ matrix.preset }} -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
-          -DCMAKE_PREFIX_PATH="${{ runner.temp }}/zlib" ${{ runner.os == 'Windows' && '-DZLIB_USE_STATIC_LIBS=ON' || '' }}
+          -DCMAKE_PREFIX_PATH="${{ runner.temp }}/zlib" ${{ runner.os == 'Windows' && '-DZLIB_USE_STATIC_LIBS=ON -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded' || '' }}
 
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }} -- -k 0  # report every failing file at once
+
+      - name: Keep the compiler's cache
+        if: github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-${{ github.job }}-${{ matrix.name }}-${{ github.sha }}
 
       - name: Test
         run: ctest --preset ${{ matrix.preset }}
@@ -128,6 +147,18 @@ jobs:
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756  # v1.13.0
         with:
           arch: x64
+
+      - name: Set up ccache
+        shell: bash
+        run: .github/scripts/setup-ccache.sh
+
+      # Kept by the runs on main, read by those of the pull requests.
+      - name: Restore the compiler's cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-${{ github.job }}-${{ matrix.name }}-${{ github.sha }}
+          restore-keys: ccache-${{ github.job }}-${{ matrix.name }}-
 
       - name: Cache SDL3
         id: sdl-cache
@@ -169,10 +200,17 @@ jobs:
         run: >
           cmake --preset ${{ matrix.preset }} -DO1602_BUILD_GAME=ON
           -DCMAKE_PREFIX_PATH="${{ runner.temp }}/sdl3;${{ runner.temp }}/zlib"
-          ${{ runner.os == 'Windows' && '-DZLIB_USE_STATIC_LIBS=ON' || '' }}
+          ${{ runner.os == 'Windows' && '-DZLIB_USE_STATIC_LIBS=ON -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded' || '' }}
 
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }} -- -k 0
+
+      - name: Keep the compiler's cache
+        if: github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-${{ github.job }}-${{ matrix.name }}-${{ github.sha }}
 
       # The other tests run in the build job; here the SDL layer's, on SDL's dummy drivers.
       - name: Test the SDL layer
@@ -230,6 +268,18 @@ jobs:
         with:
           arch: x64
 
+      - name: Set up ccache
+        shell: bash
+        run: .github/scripts/setup-ccache.sh
+
+      # Kept by the runs on main, read by those of the pull requests.
+      - name: Restore the compiler's cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-vcpkg-${{ github.sha }}
+          restore-keys: ccache-vcpkg-
+
       - name: Set up vcpkg at the manifest's baseline
         shell: bash
         run: |
@@ -250,6 +300,13 @@ jobs:
 
       - name: Build
         run: cmake --build --preset vcpkg
+
+      - name: Keep the compiler's cache
+        if: github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-vcpkg-${{ github.sha }}
 
       - name: Test
         run: ctest --preset vcpkg
@@ -272,14 +329,33 @@ jobs:
           .github/scripts/apt-install.sh ninja-build zlib1g-dev
           timeout 300 pipx install gcovr==8.3 || timeout 300 pipx install gcovr==8.3
 
+      - name: Set up ccache
+        shell: bash
+        run: .github/scripts/setup-ccache.sh
+
+      # Kept by the runs on main, read by those of the pull requests.
+      - name: Restore the compiler's cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-coverage-${{ github.sha }}
+          restore-keys: ccache-coverage-
+
       - name: Configure
         run: cmake --preset coverage -DCMAKE_CXX_COMPILER=g++
 
       - name: Build
         run: cmake --build --preset coverage -- -k 0
 
+      - name: Keep the compiler's cache
+        if: github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-coverage-${{ github.sha }}
+
       - name: Run the tests that need no original data
-        run: build/coverage/tests/o1602_tests --no-data
+        run: ctest --preset coverage -R "^unit:"
 
       - name: Report
         # Lines and branches of the engine's sources (not tests, tools or third_party); the summary
@@ -320,9 +396,13 @@ jobs:
           raise SystemExit(1 if low else 0)
           EOF
 
-  tidy:
-    name: clang-tidy
+  tidy-parts:
+    name: clang-tidy, part ${{ matrix.part }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2]
     env:
       SDL_VERSION: 3.2.24
     steps:
@@ -362,7 +442,17 @@ jobs:
       - name: clang-tidy (engine)
         run: |
           clang-tidy-18 --version
-          run-clang-tidy-18 -quiet -j "$(nproc)" -clang-tidy-binary clang-tidy-18 -p build/ci "$PWD/engine/"
+          find "$PWD/engine" -name '*.cpp' | sort | awk 'NR % 3 == ${{ matrix.part }} { print $0 "$" }' |
+            xargs run-clang-tidy-18 -quiet -j "$(nproc)" -clang-tidy-binary clang-tidy-18 -p build/ci
+
+  tidy:
+    name: clang-tidy
+    if: always()
+    needs: tidy-parts
+    runs-on: ubuntu-24.04
+    steps:
+      - name: All parts passed
+        run: test "${{ needs.tidy-parts.result }}" = success
 
   checks:
     name: Formatting
