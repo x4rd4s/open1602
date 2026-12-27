@@ -27,6 +27,9 @@ constexpr std::array<std::array<std::uint8_t, 3>, sim::WorldPreview::kTiles> kCo
 MapImage map_image(const sim::World& world, const assets::BuildingTable& buildings, std::uint32_t scale) {
     scale = std::clamp<std::uint32_t>(scale, 1, 8);
     const sim::WorldPreview preview = sim::preview_of(world, buildings);
+    while (scale > 1 && std::uint64_t{preview.width} * preview.height * scale * scale > kMaxMapImagePixels) {
+        --scale;
+    }
     MapImage image;
     image.width = preview.width * scale;
     image.height = preview.height * scale;

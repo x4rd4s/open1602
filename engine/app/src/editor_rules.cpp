@@ -138,7 +138,7 @@ void MapViewer::editor_roll() {
     ++m_editor->preview_rolls;
     // The islands the plan made: if none of them is on the screen, the view goes to the first.
     std::vector<render::TilePos> made;
-    if (const auto& planned = plan.planned_islands()) {
+    if (const auto& planned = m_editor->preview_plan->planned_islands()) {
         for (const sim::WorldIsland& island : m_state->world.islands()) {
             const bool of_plan =
                 std::any_of(planned->plan.islands.begin(), planned->plan.islands.end(),

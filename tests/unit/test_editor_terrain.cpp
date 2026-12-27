@@ -215,6 +215,25 @@ TEST_CASE("editor terrain: buildings, cities and ships keep their tiles") {
     CHECK(!stroke.changed());
 }
 
+TEST_CASE("editor terrain: a mountain with a city's land or a unit on it is not painted over in part") {
+    const auto buildings = make_buildings();
+    sim::World world = make_world(buildings);
+    REQUIRE(world.island(0).map.place(*buildings.by_id(kMountain), 4, 4, 0, 0).ok());
+    REQUIRE(world.island(0).map.place(*buildings.by_id(kMountain), 10, 4, 0, 0).ok());
+    world.island(0).map.set_city(7, 7, 0, 0);
+    sim::Ship ship;
+    ship.id = 1;
+    ship.x = 40 + 13;
+    ship.y = 30 + 7;
+    world.ships().push_back(ship);
+    editor::TerrainStroke stroke(world, buildings);
+    CHECK(!stroke.stamp(0, 4, 4, *buildings.by_id(kGrass), 0));
+    CHECK(stroke.first_refusal() == editor::TerrainStroke::Refusal::City);
+    CHECK(stroke.refusal(0, 10, 4) == editor::TerrainStroke::Refusal::Unit);
+    CHECK(!stroke.changed());
+    CHECK(record_at(world, buildings, 7, 7) == kMountain);
+}
+
 TEST_CASE("editor terrain: the pipette, filling and replacing") {
     const auto buildings = make_buildings();
     sim::World world = make_world(buildings);

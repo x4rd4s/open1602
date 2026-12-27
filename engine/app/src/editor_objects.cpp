@@ -25,6 +25,7 @@
 #include "o1602/assets/own_figures.hpp"
 #include "o1602/assets/text_table.hpp"
 #include "o1602/editor/cities.hpp"
+#include "o1602/editor/islands.hpp"
 #include "o1602/editor/objects.hpp"
 #include "o1602/editor/operations.hpp"
 #include "o1602/editor/players.hpp"
@@ -1252,7 +1253,7 @@ bool MapViewer::editor_place_object(std::int64_t x, std::int64_t y, bool tell) {
             return false;
         }
         (*op)->apply(m_state->world);
-        m_editor->object_steps.push_back(std::move(op).value());
+        editor::add_done_step(m_editor->object_steps, std::move(op).value());
         return true;
     }
     const auto order = editor_object_order(x, y);
@@ -1273,7 +1274,7 @@ bool MapViewer::editor_place_object(std::int64_t x, std::int64_t y, bool tell) {
         return false;
     }
     placed.step->apply(m_state->world);
-    m_editor->object_steps.push_back(std::move(placed.step));
+    editor::add_done_step(m_editor->object_steps, std::move(placed.step));
     return true;
 }
 
@@ -1683,7 +1684,7 @@ void MapViewer::editor_claim(std::int64_t x, std::int64_t y, bool tell) {
         return;
     }
     (*op)->apply(world);
-    m_editor->object_steps.push_back(std::move(op).value());
+    editor::add_done_step(m_editor->object_steps, std::move(op).value());
     m_editor->notice.clear();
 }
 

@@ -185,6 +185,8 @@ private:
     bool shape_tiles(std::uint16_t island, std::span<const ShapeTile> tiles, bool land, std::uint64_t seed, bool tidy);
     void put(std::uint16_t island, std::uint32_t x, std::uint32_t y, const sim::MapCell& cell);
     void remove_object(std::uint16_t island, const sim::SubTile& object);
+    /// refusal() for this tile alone, whatever piece lies on it.
+    [[nodiscard]] Refusal tile_refusal(std::uint16_t island, std::int64_t x, std::int64_t y);
     void keep_features(std::uint16_t island);
     const std::unordered_set<std::uint64_t>& units_on(std::uint16_t island);
 

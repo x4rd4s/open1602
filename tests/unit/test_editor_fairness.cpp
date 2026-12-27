@@ -91,4 +91,8 @@ TEST_CASE("editor map picture: a square of the sea's colour a tile, a start mark
     image = editor::map_image(world, buildings, 3);
     const std::size_t middle = (std::size_t{3 * 3 + 1} * 30 + (5 * 3 + 1)) * 4;
     CHECK(image.rgba[middle] == 255);  // the start's white square
+
+    // A large map gets fewer pixels a tile than asked for: 3000 x 3000 at 8 would be 2 GB.
+    const auto large = editor::map_image(sim::World(3000, 3000), buildings, 8);
+    CHECK(large.width == 3000);
 }

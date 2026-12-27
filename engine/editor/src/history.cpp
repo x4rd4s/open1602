@@ -16,11 +16,12 @@ void History::record(std::unique_ptr<Operation> op) {
         return;
     }
     for (const Step& s : m_undone) {
-        m_memory -= s.op->memory();
+        m_memory -= s.memory;
     }
     m_undone.clear();
-    m_memory += op->memory();
-    m_done.push_back(Step{std::move(op), m_next_serial++});
+    const std::size_t memory = op->memory();
+    m_memory += memory;
+    m_done.push_back(Step{std::move(op), m_next_serial++, memory});
     trim();
 }
 
@@ -31,6 +32,7 @@ bool History::undo(sim::World& world) {
     Step step = std::move(m_done.back());
     m_done.pop_back();
     step.op->revert(world);
+    measure(step);
     m_undone.push_back(std::move(step));
     return true;
 }
@@ -42,6 +44,7 @@ bool History::redo(sim::World& world) {
     Step step = std::move(m_undone.back());
     m_undone.pop_back();
     step.op->apply(world);
+    measure(step);
     m_done.push_back(std::move(step));
     return true;
 }
@@ -61,11 +64,17 @@ void History::clear() noexcept {
     m_base = 0;
 }
 
+void History::measure(Step& step) noexcept {
+    m_memory -= step.memory;
+    step.memory = step.op->memory();
+    m_memory += step.memory;
+}
+
 void History::trim() {
     // The newest step stays even when it alone is over the limit: what was just done can always
     // be taken back.
     while (m_memory > m_limit && m_done.size() > 1) {
-        m_memory -= m_done.front().op->memory();
+        m_memory -= m_done.front().memory;
         m_base = m_done.front().serial;
         m_done.pop_front();
     }

@@ -19,6 +19,9 @@ struct MapImage {
     std::vector<std::uint8_t> rgba;  ///< row by row, 4 bytes a pixel
 };
 
+/// The largest picture, in pixels (64 MB): a tile gets fewer than `scale` pixels where it would be larger.
+inline constexpr std::uint64_t kMaxMapImagePixels = 4096ULL * 4096ULL;
+
 /// The map of `world`, `scale` pixels a tile (1 to 8), the starts (start_areas) as white squares.
 [[nodiscard]] MapImage map_image(const sim::World& world, const assets::BuildingTable& buildings,
                                  std::uint32_t scale = 2);

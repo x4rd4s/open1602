@@ -57,8 +57,7 @@ annokit::core::Result<std::unique_ptr<Operation>> edit(sim::World after, std::st
 
 }  // namespace
 
-WorldEdit::WorldEdit(sim::World after, std::string_view kind)
-    : m_other(std::move(after)), m_kind(kind), m_memory(sizeof(*this) + world_memory(m_other)) {}
+WorldEdit::WorldEdit(sim::World after, std::string_view kind) : m_other(std::move(after)), m_kind(kind) {}
 
 void WorldEdit::apply(sim::World& world) {
     std::swap(world, m_other);
@@ -274,7 +273,17 @@ std::size_t world_memory(const sim::World& world) noexcept {
         n += sizeof(island) + 2 * tiles * sizeof(sim::MapCell) +
              std::size_t{island.map.blocks_x()} * island.map.blocks_y() * sizeof(std::uint64_t);
     }
+    const auto add = [&n](const auto&... list) { ((n += list.size() * sizeof(list[0])), ...); };
+    add(world.cities(), world.ships(), world.soldiers(), world.animals(), world.towers(), world.building_damage(),
+        world.productions(), world.houses(), world.markers(), world.simulation_state(), world.editor_state(),
+        world.scenario_script());
     return n;
+}
+
+void add_done_step(std::vector<std::unique_ptr<Operation>>& steps, std::unique_ptr<Operation> done) {
+    if (steps.empty() || dynamic_cast<const WorldEdit*>(steps.back().get()) == nullptr) {
+        steps.push_back(std::move(done));
+    }
 }
 
 namespace {

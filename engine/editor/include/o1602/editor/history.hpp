@@ -53,7 +53,10 @@ private:
     struct Step {
         std::unique_ptr<Operation> op;
         std::uint64_t serial = 0;
+        std::size_t memory = 0;  ///< as counted in m_memory
     };
+    /// Counts the step's memory again: done and taken back it may hold another world.
+    void measure(Step& step) noexcept;
     void trim();
 
     std::size_t m_limit;

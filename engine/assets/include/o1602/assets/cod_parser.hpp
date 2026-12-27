@@ -108,7 +108,7 @@ Document parse(std::string_view text, std::span<const CodPredefinedSymbol> prede
 
 struct ParseOptions {
     /// Every field keeps at least this many value slots of its symbol, also those an assignment did
-    /// not write. The GAD loader (0x405480) copies whole slots: "Color: 5" keeps the second value of
+    /// not write. The GAD loader copies whole slots, as in the original: "Color: 5" keeps the second value of
     /// the last "Color:" line.
     std::size_t min_values = 0;
 };

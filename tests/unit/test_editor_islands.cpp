@@ -17,6 +17,7 @@
 #include "o1602/editor/document.hpp"
 #include "o1602/editor/islands.hpp"
 #include "o1602/editor/objects.hpp"
+#include "o1602/editor/operations.hpp"
 #include "o1602/sim/validate.hpp"
 #include "o1602/sim/world.hpp"
 
@@ -104,6 +105,32 @@ TEST_CASE("editor islands: a move is one step, and undo gives the same bytes") {
     auto after = document.save(buildings);
     REQUIRE(after.ok());
     CHECK(*after == *before);
+}
+
+TEST_CASE("editor islands: a long drag keeps one copy of the world, undo and redo as before") {
+    const auto done = [](sim::World& world, const std::string& script) {
+        sim::World after = world;
+        after.set_scenario_script(script);
+        auto op = std::make_unique<editor::WorldEdit>(std::move(after), "building_place");
+        op->apply(world);
+        return op;
+    };
+    sim::World world(100, 100);
+    std::vector<std::unique_ptr<editor::Operation>> steps;
+    editor::add_done_step(steps, std::make_unique<editor::ScriptEdit>("", "drawn"));
+    world.set_scenario_script("drawn");
+    for (const char* script : {"a", "ab", "abc"}) {
+        editor::add_done_step(steps, done(world, script));
+    }
+    CHECK(steps.size() == 2);
+    editor::History history;
+    history.record(std::make_unique<editor::Steps>(std::move(steps), "building_place"));
+    CHECK(history.memory() >= editor::world_memory(world));
+    CHECK(history.memory() < 2 * editor::world_memory(world));
+    CHECK(history.undo(world));
+    CHECK(world.scenario_script().empty());
+    CHECK(history.redo(world));
+    CHECK(world.scenario_script() == "abc");
 }
 
 TEST_CASE("editor islands: a move onto another island or off the map is refused") {

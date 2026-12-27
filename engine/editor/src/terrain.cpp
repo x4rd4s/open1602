@@ -264,6 +264,29 @@ const std::unordered_set<std::uint64_t>& TerrainStroke::units_on(std::uint16_t i
 }
 
 TerrainStroke::Refusal TerrainStroke::refusal(std::uint16_t island, std::int64_t x, std::int64_t y) {
+    Refusal first = tile_refusal(island, x, y);
+    if (first != Refusal::Free) {
+        return first;
+    }
+    const sim::IslandMap& map = m_world->islands()[island].map;
+    const sim::SubTile t = map.sub_tile(*m_buildings, static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
+    if (t.building == nullptr || one_tile(*t.building)) {
+        return first;
+    }
+    // A piece of several tiles goes whole (remove_object): none of the rest may be a city's or a
+    // unit's. Beyond the island or under another one nothing is lost.
+    const std::uint8_t rotation =
+        map.top(static_cast<std::uint32_t>(t.origin_x), static_cast<std::uint32_t>(t.origin_y)).rotation;
+    sim::for_each_footprint(
+        *t.building, t.origin_x, t.origin_y, rotation, [&](std::int32_t tx, std::int32_t ty, std::uint32_t) {
+            if (const Refusal r = tile_refusal(island, tx, ty); first == Refusal::Free && r != Refusal::NoIsland) {
+                first = r;
+            }
+        });
+    return first;
+}
+
+TerrainStroke::Refusal TerrainStroke::tile_refusal(std::uint16_t island, std::int64_t x, std::int64_t y) {
     if (!m_world->simulation_state().empty()) {
         return Refusal::RunningGame;
     }

@@ -9,6 +9,7 @@ if(O1602_COVERAGE)
         message(FATAL_ERROR "O1602_COVERAGE needs GCC or Clang")
     endif()
     add_compile_options(--coverage)
+    add_compile_options(-Og)  # the tests play whole games: a third of the time, the lines stay apart
     # Atomic counters: the atlas decodes on several threads, and racing counters give gcov
     # negative branch counts that gcovr refuses.
     add_compile_options(-fprofile-update=atomic)

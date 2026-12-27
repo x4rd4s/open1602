@@ -28,6 +28,9 @@
 
 namespace o1602::editor {
 
+/// About how much memory a world holds, for History's limit.
+[[nodiscard]] std::size_t world_memory(const sim::World& world) noexcept;
+
 /// A change of the world kept as the whole other world: doing and taking it back both swap the
 /// world with the one kept. For the changes of islands, which are rare and touch much.
 class WorldEdit final : public Operation {
@@ -36,14 +39,18 @@ public:
     WorldEdit(sim::World after, std::string_view kind);
     void apply(sim::World& world) override;
     void revert(sim::World& world) override;
-    [[nodiscard]] std::size_t memory() const noexcept override { return m_memory; }
+    [[nodiscard]] std::size_t memory() const noexcept override { return sizeof(*this) + world_memory(m_other); }
     [[nodiscard]] std::string_view kind() const noexcept override { return m_kind; }
 
 private:
     sim::World m_other;
     std::string m_kind;
-    std::size_t m_memory = 0;
 };
+
+/// Adds `done`, just applied to the world, to the steps of one stroke. After a WorldEdit nothing more
+/// is kept: it holds the world from before and swaps it with whatever the stroke has made since, so a
+/// long drag needs one copy of the world instead of one a tile.
+void add_done_step(std::vector<std::unique_ptr<Operation>>& steps, std::unique_ptr<Operation> done);
 
 /// The crops an island's fertility names (assets::IslandHeader::fertility, bit ware - 45):
 /// tobacco, spices, sugar cane, cotton, wine and cocoa.
@@ -137,9 +144,6 @@ private:
     const sim::World& world, std::size_t index, const assets::ScenarioPlan::Island& changed);
 [[nodiscard]] annokit::core::Result<std::unique_ptr<Operation>> remove_placeholder(const sim::World& world,
                                                                                    std::size_t index);
-
-/// About how much memory a world holds: the map's cells and the islands' tiles.
-[[nodiscard]] std::size_t world_memory(const sim::World& world) noexcept;
 
 /// A new island.
 struct NewIsland {
