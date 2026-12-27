@@ -622,7 +622,7 @@ void Music::start(const std::string& title) {
     m_loading = Loading{title, task.get_future()};
     try {
         std::thread(std::move(task)).detach();
-    } catch (const std::system_error&) {
+    } catch (const std::system_error&) {  // NOLINT(bugprone-empty-catch)
         // No thread to be had: the future says so (take_loaded).
     }
 }
@@ -640,7 +640,7 @@ void Music::take_loaded(bool wait) {
         annokit::core::make_error(annokit::core::ErrorCode::PlatformError, loading.title + ": not enough memory");
     try {
         pcm = loading.pcm.get();
-    } catch (const std::exception&) {
+    } catch (const std::exception&) {  // NOLINT(bugprone-empty-catch)
         // As a file that cannot be played.
     }
     if (!pcm) {
