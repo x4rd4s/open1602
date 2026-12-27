@@ -744,6 +744,22 @@ TEST_CASE("land paths: a detour that leaves the window is found over the coarse 
     CHECK(!planner.waypoint(f.land, closed).has_value());
 }
 
+TEST_CASE("land paths: the coarse way holds no more tiles than the soldier's island") {
+    // The target at the far end of the largest world, across the sea: no way, and no memory for the
+    // sea between.
+    const Field f(2000, 2000, 4, 4, 150, 50);
+    sim::LandRoute route;
+    route.start_x = 78;
+    route.start_y = 18;
+    route.goal_area = sim::CellRect{3900, 3900, 3900, 3900};
+    route.max_tiles = 16'384;
+    sim::LandPlanner planner;
+    CHECK(!planner.waypoint(f.land, route).has_value());
+    CHECK(planner.route_tiles() <= 150 * 50);
+    route.start_x = 1000;  // at sea
+    CHECK(!planner.waypoint(f.land, route).has_value());
+}
+
 TEST_CASE("land paths: with the goal area known the search finds as short a way to as near a cell (F17)") {
     // Random forest, slow ground and other figures; random starts, targets and goal kinds. The
     // search that heads for the cells nearest the aim (A*) must end as near the aim as the search of

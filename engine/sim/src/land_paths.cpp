@@ -63,6 +63,18 @@ std::uint16_t LandMap::island_at(std::int32_t x, std::int32_t y) const noexcept 
     return m_world->cell(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)).island;
 }
 
+std::optional<CellRect> LandMap::island_tiles(std::int32_t x, std::int32_t y) const noexcept {
+    const std::uint16_t island = island_at(x, y);
+    if (island == World::kSea || island >= m_world->islands().size()) {
+        return std::nullopt;
+    }
+    const WorldIsland& i = m_world->islands()[island];
+    const auto x0 = static_cast<std::int32_t>(i.x);
+    const auto y0 = static_cast<std::int32_t>(i.y);
+    return CellRect{x0, y0, x0 + static_cast<std::int32_t>(i.map.width()) - 1,
+                    y0 + static_cast<std::int32_t>(i.map.height()) - 1};
+}
+
 const assets::BuildingType* LandMap::building(std::int32_t x, std::int32_t y) const noexcept {
     const std::uint16_t island = island_at(x, y);
     if (island == World::kSea || island >= m_world->islands().size() || m_buildings == nullptr) {
@@ -513,7 +525,8 @@ LandCourse LandPlanner::plan(const LandMap& map, const LandPlan& r) {
 
 std::optional<std::pair<std::int32_t, std::int32_t>> LandPlanner::waypoint(const LandMap& map, const LandRoute& r) {
     // A* over tiles, eight neighbours without cut corners, on the same costs as the cells (a tile
-    // is two cells wide). The box holds the start, the target and a margin for the detour.
+    // is two cells wide). The box holds the start, the target and a margin for the detour, as far as
+    // the soldier's island reaches: all other tiles are sea, or land it cannot walk to.
     constexpr std::int32_t kMargin = 64;
     constexpr std::uint32_t kRouteWeight = 2;
     constexpr std::uint8_t kTileKnown = 1;
@@ -526,10 +539,14 @@ std::optional<std::pair<std::int32_t, std::int32_t>> LandPlanner::waypoint(const
     const std::int32_t gy0 = tile_of(r.goal_area.y0 - r.goal_reach);
     const std::int32_t gx1 = tile_of(r.goal_area.x1 + r.goal_reach);
     const std::int32_t gy1 = tile_of(r.goal_area.y1 + r.goal_reach);
-    const std::int32_t bx0 = std::max(0, std::min(sx, gx0) - kMargin);
-    const std::int32_t by0 = std::max(0, std::min(sy, gy0) - kMargin);
-    const std::int32_t bx1 = std::max(sx, gx1) + kMargin;
-    const std::int32_t by1 = std::max(sy, gy1) + kMargin;
+    const std::optional<CellRect> island = map.island_tiles(sx, sy);
+    if (!island) {
+        return std::nullopt;  // at sea: no way over land
+    }
+    const std::int32_t bx0 = std::max(island->x0, std::min(sx, gx0) - kMargin);
+    const std::int32_t by0 = std::max(island->y0, std::min(sy, gy0) - kMargin);
+    const std::int32_t bx1 = std::min(island->x1, std::max(sx, gx1) + kMargin);
+    const std::int32_t by1 = std::min(island->y1, std::max(sy, gy1) + kMargin);
     const std::int32_t w = bx1 - bx0 + 1;
     const std::int32_t h = by1 - by0 + 1;
     const auto area = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);

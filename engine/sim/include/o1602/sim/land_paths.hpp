@@ -13,15 +13,33 @@
 // ships and carriers (ADR 0004).
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "o1602/assets/building_table.hpp"
 #include "o1602/sim/world.hpp"
 
 namespace o1602::sim {
+
+/// A rectangle of half-tile cells (world coordinates), inclusive.
+struct CellRect {
+    std::int32_t x0 = 0;
+    std::int32_t y0 = 0;
+    std::int32_t x1 = 0;
+    std::int32_t y1 = 0;
+
+    /// The original's distance from a cell to the nearest cell of the rectangle.
+    [[nodiscard]] std::int32_t distance(std::int32_t x, std::int32_t y) const noexcept;
+    [[nodiscard]] bool contains(std::int32_t x, std::int32_t y) const noexcept {
+        return x >= x0 && x <= x1 && y >= y0 && y <= y1;
+    }
+    /// Nearest cell of the rectangle to (x, y).
+    [[nodiscard]] std::pair<std::int32_t, std::int32_t> nearest(std::int32_t x, std::int32_t y) const noexcept;
+};
 
 /// What soldiers find on the world's half-tile cells, kept up to date with building.
 class LandMap {
@@ -52,6 +70,8 @@ public:
     [[nodiscard]] const assets::BuildingType* building(std::int32_t x, std::int32_t y) const noexcept;
     /// Island index at world tile (x, y), World::kSea for none.
     [[nodiscard]] std::uint16_t island_at(std::int32_t x, std::int32_t y) const noexcept;
+    /// The tiles (not half tiles) of the island at world tile (x, y), none at sea.
+    [[nodiscard]] std::optional<CellRect> island_tiles(std::int32_t x, std::int32_t y) const noexcept;
     /// Whether a wall (walls on land and on the beach) stands on the line between half-tile cells
     /// (x0, y0) and (x1, y1), the ends left out; walls of `except` do not count (kNoPlayer: every
     /// wall counts).
@@ -67,22 +87,6 @@ private:
 
 /// HAUS kinds soldiers walk on.
 [[nodiscard]] bool soldiers_walk_on(const assets::BuildingType& building) noexcept;
-
-/// A rectangle of half-tile cells (world coordinates), inclusive.
-struct CellRect {
-    std::int32_t x0 = 0;
-    std::int32_t y0 = 0;
-    std::int32_t x1 = 0;
-    std::int32_t y1 = 0;
-
-    /// The original's distance from a cell to the nearest cell of the rectangle.
-    [[nodiscard]] std::int32_t distance(std::int32_t x, std::int32_t y) const noexcept;
-    [[nodiscard]] bool contains(std::int32_t x, std::int32_t y) const noexcept {
-        return x >= x0 && x <= x1 && y >= y0 && y <= y1;
-    }
-    /// Nearest cell of the rectangle to (x, y).
-    [[nodiscard]] std::pair<std::int32_t, std::int32_t> nearest(std::int32_t x, std::int32_t y) const noexcept;
-};
 
 /// Whether nothing that blocks shots lies between two cells (the line-of-fire grid):
 /// the cells on the line, without its ends, inside `ignore` excepted.
@@ -150,6 +154,8 @@ public:
     /// route leaves the leg's window. None when no coarse way is found within `max_tiles`.
     [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> waypoint(const LandMap& map,
                                                                                 const LandRoute& route);
+    /// Tiles waypoint() holds memory for: the largest box a route was looked for in.
+    [[nodiscard]] std::size_t route_tiles() const noexcept { return m_tile_cost.size(); }
 
 private:
     struct Node {
