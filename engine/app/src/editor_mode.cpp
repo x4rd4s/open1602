@@ -1264,9 +1264,7 @@ void MapViewer::editor_request(const EditorRequest& request, bool confirmed) {
             break;
         case Kind::ExportImage: {
             const editor::MapImage image = editor::map_image(m_editor->document.world(), m_buildings);
-            std::filesystem::path path = next_screenshot_path();
-            path.replace_filename("map" +
-                                  annokit::core::path_to_utf8(path.filename()).substr(std::string("open1602").size()));
+            const std::filesystem::path path = next_screenshot_path("map");
             std::error_code ec;
             std::filesystem::create_directories(path.parent_path(), ec);
             if (auto written = annokit::core::write_png_rgba(path, image.width, image.height, image.rgba); !written) {

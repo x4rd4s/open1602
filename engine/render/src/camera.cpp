@@ -171,6 +171,22 @@ ZoomChoice zoom_for_magnification(double magnification) noexcept {
     return {Zoom::Small, m * 4.0};
 }
 
+MapPicturePlan map_picture_plan(WorldView view) {
+    MapPicturePlan plan{view};
+    plan.view.zoom = Zoom::Medium;
+    world_pixel_size(plan.view, plan.width, plan.height);
+    while (std::int64_t{plan.width} * plan.height > kMaxPicturePixels) {
+        if (plan.view.zoom == Zoom::Medium) {
+            plan.view.zoom = Zoom::Small;
+        } else {
+            plan.scale /= 2.0;
+        }
+        plan.width /= 2;
+        plan.height /= 2;
+    }
+    return plan;
+}
+
 bool whole_scale(double scale) noexcept {
     return scale >= 1.0 && std::abs(scale - std::round(scale)) < 1e-6;
 }

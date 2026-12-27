@@ -49,6 +49,7 @@
 #include "o1602/audio/package_music.hpp"
 #include "o1602/render/field_picture.hpp"
 #include "o1602/render/river_holes.hpp"
+#include "o1602/render/sdl_picture.hpp"
 #include "o1602/render/world_renderer.hpp"
 #include "o1602/sim/construction.hpp"
 #include "o1602/sim/game_data.hpp"
@@ -1097,6 +1098,7 @@ int MapViewer::run() {
         save_settings();  // the window's size for the next start
     }
     finish_autosave();
+    finish_map_picture(true);
     if (m_options.max_frames != 0) {
         const std::uint64_t elapsed = std::max<std::uint64_t>(annokit::platform::real_ticks_ms() - run_start, 1);
         std::fprintf(stderr, "%u frames in %llu ms (%.1f fps), %zu sprites in %zu batches in the last frame\n", frames,
@@ -1319,7 +1321,7 @@ void MapViewer::update(std::uint32_t delta_ms) {
         apply_production_events();
         apply_game_events();
         m_clock.advance(delta_ms, m_state->simulation.speed());
-        update_ambient();  // also what is on screen (m_drawn_tiles)
+        update_ambient(drawn_tiles());  // also what is on screen (m_drawn_tiles)
         m_soldiers.sync(m_state->world, m_buildings, m_figures, m_tick_fraction, m_drawn_tiles);
         m_soldiers.advance(static_cast<std::uint32_t>(delta_ms), m_figures);
         m_walkers.update(m_state->simulation.logistics(), m_state->world, m_buildings, m_figures,
@@ -1694,6 +1696,13 @@ const ZoomGraphics* MapViewer::graphics() const {
 }
 
 void MapViewer::render() {
+    finish_map_picture();
+    if (std::exchange(m_map_picture_wanted, false) && !(m_hud && m_hud->menu_active())) {
+        if (const auto status = take_map_picture(); !status) {
+            notify(ui::tr("notice.screenshot_failed", {ui::error_text(status.error(), "map picture")}),
+                   "notice.screenshot_failed");
+        }
+    }
     SDL_Renderer* r = m_window->sdl_renderer();
     SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
     SDL_RenderClear(r);
@@ -2392,7 +2401,7 @@ render::TileBox MapViewer::drawn_tiles() const {
     return render::TileBox{x0 - kMargin, y0 - kMargin, x1 + kMargin, y1 + kMargin};
 }
 
-void MapViewer::update_ambient() {
+void MapViewer::update_ambient(const render::TileBox& drawn) {
     // Decided tick by tick through the simulation's observer; here only the pictures and sounds.
     std::int32_t w = 0;
     std::int32_t h = 0;
@@ -2416,7 +2425,7 @@ void MapViewer::update_ambient() {
             }
         }
     }
-    view.drawn = drawn_tiles();
+    view.drawn = drawn;
     m_drawn_tiles = view.drawn;
     view.islands.assign(m_state->world.islands().size(), false);
     for (std::size_t i = 0; i < m_state->world.islands().size(); ++i) {
@@ -5097,17 +5106,97 @@ void MapViewer::request_screenshot() {
     m_screenshot = ScreenshotRequest{next_screenshot_path(), true};
 }
 
-std::filesystem::path MapViewer::next_screenshot_path() {
+void MapViewer::request_map_picture() {
+    if (m_map_picture_job) {
+        notify(ui::tr("notice.map_picture_busy"), {});  // one at a time: each takes much memory
+        return;
+    }
+    m_map_picture_wanted = true;
+}
+
+annokit::core::Status MapViewer::take_map_picture() {
+    const render::MapPicturePlan plan = render::map_picture_plan(render::fit_view(m_camera.view(), m_state->world));
+    if (auto status = ensure_graphics(plan.view.zoom); !status) {
+        return status;
+    }
+    // The figures all over the map, not only those on screen; the next frame narrows them again.
+    if (!m_editor) {
+        update_ambient(render::TileBox{});
+        m_soldiers.sync(m_state->world, m_buildings, m_figures, m_tick_fraction);
+        m_walkers.show(m_state->world, m_buildings, render::TileBox{});
+    }
+    collect_effects();
+    m_veil.follow(&m_state->simulation.vision(), m_local_player);
+    m_veil.update(m_state->world, m_clock.elapsed_ms());
+    ZoomGraphics& graphics = *m_graphics[static_cast<std::size_t>(plan.view.zoom)];
+    render::WorldLayers layers = world_layers(graphics);
+    layers.effects = &m_effects;
+    layers.veil = &m_veil;
+    const auto draw = [&](std::int32_t x, std::int32_t y, std::int32_t w, std::int32_t h) {
+        const auto world_pixels = [&](std::int32_t v) { return static_cast<std::int32_t>(std::floor(v / plan.scale)); };
+        const render::Viewport part{world_pixels(x), world_pixels(y), world_pixels(w) + 2, world_pixels(h) + 2};
+        render::build_world_draw_list(m_state->world, m_buildings, m_clock, plan.view, part, layers, m_commands,
+                                      m_draw_scratch);
+        render::season_fade_commands(m_commands, graphics.graphics.season_fade,
+                                     season_shown_progress(graphics.graphics.season), graphics.graphics.atlas,
+                                     plan.view, m_fade_scratch, !m_software_renderer);
+        render::dock_snow_commands(m_commands, graphics.graphics.dock_snow);
+        graphics.renderer->draw(m_commands, x, y, plan.scale);
+    };
+    auto pixels =
+        render::draw_in_parts(m_window->sdl_renderer(), plan.width, plan.height, m_window->max_texture_size(), draw);
+    if (!pixels) {
+        return pixels.error();
+    }
+    const std::filesystem::path path = next_screenshot_path("map");
+    // shortcut: the encoder holds the picture unpacked and packed at once, about 1 GB for the largest
+    // for some seconds; a PNG writer that works row by row if that is too much somewhere.
+    m_map_picture_job =
+        MapPictureJob{std::async(std::launch::async,
+                                 [path, width = static_cast<std::uint32_t>(plan.width),
+                                  height = static_cast<std::uint32_t>(plan.height), rgba = std::move(pixels).value()] {
+                                     std::error_code ec;
+                                     std::filesystem::create_directories(path.parent_path(), ec);
+                                     return annokit::core::write_png_rgba(path, width, height, rgba);
+                                 }),
+                      annokit::core::path_to_utf8(path.filename())};
+    notify(ui::tr("notice.map_picture_busy"), "notice.map_picture_busy");
+    return annokit::core::Ok{};
+}
+
+void MapViewer::finish_map_picture(bool wait) {
+    if (!m_map_picture_job ||
+        (!wait && m_map_picture_job->written.wait_for(std::chrono::seconds(0)) != std::future_status::ready)) {
+        return;
+    }
+    MapPictureJob job = std::move(*m_map_picture_job);
+    m_map_picture_job.reset();
+    annokit::core::Status status = annokit::core::Ok{};
+    try {
+        status = job.written.get();
+    } catch (const std::exception& e) {  // no memory for packing it
+        status = annokit::core::make_error(annokit::core::ErrorCode::PlatformError,
+                                           std::string("the picture could not be written: ") + e.what());
+    }
+    if (status) {
+        notify(ui::tr("notice.screenshot_saved", {utf8_to_cp1252(job.file)}), "notice.screenshot_saved " + job.file);
+    } else {
+        notify(ui::tr("notice.screenshot_failed", {ui::error_text(status.error(), "map picture")}),
+               "notice.screenshot_failed");
+    }
+}
+
+std::filesystem::path MapViewer::next_screenshot_path(const std::string& name) {
     const std::filesystem::path folder = data_folder() / "screenshots";
     const std::time_t now = std::time(nullptr);
-    char stamp[32] = "open1602";
+    char stamp[32] = "";
     if (const std::tm* local = std::localtime(&now)) {
-        std::strftime(stamp, sizeof stamp, "open1602-%Y%m%d-%H%M%S", local);
+        std::strftime(stamp, sizeof stamp, "-%Y%m%d-%H%M%S", local);
     }
-    std::filesystem::path path = folder / (std::string(stamp) + ".png");
+    std::filesystem::path path = folder / (name + stamp + ".png");
     std::error_code ec;
     for (int n = 2; std::filesystem::exists(path, ec) && n < 1000; ++n) {
-        path = folder / (std::string(stamp) + "-" + std::to_string(n) + ".png");
+        path = folder / (name + stamp + "-" + std::to_string(n) + ".png");
     }
     return path;
 }

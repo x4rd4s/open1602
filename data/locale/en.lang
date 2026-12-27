@@ -38,6 +38,7 @@ notice.game_saved = Game saved: {1}
 notice.test_play = Test game of the map: {1} leads back to the editor.
 notice.game_loaded = Game loaded: {1}
 notice.screenshot_saved = Screenshot saved: {1}
+notice.map_picture_busy = The picture of the whole map is being saved ...
 # {1}: what went wrong
 notice.save_then_quit = Choose a savegame and save: the game ends after that.
 notice.save_failed = Saving failed: {1}
@@ -251,6 +252,7 @@ keys.action.quick_save = Quick save
 keys.action.quick_load = Quick load
 keys.action.game_menu = Game menu
 keys.action.screenshot = Screenshot
+keys.action.map_picture = Picture of the whole map
 keys.action.help = This overview
 keys.action.cancel = Cancel, back
 keys.action.mode_build = Build

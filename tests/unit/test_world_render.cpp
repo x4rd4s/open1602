@@ -1594,6 +1594,27 @@ TEST_CASE("camera: the render plan draws whole scales directly and others throug
     CHECK(camera.viewport().width == 1251);  // 1000 / 0.8 + 1
 }
 
+TEST_CASE("camera: the picture of the whole map takes the medium level and shrinks larger worlds") {
+    render::WorldView view;  // the original's 500 x 350
+    view.rotation = 1;
+    const auto original = render::map_picture_plan(view);
+    CHECK(original.view.zoom == render::Zoom::Medium);
+    CHECK(original.view.rotation == 1);
+    CHECK(original.scale == 1.0);
+    CHECK(original.width == 13600);
+    CHECK(original.height == 6800);
+    view.world_width = view.world_height = 800;
+    const auto large = render::map_picture_plan(view);
+    CHECK(large.view.zoom == render::Zoom::Small);
+    CHECK(large.scale == 1.0);
+    CHECK(large.width == 12800);
+    view.world_width = view.world_height = sim::World::kMaxSide;
+    const auto largest = render::map_picture_plan(view);
+    CHECK(largest.scale == 0.125);
+    CHECK(largest.width == 8192);
+    CHECK(std::int64_t{largest.width} * largest.height <= render::kMaxPicturePixels);
+}
+
 TEST_CASE("camera: the pixel scale of a display scale") {
     CHECK(render::pixel_scale_for(1.0F, 4) == 1);
     CHECK(render::pixel_scale_for(1.25F, 4) == 1);

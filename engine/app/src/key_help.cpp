@@ -146,6 +146,7 @@ KeyHelpPlace key_help_place(KeyAction action) noexcept {
         case KeyAction::QuickLoad:
         case KeyAction::GameMenu:
         case KeyAction::Screenshot:
+        case KeyAction::MapPicture:
         case KeyAction::Help:
         case KeyAction::Cancel:
         case KeyAction::Quit:

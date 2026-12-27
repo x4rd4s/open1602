@@ -156,6 +156,7 @@ private:
     void quick_save() override;
     void quick_load() override;
     void request_screenshot() override;
+    void request_map_picture() override;
     void quit() override;
     void open_game_menu() override;
     void toggle_owners() override { m_show_owners = !m_show_owners; }
@@ -203,9 +204,14 @@ private:
     /// Shows the drawn frame. A screenshot asked for since the last one is read first: SDL can read
     /// the picture back only before it is presented.
     void present();
+    /// Draws the whole map as the player knows it, without the interface, the weather and the hour's
+    /// light, and hands it to a thread that writes the PNG.
+    annokit::core::Status take_map_picture();
+    /// Says how the map picture on its way to the disk went, once it is there (`wait`: waits for it).
+    void finish_map_picture(bool wait = false);
     /// Where F12 puts the next screenshot: screenshots/open1602-YYYYMMDD-HHMMSS.png in the user's
-    /// data folder, never over an older one.
-    [[nodiscard]] static std::filesystem::path next_screenshot_path();
+    /// data folder, never over an older one. Pictures of the map have another `name`.
+    [[nodiscard]] static std::filesystem::path next_screenshot_path(const std::string& name = "open1602");
     /// Saves the game: Open1602's own savegame, or a .GAM the original loads if the path ends in
     /// .gam. Never into the game's installation. An autosave still being written is finished
     /// first, so it never lands over a newer file.
@@ -840,7 +846,7 @@ private:
     /// widened by a few tiles for tall pictures and high ground.
     [[nodiscard]] render::TileBox drawn_tiles() const;
     /// Townsfolk, sea creatures and jugglers of the game time since the last frame.
-    void update_ambient();
+    void update_ambient(const render::TileBox& drawn);
 
     /// The pixel scale the screen asked for, last time it was looked at.
     std::int32_t m_display_pixel_scale = 1;
@@ -1185,11 +1191,18 @@ private:
     };
     std::optional<ScreenshotRequest> m_screenshot;  ///< read in the next present()
     std::optional<std::string> m_screenshot_error;  ///< why the last one failed
-    std::vector<render::EffectFigure> m_effects;    ///< volcano fire, lava, fights, scenery of this frame
-    render::Ambient m_ambient;                      ///< life in the picture, no part of the game
-    render::CombatEffects m_combat;                 ///< hits, cannon smoke and wrecks, only a picture
-    std::unique_ptr<GameSound> m_sound;             ///< effects, voices and music (after the window)
-    std::unique_ptr<Hud> m_hud;                     ///< panel and status bar (after the window), may be null
+    /// A picture of the whole map on its way to the disk (packed and written on another thread).
+    struct MapPictureJob {
+        std::future<annokit::core::Status> written;
+        std::string file;
+    };
+    std::optional<MapPictureJob> m_map_picture_job;
+    bool m_map_picture_wanted = false;            ///< taken in the next render()
+    std::vector<render::EffectFigure> m_effects;  ///< volcano fire, lava, fights, scenery of this frame
+    render::Ambient m_ambient;                    ///< life in the picture, no part of the game
+    render::CombatEffects m_combat;               ///< hits, cannon smoke and wrecks, only a picture
+    std::unique_ptr<GameSound> m_sound;           ///< effects, voices and music (after the window)
+    std::unique_ptr<Hud> m_hud;                   ///< panel and status bar (after the window), may be null
     /// Mouse and keys on the map, the selection (after the window, the sound and the panel).
     std::unique_ptr<MapInput> m_input;
     GamepadInput m_gamepad;                      ///< controllers as mouse and keys (gamepad.hpp)

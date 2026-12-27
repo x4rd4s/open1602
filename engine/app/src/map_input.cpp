@@ -164,6 +164,7 @@ bool MapInput::editor_key(ui::KeyAction action) noexcept {
         case KeyAction::ZoomOut:
         case KeyAction::ZoomReset:
         case KeyAction::Screenshot:
+        case KeyAction::MapPicture:
         case KeyAction::Help:
         case KeyAction::Cancel:
         case KeyAction::PixelScaleUp:
@@ -258,6 +259,7 @@ ui::KeyBindings MapInput::default_keys() {
     general(chord(SDLK_F10), KeyAction::GameMenu);
     general(chord(SDLK_F12), KeyAction::Screenshot);
     general(chord(SDLK_PRINTSCREEN), KeyAction::Screenshot);
+    general(chord(SDLK_F12, false, true), KeyAction::MapPicture);
     general(chord(SDLK_F1), KeyAction::Help);
     general(chord(SDLK_ESCAPE), KeyAction::Cancel);
     // Windows
@@ -1088,6 +1090,9 @@ void MapInput::run_action(const ui::KeyBinding& b) {
             break;
         case KeyAction::Screenshot:  // U-002: the original's screenshot key does not work
             m_host.request_screenshot();
+            break;
+        case KeyAction::MapPicture:
+            m_host.request_map_picture();
             break;
         case KeyAction::Help:
             show_key_help();

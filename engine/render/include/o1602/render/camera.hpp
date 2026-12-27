@@ -88,6 +88,19 @@ struct RenderPlan {
     double dst_scale = 1.0;  ///< screen pixels per texture pixel
 };
 
+/// A picture of the whole map: the level it is drawn with, the scale and its size in pixels.
+struct MapPicturePlan {
+    WorldView view;
+    double scale = 1.0;
+    std::int32_t width = 0;
+    std::int32_t height = 0;
+};
+/// The most pixels of such a picture: more than that, many programs do not open.
+inline constexpr std::int64_t kMaxPicturePixels = 100'000'000;
+/// The whole map of `view` at the medium level (13600 x 6800 for the original's world); a larger
+/// world that would pass kMaxPicturePixels at the small one, shrunk by halves if need be.
+[[nodiscard]] MapPicturePlan map_picture_plan(WorldView view);
+
 class Camera {
 public:
     Camera() = default;

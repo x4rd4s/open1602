@@ -59,6 +59,7 @@ information fit in and the controls follow today's real-time strategy games (202
 | F10 | the side panel's settings with save, load and quit, as in the original |
 | Escape (when there is nothing to cancel) | the window "Settings" with save, load and quit (Open1602) |
 | F12, Print Screen | screenshot |
+| Shift+F12 | picture of the whole map (Open1602) |
 | F1 | help for the window under the mouse |
 | Ctrl+F / Ctrl+K | frame rate / coordinates of the tile under the mouse in the map's corner (History Edition) |
 | Ctrl+B | fertility view: the tiles of the island tinted green where the selected farm's crop bears and red where not (Open1602; with a field, plantation or farm in the build tool, for its crop; never on by itself) |

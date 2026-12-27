@@ -41,7 +41,10 @@ pointer, A and X click, the right stick scrolls the map (over a menu or a window
 with a controller brings a keyboard on the screen where the system has none (Steam's comes by itself on the Steam Deck). W A S D, Q, E and the group
 digits work by their place on the keyboard, so they lie the same on QWERTY, QWERTZ and AZERTY; the
 other letters go by what is printed on the key (B builds). **F12** saves a screenshot in
-`screenshots/` of the data folder. Savegames, settings and key settings are kept in the user's data
+`screenshots/` of the data folder. **Shift+F12** saves a picture of the whole map there
+(`map-….png`, 13600 x 6800 pixels for a map of the original's size), turned as the view is: what you have
+explored, without the interface, the weather, the night and blueprints. The game stands still for a
+moment, the file follows some seconds later. Savegames, settings and key settings are kept in the user's data
 folder, never in the installation:
 
 | Platform | Data folder |

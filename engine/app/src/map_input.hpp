@@ -67,6 +67,8 @@ public:
         virtual void quick_load() = 0;
         /// F12: a screenshot of the next frame, said in the status line.
         virtual void request_screenshot() = 0;
+        /// Shift+F12: a picture of the whole map, written in the background.
+        virtual void request_map_picture() = 0;
         virtual void quit() = 0;
         /// The window "Einstellungen" with the game's save, load and quit (Escape with nothing to undo).
         virtual void open_game_menu() = 0;

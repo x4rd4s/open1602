@@ -143,6 +143,7 @@ int usage() {
         "  Space          to the last message         Home                     to the selection\n"
         "  F3 / Pause     pause / with the pause video + / -, Num+ / Num-      game speed\n"
         "  F5 / F9        quick save / quick load     F12, Print               screenshot\n"
+        "  Shift+F12      picture of the whole map\n"
         "  F1             these keys over the map     F11, Alt+Enter           window / full screen\n"
         "  Ctrl + / Ctrl - the map twice / half as large\n"
         "  B K I O        build, military, info, options   F2, Tab  goods balance\n"

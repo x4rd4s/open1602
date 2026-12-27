@@ -505,7 +505,7 @@ as set. Nothing has to be saved first. In the test game F5 (the quick save's key
 the editor as it was: the same map, its undo and the same view. The main menu's **Editor** leads
 back too, also after another game was loaded meanwhile. The test game is not saved automatically, and ending it in the game's menu leads back to the editor without keeping it as `lastgame`. Test play needs a human player.
 
-**Save map as picture** (menu File) writes the map as a PNG into the screenshots folder: two pixels a tile, in the colours of the new game's preview, with the players' starts as white squares.
+**Save map as picture** (menu File) writes the map as a PNG into the screenshots folder: two pixels a tile, in the colours of the new game's preview, with the players' starts as white squares. **Shift+F12** saves it as the game draws it, in high resolution ([playing.md](playing.md#running)).
 
 ## Saved games
 
