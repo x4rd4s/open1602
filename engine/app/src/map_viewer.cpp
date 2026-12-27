@@ -682,6 +682,7 @@ MapViewer::~MapViewer() {
     // GPU resources must go before the renderer/window, which go before SDL_Quit: the textures of
     // the video and the HUD as well as the world's sprites.
     m_preloader.reset();  // cancels the zoom level being loaded
+    m_map_picture.reset();
     m_video.reset();
     m_hud.reset();
     for (auto& g : m_graphics) {
@@ -820,6 +821,9 @@ float MapViewer::season_shown_progress(render::Season season) const {
 }
 
 void MapViewer::adopt_preloaded_graphics() {
+    if (m_map_picture) {
+        return;  // it is drawn with the graphics as they are: a new season's wait until it is done
+    }
     if (const render::Season season = wanted_season();
         m_preloader && (season != m_preload_season || (season_shown_progress(season) < 1.0F) != m_preload_fade)) {
         // A new season (or the switch), or one that has wholly come: its colours are made in the background; the map
@@ -1098,6 +1102,7 @@ int MapViewer::run() {
         save_settings();  // the window's size for the next start
     }
     finish_autosave();
+    draw_map_picture(true);
     finish_map_picture(true);
     if (m_options.max_frames != 0) {
         const std::uint64_t elapsed = std::max<std::uint64_t>(annokit::platform::real_ticks_ms() - run_start, 1);
@@ -1696,7 +1701,6 @@ const ZoomGraphics* MapViewer::graphics() const {
 }
 
 void MapViewer::render() {
-    finish_map_picture();
     SDL_Renderer* r = m_window->sdl_renderer();
     SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
     SDL_RenderClear(r);
@@ -2306,11 +2310,9 @@ void MapViewer::render() {
         }
     }
     present();
-    // Now that the note that it takes a moment is on the screen.
     if (std::exchange(m_map_picture_wanted, false)) {
         if (const auto status = take_map_picture(); !status) {
-            notify(ui::tr("notice.screenshot_failed", {ui::error_text(status.error(), "map picture")}),
-                   "notice.screenshot_failed");
+            map_picture_failed(status.error());
         }
     }
 }
@@ -3092,6 +3094,7 @@ void MapViewer::follow_display_scale() {
 void MapViewer::recreate_renderer() {
     std::fprintf(stderr, "the render device was lost: the renderer is made again\n");
     // Every texture goes before the old renderer does; the world's sprites with their renderers.
+    give_up_map_picture();
     for (auto& g : m_graphics) {
         g.reset();
     }
@@ -3123,6 +3126,7 @@ void MapViewer::recreate_renderer() {
 void MapViewer::reload_graphics() {
     // The world's sprites keep no pixels after the upload (drop_pixels): they are loaded again in
     // the background, the one shown first; until it is there the map stays black (FB-11).
+    give_up_map_picture();
     for (auto& g : m_graphics) {
         g.reset();
     }
@@ -5069,6 +5073,8 @@ void MapViewer::present() {
     if (m_hud) {
         m_hud->next_frame();
     }
+    draw_map_picture();
+    finish_map_picture();
 }
 
 void MapViewer::quick_save() {
@@ -5108,13 +5114,8 @@ void MapViewer::request_screenshot() {
 }
 
 void MapViewer::request_map_picture() {
-    // Drawing a map that has to be shrunk takes seconds, in which the connection could be lost.
-    if (m_session && render::map_picture_plan(render::fit_view(m_camera.view(), m_state->world)).shrink > 1) {
-        notify(ui::tr("notice.map_picture_multiplayer"), "notice.map_picture_multiplayer");
-        return;
-    }
     notify(ui::tr("notice.map_picture_busy"), "notice.map_picture_busy");
-    m_map_picture_wanted = !m_map_picture_job;  // one at a time: each takes much memory
+    m_map_picture_wanted = !m_map_picture && !m_map_picture_job;  // one at a time: each takes much memory
 }
 
 annokit::core::Status MapViewer::take_map_picture() {
@@ -5129,27 +5130,41 @@ annokit::core::Status MapViewer::take_map_picture() {
         m_walkers.show(m_state->world, m_buildings, render::TileBox{});
     }
     collect_effects();
-    m_veil.follow(&m_state->simulation.vision(), m_local_player);
-    m_veil.update(m_state->world, m_clock.elapsed_ms());
     ZoomGraphics& graphics = *m_graphics[static_cast<std::size_t>(plan.view.zoom)];
     render::WorldLayers layers = world_layers(graphics);
     layers.effects = &m_effects;
-    layers.veil = &m_veil;
-    const auto draw = [&](std::int32_t x, std::int32_t y, std::int32_t w, std::int32_t h) {
-        const render::Viewport part{x, y, w, h};
-        render::build_world_draw_list(m_state->world, m_buildings, m_clock, plan.view, part, layers, m_commands,
-                                      m_draw_scratch);
-        render::season_fade_commands(m_commands, graphics.graphics.season_fade,
-                                     season_shown_progress(graphics.graphics.season), graphics.graphics.atlas,
-                                     plan.view, m_fade_scratch, !m_software_renderer);
-        render::dock_snow_commands(m_commands, graphics.graphics.dock_snow);
-        graphics.renderer->draw(m_commands, x, y, 1.0);
-    };
-    auto pixels = render::draw_in_parts(m_window->sdl_renderer(), plan.width, plan.height, plan.shrink,
-                                        m_window->max_texture_size(), draw);
-    if (!pixels) {
-        return pixels.error();
+    auto picture = MapPicture::take(
+        {m_state->world, m_state->simulation.vision(), m_buildings, m_clock, layers, graphics, !m_software_renderer},
+        plan, m_window->sdl_renderer(), m_window->max_texture_size());
+    if (!picture) {
+        return picture.error();
     }
+    m_map_picture = std::move(picture).value();
+    return annokit::core::Ok{};
+}
+
+void MapViewer::draw_map_picture(bool wait) {
+    if (!m_map_picture) {
+        return;
+    }
+    // Few enough that the game stays fluent; a part begun is drawn to its end.
+    constexpr std::chrono::milliseconds kPerFrame{4};
+    const auto drawn =
+        m_map_picture->draw_until(std::chrono::steady_clock::now() + (wait ? std::chrono::hours{1} : kPerFrame));
+    if (drawn && !*drawn) {
+        return;
+    }
+    const std::unique_ptr<MapPicture> picture = std::move(m_map_picture);
+    if (!drawn) {
+        map_picture_failed(drawn.error());
+        return;
+    }
+    auto pixels = picture->pixels();
+    if (!pixels) {
+        map_picture_failed(pixels.error());
+        return;
+    }
+    const render::MapPicturePlan& plan = picture->plan();
     const std::filesystem::path path = next_screenshot_path("map");
     // shortcut: the encoder holds the picture unpacked and packed at once, about 1 GB for the largest
     // for some seconds; a PNG writer that works row by row if that is too much somewhere.
@@ -5162,7 +5177,17 @@ annokit::core::Status MapViewer::take_map_picture() {
                                      return annokit::core::write_png_rgba(path, width, height, rgba);
                                  }),
                       annokit::core::path_to_utf8(path.filename())};
-    return annokit::core::Ok{};
+}
+
+void MapViewer::give_up_map_picture() {
+    if (std::exchange(m_map_picture, nullptr)) {
+        map_picture_failed(annokit::core::make_error(annokit::core::ErrorCode::PlatformError,
+                                                     "the graphics were loaded again meanwhile"));
+    }
+}
+
+void MapViewer::map_picture_failed(const annokit::core::Error& error) {
+    notify(ui::tr("notice.screenshot_failed", {ui::error_text(error, "map picture")}), "notice.screenshot_failed");
 }
 
 void MapViewer::finish_map_picture(bool wait) {
@@ -5182,8 +5207,7 @@ void MapViewer::finish_map_picture(bool wait) {
     if (status) {
         notify(ui::tr("notice.screenshot_saved", {utf8_to_cp1252(job.file)}), "notice.screenshot_saved " + job.file);
     } else {
-        notify(ui::tr("notice.screenshot_failed", {ui::error_text(status.error(), "map picture")}),
-               "notice.screenshot_failed");
+        map_picture_failed(status.error());
     }
 }
 

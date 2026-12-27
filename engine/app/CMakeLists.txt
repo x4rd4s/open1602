@@ -18,6 +18,7 @@ add_executable(open1602
     src/multiplayer.cpp
     src/map_viewer.cpp
     src/map_input.cpp
+    src/map_picture.cpp
     src/video_controller.cpp
     src/video_player.cpp
     src/viewer_installation.cpp

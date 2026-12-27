@@ -16,6 +16,10 @@ namespace o1602::render {
 class AnimationClock {
 public:
     explicit AnimationClock(const assets::BuildingTable& buildings);
+    /// `other` as it stands, for `buildings`, a copy of its table.
+    AnimationClock(const AnimationClock& other, const assets::BuildingTable& buildings) : AnimationClock(other) {
+        m_buildings = &buildings;
+    }
 
     /// `speed` is the game speed (1, 2, 4, 8); only figure_ms() runs with it.
     void advance(std::uint32_t delta_ms, std::uint32_t speed = 1);

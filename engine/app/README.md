@@ -13,6 +13,8 @@ The game executable `open1602` (`Open1602.app` on macOS) and the wiring of all m
 - `map_viewer.*`: `MapViewer`, the running program. It owns the window, the game (`game_state.hpp`),
   the camera, the graphics of the zoom levels (`zoom_graphics.hpp`) and the panel, runs the frames
   and loads, saves and replaces games. The parts below do the rest; it only coordinates them.
+- `map_picture.*`: `MapPicture`, the picture of the whole map (Shift+F12): a copy of what the map is
+  drawn from, drawn part by part over the next frames (`render::SdlPicture`).
 - `map_input.*`, `map_gestures.*`, `build_tool.*`: `MapInput` takes the keys and the mouse on the
   map (default key bindings in `MapInput::setup_keys`), keeps the selection and gives orders;
   what it cannot do itself it asks of the viewer through `MapInput::Host`. Keys and clicks become

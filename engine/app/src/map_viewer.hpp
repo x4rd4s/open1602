@@ -29,6 +29,7 @@
 #include "gamepad_input.hpp"
 #include "hud.hpp"
 #include "map_input.hpp"
+#include "map_picture.hpp"
 #include "mods_menu.hpp"
 #include "multiplayer_menu.hpp"
 #include "names.hpp"
@@ -204,11 +205,17 @@ private:
     /// Shows the drawn frame. A screenshot asked for since the last one is read first: SDL can read
     /// the picture back only before it is presented.
     void present();
-    /// Draws the whole map as the player knows it, without the interface, the weather and the hour's
-    /// light, and hands it to a thread that writes the PNG.
+    /// Keeps the whole map as the player knows it now, without the interface, the weather and the
+    /// hour's light: draw_map_picture() makes the picture of it.
     annokit::core::Status take_map_picture();
+    /// Goes on with the map picture for a few milliseconds and hands it, once drawn, to a thread that
+    /// writes the PNG (`wait`: draws all that is left).
+    void draw_map_picture(bool wait = false);
     /// Says how the map picture on its way to the disk went, once it is there (`wait`: waits for it).
     void finish_map_picture(bool wait = false);
+    /// Before the graphics it is drawn with go.
+    void give_up_map_picture();
+    void map_picture_failed(const annokit::core::Error& error);
     /// Where F12 puts the next screenshot: screenshots/open1602-YYYYMMDD-HHMMSS.png in the user's
     /// data folder, never over an older one. Pictures of the map have another `name`.
     [[nodiscard]] static std::filesystem::path next_screenshot_path(const std::string& name = "open1602");
@@ -1197,6 +1204,7 @@ private:
         std::string file;
     };
     std::optional<MapPictureJob> m_map_picture_job;
+    std::unique_ptr<MapPicture> m_map_picture;    ///< being drawn (after m_graphics and the window)
     bool m_map_picture_wanted = false;            ///< taken after the next frame
     std::vector<render::EffectFigure> m_effects;  ///< volcano fire, lava, fights, scenery of this frame
     render::Ambient m_ambient;                    ///< life in the picture, no part of the game
