@@ -189,7 +189,7 @@ int cmd_bsh_export(const Args& args) {
             images.push_back(std::move(image).value());
             continue;
         }
-        char number[24];
+        char number[32];
         std::snprintf(number, sizeof(number), "_%05zu.png", i);
         if (auto status = annokit::core::write_png_rgba(out_dir / (stem + number), image->width, image->height,
                                                         image->to_rgba(*palette));
