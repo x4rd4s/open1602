@@ -16,6 +16,7 @@
 #include "o1602/sim/rules.hpp"
 #include "o1602/sim/save_game.hpp"
 #include "o1602/sim/ships.hpp"
+#include "o1602/sim/simulation.hpp"
 #include "o1602/sim/world.hpp"
 
 using namespace o1602;
@@ -501,6 +502,38 @@ TEST_CASE("balance: a ship gets the holds of its type, its goods kept") {
     CHECK(ship.cargo[6].ware == 2);
 }
 
+TEST_CASE("balance: reading a game leaves its ships alone when the tables hold another game's values") {
+    // A client reads the host's game while the figure table still has the values of the world shown
+    // before: ships fitted to them would differ from the host's from the first frame on.
+    const auto buildings = make_buildings();
+    const auto original = make_figures();
+    sim::World world(60, 40);
+    sim::Ship ship;
+    ship.figure = 21;
+    ship.x = 10;
+    ship.y = 10;
+    ship.health = original.get(21)->ship.max_health;
+    ship.cargo.resize(4);
+    world.add_ship(ship);
+    const sim::Simulation host(world, buildings, original);
+    const auto bytes = sim::write_game(world, buildings, &host);
+    REQUIRE(bytes.ok());
+
+    auto table = original;
+    sim::Balance before;
+    before.figures = {{21, sim::FigureField::Holds, 8}, {21, sim::FigureField::Health, 30}};
+    sim::apply_figure_values(table, original, before);
+    auto loaded = sim::read_game(*bytes, buildings, nullptr, &table);
+    REQUIRE(loaded.ok());
+    REQUIRE(loaded->ships().size() == 1);
+    CHECK(loaded->ships()[0].cargo.size() == 4);
+    CHECK(loaded->ships()[0].health == ship.health);
+
+    sim::apply_figure_values(table, original, loaded->balance());
+    const sim::Simulation client(*loaded, buildings, table);
+    CHECK(client.state_hash() == host.state_hash());
+}
+
 TEST_CASE("balance: a game keeps its building values and the rule in the savegame") {
     const auto buildings = make_buildings();
     sim::World world(60, 40);
@@ -604,19 +637,20 @@ TEST_CASE("balance: figures.toml changes the figures' values, the next game play
                             "price = 1500\n"
                             "max_carry = 12\n"
                             "work_time = 500\n"
-                            "sails = 3\n"  // line 13
+                            "load_slowdown = 0\n"
+                            "sails = 3\n"  // line 14
                             "[\"anno1602:999\"]\n"
                             "speed = 10\n",
                             warnings);
     REQUIRE(warnings.size() == 1);
-    CHECK(warnings[0] == "army/figures.toml line 13: unknown field 'sails'");
-    REQUIRE(balance.figures.size() == 11);
+    CHECK(warnings[0] == "army/figures.toml line 14: unknown field 'sails'");
+    REQUIRE(balance.figures.size() == 12);
     CHECK(sim::valid(balance));
     CHECK((balance.figures[0] == sim::FigureValue{1, sim::FigureField::Speed, 300}));
 
     warnings.clear();
     sim::drop_unknown_figures(balance, original, warnings);
-    CHECK(balance.figures.size() == 10);
+    CHECK(balance.figures.size() == 11);
     REQUIRE(warnings.size() == 1);
     CHECK(warnings[0] == "figures.toml: figuren.cod has no figure anno1602:999, its values are passed over");
 
@@ -635,6 +669,7 @@ TEST_CASE("balance: figures.toml changes the figures' values, the next game play
     CHECK(ship->ship.price == 1500);
     CHECK(ship->max_carry == 12 * assets::kStockUnitsPerTon);
     CHECK(ship->work_time_ms == 500);
+    CHECK(ship->ship.load_slowdown == 0);
     CHECK(ship->ship.max_health == original.get(21)->ship.max_health);  // untouched
 
     sim::apply_figure_values(table, original, sim::Balance{});
@@ -643,6 +678,7 @@ TEST_CASE("balance: figures.toml changes the figures' values, the next game play
     CHECK(soldier->combat.range8 == original.get(1)->combat.range8);
     CHECK(ship->ship.max_cannons == 6);
     CHECK(ship->ship.price == 1000);
+    CHECK(ship->ship.load_slowdown == 100);
 }
 
 TEST_CASE("balance: tables name the original's buildings and figures by name as well") {

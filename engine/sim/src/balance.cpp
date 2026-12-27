@@ -443,6 +443,7 @@ void apply_figure_values(assets::FigureTable& table, const assets::FigureTable& 
         t.ship.price = o.ship.price;
         t.ship.build_amount = o.ship.build_amount;
         t.ship.cargo_slots = o.ship.cargo_slots;
+        t.ship.load_slowdown = o.ship.load_slowdown;
         t.combat.max_health = o.combat.max_health;
         t.combat.hit = o.combat.hit;
         t.combat.range8 = o.combat.range8;

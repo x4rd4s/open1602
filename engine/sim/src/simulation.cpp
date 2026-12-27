@@ -114,8 +114,13 @@ annokit::core::Status Simulation::state_readable(World& world, const assets::Bui
     if (world.simulation_state().empty()) {
         return annokit::core::Ok{};
     }
+    // The tables may still hold the values of the game before (Balance::figures): what the probe fits
+    // to them, the ships' holds and health, must not stay in the world.
+    std::vector<Ship> ships = world.ships();
     Simulation probe(world, buildings, figures, Rules::open1602(), Parts{});
-    return probe.restore_state(world.simulation_state());
+    auto status = probe.restore_state(world.simulation_state());
+    world.ships() = std::move(ships);
+    return status;
 }
 
 std::uint64_t Simulation::state_hash() const {
