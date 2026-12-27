@@ -18,7 +18,7 @@ TEST_CASE("sdl picture: the parts join into one opaque picture and the screen st
     canvas.clear(background);
     // A white line down column 20 and one along row 13, across parts of 16 x 16 pixels.
     int parts = 0;
-    const auto drawn = render::draw_in_parts(canvas.renderer(), 40, 25, 16, [&](int x, int y, int w, int h) {
+    const auto drawn = render::draw_in_parts(canvas.renderer(), 40, 25, 1, 16, [&](int x, int y, int w, int h) {
         ++parts;
         CHECK(w == std::min(16, 40 - x));
         CHECK(h == std::min(16, 25 - y));
@@ -42,4 +42,26 @@ TEST_CASE("sdl picture: the parts join into one opaque picture and the screen st
     CHECK(wrong == 0);
     canvas.read();
     CHECK(canvas.at(4, 4) == background);
+}
+
+TEST_CASE("sdl picture: a shrunk picture takes the mean of the pixels drawn, across the parts") {
+    test::Canvas canvas(8, 8);
+    // Drawn 20 x 12 in parts of 6 x 6 (7 is no multiple of 2): white on every second column.
+    const auto drawn = render::draw_in_parts(canvas.renderer(), 10, 6, 2, 7, [&](int x, int y, int w, int h) {
+        CHECK(x % 6 == 0);
+        CHECK(y % 6 == 0);
+        CHECK(w <= 6);
+        SDL_SetRenderDrawColor(canvas.renderer(), 255, 255, 255, 255);
+        for (int i = x % 2; i < w; i += 2) {
+            const SDL_FRect column{static_cast<float>(i), 0.0F, 1.0F, static_cast<float>(h)};
+            SDL_RenderFillRect(canvas.renderer(), &column);
+        }
+    });
+    REQUIRE(drawn.ok());
+    REQUIRE(drawn->size() == std::size_t{10} * 6 * 4);
+    std::size_t wrong = 0;
+    for (std::size_t i = 0; i < drawn->size(); ++i) {
+        wrong += (*drawn)[i] != (i % 4 == 3 ? 255 : 127) ? 1U : 0U;
+    }
+    CHECK(wrong == 0);
 }

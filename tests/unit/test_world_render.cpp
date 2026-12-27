@@ -1600,17 +1600,17 @@ TEST_CASE("camera: the picture of the whole map takes the medium level and shrin
     const auto original = render::map_picture_plan(view);
     CHECK(original.view.zoom == render::Zoom::Medium);
     CHECK(original.view.rotation == 1);
-    CHECK(original.scale == 1.0);
+    CHECK(original.shrink == 1);
     CHECK(original.width == 13600);
     CHECK(original.height == 6800);
     view.world_width = view.world_height = 800;
     const auto large = render::map_picture_plan(view);
     CHECK(large.view.zoom == render::Zoom::Small);
-    CHECK(large.scale == 1.0);
+    CHECK(large.shrink == 1);
     CHECK(large.width == 12800);
     view.world_width = view.world_height = sim::World::kMaxSide;
     const auto largest = render::map_picture_plan(view);
-    CHECK(largest.scale == 0.125);
+    CHECK(largest.shrink == 8);
     CHECK(largest.width == 8192);
     CHECK(std::int64_t{largest.width} * largest.height <= render::kMaxPicturePixels);
 }

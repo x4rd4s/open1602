@@ -179,7 +179,7 @@ MapPicturePlan map_picture_plan(WorldView view) {
         if (plan.view.zoom == Zoom::Medium) {
             plan.view.zoom = Zoom::Small;
         } else {
-            plan.scale /= 2.0;
+            plan.shrink *= 2;
         }
         plan.width /= 2;
         plan.height /= 2;

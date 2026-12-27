@@ -3,6 +3,7 @@
 
 #include <SDL3/SDL.h>
 #include <algorithm>
+#include <cstddef>
 #include <memory>
 #include <new>
 
@@ -11,10 +12,13 @@
 namespace o1602::render {
 
 annokit::core::Result<std::vector<std::uint8_t>> draw_in_parts(
-    SDL_Renderer* renderer, std::int32_t width, std::int32_t height, std::int32_t max_side,
+    SDL_Renderer* renderer, std::int32_t width, std::int32_t height, std::int32_t shrink, std::int32_t max_side,
     const std::function<void(std::int32_t, std::int32_t, std::int32_t, std::int32_t)>& draw) {
     constexpr std::int32_t kPartSide = 2048;
-    const std::int32_t side = max_side > 0 ? std::min(max_side, kPartSide) : kPartSide;
+    const std::int32_t largest = max_side > 0 ? std::min(max_side, kPartSide) : kPartSide;
+    const std::int32_t step = largest / shrink;  // a part's side in the picture
+    const std::int32_t side = step * shrink;
+    using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
     std::vector<std::uint8_t> pixels;
     try {
         pixels.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4);
@@ -32,24 +36,44 @@ annokit::core::Result<std::vector<std::uint8_t>> draw_in_parts(
     if (!SDL_SetRenderTarget(renderer, part.get())) {
         return annokit::platform::sdl_error("SDL_SetRenderTarget");
     }
-    const int pitch = width * 4;
-    for (std::int32_t y = 0; y < height; y += side) {
-        for (std::int32_t x = 0; x < width; x += side) {
-            const SDL_Rect area{0, 0, std::min(side, width - x), std::min(side, height - y)};
+    const std::size_t pitch = static_cast<std::size_t>(width) * 4;
+    const auto n = static_cast<std::size_t>(shrink);
+    for (std::int32_t y = 0; y < height; y += step) {
+        for (std::int32_t x = 0; x < width; x += step) {
+            const std::int32_t w = std::min(step, width - x);
+            const std::int32_t h = std::min(step, height - y);
+            const SDL_Rect area{0, 0, w * shrink, h * shrink};
             SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
             SDL_RenderClear(renderer);
-            draw(x, y, area.w, area.h);
-            const std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> read(
-                SDL_RenderReadPixels(renderer, &area), &SDL_DestroySurface);
+            draw(x * shrink, y * shrink, area.w, area.h);
+            const Surface read(SDL_RenderReadPixels(renderer, &area), &SDL_DestroySurface);
             if (!read) {
                 return annokit::platform::sdl_error("SDL_RenderReadPixels");
             }
-            std::uint8_t* to = pixels.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(pitch) +
-                               static_cast<std::size_t>(x) * 4;
-            if (read->w != area.w || read->h != area.h ||
-                !SDL_ConvertPixels(area.w, area.h, read->format, read->pixels, read->pitch, SDL_PIXELFORMAT_RGBA32, to,
-                                   pitch)) {
-                return annokit::platform::sdl_error("SDL_ConvertPixels");
+            const Surface rgba(SDL_ConvertSurface(read.get(), SDL_PIXELFORMAT_RGBA32), &SDL_DestroySurface);
+            if (!rgba || rgba->w != area.w || rgba->h != area.h) {
+                return annokit::platform::sdl_error("SDL_ConvertSurface");
+            }
+            const auto* from = static_cast<const std::uint8_t*>(rgba->pixels);
+            const auto from_pitch = static_cast<std::size_t>(rgba->pitch);
+            for (std::size_t row = 0; row < static_cast<std::size_t>(h); ++row) {
+                std::uint8_t* to =
+                    pixels.data() + (static_cast<std::size_t>(y) + row) * pitch + static_cast<std::size_t>(x) * 4;
+                const std::size_t bytes = static_cast<std::size_t>(w) * 4;
+                if (n == 1) {
+                    std::copy_n(from + row * from_pitch, bytes, to);
+                    continue;
+                }
+                for (std::size_t i = 0; i < bytes; ++i) {
+                    const std::uint8_t* block = from + row * n * from_pitch + (i / 4 * n) * 4 + i % 4;
+                    std::size_t sum = 0;
+                    for (std::size_t v = 0; v < n; ++v) {
+                        for (std::size_t u = 0; u < n; ++u) {
+                            sum += block[v * from_pitch + u * 4];
+                        }
+                    }
+                    to[i] = static_cast<std::uint8_t>(sum / (n * n));
+                }
             }
         }
     }

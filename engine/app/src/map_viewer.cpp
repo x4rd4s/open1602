@@ -5133,18 +5133,17 @@ annokit::core::Status MapViewer::take_map_picture() {
     layers.effects = &m_effects;
     layers.veil = &m_veil;
     const auto draw = [&](std::int32_t x, std::int32_t y, std::int32_t w, std::int32_t h) {
-        const auto world_pixels = [&](std::int32_t v) { return static_cast<std::int32_t>(std::floor(v / plan.scale)); };
-        const render::Viewport part{world_pixels(x), world_pixels(y), world_pixels(w) + 2, world_pixels(h) + 2};
+        const render::Viewport part{x, y, w, h};
         render::build_world_draw_list(m_state->world, m_buildings, m_clock, plan.view, part, layers, m_commands,
                                       m_draw_scratch);
         render::season_fade_commands(m_commands, graphics.graphics.season_fade,
                                      season_shown_progress(graphics.graphics.season), graphics.graphics.atlas,
                                      plan.view, m_fade_scratch, !m_software_renderer);
         render::dock_snow_commands(m_commands, graphics.graphics.dock_snow);
-        graphics.renderer->draw(m_commands, x, y, plan.scale);
+        graphics.renderer->draw(m_commands, x, y, 1.0);
     };
-    auto pixels =
-        render::draw_in_parts(m_window->sdl_renderer(), plan.width, plan.height, m_window->max_texture_size(), draw);
+    auto pixels = render::draw_in_parts(m_window->sdl_renderer(), plan.width, plan.height, plan.shrink,
+                                        m_window->max_texture_size(), draw);
     if (!pixels) {
         return pixels.error();
     }

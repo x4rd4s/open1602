@@ -88,11 +88,11 @@ struct RenderPlan {
     double dst_scale = 1.0;  ///< screen pixels per texture pixel
 };
 
-/// A picture of the whole map: the level it is drawn with, the scale and its size in pixels.
+/// A picture of the whole map: the level it is drawn with, how much it is shrunk and its size.
 struct MapPicturePlan {
     WorldView view;
-    double scale = 1.0;
-    std::int32_t width = 0;
+    std::int32_t shrink = 1;  ///< world pixels per pixel of the picture
+    std::int32_t width = 0;   ///< in pixels, shrunk
     std::int32_t height = 0;
 };
 /// The most pixels of such a picture: more than that, many programs do not open.
