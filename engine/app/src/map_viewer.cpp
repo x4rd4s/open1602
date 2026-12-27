@@ -821,16 +821,17 @@ float MapViewer::season_shown_progress(render::Season season) const {
 }
 
 void MapViewer::adopt_preloaded_graphics() {
-    if (m_map_picture) {
-        return;  // it is drawn with the graphics as they are: a new season's wait until it is done
-    }
+    // The map picture is drawn with the graphics as they are: a new season's wait until it is done, only levels not
+    // there yet are taken over meanwhile.
+    const bool may_swap = !m_map_picture;
     if (const render::Season season = wanted_season();
-        m_preloader && (season != m_preload_season || (season_shown_progress(season) < 1.0F) != m_preload_fade)) {
+        may_swap && m_preloader &&
+        (season != m_preload_season || (season_shown_progress(season) < 1.0F) != m_preload_fade)) {
         // A new season (or the switch), or one that has wholly come: its colours are made in the background; the map
         // keeps the last ones until they are there, then they take their place (install_graphics).
         start_preloading();
     }
-    for (std::size_t z = 0; z < m_incoming.size(); ++z) {
+    for (std::size_t z = 0; may_swap && z < m_incoming.size(); ++z) {
         auto& incoming = m_incoming[z];
         if (!incoming) {
             continue;
