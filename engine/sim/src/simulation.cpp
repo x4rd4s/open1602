@@ -607,6 +607,7 @@ CommandResult Simulation::execute(const Command& command) {
             for (std::size_t i = 0; i < result.build->items.size() && i < build->items.size(); ++i) {
                 if (short_of_means(result.build->items[i].refusal)) {
                     unpaid.items.push_back(build->items[i]);
+                    unpaid.items.back().rotation = result.build->items[i].rotation;  // turned towards the road
                 }
             }
             if (!unpaid.items.empty()) {

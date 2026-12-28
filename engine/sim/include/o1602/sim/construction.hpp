@@ -123,8 +123,8 @@ struct BuildOrder {
     /// An item the gold or goods do not reach is left out without stopping the rest of the order
     /// (otherwise everything after it stays unbuilt): copied pieces and blueprints being built.
     bool skip_unpaid = false;
-    /// A copied piece of a city: the simulation places what the gold or goods did not reach as
-    /// the player's blueprints (Simulation::execute).
+    /// A copied piece of a city, or any building with the player's setting for it: the simulation
+    /// places what the gold or goods did not reach as the player's blueprints (Simulation::execute).
     bool unpaid_as_blueprints = false;
 };
 

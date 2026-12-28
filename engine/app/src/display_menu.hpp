@@ -77,6 +77,7 @@ public:
         EventSpeed,
         OffscreenOrders,
         PlantFields,
+        UnpaidBlueprints,
         ClickRoads,
         QuickBuild,
         Graphics,
@@ -92,10 +93,10 @@ public:
         GameFolder,
         Language
     };
-    static constexpr std::size_t kItems = 29;
+    static constexpr std::size_t kItems = 30;
     /// The window's size in design units (it is centred over the map).
     static constexpr std::int32_t kWidth = 680;
-    static constexpr std::int32_t kHeight = 506;  // the hint below the rows has up to three lines
+    static constexpr std::int32_t kHeight = 536;  // the hint below the rows has up to three lines
     /// Over a game the row of save, load and quit makes the window this much higher.
     static constexpr std::int32_t kGameRowH = 48;
     [[nodiscard]] static constexpr std::int32_t height(const DisplayModel& model) noexcept {

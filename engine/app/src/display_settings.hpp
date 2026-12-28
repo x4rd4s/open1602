@@ -68,6 +68,9 @@ struct DisplaySettings {
     /// A farm, plantation, pasture or forester the player builds plants its fields on the open
     /// ground of its catchment at once, as key F does (the original plants none by itself).
     bool plant_fields = false;
+    /// What the build menu places and the gold or goods do not reach becomes a blueprint, as with
+    /// the copy tool; off: it is refused, as in the original.
+    bool unpaid_blueprints = false;
     /// Roads and walls are built with two clicks, one at the start and one at the end, instead of
     /// a drag (a drag still builds as well). Unset: on with a controller or on a handheld
     /// (click_roads_on), off otherwise, as in the original.

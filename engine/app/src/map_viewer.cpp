@@ -1179,6 +1179,7 @@ int MapViewer::run() {
         last = now;
         m_gamepad.frame(delta, *m_input, m_window->sdl_window());
         m_input->set_click_roads(click_roads_on(m_app_settings.display, m_gamepad.controller()));
+        m_tool.set_unpaid_blueprints(m_app_settings.display.unpaid_blueprints);
         m_input->set_original_mouse(m_options.original_mouse || m_app_settings.display.original_mouse);
         m_input->set_quick_build_hold(m_app_settings.display.quick_build);
         m_input->set_free_zoom(m_app_settings.display.free_zoom);
@@ -2208,12 +2209,12 @@ void MapViewer::render() {
                                                    {std::to_string(planned), std::to_string(order->items.size()),
                                                     std::to_string(later.money)});
                         }
-                    } else if (m_tool.mode() == BuildTool::Mode::Copy) {
+                    } else if (const auto unpaid = static_cast<std::size_t>(std::ranges::count_if(
+                                   plan.items,
+                                   [](const sim::PlannedBuild& item) { return sim::short_of_means(item.refusal); }));
+                               m_tool.mode() == BuildTool::Mode::Copy || (order->unpaid_as_blueprints && unpaid > 0)) {
                         // A copied piece rarely fits whole: how much of it would be built, its price
                         // and, where the means run out, how much becomes blueprints and what is missing.
-                        const auto unpaid = static_cast<std::size_t>(std::ranges::count_if(
-                            plan.items,
-                            [](const sim::PlannedBuild& item) { return sim::short_of_means(item.refusal); }));
                         m_tool_status =
                             ui::tr("build.copy.cost", {std::to_string(plan.placed), std::to_string(order->items.size()),
                                                        std::to_string(plan.bill.money)});

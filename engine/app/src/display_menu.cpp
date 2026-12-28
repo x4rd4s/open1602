@@ -34,7 +34,7 @@ constexpr std::int32_t kTabY = 58;
 constexpr std::int32_t kTabH = 36;
 constexpr std::int32_t kTabGap = 8;
 constexpr std::int32_t kGroupY = 106;
-constexpr std::int32_t kMostRows = 8;  ///< the group as high as the fullest tab's, so the window keeps its size
+constexpr std::int32_t kMostRows = 9;  ///< the group as high as the fullest tab's, so the window keeps its size
 constexpr std::int32_t kGroupH = 12 + kMostRows * DisplayMenu::kRowH + 12;
 constexpr std::int32_t kLabelX = 40;
 constexpr std::int32_t kPercentW = 96;  ///< the value beside a slider
@@ -62,6 +62,7 @@ constexpr std::array<Page, DisplayMenu::kItems> kPageOf = {
     Page::Game,      // EventSpeed
     Page::Game,      // OffscreenOrders
     Page::Game,      // PlantFields
+    Page::Game,      // UnpaidBlueprints
     Page::Controls,  // ClickRoads
     Page::Controls,  // QuickBuild
     Page::Screen,    // Graphics
@@ -100,14 +101,14 @@ constexpr std::array<std::string_view, DisplayMenu::kItems> kLabels = {
     "display.edge_speed",    "display.grab_mouse",
     "display.goods_trend",   "display.rival_wars",
     "display.event_speed",   "display.offscreen_orders",
-    "display.plant_fields",  "display.click_roads",
-    "display.quick_build",   "display.graphics",
-    "display.day_night",     "display.seasons",
-    "display.show_date",     "display.precipitation",
-    "display.autosave",      "display.music",
-    "display.music_volume",  "display.effects",
-    "display.effect_volume", "display.game_folder",
-    "display.language"};
+    "display.plant_fields",  "display.unpaid_blueprints",
+    "display.click_roads",   "display.quick_build",
+    "display.graphics",      "display.day_night",
+    "display.seasons",       "display.show_date",
+    "display.precipitation", "display.autosave",
+    "display.music",         "display.music_volume",
+    "display.effects",       "display.effect_volume",
+    "display.game_folder",   "display.language"};
 
 /// UTF-8 as the texts of the current language are drawn.
 std::string shown(std::string_view utf8) {
@@ -254,6 +255,8 @@ std::string DisplayMenu::value_text(const DisplayModel& model, Item item) {
             return on_off(s.offscreen_orders);
         case Item::PlantFields:
             return on_off(s.plant_fields);
+        case Item::UnpaidBlueprints:
+            return on_off(s.unpaid_blueprints);
         case Item::ClickRoads:
             return on_off(click_roads_on(s, model.controller));
         case Item::QuickBuild:
@@ -357,6 +360,9 @@ bool DisplayMenu::choose(DisplayModel& model, Item item, bool forward) {
             return true;
         case Item::PlantFields:
             s.plant_fields = !s.plant_fields;
+            return true;
+        case Item::UnpaidBlueprints:
+            s.unpaid_blueprints = !s.unpaid_blueprints;
             return true;
         case Item::ClickRoads:
             s.click_roads = !click_roads_on(s, model.controller);  // from now on the player's choice

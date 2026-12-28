@@ -327,6 +327,8 @@ std::optional<sim::BuildOrder> BuildTool::build_order(const sim::World& world, s
     }
     sim::BuildOrder order;
     order.orient_to_road = m_orient_to_road;
+    // Never a Kontor: it cannot be a blueprint.
+    order.skip_unpaid = order.unpaid_as_blueprints = m_unpaid_blueprints && b->kind != sim::kind::kHq;
     order.player = player;
     order.island = spot.island;
     const Spot start = m_drag_start && m_drag_start->island == spot.island ? *m_drag_start : spot;
@@ -446,6 +448,13 @@ std::optional<sim::BlueprintOrder> BuildTool::blueprint_order(const sim::World& 
     auto order = build_order(world, player, spot);
     if (!order || order->ship) {
         return std::nullopt;
+    }
+    if (order->orient_to_road) {
+        // Blueprints keep the rotation they are ordered with: the one turned towards the road.
+        const sim::BuildPlan plan = sim::plan_blueprints(world, *m_buildings, *order);
+        for (std::size_t i = 0; i < order->items.size(); ++i) {
+            order->items[i].rotation = plan.items[i].rotation;
+        }
     }
     sim::BlueprintOrder blueprints;
     blueprints.player = player;

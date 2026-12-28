@@ -1155,6 +1155,7 @@ display.event_speed.attacks = Nur bei Angriffen
 display.event_speed.keep = Tempo behalten
 display.offscreen_orders = Quittung außerhalb des Bildes
 display.plant_fields = Felder automatisch bepflanzen
+display.unpaid_blueprints = Blaupause, wenn Mittel fehlen
 display.click_roads = Straßenbau mit zwei Klicks
 display.quick_build = Schnellbau (Rechtsklick halten)
 display.graphics = Grafik

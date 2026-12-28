@@ -92,7 +92,7 @@ assets::BuildingTable make_buildings(bool kontor_ruin = false) {
         "  @Nummer: 10\n  Id: 20701\n  Kind: 14\n  Gfx: 32\n  Size: 2, 2\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 5\n  EndObj\n"
         "  Objekt: HAUS_BAUKOST\n    Money: 50\n  EndObj\n"
-        "  @Nummer: 11\n  Id: 20801\n  Kind: 14\n  Gfx: 36\n  Size: 2, 2\n"
+        "  @Nummer: 11\n  Id: 20801\n  Kind: 14\n  Gfx: 36\n  Size: 2, 2\n  Tuerflg: 1\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 0\n  EndObj\n"
         "  Objekt: HAUS_BAUKOST\n    Holz: 1\n    Money: 10\n  EndObj\n"
         "  @Nummer: 12\n  Id: 22722\n  Kind: 11\n  Gfx: 40\n  Size: 1, 1\n"
@@ -1854,6 +1854,39 @@ TEST_CASE("blueprints: a copied piece builds what the means reach and plans the 
     simulation.submit(order);
     simulation.tick();
     CHECK(island.world.blueprints().size() == 1);
+}
+
+TEST_CASE("blueprints: a single building short of gold is planned as it would have been built") {
+    // Built beside a road, and planned there without gold: both turned towards the road.
+    const auto rotation = [](std::int32_t money) {
+        Island island;
+        island.found();
+        assets::FigureTable figures;
+        sim::Simulation simulation(island.world, island.buildings, figures);
+        simulation.set_city_names(island.names);
+        CHECK(island.build({{kRoad, 7, 13, 0, 0}}).placed == 1);
+        island.world.player(0)->money = money;
+        sim::BuildOrder order;
+        order.player = 0;
+        order.island = 0;
+        order.items = {{kHouse, 8, 13, 3, 0}};
+        order.skip_unpaid = true;
+        order.unpaid_as_blueprints = true;
+        const std::uint8_t turned = sim::plan_build(island.world, island.buildings, order).items[0].rotation;
+        CHECK(turned != 3);
+        simulation.submit(order);
+        simulation.tick();
+        if (money != 0) {
+            CHECK(island.world.blueprints().empty());
+            CHECK(island.at(8, 13)->id == kHouse);
+            return turned;
+        }
+        CHECK(island.at(8, 13)->id == kGround);
+        REQUIRE(island.world.blueprints().size() == 1);
+        CHECK(island.world.blueprints()[0].rotation == turned);
+        return island.world.blueprints()[0].rotation;
+    };
+    CHECK(rotation(1000) == rotation(0));
 }
 
 TEST_CASE("blueprints: a city builds them by itself, demolishing clears them, the game keeps them") {

@@ -200,6 +200,22 @@ TEST_CASE("build tool: blueprint mode orders the same buildings as blueprints, a
     CHECK(tool.blueprint());
 }
 
+TEST_CASE("build tool: with the setting on, what cannot be paid becomes a blueprint, but never a Kontor") {
+    const Map m;
+    app::BuildTool tool(m.buildings);
+    tool.set_mode(app::BuildTool::Mode::Build);
+    for (const bool on : {false, true}) {
+        tool.set_unpaid_blueprints(on);
+        for (const std::uint32_t id : {kRoad, kField, kDwelling, kKontor}) {
+            REQUIRE(tool.select(id));
+            const auto order = tool.build_order(m.world, 0, {0, 5, 4});
+            REQUIRE(order.has_value());
+            CHECK(order->skip_unpaid == (on && id != kKontor));
+            CHECK(order->unpaid_as_blueprints == (on && id != kKontor));
+        }
+    }
+}
+
 TEST_CASE("build tool: a field is dragged over a rectangle, a click places one") {
     const Map m;
     app::BuildTool tool(m.buildings);

@@ -243,6 +243,9 @@ bool read_display_line(DisplaySettings& s, std::string_view key, std::string_vie
     if (key == "plant_fields") {
         return read_flag(value, s.plant_fields);
     }
+    if (key == "unpaid_blueprints") {
+        return read_flag(value, s.unpaid_blueprints);
+    }
     if (key == "click_roads") {
         if (value == "auto") {
             s.click_roads.reset();
@@ -328,6 +331,8 @@ std::string write_display(const DisplaySettings& s) {
     out += std::string("display.offscreen_orders = ") + on_off(s.offscreen_orders) + "\n";
     out += "# A new farm plants its fields on the open ground around it at once\n";
     out += std::string("display.plant_fields = ") + on_off(s.plant_fields) + "\n";
+    out += "# What gold or goods are missing for is placed as a blueprint (off: not at all, original)\n";
+    out += std::string("display.unpaid_blueprints = ") + on_off(s.unpaid_blueprints) + "\n";
     out += "# Roads and walls with two clicks, start and end (auto: on with a controller or on a handheld)\n";
     out += std::string("display.click_roads = ") + (s.click_roads ? on_off(*s.click_roads) : "auto") + "\n";
     out += "# The mouse button that gives units their orders: right, or left (original; the right one goes back)\n";

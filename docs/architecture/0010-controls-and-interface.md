@@ -113,7 +113,8 @@ takes its place. A click on a blueprint opens its window: its costs and those of
 its city, "Build", "Build all in this city", whether the city builds them by itself (every 5 s of
 game time, as far as it can pay, in the order they were placed) and "Remove". Every change is a
 command, so all computers of a multiplayer game keep the same blueprints; they are saved with the
-game.
+game. With the setting "Blueprint if means are missing" (off by default) the build menu's buildings, roads
+and fields work like a copied piece: what can be paid is built at once, the rest becomes blueprints.
 
 The fourth entry is the move tool (as later Anno games; the game setting "Moving buildings"): a
 click picks up one of the player's buildings, which then hangs at the mouse by its middle, turns

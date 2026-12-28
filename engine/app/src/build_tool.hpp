@@ -178,6 +178,9 @@ public:
     /// sim::BlueprintOrder::Kind::Place. Nothing for a Kontor founded from a ship.
     [[nodiscard]] std::optional<sim::BlueprintOrder> blueprint_order(const sim::World& world, sim::PlayerId player,
                                                                      const Spot& spot) const;
+    /// What the build tool places and the gold or goods do not reach becomes a blueprint, as with a
+    /// copied piece (DisplaySettings::unpaid_blueprints); off: it stays unbuilt, as in the original.
+    void set_unpaid_blueprints(bool on) noexcept { m_unpaid_blueprints = on; }
     /// One line for the window title.
     [[nodiscard]] std::string describe() const;
 
@@ -189,6 +192,7 @@ private:
     Mode m_mode = Mode::Off;
     bool m_orient_to_road = false;
     bool m_blueprint = false;
+    bool m_unpaid_blueprints = false;
     std::optional<std::uint32_t> m_ship;  ///< the ship that founds, chosen in its window
     std::optional<Spot> m_drag_start;
     bool m_anchored = false;                              ///< m_drag_start stays after its click (anchor())
