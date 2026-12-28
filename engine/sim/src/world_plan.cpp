@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
-#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -1481,9 +1480,14 @@ WorldSettings settings_for_players(std::uint8_t players) {
     WorldSettings settings;
     settings.players = players;
     if (players > kOriginalPlayers) {
-        const double scale = std::sqrt(static_cast<double>(players) / kOriginalPlayers);
-        settings.width = static_cast<std::uint32_t>(std::lround(settings.width * scale));
-        settings.height = static_cast<std::uint32_t>(std::lround(settings.height * scale));
+        // A side times the root of players / 4, rounded, in whole numbers: the root of side^2 players
+        // is twice that. The game asks for it while it runs (trader_count).
+        static_assert(kOriginalPlayers == 4);
+        const auto scaled = [&](std::uint32_t side) {
+            return static_cast<std::uint32_t>((isqrt(std::int64_t{side} * side * players) + 1) / 2);
+        };
+        settings.width = scaled(settings.width);
+        settings.height = scaled(settings.height);
     }
     return settings;
 }

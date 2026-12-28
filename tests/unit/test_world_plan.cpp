@@ -284,6 +284,10 @@ TEST_CASE("world plan: more than four players get as much sea and land each as t
     const sim::WorldSettings sixteen = sim::settings_for_players(16);
     CHECK(sixteen.width == 1000);
     CHECK(sixteen.height == 700);
+    for (std::uint32_t p = 5; p <= 255; ++p) {  // whole numbers, rounded as the root itself
+        CHECK(sim::settings_for_players(static_cast<std::uint8_t>(p)).width ==
+              static_cast<std::uint32_t>(std::lround(500 * std::sqrt(p / 4.0))));
+    }
     // The islands follow the area: about twice as many for twice the players.
     sim::WorldSettings four = sim::settings_for_players(4);
     auto few = sim::plan_world(four, templates());

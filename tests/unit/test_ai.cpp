@@ -2891,7 +2891,7 @@ TEST_CASE("ai: a pasture demolishes the trees of its catchment as the key \"plan
         run(s, 60'000);
         const sim::IslandMap& map = g.world.islands()[1].map;
         const sim::Catchment area = sim::catchment_of(*g.buildings.by_id(20597), 0, {40, 18});
-        const std::vector<std::uint8_t>& half = sim::circle_table(area.radius);
+        const std::vector<std::uint8_t>& half = sim::circle_table(static_cast<std::uint8_t>(area.radius));
         std::size_t trees = 0;
         for (std::int32_t y = area.min().y; y < area.min().y + static_cast<std::int32_t>(area.height()); ++y) {
             for (std::int32_t x = area.min().x; x < area.min().x + static_cast<std::int32_t>(area.width()); ++x) {
@@ -2954,7 +2954,7 @@ TEST_CASE("ai: a woodcutter takes no meadow a pasture of its city needs") {
         (void)sim::execute_build(g.world, g.buildings, road, {}, nullptr);
         (void)s.take_construction_events();
         const sim::Catchment area = sim::catchment_of(*g.buildings.by_id(20597), 0, {40, 18});
-        const std::vector<std::uint8_t>& half = sim::circle_table(area.radius);
+        const std::vector<std::uint8_t>& half = sim::circle_table(static_cast<std::uint8_t>(area.radius));
         const auto grazed = [&](std::int32_t x, std::int32_t y) {
             std::int32_t dx = x - area.centre.x;
             std::int32_t dy = y - area.centre.y;

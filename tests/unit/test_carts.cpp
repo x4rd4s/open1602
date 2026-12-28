@@ -419,6 +419,18 @@ TEST_CASE("carts: a cart drives over land to the clicked tile, faster on roads")
     CHECK(!fleet.command(patrol));
 }
 
+TEST_CASE("carts: a cart finds its way on an island of more than 510 tiles too") {
+    Land land(540);
+    sim::Fleet fleet(land.world, land.buildings, land.figures, land.rules);
+    const std::uint32_t id = fleet.request_cart(sim::CartRequest{0, 0, 0, 18, 15});
+    REQUIRE(id != 0);
+    run(fleet, land.world, 16000);
+    REQUIRE(land.world.ship(id)->y == 15);
+    REQUIRE(fleet.order(sim::ShipOrder{0, id, sim::Target::position(18, 540)}));
+    run(fleet, land.world, 20000);
+    CHECK(land.world.ship(id)->y > 25);
+}
+
 TEST_CASE("carts: at its own market it exchanges goods, three holds of 10 t") {
     Land land;
     sim::City& west = *land.world.city(0, 0);

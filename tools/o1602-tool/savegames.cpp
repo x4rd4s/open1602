@@ -576,7 +576,7 @@ void city_metrics(const sim::World& world, const assets::BuildingTable& building
                 continue;
             }
             const sim::Catchment area = sim::catchment_of(b, in.rotation, sim::TilePos{in.x, in.y});
-            const std::vector<std::uint8_t>& circle = sim::circle_table(area.radius);
+            const std::vector<std::uint8_t>& circle = sim::circle_table(static_cast<std::uint8_t>(area.radius));
             Work one;
             for (std::uint32_t j = 0; j < area.height(); ++j) {
                 for (std::uint32_t i = 0; i < area.width(); ++i) {

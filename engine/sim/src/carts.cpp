@@ -269,7 +269,7 @@ bool Fleet::plan_cart(Ship& ship) {
     const assets::FigureType* type = type_of(ship);
     Catchment area;
     area.centre = {static_cast<std::int32_t>(map.width() / 2), static_cast<std::int32_t>(map.height() / 2)};
-    area.radius = static_cast<std::uint8_t>(std::min<std::uint32_t>(255, std::max(map.width(), map.height()) / 2 + 1));
+    area.radius = static_cast<std::uint16_t>(std::max(map.width(), map.height()) / 2 + 1);
     m_cart_paths.begin(map, *m_buildings, area, WalkClass::Land, type != nullptr ? type->speed_type : 2U, false);
     const auto ox = static_cast<std::int32_t>(isl.x);
     const auto oy = static_cast<std::int32_t>(isl.y);

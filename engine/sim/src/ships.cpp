@@ -1094,11 +1094,7 @@ void Fleet::sink(Ship& ship, PlayerId attacker) {
     ship.route.active = false;
     ship.repairing = false;
     ship.explore_steps = 0;
-    for (CostBuilding& yard : m_world->cost_buildings()) {
-        if (yard.repair_ship == ship.id) {
-            yard.repair_ship = 0;
-        }
-    }
+    leave_yard(ship);
     ShipMotion& m = ship.motion;
     m.path.clear();
     m.path_index = 0;

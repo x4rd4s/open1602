@@ -12,6 +12,7 @@
 #include "o1602/assets/cod.hpp"
 #include "o1602/assets/figure_table.hpp"
 #include "o1602/assets/game_data.hpp"
+#include "o1602/sim/construction.hpp"
 #include "o1602/sim/diplomacy.hpp"
 #include "o1602/sim/mission.hpp"
 #include "o1602/sim/save_game.hpp"
@@ -1267,6 +1268,26 @@ TEST_CASE("ships: with more than four players a trader also comes to a Kontor fa
     CHECK(choices <= 14);
 }
 
+TEST_CASE("ships: a shipyard moved while its pack donkey is on its way asks for another one at its new place") {
+    Sea sea(true);
+    REQUIRE(sea.world.island(0).map.place(*sea.buildings.by_id(20104), 3, 0, 0, 0, 0, 0).ok());
+    sea.world.add_cost_building(sim::CostBuilding{sim::CostBuilding::Kind::Shipyard, 0, 3, 0, true});
+    sea.world.cost_buildings()[0].fetching = true;
+    sim::MoveOrder order;
+    order.player = 0;
+    order.island = 0;
+    order.from = {3, 0};
+    order.x = 3;
+    order.y = 6;
+    order.orient_to_road = false;
+    std::vector<sim::ConstructionEvent> events;
+    REQUIRE(sim::execute_move(sea.world, sea.buildings, order, false, 0, &events).moved);
+    REQUIRE(sea.world.cost_buildings().size() == 1);
+    CHECK(sea.world.cost_buildings()[0].y == 6);
+    CHECK(sea.world.cost_buildings()[0].enabled);
+    CHECK(!sea.world.cost_buildings()[0].fetching);  // the donkey brings nothing to the old place
+}
+
 TEST_CASE("ships: a shipyard builds a ship from wood and cloth and repairs one lying in reach") {
     Sea sea(true);
     sim::World::GameSettings quiet = sea.world.game_settings();
@@ -1332,6 +1353,20 @@ TEST_CASE("ships: a shipyard builds a ship from wood and cloth and repairs one l
     CHECK(sea.world.ship(id)->health == 50 * kTon);
     CHECK(!sea.world.ship(id)->repairing);
     CHECK(repaired == 1);
+    // Sold while it is repaired, it leaves the yard: that works on nothing of another player's.
+    sea.world.ship(id)->health = 20 * kTon;
+    REQUIRE(fleet.shipyard(sim::ShipyardOrder{0, 0, 3, 0, Op::Repair, 0, true, id}));
+    REQUIRE(sea.world.cost_buildings()[0].repair_ship == id);
+    sea.world.player(1)->money = 10000;
+    sim::ShipCommand sale;
+    sale.ship = id;
+    sale.player = 0;
+    sale.op = sim::ShipCommand::Op::OfferForSale;
+    REQUIRE(fleet.command(sale));
+    sale.player = 1;
+    sale.op = sim::ShipCommand::Op::Buy;
+    REQUIRE(fleet.command(sale));
+    CHECK(sea.world.cost_buildings()[0].repair_ship == 0);
 }
 
 TEST_CASE("ships: a shipyard builds a package's ship beside the original's of its type, a savegame keeps the order") {

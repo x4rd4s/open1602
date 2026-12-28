@@ -48,8 +48,8 @@ struct TilePos {
 /// The circle a building's figures stay in: Radius tiles around its centre tile. Buildings of even
 /// width or depth have no centre tile; their circle is one tile wider in that direction.
 struct Catchment {
-    TilePos centre;  ///< origin + (rotated size - 1) / 2
-    std::uint8_t radius = 0;
+    TilePos centre;             ///< origin + (rotated size - 1) / 2
+    std::uint16_t radius = 0;   ///< above 255 only for a square window (PathFinder::begin without circle)
     std::uint8_t parity_x = 0;  ///< 1 for an even (rotated) width
     std::uint8_t parity_y = 0;
 

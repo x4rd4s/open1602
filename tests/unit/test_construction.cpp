@@ -3293,3 +3293,19 @@ TEST_CASE("farm fields: the button's picture, count and cost are those of the or
     CHECK(work(9, 8)->count == 0);
     CHECK(work(9, 8)->short_of_gold);
 }
+
+TEST_CASE("moving: a damaged building stays damaged, and leaves none of it behind") {
+    Island island;
+    island.found();
+    REQUIRE(island.build({{kHouse, 8, 13, 0, 0}}).placed == 1);
+    island.world.building_damage().push_back(sim::BuildingDamage{0, 8, 13, 7});
+    REQUIRE(
+        sim::execute_move(island.world, island.buildings, move_order({8, 13}, 11, 13), false, 0, &island.events).moved);
+    REQUIRE(island.world.building_damage().size() == 1);
+    CHECK(island.world.building_damage()[0].x == 11);
+    CHECK(island.world.building_damage()[0].y == 13);
+    CHECK(island.world.building_damage()[0].damage == 7);
+    // Demolished, it takes its damage along: what is built there next is whole.
+    REQUIRE(sim::destroy_building(island.world, island.buildings, 0, {11, 13}, &island.events));
+    CHECK(island.world.building_damage().empty());
+}

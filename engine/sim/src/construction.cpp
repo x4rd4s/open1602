@@ -1648,6 +1648,9 @@ public:
         return kept;
     }
 
+    /// The damage of the building remove() took out last.
+    [[nodiscard]] std::uint32_t removed_damage() const noexcept { return m_removed_damage; }
+
     /// Takes a building out of the lists; returns its production state if it had one.
     std::optional<Production> remove(const BuildingAt& old) {
         const auto ox = static_cast<std::uint16_t>(old.origin.x);
@@ -1659,6 +1662,13 @@ public:
             m_territory = true;  // the neutral buildings hold only the ground under what stands
         }
         forget_disaster(m_world, m_island, old.origin);  // its fire or plague goes with it
+        // So does what it was hit for: the next building there is a whole one.
+        m_removed_damage = 0;
+        std::erase_if(m_world.building_damage(), [&](const BuildingDamage& d) {
+            const bool gone = d.island == m_island && d.x == ox && d.y == oy;
+            m_removed_damage = gone ? d.damage : m_removed_damage;
+            return gone;
+        });
         if (const auto index = m_world.production_index(m_island, ox, oy)) {
             state = m_world.productions()[*index];
             m_world.remove_production(m_island, ox, oy);
@@ -2598,6 +2608,7 @@ private:
     std::set<std::uint8_t> m_fallen;
     std::size_t m_growth_before;       ///< growth entries before this change
     std::vector<TilePos> m_forgotten;  ///< removed growing tiles
+    std::uint32_t m_removed_damage = 0;
 };
 
 }  // namespace
@@ -2724,7 +2735,12 @@ BuildPlan execute_build(World& world, const assets::BuildingTable& buildings, co
         const Footprint f = footprint_of(b, item.x, item.y, item.rotation);
         builder.claim(b, item.x, item.y, item.rotation, city);
         const std::optional<Production> kept = builder.unregister(f);
+        const std::uint32_t damage = item.upgrade ? builder.removed_damage() : 0;
         builder.register_building(b, item.x, item.y, city, rnd, item.upgrade ? kept : std::nullopt);
+        if (damage != 0) {
+            world.building_damage().push_back(BuildingDamage{order.island, static_cast<std::uint16_t>(item.x),
+                                                             static_cast<std::uint16_t>(item.y), damage});
+        }
         // A treasure in the ground (deposit SCHATZ) goes to the builder, on every computer (M-008).
         std::optional<assets::IslandHeader::Deposit> treasure;
         auto& deposits = world.island(order.island).header.deposits;
@@ -3202,11 +3218,15 @@ MoveResult execute_move(World& world, const assets::BuildingTable& buildings, co
     }
     Builder builder(world, buildings, order.island, events);
     const std::optional<Production> kept = builder.remove(*old);
+    const std::uint32_t damage = builder.removed_damage();
     builder.restore_ground(Footprint{piece.origin.x, piece.origin.y, piece.width, piece.height}, city, *old->type);
     (void)builder.unregister(footprint_of(*item.type, item.x, item.y, item.rotation));
     const std::uint32_t rnd = world.random(RandomStream::Construction).below(32);
     // Its production state goes along as with an upgrade (stock, raw material, the running cycle).
     builder.register_building(*item.type, item.x, item.y, city, rnd, kept);
+    if (damage != 0) {
+        world.building_damage().push_back(BuildingDamage{order.island, nx, ny, damage});
+    }
     if (house) {
         if (House* h = world.house(order.island, nx, ny)) {
             const std::uint32_t added = h->inhabitants();
@@ -3229,6 +3249,7 @@ MoveResult execute_move(World& world, const assets::BuildingTable& buildings, co
                 CostBuilding moved = *cost_building;
                 moved.x = nx;
                 moved.y = ny;
+                moved.fetching = false;  // its pack donkey does not find it any more: another one goes
                 c = std::move(moved);
             }
         }
@@ -3538,7 +3559,7 @@ template <typename Visit>
 void for_catchment(const IslandMap& map, const assets::BuildingType& farm, const MapCell& cell, TilePos origin,
                    Visit visit) {
     const Catchment area = catchment_of(farm, cell.rotation, origin);
-    const std::vector<std::uint8_t>& half = circle_table(area.radius);
+    const std::vector<std::uint8_t>& half = circle_table(static_cast<std::uint8_t>(area.radius));
     for (std::int32_t y = area.min().y; y < area.min().y + static_cast<std::int32_t>(area.height()); ++y) {
         for (std::int32_t x = area.min().x; x < area.min().x + static_cast<std::int32_t>(area.width()); ++x) {
             std::int32_t dx = x - area.centre.x;

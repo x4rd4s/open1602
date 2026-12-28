@@ -296,6 +296,9 @@ void Military::castle_second(CostBuilding& c) {
         if (store >= type->combat.weapon_amount) {
             store -= type->combat.weapon_amount;
             slot.armed = true;
+            if (City* city = m_world->city(c.island, b->city)) {
+                city->book(weapon, GoodsFlow::Military, type->combat.weapon_amount);
+            }
         } else if (!c.fetching) {
             c.fetching = true;
             m_fetch.push_back(FetchRequest{c.island, c.x, c.y, weapon});

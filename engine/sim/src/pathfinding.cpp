@@ -165,10 +165,9 @@ void PathFinder::begin(const IslandMap& map, const assets::BuildingTable& buildi
 
     // The original clips to the circle only from radius 2 on; below the window is
     // a square.
-    std::vector<std::uint8_t>& half = m_half;
-    half = circle_table(area.radius);
-    if (area.radius <= 1 || !circle) {
-        std::fill(half.begin(), half.end(), area.radius);
+    const bool square = area.radius <= 1 || area.radius > 255 || !circle;
+    if (!square) {
+        m_half = circle_table(static_cast<std::uint8_t>(area.radius));
     }
     const std::uint8_t type = std::min<std::uint8_t>(speed_type, 3);
     for (std::uint32_t j = 0; j < m_height; ++j) {
@@ -186,7 +185,7 @@ void PathFinder::begin(const IslandMap& map, const assets::BuildingTable& buildi
         if (static_cast<std::uint32_t>(std::abs(dy)) > area.radius) {
             continue;
         }
-        const std::int32_t hw = half[static_cast<std::size_t>(std::abs(dy))];
+        const std::int32_t hw = square ? std::int32_t{area.radius} : m_half[static_cast<std::size_t>(std::abs(dy))];
         for (std::uint32_t i = 0; i < m_width; ++i) {
             const std::int32_t x = m_x0 + static_cast<std::int32_t>(i);
             const bool on_map = x >= 0 && static_cast<std::uint32_t>(x) < map.width() && on_rows;

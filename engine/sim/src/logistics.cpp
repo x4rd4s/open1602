@@ -525,8 +525,8 @@ void Logistics::tick() {
                 return;
             }
             finish_work(h, w);
-            if (!m_walkers.contains(h)) {
-                return;
+            if (!m_walkers.contains(h) || w.working()) {
+                return;  // gone, or at its next work (a robber who has caught his victim)
             }
             budget = kTimeUnits * (kTickMs - spent) / kTickMs;
         }

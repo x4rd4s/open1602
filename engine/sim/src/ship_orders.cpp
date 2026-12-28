@@ -22,6 +22,14 @@ std::int32_t Fleet::sale_price(const Ship& ship) const {
     return static_cast<std::int32_t>(std::uint64_t{m_figures->ship_value(ship.figure)} * ship.sale_factor / 128U);
 }
 
+void Fleet::leave_yard(const Ship& ship) {
+    for (CostBuilding& yard : m_world->cost_buildings()) {
+        if (yard.repair_ship == ship.id) {
+            yard.repair_ship = 0;
+        }
+    }
+}
+
 void Fleet::change_owner(Ship& ship, PlayerId owner) {
     // The old owner's orders, route and sale go with it; the new owner starts with a ship at rest.
     ship.owner = owner;
@@ -30,6 +38,7 @@ void Fleet::change_owner(Ship& ship, PlayerId owner) {
     ship.held = false;
     ship.queue.clear();
     ship.repairing = false;
+    leave_yard(ship);
     ship.route = TradeRoute{};
     ship.attack_move = false;
     ship.hold = false;

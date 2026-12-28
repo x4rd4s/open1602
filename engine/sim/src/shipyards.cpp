@@ -349,11 +349,11 @@ bool Fleet::launch(CostBuilding& yard) {
     }
     Catchment area =
         catchment_of(*b, cell.rotation, {static_cast<std::int32_t>(yard.x), static_cast<std::int32_t>(yard.y)});
-    area.radius = std::max<std::uint8_t>(1, area.radius);
+    area.radius = std::max<std::uint16_t>(1, area.radius);
     const std::int32_t cx = static_cast<std::int32_t>(isl.x) + area.centre.x;
     const std::int32_t cy = static_cast<std::int32_t>(isl.y) + area.centre.y;
     const std::int32_t radius = area.radius;
-    const std::vector<std::uint8_t>& half = circle_table(area.radius);
+    const std::vector<std::uint8_t>& half = circle_table(static_cast<std::uint8_t>(area.radius));
     std::vector<std::pair<std::int32_t, std::int32_t>> ships;
     for (const Ship& o : m_world->ships()) {
         if (!o.cart() && std::abs(o.x - cx) <= radius + 2 && std::abs(o.y - cy) <= radius + 2) {

@@ -601,6 +601,28 @@ TEST_CASE("logistics: a robber waits in his house and robs a cart on its way hom
     CHECK(town.production(14, 4).stock == 0);
 }
 
+TEST_CASE("logistics: a robber robs for his whole work time before he runs, however long it is") {
+    // With a work time that is no multiple of a tick he ran off in the very tick of the robbery.
+    Town town;
+    town.place(kKontor, 2, 3);
+    town.place(kWeaver, 14, 4);
+    town.place(kHouse, 8, 6);
+    town.finish({{2, 3}, {14, 4}});
+    sim::Logistics logistics(town.world, town.buildings, town.figures);
+    logistics.spawn_robber(sim::RobberSpawn{0, {8, 6}, 0});
+    town.production(14, 4).stock = 4 * 32;
+    logistics.handle(needs(town.index(2, 3), sim::kAllWares));
+    const auto robbing = [&] {
+        const sim::Walker* w = first_walker(logistics);
+        return w != nullptr && w->kind == sim::WalkerKind::Robber && w->animation == 2 && !w->returning;
+    };
+    for (int tick = 0; tick < 20'000 && logistics.stats().robberies == 0; ++tick) {
+        logistics.tick();
+    }
+    REQUIRE(logistics.stats().robberies == 1);
+    CHECK(robbing());
+}
+
 TEST_CASE("logistics: a robber without a victim gives up after half a minute") {
     Town town;
     town.place(kKontor, 2, 3);

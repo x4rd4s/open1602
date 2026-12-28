@@ -565,6 +565,8 @@ private:
     void stop_exploring(Ship& ship);
     /// The ship goes to `owner` as it lies (bought, or given to the pirates).
     void change_owner(Ship& ship, PlayerId owner);
+    /// The shipyard that repairs the ship is free again.
+    void leave_yard(const Ship& ship);
     void finish_order(Ship& ship);
     /// A ship gave up its way to the Kontor of `target` (with 1).
     void gave_up_city(const Target& target);

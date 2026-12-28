@@ -61,8 +61,8 @@ private:
 /// Ids of a list are unique, not 0, and below the next id the world hands out.
 template <typename List>
 [[nodiscard]] bool ids_unique(const List& list, std::uint32_t next) {
-    if (next == std::numeric_limits<std::uint32_t>::max()) {
-        return false;  // the next new unit would share its id with the one after it
+    if (next > std::numeric_limits<std::uint32_t>::max() / 2) {
+        return false;  // no game makes that many units; the ids of new ones would run over and repeat
     }
     std::vector<std::uint32_t> ids;
     ids.reserve(list.size());

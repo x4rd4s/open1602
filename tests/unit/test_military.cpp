@@ -530,9 +530,14 @@ TEST_CASE("military: a castle trains units with weapons and sends them out") {
     // The second has its points but no weapons; the swords arrive and it is done.
     f.run(200'000);
     CHECK(castle.slots[0].training);
+    const auto booked = [&] {
+        return f.world.city(0, 0)->ledger.wares().at(11).current[static_cast<std::size_t>(sim::GoodsFlow::Military)];
+    };
+    const std::uint32_t before = booked();
     f.military->castle_delivery(0, 20, 5, 11, 3 * 32);
     f.run(1'000);
     CHECK(!castle.slots[0].training);
+    CHECK(booked() == before + 3 * 32);  // in the goods balance, as with weapons that were there at once
     // Cancelling gives the weapons back.
     REQUIRE(f.military->castle(sim::CastleOrder{0, 0, 20, 5, Op::Cancel, 0, 0, {}}));
     CHECK(castle.weapons[0] == 3 * 32);
