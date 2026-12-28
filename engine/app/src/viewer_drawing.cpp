@@ -766,7 +766,8 @@ void MapViewer::render() {
             const sim::WorldIsland& isl = m_state->world.islands()[demolish->island];
             if (const sim::MovablePiece piece =
                     sim::movable_at(m_state->world, m_buildings, m_local_player, demolish->island, demolish->to);
-                piece.type != nullptr && sim::kept_by_disaster(m_state->world, demolish->island, piece.origin)) {
+                piece.type != nullptr &&
+                sim::kept_by_disaster(m_state->world, m_buildings, m_local_player, demolish->island, piece.origin)) {
                 m_tool_status = ui::tr("build.move.disaster");
             }
             sim::show_demolished(m_state->world, m_buildings, *demolish, [&](std::uint32_t x, std::uint32_t y) {

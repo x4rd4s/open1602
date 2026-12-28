@@ -377,9 +377,10 @@ struct Rules {
     /// and with the original's settings.
     bool fire_over_at_towers = false;
 
-    /// Open1602 (issue 1203): a burning or plague-struck building cannot be demolished until the
-    /// disaster is over; in the original pulling it down ends the fire or plague at once. Holds for
-    /// the computer players too. Off by default and with the original's settings.
+    /// Open1602 (issue 1203): once its owner has unlocked the fire brigade, a burning building
+    /// cannot be demolished until the fire is over, and once the doctor, a plague-struck one until
+    /// the plague is; in the original pulling it down ends the disaster at once. Holds for the
+    /// computer players too. Off by default and with the original's settings.
     bool stricken_stay = false;
 
     /// Open1602: the hunter's hut reaches 12 tiles instead of the original's 8

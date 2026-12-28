@@ -26,8 +26,8 @@ constexpr std::uint32_t kPioneerHouse = 20605;
 constexpr std::uint32_t kBrickPioneerHouse = 20606;
 constexpr std::uint32_t kCitizenHouse = 20640;
 constexpr std::uint32_t kBakery = 20503;
-constexpr std::uint32_t kKlinik = 20901;
-constexpr std::uint32_t kBrunnen = 20902;
+constexpr std::uint32_t kKlinik = 20817;
+constexpr std::uint32_t kBrunnen = 20811;
 
 assets::BuildingTable make_buildings() {
     const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}, {"BGRUPPE", 5}, {"BGRUPPE_WARE", 6}};
@@ -52,10 +52,10 @@ assets::BuildingTable make_buildings() {
         "  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Maxlager: 4\n    Ware: 10\n    Rohstoff: 5\n    Rohmenge: 1\n"
         "    Prodmenge: 1\n    Interval: 20\n    Figurnr: 80\n    Radius: 8\n  EndObj\n"
         "  Objekt: HAUS_BAUKOST\n    Holz: 3\n  EndObj\n"
-        "  @Nummer: 6\n  Id: 20901\n  Kind: 14\n  Gfx: 30\n  Size: 2, 2\n  Wegspeed: 120, 120, 120, 100\n"
-        "  Objekt: HAUS_PRODTYP\n    Kind: 22\n    Radius: 16\n    Figurnr: 84\n  EndObj\n"
-        "  @Nummer: 7\n  Id: 20902\n  Kind: 14\n  Gfx: 34\n  Size: 2, 2\n  Wegspeed: 120, 120, 120, 100\n"
-        "  Objekt: HAUS_PRODTYP\n    Kind: 26\n    Radius: 15\n    Figurnr: 85\n  EndObj\n"
+        "  @Nummer: 6\n  Id: 20817\n  Kind: 14\n  Gfx: 30\n  Size: 2, 2\n  Wegspeed: 120, 120, 120, 100\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 22\n    Bauinfra: 5\n    Radius: 16\n    Figurnr: 84\n  EndObj\n"
+        "  @Nummer: 7\n  Id: 20811\n  Kind: 14\n  Gfx: 34\n  Size: 2, 2\n  Wegspeed: 120, 120, 120, 100\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 26\n    Bauinfra: 3\n    Radius: 15\n    Figurnr: 85\n  EndObj\n"
         "  @Nummer: 8\n  Id: 22601\n  Kind: 12\n  Gfx: 50\n  Size: 1, 1\n"
         "  @Nummer: 9\n  Id: 20606\n  Kind: 14\n  Gfx: 54\n  Size: 2, 2\n  Ruinenr: 0\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 0\n    Radius: 6\n  EndObj\n"
@@ -232,32 +232,38 @@ TEST_CASE("disasters: burning and plague-struck buildings cannot be demolished w
     CHECK(!sim::Rules::open1602().stricken_stay);
     CHECK(!sim::Rules::original().stricken_stay);
     for (const bool rule : {false, true}) {
-        Town t;
-        t.finish({});
-        for (const std::int32_t x : {5, 10, 15}) {
-            REQUIRE(t.world.island(0).map.build(*t.buildings.by_id(kPioneerHouse), x, 5, 0, 0, 0, 0).ok());
-            t.add_house(static_cast<std::uint16_t>(x), 5, 0, 2);
-        }
-        sim::Rules rules;
-        rules.stricken_stay = rule;
-        t.world.set_saved_rules(rules);
-        sim::Simulation simulation(t.world, t.buildings, t.figures, rules);
-        // The order names another tile of the house than its origin.
-        const auto demolish = [&](std::int32_t x) {
-            return simulation.execute(sim::DemolishOrder{0, 0, {x + 1, 6}, {x + 1, 6}}).demolished;
-        };
-        const auto burn = [&](std::int32_t x, sim::Disaster::Kind kind) {
-            REQUIRE(sim::start_disaster(t.world, t.buildings, 0, {x, 5}, kind, 20, nullptr));
-        };
-        burn(5, sim::Disaster::Kind::Fire);
-        burn(10, sim::Disaster::Kind::Plague);
-        CHECK(demolish(5) == (rule ? 0U : 1U));
-        CHECK(demolish(10) == (rule ? 0U : 1U));
-        CHECK(demolish(15) == 1);  // a sound house goes either way
-        CHECK((t.at(5, 5) != nullptr) == rule);
-        if (rule) {
-            REQUIRE(sim::end_disaster(t.world, 0, {5, 5}, sim::Disaster::Kind::Fire, nullptr));
-            CHECK(demolish(5) == 1);
+        for (const bool brigade : {false, true}) {
+            for (const bool doctor : {false, true}) {
+                Town t;
+                t.finish({});
+                for (const std::int32_t x : {5, 10, 15}) {
+                    REQUIRE(t.world.island(0).map.build(*t.buildings.by_id(kPioneerHouse), x, 5, 0, 0, 0, 0).ok());
+                    t.add_house(static_cast<std::uint16_t>(x), 5, 0, 2);
+                }
+                t.world.player(0)->infra_mask = 0;
+                t.world.player(0)->set_unlocked(t.buildings.by_id(kBrunnen)->infra, brigade);
+                t.world.player(0)->set_unlocked(t.buildings.by_id(kKlinik)->infra, doctor);
+                sim::Rules rules;
+                rules.stricken_stay = rule;
+                sim::Simulation simulation(t.world, t.buildings, t.figures, rules);
+                // The order names another tile of the house than its origin.
+                const auto demolish = [&](std::int32_t x) {
+                    return simulation.execute(sim::DemolishOrder{0, 0, {x + 1, 6}, {x + 1, 6}}).demolished;
+                };
+                const auto strike = [&](std::int32_t x, sim::Disaster::Kind kind) {
+                    REQUIRE(sim::start_disaster(t.world, t.buildings, 0, {x, 5}, kind, 20, nullptr));
+                };
+                strike(5, sim::Disaster::Kind::Fire);
+                strike(10, sim::Disaster::Kind::Plague);
+                // Each disaster only by the building that ends it.
+                CHECK(demolish(5) == (rule && brigade ? 0U : 1U));
+                CHECK(demolish(10) == (rule && doctor ? 0U : 1U));
+                CHECK(demolish(15) == 1);  // a sound house goes either way
+                if (rule && brigade) {
+                    REQUIRE(sim::end_disaster(t.world, 0, {5, 5}, sim::Disaster::Kind::Fire, nullptr));
+                    CHECK(demolish(5) == 1);
+                }
+            }
         }
     }
 }

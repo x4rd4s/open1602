@@ -2050,7 +2050,7 @@ std::optional<BuildTool::Spot> MapInput::spot_at_mouse() const {
         const sim::World& w = world();
         const auto hit = building_tile_at(m_mouse_x, m_mouse_y, [&](std::uint16_t island, const sim::SubTile& t) {
             return t.building != nullptr &&
-                   ((sim::kept_by_disaster(w, island, {t.origin_x, t.origin_y}) &&
+                   ((sim::kept_by_disaster(w, m_buildings, local(), island, {t.origin_x, t.origin_y}) &&
                      sim::movable_at(w, m_buildings, local(), island, {t.origin_x, t.origin_y}).type != nullptr) ||
                     !sim::plan_demolish(
                          w, m_buildings,

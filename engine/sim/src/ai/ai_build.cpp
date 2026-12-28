@@ -952,7 +952,7 @@ bool Engine::doctor_swap(AiPlayer& p, const PublicTask& def) {
         }
         const MapCell& cell = map.top(cand.x, cand.y);
         const assets::BuildingType* type = cell.empty() ? nullptr : m_buildings.by_sprite(cell.sprite);
-        if (kept_by_disaster(m_world, p.island, TilePos{cand.x, cand.y})) {
+        if (kept_by_disaster(m_world, m_buildings, p.player, p.island, TilePos{cand.x, cand.y})) {
             continue;
         }
         // In the house's place exactly: of the house's size.
@@ -1418,7 +1418,7 @@ void Engine::task_shipyard(AiPlayer& p) {
         }
         const auto old = building_at(m_world, m_buildings, p.island, TilePos{p.yard_x, p.yard_y});
         if (old && old->city == p.city && old->type != nullptr && old->type->id == id::kShipyardSmall &&
-            !kept_by_disaster(m_world, p.island, old->origin)) {
+            !kept_by_disaster(m_world, m_buildings, p.player, p.island, old->origin)) {
             log(p, "city %u/%u: big yard at %d,%d replaces the small one at %d,%d", r->island, r->city, s.best_x0,
                 s.best_y0, int{p.yard_x}, int{p.yard_y});
             demolish_tile(p, p.yard_x, p.yard_y);
@@ -1472,7 +1472,7 @@ void Engine::task_shipyard_upgrade(AiPlayer& p) {
     }
     const std::int32_t x = p.yard_x;
     const std::int32_t y = p.yard_y;
-    if (kept_by_disaster(m_world, p.island, TilePos{x, y})) {
+    if (kept_by_disaster(m_world, m_buildings, p.player, p.island, TilePos{x, y})) {
         return;  // asked for again later
     }
     demolish_tile(p, x, y);

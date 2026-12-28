@@ -2865,9 +2865,20 @@ BuildPlan execute_build(World& world, const assets::BuildingTable& buildings, co
     return plan;
 }
 
-bool kept_by_disaster(const World& world, std::uint16_t island, TilePos origin) {
-    return world.stricken_stay() && disaster_at(world, island, static_cast<std::uint16_t>(origin.x),
-                                                static_cast<std::uint16_t>(origin.y)) != nullptr;
+bool kept_by_disaster(const World& world, const assets::BuildingTable& buildings, PlayerId player, std::uint16_t island,
+                      TilePos origin) {
+    if (!world.stricken_stay()) {
+        return false;
+    }
+    const Disaster* d =
+        disaster_at(world, island, static_cast<std::uint16_t>(origin.x), static_cast<std::uint16_t>(origin.y));
+    if (d == nullptr) {
+        return false;
+    }
+    const assets::BuildingType* help =
+        buildings.by_id(d->kind == Disaster::Kind::Fire ? assets::id::kBrunnen : assets::id::kKlinik);
+    const Player* owner = world.player(player);
+    return help != nullptr && owner != nullptr && owner->unlocked(help->infra);
 }
 
 std::vector<TilePos> plan_demolish(const World& world, const assets::BuildingTable& buildings,
@@ -2915,7 +2926,7 @@ std::vector<TilePos> plan_demolish(const World& world, const assets::BuildingTab
                 }
                 seen[bit] = true;
             }
-            if (kept_by_disaster(world, order.island, b->origin)) {
+            if (kept_by_disaster(world, buildings, order.player, order.island, b->origin)) {
                 continue;
             }
             // Unchanged original terrain stays (trees and fields excepted).
