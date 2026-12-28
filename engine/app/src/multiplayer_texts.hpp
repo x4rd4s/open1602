@@ -109,6 +109,7 @@ enum class MpText : std::uint16_t {
     ChooseBanner,
     Dropped,
     Reconnecting,
+    Reconnected,
     SpeedRefused,
     AllowSpectatorChat,
     SpectatorsSpeed,

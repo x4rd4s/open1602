@@ -176,6 +176,9 @@ net::ClientSession::Connect MapViewer::connect_to(const HostAddress& host) {
     };
 }
 
+/// The host is told again that the relay is away: the message goes, and the others are still missing.
+constexpr std::uint64_t kRelayNoticeMs = 10'000;
+
 void MapViewer::watch_relay() {
     using annokit::net::RelayFailure;
     if (!m_relay_room || host_session() == nullptr || m_relay_gone) {
@@ -194,8 +197,10 @@ void MapViewer::watch_relay() {
         (!never_open && failure != RelayFailure::NoRoom && failure != RelayFailure::Version)) {
         // In the room, on the way there, or trying again.
         // (HostThere: the relay has yet to notice that the host this computer follows is gone.)
-        if (failure != RelayFailure::None && failure != RelayFailure::HostThere && m_relay_open != false) {
+        if (failure != RelayFailure::None && failure != RelayFailure::HostThere &&
+            (m_relay_open != false || annokit::platform::ticks_ms() - m_relay_lost_ms >= kRelayNoticeMs)) {
             m_relay_open = false;
+            m_relay_lost_ms = annokit::platform::ticks_ms();
             session_line(MpText::RelayLost);
         }
         return;
@@ -373,6 +378,9 @@ void MapViewer::apply_session_events() {
                 break;
             case net::SessionEvent::Kind::Loaded:
                 m_host_game_loaded = true;
+                if (std::exchange(m_reconnecting, false) && !m_migrating) {
+                    session_line(MpText::Reconnected);
+                }
                 if (m_migrating) {
                     m_migrating = false;
                     session_line(MpText::HostMoved, m_successor_name);
@@ -427,7 +435,12 @@ void MapViewer::apply_session_events() {
                 session_line(MpText::Dropped, std::to_string(e.count), e.seat);
                 break;
             case net::SessionEvent::Kind::Reconnecting:
-                session_line(MpText::Reconnecting);
+                m_reconnecting = true;
+                if (m_migrating) {
+                    session_line(MpText::HostMoving, m_successor_name);
+                } else {
+                    session_line(MpText::Reconnecting);
+                }
                 break;
             case net::SessionEvent::Kind::SpeedRefused:
                 session_line(MpText::SpeedRefused);
@@ -764,6 +777,7 @@ void MapViewer::update_lan_beacon() {
 
 void MapViewer::end_session() {
     m_session.reset();
+    m_reconnecting = false;
     m_host_game_loaded = false;
     m_migrating = false;
     m_relay_room.reset();

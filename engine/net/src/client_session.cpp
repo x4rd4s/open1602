@@ -149,7 +149,7 @@ void ClientSession::update(std::uint32_t real_ms, const sim::Simulation::BeforeT
             return;
         }
         m_notice_ms += real_ms;
-        if (m_reconnecting && m_notice_ms >= kNoticeMs) {
+        if (m_notice_ms >= kNoticeMs) {
             tell_reconnecting();
         }
         if (!m_transport) {

@@ -396,6 +396,7 @@ net.lagging = {1} hängt; das Spiel geht weiter.
 net.desync = {1} wich ab und bekommt das Spiel neu.
 net.dropped = {1} Eurer Befehle wurden nicht ausgeführt: zu viele auf einmal.
 net.reconnecting = Verbindung zum Gastgeber verloren. Neuer Versuch ...
+net.reconnected = Wieder verbunden.
 net.speed_refused = Nur der Gastgeber kann das Spiel anhalten oder die Geschwindigkeit ändern.
 net.allow_spectator_chat = Zuschauer dürfen schreiben
 net.spectators_speed = Zuschauer: Tempo

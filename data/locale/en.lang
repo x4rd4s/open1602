@@ -423,6 +423,7 @@ net.lagging = {1} lags behind; the game goes on.
 net.desync = {1} diverged and gets the game anew.
 net.dropped = {1} of your orders were not carried out: too many at once.
 net.reconnecting = Lost the connection to the host. Trying again ...
+net.reconnected = Connected again.
 net.speed_refused = Only the host can pause this game or change its speed.
 net.allow_spectator_chat = Spectators may chat
 net.spectators_speed = Spectators: speed

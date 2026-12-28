@@ -3316,4 +3316,12 @@ TEST_CASE("net: without the relay for a minute, a game goes its own ways") {
     CHECK(g.anna.client().ended());
     CHECK(g.anna.client().hosts_next());
     CHECK(g.bernd.client().ended());
+    // Following a successor who does not come, the player hears of it again and again too.
+    REQUIRE(g.bernd.client().can_migrate());
+    const auto connect = [&g] { return annokit::net::relay_join([&g] { return g.network.connect(); }, g.bernd.room); };
+    g.bernd.session = std::make_unique<net::ClientSession>(g.bernd.client(), connect);
+    g.bernd.reconnecting = 0;
+    g.run(29'000);
+    CHECK(!g.bernd.client().ended());
+    CHECK(g.bernd.reconnecting == 2);
 }

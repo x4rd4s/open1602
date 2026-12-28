@@ -1012,8 +1012,9 @@ private:
     HostAddress m_host_at;                         ///< the host joined; the successor hosts on its port too
     /// Of a game over the relay server, hosted or joined: its room. Null for any other.
     std::shared_ptr<annokit::net::RelayRoom> m_relay_room;
-    std::optional<bool> m_relay_open;  ///< (host) what the player was told last: others can join, or not now
-    bool m_relay_gone = false;         ///< (host) ... and is gone for good, which was said
+    std::optional<bool> m_relay_open;   ///< (host) what the player was told last: others can join, or not now
+    std::uint64_t m_relay_lost_ms = 0;  ///< (host) when the player was told that
+    bool m_relay_gone = false;          ///< (host) ... and is gone for good, which was said
     /// The slot this computer last played and its token, at the host it was taken in by: joining the
     /// same host again asks for that slot back (MS-4), for as long as the program runs.
     struct Rejoin {
@@ -1036,6 +1037,7 @@ private:
     std::string m_join_password;             ///< of the game joined last, for joining it again with its packages
     bool m_join_watch = false;               ///< the game joined last only to watch, the same way again
     std::optional<PackageOffer> m_fetching;  ///< the packages the game joined last was asked for
+    bool m_reconnecting = false;             ///< told that the connection to the host broke, and not yet back
     bool m_migrating = false;                ///< following a successor, its game not here yet
     std::string m_successor_name;            ///< the one followed
     bool m_left_multiplayer = false;         ///< the end screen shows a multiplayer game whose session was left

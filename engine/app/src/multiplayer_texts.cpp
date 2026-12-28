@@ -110,6 +110,7 @@ constexpr std::array kTexts = {
     Entry{MpText::ChooseBanner, "net.choose_banner"},
     Entry{MpText::Dropped, "net.dropped"},
     Entry{MpText::Reconnecting, "net.reconnecting"},
+    Entry{MpText::Reconnected, "net.reconnected"},
     Entry{MpText::SpeedRefused, "net.speed_refused"},
     Entry{MpText::AllowSpectatorChat, "net.allow_spectator_chat"},
     Entry{MpText::SpectatorsSpeed, "net.spectators_speed"},
