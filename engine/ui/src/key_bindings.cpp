@@ -69,6 +69,7 @@ constexpr std::pair<KeyAction, std::string_view> kNames[] = {
     {KeyAction::AttackMove, "attack_move"},
     {KeyAction::Stop, "stop"},
     {KeyAction::HoldPosition, "hold_position"},
+    {KeyAction::LandSoldiers, "land_soldiers"},
     {KeyAction::Patrol, "patrol"},
     {KeyAction::Formation, "formation"},
     {KeyAction::Scatter, "scatter"},

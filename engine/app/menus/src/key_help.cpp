@@ -103,8 +103,9 @@ std::array<std::vector<KeyHelpLine>, 2> pad_lines(const std::function<std::strin
 /// The page and section of the clicks of add_click_lines(): ships and units selected.
 constexpr KeyHelpPlace kClickPlace{3, 1};
 /// What each click does (keys.click.<name>), all with Shift.
-constexpr std::array<const char*, 4> kShiftClicks = {"keys.click.castle_all", "keys.click.cannons",
-                                                     "keys.click.cannons_unmount", "keys.click.trade_cart"};
+constexpr std::array<const char*, 5> kShiftClicks = {"keys.click.castle_all", "keys.click.cannons",
+                                                     "keys.click.cannons_unmount", "keys.click.soldiers",
+                                                     "keys.click.trade_cart"};
 /// The page and section of a building clicked twice: the map.
 constexpr KeyHelpPlace kTwicePlace{0, 0};
 
@@ -222,6 +223,7 @@ KeyHelpPlace key_help_place(KeyAction action) noexcept {
         case KeyAction::AttackMove:
         case KeyAction::Stop:
         case KeyAction::HoldPosition:
+        case KeyAction::LandSoldiers:
         case KeyAction::Patrol:
         case KeyAction::Formation:
         case KeyAction::Scatter:

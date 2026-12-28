@@ -201,6 +201,7 @@ keys.click = click
 keys.click.castle_all = Castle, send-out arrow: all trained units
 keys.click.cannons = Cannons in a ship's hold: mount as many as fit
 keys.click.cannons_unmount = Mounted cannons of a ship: unmount as many as the hold has room for
+keys.click.soldiers = Soldier in a ship's hold: land all soldiers aboard
 keys.click.trade_cart = City window, trade cart button: another trade cart (one per Kontor and market)
 keys.click.right = right click
 keys.click.append = Append the order, attacks too: carried out after those before it
@@ -289,6 +290,7 @@ keys.action.select_cannoneers = Select all cannons
 keys.action.attack_move = Attack (click target/field)
 keys.action.stop = Stop
 keys.action.hold_position = Hold position
+keys.action.land_soldiers = Land all soldiers aboard
 keys.action.patrol = Patrol (click a target)
 keys.action.formation = Formation
 keys.action.scatter = Scatter
@@ -520,6 +522,8 @@ city.default = City {2} on island {1}
 ship.default = Ship {1}
 # A hold of cannons in an own ship's window ({1}: the goods, as "10t Cannons")
 ship.cannon_hold = {1} (click: mount one, Shift+click: as many as fit)
+# A soldier in an own ship's hold ({1}: the unit, as "Musketeer")
+ship.soldier_hold = {1} (click: land it, Shift+click: all soldiers aboard)
 # The button in a farm's window that plants its fields: what it does, then what is left to do
 farm.plant_fields = Plant all fields
 farm.plant_trees = Plant trees
@@ -543,6 +547,8 @@ unit.trade_cart = Trade cart
 # {1}: how many are selected (the heading of a group of land units or ships)
 units.group.soldiers = {1} units
 units.group.ships = {1} ships
+# The button that lands the soldiers of the selected ships ({1}: soldiers aboard, {2}: places for them)
+units.land_soldiers = Land all soldiers aboard ({1} of {2} places taken)
 # The name frame of a trade cart's window
 cart.name_help = Name of the trade cart
 cart.default = Cart {1}

@@ -377,6 +377,7 @@ ui::KeyBindings MapInput::default_keys() {
     units(chord(SDLK_F), KeyAction::AttackMove);  // "Feuer"
     units(chord(SDLK_H), KeyAction::Stop);        // "Halt"
     units(chord(SDLK_G), KeyAction::HoldPosition);
+    units(chord(SDLK_U, true), KeyAction::LandSoldiers);  // "unload"
     units(chord(SDLK_P), KeyAction::Patrol);
     units(chord(SDLK_C), KeyAction::Formation);
     units(chord(SDLK_C, false, true), KeyAction::Scatter);
@@ -1342,6 +1343,9 @@ void MapInput::run_action(const ui::KeyBinding& b) {
             break;
         case KeyAction::HoldPosition:
             submit_orders(m_units.hold_orders(world(), local()), false);
+            break;
+        case KeyAction::LandSoldiers:
+            submit_orders(m_units.land_orders(world(), local()), false);
             break;
         case KeyAction::Patrol:
             m_pick = Pick::Patrol;

@@ -78,6 +78,7 @@ enum class KeyAction : std::uint16_t {
     AttackMove,
     Stop,
     HoldPosition,
+    LandSoldiers,  ///< all soldiers aboard the selected ships go ashore (Open1602)
     Patrol,
     Formation,
     Scatter,

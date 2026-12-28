@@ -115,7 +115,8 @@ public:
     /// Orders of the player's selected units: to world tile (`x`, `y`) keeping the shape of the group,
     /// onto an object (everyone to it), or to stop. `queue`: behind their current orders. `attack`:
     /// an object of another player means war (military mode or attack order). Land units go in
-    /// orders of at most sim::kMaxCommandItems each.
+    /// orders of at most sim::kMaxCommandItems each. Onto an own ship, those it has no free hold for
+    /// go to the own ships lying near it, the nearest first (Open1602).
     [[nodiscard]] std::vector<sim::Command> move_orders(const sim::World& world, sim::PlayerId local, double x,
                                                         double y, bool queue, bool attack_move = false) const;
     [[nodiscard]] std::vector<sim::Command> target_orders(const sim::World& world, sim::PlayerId local,
@@ -123,6 +124,14 @@ public:
     [[nodiscard]] std::vector<sim::Command> stop_orders(const sim::World& world, sim::PlayerId local) const;
     /// Stop and stay, fighting only what comes in range (ADR 0010).
     [[nodiscard]] std::vector<sim::Command> hold_orders(const sim::World& world, sim::PlayerId local) const;
+    /// All soldiers aboard the selected ships go ashore (Open1602).
+    [[nodiscard]] std::vector<sim::Command> land_orders(const sim::World& world, sim::PlayerId local) const;
+    /// The selected ships' holds for soldiers: those with soldiers aboard, and with the empty ones.
+    struct Berths {
+        std::size_t soldiers = 0;
+        std::size_t all = 0;
+    };
+    [[nodiscard]] Berths berths(const sim::World& world) const;
 
 private:
     struct Member {

@@ -151,12 +151,12 @@ struct Game {
         for (std::int32_t id = 51002; id <= 51100; ++id) {
             ids.push_back(id);
         }
-        write(root / "GADDATA" / "SKSHIP.GAD", gad(ids));
+        write(root / "GADDATA" / "SKSHIP.GAD", "GFXKAMPF = 513\n" + gad(ids));
         ids.clear();
         for (std::int32_t id = 50002; id <= 50040; ++id) {
             ids.push_back(id);
         }
-        write(root / "GADDATA" / "MKSHIP.GAD", gad(ids));
+        write(root / "GADDATA" / "MKSHIP.GAD", "GFXKAMPF = 513\n" + gad(ids));
         ids.clear();
         for (std::int32_t id = 65002; id <= 65030; ++id) {
             ids.push_back(id);
@@ -1433,6 +1433,68 @@ TEST_CASE("selection panels: the military windows of one ship and of a fleet giv
         CHECK(flag->op == sim::ShipCommand::Op::WhiteFlag);
         CHECK(flag->on);
     }
+}
+
+TEST_CASE("selection panels: the windows of one ship and of a fleet land all soldiers with one button") {
+    Game g("o1602-test-selection-troops");
+    Town t;
+    const auto ship = [&](const char* name, std::uint32_t x, sim::PlayerId player, int soldiers) {
+        sim::Ship s = sim::make_ship(name, x, 30, 0, player);
+        s.cargo.assign(4, sim::CargoSlot{});
+        for (int i = 0; i < soldiers; ++i) {
+            s.cargo[static_cast<std::size_t>(i)] = sim::CargoSlot{sim::unit_ware(1), 32};
+        }
+        t.world.add_ship(s);
+        return t.world.ships().back().id;
+    };
+    const std::uint32_t full = ship("Full", 20, kLocal, 2);
+    const std::uint32_t half = ship("Half", 22, kLocal, 1);
+    const std::uint32_t empty = ship("Empty", 24, kLocal, 0);
+    const std::uint32_t foreign = ship("Raider", 25, kOther, 1);
+    sim::Simulation simulation(t.world, t.buildings, t.figures);
+    SelectionPanels panels(*g.dir);
+    ui::UnitSelection units;
+    PanelContext c{simulation, t.buildings, t.figures, &g.texts, kLocal};
+    c.units = &units;
+    const Selection none;
+    std::vector<sim::Command> out;
+    const auto window = [&](std::vector<std::uint32_t> ids) {
+        units.select(t.world, ui::UnitRef{ui::UnitRef::Kind::Ship, ids.front()});
+        for (std::size_t i = 1; i < ids.size(); ++i) {
+            units.toggle(t.world, ui::UnitRef{ui::UnitRef::Kind::Ship, ids[i]});
+        }
+        SelectionPanel* p = panels.military_panel_for(c);
+        REQUIRE(p != nullptr);
+        p->refresh(none, c);
+        return p;
+    };
+    const auto shows = [&](SelectionPanel* p, const std::string& text) {
+        const auto shown = texts(*p);
+        return std::ranges::find(shown, text) != shown.end();
+    };
+
+    SelectionPanel* p = window({full});
+    CHECK(shows(p, "2/4"));
+    p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 51101}, none, c, out);
+    REQUIRE(out.size() == 1);
+    const auto* one = std::get_if<sim::UnloadOrder>(&out[0]);
+    REQUIRE(one != nullptr);
+    CHECK(one->ship == full);
+    CHECK(one->hold == 0xFF);
+    out.clear();
+
+    p = window({full, half, empty});
+    CHECK(shows(p, "3/12"));
+    p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 50041}, none, c, out);
+    REQUIRE(out.size() == 2);  // none for the ship without soldiers
+    CHECK(std::get<sim::UnloadOrder>(out[0]).ship == full);
+    CHECK(std::get<sim::UnloadOrder>(out[1]).ship == half);
+    out.clear();
+
+    p = window({foreign});  // another player's soldiers stay unknown
+    CHECK(!shows(p, "1/4"));
+    p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 51101}, none, c, out);
+    CHECK(out.empty());
 }
 
 TEST_CASE("selection panels: the military windows of one land unit and of a group give their orders") {

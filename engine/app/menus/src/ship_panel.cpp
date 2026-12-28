@@ -1219,11 +1219,7 @@ private:
                     const sim::CargoSlot& slot = ship.cargo[h];
                     if (sim::is_soldier_ware(slot.ware) && slot.amount != 0) {
                         // Soldiers in the hold go ashore.
-                        sim::UnloadOrder o;
-                        o.player = c.local;
-                        o.ship = ship.id;
-                        o.hold = static_cast<std::uint8_t>(h);
-                        out.emplace_back(o);
+                        out.emplace_back(land_soldiers(ship, h, c));
                     } else if (slot.ware == kCannonWare && slot.amount >= 32) {
                         out.emplace_back(mount_cannons(ship, h, c));
                     }

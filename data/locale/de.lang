@@ -181,6 +181,7 @@ keys.settings.context.editor = Editor
 # Clicks with a modifier in windows (F1, units and ships)
 keys.click = Klick
 keys.click.castle_all = Burg, Aussenden-Pfeil: alle fertigen Einheiten
+keys.click.soldiers = Soldat im Laderaum: alle Soldaten an Bord ausladen
 keys.click.trade_cart = Stadtfenster, Händlerknopf: ein weiterer fahrender Händler (einer je Kontor und Markt)
 keys.click.cannons = Kanonen im Laderaum: so viele montieren wie Platz haben
 keys.click.cannons_unmount = Montierte Kanonen eines Schiffs: so viele abrüsten wie im Laderaum Platz haben
@@ -262,6 +263,7 @@ keys.action.select_cannoneers = Kanonen wählen
 keys.action.attack_move = Angriff (Ziel/Feld klicken)
 keys.action.stop = Halt
 keys.action.hold_position = Stellung halten
+keys.action.land_soldiers = Alle Soldaten ausladen
 keys.action.patrol = Patrouille (Ziel klicken)
 keys.action.formation = Formation
 keys.action.scatter = Verteilen
@@ -495,6 +497,8 @@ city.default = Stadt {2} auf Insel {1}
 ship.default = Schiff {1}
 # A hold of cannons in an own ship's window ({1}: the goods, as "10t Cannons")
 ship.cannon_hold = {1} (Klick: eine Kanone montieren, Umschalt+Klick: so viele wie Platz haben)
+# A soldier in an own ship's hold ({1}: the unit, as "Musketeer")
+ship.soldier_hold = {1} (Klick: ausladen, Umschalt+Klick: alle Soldaten an Bord)
 # The button in a farm's window that plants its fields: what it does, then what is left to do
 farm.plant_fields = Alle Felder bepflanzen
 farm.plant_trees = Bäume pflanzen
@@ -518,6 +522,8 @@ unit.trade_cart = Fahrender Händler
 # {1}: how many are selected (the heading of a group of land units or ships)
 units.group.soldiers = {1} Einheiten
 units.group.ships = {1} Schiffe
+# The button that lands the soldiers of the selected ships ({1}: soldiers aboard, {2}: places for them)
+units.land_soldiers = Alle Soldaten an Bord ausladen ({1} von {2} Plätzen belegt)
 # The name frame of a trade cart's window
 cart.name_help = Name des fahrenden Händlers
 cart.default = Händler {1}

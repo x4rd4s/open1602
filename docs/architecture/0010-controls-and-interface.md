@@ -174,6 +174,8 @@ building under the mouse is tinted, and a click on it puts it in hand to be buil
 | Ctrl + left-click | with own units selected: like right-click, a tree or field included (original: Ctrl + click); e.g. wounded soldiers onto an own doctor, who heals them |
 | H | stop (German „Halt“) |
 | G | hold position (does not pursue) |
+| Ctrl+U | land all soldiers aboard the selected ships; the button with the soldier in the window of a ship or fleet does the same and shows how many places are taken (Open1602) |
+| right-click on an own ship with soldiers selected | they board it; those it has no free hold for board own ships at rest beside it (Open1602) |
 | P + click | patrol |
 | C | change formation (line, column, block) |
 | Shift+C | spread out |
@@ -183,6 +185,7 @@ building under the mouse is tinted, and a click on it puts it in hand to be buil
 | R | edit trade route (ship selected) |
 | Delete | disband unit / sink ship (with confirmation) |
 | Shift + click on the castle's send-out arrow | all trained units leave and line up in a block around the spot clicked next; units in training stay |
+| Shift + click on a soldier in a ship's hold | all soldiers aboard land; without Shift only the one clicked |
 | Shift + click on a ship's cannons in a hold | as many cannons mounted as there are free places and cannons on board |
 | Shift + click on a ship's mounted cannons or the button that takes one off | as many cannons back into the holds as they have room for (a hold with cannons first, then an empty one) |
 | Shift + click on a city window's trade cart button | another trade cart, up to one per Kontor and market of the player on the island (setting „Trade carts per island“); without Shift the button jumps from cart to cart, the nearest first |

@@ -70,6 +70,16 @@ inline sim::ShipCommand unmount_cannons(const sim::Ship& ship, const PanelContex
     return o;
 }
 
+/// A click on the soldier in hold `hold` of an own ship: it goes ashore, with Shift all soldiers
+/// aboard do (Open1602), in one command.
+inline sim::UnloadOrder land_soldiers(const sim::Ship& ship, std::size_t hold, const PanelContext& c) {
+    sim::UnloadOrder o{c.local, ship.id};
+    if (!c.shift) {
+        o.hold = static_cast<std::uint8_t>(hold);
+    }
+    return o;
+}
+
 /// The help line of the mounted cannons of a ship ("2 Kanonen"); with cannons on an own ship it
 /// tells that Shift+click takes them all off (Open1602).
 inline std::string mounted_cannons_help(const sim::Ship& ship, const PanelContext& c) {
@@ -94,7 +104,8 @@ inline std::string hold_help(const sim::Ship& ship, std::size_t hold, const Pane
         return c.text("WARE", 0);
     }
     if (sim::is_soldier_ware(slot.ware)) {
-        return c.text("WARE", slot.ware);
+        std::string unit = c.text("WARE", slot.ware);
+        return ship.owner == c.local ? ui::tr("ship.soldier_hold", {unit}) : unit;
     }
     std::string goods = ui::format_text(c.text("GAME", 50),
                                         {std::int64_t{slot.amount >> 5U}, std::string_view(c.text("WARE", slot.ware))});

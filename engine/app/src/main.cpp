@@ -159,7 +159,7 @@ int usage() {
         "  Ctrl+1..0      store a group  Shift+1..0 add to it  1..0 select it (twice: go there)\n"
         "  . / ,          next idle ship / unit\n"
         "  units:         F attack, H stop, G hold, P patrol, C formation, Shift+C scatter, Tab one kind,\n"
-        "                 Y white flag, X explore, T trade, R route, Del disband/scuttle\n"
+        "                 Ctrl+U land soldiers, Y white flag, X explore, T trade, R route, Del disband/scuttle\n"
         "  building:      R rotate, C pick the building under the mouse, Del demolish\n"
         "  Esc            back, out of a tool, deselect   Ctrl+Q quit   Ctrl+O ownership view\n",
         stderr);

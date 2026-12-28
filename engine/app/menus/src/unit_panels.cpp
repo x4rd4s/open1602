@@ -5,6 +5,7 @@
 // They work on the selection (filters, formations) and give orders; scuttling and disbanding are
 // asked about by the map view (ADR 0010).
 #include <algorithm>
+#include <array>
 #include <string_view>
 
 #include "panel_common.hpp"
@@ -25,6 +26,68 @@ constexpr std::uint8_t kCannonWare = sim::ware::kCannons;
 /// left end; on SKSHIP the name ends before the anchor and its rope at the right end.
 constexpr OwnerHeading kShipHeading{51002, 6, 0, 192};
 constexpr OwnerHeading kSoldierHeading{65002, 6, 0, 0};
+
+/// Open1602: the button that lands all soldiers aboard the selected ships, with how many of their
+/// places for soldiers are taken ("14/24"), in the windows of one ship and of a fleet.
+struct TroopButton {
+    std::int32_t icon;
+    std::int32_t count;
+    std::array<std::int32_t, 2> icon_pos;
+    std::array<std::int32_t, 2> count_pos;
+    std::array<std::int32_t, 2> count_size;
+};
+constexpr TroopButton kShipTroops{51101, 51102, {97, 490}, {158, 518}, {70, 20}};
+constexpr TroopButton kFleetTroops{50041, 50042, {180, 676}, {168, 735}, {80, 20}};
+
+/// SKSHIP.GAD or MKSHIP.GAD with that button, the picture of the swordsmen's button of MKSOLDAT.
+/// Layouts without the picture's constant or a text to take the font from stay as they are.
+assets::GadgetLayout with_troop_button(assets::GadgetLayout layout, const TroopButton& b) {
+    const auto font = std::ranges::find_if(layout.gadgets, [](const assets::Gadget& g) { return g.text(); });
+    const auto gfx = layout.constant("GFXKAMPF");
+    if (!gfx || font == layout.gadgets.end()) {
+        return layout;
+    }
+    constexpr std::int32_t kSwordsman = 14;  // after GFXKAMPF: the kind buttons of MKSOLDAT
+    assets::Gadget icon;
+    icon.id = b.icon;
+    icon.kind = assets::GadgetKind::Graphic;
+    icon.gfx = *gfx + kSwordsman;
+    icon.press_offset = 5;
+    icon.pos = b.icon_pos;
+    icon.size = {56, 79};
+    assets::Gadget count;
+    count.id = b.count;
+    count.kind = assets::GadgetKind::TextCentre;
+    count.block = font->block;
+    count.colour = font->colour;
+    count.no_select = true;
+    count.pos = b.count_pos;
+    count.size = b.count_size;
+    count.offset = {static_cast<std::int16_t>(b.count_size[0] / 2), static_cast<std::int16_t>(b.count_size[1] - 2)};
+    layout.gadgets.push_back(icon);
+    layout.gadgets.push_back(count);
+    return layout;
+}
+
+void refresh_troops(ui::Panel& panel, const TroopButton& b, bool own, const PanelContext& c) {
+    const ui::UnitSelection::Berths berths = c.units->berths(c.world());
+    panel.set_visible(b.icon, own && berths.all != 0);
+    panel.set_visible(b.count, own && berths.all != 0);
+    panel.set_faded(b.icon, berths.soldiers == 0);
+    panel.set_no_select(b.icon, berths.soldiers == 0);
+    panel.set_text(b.count, std::to_string(berths.soldiers) + "/" + std::to_string(berths.all));
+}
+
+void land_troops(const PanelContext& c, std::vector<sim::Command>& out) {
+    for (sim::Command& o : c.units->land_orders(c.world(), c.local)) {
+        out.push_back(std::move(o));
+    }
+}
+
+std::string troops_help(const PanelContext& c) {
+    const ui::UnitSelection::Berths berths = c.units->berths(c.world());
+    return ui::tr("units.land_soldiers", {std::to_string(berths.soldiers), std::to_string(berths.all)});
+}
 
 const sim::Ship* the_ship(const PanelContext& c) {
     if (c.units == nullptr || c.units->size() != 1 || c.units->kind() != ui::UnitRef::Kind::Ship) {
@@ -77,6 +140,7 @@ public:
         m_panel.set_slider(kHealth, 0, static_cast<std::int32_t>(health * 1000.0), 1000);
         m_panel.set_selected(kPatrol, ship->route.patrol() || m_picking);
         m_panel.set_selected(kWhiteFlag, ship->held);
+        refresh_troops(m_panel, kShipTroops, own, c);
         const std::size_t n = sim::usable_holds(*ship, c.figures);
         for (std::size_t h = 0; h < 8; ++h) {
             const auto k = static_cast<std::int32_t>(h);
@@ -135,6 +199,9 @@ public:
             case kDump:
                 out.emplace_back(command(sim::ShipCommand::Op::Dump));
                 break;
+            case kShipTroops.icon:
+                land_troops(c, out);
+                break;
             case kCannonsDown:
                 if (ship->cannons > 0) {
                     out.emplace_back(unmount_cannons(*ship, c));
@@ -154,11 +221,7 @@ public:
                     }
                     const sim::CargoSlot& slot = ship->cargo[h];
                     if (sim::is_soldier_ware(slot.ware) && slot.amount != 0) {
-                        sim::UnloadOrder o;
-                        o.player = c.local;
-                        o.ship = ship->id;
-                        o.hold = static_cast<std::uint8_t>(h);
-                        out.emplace_back(o);
+                        out.emplace_back(land_soldiers(*ship, h, c));
                     } else if (slot.ware == kCannonWare && slot.amount >= 32) {
                         out.emplace_back(mount_cannons(*ship, h, c));
                     }
@@ -207,6 +270,8 @@ public:
                 return help_line(c, ship->held ? 114 : 115);
             case kDump:
                 return help_line(c, 126);
+            case kShipTroops.icon:
+                return troops_help(c);
             default:
                 break;
         }
@@ -373,6 +438,7 @@ public:
         if (m_ships) {
             m_panel.set_visible(50022, own);
             m_panel.set_selected(50022, c.units->any_white_flag(c.world()));
+            refresh_troops(m_panel, kFleetTroops, own, c);
             return;
         }
         const std::uint32_t mask = c.units->kind_mask(c.world(), c.figures);
@@ -451,6 +517,8 @@ public:
                 o.on = on;
                 out.emplace_back(o);
             }
+        } else if (m_ships && e.id == kFleetTroops.icon) {
+            land_troops(c, out);
         } else if (!m_ships && id >= 31 && id <= 34) {
             // Keep only this kind, with Ctrl remove it.
             units.filter_kinds(c.world(), c.figures, 1U << static_cast<std::uint32_t>(id - 30), !c.ctrl);
@@ -471,6 +539,9 @@ public:
         if (m_ships && id == 50022) {
             return help_line(c, c.units != nullptr && c.units->any_white_flag(c.world()) ? 114 : 115);
         }
+        if (m_ships && id == kFleetTroops.icon) {
+            return troops_help(c);
+        }
         if (!m_ships && k >= 31 && k <= 35) {
             return help_line(c, static_cast<std::size_t>(141 + k - 31));
         }
@@ -487,14 +558,16 @@ private:
 }  // namespace
 
 std::unique_ptr<SelectionPanel> make_ship_unit_panel(assets::GadgetLayout layout) {
-    return std::make_unique<ShipUnitPanel>(with_owner_heading(std::move(layout), kShipHeading));
+    return std::make_unique<ShipUnitPanel>(
+        with_troop_button(with_owner_heading(std::move(layout), kShipHeading), kShipTroops));
 }
 std::unique_ptr<SelectionPanel> make_soldier_unit_panel(assets::GadgetLayout layout) {
     return std::make_unique<SoldierUnitPanel>(with_owner_heading(std::move(layout), kSoldierHeading));
 }
 std::unique_ptr<SelectionPanel> make_group_panel(assets::GadgetLayout layout, bool ships) {
-    return std::make_unique<GroupPanel>(ships ? std::move(layout) : GroupPanel::with_kind_counts(std::move(layout)),
-                                        ships);
+    return std::make_unique<GroupPanel>(
+        ships ? with_troop_button(std::move(layout), kFleetTroops) : GroupPanel::with_kind_counts(std::move(layout)),
+        ships);
 }
 
 }  // namespace o1602::app
