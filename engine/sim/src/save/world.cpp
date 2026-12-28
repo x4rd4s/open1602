@@ -74,6 +74,7 @@ enum RuleKey : std::uint16_t {
     kAggressors = 64,            // 1: improved computers can be dealt the aggressor (Rules::aggressors)
     kFireOverAtTowers = 65,      // 1: soldiers shoot at towers over buildings (Rules::fire_over_at_towers)
     kStrickenStay = 66,          // 1: burning and plague-struck buildings cannot be demolished (Rules::stricken_stay)
+    kNoComputerWars = 67,        // 1: computers start no war on each other (Rules::computer_wars off)
     // The victory conditions (VictoryConditions).
     kWinInhabitants = 11,
     kWinResidentClass = 12,
@@ -220,6 +221,10 @@ void write_rules(Writer& out, const Rules& r) {
     // The computers' purchases of ships only when off: on is Open1602's way.
     if (!r.computers_buy_ships) {
         values.emplace_back(kNoShipPurchases, 1U);
+    }
+    // The wars among computers likewise; the original's computers wage none, whatever it says (read_rules).
+    if (!r.computer_wars && !r.bugs.classic_ai) {
+        values.emplace_back(kNoComputerWars, 1U);
     }
     // The computers' cities only when as in the original: scaled is Open1602's way.
     if (r.computer_cities != ComputerCities::Scaled) {
@@ -423,6 +428,9 @@ Rules read_rules(Reader& in) {
             case kNoShipPurchases:
                 r.computers_buy_ships = v == 0;
                 break;
+            case kNoComputerWars:
+                r.computer_wars = v == 0;
+                break;
             case kComputerCities:
                 r.computer_cities = v == 0 ? ComputerCities::Original : ComputerCities::Scaled;
                 break;
@@ -524,6 +532,9 @@ Rules read_rules(Reader& in) {
     }
     if (rare_eruptions && r.volcanoes == Volcanoes::Game) {
         r.volcanoes = Volcanoes::Rare;
+    }
+    if (r.bugs.classic_ai) {
+        r.computer_wars = false;  // the original's computers wage none (Rules::original), key or not
     }
     return r;
 }

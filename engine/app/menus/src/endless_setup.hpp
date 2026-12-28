@@ -97,7 +97,8 @@ enum class SetupItem : std::uint8_t {
     Resources,
     // Opponents
     ComputerPlayers,
-    ClassicAi,  ///< a bug of the original too (OriginalBugs::classic_ai); the page's presets switch it
+    ClassicAi,     ///< a bug of the original too (OriginalBugs::classic_ai); the page's presets switch it
+    ComputerWars,  ///< Rules::computer_wars, counts only for improved computers
     ShipPurchases,
     Pirates,
     PirateNests,

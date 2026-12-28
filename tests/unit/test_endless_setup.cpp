@@ -305,6 +305,17 @@ TEST_CASE("endless setup: the values reach the rules and the world") {
     CHECK(!read.rules.more_carts);
     CHECK(app::setup_item_offered(app::SetupScope::Scenario, SetupItem::TradeCarts));
     CHECK(!EndlessSetup::original().rules.more_carts);
+    // Wars among computers: on by default, off in the original; only improved computers have them.
+    CHECK(s.rules.computer_wars);
+    CHECK(app::setup_item_used(EndlessSetup::defaults(), SetupItem::ComputerWars));
+    app::choose(s, SetupItem::ComputerWars, 0);
+    CHECK(!s.rules.computer_wars);
+    CHECK(app::write_setup(s).find("endless.computer_wars = off\n") != std::string::npos);
+    CHECK(app::read_setup_line(read, "computer_wars", "off"));
+    CHECK(!read.rules.computer_wars);
+    CHECK(app::setup_item_offered(app::SetupScope::Scenario, SetupItem::ComputerWars));
+    CHECK(!EndlessSetup::original().rules.computer_wars);
+    CHECK(!app::setup_item_used(EndlessSetup::original(), SetupItem::ComputerWars));
     // Kontors per city: one by default and in the original, several on choice; a file without the
     // key keeps one.
     CHECK(!s.rules.more_kontors);

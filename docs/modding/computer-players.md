@@ -732,7 +732,9 @@ target and offers no trade while the war lasts. Every ten minutes it looks wheth
 anywhere: the target has lost a twentieth of its inhabitants (a city counts as fifty), or troops
 of its landed since the last look. After three
 looks without progress, in debt, or once the target is gone, it offers peace; the other side signs
-it as long as its mood is above -20. The original's computers never fight each other.
+it as long as its mood is above -20. The original's computers never fight each other; with the
+game setting "Wars among computers" off (`computer_wars`), improved ones, the Aggressor
+included, start no war on another computer either, nor join an ally's.
 
 An Aggressor can stage an expedition once it has a main city. After a war it rests for
 30, 20, 15 or 10 minutes from easiest to hardest; the same rest holds before it joins an ally's

@@ -2330,7 +2330,8 @@ TEST_CASE("ai landing: surprise expedition against an active rival") {
         Timeout,
         Floor,
         Outpost,
-        MarketLost
+        MarketLost,
+        NoComputerWars
     };
     const auto expedition = [](sim::PlayerRole role, Change change) {
         Coast a;
@@ -2392,7 +2393,9 @@ TEST_CASE("ai landing: surprise expedition against an active rival") {
             }
         }
         a.world.add_ship(ship);
-        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::Rules rules;
+        rules.computer_wars = change != Change::NoComputerWars;
+        sim::Simulation s(a.world, a.buildings, a.figures, rules);
         REQUIRE(s.execute(scout).accepted);
         const bool open = change == Change::OpenWar;
         if (open) {
@@ -2462,7 +2465,8 @@ TEST_CASE("ai landing: surprise expedition against an active rival") {
             return;
         }
         if (change == Change::Hidden || change == Change::Colony || change == Change::Outpost ||
-            (change == Change::Easy && role == sim::PlayerRole::Human)) {
+            (change == Change::Easy && role == sim::PlayerRole::Human) ||
+            (change == Change::NoComputerWars && role == sim::PlayerRole::Computer)) {
             CHECK(p.ships.empty() || p.ships.front().mission == 0);
             return;
         }
@@ -2597,7 +2601,7 @@ TEST_CASE("ai landing: surprise expedition against an active rival") {
         }
         engine.run_missions(p);
         if (change != Change::None && change != Change::Easy && change != Change::OpenWar && change != Change::Again &&
-            change != Change::Saved && change != Change::Funded) {
+            change != Change::Saved && change != Change::Funded && change != Change::NoComputerWars) {
             CHECK(!a.world.diplomacy().hostile(kComputer, kHuman));
             CHECK(a.soldiers_on(kComputer, 1) == 0);
             CHECK(p.ships.front().mission == 2);
@@ -2668,12 +2672,13 @@ TEST_CASE("ai landing: surprise expedition against an active rival") {
     };
     for (const auto role : {sim::PlayerRole::Human, sim::PlayerRole::Computer}) {
         for (auto change :
-             {Change::None,    Change::Defenders, Change::Tribute,  Change::Passive,  Change::Easy,
-              Change::Hidden,  Change::Broke,     Change::Alliance, Change::Rival,    Change::Lost,
-              Change::Scout,   Change::Supply,    Change::Urgent,   Change::Reserved, Change::Defence,
-              Change::Distant, Change::Merchant,  Change::Castle,   Change::Tower,    Change::OpenWar,
-              Change::Again,   Change::Saved,     Change::Lean,     Change::Colony,   Change::Funded,
-              Change::Short,   Change::Timeout,   Change::Floor,    Change::Outpost,  Change::MarketLost}) {
+             {Change::None,          Change::Defenders, Change::Tribute,  Change::Passive,  Change::Easy,
+              Change::Hidden,        Change::Broke,     Change::Alliance, Change::Rival,    Change::Lost,
+              Change::Scout,         Change::Supply,    Change::Urgent,   Change::Reserved, Change::Defence,
+              Change::Distant,       Change::Merchant,  Change::Castle,   Change::Tower,    Change::OpenWar,
+              Change::Again,         Change::Saved,     Change::Lean,     Change::Colony,   Change::Funded,
+              Change::Short,         Change::Timeout,   Change::Floor,    Change::Outpost,  Change::MarketLost,
+              Change::NoComputerWars}) {
             expedition(role, change);
         }
     }
@@ -3483,6 +3488,60 @@ TEST_CASE("ai war plan: a war that ends calls back every ship on its way against
     for (std::size_t k = 0; k < p.ships.size(); ++k) {
         CHECK((p.ships[k].mission != 0) == (k >= 6));  // against another player, or no attack at all
     }
+}
+
+TEST_CASE("ai war plan: computers start no war on each other with the rule off (Rules::computer_wars)") {
+    for (const bool wars : {true, false}) {
+        for (const auto role : {sim::PlayerRole::Human, sim::PlayerRole::Computer}) {
+            const bool fights = wars || role == sim::PlayerRole::Human;
+            for (const bool ally : {false, true}) {
+                Coast a;
+                std::vector<sim::Player> players = a.world.players();
+                players.emplace_back();
+                constexpr sim::PlayerId kAlly = 2;
+                a.world.set_players(players);
+                a.world.player(kHuman)->role = role;
+                a.world.player(kComputer)->money = 100'000;
+                auto settings = a.world.game_settings();
+                settings.difficulty = 2;
+                a.world.set_game_settings(settings);
+                a.build(kKontor, 28, 14, kComputer, 0);
+                a.build(kKontor, 0, 14, kHuman, 1);
+                a.add(kComputer, 68, 56, 0);
+                sim::Rules rules;
+                rules.computer_wars = wars;
+                sim::Simulation s(a.world, a.buildings, a.figures, rules);
+                sim::ai::State state;
+                sim::ai::Engine engine(s, state);
+                sim::ai::AiPlayer p;
+                p.player = kComputer;
+                p.cities = 1;
+                p.home_valid = true;
+                p.max_stage = sim::ai::stage::kMain;
+                p.strategy.character = sim::ai::character::kConqueror;
+                p.strategy.stances.resize(players.size());
+                constexpr std::uint64_t kNow = 3'600'000;
+                a.world.set_time_ms(kNow);
+                if (ally) {
+                    // An ally asked for help against the rival: it joins that war.
+                    sim::Diplomacy& d = a.world.diplomacy();
+                    REQUIRE(d.set_alliance(a.world, kComputer, kAlly, sim::Treaty::Offered, kNow));
+                    REQUIRE(d.set_alliance(a.world, kAlly, kComputer, sim::Treaty::Signed, kNow));
+                    d.relation(kComputer, kAlly).trust = sim::kTrustMax;
+                    p.strategy.help_asks.emplace_back(std::uint32_t{kAlly} * sim::ai::kHelpKey + kHuman, kNow);
+                    engine.plan_strategy_for(p);
+                    CHECK((p.strategy.war_target == kHuman) == fights);
+                    CHECK(a.world.diplomacy().hostile(kComputer, kHuman) == fights);
+                } else {
+                    // A war of its own on the rival it presses: first it arms.
+                    p.strategy.stances[kHuman] = sim::ai::stance::kPressure;
+                    engine.war_plan_for(p);
+                    CHECK(p.strategy.war_arming == fights);
+                }
+            }
+        }
+    }
+    CHECK(!sim::Rules::original().computer_wars);
 }
 
 TEST_CASE("ai alliances: an improved computer notices a war declared in the very step of its last look") {

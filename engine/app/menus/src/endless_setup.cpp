@@ -464,6 +464,7 @@ std::size_t setup_choices(SetupItem item) noexcept {
         case SetupItem::FertileFields:
         case SetupItem::ClimateCrops:
         case SetupItem::BigOreVeins:
+        case SetupItem::ComputerWars:
         case SetupItem::ShipPurchases:
         case SetupItem::ComputerCities:
         case SetupItem::Map:
@@ -562,6 +563,8 @@ std::size_t setup_choice(const EndlessSetup& setup, SetupItem item) noexcept {
             return r.climate_crops ? 1 : 0;
         case SetupItem::BigOreVeins:
             return r.big_ore_veins ? 1 : 0;
+        case SetupItem::ComputerWars:
+            return r.computer_wars ? 1 : 0;
         case SetupItem::ShipPurchases:
             return r.computers_buy_ships ? 1 : 0;
         case SetupItem::ComputerCities:
@@ -759,6 +762,9 @@ void choose(EndlessSetup& setup, SetupItem item, std::size_t choice) {
             break;
         case SetupItem::BigOreVeins:
             r.big_ore_veins = choice == 1;
+            break;
+        case SetupItem::ComputerWars:
+            r.computer_wars = choice == 1;
             break;
         case SetupItem::ShipPurchases:
             r.computers_buy_ships = choice == 1;
@@ -1011,6 +1017,8 @@ bool setup_item_used(const EndlessSetup& setup, SetupItem item) noexcept {
         case SetupItem::GoldIslands:
         case SetupItem::Starts:
             return setup.own_world;
+        case SetupItem::ComputerWars:
+            return !setup.rules.bugs.classic_ai;  // the original's never fight each other
         case SetupItem::WinClass:
             return setup.rules.victory.class_inhabitants != 0;
         case SetupItem::WinAll:
@@ -1196,6 +1204,7 @@ bool setup_item_offered(SetupScope scope, SetupItem item) noexcept {
         case SetupItem::TowerFire:
         case SetupItem::StrickenStay:
         case SetupItem::FertileFields:
+        case SetupItem::ComputerWars:
         case SetupItem::ShipPurchases:
         case SetupItem::ComputerCities:
         case SetupItem::Ships:
@@ -1307,6 +1316,7 @@ std::string_view setup_label_key(SetupItem item) {
         "setup.resources",
         "setup.computers",
         "setup.bug.classic_ai",
+        "setup.computer_wars",
         "setup.ship_purchases",
         "setup.pirates",
         "setup.pirate_nests",
@@ -1412,6 +1422,7 @@ std::string setup_value(SetupItem item, std::size_t choice) {
             return ui::tr(choice == 1 ? "setup.climate_crops.all" : "setup.climate_crops.original");
         case SetupItem::BigOreVeins:
             return ui::tr(choice == 1 ? "setup.big_ore_veins.all" : "setup.big_ore_veins.original");
+        case SetupItem::ComputerWars:
         case SetupItem::ShipPurchases:
             return ui::tr(choice == 1 ? "setup.on" : "setup.off");
         case SetupItem::ComputerCities:
@@ -1795,6 +1806,10 @@ bool read_setup_line(EndlessSetup& setup, std::string_view key, std::string_view
         if (value == "all" || value == "original") {
             r.big_ore_veins = value == "all";
         }
+    } else if (key == "computer_wars") {
+        if (value == "on" || value == "off") {
+            r.computer_wars = value == "on";
+        }
     } else if (key == "ship_purchases") {
         if (value == "on" || value == "off") {
             r.computers_buy_ships = value == "on";
@@ -1973,6 +1988,7 @@ std::string write_setup(const EndlessSetup& setup, std::string_view prefix) {
     line("reveal_resources", r.reveal_resources ? "all" : "original");
     line("map_visibility", kVisibilityNames[enum_choice(r.map_visibility, kVisibilityNames.size())]);
     line("ai", r.bugs.classic_ai ? "classic" : "open1602");
+    line("computer_wars", r.computer_wars ? "on" : "off");
     line("ship_purchases", r.computers_buy_ships ? "on" : "off");
     line("computer_cities", r.computer_cities == sim::ComputerCities::Scaled ? "scaled" : "original");
     line("computers", kComputerNames[std::min<std::size_t>(static_cast<std::size_t>(r.computer_players), 2)]);

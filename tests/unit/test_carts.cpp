@@ -362,6 +362,22 @@ TEST_CASE("carts: the rule for more carts is kept in the savegame, off only unde
     CHECK(!sim::Rules::original().more_carts);
 }
 
+TEST_CASE("rules: the wars among computers are kept in the savegame, off only under their own key") {
+    const assets::BuildingTable buildings = make_buildings();
+    for (const bool wars : {false, true}) {
+        sim::World world(60, 40);
+        sim::Rules rules;
+        rules.computer_wars = wars;
+        world.set_saved_rules(rules);
+        auto bytes = sim::write_game(world, buildings);
+        REQUIRE(bytes.ok());
+        auto loaded = sim::read_game(*bytes, buildings);
+        REQUIRE(loaded.ok());
+        REQUIRE(loaded->saved_rules().has_value());
+        CHECK(loaded->saved_rules()->computer_wars == wars);
+    }
+}
+
 TEST_CASE("carts: a new cart leaves the Kontor from its middle even where houses close one side") {
     // The Kontor at island (0, 4) on the west coast; houses on its east and south side leave only
     // the way north, which the middle tile (1, 5) reaches through the Kontor itself.
