@@ -1612,6 +1612,32 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
         return b != nullptr && b->kind == assets::kind::kPier &&
                (layers.sprite_tints == nullptr || !layers.sprite_tints->contains(x, y));
     };
+    // The corners of the road tile at view tile (vx, vy) that lie amid a square of 2 x 2 tiles of the
+    // same road.
+    const auto wide_road_corners = [&](std::int32_t vx, std::int32_t vy, const assets::BuildingType& road,
+                                       std::uint32_t seen_rotation) {
+        const auto same_road = [&](std::int32_t x, std::int32_t y) {
+            if (x < 0 || y < 0 || x >= view_w || y >= view_h) {
+                return false;
+            }
+            std::uint32_t wx = 0;
+            std::uint32_t wy = 0;
+            rw.to_world(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y), wx, wy);
+            const sim::MapCell* c = drawer.shown(wx, wy, world.cell(wx, wy));
+            const assets::BuildingType* b = c != nullptr && !c->empty() ? buildings.by_sprite(c->sprite) : nullptr;
+            return b != nullptr && b->kind == road.kind && b->kreuz_base == road.kreuz_base;
+        };
+        const std::uint32_t open = open_road_corners(road, seen_rotation);
+        std::uint32_t wide = 0;
+        for (std::uint32_t i = 0; i < std::size(kRoadCorners); ++i) {
+            const auto [dx, dy] = kRoadCorners[i];
+            if ((open & 1U << i) != 0 && same_road(vx + dx, vy + dy) && same_road(vx + dx, vy) &&
+                same_road(vx, vy + dy)) {
+                wide |= 1U << i;
+            }
+        }
+        return wide;
+    };
     // The flowers of the row, drawn after its flat tiles: they lie on other pages of the atlas.
     std::vector<DrawCommand>& flowers = scratch.flowers;
     flowers.clear();
@@ -1773,6 +1799,19 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                 if (layers.south.count != 0 && map != nullptr && snow_free(world, world.islands()[wc.island])) {
                     for (std::size_t k = first; k < commands.size(); ++k) {
                         commands[k].sprite = layers.south.sprite(commands[k].sprite);
+                    }
+                }
+                if (layers.wide_roads != nullptr && cell != nullptr && !cell->empty()) {
+                    const assets::BuildingType* road = buildings.by_sprite(cell->sprite);
+                    if (road != nullptr && road->kind == assets::kind::kRoad) {
+                        if (const std::uint32_t corners =
+                                wide_road_corners(vx, vy, *road, cell->rotation + std::uint32_t{view.rotation});
+                            corners != 0) {
+                            const std::uint32_t look = road_look(wx, wy);
+                            for (std::size_t k = first; k < commands.size(); ++k) {
+                                commands[k].sprite = layers.wide_roads->sprite(commands[k].sprite, corners, look);
+                            }
+                        }
                     }
                 }
                 if (layers.docked_mouths != nullptr && cell != nullptr && !cell->empty()) {

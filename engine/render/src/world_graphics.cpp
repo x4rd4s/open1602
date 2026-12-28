@@ -572,18 +572,19 @@ annokit::core::Result<WorldGraphics> load_world_graphics_impl(
             }
         }
     }
-    // The river mouths cut for a dock behind them, also in the southern islands' colours.
+    // The terrains the pictures below are made of, also in the southern islands' colours.
+    std::vector<std::size_t> terrains{0};
+    if (south_source) {
+        terrains.push_back(*south_source);
+    }
+    for (const std::optional<std::size_t> last : {last_source, last_south_source}) {
+        if (last && std::find(terrains.begin(), terrains.end(), *last) == terrains.end()) {
+            terrains.push_back(*last);
+        }
+    }
+    // The river mouths cut for a dock behind them.
     std::vector<std::tuple<std::size_t, std::size_t, const DockedMouthSource*>> docked_mouths;  // terrain, slot, src
     if (!options.mouth_sprites.empty() && !options.dock_sprites.empty()) {
-        std::vector<std::size_t> terrains{0};
-        if (south_source) {
-            terrains.push_back(*south_source);
-        }
-        for (const std::optional<std::size_t> last : {last_source, last_south_source}) {
-            if (last && std::find(terrains.begin(), terrains.end(), *last) == terrains.end()) {
-                terrains.push_back(*last);
-            }
-        }
         for (const std::size_t terrain_at : terrains) {
             auto source = std::make_unique<DockedMouthSource>(*source_at(terrain_at), options.mouth_sprites,
                                                               options.dock_sprites.front().first);
@@ -591,6 +592,17 @@ annokit::core::Result<WorldGraphics> load_world_graphics_impl(
             seasonal_owned.push_back(std::move(source));
             const std::size_t slot = add_trailing(raw);
             docked_mouths.emplace_back(terrain_at, slot, raw);
+        }
+    }
+    // The roads' pieces for roads side by side.
+    std::vector<std::tuple<std::size_t, std::size_t, const WideRoadSource*>> wide_roads;  // terrain, slot, source
+    if (!options.road_pieces.empty()) {
+        for (const std::size_t terrain_at : terrains) {
+            auto source = std::make_unique<WideRoadSource>(*source_at(terrain_at), options.road_pieces);
+            const WideRoadSource* raw = source.get();
+            seasonal_owned.push_back(std::move(source));
+            const std::size_t slot = add_trailing(raw);
+            wide_roads.emplace_back(terrain_at, slot, raw);
         }
     }
     const FlowerSource* flowers = nullptr;
@@ -630,6 +642,7 @@ annokit::core::Result<WorldGraphics> load_world_graphics_impl(
                     {},
                     {},
                     {},
+                    {},
                     static_base,
                     {}};
 
@@ -660,6 +673,9 @@ annokit::core::Result<WorldGraphics> load_world_graphics_impl(
     for (const auto& [terrain_at, slot, source] : docked_mouths) {
         source->add_to(g.docked_mouths, g.atlas.sheet_base(terrain_at), g.atlas.sheet_base(slot));
     }
+    for (const auto& [terrain_at, slot, source] : wide_roads) {
+        source->add_to(g.wide_roads, g.atlas.sheet_base(terrain_at), g.atlas.sheet_base(slot));
+    }
     if (south_source) {
         const std::uint32_t copy = g.atlas.sheet_base(*south_source);
         g.south = SouthTerrain{g.atlas.sheet_base(0), terrain_count, copy};
@@ -677,6 +693,13 @@ annokit::core::Result<WorldGraphics> load_world_graphics_impl(
         }
         for (const auto& [mouth, cut] : cuts) {
             g.docked_mouths.emplace(mouth, g.atlas.append_copies(cut, 1));
+        }
+        for (const auto& [key, wide] : WideRoadTable(g.wide_roads).copies) {
+            const std::uint32_t road = WideRoadTable::sprite_of(key);
+            if (const std::uint32_t south_road = g.south.sprite(road); south_road != road) {
+                g.wide_roads.copies.emplace(WideRoadTable::with_sprite(key, south_road),
+                                            g.atlas.append_copies(wide, 1));
+            }
         }
     }
     // Copies light their windows as the terrain does.
@@ -725,6 +748,15 @@ annokit::core::Result<WorldGraphics> load_world_graphics_impl(
             const auto it = g.docked_mouths.find(fade.previous_of(mouth));
             if (it != g.docked_mouths.end()) {
                 add(cut, it->second, fade.turns[mouth], false);
+            }
+        }
+        for (const auto& [key, wide] : g.wide_roads.copies) {
+            const std::uint32_t road = WideRoadTable::sprite_of(key);
+            if (const std::uint32_t then = fade.previous_of(road); then != SeasonFade::kNone) {
+                if (const auto it = g.wide_roads.copies.find(WideRoadTable::with_sprite(key, then));
+                    it != g.wide_roads.copies.end()) {
+                    add(wide, it->second, fade.turns[road], false);
+                }
             }
         }
         for (const auto& [sprite, light] : WindowLightTable(g.window_lights)) {

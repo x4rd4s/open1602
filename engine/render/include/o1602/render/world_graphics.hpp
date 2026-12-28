@@ -33,6 +33,7 @@
 #include "o1602/render/sprite_atlas.hpp"
 #include "o1602/render/sprite_hit_mask.hpp"
 #include "o1602/render/unit_tint.hpp"
+#include "o1602/render/wide_roads.hpp"
 #include "o1602/render/windows.hpp"
 
 namespace o1602::render {
@@ -111,6 +112,9 @@ struct GraphicsOptions {
     /// The river mouths among them (mouth_sprites): each also cut for a dock behind it, with
     /// dock_sprites given.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> mouth_sprites{};
+    /// The roads' pieces among them (road_pieces): each also without the corners where roads lie side
+    /// by side.
+    std::vector<RoadPiece> road_pieces{};
     /// The roads and squares among them (road_sprites): no snow on roofs.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> road_sprites{};
     /// The walls among them (wall_sprites): snow only on their tops.
@@ -169,6 +173,8 @@ struct WorldGraphics {
     SouthTerrain south;
     /// The river mouths cut for a dock behind them (GraphicsOptions::mouth_sprites), else empty.
     DockedMouthTable docked_mouths;
+    /// The roads' pieces for roads side by side (GraphicsOptions::road_pieces), else empty.
+    WideRoadTable wide_roads;
     /// The flowers of spring, also while they wither into summer (fade_season), else empty.
     FlowerTable flowers;
     /// Season-independent base shared across season rebuilds (passed back via GraphicsOptions::reuse_static).

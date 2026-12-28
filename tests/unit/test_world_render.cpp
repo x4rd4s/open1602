@@ -440,6 +440,184 @@ TEST_CASE("world renderer: a river mouth is drawn from its cut copy only with a 
     CHECK(cut(0, 2, 2, 1));
 }
 
+namespace {
+
+/// Two roads of the four pieces straight, curve, T and cross: the paved one, records
+/// 10 (sprites 200-212), and the dirt road, records 20 (sprites 300-312).
+assets::BuildingTable road_table() {
+    const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}, {"HAUS_PRODTYP", 2}};
+    std::string text =
+        "Objekt: HAUS\n"
+        "  @Nummer: 0\n  Id: 21201\n  Gfx: 10\n  Size: 1, 1\n  Kind: 19\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 9\n  EndObj\n";
+    for (const int family : {1, 2}) {
+        for (int piece = 0; piece < 4; ++piece) {
+            text += "  Nummer: " + std::to_string(10 * family + piece) +
+                    "\n  Id: " + std::to_string(20391 + 10 * family + piece) +
+                    "\n  Gfx: " + std::to_string(100 + 100 * family + 4 * piece) +
+                    "\n  Size: 1, 1\n  Rotate: " + (piece == 3 ? "0" : "1") +
+                    "\n  Kind: 1\n  KreuzBase: " + std::to_string(10 * family) + "\n";
+        }
+    }
+    auto table = assets::BuildingTable::from_cod(assets::cod::parse(text + "EndObj\n", types));
+    REQUIRE(table.ok());
+    return std::move(table).value();
+}
+
+}  // namespace
+
+TEST_CASE("wide roads: a copy has the road's surface at the corners it fills and keeps the others") {
+    const assets::BuildingTable table = road_table();
+    const auto pieces = render::road_pieces(table);
+    REQUIRE(pieces.size() == 18);  // per road four curves, four Ts, a cross
+    // Every sprite in a shade of its own, so a copy tells where its pixels come from.
+    class Shades final : public render::SpriteSource {
+    public:
+        [[nodiscard]] std::uint32_t count() const override { return 213; }
+        void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override {
+            width = 64;
+            height = i == odd ? 40 : 31;
+        }
+        bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
+            rgba.assign(std::size_t{64} * (i == odd ? 40 : 31) * 4, static_cast<std::uint8_t>(i));
+            return true;
+        }
+        std::uint32_t odd = 0;  // a sprite of another size
+    };
+    Shades terrain;
+    const render::WideRoadSource source(terrain, pieces);
+    CHECK(source.count() == 4 + 4 * 3 + 15);  // the second road's sprites are not in the sheet
+    render::WideRoadTable copies;
+    source.add_to(copies, 1000, 5000);
+    // The tile's right, bottom, left and top corner, and its middle.
+    constexpr std::size_t kPlaces[5][2] = {{58, 15}, {32, 27}, {5, 15}, {32, 3}, {32, 15}};
+    std::vector<std::uint8_t> rgba;
+    const auto shades = [&](std::uint32_t sprite, std::uint32_t corners) {
+        const std::uint32_t copy = copies.sprite(1000 + sprite, corners);
+        REQUIRE(copy >= 5000);
+        REQUIRE(source.pixels(copy - 5000, rgba));
+        std::array<int, 5> out{};
+        for (std::size_t i = 0; i < out.size(); ++i) {
+            out[i] = rgba[(kPlaces[i][1] * 64 + kPlaces[i][0]) * 4];
+        }
+        return out;
+    };
+    CHECK((shades(212, 15) == std::array{212, 212, 212, 212, 212}));
+    CHECK((shades(204, 1) == std::array{212, 204, 204, 204, 204}));  // a curve
+    CHECK((shades(207, 8) == std::array{207, 207, 207, 212, 207}));
+    CHECK((shades(209, 2) == std::array{209, 212, 209, 209, 209}));  // a T with one corner filled
+    CHECK((shades(208, 3) == std::array{212, 212, 208, 208, 208}));
+    CHECK(copies.sprite(1212, 15, 3) == copies.sprite(1212, 15));  // the paved road has one look
+    CHECK(copies.sprite(1204, 2) == 1204);                         // no corner of that curve
+    terrain.odd = 212;                                             // a package's cross of another size
+    CHECK((shades(204, 1) == std::array{204, 204, 204, 204, 204}));
+}
+
+TEST_CASE("wide roads: a wide dirt road is uneven earth with the grass strips only at its sides") {
+    const assets::BuildingTable table = road_table();
+    // The straight pieces: grass at both sides (9) and in the middle (7), earth (5) between; the others 1.
+    class Tracks final : public render::SpriteSource {
+    public:
+        [[nodiscard]] std::uint32_t count() const override { return 313; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override {
+            width = 64;
+            height = 32;
+        }
+        bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
+            rgba.assign(std::size_t{64} * 32 * 4, 1);
+            for (std::int32_t p = 0; i >= 300 && i < 304 && p < 64 * 32; ++p) {
+                const double right = (2 * (p % 64) + 1 - 64) / 64.0;
+                const double down = (2 * (p / 64) + 1) / 32.0;
+                const double across = (down + (i % 2 == 0 ? -right : right)) / 2;
+                const bool side = across < 0.2 || across > 0.85;
+                const bool middle = std::abs(across - 0.5) < 0.05;
+                std::fill_n(rgba.begin() + std::ptrdiff_t{p} * 4, 4,
+                            static_cast<std::uint8_t>(side     ? 9
+                                                      : middle ? 7
+                                                               : 5));
+            }
+            return true;
+        }
+    };
+    const Tracks terrain;
+    const render::WideRoadSource source(terrain, render::road_pieces(table));
+    render::WideRoadTable copies;
+    source.add_to(copies, 0, 1000);
+    // In the middle of the sides to the upper right, lower right, lower left and upper left; the middle.
+    constexpr std::size_t kPlaces[5][2] = {{46, 8}, {46, 23}, {17, 23}, {17, 8}, {32, 16}};
+    std::vector<std::uint8_t> rgba;
+    const auto at = [&](std::uint32_t place) { return rgba[(kPlaces[place][1] * 64 + kPlaces[place][0]) * 4]; };
+    for (std::uint32_t turn = 0; turn < 4; ++turn) {
+        const std::uint32_t corners = 1U << turn | 1U << ((turn + 1) % 4);
+        REQUIRE(source.pixels(copies.sprite(308 + turn, corners) - 1000, rgba));
+        const std::uint32_t closed = (turn + 3) % 4;
+        for (std::uint32_t place = 0; place < 5; ++place) {
+            CHECK((at(place) == 9) == (place == closed));
+            CHECK(at(place) != 1);
+        }
+        // A curve keeps its own picture at both closed sides.
+        REQUIRE(source.pixels(copies.sprite(304 + turn, 1U << turn) - 1000, rgba));
+        for (std::uint32_t place = 0; place < 4; ++place) {
+            CHECK((at(place) == 1) == (place != turn && place != (turn + 1) % 4));
+        }
+    }
+    REQUIRE(source.pixels(copies.sprite(312, 15) - 1000, rgba));
+    const auto earth = std::count(rgba.begin(), rgba.end(), std::uint8_t{5});
+    const auto tufts = std::count(rgba.begin(), rgba.end(), std::uint8_t{7});
+    CHECK(static_cast<std::size_t>(earth + tufts) == rgba.size());
+    CHECK(tufts > 0);
+    CHECK(tufts < earth / 4);
+    // Its other looks are other pictures of the same kind.
+    const std::vector<std::uint8_t> first = rgba;
+    REQUIRE(copies.sprite(312, 15, 1) != copies.sprite(312, 15));
+    REQUIRE(source.pixels(copies.sprite(312, 15, 1) - 1000, rgba));
+    CHECK(rgba != first);
+    REQUIRE(source.pixels(copies.sprite(312, 7) - 1000, rgba));  // the top corner stays
+    CHECK(rgba[(std::size_t{3} * 64 + 32) * 4] == 1);
+    CHECK(at(4) != 1);
+}
+
+TEST_CASE("world renderer: roads of one kind side by side are drawn as one, seen from every side") {
+    const assets::BuildingTable table = road_table();
+    render::WideRoadTable copies;
+    for (const auto& piece : render::road_pieces(table)) {
+        for (std::uint32_t corners = 1; corners < 16; ++corners) {
+            copies.copies.emplace(render::WideRoadTable::key(piece.sprite, corners), 10000 + corners);
+        }
+    }
+    const render::AnimationClock clock(table);
+    // How many filled corners are drawn of a block of 2 x 2 tiles, its last tile of record `last`.
+    const auto filled = [&](std::uint32_t last, std::uint8_t view_rotation) {
+        sim::World world;
+        auto island = make_island(10, 20, 4, 4);
+        // Curves around the block's middle: open to the lower right, lower left, upper right, upper left.
+        REQUIRE(island.map.place(*table.by_record(11), 1, 1, 1, 0).ok());
+        REQUIRE(island.map.place(*table.by_record(11), 2, 1, 2, 0).ok());
+        REQUIRE(island.map.place(*table.by_record(11), 1, 2, 0, 0).ok());
+        REQUIRE(island.map.place(*table.by_record(last), 2, 2, 3, 0).ok());
+        REQUIRE(world.add_island(std::move(island)).ok());
+        render::WorldView view;
+        view.zoom = render::Zoom::Small;
+        view.rotation = view_rotation;
+        render::Viewport all;
+        render::world_pixel_size(view, all.width, all.height);
+        render::WorldLayers layers;
+        layers.extent = render::SpriteExtent{16, 8};
+        layers.wide_roads = &copies;
+        std::vector<render::DrawCommand> commands;
+        render::build_world_draw_list(world, table, clock, view, all, layers, commands);
+        std::uint32_t corners = 0;
+        for (const auto& c : commands) {
+            corners += c.sprite > 10000 ? static_cast<std::uint32_t>(std::popcount(c.sprite - 10000)) : 0;
+        }
+        return corners;
+    };
+    for (std::uint8_t view_rotation = 0; view_rotation < 4; ++view_rotation) {
+        CHECK(filled(11, view_rotation) == 4);
+        CHECK(filled(21, view_rotation) == 0);  // the other road: all keep their corners
+    }
+}
+
 TEST_CASE("world renderer: an island the local player has not discovered shows only its ground") {
     // The original draws such an island from its ground grid: a native
     // village or a foreign city on it stays unseen until a ship of the player comes near.

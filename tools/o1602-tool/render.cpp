@@ -298,6 +298,7 @@ int cmd_render_world(const Args& args) {
         static_cast<render::Season>(std::min<std::size_t>(args.number("--season").value_or(1), 3));
     graphics_options.dock_sprites = render::dock_sprites(*buildings);
     graphics_options.mouth_sprites = render::mouth_sprites(*buildings);
+    graphics_options.road_pieces = render::road_pieces(*buildings);
     graphics_options.river_sprites = render::river_sprites(*buildings);
     // --season-change P: P percent of the way from the season before.
     const auto season_change = args.number("--season-change");
@@ -397,6 +398,7 @@ int cmd_render_world(const Args& args) {
     layers.unit_tint = &graphics->unit_tint;
     layers.south = graphics->south;
     layers.docked_mouths = &graphics->docked_mouths;
+    layers.wide_roads = &graphics->wide_roads;
     layers.flowers = &graphics->flowers;
     layers.season_progress = static_cast<float>(season_change.value_or(100)) / 100.0F;
     std::vector<render::DrawCommand> commands;

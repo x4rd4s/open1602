@@ -103,6 +103,7 @@ render::GraphicsOptions MapViewer::make_graphics_options(render::Season season, 
     options.fade_season = fade;
     options.dock_sprites = render::dock_sprites(m_buildings);
     options.mouth_sprites = render::mouth_sprites(m_buildings);
+    options.road_pieces = render::road_pieces(m_buildings);
     if (m_app_settings.data_fixes && !m_options.original_data) {
         options.river_sprites = render::river_sprites(m_buildings);
     }

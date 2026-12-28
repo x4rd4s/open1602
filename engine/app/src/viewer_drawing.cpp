@@ -323,6 +323,7 @@ render::WorldLayers MapViewer::world_layers(const ZoomGraphics& graphics) const 
     layers.dither = graphics.graphics.dither.sheets.empty() ? nullptr : &graphics.graphics.dither;
     layers.south = graphics.graphics.south;
     layers.docked_mouths = &graphics.graphics.docked_mouths;
+    layers.wide_roads = &graphics.graphics.wide_roads;
     layers.flowers = &graphics.graphics.flowers;
     layers.season_progress = season_shown_progress(graphics.graphics.season);
     return layers;

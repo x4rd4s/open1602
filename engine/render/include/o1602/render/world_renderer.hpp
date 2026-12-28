@@ -30,6 +30,7 @@
 #include "o1602/render/sprite_atlas.hpp"
 #include "o1602/render/sprite_hit_mask.hpp"
 #include "o1602/render/unit_tint.hpp"
+#include "o1602/render/wide_roads.hpp"
 #include "o1602/sim/pathfinding.hpp"
 #include "o1602/sim/world.hpp"
 
@@ -464,6 +465,8 @@ struct WorldLayers {
     SouthTerrain south;
     /// The river mouths' pictures for a dock behind them (WorldGraphics::docked_mouths).
     const DockedMouthTable* docked_mouths = nullptr;
+    /// The roads' pictures where they lie side by side (WorldGraphics::wide_roads).
+    const WideRoadTable* wide_roads = nullptr;
     /// The flowers on the northern islands' meadows (WorldGraphics::flowers) and how far their season
     /// has replaced the last one (season_progress).
     const FlowerTable* flowers = nullptr;
