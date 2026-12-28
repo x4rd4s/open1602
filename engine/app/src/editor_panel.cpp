@@ -218,6 +218,12 @@ constexpr Id kPlayerUnlock = 1242;       ///< the stage a player's buildings are
 constexpr Id kPlayerUnlockTable = 1250;  ///< + the row of the players' table: its unlock stage             ///< the
                                          ///< offer's price 10 % higher (right button: the type's own)
 constexpr Id kMarkerShipStart = 1270;    ///< the selected point marker made a further start place of ships
+constexpr Id kShipOwner = 1271;          ///< the selected ship to another owner
+constexpr Id kPlaceAnother = 1272;       ///< another placeholder like the one selected
+constexpr Id kHoldEmpty = 1273;          ///< the hold emptied (the page of its ware)
+constexpr Id kHoldBack = 1274;           ///< from a hold's ware back to the page "Cargo"
+constexpr Id kFirstHoldChoice = 1280;    ///< + the good of hold_goods()
+constexpr std::size_t kHoldChoices = 300;
 constexpr std::uint32_t kPriceStep = 128 / 10;  ///< 10 % of the price, in 1/128
 constexpr Id kPlayerTable = 300;                ///< + 8 * the row + the column of the players' table
 constexpr std::size_t kTableRows = 16;
@@ -347,10 +353,28 @@ std::string unlock_text(std::int8_t stage) {
     return ui::tr("editor.players.unlock." + std::to_string(stage));
 }
 
-/// The climates a new island may take: north, south and the packages' (not a placeholder's,
-/// which the world plan makes north or south).
+/// The climates a new island may take: north, south and the packages'; a placeholder's: north,
+/// south or by its place.
 std::size_t climate_choices(const EditorModel& model, bool placeholder) {
-    return 2 + (placeholder ? 0 : model.climates.size());
+    return placeholder ? kPlaceholderClimateTexts.size() : 2 + model.climates.size();
+}
+
+/// What a hold of the ship can take: the trade goods, then the land units.
+std::vector<EditorGood> hold_goods(const EditorShip& ship) {
+    std::vector<EditorGood> goods = ship.wares;
+    goods.insert(goods.end(), ship.units.begin(), ship.units.end());
+    return goods;
+}
+
+/// The request that gives hold `index` the ware `ware` (0: empties it). A ware takes over the tons
+/// of the one before; an empty hold or one with a land unit is filled.
+EditorRequest load_hold(const EditorShip& ship, std::size_t index, std::uint8_t ware) {
+    const EditorGood& now = ship.holds[index];
+    EditorRequest r{EditorRequest::Kind::ShipCargo};
+    r.index = index;
+    r.ware = ware;
+    r.amount = ware == 0 ? 0 : now.amount > 0 && !assets::is_soldier_ware(now.ware) ? now.amount : ship.room;
+    return r;
 }
 
 /// The next value of a cycle of `n` values, forward or back.
@@ -787,6 +811,7 @@ std::optional<EditorTool> EditorPanel::active_tool(const EditorModel& model) con
         case Page::CityTrade:
         case Page::CityWare:
         case Page::ShipCargo:
+        case Page::ShipWare:
         case Page::ShipName:
         case Page::ShipRoute:
         case Page::Fertility:
@@ -1010,6 +1035,9 @@ void EditorPanel::layout_page(const EditorModel& model) {
             break;
         case Page::ShipName:
             layout_ship_name(model);
+            break;
+        case Page::ShipWare:
+            layout_ship_ware(model);
             break;
         case Page::ShipRoute:
             layout_ship_route(model);
@@ -1396,11 +1424,12 @@ void EditorPanel::layout_selection(const EditorModel& model) {
     } else {
         f.paragraph(Rect{m_x, y, m_w, 2 * kLine}, model.selection, Tone::Normal, kLine);
         y += 2 * kLine + 4;
-        // Room for the buttons below: back, and an island's three rows, a city's three or a ship's one.
-        const std::int32_t rows = model.island || model.placeholder || model.city ? 4
-                                  : model.ship                                    ? 3
-                                  : model.unit                                    ? 2
-                                                                                  : 1;
+        // Room for the buttons below: back, and the rows of what is selected.
+        const std::int32_t rows = model.ship                   ? (model.ship->for_sale ? 6 : 5)
+                                  : model.placeholder          ? 5
+                                  : model.island || model.city ? 4
+                                  : model.unit                 ? 2
+                                                               : 1;
         const std::int32_t bottom = m_top + m_height - rows * (kButtonH + kGap) - kGap;
         for (const EditorProperty& p : model.properties) {
             if (y + kLine > bottom) {
@@ -1425,30 +1454,7 @@ void EditorPanel::layout_selection(const EditorModel& model) {
             f.cycle_button(kCityOwner, Rect{m_x, y, m_w, kButtonH}, ui::tr("editor.city.owner", {model.city->owner}));
             y += kButtonH + kGap;
         } else if (model.ship) {
-            const std::int32_t half = (m_w - kGap) / 2;
-            f.button(kShipCargoPage, Rect{m_x, y, half, kButtonH}, ui::tr("editor.ship.cargo"),
-                     !model.ship->holds.empty() && !model.ship->wares.empty());
-            f.button(kShipRoutePage, Rect{m_x + half + kGap, y, half, kButtonH}, ui::tr("editor.ship.route"),
-                     model.ship->route_targets.size() > 1);
-            y += kButtonH + kGap;
-            f.button(kShipNamePage, Rect{m_x, y, half, kButtonH}, ui::tr("editor.ship.rename"));
-            f.button(kShipSale, Rect{m_x + half + kGap, y, half, kButtonH},
-                     ui::tr(model.ship->for_sale ? "editor.ship.sale_on" : "editor.ship.sale_off"),
-                     model.ship->can_sell, model.ship->for_sale);
-            y += kButtonH + kGap;
-            if (model.ship->for_sale) {
-                // The price: in steps of 10 % of the type's, the right button back to it.
-                constexpr std::int32_t kStep = 28;
-                const EditorShip& ship = *model.ship;
-                f.label(Rect{m_x, y, m_w - 2 * kStep - 4, kButtonH},
-                        ui::tr("editor.ship.price", {std::to_string((ship.sale_factor * 100U + 64U) / 128U),
-                                                     std::to_string(ship.sale_price)}));
-                f.cycle_button(kShipPriceLess, Rect{m_x + m_w - 2 * kStep - 2, y, kStep, kButtonH}, "-",
-                               ship.sale_factor > 0);
-                f.cycle_button(kShipPriceMore, Rect{m_x + m_w - kStep, y, kStep, kButtonH}, "+",
-                               ship.sale_factor < sim::ShipCommand::kMaxSaleFactor);
-                y += kButtonH + kGap;
-            }
+            layout_ship_actions(model, y);
         } else if (model.unit) {
             const std::int32_t half = (m_w - kGap) / 2;
             f.button(kUnitPatrol, Rect{m_x, y, half, kButtonH}, ui::tr("editor.unit.patrol"), true,
@@ -1459,6 +1465,49 @@ void EditorPanel::layout_selection(const EditorModel& model) {
         }
     }
     f.button(kBack, Rect{m_x, y, m_w, kButtonH}, ui::tr("editor.back"));
+}
+
+void EditorPanel::layout_ship_actions(const EditorModel& model, std::int32_t& y) {
+    ui::Form& f = m_form;
+    const EditorShip& ship = *model.ship;
+    const std::int32_t half = (m_w - kGap) / 2;
+    if (model.placing) {
+        layout_placing("editor.ship.placing", y);
+        return;
+    }
+    f.button(kShipCargoPage, Rect{m_x, y, half, kButtonH}, ui::tr("editor.ship.cargo"),
+             !ship.holds.empty() && !ship.wares.empty());
+    f.button(kShipRoutePage, Rect{m_x + half + kGap, y, half, kButtonH}, ui::tr("editor.ship.route"),
+             ship.route_targets.size() > 1);
+    y += kButtonH + kGap;
+    f.button(kShipNamePage, Rect{m_x, y, half, kButtonH}, ui::tr("editor.ship.rename"));
+    f.check(kShipSale, Rect{m_x + half + kGap, y, half, kButtonH}, ui::tr("editor.ship.sale"), ship.for_sale,
+            ship.can_sell);
+    y += kButtonH + kGap;
+    f.button(kMove, Rect{m_x, y, half, kButtonH}, ui::tr("editor.islands.move"), !ship.cart);
+    f.button(kCopy, Rect{m_x + half + kGap, y, half, kButtonH}, ui::tr("editor.islands.copy"), !ship.cart);
+    y += kButtonH + kGap;
+    f.cycle_button(kShipOwner, Rect{m_x, y, m_w, kButtonH}, ui::tr("editor.city.owner", {ship.owner}),
+                   ship.can_change_owner);
+    y += kButtonH + kGap;
+    if (ship.for_sale) {
+        // The price: in steps of 10 % of the type's, the right button back to it.
+        constexpr std::int32_t kStep = 28;
+        f.label(Rect{m_x, y, m_w - 2 * kStep - 4, kButtonH},
+                ui::tr("editor.ship.price",
+                       {std::to_string((ship.sale_factor * 100U + 64U) / 128U), std::to_string(ship.sale_price)}));
+        f.cycle_button(kShipPriceLess, Rect{m_x + m_w - 2 * kStep - 2, y, kStep, kButtonH}, "-", ship.sale_factor > 0);
+        f.cycle_button(kShipPriceMore, Rect{m_x + m_w - kStep, y, kStep, kButtonH}, "+",
+                       ship.sale_factor < sim::ShipCommand::kMaxSaleFactor);
+        y += kButtonH + kGap;
+    }
+}
+
+void EditorPanel::layout_placing(const char* note_key, std::int32_t& y) {
+    m_form.paragraph(Rect{m_x, y, m_w, 3 * 20}, ui::tr(note_key), Tone::Dim, 20);
+    y += 3 * 20 + 4;
+    m_form.button(kStopPlacing, Rect{m_x, y, m_w, kButtonH}, ui::tr("editor.cancel"));
+    y += kButtonH + kGap;
 }
 
 void EditorPanel::layout_city_name(const EditorModel& model) {
@@ -1985,6 +2034,54 @@ void EditorPanel::layout_ship_cargo(const EditorModel& model) {
     f.button(kCitySelection, Rect{m_x, y, m_w, kButtonH}, ui::tr("editor.city.back"));
 }
 
+void EditorPanel::layout_ship_ware(const EditorModel& model) {
+    if (!model.ship || m_hold >= model.ship->holds.size()) {
+        m_page = Page::ShipCargo;  // the ship is gone (undone) or has fewer holds
+        layout_ship_cargo(model);
+        return;
+    }
+    ui::Form& f = m_form;
+    const EditorShip& ship = *model.ship;
+    const std::uint8_t now = ship.holds[m_hold].ware;
+    std::int32_t y = m_top + 6;
+    f.label(Rect{m_x, y, m_w, 28}, ui::tr("editor.ship.ware_title", {count(m_hold + 1)}), Align::Left, Tone::Heading);
+    y += 34;
+    f.button(kHoldEmpty, Rect{m_x, y, m_w, kButtonH}, ui::tr("editor.ship.empty"), true, now == 0);
+    y += kButtonH + kGap;
+    const std::vector<EditorGood> goods = hold_goods(ship);
+    const std::int32_t name_h = kLine + 4;
+    const std::int32_t room = m_top + m_height - kButtonH - 2 * kGap - name_h - y;
+    // As large as the icons are, smaller only where a package brings so many goods that they need it.
+    constexpr std::int32_t kSpace = 4;
+    std::int32_t columns = 5;
+    std::int32_t cell = 0;
+    for (;; ++columns) {
+        cell = (m_w - (columns - 1) * kSpace) / columns;
+        const auto lines = (static_cast<std::int32_t>(goods.size()) + columns - 1) / columns;
+        if (lines * (cell + kSpace) <= room || cell <= 20) {
+            break;
+        }
+    }
+    std::string name = ship.holds[m_hold].name;
+    for (std::size_t i = 0; i < std::min(goods.size(), kHoldChoices); ++i) {
+        const auto at = static_cast<std::int32_t>(i);
+        const Rect r{m_x + at % columns * (cell + kSpace), y + at / columns * (cell + kSpace), cell, cell};
+        const Id id = kFirstHoldChoice + static_cast<Id>(i);
+        f.button(id, r, std::string(), true, goods[i].ware == now);
+        // The one in the hold smaller, so that the button's selected colour frames it.
+        const std::int32_t rim = goods[i].ware == now ? 7 : 3;
+        f.icon(Rect{r.x + rim, r.y + rim, r.w - 2 * rim, r.h - 2 * rim}, goods[i].icon);
+        if (f.hovered() == id) {
+            name = goods[i].name;
+        }
+    }
+    y += (static_cast<std::int32_t>(goods.size()) + columns - 1) / columns * (cell + kSpace);
+    // The good under the mouse by name, else the one in the hold.
+    f.label(Rect{m_x, y, m_w, kLine}, name, Align::Centre);
+    y += name_h;
+    f.button(kHoldBack, Rect{m_x, y, m_w, kButtonH}, ui::tr("editor.ship.ware_back"));
+}
+
 void EditorPanel::layout_ship_route(const EditorModel& model) {
     if (!model.ship || model.ship->stops.empty() || model.ship->route_targets.size() < 2) {
         m_page = Page::Selection;  // the ship is gone (undone) or has nowhere to go
@@ -2216,10 +2313,7 @@ void EditorPanel::layout_island_actions(const EditorModel& model, std::int32_t& 
     ui::Form& f = m_form;
     const std::int32_t half = (m_w - kGap) / 2;
     if (model.placing) {
-        f.paragraph(Rect{m_x, y, m_w, 3 * 20}, ui::tr("editor.islands.placing"), Tone::Dim, 20);
-        y += 3 * 20 + 4;
-        f.button(kStopPlacing, Rect{m_x, y, m_w, kButtonH}, ui::tr("editor.cancel"));
-        y += kButtonH + kGap;
+        layout_placing("editor.islands.placing", y);
         return;
     }
     f.button(kMove, Rect{m_x, y, half, kButtonH}, ui::tr("editor.islands.move"));
@@ -2237,14 +2331,13 @@ void EditorPanel::layout_placeholder_actions(const EditorModel& model, std::int3
     ui::Form& f = m_form;
     const std::int32_t half = (m_w - kGap) / 2;
     if (model.placing) {
-        f.paragraph(Rect{m_x, y, m_w, 3 * 20}, ui::tr("editor.placeholder.placing"), Tone::Dim, 20);
-        y += 3 * 20 + 4;
-        f.button(kStopPlacing, Rect{m_x, y, m_w, kButtonH}, ui::tr("editor.cancel"));
-        y += kButtonH + kGap;
+        layout_placing("editor.placeholder.placing", y);
         return;
     }
     f.button(kMove, Rect{m_x, y, half, kButtonH}, ui::tr("editor.islands.move"));
     f.button(kRemove, Rect{m_x + half + kGap, y, half, kButtonH}, ui::tr("editor.islands.remove"));
+    y += kButtonH + kGap;
+    f.button(kPlaceAnother, Rect{m_x, y, m_w, kButtonH}, ui::tr("editor.placeholder.another"));
     y += kButtonH + kGap;
     f.cycle_button(kPlaceholderClimate, Rect{m_x, y, m_w, kButtonH},
                    ui::tr(kPlaceholderClimateTexts[model.placeholder_climate % kPlaceholderClimateTexts.size()]));
@@ -2509,7 +2602,8 @@ void EditorPanel::layout_islands(const EditorModel& model) {
         m_island.climate = 0;  // a package's climate the world does not know (any more)
     }
     value(kClimate, "editor.islands.climate",
-          m_island.climate >= 2   ? model.climates[m_island.climate - 2U]
+          m_island.placeholder    ? ui::tr(kPlaceholderClimateTexts[m_island.climate])
+          : m_island.climate >= 2 ? model.climates[m_island.climate - 2U]
           : m_island.climate == 0 ? ui::tr("editor.prop.north")
                                   : ui::tr("editor.prop.south"));
     value(kIslandSize, "editor.islands.size", ui::tr(kIslandSizeTexts[m_island.size % kIslandSizeTexts.size()]));
@@ -3310,14 +3404,14 @@ void EditorPanel::layout_test_as(const EditorModel& model) {
     y += 104;
     // One button for each player, as the page "Players" lists them; the scenario stays as it is.
     const std::int32_t bottom = m_top + m_height - kButtonH - 2 * kGap;
+    // Closer together where they would not all fit.
+    const auto players = static_cast<std::int32_t>(std::max<std::size_t>(model.player_slots.size(), 1));
+    const std::int32_t step_h = std::clamp((bottom - y) / players, 20, kButtonH + kGap);
     for (std::size_t i = 0; i < model.player_slots.size() && i < 20; ++i) {
-        if (y + kButtonH > bottom) {
-            break;
-        }
         const EditorPlayer& p = model.player_slots[i];
-        f.button(kFirstRow + static_cast<Id>(i), Rect{m_x, y, m_w, kButtonH},
+        f.button(kFirstRow + static_cast<Id>(i), Rect{m_x, y, m_w, std::min(kButtonH, step_h - 1)},
                  p.name + " (" + ui::tr(p.human ? "editor.players.human" : "editor.players.computer") + ")");
-        y += kButtonH + kGap;
+        y += step_h;
     }
     f.button(kBack, Rect{m_x, bottom + kGap, m_w, kButtonH}, ui::tr("editor.back"));
 }
@@ -3673,6 +3767,9 @@ std::optional<EditorRequest> EditorPanel::press(Id pressed, const EditorModel& m
             const std::size_t shapes = model.has_plan ? 3 : 2;
             const std::size_t now = m_island.placeholder ? 2 : m_island.own_shape ? 1 : 0;
             const std::size_t next = step(std::min(now, shapes - 1), shapes, forward);
+            if (m_island.climate >= 2 && m_island.placeholder != (next == 2)) {
+                m_island.climate = 0;  // "by its place" and the packages' climates share the numbers
+            }
             m_island.own_shape = next == 1;
             m_island.placeholder = next == 2;
             return std::nullopt;
@@ -3691,6 +3788,16 @@ std::optional<EditorRequest> EditorPanel::press(Id pressed, const EditorModel& m
         case kPlace: {
             EditorRequest r{EditorRequest::Kind::PlaceIsland};
             r.island = m_island;
+            return r;
+        }
+        case kPlaceAnother: {
+            if (!model.placeholder) {
+                return std::nullopt;
+            }
+            EditorRequest r{EditorRequest::Kind::PlaceIsland};
+            r.island.placeholder = true;
+            r.island.climate = model.placeholder_climate;
+            r.island.size = model.placeholder_size;
             return r;
         }
         case kPlaceholderClimate:
@@ -3719,6 +3826,9 @@ std::optional<EditorRequest> EditorPanel::press(Id pressed, const EditorModel& m
             [[fallthrough]];
         case kRotate:
         case kCopy: {
+            if (model.ship && !model.island) {
+                return EditorRequest{*id == kCopy ? EditorRequest::Kind::CopyShip : EditorRequest::Kind::MoveShip};
+            }
             if (!model.island) {
                 return std::nullopt;
             }
@@ -4126,6 +4236,18 @@ std::optional<EditorRequest> EditorPanel::press(Id pressed, const EditorModel& m
             }
             return r;
         }
+        case kShipOwner: {
+            EditorRequest r{EditorRequest::Kind::ShipOwner};
+            r.index = forward ? 1 : 0;
+            return r;
+        }
+        case kHoldBack:
+            m_page = Page::ShipCargo;
+            return std::nullopt;
+        case kHoldEmpty:
+            m_page = Page::ShipCargo;
+            return model.ship && m_hold < model.ship->holds.size() ? std::optional(load_hold(*model.ship, m_hold, 0))
+                                                                   : std::nullopt;
         case kShipCargoPage:
             m_page = Page::ShipCargo;
             return std::nullopt;
@@ -4441,19 +4563,19 @@ std::optional<EditorRequest> EditorPanel::press(Id pressed, const EditorModel& m
         r.ware = h.ware;
         r.amount = h.amount;
         if (ware) {
-            // Empty, then the wares in their order, then a ship's land units, and back to empty; a
-            // new ware fills the hold.
-            std::vector<EditorGood> goods = ship.wares;
-            goods.insert(goods.end(), ship.units.begin(), ship.units.end());
+            if (forward) {
+                m_hold = i;  // chosen from the icons
+                m_page = Page::ShipWare;
+                return std::nullopt;
+            }
+            // The one before: the land units and the wares backwards to empty, and round again.
+            const std::vector<EditorGood> goods = hold_goods(ship);
             const auto at =
                 std::find_if(goods.begin(), goods.end(), [&](const EditorGood& g) { return g.ware == h.ware; });
             const std::size_t n = goods.size() + 1;  // with "empty" at 0
             const std::size_t now = at == goods.end() ? 0 : static_cast<std::size_t>(at - goods.begin()) + 1;
-            const std::size_t next = step(now, n, forward);
-            r.ware = next == 0 ? 0 : goods[next - 1].ware;
-            const bool from_unit = assets::is_soldier_ware(h.ware);
-            r.amount = next == 0 ? 0 : (h.amount > 0 && !from_unit ? h.amount : ship.room);
-            return r;
+            const std::size_t next = step(now, n, false);
+            return load_hold(ship, i, next == 0 ? std::uint8_t{0} : goods[next - 1].ware);
         }
         if (assets::is_soldier_ware(h.ware)) {
             return std::nullopt;  // a land unit fills its hold
@@ -4463,6 +4585,16 @@ std::optional<EditorRequest> EditorPanel::press(Id pressed, const EditorModel& m
         r.amount = more ? std::min(ship.room, (h.amount / unit + 1) * unit)
                         : (h.amount % unit != 0 ? h.amount / unit * unit : h.amount - std::min(h.amount, unit));
         return r;
+    }
+    if (*id >= kFirstHoldChoice && *id < kFirstHoldChoice + static_cast<Id>(kHoldChoices) && model.ship &&
+        m_hold < model.ship->holds.size()) {
+        const std::vector<EditorGood> goods = hold_goods(*model.ship);
+        const auto i = static_cast<std::size_t>(*id - kFirstHoldChoice);
+        if (i >= goods.size()) {
+            return std::nullopt;
+        }
+        m_page = Page::ShipCargo;  // where its tons are set
+        return load_hold(*model.ship, m_hold, goods[i].ware);
     }
     if (*id >= kFirstOverlay && *id < kFirstOverlay + static_cast<Id>(kEditorOverlays)) {
         EditorRequest r{EditorRequest::Kind::Overlay};

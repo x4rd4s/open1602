@@ -196,6 +196,12 @@ void Form::swatch(Rect r, std::int32_t colour) {
     m_widgets.push_back(std::move(w));
 }
 
+void Form::icon(Rect r, std::int32_t gfx) {
+    Widget w = make(Widget::Kind::Icon, -1, r);
+    w.gfx = gfx;
+    m_widgets.push_back(std::move(w));
+}
+
 void Form::label(Rect r, std::string text, Align align, Tone tone) {
     Widget w = make(Widget::Kind::Label, -1, r, std::move(text));
     w.align = align;
@@ -486,6 +492,17 @@ std::vector<DrawItem> Form::draw(const std::array<const Font*, kFontSlots>& font
             case Widget::Kind::Swatch:
                 fill(w.rect, w.colour);
                 break;
+            case Widget::Kind::Icon: {
+                DrawItem d;
+                d.kind = DrawItem::Kind::Sprite;
+                d.gfx = w.gfx;
+                d.x = px(w.rect.x);
+                d.y = px(w.rect.y);
+                d.w = px(w.rect.x + w.rect.w) - d.x;
+                d.h = px(w.rect.y + w.rect.h) - d.y;
+                out.push_back(std::move(d));
+                break;
+            }
             case Widget::Kind::Label:
                 text(w.rect, w.text, w.align, colour_of(w.tone));
                 break;

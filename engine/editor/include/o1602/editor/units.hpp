@@ -34,9 +34,10 @@ enum class UnitRefusal : std::uint8_t {
     CartLimit,  ///< a trade cart more than its owner may have on the island
 };
 
-/// Whether a ship can go on world tile (x, y): water ships sail on, no other ship within a tile.
+/// Whether a ship can go on world tile (x, y): water ships sail on, no other ship within a tile
+/// (`moving`: the id of the ship that is to go there, which does not stand in its own way; 0: none).
 [[nodiscard]] UnitRefusal ship_fits(const sim::World& world, const assets::BuildingTable& buildings, std::int64_t x,
-                                    std::int64_t y);
+                                    std::int64_t y, std::uint32_t moving = 0);
 /// Whether a land unit can go on world tile (x, y): an island's ground soldiers walk on, no other
 /// unit on the tile.
 [[nodiscard]] UnitRefusal unit_fits(const sim::World& world, const assets::BuildingTable& buildings, std::int64_t x,
@@ -65,6 +66,28 @@ enum class UnitRefusal : std::uint8_t {
 [[nodiscard]] annokit::core::Result<std::unique_ptr<Operation>> place_ship(
     const sim::World& world, const assets::BuildingTable& buildings, const assets::FigureTable& figures,
     sim::PlayerId owner, std::uint16_t figure, std::int64_t x, std::int64_t y, std::uint8_t direction);
+
+/// Ship `id` (no trade cart) on world tile (x, y) instead. A running route begins there. Fails
+/// (NotFound) without the ship, (Unsupported) for a cart, (InvalidFormat) with the refusal's name
+/// where it cannot go.
+[[nodiscard]] annokit::core::Result<std::unique_ptr<Operation>> move_ship(const sim::World& world,
+                                                                          const assets::BuildingTable& buildings,
+                                                                          std::uint32_t id, std::int64_t x,
+                                                                          std::int64_t y);
+/// Another ship as `id` is set up (owner, type, cargo, cannons, offer, route) on world tile (x, y),
+/// unnamed, so the game names it when it starts. Fails as move_ship does.
+[[nodiscard]] annokit::core::Result<std::unique_ptr<Operation>> copy_ship(const sim::World& world,
+                                                                          const assets::BuildingTable& buildings,
+                                                                          std::uint32_t id, std::int64_t x,
+                                                                          std::int64_t y);
+/// Whether ship `id` can go to another owner: no trade cart, which belongs to its city, and not the
+/// free trader's ship, which stays his.
+[[nodiscard]] bool ship_transferable(const sim::World& world, std::uint32_t id);
+/// Ship `id` with all on board given to `owner`: a human, a computer, the natives or the pirates.
+/// Orders of others that name it end. Fails (NotFound) without the ship, (Unsupported) where it
+/// cannot change its owner or `owner` has it already, (InvalidFormat) for an owner who keeps no ships.
+[[nodiscard]] annokit::core::Result<std::unique_ptr<Operation>> set_ship_owner(const sim::World& world,
+                                                                               std::uint32_t id, sim::PlayerId owner);
 
 /// A land unit of the family `family` (its first figure, FigureTable::unit_families) for `owner`
 /// on world tile (x, y), facing `direction` (0..7), at full health.

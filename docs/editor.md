@@ -49,8 +49,8 @@ the original. The menu bar's commands and the tools:
 | Save | Saves the map as an Open1602 scenario (`.o1602`). A map that has no such file yet asks for a name first. |
 | Save as | Saves under a new name in the folder of own scenarios (`scenarios` in Open1602's user data folder), which the scenario list of the main menu shows. A name an own scenario has already replaces it. |
 | Undo, Redo | Takes the last change back, or does it again. |
-| Edit islands | New islands: one of the original's templates (or a package's, from `islands.toml`) or one of its own shape, north, south or of a package's climate (`climates.toml`; a placeholder only north or south), in the five sizes of the templates (30 × 30 up to 100 × 90); Another one picks the next template, the panel saying which (its number, or a package's island by name), or another shape. Place puts it in hand: its outline follows the mouse, green where it fits on open sea and red where not; a left click puts it down, a right click or Cancel puts it back. Load island lists the islands saved with Save (below) and the original's island files (`.scp`) put into the folder `islands` in Open1602's user data folder, and puts the one chosen in hand the same way; an `.scp` file, which does not tell its climate, gets the climate chosen on the page. |
-| Placeholders | A scenario of the original that makes its islands when a game starts has a world plan: each of its islands is a placeholder, drawn as a yellow outline of its size class with its name. The shape Placeholder on Edit islands sets a new one (north or south, a size class, its template drawn when the game starts); a click on a placeholder selects it (below). Islands cannot be put on a placeholder. When a game of the scenario starts, the world keeps what the editor left (its islands, cities, players and ships) and only the placeholders become islands, whatever the number of players and also with what is beyond the original's limits. A map without the natives gets them with the first village a placeholder brings. |
+| Edit islands | New islands: one of the original's templates (or a package's, from `islands.toml`) or one of its own shape, north, south or of a package's climate (`climates.toml`; a placeholder: north, south or by its place), in the five sizes of the templates (30 × 30 up to 100 × 90); Another one picks the next template, the panel saying which (its number, or a package's island by name), or another shape. Place puts it in hand: its outline follows the mouse, green where it fits on open sea and red where not; a left click puts it down, a right click or Cancel puts it back. Load island lists the islands saved with Save (below) and the original's island files (`.scp`) put into the folder `islands` in Open1602's user data folder, and puts the one chosen in hand the same way; an `.scp` file, which does not tell its climate, gets the climate chosen on the page. |
+| Placeholders | A scenario of the original that makes its islands when a game starts has a world plan: each of its islands is a placeholder, drawn as a yellow outline of its size class with its name. The shape Placeholder on Edit islands sets a new one (north, south or by its place on the map, a size class, its template drawn when the game starts); a click on a placeholder selects it (below). Islands cannot be put on a placeholder. When a game of the scenario starts, the world keeps what the editor left (its islands, cities, players and ships) and only the placeholders become islands, whatever the number of players and also with what is beyond the original's limits. A map without the natives gets them with the first village a placeholder brings. |
 | Terrain tools | Land, water, tidy coast and the pieces' tools (below). |
 | Object tools | Buildings, templates, ships, land units, resources, remove (below). |
 | Change map size | Makes the map larger or smaller in steps of 50 tiles, or fits it to its content with some sea around. It grows or is cut at the right and the bottom, so everything keeps its place, and it cannot be cut below the islands, ships, land units and markers. |
@@ -77,7 +77,8 @@ A selected island has six more buttons:
 | Crops | Which of the six crops (tobacco, spices, sugar cane, cotton, wine, cocoa) grow fully on the island. Unticked, the crops of its climate grow half (tobacco, sugar cane and wine in the north, spices, cotton and cocoa in the south, a package's climate those it names), the others not at all. Each tick is a step of undo. |
 | Save | Saves the island alone into the folder `islands` (Island 1, Island 2, ...), with its tiles, deposits and fertility, for Load island. |
 
-A selected placeholder has Move and Delete, and its climate (north, south, or by its place on the
+A selected placeholder has Move and Delete, **Place another**, which puts one of the same climate
+and size class in hand, and its climate (north, south, or by its place on the
 map, as the original's plans have it) and size class as two buttons that go through their values.
 Each change is a step of undo.
 
@@ -202,7 +203,7 @@ Resources lie where a new game puts them, and nobody knows them at first:
 | Deer | A spot in a forest where deer live, at most 8 on an island. |
 
 A mountain holds one vein; a click anywhere on it puts the vein where the mines look for it. While the
-page is open the map names the veins, treasures and deer of every island.
+page is open the map names the veins, treasures and deer of every island, an iron vein with its size.
 
 ## Cities
 
@@ -219,12 +220,19 @@ buttons on the Selection page, each change one step of undo:
 A selected ship has the button **Cargo**: a row for each hold it has in a game of the map (the
 rule "Large ships" of the page "Rules", else the player's own setting for scenarios: the large
 merchant ship 8 instead of 6, the large warship 6 instead of 8), with the ware in it (a click
-the next trade good, the right button the one before, and empty), and + and - for its tons, by
+shows the icons of all it can take, the right button takes the one before), and + and - for its tons, by
 10 t, with the right button by 1 t, up to the 50 t a hold takes. A ware chosen for an empty hold
 fills it. After the trade goods come the four land units of the castle (not on a trade cart): a
 unit fills a hold at full health and lands where its ship unloads it in the game. A ship that
 carries cannons has a row **Cannons** below the holds: + and - mount one more or one fewer, with
 the right button as many as the ship takes or none. Each change is one step of undo.
+
+**Move** takes the ship in hand: a left click puts it down on other water, a right click leaves it.
+**Copy** does the same with another ship set up alike (owner, cargo, cannons, offer for sale, route),
+which gets a name of its own when the game starts. **Owner** gives the ship with all on board to the
+next human or computer, or to the natives or the pirates where the map has them (the right button:
+the one before). The free trader's ship stays his; a trade cart, which belongs to its city, has none
+of the three.
 
 **Name** types a new name for the ship or trade cart, up to 40 characters, as its owner may give it
 (a ship without one is named from the ship names when the game starts). **For sale** offers a

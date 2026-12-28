@@ -2417,6 +2417,47 @@ TEST_CASE("construction: the editor puts ships on the water and units on land, a
     CHECK(placed.cargo.size() == 4);
     CHECK(placed.name.empty());  // the game names it
 
+    // Moved: also a tile beside where it lay, not onto land or another ship. Copied as it is set
+    // up, unnamed. Given away, once, and not to nobody.
+    {
+        sim::World world = island.world;
+        const std::uint32_t id = world.ships().back().id;
+        CHECK(!editor::move_ship(world, island.buildings, id, 20, 20).ok());
+        CHECK(!editor::move_ship(world, island.buildings, id, 13, 21).ok());
+        auto moved = editor::move_ship(world, island.buildings, id, 4, 3);
+        REQUIRE(moved.ok());
+        (*moved)->apply(world);
+        CHECK(world.ships().size() == 2);
+        CHECK(world.ship(id)->x == 4);
+        CHECK(world.ship(id)->pos_x / sim::kShipUnit == 4);
+        world.ship(id)->name = "Elise";
+        world.ship(id)->cargo[1] = sim::CargoSlot{3, 32};
+        world.ship(id)->for_sale = true;
+        world.ship(id)->sale_factor = 64;
+        CHECK(!editor::copy_ship(world, island.buildings, id, 4, 4).ok());  // beside itself
+        auto copied = editor::copy_ship(world, island.buildings, id, 4, 6);
+        REQUIRE(copied.ok());
+        (*copied)->apply(world);
+        REQUIRE(world.ships().size() == 3);
+        const sim::Ship& copy = world.ships().back();
+        CHECK(copy.id != id);
+        CHECK(copy.y == 6);
+        CHECK(copy.owner == 1);
+        CHECK(copy.name.empty());
+        CHECK(copy.cargo[1].ware == 3);
+        CHECK(copy.sale_factor == 64);
+        CHECK(world.ship(id)->name == "Elise");
+        CHECK(!editor::set_ship_owner(world, id, 1).ok());
+        CHECK(!editor::set_ship_owner(world, id, 5).ok());
+        auto given = editor::set_ship_owner(world, id, 0);
+        REQUIRE(given.ok());
+        (*given)->apply(world);
+        CHECK(world.ship(id)->owner == 0);
+        CHECK(world.ship(id)->cargo[1].ware == 3);
+        (*given)->revert(world);
+        CHECK(world.ship(id)->owner == 1);
+    }
+
     // A unit on the island's ground; not on the sea, not on a tree, not on another.
     CHECK(editor::unit_fits(island.world, island.buildings, 20, 20) == UnitRefusal::None);
     CHECK(editor::unit_fits(island.world, island.buildings, 3, 3) == UnitRefusal::NoGround);
@@ -2687,6 +2728,9 @@ TEST_CASE("construction: the editor gives the free trader his ship, and him alon
     CHECK(placed.owner == 2);
     CHECK(placed.trader);
     CHECK(placed.trader_goods.size() == island.world.goods().end());
+    // It stays his.
+    CHECK(!editor::ship_transferable(island.world, placed.id));
+    CHECK(!editor::set_ship_owner(island.world, placed.id, 0).ok());
     // Not his ship for a player, and no other ship for him.
     CHECK(!editor::place_ship(island.world, island.buildings, *figures, 0, assets::figure::kTrader, 6, 6, 0).ok());
 }

@@ -112,6 +112,9 @@ public:
     [[nodiscard]] static std::filesystem::path data_folder();
     /// A player as the editor's lists name it (Windows-1252): its own name, else its colour.
     [[nodiscard]] static std::string editor_player_label(const sim::Player& p);
+    /// The owner of a city, ship or unit as the panel names it (Windows-1252): the natives, the
+    /// pirates, the free trader and the neutral buildings by what they are; a dash for nobody.
+    [[nodiscard]] static std::string editor_owner_label(const sim::World& world, sim::PlayerId owner);
     /// A building's or ground's name for the editor (Windows-1252): the build menu's, a house's by
     /// its inhabitants' class, else what kind of thing it is and its number.
     [[nodiscard]] static std::string editor_building_name(const assets::BuildingType& b,
@@ -597,6 +600,8 @@ private:
     /// The selected ship's holds for the page "Cargo".
     void editor_ship_model(EditorModel& m) const;
     void editor_ship_request(const EditorRequest& request);
+    /// The ship in hand (Placing::of_ship) put down on a tile, or why it cannot go there.
+    void editor_place_ship(const render::TilePos& tile);
     void editor_unit_model(EditorModel& m) const;
     /// The name of land unit figure `figure` as the game shows it (a package's own name, else the
     /// game's text of its kind); empty if it has none.
@@ -1117,7 +1122,10 @@ private:
         std::vector<EditorCheckLine> check{};  ///< the check list, made when its page opened
         /// An island being placed: the map's next click puts it down.
         struct Placing {
-            enum class Kind : std::uint8_t { New, Move, Copy, NewPlaceholder, MovePlaceholder };
+            enum class Kind : std::uint8_t { New, Move, Copy, NewPlaceholder, MovePlaceholder, MoveShip, CopyShip };
+            /// Whether a ship is in hand (`ship`), not an island or a placeholder.
+            [[nodiscard]] bool of_ship() const noexcept { return kind == Kind::MoveShip || kind == Kind::CopyShip; }
+            std::uint32_t ship = 0;  ///< MoveShip, CopyShip: the ship's id
             Kind kind = Kind::New;
             std::size_t index = 0;                       ///< Move, Copy: the island; MovePlaceholder: the placeholder
             assets::ScenarioPlan::Island placeholder{};  ///< NewPlaceholder, MovePlaceholder

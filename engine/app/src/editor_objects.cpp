@@ -39,6 +39,7 @@
 #include "o1602/sim/ships.hpp"
 #include "o1602/ui/build_menu.hpp"
 #include "o1602/ui/localization.hpp"
+#include "o1602/ui/package_icons.hpp"
 
 namespace o1602::app {
 
@@ -381,6 +382,10 @@ std::string build_refusal(sim::BuildRefusal refusal) {
 
 }  // namespace
 
+std::string MapViewer::editor_owner_label(const sim::World& world, sim::PlayerId owner) {
+    return owner_label(world, owner);
+}
+
 std::optional<editor::SpecialPiece> MapViewer::editor_special_piece() const {
     if (!m_editor || m_editor->objects.tool != EditorObjects::Tool::Build || !special_group(m_editor->objects.group)) {
         return std::nullopt;
@@ -669,6 +674,9 @@ void MapViewer::editor_ship_model(EditorModel& m) const {
     };
     EditorShip ship;
     ship.name = ship_name(*s);
+    ship.owner = owner_label(world, s->owner);
+    ship.can_change_owner = editor::ship_transferable(world, s->id);
+    const std::int32_t first_icon = m_hud ? m_hud->ware_icon() : 0;
     ship.room = sim::hold_capacity(*s);
     // The holds the ship has in the game (the rule "Large ships" adds two to the large merchant
     // ship): those it lacks yet are shown empty, and a hold the game drops only while it holds something.
@@ -689,15 +697,16 @@ void MapViewer::editor_ship_model(EditorModel& m) const {
         ship.holds.push_back(EditorGood{slot.ware, name, slot.ware != 0 ? slot.amount : 0U});
     }
     for (const std::uint8_t ware : world.goods().trade_wares()) {
-        ship.wares.push_back(EditorGood{ware, ware_name(ware), 0});
+        ship.wares.push_back(EditorGood{ware, ware_name(ware), 0, ui::ware_sprite(first_icon, world.goods(), ware)});
     }
     // A ship (not a cart) takes the original's four kinds of land units, a hold each; its cannons,
     // and an offer for sale where its owner is a human or computer.
     if (!s->cart()) {
         for (const std::uint32_t family : assets::figure::kUnitFamilies) {
             if (m_figures.get(family) != nullptr) {
-                ship.units.push_back(
-                    EditorGood{sim::unit_ware(family), editor_unit_name(static_cast<std::uint16_t>(family)), 0});
+                const std::uint8_t ware = sim::unit_ware(family);
+                ship.units.push_back(EditorGood{ware, editor_unit_name(static_cast<std::uint16_t>(family)), 0,
+                                                ui::ware_sprite(first_icon, world.goods(), ware)});
             }
         }
         if (const assets::FigureType* type = m_figures.get(s->figure)) {
@@ -860,6 +869,45 @@ void MapViewer::editor_ship_request(const EditorRequest& request) {
         m_editor->notice.clear();
         return;
     }
+    if (request.kind == EditorRequest::Kind::MoveShip || request.kind == EditorRequest::Kind::CopyShip) {
+        const sim::Ship* s = world.ship(m_editor->pick.id);
+        if (s == nullptr || s->cart()) {
+            return;
+        }
+        EditorSession::Placing p;
+        p.kind = request.kind == EditorRequest::Kind::MoveShip ? EditorSession::Placing::Kind::MoveShip
+                                                               : EditorSession::Placing::Kind::CopyShip;
+        p.ship = s->id;
+        p.width = 1;
+        p.height = 1;
+        p.page = EditorPanel::Page::Selection;
+        m_editor->placing = std::move(p);
+        editor_notice(ui::tr("editor.ship.placing"), false, "placing a ship");
+        return;
+    }
+    if (request.kind == EditorRequest::Kind::ShipOwner) {
+        const sim::Ship* s = world.ship(m_editor->pick.id);
+        if (s == nullptr || !editor::ship_transferable(world, s->id)) {
+            return;
+        }
+        // The next player, the natives or the pirates, forward or back; not the free trader.
+        std::vector<sim::PlayerId> owners = object_owners(world, true, false, true);
+        std::erase_if(owners, [&](sim::PlayerId p) { return world.acts_as(p, sim::FactionBehaviour::Trader); });
+        const auto now = std::find(owners.begin(), owners.end(), s->owner);
+        if (owners.empty() || (owners.size() == 1 && now != owners.end())) {
+            return;
+        }
+        std::size_t next = 0;
+        if (now != owners.end()) {
+            const auto at = static_cast<std::size_t>(now - owners.begin());
+            next = (at + (request.index == 1 ? 1 : owners.size() - 1)) % owners.size();
+        }
+        if (editor_perform(editor::set_ship_owner(world, s->id, owners[next]))) {
+            editor_notice(ui::tr("editor.ship.owner_changed", {owner_label(world, owners[next])}), false,
+                          "ship owner changed");
+        }
+        return;
+    }
     if (request.kind == EditorRequest::Kind::ShipName) {
         if (editor_perform(editor::rename_ship(world, m_editor->pick.id, request.name))) {
             editor_notice(ui::tr("editor.ship.renamed", {request.name}), false, "ship renamed");
@@ -891,6 +939,30 @@ void MapViewer::editor_ship_request(const EditorRequest& request) {
     }
     m_editor->document.perform(std::move(op).value());
     m_editor->notice.clear();
+}
+
+void MapViewer::editor_place_ship(const render::TilePos& tile) {
+    const EditorSession::Placing p = *m_editor->placing;
+    const bool moving = p.kind == EditorSession::Placing::Kind::MoveShip;
+    const sim::World& world = m_editor->document.world();
+    auto op = moving ? editor::move_ship(world, m_buildings, p.ship, tile.x, tile.y)
+                     : editor::copy_ship(world, m_buildings, p.ship, tile.x, tile.y);
+    if (!op) {
+        // Still in hand: another place may do.
+        const bool taken =
+            editor::ship_fits(world, m_buildings, tile.x, tile.y, moving ? p.ship : 0U) == editor::UnitRefusal::Taken;
+        editor_notice(ui::tr(taken ? "editor.objects.refused.ship_near" : "editor.objects.refused.water"), true,
+                      op.error().message);
+        return;
+    }
+    m_editor->document.perform(std::move(op).value());
+    editor_islands_changed();
+    m_editor->placing.reset();
+    if (!moving) {
+        m_editor->pick.id = m_editor->document.world().ships().back().id;  // the copy is the one shown
+    }
+    editor_notice(ui::tr(moving ? "editor.ship.moved" : "editor.ship.copied"), false,
+                  moving ? "ship moved" : "ship copied");
 }
 
 void MapViewer::editor_city_request(const EditorRequest& request) {
@@ -951,10 +1023,8 @@ void MapViewer::editor_city_request(const EditorRequest& request) {
             if (op) {
                 m_editor->document.perform(std::move(op).value());
                 editor_islands_changed();
-                const sim::Player* p = m_editor->document.world().player(owners[i]);
-                editor_notice(
-                    ui::tr("editor.city.owner_changed", {p != nullptr ? editor_player_label(*p) : std::string()}),
-                    false, "city owner changed");
+                editor_notice(ui::tr("editor.city.owner_changed", {owner_label(m_editor->document.world(), owners[i])}),
+                              false, "city owner changed");
                 return;
             }
         }

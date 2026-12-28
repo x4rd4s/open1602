@@ -232,6 +232,7 @@ struct EditorGood {
     std::uint8_t ware = 0;
     std::string name;          ///< Windows-1252
     std::uint32_t amount = 0;  ///< 1/32 t
+    std::int32_t icon = 0;     ///< its sprite in TOOLS (the page "Ware" of a ship's hold)
 };
 
 /// What a city's Kontor does with a ware: nothing, sell or buy.
@@ -283,7 +284,9 @@ struct EditorRouteStop {
 /// A ship's holds (the page "Cargo") and its trade route (the page "Route"): what each hold holds,
 /// the wares it can be loaded with, the stops.
 struct EditorShip {
-    std::string name;  ///< Windows-1252
+    std::string name;               ///< Windows-1252
+    std::string owner;              ///< the owner's name, Windows-1252
+    bool can_change_owner = false;  ///< not a cart's nor the free trader's ship
     /// What a hold takes in 1/32 t (sim::hold_capacity).
     std::uint32_t room = 0;
     std::vector<EditorGood> holds;  ///< per hold: its ware (0 empty), name and amount
@@ -639,6 +642,9 @@ struct EditorRequest {
         ShipSale,  ///< the selected ship offered for sale (`index` 1, at `amount`/128 of its price) or no longer (0)
         /// The selected ship's route: `route` says what changes.
         ShipRoute,
+        MoveShip,       ///< the selected ship to place anew
+        CopyShip,       ///< a copy of the selected ship to place
+        ShipOwner,      ///< the selected ship to the next owner (`index` 1) or the one before (0)
         UnitPatrol,     ///< the map's next click sets where the selected unit patrols to
         UnitPatrolOff,  ///< the selected unit patrols no more
         /// The slot `player.slot` with the values of `player`; `index` 7: its unlock stage
@@ -772,6 +778,7 @@ public:
         CityTrade,  ///< the wares the city's Kontor sells and buys
         CityWare,   ///< the trade of one ware
         ShipCargo,
+        ShipWare,   ///< what one hold of the ship takes, as a grid of icons
         ShipName,   ///< the selected ship's or trade cart's name
         ShipRoute,  ///< the selected ship's or trade cart's route
         Players,
@@ -913,6 +920,7 @@ private:
     void layout_city_trade(const EditorModel& model);
     void layout_city_ware(const EditorModel& model);
     void layout_ship_cargo(const EditorModel& model);
+    void layout_ship_ware(const EditorModel& model);
     void layout_ship_name(const EditorModel& model);
     void layout_ship_route(const EditorModel& model);
     void layout_players(const EditorModel& model);
@@ -964,8 +972,11 @@ private:
     void note_and_back(const EditorModel& model, std::int32_t y, const char* note_key, const char* short_key,
                        ui::Form::Id back, const char* back_key);
     void layout_placeholder_actions(const EditorModel& model, std::int32_t& y);
+    /// While something is being placed: the note `note_key` and Cancel.
+    void layout_placing(const char* note_key, std::int32_t& y);
     /// The buttons of an island selected: move, turn, copy, take out; or a note while placing.
     void layout_island_actions(const EditorModel& model, std::int32_t& y);
+    void layout_ship_actions(const EditorModel& model, std::int32_t& y);
     std::optional<EditorRequest> commit_name();
     /// What the widget `id` does when clicked (`forward`: with the left button).
     std::optional<EditorRequest> press(ui::Form::Id id, const EditorModel& model, bool forward);
@@ -998,6 +1009,7 @@ private:
     std::size_t m_mission = 0;                  ///< the mission the page "Goals" shows
     std::size_t m_scenario_row = 0;             ///< the row of the page "Scenario" being typed
     std::size_t m_ware = 0;                     ///< the row of EditorCity::trade the page "Ware" shows
+    std::size_t m_hold = 0;                     ///< the hold the page "Ware" of a ship chooses for
     std::size_t m_route_stop = 0;               ///< the stop the page "Route" shows
     std::size_t m_partner = 0;                  ///< the other slot the page "Relations" shows
     std::optional<std::size_t> m_shown_marker;  ///< the marker chosen when the page Markers was laid out last

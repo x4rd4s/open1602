@@ -207,15 +207,6 @@ std::string building_name(const assets::BuildingType& b, const assets::BuildingT
     return ui::tr("editor.prop.building_number", {number(b.id)});
 }
 
-/// The name of the player `owner` (Windows-1252), a dash for nobody.
-std::string owner_name(const sim::World& world, sim::PlayerId owner) {
-    if (world.acts_as(owner, sim::FactionBehaviour::Trader)) {
-        return ui::tr("editor.objects.owner_trader");  // not by his colour: "Player 7"
-    }
-    const sim::Player* p = world.player(owner);
-    return p != nullptr ? MapViewer::editor_player_label(*p) : std::string("-");
-}
-
 /// The check list's line of a problem with the original's limits, in the player's language.
 std::string limit_text(const editor::LimitProblem& p) {
     using Kind = editor::LimitProblem::Kind;
@@ -1251,6 +1242,9 @@ void MapViewer::editor_request(const EditorRequest& request, bool confirmed) {
         case Kind::ShipCannons:
         case Kind::ShipSale:
         case Kind::ShipRoute:
+        case Kind::MoveShip:
+        case Kind::CopyShip:
+        case Kind::ShipOwner:
             editor_ship_request(request);
             break;
         case Kind::UnitPatrol:
@@ -1430,9 +1424,9 @@ namespace {
 bool shows_pick(EditorPanel::Page page) {
     return page == EditorPanel::Page::Selection || page == EditorPanel::Page::Fertility ||
            page == EditorPanel::Page::CityName || page == EditorPanel::Page::CityGoods ||
-           page == EditorPanel::Page::ShipCargo || page == EditorPanel::Page::ShipRoute ||
-           page == EditorPanel::Page::ShipName || page == EditorPanel::Page::CityTrade ||
-           page == EditorPanel::Page::CityWare;
+           page == EditorPanel::Page::ShipCargo || page == EditorPanel::Page::ShipWare ||
+           page == EditorPanel::Page::ShipRoute || page == EditorPanel::Page::ShipName ||
+           page == EditorPanel::Page::CityTrade || page == EditorPanel::Page::CityWare;
 }
 
 /// The note of why an island cannot be turned, copied or taken out; empty if it can.
@@ -1468,10 +1462,12 @@ void MapViewer::editor_island_request(const EditorRequest& request) {
     if (request.kind == Kind::PlaceIsland && request.island.placeholder) {
         Placing p;
         p.kind = Placing::Kind::NewPlaceholder;
-        p.placeholder.climate = static_cast<std::uint8_t>(request.island.climate & 1U);
+        p.placeholder.climate = std::min(request.island.climate, assets::ScenarioPlan::kClimateByPosition);
         p.placeholder.size = request.island.size;
         std::tie(p.width, p.height) = editor::placeholder_size(p.placeholder);
-        p.page = EditorPanel::Page::Islands;
+        // The page of new islands, or the selection's "Place another".
+        const EditorPanel* panel = m_hud ? m_hud->editor_panel() : nullptr;
+        p.page = panel != nullptr ? panel->page() : EditorPanel::Page::Islands;
         m_editor->placing = std::move(p);
         editor_notice(ui::tr("editor.placeholder.placing"), false, "placing a placeholder");
         return;
@@ -1731,6 +1727,10 @@ bool MapViewer::editor_place(const render::TilePos& tile) {
     using Kind = EditorSession::Placing::Kind;
     const EditorSession::Placing& p = *m_editor->placing;
     const sim::World& world = m_editor->document.world();
+    if (p.of_ship()) {
+        editor_place_ship(tile);
+        return true;
+    }
     const auto [x, y] = editor_place_origin(tile);
     if (p.kind == Kind::NewPlaceholder || p.kind == Kind::MovePlaceholder) {
         const bool moving = p.kind == Kind::MovePlaceholder;
@@ -1789,6 +1789,8 @@ bool MapViewer::editor_place(const render::TilePos& tile) {
             break;
         case Kind::NewPlaceholder:
         case Kind::MovePlaceholder:
+        case Kind::MoveShip:
+        case Kind::CopyShip:
             break;  // above
     }
     if (!done) {
@@ -1922,7 +1924,7 @@ void MapViewer::editor_properties(EditorModel& m) const {
             for (const sim::City& c : world.cities()) {
                 if (c.island == pick.island && c.index == city) {
                     add("editor.prop.city", city_name(c));
-                    add("editor.prop.owner", owner_name(world, c.owner));
+                    add("editor.prop.owner", editor_owner_label(world, c.owner));
                     break;
                 }
             }
@@ -1934,7 +1936,7 @@ void MapViewer::editor_properties(EditorModel& m) const {
                 return;
             }
             m.selection = ship_name(*ship);
-            add("editor.prop.owner", owner_name(world, ship->owner));
+            add("editor.prop.owner", editor_owner_label(world, ship->owner));
             add("editor.prop.position", tiles(ship->x, ship->y));
             add("editor.prop.cannons", number(ship->cannons));
             std::uint64_t load = 0;
@@ -1956,7 +1958,7 @@ void MapViewer::editor_properties(EditorModel& m) const {
             } else {
                 m.selection = ui::tr("editor.prop.unit");
             }
-            add("editor.prop.owner", owner_name(world, soldier->owner));
+            add("editor.prop.owner", editor_owner_label(world, soldier->owner));
             add("editor.prop.position", tiles(static_cast<std::uint32_t>(std::max(0, soldier->pos_x / 4096)),
                                               static_cast<std::uint32_t>(std::max(0, soldier->pos_y / 4096))));
             if (soldier->patrol.active) {
@@ -2264,7 +2266,10 @@ void MapViewer::draw_editor_marks() {
             const EditorSession::Placing& p = *m_editor->placing;
             const auto [x0, y0] = editor_place_origin(*tile);
             bool fits = false;
-            if (p.kind == PlacingKind::NewPlaceholder || p.kind == PlacingKind::MovePlaceholder) {
+            if (p.of_ship()) {
+                fits = editor::ship_fits(world, m_buildings, x0, y0, p.kind == PlacingKind::MoveShip ? p.ship : 0U) ==
+                       editor::UnitRefusal::None;
+            } else if (p.kind == PlacingKind::NewPlaceholder || p.kind == PlacingKind::MovePlaceholder) {
                 const std::optional<std::size_t> own =
                     p.kind == PlacingKind::MovePlaceholder ? std::optional<std::size_t>(p.index) : std::nullopt;
                 fits = editor::free_for_placeholder(world, x0, y0, p.width, p.height, own);
@@ -2425,7 +2430,8 @@ void MapViewer::draw_editor_marks() {
             for (const assets::IslandHeader::Deposit& d : island.header.deposits) {
                 const char* key = d.ware == assets::ware::kGold       ? "editor.objects.mark.gold"
                                   : d.ware == assets::ware::kTreasure ? "editor.objects.mark.treasure"
-                                                                      : "editor.objects.mark.ore";
+                                  : d.kind == 0                       ? "editor.objects.mark.ore_big"
+                                                                      : "editor.objects.mark.ore_small";
                 // A vein lies at its mountain's origin: the mark goes a tile into the mountain.
                 const double inside = d.ware == assets::ware::kTreasure ? 0.5 : 1.5;
                 text_at(island.x + d.x + inside, island.y + d.y + inside, ui::tr(key));
@@ -2534,6 +2540,12 @@ void MapViewer::apply_editor() {
     if (m_editor->patrol_for &&
         (m_editor->pick.kind != EditorPick::Kind::Soldier || m_editor->pick.id != *m_editor->patrol_for)) {
         m_editor->patrol_for.reset();
+    }
+    // The ship in hand no longer selected, or gone by undo.
+    if (m_editor->placing && m_editor->placing->of_ship() &&
+        (m_editor->pick.kind != EditorPick::Kind::Ship || m_editor->pick.id != m_editor->placing->ship ||
+         m_editor->document.world().ship(m_editor->placing->ship) == nullptr)) {
+        m_editor->placing.reset();
     }
     // The page an island is placed from left: it goes back.
     if (m_editor->placing &&

@@ -594,6 +594,9 @@ public:
     /// The lines the chat sent since the last call.
     [[nodiscard]] std::vector<ChatSay> take_chat() { return std::exchange(m_chat_says, {}); }
 
+    /// The sprite of ware 0 in TOOLS, for ui::ware_sprite.
+    [[nodiscard]] std::int32_t ware_icon() const { return m_ctrl.layout().constant("GFXWARE").value_or(192); }
+
     /// A name or a line of the chat is being typed (a savegame's, the player's in the menu, an own
     /// ship's or city's in its window): the keys go there (Windows-1252 text, and the keys of
     /// ui::kKeySelectAll and the others: Ctrl+A, Backspace, Tab, Enter, Escape, the arrows).

@@ -97,6 +97,8 @@ public:
     /// A plain rectangle of a palette colour or a colour of its own (ui::rgb_ink): a banner's colour,
     /// which the palette does not have for every banner (no pink, no violet).
     void swatch(Rect r, std::int32_t colour);
+    /// Sprite `gfx` of TOOLS fitted into the box; laid out after a button, it lies on it.
+    void icon(Rect r, std::int32_t gfx);
     /// Text in the box, cut to its width; vertically centred.
     void label(Rect r, std::string text, Align align = Align::Left, Tone tone = Tone::Normal);
     /// A line of a chat, left aligned and cut to the box as one text: the speaker's name in palette
@@ -199,6 +201,7 @@ public:
         enum class Kind : std::uint8_t {
             Panel,
             Swatch,
+            Icon,
             Label,
             Speech,
             Entry,
@@ -220,6 +223,7 @@ public:
         Tone tone = Tone::Normal;
         Tone value_tone = Tone::Normal;  ///< entry
         std::int32_t colour = 0;         ///< swatch: its colour (a palette colour or ui::rgb_ink)
+        std::int32_t gfx = 0;            ///< icon: its sprite
         std::int32_t ink = -1;           ///< speech: the name's (a palette colour or ui::rgb_ink)
         std::int32_t line = 0;           ///< paragraph: line height
         double position = 0.0;           ///< slider: where the knob is; progress: how far (0..1)
