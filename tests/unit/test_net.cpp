@@ -3332,4 +3332,13 @@ TEST_CASE("net: without the relay for a minute, a game goes its own ways") {
     g.run(29'000);
     CHECK(!g.bernd.client().ended());
     CHECK(g.bernd.reconnecting == 2);
+    // The successor has waited its minute: it plays on at once.
+    net::HostSession next(annokit::net::relay_host([&g] { return g.network.connect(); }, g.anna.room), g.anna.client(),
+                          buildings());
+    next.hold(true);
+    const std::uint64_t taken = next.frames();
+    for (int i = 0; i < 100; ++i) {
+        next.update(kStepMs);
+    }
+    CHECK(next.frames() > taken);
 }

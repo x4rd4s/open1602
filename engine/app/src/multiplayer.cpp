@@ -306,11 +306,12 @@ void MapViewer::update_chat() {
         return;
     }
     ChatModel model;
-    if (m_session && m_session->lobby().started && (host_session() != nullptr || m_host_game_loaded)) {
+    // Who follows a successor has no lobby yet, or never gets one, and reads what happens all the same.
+    if (m_session && (host_session() != nullptr ? m_session->lobby().started : m_host_game_loaded)) {
         const net::Lobby& lobby = m_session->lobby();
         const sim::PlayerId me = m_session->local_seat();
         model.available = true;
-        model.may_write = me != sim::kNoPlayer || lobby.spectators_chat;
+        model.may_write = lobby.started && (me != sim::kNoPlayer || lobby.spectators_chat);
         for (std::size_t s = 0; s < lobby.seats.size() && me != sim::kNoPlayer; ++s) {
             const net::LobbySeat& seat = lobby.seats[s];
             if (seat.kind == net::LobbySeat::Kind::Human && s != me) {
