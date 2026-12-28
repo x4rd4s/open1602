@@ -802,9 +802,10 @@ void Engine::recruit(AiPlayer& p) {
     // soldier's disbanding pays back. Attacks that no longer throw soldiers away left armies that ran
     // it into debt, and then nearly all of them went at once.
     const std::int32_t net = rivals() ? net_income(p) : 0;
-    const bool broke = player(p).money < -1000 ||
-                       (upkeep > budget &&
-                        player(p).money + (std::int64_t{net} + trade_balance(player(p))) * kDisbandPaybackMinutes < 0);
+    const bool in_debt = player(p).money < -1000;
+    const bool broke =
+        in_debt || (upkeep > budget &&
+                    player(p).money + (std::int64_t{net} + trade_balance(player(p))) * kDisbandPaybackMinutes < 0);
     if (net < 0 && broke && !war_economy(p)) {
         const auto counts = army_counts(p.player);
         const std::uint32_t units = counts[0] + counts[1] + counts[2] + counts[3];
@@ -831,8 +832,7 @@ void Engine::recruit(AiPlayer& p) {
                     cmd.op = SoldierCommand::Op::Disband;
                     execute(cmd);
                     log(p, "disbands a soldier %s (%u left, gold %d, upkeep %d of %d)",
-                        player(p).money < -1000 ? "in debt" : "before its debt", units - 1, player(p).money, upkeep,
-                        budget);
+                        in_debt ? "in debt" : "before its debt", units - 1, player(p).money, upkeep, budget);
                     break;
                 }
             }

@@ -880,10 +880,10 @@ quarter of the budget to spare, and they train one unit at a time, and their swo
 tower of a build order costs upkeep too and is built only within the budget. Paying upkeep, they order one unit a look. A war plan starts only if that budget carries the soldiers it needs, and is
 declared only while its cities earn more than they cost. While a war of its own gets somewhere, or
 under threat, a computer accepts a deficit and gives up only at 2000 gold in debt; a war that
-failed a look ends in debt as before. Beyond half that army it also trains
-nobody whose upkeep would use up its gold within an hour. An army beyond its budget only stops growing: disbanding
-costs gold, so a computer disbands only in debt (below), and only a soldier whose upkeep pays that
-cost back within half an hour.
+failed a look ends in debt as before. Beyond half the army its inhabitants call for it also trains
+nobody whose upkeep would use up its gold within an hour. An army beyond its budget otherwise only stops
+growing: disbanding costs gold, so a computer disbands only in debt (below) or when its gold would be gone
+within half an hour, and only a soldier whose upkeep pays that cost back within half an hour.
 While it is at its army's budget arming or at war, or its gold runs out (it loses gold, and at that
 rate would be in debt within an hour), it switches off the producers of
 what none of its cities needs now (no inhabitants want it, nothing of its own works it into a
