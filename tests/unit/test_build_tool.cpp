@@ -486,6 +486,52 @@ TEST_CASE("build tool: a dragged road gets bridges over a river") {
     }
 }
 
+TEST_CASE("build tool: the paved road dragged with Shift paves only the own dirt roads in the rectangle") {
+    Map m;
+    auto& map = m.world.island(0).map;
+    const auto put = [&](std::uint32_t id, std::int32_t x, std::int32_t y, std::uint8_t rotation, sim::PlayerId owner) {
+        REQUIRE(map.place(*m.buildings.by_id(id), x, y, rotation, 0, owner).ok());
+    };
+    put(kDirtRoad, 3, 3, 0, 0);
+    put(kDirtRoad, 6, 5, 1, 0);
+    put(kDirtRoad, 4, 4, 0, 1);  // another player's
+    put(kRoad, 5, 3, 0, 0);      // paved already, the crossing too
+    put(kRoadCross, 5, 4, 0, 0);
+    put(kStoneWall, 3, 5, 0, 0);
+    put(kWoodBridge, 4, 5, 3, 0);
+    put(kStoneBridge, 5, 5, 1, 0);
+    put(kDirtRoad, 9, 9, 0, 0);  // outside
+    app::BuildTool tool(m.buildings);
+    tool.set_mode(app::BuildTool::Mode::Build);
+    REQUIRE(tool.select(kRoad));
+    tool.set_pave_area(true);
+    const auto drag = [&](app::BuildTool::Spot from, app::BuildTool::Spot to) {
+        tool.press(from);
+        auto order = tool.build_order(m.world, 0, to);
+        tool.release();
+        return order;
+    };
+    // From any corner the same; the wooden bridge stays while the stone one is locked.
+    auto order = drag({0, 7, 6}, {0, 2, 2});
+    REQUIRE(order.has_value());
+    REQUIRE(order->items.size() == 2);
+    CHECK((order->items[0].building == kRoad && order->items[0].x == 3 && order->items[0].y == 3));
+    CHECK((order->items[1].building == kRoad && order->items[1].x == 6 && order->items[1].y == 5));
+    m.world.player(0)->infra_mask = 1U << 2U;
+    order = drag({0, 2, 2}, {0, 7, 6});
+    REQUIRE(order.has_value());
+    REQUIRE(order->items.size() == 3);
+    CHECK((order->items[1].building == kStoneBridge && order->items[1].x == 4 && order->items[1].rotation == 3));
+    tool.press({0, 2, 2});
+    CHECK(tool.blueprint_order(m.world, 0, {0, 7, 6})->items.size() == 3);
+    tool.release();
+    // Nothing to pave: no order. A click and the dirt road work as without Shift.
+    CHECK(!drag({0, 12, 12}, {0, 15, 15}).has_value());
+    CHECK(drag({0, 12, 12}, {0, 12, 12})->items.size() == 1);
+    REQUIRE(tool.select(kDirtRoad));
+    CHECK(drag({0, 12, 12}, {0, 15, 12})->items.size() == 4);
+}
+
 TEST_CASE("build tool: trees keep their variants during a drag") {
     const Map m;
     app::BuildTool tool(m.buildings);

@@ -476,6 +476,7 @@ void MapViewer::render() {
         m_veil.update(m_state->world, m_clock.elapsed_ms());
         layers.veil = &m_veil;
         if (m_tool.places()) {
+            m_tool.set_pave_area((SDL_GetModState() & SDL_KMOD_SHIFT) != 0);
             if (const auto spot = m_input->spot_at_mouse()) {
                 if (const auto order = m_tool.build_order(m_state->world, m_local_player, *spot)) {
                     // Blueprints are placed as the buildings would be, without paying.

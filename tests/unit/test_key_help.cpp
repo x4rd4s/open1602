@@ -115,6 +115,8 @@ TEST_CASE("key help: the clicks with Shift in windows join the units, also witho
     CHECK(original[3].sections[0].lines[5].keys == "Shift+click");
     CHECK(original.back().sections[0].lines[3].text ==
           "With units selected: attack, board or go there fighting on the way; otherwise back");
+    REQUIRE(none[2].sections.size() == 1);  // the paved road dragged with Shift
+    CHECK(none[2].sections[0].lines[0].keys == "Shift+drag");
     CHECK(none[3].sections[0].heading == "Ships and units selected");
     // A building clicked twice and the right button held (the quick build menu) join the map.
     REQUIRE(none[0].sections.size() == 1);
