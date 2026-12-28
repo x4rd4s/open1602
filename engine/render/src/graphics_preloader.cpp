@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <exception>
+#include <iterator>
 #include <new>
 #include <string>
 #include <system_error>
@@ -90,18 +91,18 @@ annokit::core::Result<PreparedGraphics> GraphicsPreloader::take(Zoom zoom, const
         if (ready != m_ready.end()) {
             annokit::core::Result<PreparedGraphics> result = std::move(ready->second);
             m_ready.erase(ready);
+            m_wake.notify_one();  // the next one may be made
             return result;
         }
         const auto queued = std::find(m_queue.begin(), m_queue.end(), zoom);
         if (queued == m_queue.end() && m_making != zoom) {
             break;
         }
-        if (queued != m_queue.end() && queued != m_queue.begin()) {
-            m_queue.erase(queued);
-            m_queue.push_front(zoom);  // wanted now: before the others
-        }
-        if (queued != m_queue.end() && !std::exchange(m_wanted, true)) {
-            m_wake.notify_one();
+        if (queued != m_queue.end()) {
+            std::rotate(m_queue.begin(), queued, std::next(queued));  // wanted now: before the others
+            if (!std::exchange(m_wanted, true)) {
+                m_wake.notify_one();
+            }
         }
         lock.unlock();
         if (wait_step) {

@@ -187,6 +187,19 @@ TEST_CASE("graphics preloader: a level wanted now goes first, the wait keeps cal
     CHECK(medium->ms == 101);
 }
 
+TEST_CASE("graphics preloader: the next level is made after one was waited for") {
+    render::GraphicsPreloader preloader(
+        [](Zoom zoom, const std::atomic<bool>& /*cancel*/) -> annokit::core::Result<render::PreparedGraphics> {
+            return stand_in(zoom);
+        },
+        true);
+    preloader.request(std::vector<Zoom>{Zoom::Large, Zoom::Medium});
+    REQUIRE(preloader.take(Zoom::Large).ok());
+    const auto rest = collect(preloader, 1);
+    REQUIRE(rest.size() == 1);
+    CHECK(rest[0].first == Zoom::Medium);
+}
+
 TEST_CASE("graphics preloader: failures and lack of memory come back as errors") {
     const auto prepare = [](Zoom zoom,
                             const std::atomic<bool>& /*cancel*/) -> annokit::core::Result<render::PreparedGraphics> {
