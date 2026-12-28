@@ -830,8 +830,9 @@ void Engine::recruit(AiPlayer& p) {
                     cmd.soldier = s.id;
                     cmd.op = SoldierCommand::Op::Disband;
                     execute(cmd);
-                    log(p, "disbands a soldier in debt (%u left, gold %d, upkeep %d of %d)", units - 1, player(p).money,
-                        upkeep, budget);
+                    log(p, "disbands a soldier %s (%u left, gold %d, upkeep %d of %d)",
+                        player(p).money < -1000 ? "in debt" : "before its debt", units - 1, player(p).money, upkeep,
+                        budget);
                     break;
                 }
             }
