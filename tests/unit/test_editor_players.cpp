@@ -120,6 +120,11 @@ TEST_CASE("editor players: slots added behind the neutral ones up to twelve, and
     world.add_ship(sim::make_ship("", 3, 3, 21, sim::player_slot(sim::kMaxPlayers - 1)));
     CHECK(!editor::remove_last_player(world).ok());
     world.ships().clear();
+    sim::Tower tower;
+    tower.owner = sim::player_slot(sim::kMaxPlayers - 1);
+    world.towers().push_back(tower);
+    CHECK(!editor::remove_last_player(world).ok());
+    world.towers().clear();
     auto gone = editor::remove_last_player(world);
     REQUIRE(gone.ok());
     (*gone)->apply(world);

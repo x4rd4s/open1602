@@ -685,6 +685,35 @@ TEST_CASE("ui: a form of Open1602's own: clicks, focus, cut texts and the scale"
     CHECK(texts[1] == "******");
 }
 
+TEST_CASE("ui: a form takes clicks just where it draws a button, at any scale and left of its origin") {
+    for (const double scale : {1.0, 1.25, 1.5, 2.0, 3.0}) {
+        for (const std::int32_t left : {-300, 10}) {
+            ui::Form form;
+            form.set_scale(scale);
+            form.button(1, ui::Rect{left, 10, 100, 30}, "");
+            form.button(2, ui::Rect{left + 100, 10, 100, 30}, "");
+            const std::int32_t edge = ui::to_pixels(left + 100, scale);
+            const std::int32_t y = ui::to_pixels(10, scale);
+            (void)form.mouse(edge - 1, y, false);
+            CHECK(form.hovered() == std::optional<ui::Form::Id>(1));
+            (void)form.mouse(edge, y, false);
+            CHECK(form.hovered() == std::optional<ui::Form::Id>(2));
+            (void)form.mouse(edge, y - 1, false);
+            CHECK(!form.hovered().has_value());
+        }
+    }
+}
+
+TEST_CASE("ui: a button that takes no click keeps it from what lies below") {
+    ui::Form form;
+    form.row(1, ui::Rect{0, 0, 200, 30}, false);
+    form.button(2, ui::Rect{100, 0, 50, 30}, "off", false);
+    CHECK(!form.mouse(120, 10, true));
+    CHECK(!form.mouse(120, 10, false));
+    CHECK(!form.mouse(20, 10, true));
+    CHECK(form.mouse(20, 10, false) == std::optional<ui::Form::Id>(1));
+}
+
 TEST_CASE("ui: a form's field is edited at its caret: arrows, Home, End, Delete and a selection by Shift") {
     ui::Form form;
     std::string text = "Insel";

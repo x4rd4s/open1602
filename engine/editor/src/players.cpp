@@ -31,7 +31,9 @@ bool owns_anything(const sim::World& world, sim::PlayerId player) {
            std::any_of(world.ships().begin(), world.ships().end(),
                        [&](const sim::Ship& s) { return s.owner == player; }) ||
            std::any_of(world.soldiers().begin(), world.soldiers().end(),
-                       [&](const sim::Soldier& s) { return s.owner == player; });
+                       [&](const sim::Soldier& s) { return s.owner == player; }) ||
+           std::any_of(world.towers().begin(), world.towers().end(),
+                       [&](const sim::Tower& t) { return t.owner == player; });
 }
 
 /// `after` with `players`, the relations among the players `before` had kept (a new number of

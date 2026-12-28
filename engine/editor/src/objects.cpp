@@ -200,7 +200,7 @@ annokit::core::Result<std::unique_ptr<Operation>> remove_building(const sim::Wor
     }
     if (kontor) {
         // With the city gone, what was left of it (its piers, roads) fell to ruins: in the editor
-        // the ground comes back there instead, and the piers in front of it go too.
+        // the ground comes back there instead, and the piers of the city or right at the Kontor go too.
         sim::IslandMap& m = after.island(island).map;
         const sim::IslandMap& was = world.islands()[island].map;
         const auto ruin = [&](const sim::IslandMap& in, std::uint32_t x, std::uint32_t y) {
@@ -212,7 +212,12 @@ annokit::core::Result<std::unique_ptr<Operation>> remove_building(const sim::Wor
                 const sim::MapCell& top = m.top(x, y);
                 const bool pier = [&] {
                     const assets::BuildingType* b = buildings.by_sprite(top.sprite);
-                    return b != nullptr && b->kind == assets::kind::kPier;
+                    const auto px = static_cast<std::int32_t>(x);
+                    const auto py = static_cast<std::int32_t>(y);
+                    const bool beside = px >= at->origin.x - 1 && py >= at->origin.y - 1 &&
+                                        px <= at->origin.x + static_cast<std::int32_t>(at->width) &&
+                                        py <= at->origin.y + static_cast<std::int32_t>(at->height);
+                    return b != nullptr && b->kind == assets::kind::kPier && (beside || was.top(x, y).city == at->city);
                 }();
                 if (top.city != sim::MapCell::kNoCity && after.city(island, top.city) != nullptr) {
                     continue;

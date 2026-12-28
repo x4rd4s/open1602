@@ -192,7 +192,7 @@ TEST_CASE("gamepad: a form's buttons as targets on the screen, from the mouse's 
     (void)form.mouse(10, 5, false);
     (void)form.mouse(10, 5, false);  // seen twice: once in the list
     REQUIRE(ui::pointer_targets().size() == 1);
-    CHECK((ui::pointer_targets()[0] == ui::Rect{320, 240, 60, 20}));
+    CHECK((ui::pointer_targets()[0] == ui::Rect{321, 241, 60, 20}));  // where it is drawn
     ui::begin_pointer_targets(0, 0);
     CHECK(ui::pointer_targets().empty());
     ui::cover_pointer_targets({0, 0, 100, 100});  // the keyboard on the screen, over a window's buttons

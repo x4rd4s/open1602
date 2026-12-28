@@ -36,6 +36,15 @@ TEST_CASE("editor fairness: uneven land, crops, ore and gold between the starts 
     };
     CHECK(uneven == expected);
 
+    // Crops rolled at the start may fill the gaps of their own area, not those of another.
+    b.random_crops = 1;
+    const std::vector<Unfairness> rolled = {
+        {Unfairness::Kind::Crop, 0, 5},
+        {Unfairness::Kind::Land, 1},
+        {Unfairness::Kind::Gold, 1},
+    };
+    CHECK(editor::unfairness({a, b}) == rolled);
+
     // A start at sea with no island in reach (a fleet) is left out: nothing to compare it with.
     StartArea fleet;
     fleet.player = 2;

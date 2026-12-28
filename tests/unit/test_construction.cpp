@@ -586,11 +586,14 @@ TEST_CASE("construction: the editor places and takes away buildings, each a step
     editor::PlacedBuildings road = editor::place_buildings(island.world, island.buildings, order, island.names);
     REQUIRE(road.step != nullptr);
     road.step->apply(island.world);
+    // A pier elsewhere on the island is none of the Kontor's.
+    REQUIRE(island.world.island(0).map.place(*island.buildings.by_id(21073), 4, 25, 0, 0).ok());
     auto kontor_gone = editor::remove_building(island.world, island.buildings, 0, {5, 10});
     REQUIRE(kontor_gone.ok());
     (*kontor_gone)->apply(island.world);
     CHECK(island.world.cities().empty());
     CHECK(island.at(4, 11)->id == kBeach);
+    CHECK(island.at(4, 25)->id == 21073);
     CHECK(island.at(9, 16)->id == kGround);
     CHECK(!editor::remove_building(island.world, island.buildings, 0, {4, 11}).ok());  // beach, not built
     (*kontor_gone)->revert(island.world);

@@ -278,6 +278,10 @@ TEST_CASE("editor panel: a name is typed to save under, and a taken one replaces
     CHECK(panel.text().empty());
     CHECK(!panel.key(13).has_value());
     CHECK(EditorPanel::clean_name("  a<b>:c|d.  ") == "abcd");
+    // The devices of Windows are no files.
+    CHECK(EditorPanel::clean_name("aux") == "_aux");
+    CHECK(EditorPanel::clean_name("Com1.old") == "_Com1.old");
+    CHECK(EditorPanel::clean_name("Console") == "Console");
     CHECK(EditorPanel::name_taken(m, "INSELN"));
     CHECK(!EditorPanel::name_taken(m, "Insel"));
 }
@@ -1872,6 +1876,31 @@ TEST_CASE("editor panel: the players dialog shows every player in a row and the 
     CHECK(panel.page() == EditorPanel::Page::Players);
     CHECK(!click(panel, m, "Close").has_value());
     CHECK(!panel.dialog());
+}
+
+TEST_CASE("editor panel: every line of a check list of hundreds leads to its own place") {
+    ui::set_language("en");
+    EditorPanel panel;
+    panel.set_room(0, 760);
+    EditorModel m = document();
+    CHECK(click(panel, m, "Check").has_value());
+    using Line = app::EditorCheckLine;
+    for (std::size_t i = 0; i < 320; ++i) {
+        m.check.push_back(Line{"Line " + std::to_string(i) + " tells", Line::Kind::Note, Line::Target::Island, i});
+    }
+    std::size_t reached = 0;
+    for (std::size_t i = 0; i < m.check.size(); ++i) {
+        (void)panel.draw(m, kNoFonts);
+        if (!says(panel, m.check[i].text)) {
+            CHECK(!click(panel, m, "More").has_value());
+        }
+        const auto r = click(panel, m, m.check[i].text);
+        REQUIRE(r.has_value());
+        CHECK(r->kind == EditorRequest::Kind::ShowIsland);
+        reached += r->index == i ? 1U : 0U;
+        REQUIRE(panel.page() == EditorPanel::Page::Check);
+    }
+    CHECK(reached == m.check.size());
 }
 
 TEST_CASE("editor panel: the tab Others sets how the players start towards natives, pirates and trader") {

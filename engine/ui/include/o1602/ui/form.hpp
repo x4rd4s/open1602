@@ -231,6 +231,8 @@ public:
     [[nodiscard]] const std::vector<Widget>& widgets() const noexcept { return m_widgets; }
 
 private:
+    /// Where a rectangle of the design is drawn, pixels: clicks are looked for just there.
+    [[nodiscard]] Rect on_screen(const Rect& r) const noexcept;
     [[nodiscard]] std::optional<Id> hit(std::int32_t x, std::int32_t y, MouseButton button) const;
     [[nodiscard]] std::int32_t colour_of(Tone tone) const noexcept;
     /// The slider held now, if a slider is pressed.

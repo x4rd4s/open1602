@@ -693,6 +693,10 @@ void MapViewer::editor_recover() {
     }
     m_editor->file = own_file(source) && !slot ? source : std::filesystem::path();
     m_editor->source_name = name;
+    if (auto package = editor_package_of(source); package && !slot) {
+        m_editor->package = package->first;
+        m_editor->package_scenario = package->second;
+    }
     m_editor->document.set_unsaved();
     m_editor_recovery_written = true;  // it stays until the map is saved or discarded
     editor_notice(ui::tr("editor.recover.done"), false,
@@ -1696,9 +1700,18 @@ void MapViewer::editor_islands_changed() {
     if (pick.kind == EditorPick::Kind::Placeholder && !editor::placeholder_open(m_state->world, pick.island)) {
         pick = EditorPick{};
     }
-    if (m_editor->placing && m_editor->placing->kind != EditorSession::Placing::Kind::New &&
-        m_editor->placing->index >= islands) {
-        m_editor->placing.reset();
+    if (m_editor->placing) {
+        using Kind = EditorSession::Placing::Kind;
+        const EditorSession::Placing& p = *m_editor->placing;
+        if (((p.kind == Kind::Move || p.kind == Kind::Copy) && p.index >= islands) ||
+            (p.kind == Kind::MovePlaceholder && !editor::placeholder_open(m_state->world, p.index))) {
+            m_editor->placing.reset();
+        }
+    }
+    if (const auto& s = m_editor->selection;
+        s && (s->island >= islands || s->x1 >= m_state->world.islands()[s->island].map.width() ||
+              s->y1 >= m_state->world.islands()[s->island].map.height())) {
+        m_editor->selection.reset();
     }
 }
 
@@ -2485,7 +2498,18 @@ void MapViewer::editor_look_at_disk() {
         for (const std::filesystem::path& p : files_in(data_folder() / kOwnScenariosFolder, {kScenarioEnding})) {
             m_editor_disk.own_names.push_back(shown_name(p));
         }
-    } else if (page == Page::Script) {
+    }
+    m_editor_disk.package_maps.clear();
+    if (page == Page::PackageSave) {
+        for (const assets::ModPackage& p : m_packages) {
+            if (p.archive.empty()) {
+                for (const std::filesystem::path& map : files_in(p.folder / "maps", {kScenarioEnding})) {
+                    m_editor_disk.package_maps.push_back(p.id + ":" + annokit::core::path_to_utf8(map.stem()));
+                }
+            }
+        }
+    }
+    if (page == Page::Script) {
         std::error_code ec;
         m_editor_disk.script_there =
             !m_editor->script_file.empty() && std::filesystem::is_regular_file(m_editor->script_file, ec);

@@ -470,6 +470,16 @@ TEST_CASE("editor original limits: a world of the original's size passes, more i
     crowded.add_city(std::move(eighth));
     const auto cities = editor::original_limit_problems(crowded);
     REQUIRE(cities.size() == 1);
+    // The order the cities come in does not matter.
+    sim::World turned = make_world(buildings);
+    for (const std::uint8_t i : {std::uint8_t{6}, std::uint8_t{0}, std::uint8_t{1}}) {
+        sim::City c;
+        c.island = 0;
+        c.index = i;
+        c.owner = 0;
+        turned.add_city(std::move(c));
+    }
+    CHECK(editor::check_original_limits(turned).empty());
     CHECK(cities[0].kind == editor::LimitProblem::Kind::IslandCities);
     CHECK(cities[0].island == 0);
     CHECK(cities[0].count == 10);  // the numbers up to 9

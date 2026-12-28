@@ -47,11 +47,12 @@ std::vector<LimitProblem> original_limit_problems(const sim::World& world) {
         }
     }
     // The cities of each island: the original numbers them in three bits. A gap left by a city that
-    // is gone counts as well, since the numbers stay.
+    // is gone counts as well, since the numbers stay: the highest number tells, in whatever order
+    // the cities come.
     std::vector<std::size_t> island_cities(world.islands().size(), 0);
     for (const sim::City& c : world.cities()) {
         if (c.island < island_cities.size()) {
-            island_cities[c.island] = std::max<std::size_t>({island_cities[c.island] + 1, std::size_t{c.index} + 1});
+            island_cities[c.island] = std::max(island_cities[c.island], std::size_t{c.index} + 1);
         }
     }
     for (std::size_t i = 0; i < island_cities.size(); ++i) {

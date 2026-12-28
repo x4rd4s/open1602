@@ -295,8 +295,12 @@ void Panel::add_targets(std::int32_t x, std::int32_t y) const {
 std::vector<PanelEvent> Panel::mouse(std::int32_t x, std::int32_t y, bool down) {
     std::vector<PanelEvent> events;
     add_targets(x, y);
-    const std::int32_t gx = m_scale > 0.0 ? trunc_scaled(x / m_scale) : x;
-    const std::int32_t gy = m_scale > 0.0 ? trunc_scaled(y / m_scale) : y;
+    // The design unit drawn at the pixel, the inverse of to_pixels().
+    const auto unit = [this](std::int32_t v) {
+        return m_scale > 0.0 ? static_cast<std::int32_t>(std::ceil((v + 1) / m_scale - 0.5)) - 1 : v;
+    };
+    const std::int32_t gx = unit(x);
+    const std::int32_t gy = unit(y);
     const std::optional<std::size_t> over = hit(gx, gy);
     m_hovered = over;
     const auto select = [&](std::size_t i) {
@@ -330,7 +334,7 @@ std::vector<PanelEvent> Panel::mouse(std::int32_t x, std::int32_t y, bool down) 
         if (m_pressed && m_layout.gadgets[*m_pressed].slider) {
             slide(*m_pressed, gx, gy);
             events.push_back(PanelEvent{PanelEvent::Kind::Slid, m_layout.gadgets[*m_pressed].id});
-        } else if (over && over != m_pressed && m_layout.gadgets[*over].select_on_move) {
+        } else if (over && over != m_pressed && !m_state[*over].hover_only && m_layout.gadgets[*over].select_on_move) {
             // Dragged onto another select-on-drag gadget: it is the one now.
             m_pressed = over;
             select(*over);

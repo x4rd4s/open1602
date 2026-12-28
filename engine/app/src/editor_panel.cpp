@@ -184,7 +184,7 @@ constexpr Id kSoundTest = 298;
 constexpr Id kRandomFertility = 299;  ///< the selected island's crops rolled at the start, or not
 /// A click on "-" or "+" beside a volume: a twentieth of the slider.
 constexpr std::uint32_t kVolumeStep = EditorModel::kVolumeRange / 20;
-constexpr Id kCheckLine = 800;            ///< + the line of the check list (a line that leads somewhere)
+constexpr Id kCheckLine = 10000;          ///< + the line of the check list (a line that leads somewhere): the last ids
 constexpr Id kRecent = 190;               ///< + the object placed lately (the page "Objects")
 constexpr Id kShipCargoPage = 1000;       ///< the selected ship's holds
 constexpr Id kFirstHoldWare = 1010;       ///< + the hold on the page "Cargo": its ware
@@ -314,7 +314,8 @@ std::uint32_t fitted(std::uint32_t used) {
 bool paged_by_rows(EditorPanel::Page page) noexcept {
     using P = EditorPanel::Page;
     return page == P::Check || page == P::CityGoods || page == P::CityTrade || page == P::Rules || page == P::Random ||
-           page == P::Goals || page == P::Open || page == P::IslandFiles || page == P::ScriptFiles;
+           page == P::Goals || page == P::Open || page == P::IslandFiles || page == P::ScriptFiles ||
+           page == P::Players || page == P::Relations || page == P::Neutrals || page == P::Attitude;
 }
 
 /// The lines a list of files takes: a line each, and one for each group's heading.
@@ -562,6 +563,15 @@ std::string EditorPanel::clean_name(std::string_view name) {
     }
     const auto last = out.find_last_not_of(" .");
     out = out.substr(first, last - first + 1);
+    // The names of Windows' devices, whatever follows a dot, open the device and no file.
+    std::string stem = out.substr(0, out.find('.'));
+    std::transform(stem.begin(), stem.end(), stem.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    const bool numbered =
+        stem.size() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem[3] >= '1' && stem[3] <= '9';
+    if (numbered || stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL") {
+        out.insert(out.begin(), '_');
+    }
     if (out.size() > kMaxName) {
         out.resize(kMaxName);
     }
@@ -2688,9 +2698,6 @@ void EditorPanel::layout_neutrals_table(const EditorModel& model) {
             std::string text = neutral_text(model, p, columns[i], enabled);
             const Id id = kNeutralTable + static_cast<Id>(row * kNeutralColumns + columns[i]);
             f.cycle_button(id, Rect{column_x(i), y, cell, kButtonH}, std::move(text), enabled);
-            if (i == kFirstIslandColumn) {
-                offer_tip(Rect{column_x(i), y, cell, kButtonH}, ui::tr("editor.attitude.first_island.tip"));
-            }
         }
         y += kRow;
     }
@@ -3500,7 +3507,8 @@ std::optional<EditorRequest> EditorPanel::commit_name() {
 std::optional<EditorRequest> EditorPanel::mouse(std::int32_t x, std::int32_t y, bool down, const EditorModel& model,
                                                 ui::MouseButton button) {
     const double scale = m_form.scale() > 0.0 ? m_form.scale() : 1.0;
-    m_mouse = std::array<std::int32_t, 2>{static_cast<std::int32_t>(x / scale), static_cast<std::int32_t>(y / scale)};
+    m_mouse = std::array<std::int32_t, 2>{static_cast<std::int32_t>(std::floor(x / scale)),
+                                          static_cast<std::int32_t>(std::floor(y / scale))};
     if (down) {
         m_tip_dismissed = true;  // a click hides the tooltip, as in the start dialog
     }
@@ -4601,7 +4609,9 @@ void EditorPanel::type(std::string_view text) {
                              : m_page == Page::GoalText  ? kMaxMissionText
                              : m_page == Page::ScenarioText
                                  ? scenario_row_length(static_cast<EditorScenarioRow>(m_scenario_row))
-                                 : kMaxName;
+                             : m_page == Page::CityName || m_page == Page::PlayerName ? sim::CityOrder::kMaxNameLength
+                             : m_page == Page::ShipName                               ? sim::ShipCommand::kMaxNameLength
+                                                                                      : kMaxName;
     const auto [first, last] = m_form.selection(m_text);
     std::string typed;
     for (const char c : text) {

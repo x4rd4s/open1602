@@ -1169,6 +1169,8 @@ private:
         std::uint64_t at_ms = 0;
         std::vector<std::string> own_names;  ///< EditorModel::own_names
         bool script_there = false;           ///< the script's file can be read again
+        /// The maps in the folders of the packages ("<package>:<name>"), listed as scenarios or not.
+        std::vector<std::string> package_maps;
     };
     EditorDisk m_editor_disk;
     /// The script last checked and what is wrong with it (EditorModel::script_problem).

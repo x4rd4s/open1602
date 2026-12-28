@@ -226,6 +226,14 @@ TEST_CASE("unit selection: formation, filters and groups") {
     CHECK(sel.recall_group(f.world, 1));
     CHECK(sel.size() == 4);
     CHECK(!sel.recall_group(f.world, 5));
+    // Ships, carts and another's units do not go into a group of soldiers.
+    for (const UnitRef& other : {f.ship(40, 40), f.cart(42, 40), f.soldier(44, 40, 1, 1)}) {
+        sel.select(f.world, other);
+        sel.add_to_group(f.world, 1);
+        CHECK(!sel.group_of(other));
+    }
+    CHECK(sel.recall_group(f.world, 1));
+    CHECK(sel.size() == 4);
     // Saved with the game: the same groups with their shape after loading.
     const sim::UnitGroups saved = sel.saved_groups();
     CHECK(saved[1].size() == 4);

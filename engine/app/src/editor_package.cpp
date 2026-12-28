@@ -153,6 +153,9 @@ void MapViewer::editor_packages_model(EditorModel& m) const {
     for (const assets::PackageScenario& s : m_package_scenarios) {
         m.package_scenarios.push_back(s.id);
     }
+    // Maps in the packages' folders that no table lists: a save would replace them too.
+    m.package_scenarios.insert(m.package_scenarios.end(), m_editor_disk.package_maps.begin(),
+                               m_editor_disk.package_maps.end());
     if (!m_editor->package.empty()) {
         m.package_scenario = m_editor->package + ":" + m_editor->package_scenario;
         // Listed only once the scenario is one of the package's (saved there and read).
@@ -220,12 +223,23 @@ void MapViewer::editor_save_to_package(const std::string& package, const std::st
         failed(std::string(assets::kScenariosFile) + ": " + updated.error().message);
         return;
     }
+    // Written beside the old one before the map, and in its place only after it: a full disk or a
+    // folder that cannot be written leaves the package as it was.
+    std::filesystem::path fresh = toml;
+    fresh += ".new";
+    const std::vector<std::uint8_t> bytes(updated->begin(), updated->end());
+    if (auto written = annokit::core::write_file_atomic(fresh, bytes); !written) {
+        failed(std::string(assets::kScenariosFile) + ": " + written.error().message);
+        return;
+    }
     if (!editor_save(it->folder / annokit::core::path_from_utf8(map))) {
+        std::filesystem::remove(fresh, ec);
         return;  // the notice says why
     }
-    const std::vector<std::uint8_t> bytes(updated->begin(), updated->end());
-    if (auto written = annokit::core::write_file_atomic(toml, bytes); !written) {
-        failed(std::string(assets::kScenariosFile) + ": " + written.error().message);
+    std::filesystem::rename(fresh, toml, ec);
+    if (ec) {
+        failed(std::string(assets::kScenariosFile) + ": " + ec.message());
+        std::filesystem::remove(fresh, ec);
         return;
     }
     m_editor->package = package;

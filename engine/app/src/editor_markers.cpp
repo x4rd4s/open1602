@@ -237,7 +237,7 @@ void MapViewer::editor_markers_request(const EditorRequest& request) {
 namespace {
 
 /// The editor's state (section EDIT) is lines "key=value" of UTF-8; "script" names the file the
-/// script was loaded from.
+/// script was loaded from: only its name, as the map goes to others, and scripts lie in one folder.
 constexpr std::string_view kScriptKey = "script=";
 
 }  // namespace
@@ -257,7 +257,7 @@ void MapViewer::editor_keep_script_file() {
         at = end + 1;
     }
     if (!m_editor->script_file.empty() && !m_state->world.scenario_script().empty()) {
-        kept += std::string(kScriptKey) + annokit::core::path_to_utf8(m_editor->script_file) + "\n";
+        kept += std::string(kScriptKey) + annokit::core::path_to_utf8(m_editor->script_file.filename()) + "\n";
     }
     m_state->world.set_editor_state(std::vector<std::uint8_t>(kept.begin(), kept.end()));
 }
@@ -270,7 +270,13 @@ void MapViewer::editor_find_script_file() {
         const std::size_t end = std::min(text.find('\n', at), text.size());
         const std::string_view line(text.data() + at, end - at);
         if (line.starts_with(kScriptKey)) {
-            m_editor->script_file = annokit::core::path_from_utf8(std::string(line.substr(kScriptKey.size())));
+            // Older maps hold a whole path, perhaps of another computer: only its name counts.
+            const std::string_view value = line.substr(kScriptKey.size());
+            const std::size_t slash = value.find_last_of("/\\");
+            const std::string name(slash == std::string_view::npos ? value : value.substr(slash + 1));
+            m_editor->script_file = name.empty() || name == ".."
+                                        ? std::filesystem::path()
+                                        : data_folder() / kScriptsFolder / annokit::core::path_from_utf8(name);
         }
         at = end + 1;
     }

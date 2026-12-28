@@ -535,7 +535,14 @@ void UnitSelection::add_to_group(const sim::World& world, std::size_t g) {
             units.push_back(m.ref);
         }
     }
-    units.insert(units.end(), m_units.begin(), m_units.end());
+    // A group is of one owner and kind, as a selection (toggle()): what does not go with it stays out.
+    const std::optional<UnitRef> first = units.empty() ? std::nullopt : std::optional(units.front());
+    for (const UnitRef& r : m_units) {
+        if (valid(world, r) && (!first || (first->kind == r.kind && unit_owner(world, *first) == unit_owner(world, r) &&
+                                           !is_cart(world, *first) && !is_cart(world, r)))) {
+            units.push_back(r);
+        }
+    }
     units = without_repeats(std::move(units));
     std::unordered_set<std::uint64_t> in;
     for (const UnitRef& r : units) {
@@ -567,6 +574,8 @@ bool UnitSelection::recall_group(const sim::World& world, std::size_t g) {
         m_offsets.push_back(m.offset);  // the shape the group had
     }
     m_changed = true;
+    m_cycle_all.clear();  // Tab goes through the group's kinds, not the last selection's
+    m_cycle_step = 0;
     return true;
 }
 
