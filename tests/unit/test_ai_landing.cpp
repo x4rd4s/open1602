@@ -2285,6 +2285,27 @@ TEST_CASE("ai landing: a ship fetches soldiers stranded across a river from the 
     CHECK(a.soldiers_on(kComputer, 0) == 4);
 }
 
+TEST_CASE("ai landing: a ship takes the soldiers of a won war home (issue 1210)") {
+    // With nobody left on the island they were disbanded there, at a cost; without gold they still are.
+    for (const std::int32_t money : {20'000, -1}) {
+        Coast a;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        for (std::int32_t k = 0; k < 4; ++k) {
+            a.add(kComputer, 2 * (60 + 4), 2 * (10 + 10 + 2 * k), 1);
+        }
+        sim::Ship ship = sim::make_ship("Ship", 41, 15, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        a.world.add_ship(ship);
+        a.world.player(kComputer)->money = money;
+        a.world.island(1).discover(kComputer);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        run(s, 4 * 60'000);
+        CHECK(a.soldiers_on(kComputer, 1) == 0);
+        CHECK(a.soldiers_on(kComputer, 0) == (money > 0 ? 4 : 0));
+    }
+}
+
 TEST_CASE("ai landing: soldiers land on no pier whose Kontor alone joins it to the target (issue 984)") {
     // The pier of a second Kontor was the walkable cell nearest the ship. The Kontor counted as a
     // way through, but razed it stays in the way, and the soldiers stood on the pier for good.

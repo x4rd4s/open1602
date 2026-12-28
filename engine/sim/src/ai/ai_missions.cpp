@@ -552,6 +552,7 @@ void Engine::missions(AiPlayer& p) {
                     }
                     const bool raid = surprise && (p.strategy.raid_until_ms != 0 || !conquest_ready(p));
                     const bool open = m_world.diplomacy().relation(p.player, owner).peace != Treaty::Signed;
+                    const std::uint32_t aboard = soldiers_aboard(*s);
                     const bool landed = execute(order).accepted;
                     if (surprise) {
                         if (!landed) {
@@ -570,7 +571,10 @@ void Engine::missions(AiPlayer& p) {
                             p.strategy.war_check_ms = p.strategy.raid_until_ms;
                         }
                     }
-                    forget_attack_tries(p, owner);
+                    // Open1602: not when nobody got off: it sent the same ship there again 12 times.
+                    if (soldiers_aboard(*s) < aboard) {
+                        forget_attack_tries(p, owner);
+                    }
                     if (logging() && rivals()) {
                         log_landing(p, *s, first_id, owner);
                     }

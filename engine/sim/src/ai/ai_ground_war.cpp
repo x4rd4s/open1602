@@ -45,6 +45,20 @@ void Engine::peacetime_orders(AiPlayer& a, std::uint16_t island) {
         }
     }
     if (own == nullptr) {
+        // Open1602 (issue 1210): an improved computer takes the soldiers of a won war home, as long as
+        // it can pay them: a landing brings more of them than one ship's.
+        if (rivals() && player(a).money >= 0 && home_city(a) != nullptr && !own_ships(a).empty()) {
+            std::vector<std::uint32_t> mine;
+            for (const Soldier& s : m_world.soldiers()) {  // ai-view: eigen: its own soldiers
+                if (s.owner == a.player && s.island == island && !s.away()) {
+                    mine.push_back(s.id);
+                }
+            }
+            if (!mine.empty()) {
+                fetch_stranded(a, island, mine);
+            }
+            return;
+        }
         for (const Soldier& s : m_world.soldiers()) {
             if (s.owner == a.player && s.island == island && !s.away()) {
                 SoldierCommand cmd;

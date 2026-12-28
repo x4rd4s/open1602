@@ -523,6 +523,9 @@ their soldiers and ships attack every enemy near them on their own. Improved com
   In a war, or arming for one, it orders the ships whose holds those soldiers lack: up to 0, 1, 2
   or 4 beyond its peacetime fleet by the difficulty, from its budget and never in debt. After the
   war they carry goods.
+  When a war leaves its soldiers on an island without a city of its own, a ship takes them home;
+  only without gold are they disbanded there, as the original's computers do. An attack whose ship
+  reached the beach but landed nobody counts as one without a landing.
   A city with no market and no Kontor standing falls with its towers, which its soldiers go for
   wherever they stand: then all its towers count as over the landing, whether or not they cover
   the beach or a way. A troop ship whose soldiers are too few calls the landing off and
