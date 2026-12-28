@@ -373,7 +373,7 @@ TEST_CASE("vision: the fog remembers the same as a whole copy of the island for 
         return seen;
     };
     Copy copies[3];
-    for (const sim::PlayerId p : {0, 2}) {
+    for (const sim::PlayerId p : {sim::PlayerId{0}, sim::PlayerId{2}}) {
         for (std::uint32_t k = 0; k < 14 * 12; ++k) {
             copies[p].cells.push_back(map.top(k % 14, k / 14));
         }
@@ -412,7 +412,7 @@ TEST_CASE("vision: the fog remembers the same as a whole copy of the island for 
         v.save(one, s.world, s.buildings);
         back.save(two, s.world, s.buildings);
         wrong += one.data() != two.data() ? 1U : 0U;
-        for (const sim::PlayerId p : {0, 2}) {
+        for (const sim::PlayerId p : {sim::PlayerId{0}, sim::PlayerId{2}}) {
             const std::vector<bool> now = sees(p);
             for (std::uint32_t k = 0; k < 14 * 12; ++k) {
                 const sim::MapCell& top = map.top(k % 14, k / 14);
