@@ -351,6 +351,52 @@ TEST_CASE("audio: voice messages wait in four slots and speak one at a time") {
     CHECK(!audio::message_muted(s, audio::kSpeechRoutes));
 }
 
+TEST_CASE("audio: a voice message switched off by its own line is silent, the others of its kind speak") {
+    FakeGame fake;
+    auto game = assets::GameDirectory::open(fake.root);
+    REQUIRE(game.ok());
+    audio::SoundBank bank(*game);
+    annokit::audio::Mixer mixer(22050, 8);
+    audio::Effects effects(mixer, bank);
+    audio::Voices voices(mixer, bank, effects);
+    audio::AudioSettings s;
+    audio::toggle_line(s, 0);  // the plague
+    CHECK(audio::speech_state(s, 1) == audio::SpeechState::Partly);
+    voices.set_settings(s);
+    CHECK((voices.message(1, false) & audio::kMessageNormalSpeed) != 0);
+    CHECK(voices.waiting() == 0);
+    effects.flush();
+    CHECK(mixer.playing_count(annokit::audio::Group::Effects) == 0);  // no message sound either
+    voices.message(2, false);
+    CHECK(voices.waiting() == 1);
+}
+
+TEST_CASE("audio: the switches of a kind of voice messages and of its lines") {
+    audio::AudioSettings s;
+    const auto fire = std::size_t{1};
+    audio::toggle_kind(s, 1);
+    CHECK(audio::speech_state(s, 1) == audio::SpeechState::Off);
+    CHECK(!audio::line_on(s, fire));
+    audio::toggle_line(s, fire);  // in a kind that is off: it alone speaks
+    CHECK(audio::line_on(s, fire));
+    CHECK(!audio::line_on(s, 0));
+    CHECK(audio::speech_state(s, 1) == audio::SpeechState::Partly);
+    audio::toggle_line(s, fire);  // the last one off
+    CHECK(audio::speech_state(s, 1) == audio::SpeechState::Off);
+    audio::toggle_kind(s, 1);
+    CHECK(audio::speech_state(s, 1) == audio::SpeechState::On);
+    CHECK(s.muted_lines.none());
+    // Every message a line covers belongs to that line only.
+    for (std::size_t i = 0; i < audio::kSpeechLines.size(); ++i) {
+        for (std::size_t j = i + 1; j < audio::kSpeechLines.size(); ++j) {
+            const audio::SpeechLine& a = audio::kSpeechLines[i];
+            const audio::SpeechLine& b = audio::kSpeechLines[j];
+            CHECK((a.last < b.first || b.last < a.first));
+            CHECK(a.name != b.name);
+        }
+    }
+}
+
 TEST_CASE("audio: a message repeated about the same target speaks once, as in the original") {
     audio::MessageLog log;
     const std::uint16_t attacked = audio::message_audio(8)->flags;  // a ship attacked: no repeat flag

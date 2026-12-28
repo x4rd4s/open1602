@@ -37,33 +37,47 @@ constexpr std::array<const char*, kSampleCount> kSampleFiles = {
 static_assert(kWavBakery == assets::fixes::kBakerySound, "the bakery's sound has one number");
 
 // The messages' voices and videos (0x70 entries): kind, first voice, voices, videos,
-// flags. Open1602 gives 0x5D (trade routes) its own kind, kSpeechRoutes; the original has 0.
+// flags. Open1602 gives 0x5D (trade routes) its own kind, kSpeechRoutes, and the messages about the
+// player's ships and soldiers (orders), the 10000 inhabitants and the building material (island),
+// the answers to a founding and players who are gone (other players) the kind they belong to; the
+// original has 0 for them, which only the master switch mutes.
 constexpr std::array<MessageAudio, 0x70> kMessages = {{
     {0, 0, 0, 0, 0},    {1, 282, 3, 1, 6},  {1, 295, 4, 1, 6},  {1, 187, 4, 1, 4},  {1, 198, 5, 1, 8},
-    {5, 784, 5, 2, 34}, {0, 626, 5, 1, 8},  {0, 637, 2, 0, 0},  {5, 703, 1, 1, 34}, {5, 660, 2, 1, 32},
-    {4, 598, 1, 0, 0},  {3, 651, 2, 0, 0},  {0, 729, 4, 0, 0},  {0, 768, 1, 0, 0},  {3, 530, 6, 0, 0},
+    {5, 784, 5, 2, 34}, {6, 626, 5, 1, 8},  {6, 637, 2, 0, 0},  {5, 703, 1, 1, 34}, {5, 660, 2, 1, 32},
+    {4, 598, 1, 0, 0},  {3, 651, 2, 0, 0},  {6, 729, 4, 0, 0},  {6, 768, 1, 0, 0},  {3, 530, 6, 0, 0},
     {5, 774, 4, 1, 2},  {5, 675, 4, 1, 2},  {2, 338, 1, 0, 0},  {2, 338, 1, 0, 0},  {2, 330, 1, 0, 0},
     {2, 332, 1, 0, 0},  {2, 334, 2, 1, 0},  {2, 342, 2, 0, 0},  {2, 346, 1, 0, 0},  {2, 348, 1, 0, 0},
     {2, 350, 1, 0, 0},  {2, 352, 1, 0, 0},  {2, 354, 1, 0, 0},  {2, 358, 1, 0, 0},  {2, 363, 1, 0, 0},
-    {0, 360, 1, 0, 0},  {3, 560, 1, 0, 0},  {3, 558, 1, 0, 0},  {3, 542, 1, 0, 0},  {3, 544, 1, 0, 0},
+    {2, 360, 1, 0, 0},  {3, 560, 1, 0, 0},  {3, 558, 1, 0, 0},  {3, 542, 1, 0, 0},  {3, 544, 1, 0, 0},
     {3, 546, 1, 0, 0},  {3, 547, 1, 0, 0},  {3, 548, 1, 0, 0},  {3, 550, 1, 0, 0},  {3, 552, 1, 0, 0},
     {3, 554, 1, 0, 0},  {3, 556, 1, 0, 0},  {1, 133, 1, 0, 0},  {1, 141, 6, 1, 8},  {1, 153, 6, 1, 8},
     {1, 211, 7, 1, 8},  {1, 177, 4, 1, 1},  {1, 167, 3, 0, 0},  {1, 794, 4, 0, 0},  {1, 241, 2, 1, 8},
     {1, 252, 3, 1, 0},  {2, 464, 1, 0, 64}, {2, 460, 2, 0, 0},  {2, 478, 2, 0, 0},  {2, 474, 2, 0, 0},
     {2, 482, 2, 0, 0},  {2, 470, 2, 0, 0},  {2, 466, 2, 0, 0},  {2, 486, 2, 0, 0},  {2, 490, 2, 0, 0},
     {2, 420, 1, 0, 0},  {2, 426, 2, 0, 0},  {2, 438, 1, 0, 0},  {2, 442, 1, 0, 0},  {2, 448, 1, 0, 0},
-    {2, 450, 2, 0, 0},  {2, 456, 1, 0, 0},  {2, 262, 3, 1, 1},  {2, 270, 3, 1, 1},  {0, 752, 3, 0, 16},
-    {0, 756, 1, 0, 16}, {0, 641, 3, 0, 16}, {0, 381, 2, 0, 0},  {0, 564, 1, 0, 0},  {0, 562, 1, 0, 0},
-    {0, 572, 1, 0, 0},  {0, 0, 0, 0, 0},    {7, 926, 3, 0, 0},  {7, 933, 3, 1, 8},  {7, 0, 0, 0, 0},
+    {2, 450, 2, 0, 0},  {2, 456, 1, 0, 0},  {2, 262, 3, 1, 1},  {2, 270, 3, 1, 1},  {6, 752, 3, 0, 16},
+    {6, 756, 1, 0, 16}, {6, 641, 3, 0, 16}, {2, 381, 2, 0, 0},  {3, 564, 1, 0, 0},  {3, 562, 1, 0, 0},
+    {3, 572, 1, 0, 0},  {0, 0, 0, 0, 0},    {7, 926, 3, 0, 0},  {7, 933, 3, 1, 8},  {7, 0, 0, 0, 0},
     {7, 915, 2, 0, 0},  {7, 911, 2, 1, 8},  {7, 0, 0, 0, 0},    {0, 1012, 3, 0, 0}, {0, 990, 3, 0, 0},
-    {0, 988, 1, 1, 1},  {0, 986, 1, 1, 1},  {0, 992, 1, 1, 1},  {0, 984, 1, 1, 1},  {0, 957, 1, 0, 0},
-    {0, 959, 1, 0, 0},  {0, 1145, 1, 0, 0}, {0, 1143, 1, 0, 0}, {8, 610, 1, 0, 0},  {0, 0, 1, 0, 2},
+    {0, 988, 1, 1, 1},  {0, 986, 1, 1, 1},  {0, 992, 1, 1, 1},  {0, 984, 1, 1, 1},  {3, 957, 1, 0, 0},
+    {3, 959, 1, 0, 0},  {0, 1145, 1, 0, 0}, {0, 1143, 1, 0, 0}, {8, 610, 1, 0, 0},  {0, 0, 1, 0, 2},
     {0, 2000, 1, 1, 1}, {0, 2010, 1, 1, 1}, {0, 2020, 1, 1, 1}, {0, 2030, 1, 1, 1}, {0, 2040, 1, 1, 1},
     {0, 2050, 1, 1, 1}, {0, 2060, 1, 1, 1}, {0, 2070, 1, 1, 1}, {0, 2080, 1, 1, 1}, {0, 2100, 1, 1, 1},
     {0, 2110, 1, 1, 1}, {0, 2120, 1, 1, 1}, {0, 2500, 1, 1, 1}, {0, 2510, 1, 1, 1}, {0, 2520, 1, 1, 1},
     {0, 2530, 1, 1, 1}, {0, 2990, 1, 1, 1},
 }};
 static_assert(kMessages[0x5D].kind == kSpeechRoutes, "the trade routes have a switch of their own");
+
+static_assert(std::ranges::all_of(kSpeechLines,
+                                  [](const SpeechLine& l) {
+                                      for (std::size_t m = l.first; m <= l.last; ++m) {
+                                          if (kMessages[m].kind != l.kind) {
+                                              return false;
+                                          }
+                                      }
+                                      return l.first <= l.last;
+                                  }),
+              "every line belongs to the kind of its messages");
 
 constexpr std::uint32_t kBattleMs = 25'000;       // back to normal music after the last shot
 constexpr std::uint32_t kBattleStartMs = 10'000;  // a new battle track only shortly after a shot
@@ -291,12 +305,67 @@ const MessageAudio* message_audio(std::uint16_t message) noexcept {
     return message < kMessages.size() ? &kMessages[message] : nullptr;
 }
 
-std::uint16_t Voices::message(std::uint16_t message, bool visible) {
-    const MessageAudio* m = message_audio(message);
-    return m != nullptr ? this->message(MessagePlayback::of(*m), visible) : 0;
+SpeechState speech_state(const AudioSettings& settings, std::uint8_t kind) noexcept {
+    if (kind >= settings.speech.size() || !settings.speech[kind]) {
+        return SpeechState::Off;
+    }
+    bool any_on = false;
+    bool any_off = false;
+    for (std::size_t i = 0; i < kSpeechLines.size(); ++i) {
+        if (kSpeechLines[i].kind == kind) {
+            (settings.muted_lines[i] ? any_off : any_on) = true;
+        }
+    }
+    return !any_off ? SpeechState::On : any_on ? SpeechState::Partly : SpeechState::Off;
 }
 
-std::uint16_t Voices::message(const MessagePlayback& m, bool visible) {
+bool line_on(const AudioSettings& settings, std::size_t line) noexcept {
+    return line < kSpeechLines.size() && settings.speech[kSpeechLines[line].kind] && !settings.muted_lines[line];
+}
+
+bool line_muted(const AudioSettings& settings, std::uint32_t message) noexcept {
+    for (std::size_t i = 0; i < kSpeechLines.size(); ++i) {
+        if (message >= kSpeechLines[i].first && message <= kSpeechLines[i].last) {
+            return settings.muted_lines[i];
+        }
+    }
+    return false;
+}
+
+void toggle_kind(AudioSettings& settings, std::uint8_t kind) noexcept {
+    if (kind >= settings.speech.size()) {
+        return;
+    }
+    settings.speech[kind] = speech_state(settings, kind) != SpeechState::On;
+    for (std::size_t i = 0; i < kSpeechLines.size(); ++i) {
+        if (kSpeechLines[i].kind == kind) {
+            settings.muted_lines[i] = false;
+        }
+    }
+}
+
+void toggle_line(AudioSettings& settings, std::size_t line) noexcept {
+    if (line >= kSpeechLines.size()) {
+        return;
+    }
+    const std::uint8_t kind = kSpeechLines[line].kind;
+    if (!settings.speech[kind]) {
+        settings.speech[kind] = true;
+        for (std::size_t i = 0; i < kSpeechLines.size(); ++i) {
+            if (kSpeechLines[i].kind == kind) {
+                settings.muted_lines[i] = true;
+            }
+        }
+    }
+    settings.muted_lines.flip(line);
+}
+
+std::uint16_t Voices::message(std::uint16_t message, bool visible) {
+    const MessageAudio* m = message_audio(message);
+    return m != nullptr ? this->message(MessagePlayback::of(*m), visible, line_muted(m_settings, message)) : 0;
+}
+
+std::uint16_t Voices::message(const MessagePlayback& m, bool visible, bool muted) {
     if (message_muted(m_settings, m.kind)) {
         return m.flags;  // not even the message sound
     }
@@ -313,6 +382,9 @@ std::uint16_t Voices::message(const MessagePlayback& m, bool visible) {
                 return m.flags;
             }
         }
+    }
+    if (muted) {
+        return m.flags;
     }
     const bool allowed = m_settings.speech[0] && (m.kind >= m_settings.speech.size() || m_settings.speech[m.kind]);
     if (allowed && (!visible || (m.flags & kMessageVoiceHidden) == 0) &&

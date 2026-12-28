@@ -61,6 +61,21 @@ void flags(std::string_view v, std::array<bool, audio::kMessageKinds>& out) {
     }
 }
 
+/// The lines of the voice options named in `v`, apart by spaces; names of another version are passed over.
+decltype(audio::AudioSettings::muted_lines) speech_lines(std::string_view v) {
+    decltype(audio::AudioSettings::muted_lines) lines;
+    while (!v.empty()) {
+        const std::string_view name = v.substr(0, v.find(' '));
+        for (std::size_t i = 0; i < audio::kSpeechLines.size(); ++i) {
+            if (audio::kSpeechLines[i].name == name) {
+                lines.set(i);
+            }
+        }
+        v = trim(v.substr(name.size()));
+    }
+    return lines;
+}
+
 // The files are UTF-8; the names in them are kept in the language's code page like all typed text
 // (ui::text_encoding). A value that is not UTF-8 comes from an older version, which wrote the bytes
 // as they were: it is taken as they are. Control characters and the five bytes the code page leaves
@@ -164,6 +179,8 @@ AppSettings parse_settings(std::string_view text, const AppSettings& defaults) {
             a.effect_volume = std::clamp(number(value, a.effect_volume), -10000, 0);
         } else if (key == "speech") {
             flags(value, a.speech);
+        } else if (key == "muted_speech") {
+            a.muted_lines = speech_lines(value);
         } else if (key == "video") {
             flags(value, a.video);
         } else if (key == "disabled_song") {
@@ -230,6 +247,15 @@ std::string write_settings(const AppSettings& s) {
     out += "music_volume = " + std::to_string(a.music_volume) + "\n";
     out += "effect_volume = " + std::to_string(a.effect_volume) + "\n";
     out += "speech = " + flags_text(a.speech) + "\n";
+    if (a.muted_lines.any()) {
+        out += "muted_speech =";
+        for (std::size_t i = 0; i < audio::kSpeechLines.size(); ++i) {
+            if (a.muted_lines[i]) {
+                out += " " + std::string(audio::kSpeechLines[i].name);
+            }
+        }
+        out += "\n";
+    }
     out += "video = " + flags_text(a.video) + "\n";
     for (const std::string& t : a.disabled_songs) {
         out += "disabled_song = " + t + "\n";

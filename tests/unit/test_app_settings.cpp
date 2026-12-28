@@ -104,6 +104,18 @@ TEST_CASE("app settings: the trade routes' voice switch is kept; older files lea
     CHECK(old.audio.speech[audio::kSpeechRoutes]);
 }
 
+TEST_CASE("app settings: the voice messages switched off one by one are kept by name") {
+    CHECK(app::write_settings(app::AppSettings{}).find("muted_speech") == std::string::npos);
+    app::AppSettings s;
+    audio::toggle_line(s.audio, 0);
+    audio::toggle_line(s.audio, audio::kSpeechLines.size() - 1);
+    const app::AppSettings back = app::parse_settings(app::write_settings(s), app::AppSettings{});
+    CHECK(back.audio.muted_lines == s.audio.muted_lines);
+    const app::AppSettings other = app::parse_settings("muted_speech = unknown  no_jewellery\n", app::AppSettings{});
+    CHECK(other.audio.muted_lines.count() == 1);
+    CHECK(audio::line_muted(other.audio, 0x3B));
+}
+
 TEST_CASE("app settings: savegame names are written as UTF-8 and read back") {
     app::SaveSlots slots;
     slots.set(0, "Fu\xdf", 1);  // sharp s

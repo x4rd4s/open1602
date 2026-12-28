@@ -314,7 +314,7 @@ std::uint16_t GameSound::message(MessageId message, std::optional<std::pair<doub
             const auto [x, y] = m_locate(tile->first, tile->second);
             visible = std::abs(x) < 1.0F && std::abs(y) < 1.0F;
         }
-        flags = m_voices.message(m->playback, visible);
+        flags = m_voices.message(m->playback, visible, audio::line_muted(m_settings, message));
     }
     if (m_listener) {
         m_listener(message, flags, tile, about, text, renewed, was);

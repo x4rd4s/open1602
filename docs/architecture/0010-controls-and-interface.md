@@ -383,6 +383,18 @@ window. A key of a real keyboard hides it.
 - Deviations from the original in the controls are not bugs in the sense of ADR 0006, but
   interface settings; the simulation is not affected by them.
 
+## Voice messages one by one (2026-12-28)
+
+The voice options of the side panel (issue #1217) keep the original's kinds, and a kind with more than
+one message opens in place: its messages stand below it, each with a lamp (`audio::kSpeechLines`; a
+new line there needs its text `options.speech.line.<name>`). One kind is open at a time, and the list
+scrolls. Some messages off light half of the kind's lamp; a click on that lamp switches the whole kind.
+Everything is on by default, as in the original. A message switched off by itself is silent and keeps
+its text and icon; a kind switched off sounds the message sound instead, as in the original. The
+messages about ships and soldiers of one's own, which only the original's master switch mutes, belong
+to „Kommandos“, a kind without messages in the original. `muted_speech` in settings.cfg names the
+messages that are off.
+
 ## Orders with the left button (2026-12-25)
 
 „Einstellungen“, tab „Steuerung“, row „Befehle an Einheiten“ (issue #1042; `display.unit_orders` in

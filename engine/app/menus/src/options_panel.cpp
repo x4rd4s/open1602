@@ -7,6 +7,7 @@
 
 #include "o1602/ui/list_scroll.hpp"
 #include "o1602/ui/localization.hpp"
+#include "o1602/ui/package_icons.hpp"
 
 namespace o1602::app {
 
@@ -76,13 +77,23 @@ constexpr std::int32_t kVideoBack = 66005;  ///< the video part's picture, from 
 constexpr std::int32_t kVideoHeading = 66006;
 constexpr std::int32_t kVideoTitle = 66007;
 constexpr std::int32_t kVideoSwitch = 66008;
-constexpr std::int32_t kSpeechBox = 66021;      ///< + kind - 1
-constexpr std::int32_t kSpeechLabel = 66031;    ///< + kind - 1
+constexpr std::int32_t kSpeechBox = 66021;      ///< + row
+constexpr std::int32_t kSpeechLabel = 66031;    ///< + row
 constexpr std::size_t kOriginalSpeechRows = 7;  ///< [SPEECHKIND]
 /// Open1602 adds a row for the trade routes (audio::kSpeechRoutes) below the original's seven.
 constexpr std::size_t kSpeechRows = audio::kMessageKinds - 1;
 static_assert(audio::kSpeechRoutes == kSpeechRows, "the trade routes are the last row");
-constexpr std::int32_t kSpeechPitch = 25;  ///< ANNO.GAD's rows
+/// Open1602: a kind opens in place and shows its messages one by one (audio::kSpeechLines); the
+/// list scrolls with the arrows of MUSIK.GAD beside the two switches at the foot of the page.
+constexpr std::int32_t kSpeechOpen = 66101;  ///< + row: the kind's name and the mark behind it
+constexpr std::int32_t kSpeechHalf = 66111;  ///< + row: the lamp's left half, some lines are off
+constexpr std::int32_t kSpeechDown = 66121;
+constexpr std::int32_t kSpeechUp = 66122;
+constexpr std::int32_t kSpeechArrowsY = 718;
+constexpr std::int32_t kSpeechIndent = 18;    ///< the lines stand right of their kind
+constexpr std::int32_t kSpeechMarkRoom = 24;  ///< for the mark at a row's right end
+constexpr std::int32_t kLampHalf = 8;         ///< columns of the lamp's 17
+constexpr std::int32_t kSpeechPitch = 25;     ///< ANNO.GAD's rows
 /// The page has room for an eighth row only in the stone around the two headings: the voice
 /// heading moves up 4, the voice box 12 (it is a picture of twelve rows,
 /// of which seven show in the original; moved up a row more it shows eight), the video heading 7
@@ -108,28 +119,34 @@ constexpr std::int32_t kVideoLabel = 66051;
 constexpr std::int32_t kMinVolume = audio::kMinVolume;  ///< 1/100 dB
 constexpr std::int32_t kVolumeStep = 50;
 
-/// DISK.GAD with the list arrows of MUSIK.GAD (their pictures and sizes) in the place of the last
-/// savegame row.
-assets::GadgetLayout with_slot_arrows(assets::GadgetLayout disk, const assets::GadgetLayout& musik) {
-    if (disk.find(kHistorySlotsDown) != nullptr && disk.find(kHistorySlotsUp) != nullptr) {
-        return disk;  // the History Edition's own
-    }
-    const assets::Gadget* last_row = disk.find(kSlotName + static_cast<std::int32_t>(kSlotRows - 1));
+/// Adds the list arrows of MUSIK.GAD (their pictures, sizes and columns) at height `y`.
+void add_list_arrows(assets::GadgetLayout& layout, const assets::GadgetLayout& musik, std::int32_t down_id,
+                     std::int32_t up_id, std::int32_t y) {
     const assets::Gadget* down = musik.find(kListDown);
-    if (last_row == nullptr || down == nullptr) {
-        return disk;
+    if (down == nullptr) {
+        return;
     }
-    const std::int32_t row_y = last_row->pos[1];  // copied: the gadgets grow below
-    for (const auto& [from, to] : {std::pair{kListDown, kSlotsDown}, std::pair{kListUp, kSlotsUp}}) {
+    for (const auto& [from, to] : {std::pair{kListDown, down_id}, std::pair{kListUp, up_id}}) {
         const assets::Gadget* g = musik.find(from);
         if (g == nullptr) {
             continue;
         }
         assets::Gadget arrow = *g;
         arrow.id = to;
-        arrow.base = static_cast<std::int32_t>(disk.gadgets.size());
-        arrow.pos[1] = row_y + (g->pos[1] - down->pos[1]);
-        disk.gadgets.push_back(arrow);
+        arrow.base = static_cast<std::int32_t>(layout.gadgets.size());
+        arrow.pos[1] = y + (g->pos[1] - down->pos[1]);
+        layout.gadgets.push_back(arrow);
+    }
+}
+
+/// DISK.GAD with the list arrows in the place of the last savegame row.
+assets::GadgetLayout with_slot_arrows(assets::GadgetLayout disk, const assets::GadgetLayout& musik) {
+    if (disk.find(kHistorySlotsDown) != nullptr && disk.find(kHistorySlotsUp) != nullptr) {
+        return disk;  // the History Edition's own
+    }
+    const assets::Gadget* last_row = disk.find(kSlotName + static_cast<std::int32_t>(kSlotRows - 1));
+    if (last_row != nullptr) {
+        add_list_arrows(disk, musik, kSlotsDown, kSlotsUp, last_row->pos[1]);
     }
     return disk;
 }
@@ -192,6 +209,41 @@ assets::GadgetLayout with_routes_row(assets::GadgetLayout anno) {
     return anno;
 }
 
+/// The voice list's own gadgets on top of with_routes_row(): per row the name that opens a kind and
+/// the lamp's half, and the arrows.
+assets::GadgetLayout with_speech_list(assets::GadgetLayout anno, const assets::GadgetLayout& musik) {
+    for (std::int32_t r = 0; r < static_cast<std::int32_t>(kSpeechRows); ++r) {
+        const assets::Gadget* box = anno.find(kSpeechBox + r);
+        const assets::Gadget* label = anno.find(kSpeechLabel + r);
+        if (box == nullptr || label == nullptr) {
+            continue;
+        }
+        assets::Gadget half = *box;
+        half.id = kSpeechHalf + r;
+        half.no_select = true;
+        half.gfx = box->gfx + box->press_offset;
+        half.press_offset = 0;
+        assets::Gadget open = half;
+        open.id = kSpeechOpen + r;
+        open.no_select = false;
+        open.toggle = false;
+        open.pos = {box->pos[0] + box->size[0], box->pos[1]};
+        open.size = {std::max(label->size[0] - box->size[0], 0), box->size[1]};
+        open.offset = {static_cast<std::int16_t>(open.size[0] - kSpeechMarkRoom + 4), 5};
+        for (assets::Gadget* g : {&half, &open}) {
+            g->base = static_cast<std::int32_t>(anno.gadgets.size());
+            anno.gadgets.push_back(*g);
+        }
+    }
+    add_list_arrows(anno, musik, kSpeechDown, kSpeechUp, kSpeechArrowsY);
+    return anno;
+}
+
+/// Whether a kind has messages to switch one by one.
+bool has_lines(std::uint8_t kind) {
+    return std::ranges::any_of(audio::kSpeechLines, [kind](const audio::SpeechLine& l) { return l.kind == kind; });
+}
+
 bool track_enabled(const audio::AudioSettings& a, const std::string& title) {
     return std::find(a.disabled_songs.begin(), a.disabled_songs.end(), title) == a.disabled_songs.end();
 }
@@ -209,8 +261,8 @@ OptionsPanel::OptionsPanel(assets::GadgetLayout option, assets::GadgetLayout dis
                            assets::GadgetLayout anno, const assets::TextTable* texts)
     : m_option(std::move(option), 1.0),
       m_disk(with_slot_arrows(std::move(disk), musik), 1.0),
+      m_anno(with_speech_list(with_routes_row(std::move(anno)), musik), 1.0),
       m_musik(std::move(musik), 1.0),
-      m_anno(with_routes_row(std::move(anno)), 1.0),
       m_texts(texts) {
     m_option.set_text(kOptionTitle, text("GAME", 25));
     m_disk.set_text(kDiskTitle, text("GAME", 26));
@@ -219,8 +271,8 @@ OptionsPanel::OptionsPanel(assets::GadgetLayout option, assets::GadgetLayout dis
     m_musik.set_text(kEffectsLabel, text("GAME", 31));
     m_anno.set_text(kSpeechTitle, text("GAME", 28));
     m_anno.set_text(kVideoTitle, text("GAME", 29));
-    for (std::size_t k = 0; k < kOriginalSpeechRows; ++k) {
-        m_anno.set_text(kSpeechLabel + static_cast<std::int32_t>(k), text("SPEECHKIND", k));
+    for (std::int32_t r = 0; r < static_cast<std::int32_t>(kSpeechRows); ++r) {
+        m_anno.set_columns(kSpeechHalf + r, 0, kLampHalf);
     }
     for (std::size_t k = 0; k < 3; ++k) {
         m_anno.set_text(kVideoLabel + static_cast<std::int32_t>(k), text("VIDEOKIND", k));
@@ -285,6 +337,8 @@ void OptionsPanel::opened() noexcept {
     m_then_quit = false;
     stop_editing();
     m_renamed = false;
+    m_speech_open = 0;
+    m_speech_first = 0;
 }
 
 bool OptionsPanel::back() {
@@ -420,17 +474,83 @@ void OptionsPanel::refresh_musik(const OptionsModel& model) {
     m_musik.set_selected(kEffectsSwitch, !a.effects);
 }
 
+std::vector<OptionsPanel::SpeechRow> OptionsPanel::speech_rows() const {
+    std::vector<SpeechRow> rows;
+    for (std::uint8_t kind = 1; kind < audio::kMessageKinds; ++kind) {
+        rows.push_back({kind, std::nullopt});
+        for (std::size_t i = 0; kind == m_speech_open && i < audio::kSpeechLines.size(); ++i) {
+            if (audio::kSpeechLines[i].kind == kind) {
+                rows.push_back({kind, i});
+            }
+        }
+    }
+    return rows;
+}
+
+std::optional<OptionsPanel::SpeechRow> OptionsPanel::speech_row(std::int32_t id, std::int32_t first) const {
+    if (id < first || id >= first + static_cast<std::int32_t>(kSpeechRows)) {
+        return std::nullopt;
+    }
+    const std::vector<SpeechRow> rows = speech_rows();
+    const std::size_t i = m_speech_first + static_cast<std::size_t>(id - first);
+    return i < rows.size() ? std::optional(rows[i]) : std::nullopt;
+}
+
+void OptionsPanel::open_kind(std::uint8_t kind) {
+    m_speech_open = m_speech_open == kind ? 0 : kind;
+    const std::vector<SpeechRow> rows = speech_rows();
+    const std::size_t at = kind - 1U;  // the kinds before it are closed
+    const auto lines =
+        static_cast<std::size_t>(std::ranges::count_if(rows, [](const SpeechRow& r) { return r.line.has_value(); }));
+    // The kind itself stays in view, its last line too if there is room for both.
+    const std::size_t end = std::min(at + 1 + lines, at + kSpeechRows);
+    m_speech_first = std::clamp(m_speech_first, end > kSpeechRows ? end - kSpeechRows : 0, at);
+    m_speech_first = ui::wheel_scroll(m_speech_first, rows.size(), kSpeechRows, 0);
+}
+
 void OptionsPanel::refresh_anno(const OptionsModel& model) {
     const audio::AudioSettings& a = model.audio;
-    // Set here: the language may change after the panel was made.
-    m_anno.set_text(kSpeechLabel + static_cast<std::int32_t>(kSpeechRows - 1), ui::tr("options.speech.routes"));
     m_anno.set_selected(kSpeechSwitch, !a.speech[0]);  // crossed out: all off
-    for (std::size_t k = 1; k < a.speech.size(); ++k) {
-        const auto id = kSpeechBox + static_cast<std::int32_t>(k - 1);
-        m_anno.set_selected(id, a.speech[k]);
-        m_anno.set_faded(id, !a.speech[0]);  // faded and not clickable while all are off
-        m_anno.set_no_select(id, !a.speech[0]);
+    const std::vector<SpeechRow> rows = speech_rows();
+    for (std::size_t r = 0; r < kSpeechRows; ++r) {  // the list is never shorter
+        const SpeechRow& row = rows[m_speech_first + r];
+        const auto k = static_cast<std::int32_t>(r);
+        const audio::SpeechState state = !row.line                      ? audio::speech_state(a, row.kind)
+                                         : audio::line_on(a, *row.line) ? audio::SpeechState::On
+                                                                        : audio::SpeechState::Off;
+        const bool opens = !row.line && has_lines(row.kind);
+        // The texts are set here: the language may change after the panel was made.
+        m_anno.set_text(kSpeechLabel + k,
+                        row.line ? ui::tr("options.speech.line." + std::string(audio::kSpeechLines[*row.line].name))
+                        : row.kind == audio::kSpeechRoutes ? ui::tr("options.speech.routes")
+                                                           : text("SPEECHKIND", row.kind - 1U));
+        m_anno.set_selected(kSpeechBox + k, state == audio::SpeechState::On);
+        m_anno.set_visible(kSpeechHalf + k, state == audio::SpeechState::Partly);
+        m_anno.set_visible(kSpeechOpen + k, opens);
+        const char* mark = row.kind == m_speech_open ? "open1602:speech_open" : "open1602:speech_closed";
+        if (const auto icon = ui::package_icon_sprite(mark)) {
+            m_anno.set_graphic(kSpeechOpen + k, *icon, 0);
+        }
+        for (const std::int32_t id : {kSpeechBox + k, kSpeechHalf + k}) {
+            m_anno.set_faded(id, !a.speech[0]);  // faded and not clickable while all are off
+        }
+        m_anno.set_no_select(kSpeechBox + k, !a.speech[0]);
+        const std::int32_t indent = row.line ? kSpeechIndent : 0;
+        for (const std::int32_t id : {kSpeechBox + k, kSpeechLabel + k}) {
+            if (const auto at = m_anno.position(id)) {
+                m_anno.set_position(id, (*at)[0] + indent - m_speech_indent[r], (*at)[1]);
+            }
+        }
+        m_speech_indent[r] = indent;
+        if (const assets::Gadget* label = m_anno.layout().find(kSpeechLabel + k)) {
+            m_anno.set_fit(kSpeechLabel + k, true, label->size[0] - indent - (opens ? kSpeechMarkRoom : 0));
+        }
     }
+    const bool scrolls = rows.size() > kSpeechRows;
+    m_anno.set_visible(kSpeechDown, scrolls);
+    m_anno.set_visible(kSpeechUp, scrolls);
+    m_anno.set_inactive(kSpeechUp, m_speech_first == 0);
+    m_anno.set_inactive(kSpeechDown, m_speech_first + kSpeechRows >= rows.size());
     m_anno.set_selected(kVideoSwitch, !a.video[0]);
     m_anno.set_selected(kVideoBox, a.video[1] || a.video[2]);
     m_anno.set_selected(kVideoBox + 1, a.video[5]);
@@ -564,11 +684,17 @@ std::vector<OptionsEvent> OptionsPanel::mouse(std::int32_t x, std::int32_t y, bo
                 if (e.id == kSpeechSwitch) {
                     a.speech[0] = !a.speech[0];
                     audio_changed();
-                } else if (e.id >= kSpeechBox && e.id < kSpeechBox + static_cast<std::int32_t>(kSpeechRows) &&
-                           a.speech[0]) {
-                    const auto k = static_cast<std::size_t>(e.id - kSpeechBox + 1);
-                    a.speech[k] = !a.speech[k];
+                } else if (const auto row = speech_row(e.id, kSpeechBox); row && a.speech[0]) {
+                    if (row->line) {
+                        audio::toggle_line(a, *row->line);
+                    } else {
+                        audio::toggle_kind(a, row->kind);
+                    }
                     audio_changed();
+                } else if (const auto opened = speech_row(e.id, kSpeechOpen)) {
+                    open_kind(opened->kind);
+                } else if (e.id == kSpeechUp || e.id == kSpeechDown) {
+                    wheel(e.id == kSpeechUp ? 1 : -1, model);
                 } else if (e.id == kVideoSwitch) {
                     a.video[0] = !a.video[0];
                     audio_changed();
@@ -603,8 +729,10 @@ bool OptionsPanel::wheel(std::int32_t notches, const OptionsModel& model) {
         case Page::Musik:
             scroll(m_list_first, model.tracks.size(), kTrackRows);
             return true;
-        case Page::Root:
         case Page::Anno:
+            scroll(m_speech_first, speech_rows().size(), kSpeechRows);
+            return true;
+        case Page::Root:
             break;
     }
     return false;
@@ -686,8 +814,15 @@ std::optional<std::string> OptionsPanel::help(const std::vector<std::string>& le
         case Page::Anno:
             if (*id == kSpeechSwitch) {
                 line = a.speech[0] ? 236 : 237;
-            } else if (*id >= kSpeechBox && *id < kSpeechBox + static_cast<std::int32_t>(kSpeechRows)) {
-                line = a.speech[static_cast<std::size_t>(*id - kSpeechBox + 1)] ? 234 : 235;
+            } else if (const auto row = speech_row(*id, kSpeechBox)) {
+                if (row->line) {
+                    return ui::tr(audio::line_on(a, *row->line) ? "options.speech.line_off" : "options.speech.line_on");
+                }
+                line = audio::speech_state(a, row->kind) == audio::SpeechState::On ? 234 : 235;
+            } else if (const auto name = speech_row(*id, kSpeechOpen)) {
+                return ui::tr(name->kind == m_speech_open ? "options.speech.close" : "options.speech.open");
+            } else if (*id == kSpeechUp || *id == kSpeechDown) {
+                return ui::tr("options.speech.scroll");
             } else if (*id == kVideoSwitch) {
                 line = a.video[0] ? 230 : 231;
             } else if (*id >= kVideoBox && *id < kVideoBox + 3) {
