@@ -265,6 +265,10 @@ RenderPlan Camera::render_plan(std::int64_t max_pixels, std::int32_t max_side) c
             break;
         }
     }
+    if (max_side > 0 && std::max(p.width, p.height) > max_side) {
+        p.direct = true;  // no texture is that large
+        return p;
+    }
     p.dst_scale = m_scale / p.scale;
     // Texture pixel t = world pixel * k - origin lands at t * f + dst, which must be
     // world pixel * scale - screen origin.

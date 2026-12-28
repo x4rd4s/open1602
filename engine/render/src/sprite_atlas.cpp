@@ -270,6 +270,9 @@ annokit::core::Result<SpriteAtlas> SpriteAtlas::build(std::span<const SpriteSour
         std::atomic<std::size_t> next{0};
         const auto work = [&] {
             for (std::size_t j = next++; j < count; j = next++) {
+                if (cancel != nullptr && cancel->load(std::memory_order_relaxed)) {
+                    return;
+                }
                 const Entry& e = entries[first + j];
                 if (e.width == 0 || e.height == 0 || !fits(e)) {
                     continue;
@@ -406,9 +409,9 @@ bool SpriteAtlas::same_picture(std::uint32_t a, std::uint32_t b) const {
     return true;
 }
 
-void SpriteAtlas::drop_pixels() noexcept {
-    for (AtlasPage& page : m_pages) {
-        std::vector<std::uint8_t>().swap(page.pixels);  // `= {}` would empty it and keep its memory
+void SpriteAtlas::drop_pixels(std::size_t pages) noexcept {
+    for (std::size_t i = 0; i < std::min(pages, m_pages.size()); ++i) {
+        std::vector<std::uint8_t>().swap(m_pages[i].pixels);  // `= {}` would empty it and keep its memory
     }
 }
 

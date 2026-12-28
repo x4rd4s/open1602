@@ -17,7 +17,18 @@ void SdlMapCanvas::release() {
     }
     m_width = 0;
     m_height = 0;
+    m_failed_width = 0;
+    m_failed_height = 0;
     m_active = false;
+}
+
+void SdlMapCanvas::idle() {
+    m_active = false;
+    m_used = false;
+    constexpr int kIdleFrames = 600;  // some seconds: zooming in and out does not make it again and again
+    if (m_texture != nullptr && ++m_idle_frames > kIdleFrames) {
+        release();
+    }
 }
 
 bool SdlMapCanvas::begin(const RenderPlan& plan) {
@@ -25,18 +36,33 @@ bool SdlMapCanvas::begin(const RenderPlan& plan) {
     m_active = false;
     m_used = false;
     if (plan.direct) {
+        idle();
         return true;
     }
+    m_idle_frames = 0;
     // Grown by an eighth at a time, so that resizing the window or zooming does not make a new
     // texture every frame; made again when it is more than twice as wide and high as needed (a
     // window back from 4K, FB-35).
     if (m_texture == nullptr || plan.width > m_width || plan.height > m_height ||
         (plan.width * 2 < m_width && plan.height * 2 < m_height)) {
+        if (plan.width == m_failed_width && plan.height == m_failed_height) {
+            return false;  // no use trying every frame
+        }
         release();
-        const std::int32_t w = plan.width + plan.width / 8;
-        const std::int32_t h = plan.height + plan.height / 8;
-        m_texture = SDL_CreateTexture(m_renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, w, h);
+        const auto limit = static_cast<std::int32_t>(
+            SDL_GetNumberProperty(SDL_GetRendererProperties(m_renderer), SDL_PROP_RENDERER_MAX_TEXTURE_SIZE_NUMBER, 0));
+        const auto grown = [limit](std::int32_t side) {
+            const std::int32_t wanted = side + side / 8;
+            return limit > 0 ? std::max(side, std::min(wanted, limit)) : wanted;
+        };
+        const std::int32_t w = grown(plan.width);
+        const std::int32_t h = grown(plan.height);
+        if (limit <= 0 || std::max(w, h) <= limit) {
+            m_texture = SDL_CreateTexture(m_renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, w, h);
+        }
         if (m_texture == nullptr) {
+            m_failed_width = plan.width;
+            m_failed_height = plan.height;
             return false;
         }
         SDL_SetTextureScaleMode(m_texture, SDL_SCALEMODE_LINEAR);

@@ -33,6 +33,8 @@ public:
     /// upload() a page at a time, e.g. one per frame while another renderer still draws (a fresh
     /// renderer, or one after release()). `done` once the last page is there and it can draw.
     annokit::core::Status upload_step(const SpriteAtlas& atlas, bool& done);
+    /// How many of the atlas' pages are there: their pixels are not needed any more.
+    [[nodiscard]] std::size_t uploaded_pages() const noexcept { return m_pages.size(); }
     /// The uploaded atlas was moved (its pages unchanged): it is drawn from its new place.
     void follow(const SpriteAtlas& atlas) noexcept { m_atlas = &atlas; }
 

@@ -45,7 +45,8 @@ public:
 
     [[nodiscard]] bool background() const noexcept { return m_background; }
 
-    /// Queues levels for the background thread (started on the first call). Levels already
+    /// Queues levels for the background thread (started on the first call), which makes one, waits until it is
+    /// taken and goes on with the next. Levels already
     /// queued, being made or made and not taken yet are skipped.
     void request(std::span<const Zoom> zooms);
     /// A level made in the background and not taken yet (also a failed one), oldest first.
@@ -68,6 +69,7 @@ private:
     std::optional<Zoom> m_making;
     std::vector<Ready> m_ready;
     bool m_stop = false;
+    bool m_wanted = false;              ///< take() waits for the first of m_queue
     std::atomic<bool> m_cancel{false};  ///< read by Prepare while it runs
     std::thread m_thread;               ///< touched only by the owning thread
 };

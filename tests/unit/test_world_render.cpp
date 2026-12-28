@@ -1592,6 +1592,8 @@ TEST_CASE("camera: the render plan draws whole scales directly and others throug
     CHECK(!plan.direct);
     CHECK(plan.scale == 1);
     CHECK(camera.viewport().width == 1251);  // 1000 / 0.8 + 1
+    CHECK(!camera.render_plan(0, 1252).direct);
+    CHECK(camera.render_plan(0, 1251).direct);  // no texture is large enough: onto the screen at 0.8
 }
 
 TEST_CASE("camera: the picture of the whole map takes the medium level and shrinks larger worlds") {

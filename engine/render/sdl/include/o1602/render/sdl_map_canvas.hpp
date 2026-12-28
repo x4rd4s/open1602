@@ -33,6 +33,8 @@ public:
     /// Like end(), but the canvas is added to the screen, its colours times strength / 255: light.
     void end_added(std::uint8_t strength);
 
+    /// A frame that draws nothing through it: after some seconds of them the texture goes, tens of megabytes.
+    void idle();
     /// The texture goes (the render device was reset or lost; made again when needed).
     void release();
     /// The renderer was made again: the canvas draws with the new one (release() went before).
@@ -48,6 +50,9 @@ private:
     SDL_Texture* m_texture = nullptr;
     std::int32_t m_width = 0;  ///< of the texture
     std::int32_t m_height = 0;
+    std::int32_t m_failed_width = 0;  ///< of the plan the last texture could not be made for
+    std::int32_t m_failed_height = 0;
+    int m_idle_frames = 0;
     RenderPlan m_plan;
     bool m_active = false;  ///< between begin() and end(), drawing into the texture
     bool m_used = false;

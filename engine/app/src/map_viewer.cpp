@@ -814,6 +814,17 @@ float MapViewer::season_shown_progress(render::Season season) const {
     return m_app_settings.display.seasons && render::season_at(now) == season ? render::season_progress(now) : 1.0F;
 }
 
+namespace {
+
+/// The next page goes to the GPU, and its pixels go.
+annokit::core::Status upload_page(ZoomGraphics& level, bool& done) {
+    auto status = level.renderer->upload_step(level.graphics.atlas, done);
+    level.graphics.atlas.drop_pixels(level.renderer->uploaded_pages());
+    return status;
+}
+
+}  // namespace
+
 void MapViewer::adopt_preloaded_graphics() {
     // The map picture is drawn with the graphics as they are: a new season's wait until it is done, only levels not
     // there yet are taken over meanwhile.
@@ -831,7 +842,7 @@ void MapViewer::adopt_preloaded_graphics() {
             continue;
         }
         bool done = false;
-        if (auto status = incoming->renderer->upload_step(incoming->graphics.atlas, done); !status) {
+        if (auto status = upload_page(*incoming, done); !status) {
             std::fprintf(stderr, "error: %s\n", status.error().message.c_str());
             incoming.reset();  // the level keeps the colours it has
             continue;
@@ -839,13 +850,17 @@ void MapViewer::adopt_preloaded_graphics() {
         if (done) {
             std::fprintf(stderr, "%s: the season's colours in place (%zu page(s))\n",
                          zoom_name(static_cast<render::Zoom>(z)), incoming->graphics.atlas.pages().size());
-            incoming->graphics.atlas.drop_pixels();
             m_graphics[z] = std::exchange(incoming, std::nullopt);
             m_graphics[z]->renderer->follow(m_graphics[z]->graphics.atlas);
         }
         break;  // one page or one swap a frame, whatever the zoom level
     }
-    while (auto ready = m_preloader->take_ready()) {
+    // A season's level on its way comes first: two at once would take twice the memory.
+    const auto uploading = [this] {
+        return std::any_of(m_incoming.begin(), m_incoming.end(),
+                           [](const auto& incoming) { return incoming.has_value(); });
+    };
+    while (auto ready = uploading() ? std::nullopt : m_preloader->take_ready()) {
         auto& [zoom, prepared] = *ready;
         if (!prepared) {
             // Tried again (and reported) when the player switches to it; the level shown at once.
@@ -883,13 +898,14 @@ annokit::core::Status MapViewer::install_graphics(render::Zoom zoom, render::Pre
     const std::uint64_t start = annokit::platform::real_ticks_ms();
     slot.emplace(ZoomGraphics{std::move(prepared.graphics), nullptr, std::move(prepared.hit_mask)});
     slot->renderer = std::make_unique<render::SdlSpriteRenderer>(m_window->sdl_renderer());
-    if (auto status = slot->renderer->upload(slot->graphics.atlas); !status) {
-        slot.reset();
-        return status;
+    for (bool done = false; !done;) {
+        if (auto status = upload_page(*slot, done); !status) {
+            slot.reset();
+            return status;
+        }
     }
     const auto& pages = slot->graphics.atlas.pages();
     const auto indexed = std::count_if(pages.begin(), pages.end(), [](const auto& page) { return page.indexed; });
-    slot->graphics.atlas.drop_pixels();
     std::fprintf(stderr,
                  "%s: %zu sprites in %zu page(s) of %u px, %td of them indexed, figure masks %zu KB, made in %u ms, "
                  "upload %llu ms\n",
@@ -2785,6 +2801,7 @@ void MapViewer::draw_window_lights(ZoomGraphics& graphics) {
     // The lit windows, hidden where something stands before them, drawn as the map was.
     const std::uint8_t glow = render::night_glow(day_light_time());
     if (glow == 0) {
+        m_light_canvas->idle();
         return;
     }
     render::window_light_commands(m_commands, graphics.graphics.window_lights, graphics.graphics.fire_glow,
@@ -2958,7 +2975,7 @@ void MapViewer::draw_map(ZoomGraphics& graphics) {
         double oy = 0.0;
         m_camera.screen_origin(ox, oy);
         if (m_map_canvas) {
-            m_map_canvas->begin(render::RenderPlan{});  // nothing went through it this frame
+            m_map_canvas->idle();
         }
         // The night's light goes through a canvas the size of the screen, drawn the same way.
         m_map_plan = render::RenderPlan{false, 1, 0, 0, w, h, 0.0, 0.0, 1.0};

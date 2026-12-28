@@ -92,8 +92,9 @@ public:
     /// Whether two sprites have the same size and pixels (before drop_pixels).
     [[nodiscard]] bool same_picture(std::uint32_t a, std::uint32_t b) const;
 
-    /// Frees the page pixels (e.g. after uploading them to the GPU); rects and sizes stay valid.
-    void drop_pixels() noexcept;
+    /// Frees the pixels of the first `pages` pages (e.g. after uploading them to the GPU); rects and sizes stay
+    /// valid.
+    void drop_pixels(std::size_t pages = SIZE_MAX) noexcept;
 
 private:
     std::vector<AtlasRect> m_rects;

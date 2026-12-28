@@ -346,6 +346,12 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
         sources.push_back(std::make_unique<FireGlowSource>(zoom));
         pointers.push_back(sources.back().get());
     }
+    const auto cancelled = [&options] {
+        return options.cancel != nullptr && options.cancel->load(std::memory_order_relaxed);
+    };
+    if (cancelled()) {
+        return annokit::core::make_error(annokit::core::ErrorCode::Unsupported, "cancelled");
+    }
     // The terrain in the colours of the season (Open1602); what is made from it above keeps its own.
     const SpriteSource* summer = pointers.front();
     const auto flags = [count = summer->count()](const std::vector<std::pair<std::uint32_t, std::uint32_t>>& ranges) {
@@ -450,6 +456,9 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
         flowers = source.get();
         sources.push_back(std::move(source));
         pointers.push_back(sources.back().get());
+    }
+    if (cancelled()) {
+        return annokit::core::make_error(annokit::core::ErrorCode::Unsupported, "cancelled");
     }
     auto atlas = SpriteAtlas::build(
         std::span<const SpriteSource* const>(pointers), options.page_size, options.cancel,
