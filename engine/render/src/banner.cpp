@@ -20,7 +20,7 @@ const std::array<assets::Rgba, 12> BannerTable::kDefaultColours = {{
     {0, 190, 190, 255},    // teal
     {255, 110, 180, 255},  // pink
     {220, 0, 220, 255},    // magenta
-    {120, 70, 30, 255},    // brown
+    {180, 165, 255, 255},  // lavender
     {90, 90, 100, 255},    // dark grey (no black: the pirates fly a black flag)
 }};
 
@@ -88,7 +88,7 @@ void BannerTable::add_more_players() {
         {"open1602:magenta", 9},
         {"open1602:grey", 11},
         {"open1602:purple", 6},
-        {"open1602:brown", 10},
+        {"open1602:lavender", 10},
     }};
     static_assert(sim::kOriginalPlayers + kMore.size() == kDefaultColours.size());
     for (std::size_t n = sim::kOriginalPlayers; n < sim::kMaxPlayers; ++n) {

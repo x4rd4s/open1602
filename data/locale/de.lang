@@ -470,7 +470,7 @@ net.colour.pink = Rosa
 net.colour.magenta = Magenta
 net.colour.grey = Grau
 net.colour.purple = Violett
-net.colour.brown = Braun
+net.colour.lavender = Lavendel
 net.colour.number = Farbe {1}
 net.refused.version = Der Gastgeber hat eine andere Version von Open1602. Beide brauchen dieselbe: „Updates” im Hauptmenü bringt deine auf den neuesten Stand.
 net.refused.content = Der Gastgeber hat andere Spieldaten.
@@ -531,7 +531,7 @@ player.colour.pink = Rosa Spieler
 player.colour.magenta = Magentafarbener Spieler
 player.colour.green = Grüner Spieler
 player.colour.grey = Grauer Spieler
-player.colour.brown = Brauner Spieler
+player.colour.lavender = Lavendelfarbener Spieler
 
 # End screen
 end.player = Spieler {1}
@@ -1342,7 +1342,7 @@ message.won.pink = Der rosa Spieler konnte seinen Auftrag erfüllen!
 message.won.magenta = Der magentafarbene Spieler konnte seinen Auftrag erfüllen!
 message.won.grey = Der graue Spieler konnte seinen Auftrag erfüllen!
 message.won.purple = Der violette Spieler konnte seinen Auftrag erfüllen!
-message.won.brown = Der braune Spieler konnte seinen Auftrag erfüllen!
+message.won.lavender = Der lavendelfarbene Spieler konnte seinen Auftrag erfüllen!
 message.rival_war = Krieg: {1} gegen {2}
 message.rival_peace = Frieden: {1} und {2}
 message.alliance_offered = {1} bietet Euch ein Bündnis an

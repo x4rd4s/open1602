@@ -17,7 +17,7 @@ constexpr std::array<const char*, sim::kOriginalPlayers> kColourNames = {"player
 // In the order of render::BannerTable::add_more_players.
 constexpr std::array<const char*, 8> kMoreColourNames = {
     "player.colour.orange",  "player.colour.green", "player.colour.teal",   "player.colour.pink",
-    "player.colour.magenta", "player.colour.grey",  "player.colour.purple", "player.colour.brown"};
+    "player.colour.magenta", "player.colour.grey",  "player.colour.purple", "player.colour.lavender"};
 
 /// The name of the further player `more` (0 = the fifth): its colour for the eight colours with a
 /// name, else "Player N" (a higher sim::kMaxPlayers, render::BannerTable::generated_colour).
@@ -31,7 +31,7 @@ std::string more_player_name(std::size_t more) {
 constexpr std::array<const char*, 12> kLobbyColours = {"net.colour.red",   "net.colour.blue",   "net.colour.yellow",
                                                        "net.colour.white", "net.colour.orange", "net.colour.green",
                                                        "net.colour.teal",  "net.colour.pink",   "net.colour.magenta",
-                                                       "net.colour.grey",  "net.colour.purple", "net.colour.brown"};
+                                                       "net.colour.grey",  "net.colour.purple", "net.colour.lavender"};
 
 }  // namespace
 

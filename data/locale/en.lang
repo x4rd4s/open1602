@@ -497,7 +497,7 @@ net.colour.pink = Pink
 net.colour.magenta = Magenta
 net.colour.grey = Grey
 net.colour.purple = Purple
-net.colour.brown = Brown
+net.colour.lavender = Lavender
 net.colour.number = Colour {1}
 net.refused.version = The host has another version of Open1602. Both need the same one: “Updates” in the main menu brings yours up to date.
 net.refused.content = The host has other game data.
@@ -554,7 +554,7 @@ player.colour.pink = Pink player
 player.colour.magenta = Magenta player
 player.colour.green = Green player
 player.colour.grey = Grey player
-player.colour.brown = Brown player
+player.colour.lavender = Lavender player
 
 # End screen (ENDE.GAD shows the original's own texts; these are Open1602's additions)
 # {1}: the number of the player's slot, for a player without a name
@@ -1410,7 +1410,7 @@ message.won.pink = The pink player has fulfilled their task!
 message.won.magenta = The magenta player has fulfilled their task!
 message.won.grey = The grey player has fulfilled their task!
 message.won.purple = The purple player has fulfilled their task!
-message.won.brown = The brown player has fulfilled their task!
+message.won.lavender = The lavender player has fulfilled their task!
 message.rival_war = War: {1} against {2}
 message.rival_peace = Peace: {1} and {2}
 message.alliance_offered = {1} offers you an alliance
