@@ -109,6 +109,8 @@ private:
     [[nodiscard]] std::vector<SpeechRow> speech_rows() const;
     /// The row that place `id - first` of the list shows, nothing if `id` is none of its places.
     [[nodiscard]] std::optional<SpeechRow> speech_row(std::int32_t id, std::int32_t first) const;
+    /// Whether a row is a kind with messages to switch one by one.
+    [[nodiscard]] static bool opens(const SpeechRow& row);
     /// Opens a kind, or closes it, and scrolls so that as much of it as fits is seen.
     void open_kind(std::uint8_t kind);
     std::string text(std::string_view section, std::size_t line) const;

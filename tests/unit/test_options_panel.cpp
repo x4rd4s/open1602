@@ -476,9 +476,12 @@ TEST_CASE("options panel: a kind of voice messages opens in place and switches t
     o.panel.opened();
     o.panel.refresh(model);
     click(47013);
-    CHECK(!shown(66121));  // everything fits: no arrows
-    CHECK(shown(66103));   // the other players open
-    CHECK(!shown(66104));  // trade has one message only
+    CHECK(!shown(66121));          // everything fits: no arrows
+    CHECK(shown(66103));           // the other players open
+    CHECK(!click(66104).empty());  // trade has one message only: its name switches it
+    CHECK(!a.speech[4]);
+    click(66104);
+    CHECK(a.speech[4]);
 
     // The other players: six lines below them. The list moves up a row, so that all six are seen.
     const std::int32_t before = (*o.panel.panel().position(66023))[0];
@@ -519,10 +522,13 @@ TEST_CASE("options panel: a kind of voice messages opens in place and switches t
     CHECK(shown(66104));  // diplomacy, three rows higher
     click(66025);
     CHECK(audio::line_muted(a, 0x4D));
+    click(66105);  // the line's name switches it too
+    CHECK(!audio::line_muted(a, 0x4D));
 
     // All voice messages off: the lines take no clicks either.
     click(66004);
     CHECK(!shown(66025));
+    CHECK(!shown(66105));
 }
 
 TEST_CASE("options panel: a held volume slider is heard at once and saved once when let go") {

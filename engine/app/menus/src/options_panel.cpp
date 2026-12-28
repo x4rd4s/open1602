@@ -85,14 +85,15 @@ constexpr std::size_t kSpeechRows = audio::kMessageKinds - 1;
 static_assert(audio::kSpeechRoutes == kSpeechRows, "the trade routes are the last row");
 /// Open1602: a kind opens in place and shows its messages one by one (audio::kSpeechLines); the
 /// list scrolls with the arrows of MUSIK.GAD beside the two switches at the foot of the page.
-constexpr std::int32_t kSpeechOpen = 66101;  ///< + row: the kind's name and the mark behind it
+constexpr std::int32_t kSpeechOpen = 66101;  ///< + row: its name, and the mark behind a kind that opens
 constexpr std::int32_t kSpeechHalf = 66111;  ///< + row: the lamp's left half, some lines are off
 constexpr std::int32_t kSpeechDown = 66121;
 constexpr std::int32_t kSpeechUp = 66122;
 constexpr std::int32_t kSpeechArrowsY = 718;
 constexpr std::int32_t kSpeechIndent = 18;    ///< the lines stand right of their kind
+constexpr std::int32_t kSpeechEdge = 5;       ///< a name ends before the frame
 constexpr std::int32_t kSpeechMarkRoom = 24;  ///< for the mark at a row's right end
-constexpr std::int32_t kLampHalf = 8;         ///< columns of the lamp's 17
+constexpr std::int32_t kLampHalf = 9;         ///< columns of the lamp's 17
 constexpr std::int32_t kSpeechPitch = 25;     ///< ANNO.GAD's rows
 /// The page has room for an eighth row only in the stone around the two headings: the voice
 /// heading moves up 4, the voice box 12 (it is a picture of twelve rows,
@@ -237,11 +238,6 @@ assets::GadgetLayout with_speech_list(assets::GadgetLayout anno, const assets::G
     }
     add_list_arrows(anno, musik, kSpeechDown, kSpeechUp, kSpeechArrowsY);
     return anno;
-}
-
-/// Whether a kind has messages to switch one by one.
-bool has_lines(std::uint8_t kind) {
-    return std::ranges::any_of(audio::kSpeechLines, [kind](const audio::SpeechLine& l) { return l.kind == kind; });
 }
 
 bool track_enabled(const audio::AudioSettings& a, const std::string& title) {
@@ -487,6 +483,11 @@ std::vector<OptionsPanel::SpeechRow> OptionsPanel::speech_rows() const {
     return rows;
 }
 
+bool OptionsPanel::opens(const SpeechRow& row) {
+    return !row.line &&
+           std::ranges::any_of(audio::kSpeechLines, [&row](const audio::SpeechLine& l) { return l.kind == row.kind; });
+}
+
 std::optional<OptionsPanel::SpeechRow> OptionsPanel::speech_row(std::int32_t id, std::int32_t first) const {
     if (id < first || id >= first + static_cast<std::int32_t>(kSpeechRows)) {
         return std::nullopt;
@@ -518,7 +519,7 @@ void OptionsPanel::refresh_anno(const OptionsModel& model) {
         const audio::SpeechState state = !row.line                      ? audio::speech_state(a, row.kind)
                                          : audio::line_on(a, *row.line) ? audio::SpeechState::On
                                                                         : audio::SpeechState::Off;
-        const bool opens = !row.line && has_lines(row.kind);
+        const bool opening = opens(row);
         // The texts are set here: the language may change after the panel was made.
         m_anno.set_text(kSpeechLabel + k,
                         row.line ? ui::tr("options.speech.line." + std::string(audio::kSpeechLines[*row.line].name))
@@ -526,7 +527,9 @@ void OptionsPanel::refresh_anno(const OptionsModel& model) {
                                                            : text("SPEECHKIND", row.kind - 1U));
         m_anno.set_selected(kSpeechBox + k, state == audio::SpeechState::On);
         m_anno.set_visible(kSpeechHalf + k, state == audio::SpeechState::Partly);
-        m_anno.set_visible(kSpeechOpen + k, opens);
+        // A name without a mark switches its row like the lamp.
+        m_anno.set_hidden(kSpeechOpen + k, !opening);
+        m_anno.set_no_select(kSpeechOpen + k, !opening && !a.speech[0]);
         const char* mark = row.kind == m_speech_open ? "open1602:speech_open" : "open1602:speech_closed";
         if (const auto icon = ui::package_icon_sprite(mark)) {
             m_anno.set_graphic(kSpeechOpen + k, *icon, 0);
@@ -543,7 +546,7 @@ void OptionsPanel::refresh_anno(const OptionsModel& model) {
         }
         m_speech_indent[r] = indent;
         if (const assets::Gadget* label = m_anno.layout().find(kSpeechLabel + k)) {
-            m_anno.set_fit(kSpeechLabel + k, true, label->size[0] - indent - (opens ? kSpeechMarkRoom : 0));
+            m_anno.set_fit(kSpeechLabel + k, true, label->size[0] - indent - (opening ? kSpeechMarkRoom : kSpeechEdge));
         }
     }
     const bool scrolls = rows.size() > kSpeechRows;
@@ -684,15 +687,15 @@ std::vector<OptionsEvent> OptionsPanel::mouse(std::int32_t x, std::int32_t y, bo
                 if (e.id == kSpeechSwitch) {
                     a.speech[0] = !a.speech[0];
                     audio_changed();
-                } else if (const auto row = speech_row(e.id, kSpeechBox); row && a.speech[0]) {
+                } else if (const auto name = speech_row(e.id, kSpeechOpen); name && opens(*name)) {
+                    open_kind(name->kind);
+                } else if (const auto row = name ? name : speech_row(e.id, kSpeechBox); row && a.speech[0]) {
                     if (row->line) {
                         audio::toggle_line(a, *row->line);
                     } else {
                         audio::toggle_kind(a, row->kind);
                     }
                     audio_changed();
-                } else if (const auto opened = speech_row(e.id, kSpeechOpen)) {
-                    open_kind(opened->kind);
                 } else if (e.id == kSpeechUp || e.id == kSpeechDown) {
                     wheel(e.id == kSpeechUp ? 1 : -1, model);
                 } else if (e.id == kVideoSwitch) {
@@ -814,13 +817,13 @@ std::optional<std::string> OptionsPanel::help(const std::vector<std::string>& le
         case Page::Anno:
             if (*id == kSpeechSwitch) {
                 line = a.speech[0] ? 236 : 237;
-            } else if (const auto row = speech_row(*id, kSpeechBox)) {
+            } else if (const auto name = speech_row(*id, kSpeechOpen); name && opens(*name)) {
+                return ui::tr(name->kind == m_speech_open ? "options.speech.close" : "options.speech.open");
+            } else if (const auto row = name ? name : speech_row(*id, kSpeechBox)) {
                 if (row->line) {
                     return ui::tr(audio::line_on(a, *row->line) ? "options.speech.line_off" : "options.speech.line_on");
                 }
                 line = audio::speech_state(a, row->kind) == audio::SpeechState::On ? 234 : 235;
-            } else if (const auto name = speech_row(*id, kSpeechOpen)) {
-                return ui::tr(name->kind == m_speech_open ? "options.speech.close" : "options.speech.open");
             } else if (*id == kSpeechUp || *id == kSpeechDown) {
                 return ui::tr("options.speech.scroll");
             } else if (*id == kVideoSwitch) {
