@@ -49,12 +49,13 @@ constexpr std::size_t kKeptSearches = 16;
 constexpr std::uint32_t kMaxAnswersPerSource = 2;
 constexpr std::uint32_t kMaxPublicAnswers = 16;
 
-/// An IPv4 address of this computer or the local network: loopback, private, link-local.
+/// An IPv4 address of this computer or a private network: loopback, private, link-local, and the
+/// range of networks such as Tailscale's (100.64.0.0/10).
 bool is_local(const ENetAddress& address) {
     std::array<std::uint8_t, 4> ip{};
     std::memcpy(ip.data(), &address.host, ip.size());  // network order: the first byte first
     return ip[0] == 127 || ip[0] == 10 || (ip[0] == 172 && (ip[1] & 0xF0) == 16) || (ip[0] == 192 && ip[1] == 168) ||
-           (ip[0] == 169 && ip[1] == 254);
+           (ip[0] == 169 && ip[1] == 254) || (ip[0] == 100 && (ip[1] & 0xC0) == 64);
 }
 
 bool starts_with(std::span<const std::uint8_t> bytes, const std::array<std::uint8_t, 6>& magic) {
@@ -116,10 +117,18 @@ LocalNetworks local_networks([[maybe_unused]] ENetSocket socket) {
         }
     };
 #ifdef _WIN32
-    std::array<INTERFACE_INFO, 32> list{};
+    // Virtual machines and VPNs bring adapters by the dozen: more room until all fit.
+    std::vector<INTERFACE_INFO> list(32);
     DWORD bytes = 0;
-    if (WSAIoctl(socket, SIO_GET_INTERFACE_LIST, nullptr, 0, list.data(), sizeof(list), &bytes, nullptr, nullptr) ==
-        0) {
+    int result = SOCKET_ERROR;
+    for (; list.size() <= 1024; list.resize(list.size() * 2)) {
+        result = WSAIoctl(socket, SIO_GET_INTERFACE_LIST, nullptr, 0, list.data(),
+                          static_cast<DWORD>(list.size() * sizeof(INTERFACE_INFO)), &bytes, nullptr, nullptr);
+        if (result == 0 || WSAGetLastError() != WSAEFAULT) {
+            break;
+        }
+    }
+    if (result == 0) {
         for (std::size_t i = 0; i < bytes / sizeof(INTERFACE_INFO); ++i) {
             const INTERFACE_INFO& f = list[i];
             if ((f.iiFlags & IFF_UP) != 0 && (f.iiFlags & IFF_LOOPBACK) == 0 &&
@@ -258,8 +267,9 @@ public:
             to.port = m_port;
             send_to(m_socket.get(), to, bytes);
         }
-        for (const std::string& name : addresses) {
-            if (const auto to = resolve(name)) {
+        for (const std::string& address : addresses) {
+            // "name:port" says where the game runs; searches are answered on a port of their own.
+            if (const auto to = resolve(address.substr(0, address.rfind(':')))) {
                 send_to(m_socket.get(), *to, bytes);
             }
         }
@@ -380,6 +390,11 @@ private:
 };
 
 }  // namespace
+
+bool local_address(const std::string& ipv4) {
+    ENetAddress address{};
+    return enet_address_set_host_ip(&address, ipv4.c_str()) == 0 && is_local(address);
+}
 
 GameInfo game_info(const Lobby& lobby, const std::vector<Member>& roster, std::uint16_t port) {
     GameInfo info;

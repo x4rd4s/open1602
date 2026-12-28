@@ -23,6 +23,10 @@ namespace o1602::net {
 /// The port hosts answer searches on (the game itself runs on kDefaultPort or another).
 inline constexpr std::uint16_t kDiscoveryPort = 16021;
 
+/// Whether an IPv4 address is this computer's or a private network's, which computers elsewhere
+/// cannot reach; false for anything else.
+[[nodiscard]] bool local_address(const std::string& ipv4);
+
 /// What a host tells a computer that looks for games.
 struct GameInfo {
     std::uint16_t protocol = kProtocolVersion;  ///< another version cannot join

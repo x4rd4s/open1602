@@ -751,7 +751,15 @@ annokit::core::Status MapViewer::host_lobby(const HostSetup& setup) {
             open = std::find_if(lobby.seats.begin(), lobby.seats.end(),
                                 [](const net::LobbySeat& s) { return s.kind == net::LobbySeat::Kind::Open; });
         }
-        seat = static_cast<sim::PlayerId>(open != lobby.seats.end() ? open - lobby.seats.begin() : 0);
+        if (open == lobby.seats.end()) {
+            // All are computers: in place of the first of them, never of the pirates or the natives.
+            open = std::find_if(lobby.seats.begin(), lobby.seats.end(),
+                                [](const net::LobbySeat& s) { return s.kind == net::LobbySeat::Kind::Computer; });
+        }
+        if (open == lobby.seats.end()) {
+            return annokit::core::make_error(annokit::core::ErrorCode::Unsupported, "the game has no player slots");
+        }
+        seat = static_cast<sim::PlayerId>(open - lobby.seats.begin());
     }
     net::SessionConfig config;
     config.pack_wait_ms = kPackWaitMs;
@@ -933,8 +941,6 @@ annokit::core::Status MapViewer::join_game(const std::string& address, std::uint
     if (!transport) {
         return transport.error();
     }
-    // For when the connection breaks: asking for the name again could take seconds then.
-    const std::string resolved = transport.value()->address(0);
     m_host_address = address;
     m_host_port = port;
     // The host joined by address comes first in the search next time.
@@ -976,11 +982,10 @@ annokit::core::Status MapViewer::join_game(const std::string& address, std::uint
     client->load_in_background([this](std::vector<std::uint8_t> save) { return prepare_host_game(std::move(save)); });
     // A broken connection: back to this host first; only if it cannot be reached, on to the
     // successor (MS-2).
-    client->reconnect_with(
-        [address = resolved.empty() ? address : resolved, port]() -> std::unique_ptr<annokit::net::Transport> {
-            auto again = annokit::net::enet_connect(address, port);
-            return again ? std::move(again).value() : nullptr;
-        });
+    client->reconnect_with([address, port]() -> std::unique_ptr<annokit::net::Transport> {
+        auto again = annokit::net::enet_connect(address, port);
+        return again ? std::move(again).value() : nullptr;
+    });
     // Packages the host sends, which the person agreed to: into the cache, before the game that uses
     // them is loaded.
     client->keep_packages_with(

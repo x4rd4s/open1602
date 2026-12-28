@@ -125,7 +125,10 @@ void ClientSession::update(std::uint32_t real_ms, const sim::Simulation::BeforeT
     if (m_connect && !m_welcomed) {
         // Following a successor that may not host yet: connect again until it takes this computer in.
         m_migration_ms += real_ms;
-        if (m_migration_ms >= (m_reconnecting ? m_config.reconnect_ms : m_config.migration_ms)) {
+        // The successor tries twice as long: with only its own link broken it would else host a second
+        // game beside the one the others go on with. They wait for it (migration_ms).
+        const std::uint32_t reconnect_ms = m_config.reconnect_ms * (m_successor == m_seat ? 2 : 1);
+        if (m_migration_ms >= (m_reconnecting ? reconnect_ms : m_config.migration_ms)) {
             m_transport.reset();
             if (m_reconnecting) {
                 // The host cannot be reached again: gone, as if it had left (it may still run, but

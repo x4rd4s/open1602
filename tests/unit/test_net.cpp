@@ -204,6 +204,27 @@ struct Host {
     }
 };
 
+/// A host's end whose computers have the addresses given, in the order they connect.
+class Addressed final : public annokit::net::Transport {
+public:
+    Addressed(std::unique_ptr<annokit::net::Transport> real, std::vector<std::string> addresses)
+        : m_real(std::move(real)), m_addresses(std::move(addresses)) {}
+    void poll(std::vector<annokit::net::TransportEvent>& events) override { m_real->poll(events); }
+    void send(annokit::net::LinkId link, std::span<const std::uint8_t> message) override {
+        m_real->send(link, message);
+    }
+    void flush() override { m_real->flush(); }
+    void disconnect(annokit::net::LinkId link) override { m_real->disconnect(link); }
+    [[nodiscard]] std::uint32_t round_trip_ms(annokit::net::LinkId link) const override {
+        return m_real->round_trip_ms(link);
+    }
+    [[nodiscard]] std::string address(annokit::net::LinkId link) const override { return m_addresses.at(link - 1); }
+
+private:
+    std::unique_ptr<annokit::net::Transport> m_real;
+    std::vector<std::string> m_addresses;
+};
+
 /// Time passes for the network and every computer.
 void step(annokit::net::LoopbackNetwork& network, Host& host, const std::vector<Computer*>& computers,
           std::uint32_t ms = kStepMs) {
@@ -1789,7 +1810,7 @@ TEST_CASE("net: a host is found by its address over real UDP") {
     REQUIRE(browser.ok());
     for (int i = 0; i < 200 && browser.value()->games().empty(); ++i) {
         if (i % 50 == 0) {
-            browser.value()->search({"127.0.0.1"});
+            browser.value()->search({"127.0.0.1:46032"});  // as remembered: where the game ran
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
         beacon.value()->update();
@@ -1937,6 +1958,53 @@ TEST_CASE("net: the host names the playing computer with the lowest slot its suc
     CHECK(!b.session->hosts_next());
     CHECK(b.session->can_migrate());
     CHECK(w.session->can_migrate());  // a spectator follows too
+}
+
+TEST_CASE("net: with players from the internet the successor is one they can reach") {
+    annokit::net::LoopbackNetwork network(10, 0);
+    Host host(network);
+    host.session.reset();  // it listens
+    host.session = std::make_unique<net::HostSession>(
+        std::make_unique<Addressed>(network.listen(), std::vector<std::string>{"192.168.1.7", "84.10.20.30"}),
+        *host.game.simulation, buildings(), 0, "Gastgeber", kContent);
+    Computer a(network, "Anna");
+    run_for(network, host, {&a}, 1500);
+    CHECK(host.session->successor_address() == "192.168.1.7");
+    Computer b(network, "Bernd");
+    run_for(network, host, {&a, &b}, 1500);
+    REQUIRE(b.session->playing());
+    CHECK(host.session->successor() == b.session->local_seat());
+    CHECK(host.session->successor_address() == "84.10.20.30");
+    CHECK(net::local_address("100.100.1.2"));
+    CHECK(!net::local_address("100.128.1.2"));
+    CHECK(!net::local_address("a.name"));
+}
+
+TEST_CASE("net: someone sent away does not keep others behind the same router from their slots") {
+    annokit::net::LoopbackNetwork network(10, 0);
+    Host host(network);
+    host.session.reset();  // it listens
+    host.session = std::make_unique<net::HostSession>(
+        std::make_unique<Addressed>(network.listen(), std::vector<std::string>(8, "84.10.20.30")),
+        *host.game.simulation, buildings(), 0, "Gastgeber", kContent);
+    Computer a(network, "Anna", Computer::Person{11});
+    auto b = std::make_unique<Computer>(network, "Bernd", Computer::Person{12});
+    run_for(network, host, {&a, b.get()}, 2000);
+    REQUIRE(b->session->playing());
+    const net::Seat bernd = b->session->local_seat();
+    const net::Seat anna = a.session->local_seat();
+    b.reset();
+    run_for(network, host, {&a}, 500);
+    host.session->kick(anna);
+    run_for(network, host, {&a}, 500);
+    REQUIRE(a.session->ended());
+    // Another program of Bernd's: without his token, known by his player ID.
+    Computer back(network, "Bernd", Computer::Person{12});
+    Computer again(network, "Anna", Computer::Person{11});
+    run_for(network, host, {&back, &again}, 2000);
+    CHECK(back.session->playing());
+    CHECK(back.session->local_seat() == bernd);
+    CHECK(again.session->ended());
 }
 
 TEST_CASE("net: the host leaves; its successor hosts on, the others follow, all games stay the same") {
@@ -2221,6 +2289,11 @@ TEST_CASE("net: rectangles over a whole island take frames, not one long frame (
     REQUIRE(a.session->playing());
     CHECK(net::command_work(*host.game.world, sim::DemolishOrder{1, 0, {-5, -5}, {500, 500}}) == kSide * kSide);
     CHECK(net::command_work(*host.game.world, sim::DemolishOrder{1, 7, {0, 0}, {500, 500}}) == 1);
+    sim::BlueprintOrder plans;
+    plans.items.resize(100);
+    sim::BuildOrder build;
+    build.items.resize(100);
+    CHECK(net::command_work(*host.game.world, plans) == net::command_work(*host.game.world, build));
     (void)host.game.simulation->take_command_results();
 
     for (int i = 0; i < 256; ++i) {
@@ -2487,7 +2560,14 @@ TEST_CASE("net: a host that vanishes without a word: after trying it again, the 
         b.update(kStepMs);
     }
     CHECK(!a.session->ended());  // still trying the host
-    for (std::uint32_t t = 0; t < 2000; t += kStepMs) {
+    for (std::uint32_t t = 0; t < 1000; t += kStepMs) {
+        network.advance(kStepMs);
+        a.update(kStepMs);
+        b.update(kStepMs);
+    }
+    CHECK(b.session->ended());
+    CHECK(!a.session->ended());  // the successor tries longer before there is a second host
+    for (std::uint32_t t = 0; t < 1500; t += kStepMs) {
         network.advance(kStepMs);
         a.update(kStepMs);
         b.update(kStepMs);

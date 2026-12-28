@@ -241,6 +241,15 @@ TEST_CASE("graphics: a table that is wrong is passed over with a warning") {
                                 "[f]\nimage = \"tower.png\"\nwidth = 2000\nheight = 32\nframes = 2\n",
                                 warnings);
     CHECK(images.empty());
+    // A smaller image needs only the sprites used, not all cells of the large one.
+    std::vector<assets::PackageImage> trimmed;
+    std::vector<std::string> none;
+    assets::apply_graphics_file(trimmed, "lights", folder,
+                                "[d]\nimage = \"tower.png\"\nimage_medium = \"small.png\"\nwidth = 64\nheight = 32\n"
+                                "count = 1\n",
+                                none);
+    CHECK(none.empty());
+    CHECK(trimmed.size() == 1);
     REQUIRE(warnings.size() == 8);
     CHECK(warnings[0] ==
           "lights/graphics.toml line 1: [Tower]: an image's name holds only lower case letters, digits and '_'");

@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "o1602/assets/game_content.hpp"
+#include "o1602/net/lan.hpp"
 #include "o1602/net/session.hpp"
 #include "o1602/sim/command_io.hpp"
 #include "o1602/sim/save_game.hpp"
@@ -421,7 +422,9 @@ void HostSession::update(std::uint32_t real_ms, const sim::Simulation::BeforeTic
         }
     }
     m_lobby_wait_ms -= std::min(m_lobby_wait_ms, real_ms);
-    if (m_lobby_changed && m_lobby_wait_ms == 0) {
+    // Before a game goes out everyone knows the lobby it belongs to, whatever the wait.
+    const bool game_next = std::any_of(m_peers.begin(), m_peers.end(), [](const auto& p) { return p->game_due; });
+    if (m_lobby_changed && (m_lobby_wait_ms == 0 || game_next)) {
         m_lobby_changed = false;
         m_lobby_wait_ms = kLobbyEveryMs;
         broadcast(m_lobby);
@@ -562,17 +565,17 @@ void HostSession::hello(Peer& peer, const Hello& m) {
             m_standby_changed = true;
         }
     }
-    if (seat == sim::kNoPlayer && !peer.address.empty() &&
-        std::find(m_banned.begin(), m_banned.end(), peer.address) != m_banned.end()) {
-        // A computer sent away in this session does not come straight back (MS-12); others from the
-        // same address still return to their slots with their tokens.
-        drop(peer, RefuseReason::Kicked);
-        return;
-    }
     peer.owner = player_verifier(m.player);
     // A person kicked in this session has no claim to their slot any more.
     const std::uint64_t claim =
         std::find(m_kicked.begin(), m_kicked.end(), peer.owner) != m_kicked.end() ? 0 : peer.owner;
+    if (seat == sim::kNoPlayer && seat_of_owner(claim) == sim::kNoPlayer && !peer.address.empty() &&
+        std::find(m_banned.begin(), m_banned.end(), peer.address) != m_banned.end()) {
+        // A computer sent away in this session does not come straight back (MS-12); others from the
+        // same address (behind one router) still return to the slots they played.
+        drop(peer, RefuseReason::Kicked);
+        return;
+    }
     // Asked only to watch: no slot, if the game lets computers watch.
     const bool watch = m.watch && m_config.spectators && seat == sim::kNoPlayer;
     if (seat == sim::kNoPlayer && !watch) {
@@ -1128,7 +1131,9 @@ void HostSession::update_lead(std::uint32_t real_ms) {
         m_lead = lead;
         m_lead_ms = 0;
     } else if (m_lead_ms += real_ms; m_lead_ms >= kLeadShrinkMs) {
-        --m_lead;  // slowly: a short good spell must not empty the computers' buffers
+        // Slowly: a short good spell must not empty the computers' buffers. Far too long (the game was
+        // fast a moment ago) it shrinks faster.
+        m_lead = static_cast<std::uint16_t>(m_lead - std::max(1, (m_lead - lead) / 4));
         m_lead_ms = 0;
     }
 }
@@ -1387,13 +1392,22 @@ void HostSession::refresh_roster() {
     }
     // The successor: of the computers that play a slot and run the game, the one with the lowest
     // slot, so that it does not change while the same computers play.
+    // A computer in the host's own network has an address there that one from the internet cannot
+    // reach; so where both play, one from the internet is taken.
     m_successor = sim::kNoPlayer;
     m_successor_address.clear();
+    bool successor_local = true;
     for (const auto& p : m_peers) {
-        if (!p->gone && p->welcomed && p->seat != sim::kNoPlayer && p->seat < m_successor &&
-            p->state == Peer::State::Playing && !p->lagging && !p->packing && !p->address.empty()) {
+        if (p->gone || !p->welcomed || p->seat == sim::kNoPlayer || p->state != Peer::State::Playing || p->lagging ||
+            p->packing || p->address.empty()) {
+            continue;
+        }
+        const bool local = local_address(p->address);
+        if (m_successor == sim::kNoPlayer || (successor_local && !local) ||
+            (successor_local == local && p->seat < m_successor)) {
             m_successor = p->seat;
             m_successor_address = p->address;
+            successor_local = local;
         }
     }
     m_standby_changed = true;

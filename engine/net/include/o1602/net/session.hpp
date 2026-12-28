@@ -137,7 +137,7 @@ struct SessionConfig {
     std::uint32_t migration_ms = 30'000;
     /// (After a broken connection, not a host that left on purpose) How long a computer tries to get
     /// back into its host's game, with its token, before it takes the host for gone and moves on to
-    /// the successor (MS-2). Needs ClientSession::reconnect_with().
+    /// the successor (MS-2); the successor itself tries twice as long. Needs ClientSession::reconnect_with().
     std::uint32_t reconnect_ms = 10'000;
     /// (Host) The bytes of packages it sends at most to a computer that lacks them and asks for them
     /// (HostSession::share_packages); a computer that lacks more is refused as without sharing.
