@@ -485,6 +485,23 @@ inline constexpr std::uint32_t kQuarry = 22407;
 inline constexpr std::uint32_t kWall = 22501;
 inline constexpr std::uint32_t kBakery = 20503;  ///< IDHANDW+2
 inline constexpr std::uint32_t kForester = 22001;
+inline constexpr std::uint32_t kTailor = 20505;
+inline constexpr std::uint32_t kWaterMill = 20509;
+inline constexpr std::uint32_t kButcher = 20511;
+inline constexpr std::uint32_t kStonemason = 20513;
+inline constexpr std::uint32_t kToolmaker = 20515;
+inline constexpr std::uint32_t kRumDistillery = 20519;
+inline constexpr std::uint32_t kOreSmelter = 20521;
+inline constexpr std::uint32_t kCannonFoundry = 20527;
+inline constexpr std::uint32_t kMusketMaker = 20529;
+inline constexpr std::uint32_t kGrainFarm = 21503;
+inline constexpr std::uint32_t kCattleFarm = 21513;
+/// The first of the houses of each level of inhabitants; the others of the level follow.
+inline constexpr std::uint32_t kPioneerHouses = 20601;
+inline constexpr std::uint32_t kSettlerHouses = 20621;
+inline constexpr std::uint32_t kCitizenHouses = 20631;
+inline constexpr std::uint32_t kMerchantHouses = 20641;
+inline constexpr std::uint32_t kAristocratHouses = 20651;
 /// The northern forest's first kind, growing: its 11 kinds follow, each growing, then grown.
 inline constexpr std::uint32_t kNorthForestFirst = 21303;
 inline constexpr std::uint32_t kNorthForestKinds = 11;

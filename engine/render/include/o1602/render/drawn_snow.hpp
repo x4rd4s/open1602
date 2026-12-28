@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Winter snow drawn by hand (Open1602) on the buildings of the natives and the pirates: their clay,
-// thatch and planks share the colours of their walls, so the snow of the other buildings, found by
-// the colours of their roofs (snow_on_roofs), would miss their roofs or run down their walls.
+// Winter snow drawn by hand (Open1602) on the buildings whose walls share the colours of their roofs:
+// the natives' and the pirates' (clay, thatch, planks) and many of the players' (slate, shingles,
+// plaster in the shade). The snow of the others, found by the colours of their roofs (snow_on_roofs),
+// would miss these roofs or run down the walls.
 #pragma once
 
 #include <algorithm>

@@ -95,7 +95,8 @@ enum class LeafTone : std::uint8_t { Green, Golden, Red, Brown, Yellow };
 [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> road_sprites(const assets::BuildingTable& buildings);
 
 /// The walls', palisades', gates', towers' and bridges' sprites, in ranges like nature_sprites: the
-/// faces of their stakes and planks share the colours of shingles, so snow lies only on their tops.
+/// faces of their stakes and planks share the colours of shingles, so snow lies only on their tops. The
+/// ruins' too, which have no roofs left.
 [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> wall_sprites(const assets::BuildingTable& buildings);
 
 /// A sprite of a building of several tiles and the tile it lies on, counted from the building's
@@ -129,8 +130,10 @@ struct BuildingPicture {
 /// a thin cap only, so the wall of a gable stays bare. Its
 /// edges are soft. The ground at the sprite's foot (a building's plate, a road) is left to the
 /// grass's snow: the bottom rows of the sprite, or the pixels `foot` marks (one byte each, not 0:
-/// the foot) for a picture made of several sprites. With `tops_only` (walls, wall_sprites) wood
-/// takes snow only on its very tops.
+/// the foot) for a picture made of several sprites. Where red tiles or green copper (bare, as ever)
+/// make up a fair share of the building they are its roofs, and the other colours stay bare as its
+/// walls and columns. With `tops_only` (wall_sprites) wood, slate and blue take snow only on their
+/// very tops.
 void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint32_t height, std::uint32_t zoom,
                    bool tops_only = false, std::span<const std::uint8_t> foot = {});
 
