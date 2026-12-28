@@ -126,6 +126,8 @@ public:
     struct Restart {
         std::filesystem::path program;
         std::vector<std::string> arguments;
+        /// The option of this start that is not given again: the player just chose otherwise.
+        std::string_view without;
     };
     [[nodiscard]] const std::optional<Restart>& restart() const noexcept { return m_restart; }
 
@@ -380,7 +382,7 @@ private:
     /// The answer to a question of these rows; false if no such question was asked.
     bool answer_installation_question(std::int32_t step);
     /// Ends this run and starts the program again, as `why` says in the log.
-    void restart_program(const char* why);
+    void restart_program(const char* why, std::string_view without = {});
     /// The end screen of a decided game, when it is due (EventPresenter::end_screen_due). Called
     /// every frame the game runs.
     void check_end_screen(std::uint64_t now);

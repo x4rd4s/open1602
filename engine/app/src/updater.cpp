@@ -85,7 +85,7 @@ UpdateTarget locate_update_target(const fs::path& executable) {
             target.package_folder = "Open1602.app";  // as the package holds it, whatever the copy is named
             // A new process of the app through Launch Services, as a double click starts it.
             target.restart_program = "/usr/bin/open";
-            target.restart_arguments = {"-n", annokit::core::path_to_utf8(c.root)};
+            target.restart_arguments = {"-n", annokit::core::path_to_utf8(c.root), "--args"};
         } else {
             target.installation.work = c.root / ".update";
         }
@@ -170,11 +170,16 @@ void Updater::cancel() {
     m_cancel = true;
 }
 
-std::optional<std::string> Updater::previous_version() const {
+std::optional<std::string> Updater::previous_version() {
     if (m_config.target.kind != UpdateTarget::Kind::Package) {
         return std::nullopt;
     }
-    return annokit::update::previous_version(m_config.target.installation);
+    const Phase phase = status().phase;
+    if (m_previous_read_in != phase) {
+        m_previous = annokit::update::previous_version(m_config.target.installation);
+        m_previous_read_in = phase;
+    }
+    return m_previous;
 }
 
 annokit::core::Status Updater::restore_previous() {
@@ -185,6 +190,7 @@ annokit::core::Status Updater::restore_previous() {
         return annokit::core::make_error(ErrorCode::Unsupported, "update: this copy does not update itself");
     }
     auto status = annokit::update::restore_previous(m_config.target.installation);
+    m_previous_read_in.reset();
     if (status) {
         finish(Phase::Installed);
     }
@@ -259,7 +265,8 @@ void Updater::run(bool install) {
             return;
         }
         const auto current = annokit::update::parse_version(m_config.current);
-        const bool newer = !current || manifest->version > *current;
+        // A version of its own ("0.6.0-dev") may be newer than the release: nothing is offered.
+        const bool newer = current && manifest->version > *current;
         std::fprintf(stderr, "update: the latest release is %s, this is %s\n",
                      annokit::update::to_string(manifest->version).c_str(), m_config.current.c_str());
         set([&](Status& s) {
@@ -315,8 +322,11 @@ void Updater::run(bool install) {
         finish(Phase::Failed, Problem::Damaged);
         return;
     }
-    const std::string name = package->url.substr(package->url.find_last_of('/') + 1);
+    // The file's name says how it is packed; a "?..." after it does not belong to it.
+    std::string name = package->url.substr(0, package->url.find_first_of("?#"));
+    name.erase(0, name.find_last_of('/') + 1);
     auto files = annokit::update::read_package(*bytes, name);
+    bytes = std::vector<std::uint8_t>{};  // about 100 MB, not needed beside the files unpacked
     if (files) {
         std::string folder = annokit::update::top_folder(*files);
         if (!m_config.target.package_folder.empty()) {

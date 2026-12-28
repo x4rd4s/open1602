@@ -62,7 +62,7 @@ const update::KeyPair& test_key() {
 
 constexpr const char* kManifestUrl = "https://example.org/latest/update.toml";
 constexpr const char* kSignatureUrl = "https://example.org/latest/update.toml.sig";
-constexpr const char* kPackageUrl = "https://example.org/v0.6.0/open1602-0.6.0-windows-x64.zip";
+constexpr const char* kPackageUrl = "https://example.org/v0.6.0/open1602-0.6.0-windows-x64.zip?download=1";
 
 /// A fake server with release 0.6.0 and its signed update information.
 std::shared_ptr<FakeHttp> server(const std::vector<std::uint8_t>& package, const std::string& version = "0.6.0") {
@@ -168,7 +168,7 @@ TEST_CASE("updater: a copy updates itself only from a release package it may wri
     CHECK(m.installation.layout == update::InstallLayout::Tree);
     CHECK(m.package_folder == "Open1602.app");
     CHECK(m.restart_program == fs::path("/usr/bin/open"));
-    REQUIRE(m.restart_arguments.size() == 2);
+    REQUIRE(m.restart_arguments.size() == 3);
     CHECK(m.restart_arguments[0] == "-n");
 
     // A marker without a platform counts as none.
@@ -194,6 +194,13 @@ TEST_CASE("updater: the check believes only update information signed with the r
     }
     {  // The same version: up to date.
         Updater updater(config(server(package, "0.5.0")));
+        updater.check(false);
+        CHECK(settle(updater).phase == Updater::Phase::UpToDate);
+    }
+    {  // A version of its own, perhaps newer than the release: nothing is offered.
+        Updater::Config c = config(server(package));
+        c.current = "0.6.0-dev";
+        Updater updater(std::move(c));
         updater.check(false);
         CHECK(settle(updater).phase == Updater::Phase::UpToDate);
     }
@@ -275,6 +282,7 @@ TEST_CASE("updater: a release package is installed over the copy, which keeps th
     CHECK(updater.restore_previous().ok());
     CHECK(text_of(root / "open1602.exe") == "old game");
     CHECK(!fs::exists(root / "data" / "new.txt"));
+    CHECK(!updater.previous_version());
     updater.clean_up();
     fs::remove_all(root);
 }

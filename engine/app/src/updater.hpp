@@ -124,8 +124,9 @@ public:
     /// Whether this copy installs updates itself (else the menu links to the download page).
     [[nodiscard]] bool can_install() const noexcept { return m_config.target.kind == UpdateTarget::Kind::Package; }
 
-    /// The version kept from the last update, which restore_previous() brings back.
-    [[nodiscard]] std::optional<std::string> previous_version() const;
+    /// The version kept from the last update, which restore_previous() brings back. Read from the
+    /// disk once per phase: a menu may ask every frame.
+    [[nodiscard]] std::optional<std::string> previous_version();
     [[nodiscard]] annokit::core::Status restore_previous();
     /// Deletes what an earlier update left behind (at the start).
     void clean_up();
@@ -138,6 +139,8 @@ private:
     [[nodiscard]] bool busy() const;
 
     Config m_config;
+    std::optional<std::string> m_previous;    ///< what previous_version() read ...
+    std::optional<Phase> m_previous_read_in;  ///< ... in this phase; nothing: to be read
     mutable std::mutex m_mutex;
     Status m_status;
     std::optional<annokit::update::Manifest> m_manifest;  ///< from the last check (worker only)

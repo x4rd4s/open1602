@@ -22,6 +22,7 @@
 #include <random>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "app_settings.hpp"
@@ -288,10 +289,13 @@ int run_program(int argc, char** argv) {
         return 1;
     }
     const int code = (*viewer)->run();
-    const std::optional<app::MapViewer::Restart> restart = (*viewer)->restart();
+    std::optional<app::MapViewer::Restart> restart = (*viewer)->restart();
     viewer->reset();  // the window and the sound are gone before the program starts again
     if (restart) {
         app::end_log_for_restart(code);
+        for (std::string& argument : app::arguments_for_restart(argc, argv, restart->without)) {
+            restart->arguments.push_back(std::move(argument));
+        }
         if (auto started = annokit::update::start_program(restart->program, restart->arguments); !started) {
             app::report_fatal("Open1602 could not be started again: " + started.error().message +
                               "\nStart it yourself.");

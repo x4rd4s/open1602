@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "viewer_options.hpp"
@@ -39,6 +40,12 @@ struct CommandLine {
     /// even end on SIGTERM). The message goes to stderr only.
     bool dialogs = true;
 };
+
+/// The arguments among `argv` that say how the program runs, not what it opens: they are given again
+/// when it starts itself anew (an update, another language). `without` is left out: the option the
+/// player just chose otherwise. Paths come back absolute, as the folder it starts in may be another.
+[[nodiscard]] std::vector<std::string> arguments_for_restart(int argc, const char* const* argv,
+                                                             std::string_view without);
 
 /// "move X,Y@F;down X,Y@F;up X,Y@F;key K@F;text T@F;wheel X,Y,N@F" (K: SDL key code, "+ctrl" /
 /// "+shift" / "+alt" after it, also several; T: text typed, as the platform's text input gives it). False if an item is

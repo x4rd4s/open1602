@@ -36,12 +36,12 @@ const char* target_name(UpdateTarget::Kind kind) {
 
 }  // namespace
 
-void MapViewer::restart_program(const char* why) {
+void MapViewer::restart_program(const char* why, std::string_view without) {
     if (m_updater) {
-        m_restart = Restart{m_updater->target().restart_program, m_updater->target().restart_arguments};
+        m_restart = Restart{m_updater->target().restart_program, m_updater->target().restart_arguments, without};
     } else if (auto executable = annokit::update::executable_path()) {
         UpdateTarget target = locate_update_target(*executable);
-        m_restart = Restart{std::move(target.restart_program), std::move(target.restart_arguments)};
+        m_restart = Restart{std::move(target.restart_program), std::move(target.restart_arguments), without};
     } else {
         std::fprintf(stderr, "restart: %s\n", executable.error().message.c_str());
     }
@@ -83,7 +83,7 @@ void MapViewer::apply_updates(MainMenu& menu) {
     model.kind = m_updater->target().kind;
     model.check_at_start = m_app_settings.update_check == UpdateCheck::On;
     if (menu.screen() == MainMenu::Screen::Updates) {
-        model.previous = m_updater->previous_version();  // reads a small file: only while it shows
+        model.previous = m_updater->previous_version();
     }
     model.notice = m_update_notice;
 

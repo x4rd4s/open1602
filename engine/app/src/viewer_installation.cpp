@@ -108,13 +108,13 @@ bool MapViewer::answer_installation_question(std::int32_t step) {
             m_app_settings.game_folder = annokit::core::path_to_utf8(m_new_installation->root());
             m_app_settings.language = language_after_change(m_game, *m_new_installation, m_app_settings.language);
             save_settings();
-            restart_program("with another installation");
+            restart_program("with another installation", "--game-dir");
             break;
         case InstallationQuestion::Language:
             if (static_cast<std::size_t>(step) <= m_language_options.size()) {
                 m_app_settings.language = m_language_options[static_cast<std::size_t>(step) - 1];
                 save_settings();
-                restart_program("in another language");
+                restart_program("in another language", "--language");
             }
             break;
     }

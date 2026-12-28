@@ -3,6 +3,7 @@
 
 #include <SDL3/SDL.h>
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -21,6 +22,9 @@
 namespace o1602::app {
 
 namespace {
+
+/// How many frames one update() decodes: four of a video's 15 to 30 a second catch up quickly.
+constexpr int kMostFramesAtOnce = 4;
 
 std::string video_path(std::uint16_t number, const char* extension) {
     return "VideoSmk/" + std::to_string(number) + extension;
@@ -65,8 +69,11 @@ bool next(VideoPlayer::Clip& clip) {
 
 /// Opens the file and decodes the sound of the chosen tracks (bit i = track i, 0 = all).
 annokit::core::Result<VideoPlayer::Clip> open_clip(const std::filesystem::path& file, std::uint8_t tracks,
-                                                   std::vector<std::shared_ptr<const annokit::audio::Pcm>>& sound) {
-    const auto wanted = [tracks](std::size_t t) { return tracks == 0 || (t < 8 && (tracks & (1U << t)) != 0); };
+                                                   std::vector<std::shared_ptr<const annokit::audio::Pcm>>& sound,
+                                                   const std::atomic<bool>& dropped) {
+    const auto wanted = [tracks, &dropped](std::size_t t) {
+        return !dropped && (tracks == 0 || (t < 8 && (tracks & (1U << t)) != 0));
+    };
     const auto add = [&sound](annokit::core::Result<annokit::audio::Pcm> pcm) {
         if (pcm && !pcm->samples.empty()) {
             sound.push_back(std::make_shared<const annokit::audio::Pcm>(std::move(*pcm)));
@@ -114,6 +121,7 @@ annokit::core::Result<VideoPlayer::Clip> open_clip(const std::filesystem::path& 
 }  // namespace
 
 struct VideoPlayer::Loading {
+    std::atomic<bool> dropped{false};
     std::mutex mutex;
     bool done = false;
     std::optional<Clip> video;
@@ -124,7 +132,18 @@ struct VideoPlayer::Loading {
 VideoPlayer::VideoPlayer(SDL_Renderer* renderer, const assets::GameDirectory& game)
     : m_renderer(renderer), m_game(&game) {}
 
+void VideoPlayer::drop_loading() {
+    if (m_loading) {
+        m_loading->dropped = true;
+        m_loading.reset();
+    }
+}
+
 VideoPlayer::~VideoPlayer() {
+    drop_loading();
+    if (m_loader.joinable()) {
+        m_loader.join();
+    }
     if (m_texture != nullptr) {
         SDL_DestroyTexture(m_texture);
     }
@@ -172,7 +191,10 @@ bool VideoPlayer::start(std::uint16_t number, bool loop, std::uint8_t tracks) {
         std::vector<std::shared_ptr<const annokit::audio::Pcm>> sound;
         std::string error;
         try {
-            if (auto opened = open_clip(file, tracks, sound); !opened) {
+            if (state->dropped) {
+                return;
+            }
+            if (auto opened = open_clip(file, tracks, sound, state->dropped); !opened) {
                 error = opened.error().message;
             } else {
                 video.emplace(std::move(*opened));
@@ -186,10 +208,18 @@ bool VideoPlayer::start(std::uint16_t number, bool loop, std::uint8_t tracks) {
         state->error = std::move(error);
         state->done = true;
     };
+    // Skipping fast through videos does not wait for the loads dropped, nor pile them up.
+    const auto before = std::make_shared<std::thread>(std::move(m_loader));
+    const auto after_before = [load, before] {
+        if (before->joinable()) {
+            before->join();
+        }
+        load();
+    };
     try {
-        std::thread(load).detach();
+        m_loader = std::thread(after_before);
     } catch (const std::system_error&) {
-        load();  // no thread to be had
+        after_before();  // no thread to be had
     }
     m_loading = std::move(state);
     m_number = number;
@@ -283,7 +313,7 @@ void VideoPlayer::hold_until(std::uint64_t ms) noexcept {
 
 void VideoPlayer::stop() {
     m_video.reset();
-    m_loading.reset();
+    drop_loading();
     m_audio.clear();
     m_number = 0;
 }
@@ -318,7 +348,8 @@ VideoPlayer::Step VideoPlayer::update(std::uint64_t now_ms) {
     }
     // Late frames are decoded (each builds on the one before) but only the last is shown.
     const auto due = static_cast<std::uint32_t>(std::min<std::uint64_t>(elapsed_us / per_frame + 1, count));
-    while (position(*m_video) < due) {
+    // After the program stood still they come a few at a time, so that the frames do not stand too.
+    for (int late = 0; position(*m_video) < due && late < kMostFramesAtOnce; ++late) {
         if (!next(*m_video)) {
             std::fprintf(stderr, "video %u: damaged frame %u\n", static_cast<unsigned>(m_number), position(*m_video));
             stop();
@@ -354,7 +385,7 @@ void VideoPlayer::draw_in(std::int32_t x, std::int32_t y, std::int32_t width, st
 void VideoPlayer::draw(std::int32_t width, std::int32_t height) {
     SDL_SetRenderDrawColor(m_renderer, 0, 0, 0, 255);
     SDL_RenderClear(m_renderer);
-    if (!m_video || m_texture == nullptr) {
+    if (!m_video || m_texture == nullptr || width <= 0 || height <= 0) {
         return;
     }
     if (m_dirty) {

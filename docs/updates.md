@@ -18,8 +18,9 @@ start on or off.
 
   The question only appears in the main menu, never during a game.
 - **Installing** downloads the package of this platform, checks its size and SHA-256, and puts the
-  new files in place. The files of the version before are kept. The button "Restart" then starts
-  the new version.
+  new files in place. The files of the version before are kept. If a file cannot be written or
+  moved, the installed version stays as it was. The button "Restart" then starts the new version
+  with the options that say how the program runs (`--game-dir`, `--language`, `--size`, ...).
 - **Back to the previous version:** the screen "Updates" offers the version the last update
   replaced, until the next update.
 - **Never touched:** savegames, `settings.cfg`, the mods folder and everything else in the user

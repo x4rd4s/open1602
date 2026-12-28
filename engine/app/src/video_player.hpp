@@ -17,6 +17,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <thread>
 #include <variant>
 #include <vector>
 
@@ -96,6 +97,8 @@ private:
     /// The file of a video number: the installation's, or a package's.
     [[nodiscard]] std::optional<std::filesystem::path> find(std::uint16_t number) const;
     struct Loading;
+    /// Nobody waits for the load under way any more: it ends at the next track.
+    void drop_loading();
     /// A texture of the video's size; the one before goes.
     void make_texture(std::int32_t w, std::int32_t h);
     SDL_Renderer* m_renderer;
@@ -103,8 +106,10 @@ private:
     mutable std::map<std::uint16_t, bool> m_available;
     std::vector<std::filesystem::path> m_package_videos;
     std::optional<Clip> m_video;
-    /// The load under way; shared with its thread, which may outlive a stop().
+    /// The load under way; shared with its thread, which goes on after a stop().
     std::shared_ptr<Loading> m_loading;
+    /// Runs the last load begun, after the one before it: one video at a time is decoded.
+    std::thread m_loader;
     std::vector<std::shared_ptr<const annokit::audio::Pcm>> m_audio;
     std::uint16_t m_number = 0;
     bool m_loop = false;

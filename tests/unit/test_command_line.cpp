@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The command line of open1602 (engine/app/src/command_line.hpp, BT-2).
 
+#include <algorithm>
 #include <array>
+#include <filesystem>
 #include <initializer_list>
 #include <string>
 #include <vector>
@@ -240,4 +242,23 @@ TEST_CASE("command line: --editor starts the editor, with the file after it or a
     CHECK(!parse({"--editor", "--scenario", "a.szs"}).ok());
     CHECK(!parse({"--editor", "--no-panel"}).ok());
     CHECK(!parse({"--editor", "--new-game", "1"}).ok());
+}
+
+TEST_CASE("command line: a restart keeps how the program runs, not what it opened") {
+    const std::vector<const char*> argv{"open1602", "--game-dir", "anno",       "--load",  "x.o1602",
+                                        "--size",   "800x600",    "--language", "de",      "--no-sound",
+                                        "--join",   "host",       "--input",    "key 1@2", "--no-intro"};
+    const auto kept = [&](std::string_view without) {
+        return app::arguments_for_restart(static_cast<int>(argv.size()), argv.data(), without);
+    };
+    const auto all = kept({});
+    REQUIRE(all.size() == 8);
+    CHECK(all[0] == "--game-dir");
+    CHECK(std::filesystem::path(all[1]).is_absolute());
+    CHECK(std::filesystem::path(all[1]).filename() == "anno");
+    const std::vector<std::string> rest{"--size", "800x600", "--language", "de", "--no-sound", "--no-intro"};
+    CHECK(std::vector(all.begin() + 2, all.end()) == rest);
+    const auto language = kept("--language");
+    CHECK(language.size() == 6);
+    CHECK(std::ranges::find(language, "--language") == language.end());
 }

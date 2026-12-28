@@ -2,7 +2,9 @@
 #include "command_line.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
+#include <filesystem>
 #include <optional>
 #include <string_view>
 #include <system_error>
@@ -10,6 +12,7 @@
 #include "annokit/core/file.hpp"
 #include "annokit/core/text.hpp"
 
+#include "o1602/assets/game_directory.hpp"
 #include "o1602/sim/world_plan.hpp"
 
 namespace o1602::app {
@@ -639,6 +642,37 @@ annokit::core::Result<CommandLine> parse_command_line(int argc, const char* cons
                                    options.input.empty());
     if (options.max_frames != 0) {
         out.dialogs = false;
+    }
+    return out;
+}
+
+std::vector<std::string> arguments_for_restart(int argc, const char* const* argv, std::string_view without) {
+    using namespace std::string_view_literals;
+    constexpr std::array kPaths{"--game-dir"sv, "--keys"sv};
+    constexpr std::array kValues{"--language"sv, "--size"sv};
+    constexpr std::array kFlags{"--no-sound"sv,   "--no-music"sv,       "--no-videos"sv, "--no-intro"sv,
+                                "--no-dialogs"sv, "--original-mouse"sv, "--no-confirm"sv};
+    const auto in = [](const auto& list, std::string_view arg) { return std::ranges::find(list, arg) != list.end(); };
+    std::vector<std::string> out;
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view arg = argv[i];
+        const bool path = in(kPaths, arg);
+        if ((path || in(kValues, arg)) && i + 1 < argc) {
+            ++i;
+            if (arg == without) {
+                continue;
+            }
+            std::string value = arg == "--game-dir" ? assets::GameDirectory::clean_path_text(argv[i]) : argv[i];
+            if (path) {
+                std::error_code ec;
+                const auto absolute = std::filesystem::absolute(annokit::core::path_from_utf8(value), ec);
+                value = ec ? value : annokit::core::path_to_utf8(absolute);
+            }
+            out.emplace_back(arg);
+            out.push_back(std::move(value));
+        } else if (in(kFlags, arg)) {
+            out.emplace_back(arg);
+        }
     }
     return out;
 }
