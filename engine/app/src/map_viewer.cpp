@@ -1503,7 +1503,7 @@ void MapViewer::update(std::uint32_t delta_ms) {
         } else if (m_hud && !m_hud->asking()) {
             // A game waiting for its player: the one behind the question waits too, and the
             // question comes back when another one (leaving the program?) took its place.
-            m_hud->ask_choice(ui::tr("dialog.choose_player"), m_pending_load->options);
+            m_hud->ask_choice(ui::tr("dialog.choose_player"), m_pending_load->options, m_pending_load->players.size());
         }
         m_tick_fraction = m_state->simulation.tick_fraction();
     }
@@ -4412,14 +4412,17 @@ annokit::core::Status MapViewer::load_game(const std::filesystem::path& path, co
             }
             options.push_back(Hud::ChoiceOption{std::move(text), p.banner});
         }
+        const std::size_t cancel = players.size();
+        options.push_back(Hud::ChoiceOption{ui::tr("display.cancel"), std::nullopt});
         m_pending_load = PendingLoad{std::move(loaded).value(),
                                      path,
                                      rules != nullptr ? std::optional<sim::Rules>(*rules) : std::nullopt,
                                      warnings,
                                      std::move(players),
-                                     options};
+                                     options,
+                                     m_hud && m_hud->menu_active()};
         if (m_hud) {
-            m_hud->ask_choice(ui::tr("dialog.choose_player"), std::move(options));
+            m_hud->ask_choice(ui::tr("dialog.choose_player"), std::move(options), cancel);
         } else {
             finish_pending_load(0);
         }
@@ -4452,7 +4455,14 @@ void MapViewer::finish_pending_load(std::size_t option) {
     }
     PendingLoad load = std::move(*m_pending_load);
     m_pending_load.reset();
-    const sim::PlayerId chosen = load.players[std::min(option, load.players.size() - 1)];
+    if (option >= load.players.size()) {  // "Cancel": the game behind the question goes on, or the main menu is back
+        std::fprintf(stderr, "game not loaded, no player chosen: %s\n", annokit::core::path_to_utf8(load.path).c_str());
+        if (load.from_menu) {
+            m_hud->open_menu();
+        }
+        return;
+    }
+    const sim::PlayerId chosen = load.players[option];
     // From now on the game knows this person as the chosen player.
     sim::take_player(load.game.world, chosen, net::player_verifier(m_app_settings.player_id));
     if (auto replaced = replace_world(std::move(load.game.world), load.path, load.rules ? &*load.rules : nullptr,

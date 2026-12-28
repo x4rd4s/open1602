@@ -304,7 +304,8 @@ private:
     /// choose which one to play before it starts (ask_choice); the human players to choose from,
     /// empty if the game needs no choice.
     [[nodiscard]] std::vector<sim::PlayerId> player_choice(const sim::World& world) const;
-    /// The answer to that question: the game starts with the chosen player.
+    /// The answer to that question: the game starts with the chosen player; the option after the
+    /// players cancels, and what was there before goes on.
     void finish_pending_load(std::size_t option);
     /// A savegame or scenario as a world, not started.
     /// `warnings`: how many the loader gave (they are written to the log); the notes of the
@@ -1018,8 +1019,9 @@ private:
         std::filesystem::path path;
         std::optional<sim::Rules> rules;
         std::size_t warnings = 0;
-        std::vector<sim::PlayerId> players;  ///< the options, in order
-        std::vector<Hud::ChoiceOption> options;
+        std::vector<sim::PlayerId> players;      ///< the options, in order
+        std::vector<Hud::ChoiceOption> options;  ///< a button per player, then "Cancel"
+        bool from_menu = false;                  ///< asked for in the main menu
     };
     std::optional<PendingLoad> m_pending_load;
     std::string m_join_password;             ///< of the game joined last, for joining it again with its packages
