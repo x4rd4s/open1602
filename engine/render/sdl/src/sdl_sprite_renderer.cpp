@@ -4,6 +4,7 @@
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <array>
+#include <span>
 #include <vector>
 
 namespace o1602::render {
@@ -123,19 +124,33 @@ annokit::core::Status SdlSpriteRenderer::upload_step(const SpriteAtlas& atlas, b
     return annokit::core::Ok{};
 }
 
-bool SdlSpriteRenderer::draw_checker(const DrawCommand& c, std::int32_t height, float x0, float y0, float x1,
-                                     float y1) {
-    if (m_checker_failed || m_atlas == nullptr) {
-        return false;
-    }
-    const AtlasRect& r = m_atlas->rect(c.sprite);
+namespace {
+
+/// The rows of a sprite a command shows (DrawCommand::cut_bottom).
+std::int32_t shown_rows(const DrawCommand& c, const AtlasRect& r) {
+    return r.height - std::min<std::int32_t>(c.cut_bottom, r.height);
+}
+
+/// What a checker looks like: the sprite, its rows, the colour and which pixels of the pattern.
+std::array<std::uint32_t, 3> checker_key(const DrawCommand& c, const AtlasRect& r) {
+    const auto shift = static_cast<std::uint32_t>((c.x + c.y - r.height) & 1);
+    return {c.sprite, static_cast<std::uint32_t>(shown_rows(c, r)) << 1U | shift,
+            std::uint32_t{c.tint.r} << 16U | std::uint32_t{c.tint.g} << 8U | c.tint.b};
+}
+
+}  // namespace
+
+bool SdlSpriteRenderer::make_checkers(std::span<const DrawCommand> commands) {
+    m_checkers.clear();
     const int w = std::max(m_atlas->max_sprite_width(), 1);
     const int h = std::max(m_atlas->max_sprite_height(), 1);
+    const int width = std::max(w, kCheckersSide);
+    const int height = std::max(h, kCheckersSide);
+    m_checker_failed = true;  // until all went well
     if (m_checker == nullptr) {
         m_checker_pattern = SDL_CreateTexture(m_renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, w + 1, h);
-        m_checker = SDL_CreateTexture(m_renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, w, h);
+        m_checker = SDL_CreateTexture(m_renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, width, height);
         if (m_checker_pattern == nullptr || m_checker == nullptr) {
-            m_checker_failed = true;
             return false;
         }
         std::vector<std::uint8_t> pixels(static_cast<std::size_t>(w + 1) * static_cast<std::size_t>(h) * 4, 0);
@@ -152,49 +167,84 @@ bool SdlSpriteRenderer::draw_checker(const DrawCommand& c, std::int32_t height, 
         SDL_SetTextureScaleMode(m_checker, SDL_SCALEMODE_NEAREST);
         SDL_SetTextureBlendMode(m_checker, SDL_BLENDMODE_BLEND);
     }
-    // The checker keeps the pattern only where the sprite is: dst = dst * source alpha.
+    // The checkers of these commands in rows, each once, as many as there is room for.
+    struct Slot {
+        const DrawCommand* command;
+        SDL_FRect at;
+    };
+    std::vector<Slot> slots;
+    int x = 0;
+    int y = 0;
+    int row = 0;
+    for (const DrawCommand& c : commands) {
+        if (c.overlay() || (c.mode != DrawCommand::Mode::Checkered && c.mode != DrawCommand::Mode::CheckerOnly)) {
+            continue;
+        }
+        const AtlasRect& r = m_atlas->rect(c.sprite);
+        const std::int32_t rows = r.empty() ? 0 : shown_rows(c, r);
+        if (rows <= 0 || m_checkers.contains(checker_key(c, r))) {
+            continue;
+        }
+        if (x + r.width > width) {
+            x = 0;
+            y += row + 1;
+            row = 0;
+        }
+        if (y + rows > height) {
+            break;
+        }
+        const SDL_FRect at{static_cast<float>(x), static_cast<float>(y), static_cast<float>(r.width),
+                           static_cast<float>(rows)};
+        slots.push_back(Slot{&c, at});
+        m_checkers.emplace(checker_key(c, r), CheckerPlace{at.x, at.y, at.w, at.h});
+        x += r.width + 1;
+        row = std::max(row, rows);
+    }
+    // A checker keeps the pattern only where the sprite is: dst = dst * source alpha.
     const SDL_BlendMode mask =
         SDL_ComposeCustomBlendMode(SDL_BLENDFACTOR_ZERO, SDL_BLENDFACTOR_SRC_ALPHA, SDL_BLENDOPERATION_ADD,
                                    SDL_BLENDFACTOR_ZERO, SDL_BLENDFACTOR_SRC_ALPHA, SDL_BLENDOPERATION_ADD);
-    SDL_Texture* page = m_pages[r.page];
     SDL_Texture* screen = SDL_GetRenderTarget(m_renderer);
-    if (!SDL_SetRenderTarget(m_renderer, m_checker)) {
-        m_checker_failed = true;
+    if (!SDL_SetTextureBlendMode(m_checker_pattern, SDL_BLENDMODE_NONE) ||
+        !SDL_SetRenderTarget(m_renderer, m_checker)) {
+        m_checkers.clear();
         return false;
     }
-    const bool masked =
-        SDL_SetTextureBlendMode(page, mask) && SDL_SetTextureBlendMode(m_checker_pattern, SDL_BLENDMODE_NONE);
-    if (masked) {
-        SDL_SetRenderDrawColor(m_renderer, 0, 0, 0, 0);
-        SDL_RenderClear(m_renderer);
+    SDL_SetRenderDrawColor(m_renderer, 0, 0, 0, 0);
+    SDL_RenderClear(m_renderer);
+    for (const Slot& slot : slots) {
         // The pattern lies on the world's pixels: a column later where the sprite's corner is not lit.
-        const int shift = (c.x + c.y - r.height) & 1;
-        const auto fw = static_cast<float>(r.width);
-        const auto fh = static_cast<float>(height);
+        const DrawCommand& c = *slot.command;
+        const int shift = (c.x + c.y - m_atlas->rect(c.sprite).height) & 1;
         SDL_SetTextureColorMod(m_checker_pattern, c.tint.r, c.tint.g, c.tint.b);
-        const SDL_FRect pattern_src{static_cast<float>(shift), 0.0F, fw, fh};
-        const SDL_FRect dst{0.0F, 0.0F, fw, fh};
-        SDL_RenderTexture(m_renderer, m_checker_pattern, &pattern_src, &dst);
-        const SDL_FRect sprite_src{static_cast<float>(r.x), static_cast<float>(r.y), fw, fh};
-        SDL_RenderTexture(m_renderer, page, &sprite_src, &dst);
+        const SDL_FRect src{static_cast<float>(shift), 0.0F, slot.at.w, slot.at.h};
+        SDL_RenderTexture(m_renderer, m_checker_pattern, &src, &slot.at);
     }
-    SDL_SetTextureBlendMode(page, SDL_BLENDMODE_BLEND);
+    bool masked = true;
+    for (const Slot& slot : slots) {
+        const AtlasRect& r = m_atlas->rect(slot.command->sprite);
+        SDL_Texture* page = m_pages[r.page];
+        masked = masked && SDL_SetTextureBlendMode(page, mask);
+        const SDL_FRect src{static_cast<float>(r.x), static_cast<float>(r.y), slot.at.w, slot.at.h};
+        SDL_RenderTexture(m_renderer, page, &src, &slot.at);
+        SDL_SetTextureBlendMode(page, SDL_BLENDMODE_BLEND);
+    }
     SDL_SetRenderTarget(m_renderer, screen);
+    m_checker_failed = !masked;
     if (!masked) {
-        m_checker_failed = true;
-        return false;
+        m_checkers.clear();
     }
-    const SDL_FRect src{0.0F, 0.0F, static_cast<float>(r.width), static_cast<float>(height)};
-    const SDL_FRect out{x0, y0, x1 - x0, y1 - y0};
-    SDL_RenderTexture(m_renderer, m_checker, &src, &out);
-    return true;
+    return masked;
 }
 
 void SdlSpriteRenderer::flush(std::uint16_t page) {
     if (m_indices.empty()) {
         return;
     }
-    SDL_Texture* texture = page == kUntextured ? nullptr : page == kHatched ? m_hatch : m_pages[page];
+    SDL_Texture* texture = page == kUntextured ? nullptr
+                           : page == kHatched  ? m_hatch
+                           : page == kChecked  ? m_checker
+                                               : m_pages[page];
     if (texture == nullptr) {
         SDL_SetRenderDrawBlendMode(m_renderer, SDL_BLENDMODE_BLEND);  // untextured geometry uses it
     }
@@ -221,6 +271,39 @@ std::size_t SdlSpriteRenderer::draw(const std::vector<DrawCommand>& commands, do
     std::uint16_t current = 0;
     m_vertices.clear();
     m_indices.clear();
+    m_checkers.clear();
+    // The checker over a sprite, from (x0, y0) to (x1, y1). False where the renderer cannot (no render
+    // targets or blend mode). They are made for all commands from this one on together, as each time
+    // the target changes the renderer draws what it has.
+    const auto draw_checker = [&](const DrawCommand& c, float x0, float y0, float x1, float y1) {
+        if (m_checker_failed) {
+            return false;
+        }
+        const auto key = checker_key(c, m_atlas->rect(c.sprite));
+        auto it = m_checkers.find(key);
+        if (it == m_checkers.end()) {
+            flush(current);  // what is still to be drawn may use the ones made before
+            if (!make_checkers(std::span(commands).subspan(static_cast<std::size_t>(&c - commands.data())))) {
+                return false;
+            }
+            it = m_checkers.find(key);
+        }
+        if (current != kChecked) {
+            flush(current);
+            current = kChecked;
+        }
+        float tw = 0.0F;
+        float th = 0.0F;
+        SDL_GetTextureSize(m_checker, &tw, &th);
+        const CheckerPlace& at = it->second;
+        const int base = static_cast<int>(m_vertices.size());
+        m_vertices.push_back(SDL_Vertex{{x0, y0}, white, {at.x / tw, at.y / th}});
+        m_vertices.push_back(SDL_Vertex{{x1, y0}, white, {(at.x + at.w) / tw, at.y / th}});
+        m_vertices.push_back(SDL_Vertex{{x1, y1}, white, {(at.x + at.w) / tw, (at.y + at.h) / th}});
+        m_vertices.push_back(SDL_Vertex{{x0, y1}, white, {at.x / tw, (at.y + at.h) / th}});
+        m_indices.insert(m_indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+        return true;
+    };
     for (const DrawCommand& c : commands) {
         if (c.sprite == DrawCommand::kOverlayDiamond) {  // untextured translucent tile diamond
             if (current != kUntextured) {
@@ -290,19 +373,23 @@ std::size_t SdlSpriteRenderer::draw(const std::vector<DrawCommand>& commands, do
         if (r.empty()) {
             continue;
         }
-        if (r.page != current) {
-            flush(current);
-            current = r.page;
-        }
         const float x0 = sx(c.x);
         const float y0 = sy(c.y - r.height);
         // Rows cut off at the bottom (figures in crops) are left out of the quad and the texture.
-        const std::int32_t height = r.height - std::min<std::int32_t>(c.cut_bottom, r.height);
+        const std::int32_t height = shown_rows(c, r);
         if (height <= 0) {
             continue;
         }
         const float x1 = x0 + static_cast<float>(r.width) * s;
         const float y1 = y0 + static_cast<float>(height) * s;
+        if (c.mode == DrawCommand::Mode::CheckerOnly && draw_checker(c, x0, y0, x1, y1)) {
+            ++drawn;
+            continue;
+        }
+        if (r.page != current) {
+            flush(current);
+            current = r.page;
+        }
         const float u0 = static_cast<float>(r.x) * inv_page;
         const float inv_height = 1.0F / static_cast<float>(m_atlas->pages()[r.page].height);
         const float v0 = static_cast<float>(r.y) * inv_height;
@@ -320,11 +407,6 @@ std::size_t SdlSpriteRenderer::draw(const std::vector<DrawCommand>& commands, do
         } else if (c.mode == DrawCommand::Mode::Tinted) {
             colour = SDL_FColor{c.tint.r / 255.0F, c.tint.g / 255.0F, c.tint.b / 255.0F, c.tint.a / 255.0F};
         } else if (c.mode == DrawCommand::Mode::CheckerOnly) {
-            flush(current);
-            if (draw_checker(c, height, x0, y0, x1, y1)) {
-                ++drawn;
-                continue;
-            }
             // Without render targets: the sprite half translucent, tinted towards the colour.
             colour = SDL_FColor{c.tint.r / 255.0F, c.tint.g / 255.0F, c.tint.b / 255.0F, 0.5F};
         }
@@ -383,8 +465,7 @@ std::size_t SdlSpriteRenderer::draw(const std::vector<DrawCommand>& commands, do
         }
         ++drawn;
         if (c.mode == DrawCommand::Mode::Checkered) {
-            flush(current);
-            if (!draw_checker(c, height, x0, y0, x1, y1)) {
+            if (!draw_checker(c, x0, y0, x1, y1)) {
                 // Without render targets: the sprite once more, tinted half way to the colour.
                 const SDL_FColor half{(1.0F + c.tint.r / 255.0F) / 2.0F, (1.0F + c.tint.g / 255.0F) / 2.0F,
                                       (1.0F + c.tint.b / 255.0F) / 2.0F, 0.5F};

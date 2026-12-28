@@ -518,6 +518,7 @@ struct DrawListScratch {
     std::vector<DrawCommand> coverage;
     std::vector<DrawCommand> flowers;
     std::vector<std::int8_t> flower_ground;  ///< per tile of the veil's grid: forest or river, -1 not looked at yet
+    std::vector<std::int32_t> high;          ///< the tiles of a row its second pass has something to draw for
     std::vector<std::int16_t> veil;          ///< the veil's brightness of the tiles drawn, -1 not worked out yet
 };
 

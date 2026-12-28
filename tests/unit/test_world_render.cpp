@@ -1254,7 +1254,9 @@ namespace {
 /// 2 x 2 sprites, each of one colour.
 class OneColourSource final : public render::SpriteSource {
 public:
-    explicit OneColourSource(std::vector<assets::Rgba> colours) : m_colours(std::move(colours)) {}
+    explicit OneColourSource(std::vector<assets::Rgba> colours, bool full_colour = false)
+        : m_colours(std::move(colours)), m_full_colour(full_colour) {}
+    [[nodiscard]] bool full_colour() const override { return m_full_colour; }
     [[nodiscard]] std::uint32_t count() const override { return static_cast<std::uint32_t>(m_colours.size()); }
     void size(std::uint32_t /*i*/, std::uint32_t& width, std::uint32_t& height) const override {
         width = 2;
@@ -1271,6 +1273,7 @@ public:
 
 private:
     std::vector<assets::Rgba> m_colours;
+    bool m_full_colour;
 };
 
 }  // namespace
@@ -1312,6 +1315,18 @@ TEST_CASE("sprite atlas: indexed pages for opaque sprites, the game's colours in
     CHECK(target.pixels[3] == 255);
     CHECK(target.pixels[2 * 4 + 1] == 200);
     CHECK(target.pixels[2 * 4 + 3] == 255);
+
+    // A full-coloured source stays in RGBA, and so does the one of as many sprites it is faded with.
+    const OneColourSource winter({game, other}, true);
+    const OneColourSource summer({game, other});
+    const render::SpriteSource* fade[] = {&source, &summer, &winter};
+    auto faded = render::SpriteAtlas::build(std::span<const render::SpriteSource* const>(fade), 16, nullptr,
+                                            std::span<const assets::Rgba>(palette.colours()));
+    REQUIRE(faded.ok());
+    CHECK(faded->pages()[faded->rect(0).page].indexed);
+    for (std::uint32_t sprite = 3; sprite < 7; ++sprite) {
+        CHECK(!faded->pages()[faded->rect(sprite).page].indexed);
+    }
 }
 
 TEST_CASE("camera: world_tile_at inverts world_tile_center for all zooms and rotations") {

@@ -24,6 +24,9 @@ public:
     /// Sprites with the same number are coloured alike (e.g. the units tinted for one banner): an
     /// atlas with indexed pages gives each group palettes of its own.
     [[nodiscard]] virtual std::uint32_t colour_group(std::uint32_t /*i*/) const { return 0; }
+    /// Whether the sprites' colours run together so finely that palettes would tear them apart over
+    /// many pages, each a draw call of its own: an atlas with indexed pages keeps them in RGBA.
+    [[nodiscard]] virtual bool full_colour() const { return false; }
 };
 
 /// The sprites of a BSH sheet, coloured with a palette.

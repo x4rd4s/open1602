@@ -592,15 +592,10 @@ void SdlUiRenderer::draw(const std::vector<ui::DrawItem>& items, std::int32_t ox
         SDL_SetTextureColorMod(m_checker.texture, c.r, c.g, c.b);
         const auto shift = static_cast<float>(d.h & 1);
         // Tiled, not stretched: a wider rect keeps the pattern's pixels (FB-21).
-        for (std::int32_t ty = 0; ty < d.h; ty += kCheckerSize) {
-            for (std::int32_t tx = 0; tx < d.w; tx += kCheckerSize) {
-                const auto tw = static_cast<float>(std::min(d.w - tx, kCheckerSize));
-                const auto th = static_cast<float>(std::min(d.h - ty, kCheckerSize));
-                const SDL_FRect src{shift, 0.0F, tw, th};
-                const SDL_FRect dst{static_cast<float>(ox + d.x + tx), static_cast<float>(oy + d.y + ty), tw, th};
-                SDL_RenderTexture(m_renderer, m_checker.texture, &src, &dst);
-            }
-        }
+        const SDL_FRect src{shift, 0.0F, static_cast<float>(kCheckerSize), static_cast<float>(kCheckerSize)};
+        const SDL_FRect dst{static_cast<float>(ox + d.x), static_cast<float>(oy + d.y), static_cast<float>(d.w),
+                            static_cast<float>(d.h)};
+        SDL_RenderTextureTiled(m_renderer, m_checker.texture, &src, 1.0F, &dst);
     };
     for (const ui::DrawItem& d : items) {
         switch (d.kind) {

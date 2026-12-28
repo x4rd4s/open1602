@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <tuple>
 #include <vector>
 
 #include "../test_framework.hpp"
@@ -419,16 +420,17 @@ TEST_CASE("windows: the night's light commands add the lit windows and hide only
     CHECK(out[0].sprite < first + render::kWindowVariants);
     CHECK(out[0].x == 100);
     CHECK(out[0].y == 200);
-    CHECK(out[1].mode == Mode::Shadow);  // smoke hides the light only as much as it is opaque
+    // Far from the others, the fire is drawn with the first light: it gets back what the night took.
+    CHECK(out[1].mode == Mode::Dimmed);
     CHECK(out[1].sprite == 0);
-    CHECK(out[1].tint.a == 128);
-    CHECK(out[1].tint.r == 0);
-    CHECK(out[2].mode == Mode::Dimmed);  // the fire gets back what the night took
+    CHECK(out[1].x == 300);
+    CHECK(out[1].tint.r == 140);
+    CHECK(out[1].tint.g == 125);
+    CHECK(out[1].tint.b == 60);
+    CHECK(out[2].mode == Mode::Shadow);  // smoke hides the light only as much as it is opaque
     CHECK(out[2].sprite == 0);
-    CHECK(out[2].x == 300);
-    CHECK(out[2].tint.r == 140);
-    CHECK(out[2].tint.g == 125);
-    CHECK(out[2].tint.b == 60);
+    CHECK(out[2].tint.a == 128);
+    CHECK(out[2].tint.r == 0);
     CHECK(out[3].mode == Mode::Shadow);
     CHECK(out[3].sprite == 1);
     CHECK(out[3].tint.a == 255);
@@ -437,6 +439,29 @@ TEST_CASE("windows: the night's light commands add the lit windows and hide only
     CHECK(out[4].x == 104);
     render::window_light_commands(map, h.table, std::nullopt, h.atlas, kNight, 0, render::Zoom::Large, out);
     CHECK(out.empty());  // by day
+}
+
+TEST_CASE("windows: a town at night is drawn in few changes between lights and the shapes over them") {
+    const LitHouse h;
+    std::vector<render::DrawCommand> map;
+    for (std::int32_t i = 0; i < 200; ++i) {  // ten rows of houses, each row over the one behind it
+        render::DrawCommand c;
+        c.sprite = 1;
+        c.x = (i % 20) * 24;
+        c.y = 100 + (i / 20) * 8;
+        map.push_back(c);
+    }
+    std::vector<render::DrawCommand> out;
+    render::window_light_commands(map, h.table, std::nullopt, h.atlas, kNight, 255, render::Zoom::Large, out);
+    const std::size_t shapes = static_cast<std::size_t>(std::count_if(
+        out.begin(), out.end(), [](const auto& c) { return c.mode == render::DrawCommand::Mode::Shadow; }));
+    CHECK(shapes >= 180);
+    CHECK(out.size() == shapes + 200);
+    std::size_t changes = 0;
+    for (std::size_t i = 1; i < out.size(); ++i) {
+        changes += out[i].mode != out[i - 1].mode ? 1U : 0U;
+    }
+    CHECK(changes <= 60);  // nearly 400 in the order of the map
 }
 
 TEST_CASE("windows: fire glows around its flames, the glow drawn before them") {
@@ -719,9 +744,12 @@ TEST_CASE("windows: a building keeps its lit windows when zooming") {
                                       out_large);
         render::window_light_commands(small, h.table, std::nullopt, h.atlas, kNight, glow, render::Zoom::Small,
                                       out_small);
-        // The same pictures in the same order (the shapes between them differ with the spacing).
+        // The same pictures at the same places (the shapes and the layers differ with the spacing).
         std::erase_if(out_large, [](const auto& c) { return c.mode != render::DrawCommand::Mode::Normal; });
         std::erase_if(out_small, [](const auto& c) { return c.mode != render::DrawCommand::Mode::Normal; });
+        const auto by_place = [](const auto& a, const auto& b) { return std::tie(a.y, a.x) < std::tie(b.y, b.x); };
+        std::sort(out_large.begin(), out_large.end(), by_place);
+        std::sort(out_small.begin(), out_small.end(), by_place);
         REQUIRE(out_large.size() == out_small.size());
         for (std::size_t k = 0; k < out_large.size(); ++k) {
             CHECK(out_large[k].sprite == out_small[k].sprite);
