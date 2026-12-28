@@ -80,8 +80,13 @@ struct MinimapSweep {
             island %= islands.size();
             const auto& map = islands[island].map;
             const std::uint32_t width = std::max<std::uint32_t>(map.width(), 1);
-            const std::uint32_t rows =
+            std::uint32_t rows =
                 std::min(std::max<std::uint32_t>(budget / width, 1), map.height() - std::min(row, map.height()));
+            // End on a whole block where one fits: changed_blocks() cannot mark a split one as current.
+            constexpr auto side = sim::IslandMap::kBlockSide;
+            if (const auto end = (row + rows) / side * side; row + rows < map.height() && end > row) {
+                rows = end - row;
+            }
             if (rows > 0) {
                 changed |= refresh(island, row, rows);
             }

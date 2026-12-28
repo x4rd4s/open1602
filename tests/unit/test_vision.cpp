@@ -431,6 +431,37 @@ TEST_CASE("vision: the fog remembers the same as a whole copy of the island for 
     CHECK(differ > 1000);
 }
 
+TEST_CASE("vision: a save between updates keeps hidden edits across blocks in row order") {
+    Sea s;
+    assets::IslandHeader header;
+    header.width = 19;
+    header.height = 17;
+    REQUIRE(s.world.add_island(sim::WorldIsland{header, sim::IslandMap(19, 17), 49, 39}).ok());
+    sim::Vision v;
+    v.reset(s.world, sim::MapVisibility::MapFog);
+    auto& map = s.world.island(1).map;
+    REQUIRE(map.place(*s.buildings.by_id(20101), 1, 5, 0, 0, 1, 0).ok());
+    v.update(s.world);
+    REQUIRE(map.place(*s.buildings.by_id(20101), 18, 2, 0, 0, 1, 0).ok());
+    REQUIRE(map.place(*s.buildings.by_id(20101), 18, 16, 0, 0, 1, 0).ok());
+    annokit::core::ByteWriter out;
+    v.save(out, s.world, s.buildings);
+    sim::Vision back;
+    back.reset(s.world, sim::MapVisibility::MapFog);
+    annokit::core::ByteReader in(out.data());
+    REQUIRE(back.load(in, sim::Vision::kStateVersion, s.world, s.buildings).ok());
+    REQUIRE(in.at_end());
+    for (const auto& [x, y] : {std::pair{1U, 5U}, std::pair{18U, 2U}, std::pair{18U, 16U}}) {
+        const auto* memory = back.remembered(s.world, 0, 1, x, y);
+        REQUIRE(memory != nullptr);
+        CHECK(memory->empty());
+    }
+    v.update(s.world);
+    annokit::core::ByteWriter again;
+    v.save(again, s.world, s.buildings);
+    CHECK(again.data() == out.data());
+}
+
 TEST_CASE("vision: in the fog what was never seen of an island shows as it is once the island is known") {
     Sea s;
     sim::Vision v;
