@@ -128,9 +128,10 @@ TEST_CASE("vision: unexplored, the sea around a ship is explored and stays so, a
     CHECK(v.knows(0, 0));
     CHECK(v.explored(s.world, 0, 73, 31));
     CHECK(v.revision() == before + 1);  // the minimap draws the island anew
-    REQUIRE(v.changed_spans().size() == 1);
-    CHECK(v.changed_spans()[0].first <= 20);
-    CHECK(v.changed_spans()[0].second >= 31);
+    const auto spans = v.changed_spans(before);
+    REQUIRE(spans.size() == 1);
+    CHECK(spans[0].first <= 20);
+    CHECK(spans[0].second >= 31);
 }
 
 TEST_CASE("vision: the minimap is told only the rows explored anew; the fog moving alone counts apart") {
@@ -146,13 +147,22 @@ TEST_CASE("vision: the minimap is told only the rows explored anew; the fog movi
     s.world.ships()[1].x += 3;
     v.update(s.world);
     CHECK(v.revision() == explored + 1);
-    REQUIRE(v.changed_spans().size() == 2);
-    CHECK(v.changed_spans()[0].second < v.changed_spans()[1].first - 1);
+    const auto spans = v.changed_spans(explored);
+    REQUIRE(spans.size() == 2);
+    CHECK(spans[0].second < spans[1].first - 1);
+    CHECK(v.changed_spans(v.revision()).empty());
+    // One ship sails on: a picture that missed no update gets its rows, one that missed the first both.
+    s.world.ships()[0].x += 3;
+    v.update(s.world);
+    CHECK(v.changed_spans(explored + 1).size() == 1);
+    CHECK(v.changed_spans(explored) == spans);
+    s.world.ships()[0].x -= 3;
+    v.update(s.world);
     // Back where they were: nothing explored anew, only the fog moved.
     s.world.ships()[0].x -= 3;
     s.world.ships()[1].x -= 3;
     v.update(s.world);
-    CHECK(v.revision() == explored + 1);
+    CHECK(v.revision() == explored + 2);
     CHECK(v.sight_revision() > sight);
 }
 

@@ -31,6 +31,7 @@
 #include "keys_menu.hpp"
 #include "main_menu.hpp"
 #include "message_table.hpp"
+#include "minimap_picture.hpp"
 #include "minimap_sweep.hpp"
 #include "multiplayer_menu.hpp"
 #include "name_edit.hpp"
@@ -797,7 +798,7 @@ private:
     void place_editor_panel();
     /// Where the world's picture lies: all of minimap_rect() once there is a world.
     [[nodiscard]] ui::Rect minimap_image() const;
-    /// m_minimap (a pixel per tile) shrunk to the minimap's w x h pixels into m_minimap_small.
+    /// m_minimap shrunk to the minimap's w x h pixels, and the glaze over it.
     void shrink_minimap(const sim::World& world, std::int32_t w, std::int32_t h);
     /// The glaze over the minimap (Rules::map_visibility) into m_minimap_glaze, at the minimap's size.
     void glaze_minimap(const sim::World& world, const sim::Vision& vision);
@@ -862,10 +863,9 @@ private:
     std::int32_t m_gfx_tutor = 645;          ///< TOOLS.INC GFXTUTOR: the mission window's art
     std::deque<Event> m_events;              ///< newest first, at most three
     std::vector<diplomacy::Offer> m_offers;  ///< the offers the status bar shows, as last drawn
-    std::vector<std::uint8_t> m_minimap;
-    std::vector<std::uint8_t> m_minimap_small;  ///< as drawn: a pixel per pixel of the minimap
+    MinimapPicture m_minimap;
     std::vector<std::uint8_t> m_minimap_glaze;  ///< over it: the unexplored and the fog, empty without
-    std::int32_t m_minimap_w = 0;               ///< size of m_minimap_small
+    std::int32_t m_minimap_w = 0;               ///< size it was shrunk to last
     std::int32_t m_minimap_h = 0;
     std::uint64_t m_minimap_ms = 0;
     bool m_minimap_rebuild = true;   ///< the whole picture must be made again (a new game)

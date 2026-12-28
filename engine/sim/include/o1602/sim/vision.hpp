@@ -113,12 +113,10 @@ public:
     [[nodiscard]] const MapCell* remembered(const World& world, PlayerId player, std::uint16_t island, std::uint32_t lx,
                                             std::uint32_t ly) const;
 
-    /// Counts the updates in which anyone explored more; changed_spans() gives the rows of the
-    /// last one (runs of first, last), for a picture of the map that follows it (the minimap).
+    /// Counts the updates in which anyone explored more; changed_spans() gives the rows of those
+    /// after `revision` (runs of first, last), for a picture of the map that follows (the minimap).
     [[nodiscard]] std::uint64_t revision() const noexcept { return m_revision; }
-    [[nodiscard]] const std::vector<std::pair<std::uint32_t, std::uint32_t>>& changed_spans() const noexcept {
-        return m_changed_spans;
-    }
+    [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> changed_spans(std::uint64_t revision) const;
     /// Counts the updates that changed what anyone sees now (the fog of war) without exploring.
     [[nodiscard]] std::uint64_t sight_revision() const noexcept { return m_sight_revision; }
 
@@ -179,12 +177,12 @@ private:
     bool m_crops_known = false;
     std::uint32_t m_width = 0;
     std::uint32_t m_height = 0;
-    std::vector<Layer> m_layers;         ///< by player
-    std::uint64_t m_revision = 0;        ///< not saved: a picture made after loading starts anew
-    std::uint64_t m_sight_revision = 0;  ///< not saved either
-    std::vector<std::pair<std::uint32_t, std::uint32_t>> m_changed_spans;
-    Bits m_before;                       ///< scratch: the visible bits before an update
-    std::vector<std::uint16_t> m_shore;  ///< by world tile: shore_island(); not saved, follows from the world
+    std::vector<Layer> m_layers;                ///< by player
+    std::uint64_t m_revision = 0;               ///< not saved: a picture made after loading starts anew
+    std::uint64_t m_sight_revision = 0;         ///< not saved either
+    std::vector<std::uint64_t> m_row_revision;  ///< by row: the last of m_revision that changed it; not saved
+    Bits m_before;                              ///< scratch: the visible bits before an update
+    std::vector<std::uint16_t> m_shore;         ///< by world tile: shore_island(); not saved, follows from the world
 };
 
 }  // namespace o1602::sim

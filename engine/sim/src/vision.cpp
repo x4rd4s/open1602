@@ -325,7 +325,9 @@ void Vision::reveal(const World& world, std::uint16_t island) {
     }
     if (changed) {
         ++m_revision;
-        m_changed_spans = {island_rows(isl)};
+        m_row_revision.resize(m_height);
+        const auto [first, last] = island_rows(isl);
+        std::fill(m_row_revision.begin() + first, m_row_revision.begin() + last + 1, m_revision);
     }
 }
 
@@ -494,9 +496,25 @@ void Vision::update(const World& world, const assets::FigureTable* figures, cons
         }
         learn(world, layer, party, rows);
     }
+    if (std::find(rows.begin(), rows.end(), true) != rows.end()) {
+        ++m_revision;
+        m_row_revision.resize(m_height);
+        for (std::uint32_t y = 0; y < m_height; ++y) {
+            if (rows[y]) {
+                m_row_revision[y] = m_revision;
+            }
+        }
+    }
+    if (sight) {
+        ++m_sight_revision;
+    }
+}
+
+std::vector<std::pair<std::uint32_t, std::uint32_t>> Vision::changed_spans(std::uint64_t revision) const {
     std::vector<std::pair<std::uint32_t, std::uint32_t>> spans;
-    for (std::uint32_t y = 0; y < m_height; ++y) {
-        if (!rows[y]) {
+    for (std::uint32_t y = 0; y < m_row_revision.size(); ++y) {
+        // One counted higher than this vision: a picture of another one, all of which changed.
+        if (revision <= m_revision && m_row_revision[y] <= revision) {
             continue;
         }
         if (!spans.empty() && spans.back().second + 1 == y) {
@@ -505,13 +523,7 @@ void Vision::update(const World& world, const assets::FigureTable* figures, cons
             spans.emplace_back(y, y);
         }
     }
-    if (!spans.empty()) {
-        ++m_revision;
-        m_changed_spans = std::move(spans);
-    }
-    if (sight) {
-        ++m_sight_revision;
-    }
+    return spans;
 }
 
 void Vision::market_sight(const WorldIsland& isl, const assets::BuildingTable& buildings, Bits& bits, std::uint32_t lx,

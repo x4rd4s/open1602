@@ -2547,16 +2547,12 @@ void Hud::build_minimap(const sim::World& world, const assets::BuildingTable& bu
     m_minimap_sweep = {};
     m_minimap_vision_revision = minimap_vision() != nullptr ? minimap_vision()->revision() : 0;
     m_minimap_sight_revision = minimap_vision() != nullptr ? minimap_vision()->sight_revision() : 0;
-    m_minimap.assign(std::size_t{m_world_w} * m_world_h * 4, 0);
+    m_minimap.reset(m_world_w, m_world_h);
     for (std::uint32_t y = 0; y < m_world_h; ++y) {
         for (std::uint32_t x = 0; x < m_world_w; ++x) {
             const std::array<std::uint8_t, 4> rgb =
                 minimap_colour(world, buildings, banners, world.cell(x, y), m_local, minimap_vision(), x, y);
-            const std::size_t i = (std::size_t{y} * m_world_w + x) * 4;
-            m_minimap[i] = rgb[0];
-            m_minimap[i + 1] = rgb[1];
-            m_minimap[i + 2] = rgb[2];
-            m_minimap[i + 3] = rgb[3];
+            m_minimap.set(x, y, rgb);
         }
     }
     // The editor's placeholders, islands made when a game starts, in the yellow of the map's.
@@ -2564,12 +2560,8 @@ void Hud::build_minimap(const sim::World& world, const assets::BuildingTable& bu
     for (const auto& [px, py, pw, ph] : m_minimap_plan) {
         for (std::uint32_t y = py; y < std::min(m_world_h, py + ph); ++y) {
             for (std::uint32_t x = px; x < std::min(m_world_w, px + pw); ++x) {
-                const std::size_t i = (std::size_t{y} * m_world_w + x) * 4;
-                if (m_minimap[i + 3] == 0) {
-                    m_minimap[i] = 240;
-                    m_minimap[i + 1] = 210;
-                    m_minimap[i + 2] = 70;
-                    m_minimap[i + 3] = 255;
+                if (m_minimap.at(x, y)[3] == 0) {
+                    m_minimap.set(x, y, {240, 210, 70, 255});
                 }
             }
         }
@@ -2597,11 +2589,7 @@ bool Hud::refresh_minimap_rows(const sim::World& world, const assets::BuildingTa
         for (std::uint32_t x = 0; x < m_world_w; ++x) {
             const std::array<std::uint8_t, 4> rgb =
                 minimap_colour(world, buildings, banners, world.cell(x, y), m_local, minimap_vision(), x, y);
-            const std::size_t i = (std::size_t{y} * m_world_w + x) * 4;
-            if (!std::equal(rgb.begin(), rgb.end(), m_minimap.begin() + static_cast<std::ptrdiff_t>(i))) {
-                std::copy(rgb.begin(), rgb.end(), m_minimap.begin() + static_cast<std::ptrdiff_t>(i));
-                changed = true;
-            }
+            changed |= m_minimap.set(x, y, rgb);
         }
     }
     return changed;
@@ -2623,15 +2611,7 @@ bool Hud::refresh_minimap_island(const sim::World& world, const assets::Building
             }
             const std::array<std::uint8_t, 4> rgb =
                 minimap_colour(world, buildings, banners, c, m_local, minimap_vision(), x, y);
-            const std::size_t i = (std::size_t{y} * m_world_w + x) * 4;
-            if (m_minimap[i] != rgb[0] || m_minimap[i + 1] != rgb[1] || m_minimap[i + 2] != rgb[2] ||
-                m_minimap[i + 3] != rgb[3]) {
-                m_minimap[i] = rgb[0];
-                m_minimap[i + 1] = rgb[1];
-                m_minimap[i + 2] = rgb[2];
-                m_minimap[i + 3] = rgb[3];
-                changed = true;
-            }
+            changed |= m_minimap.set(x, y, rgb);
         }
     }
     return changed;
@@ -2697,50 +2677,7 @@ void Hud::glaze_minimap(const sim::World& world, const sim::Vision& vision) {
 void Hud::shrink_minimap(const sim::World& world, std::int32_t w, std::int32_t h) {
     m_minimap_w = w;
     m_minimap_h = h;
-    const auto pixels = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
-    m_minimap_small.assign(pixels * 4, 0);
-    // As the original: a tile lands on pixel (x * step) >> shift with the step in fixed point, cut
-    // off; a pixel shows land when more of its island tiles are land than water (the open sea does
-    // not count), in the colour of its last land tile. A world smaller than the parchment spreads
-    // each tile over the pixels up to the next one's. The original's step has 8 bits of fraction;
-    // on a large world that cut-off step shrinks the land towards the top left, away from the
-    // ships, the view frame and the clicks, which use the exact scale (on 4000 tiles by up to 8 %), so
-    // Open1602 keeps 16 bits.
-    constexpr unsigned kShift = 16U;
-    const std::uint64_t step_x = (std::uint64_t{static_cast<std::uint32_t>(w)} << kShift) / m_world_w;
-    const std::uint64_t step_y = (std::uint64_t{static_cast<std::uint32_t>(h)} << kShift) / m_world_h;
-    std::vector<std::int32_t> balance(pixels, 0);  // land tiles minus water tiles
-    std::vector<std::size_t> colour(pixels, 0);    // the land tile that gives the colour
-    for (std::uint32_t y = 0; y < m_world_h; ++y) {
-        const std::uint64_t y0 = (y * step_y) >> kShift;
-        const std::uint64_t y1 = std::max(y0 + 1, ((y + 1) * step_y) >> kShift);
-        for (std::uint32_t x = 0; x < m_world_w; ++x) {
-            const std::size_t i = (std::size_t{y} * m_world_w + x) * 4;
-            const std::uint8_t alpha = m_minimap[i + 3];
-            if (alpha == 0) {
-                continue;  // the open sea
-            }
-            const std::uint64_t x0 = (x * step_x) >> kShift;
-            const std::uint64_t x1 = std::max(x0 + 1, ((x + 1) * step_x) >> kShift);
-            for (std::uint64_t py = y0; py < y1 && py < static_cast<std::uint64_t>(h); ++py) {
-                for (std::uint64_t px = x0; px < x1 && px < static_cast<std::uint64_t>(w); ++px) {
-                    const std::size_t o = static_cast<std::size_t>(py * static_cast<std::uint64_t>(w) + px);
-                    if (alpha == 255) {
-                        ++balance[o];
-                        colour[o] = i;
-                    } else {
-                        --balance[o];
-                    }
-                }
-            }
-        }
-    }
-    for (std::size_t o = 0; o < pixels; ++o) {
-        if (balance[o] > 0) {
-            std::copy_n(m_minimap.begin() + static_cast<std::ptrdiff_t>(colour[o]), 4,
-                        m_minimap_small.begin() + static_cast<std::ptrdiff_t>(o * 4));
-        }
-    }
+    m_minimap.shrink(static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h));
     if (const sim::Vision* vision = minimap_vision(); vision != nullptr) {
         glaze_minimap(world, *vision);
     } else {
@@ -2900,15 +2837,12 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
         m_minimap_rebuild = false;
         m_minimap_upload = true;
         m_minimap_changed = false;
-    } else if (const sim::Vision* vision = minimap_vision();
-               vision != nullptr && vision->revision() != m_minimap_vision_revision) {
-        // The map explored since: the rows of the last update, all of them when one was missed.
-        if (vision->revision() == m_minimap_vision_revision + 1) {
-            for (const auto& [first, last] : vision->changed_spans()) {
-                refresh_minimap_rows(world, buildings, banners, first, std::min(last, m_world_h - 1));
-            }
-        } else {
-            refresh_minimap_rows(world, buildings, banners, 0, m_world_h - 1);
+    } else if (const sim::Vision* vision = minimap_vision(); vision != nullptr &&
+                                                             vision->revision() != m_minimap_vision_revision &&
+                                                             now_ms >= m_minimap_ms + kMinimapMs) {
+        // The map explored since, once for all the updates between two uploads.
+        for (const auto& [first, last] : vision->changed_spans(m_minimap_vision_revision)) {
+            refresh_minimap_rows(world, buildings, banners, first, std::min(last, m_world_h - 1));
         }
         m_minimap_vision_revision = vision->revision();
         m_minimap_changed = true;  // the glaze follows what is seen, even where no colour changed
@@ -2945,7 +2879,7 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
             shrink_minimap(world, at.w, at.h);
             m_minimap_upload = true;
         }
-        m_renderer->image(1, m_minimap_small, at.w, at.h, at, m_minimap_upload);
+        m_renderer->image(1, m_minimap.small(), at.w, at.h, at, m_minimap_upload);
         if (!m_minimap_glaze.empty()) {
             m_renderer->image(3, m_minimap_glaze, at.w, at.h, at, m_minimap_upload);
         }

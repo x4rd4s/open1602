@@ -41,6 +41,7 @@ add_library(o1602_menus
     ../src/main_menu.cpp
     ../src/map_gestures.cpp
     ../src/message_table.cpp
+    ../src/minimap_picture.cpp
     ../src/mod_check.cpp
     ../src/mod_rules.cpp
     ../src/mods_menu.cpp
