@@ -393,6 +393,9 @@ void Voices::next(bool wait) {
         }
         m_loading = m_loader.start(
             [bank = m_bank, file = "Speech8/" + std::to_string(slot.number) + ".wav"] { return bank->decode(file); });
+        if (!wait) {
+            return;  // looked at from the next update on, however fast it was read
+        }
     }
 }
 
