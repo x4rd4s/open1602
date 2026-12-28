@@ -24,6 +24,10 @@ add_library(o1602_menus
     ../src/display_settings.cpp
     ../src/editor_chrome.cpp
     ../src/editor_panel.cpp
+    ../src/editor_panel_map.cpp
+    ../src/editor_panel_players.cpp
+    ../src/editor_panel_scenario.cpp
+    ../src/editor_panel_units.cpp
     ../src/end_screen.cpp
     ../src/farm_fields.cpp
     ../src/fertility_view.cpp

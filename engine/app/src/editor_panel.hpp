@@ -980,6 +980,13 @@ private:
     std::optional<EditorRequest> commit_name();
     /// What the widget `id` does when clicked (`forward`: with the left button).
     std::optional<EditorRequest> press(ui::Form::Id id, const EditorModel& model, bool forward);
+    /// What press() does, by groups of pages (editor_panel_*.cpp); `known` is false for a button
+    /// of another group.
+    std::optional<EditorRequest> press_document(ui::Form::Id id, const EditorModel& model, bool forward, bool& known);
+    std::optional<EditorRequest> press_map(ui::Form::Id id, const EditorModel& model, bool forward, bool& known);
+    std::optional<EditorRequest> press_units(ui::Form::Id id, const EditorModel& model, bool forward, bool& known);
+    std::optional<EditorRequest> press_players(ui::Form::Id id, const EditorModel& model, bool forward, bool& known);
+    std::optional<EditorRequest> press_scenario(ui::Form::Id id, const EditorModel& model, bool forward, bool& known);
 
     ui::Form m_form;
     Page m_page = Page::Document;

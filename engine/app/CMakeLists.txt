@@ -4,7 +4,11 @@
 add_executable(open1602
     src/main.cpp
     src/diagnostics.cpp
+    src/editor_files.cpp
+    src/editor_ground.cpp
+    src/editor_islands.cpp
     src/editor_mode.cpp
+    src/editor_model.cpp
     src/editor_goals.cpp
     src/editor_markers.cpp
     src/editor_package.cpp
