@@ -517,8 +517,10 @@ their soldiers and ships attack every enemy near them on their own. Improved com
   soldiers it knows on the island take, about half as many again as guards of the same strength.
   Those at guard posts on its home island are called to the port for it, and stay there while the
   ships board. When all of them are too few it starts nothing. At least a third of them stays
-  at home as long as four go; only a party that storms towers takes everybody. The soldiers it has
-  ashore for one attack are at most 8, 16, 24 or 40 by the difficulty, and while there are fewer
+  at home as long as four go. A party has to be enough for the whole city: after the towers over its
+  way it goes for the others, so each of them counts with its walk there, with a quarter to spare.
+  The soldiers it has ashore for one attack are at most 8, 16, 24 or 40 by the difficulty (as many
+  as it takes against a city with towers), and while there are fewer
   another convoy may follow. The original's computers land with one ship at a time and at most 8.
   In a war, or arming for one, it orders the ships whose holds those soldiers lack: up to 0, 1, 2
   or 4 beyond its peacetime fleet by the difficulty, from its budget and never in debt. After the

@@ -1449,8 +1449,10 @@ private:
     [[nodiscard]] std::vector<Soldier*> muster(const AiPlayer& p, const City& home);
     /// How many of `owner`'s soldiers are still on their way to the port of `home` (port_rally).
     [[nodiscard]] std::size_t walking_to_port(PlayerId owner, const City& home);
-    /// Whether hostile towers cover the landing at `t`: its party storms them (plan_convoy).
-    [[nodiscard]] bool towers_over_landing(AiPlayer& p, const City& t);
+    /// How many of `home` soldiers at home go when `ships` with some aboard already attack (attack_keeps).
+    [[nodiscard]] std::size_t attack_goes(std::size_t home, const std::vector<Ship*>& ships) const;
+    /// The most soldiers ashore for an attack on `t`: landing_most, as many as it takes against towers.
+    [[nodiscard]] std::size_t attack_most(const AiPlayer& p, const City& t) const;
     /// Improved computers: where a city lies on the map, its Kontor (else its island's middle).
     [[nodiscard]] std::pair<std::int32_t, std::int32_t> city_point(const City& c) const;
     /// The middle of an island, in world tiles.
@@ -1597,8 +1599,16 @@ private:
     /// walk from cell `from` (the beach) through their reach. SIZE_MAX when the party does no harm.
     [[nodiscard]] std::size_t storm_needs(const AiPlayer& p, const City& c, const std::vector<TowerCover>& towers,
                                           const std::vector<std::pair<std::uint32_t, std::uint32_t>>& units,
-                                          std::pair<std::int32_t, std::int32_t> from,
-                                          std::size_t* plain = nullptr) const;
+                                          std::pair<std::int32_t, std::int32_t> from, std::size_t* plain = nullptr,
+                                          const std::vector<TowerCover>& later = {}) const;
+    /// Improved computers (issue 1210): storm_needs for an attack on a city as a whole: after `towers` its
+    /// party goes for the city's others but `shelled`, those the ships wreck before; a quarter to spare.
+    [[nodiscard]] std::size_t attack_needs(const AiPlayer& p, const City& c, const std::vector<TowerCover>& towers,
+                                           const std::vector<std::pair<std::uint32_t, std::uint32_t>>& units,
+                                           std::pair<std::int32_t, std::int32_t> from, std::size_t* plain = nullptr,
+                                           const std::vector<TowerCover>& shelled = {}) const;
+    /// The hostile towers standing in the city `c`.
+    [[nodiscard]] std::vector<TowerCover> city_towers(const AiPlayer& p, const City& c) const;
     /// Open1602: the half-tile cells (tile centres) of the soldiers' walk from cell `from` to the
     /// nearest tile within `reach8` of `f`; empty when no walk leads there.
     [[nodiscard]] std::vector<std::pair<std::int32_t, std::int32_t>> walk_path(
@@ -1644,12 +1654,14 @@ private:
     void note_war_party(AiPlayer& p, const City& t, const Convoy& cv);
     [[nodiscard]] Convoy plan_convoy(const AiPlayer& p, const City& t, const City& home,
                                      const std::vector<TowerCover>& towers, const std::vector<Ship*>& ships,
-                                     std::pair<std::int32_t, std::int32_t> from);
+                                     std::pair<std::int32_t, std::int32_t> from,
+                                     const std::vector<TowerCover>& shelled);
     /// Open1602 (issue 1210): the fewest of `ships` that take a party from `home` big enough for the
     /// enemy soldiers on the island of `t` (storm_needs), its soldiers already ashore there counted;
     /// 1 where nobody guards it.
     [[nodiscard]] Convoy plan_garrison(AiPlayer& p, const City& t, const City& home, const std::vector<Ship*>& ships,
-                                       std::pair<std::int32_t, std::int32_t> from);
+                                       std::pair<std::int32_t, std::int32_t> from,
+                                       const std::vector<TowerCover>& shelled);
     /// Its soldiers standing on `island` as storm_needs takes a party: figure and health.
     [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> party_ashore(const AiPlayer& p,
                                                                                     std::uint16_t island) const;

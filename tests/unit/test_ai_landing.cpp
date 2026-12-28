@@ -531,20 +531,20 @@ TEST_CASE("ai landing: an improved computer has a warship shell the tower over t
     CHECK(towers == 1);
     CHECK(whole);
     // One that the soldiers of one ship (4 holds) are too few for, but those of two are enough:
-    // both ships take soldiers from home and land them together. Six soldiers: the second ship
-    // takes two, too few alone, but the convoy's six are enough, and the ships take them on board
-    // without calling each other's over.
+    // both ships take soldiers from home and land them together. Twelve soldiers: a third
+    // stays at home, four alone are too few, but the convoy's eight are enough, and the ships take
+    // them on board without calling each other's over.
     std::uint32_t landed = 0;
-    CHECK(play(true, "6.0", towers, whole, {{10, 10}}, 6, &landed));
-    CHECK(landed == 6);
+    CHECK(play(true, "6.0", towers, whole, {{10, 10}}, 12, &landed));
+    CHECK(landed == 8);
     CHECK(!play(true, "6.0", towers, whole, {{10, 10}}, 4));
     // The second ship of the convoy sails slowly: the first, off the beach long before it, lands
     // no party too small alone, and the convoy turns home.
-    CHECK(!play(true, "6.0", towers, whole, {{10, 10}}, 6, &landed, true));
+    CHECK(!play(true, "6.0", towers, whole, {{10, 10}}, 12, &landed, true));
     CHECK(landed == 0);
-    // Four soldiers still aboard the first ship and four at home, too few alone: the convoy counts
+    // Four soldiers still aboard the first ship and eight at home, too few alone: the convoy counts
     // both (trace trS: soldiers aboard were left out of the party).
-    CHECK(play(true, "6.0", towers, whole, {{10, 10}}, 4, &landed, false, 4));
+    CHECK(play(true, "6.0", towers, whole, {{10, 10}}, 8, &landed, false, 4));
     CHECK(landed == 8);
 }
 
@@ -955,15 +955,15 @@ TEST_CASE("ai landing: a shelling that leaves a tower the party cannot storm sta
             a.world.towers().push_back(tw);
         }
         if (!aboard) {
-            for (std::int32_t k = 0; k < 6; ++k) {
+            for (std::int32_t k = 0; k < 12; ++k) {
                 a.add(kComputer, 2 * (10 + 23) + k, 2 * (10 + 18), 0);
             }
         }
-        for (std::uint32_t k = 0; k < 8; ++k) {  // a convoy of two with six soldiers, six warships
+        for (std::uint32_t k = 0; k < 8; ++k) {  // a convoy of two with eight soldiers, six warships
             sim::Ship ship = sim::make_ship("Ship", 41, 15 + 4 * k, kShipFigure, kComputer, 2);
             ship.cargo.resize(4);
             ship.cannons = 4;
-            for (std::size_t h = 0; aboard && k < 2 && h < (k == 0 ? 4U : 2U); ++h) {
+            for (std::size_t h = 0; aboard && k < 2 && h < 4; ++h) {
                 ship.cargo[h].ware = assets::unit_ware(kSword);
                 ship.cargo[h].amount = sim::kHoldCapacity;
             }

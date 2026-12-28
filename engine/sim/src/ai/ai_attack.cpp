@@ -133,6 +133,7 @@ bool Engine::attack_ok(AiPlayer& p, const City& t, std::size_t& convoy) {
     // landing would be called off.
     if (rivals()) {
         if (const auto beach = landing_beach(p, t)) {
+            std::vector<TowerCover> shelled;  // by the fleet before anybody lands
             if (const auto towers = covering_towers(p, t, *beach); !towers.empty()) {
                 // The fleet shell_towers will have: the warships free then, the troop ship apart
                 // (the first landing ship, as start_attack takes it), or the troop ship itself when
@@ -172,9 +173,12 @@ bool Engine::attack_ok(AiPlayer& p, const City& t, std::size_t& convoy) {
                 const std::pair<std::int32_t, std::int32_t> from{
                     2 * (static_cast<std::int32_t>(island_of(t.island).x) + beach->first) + 1,
                     2 * (static_cast<std::int32_t>(island_of(t.island).y) + beach->second) + 1};
+                if (plan.refusal == nullptr) {
+                    shelled = plan.targets;
+                }
                 const std::vector<TowerCover> rest = plan.refusal != nullptr ? towers : unshelled(towers, plan);
-                const Convoy cv =
-                    !rest.empty() ? plan_convoy(p, t, *home, rest, landing_ships(p), from) : Convoy{1, 0, 0, 0};
+                const Convoy cv = !rest.empty() ? plan_convoy(p, t, *home, rest, landing_ships(p), from, shelled)
+                                                : Convoy{1, 0, 0, 0};
                 const char* why =
                     plan.refusal != nullptr ? plan.refusal : "some out of the ships' reach from the water";
                 const std::size_t needs = cv.needs;
@@ -213,7 +217,8 @@ bool Engine::attack_ok(AiPlayer& p, const City& t, std::size_t& convoy) {
             const Convoy cv =
                 plan_garrison(p, t, *home, landing_ships(p),
                               {2 * (static_cast<std::int32_t>(island_of(t.island).x) + beach->first) + 1,
-                               2 * (static_cast<std::int32_t>(island_of(t.island).y) + beach->second) + 1});
+                               2 * (static_cast<std::int32_t>(island_of(t.island).y) + beach->second) + 1},
+                              shelled);
             const std::pair<PlayerId, std::uint32_t> key{p.player, city_param(t)};
             const auto logged = std::ranges::find(m_guards_logged, key);
             if (cv.ships == 0) {
@@ -395,7 +400,7 @@ void Engine::start_attack(AiPlayer& p, const City& t, std::size_t convoy, Ship* 
         SoldierOrder gather;
         gather.player = p.player;
         gather.target = port_rally(isl, *home);
-        if (staging || towers_over_landing(p, t)) {
+        if (staging) {
             for (const Soldier& s : m_world.soldiers()) {
                 if (gather.soldiers.size() >= std::max<std::size_t>(8, holds)) {
                     break;
