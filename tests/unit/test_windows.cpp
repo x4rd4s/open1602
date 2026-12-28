@@ -13,6 +13,7 @@
 #include "o1602/assets/cod_parser.hpp"
 #include "o1602/render/sprite_atlas.hpp"
 #include "o1602/render/windows.hpp"
+#include "o1602/render/world_renderer.hpp"
 
 using namespace o1602;
 
@@ -814,4 +815,12 @@ TEST_CASE("windows: a lit building whose pictures an unlit entry has as well is 
     REQUIRE(lit.size() == 1);
     CHECK(lit[0].first == 50);
     CHECK(lit[0].second == 4);
+}
+
+TEST_CASE("windows: the theatre is not lit, it has no real windows") {
+    assets::BuildingType b;
+    b.prod_kind = assets::prod::kKlinik;
+    CHECK(render::lit_at_night(b));
+    b.prod_kind = assets::prod::kTheater;
+    CHECK(!render::lit_at_night(b));
 }
