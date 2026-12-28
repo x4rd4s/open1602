@@ -43,12 +43,12 @@ IconPixels terrain_picture(const assets::GameDirectory& game, const assets::Pale
         out.error = name + " not found";
         return out;
     }
-    const auto sheet = assets::SpriteSheet::load(*path);
+    const auto sheet = assets::SpriteSheet::load_sprite(*path, sprite);
     if (!sheet) {
-        out.error = name + ": " + sheet.error().message;
+        out.error = sheet.error().message;
         return out;
     }
-    take(SheetSource(*sheet, palette), sprite);
+    take(SheetSource(*sheet, palette), 0);
     return out;
 }
 

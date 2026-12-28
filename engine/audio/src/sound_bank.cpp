@@ -53,12 +53,16 @@ std::optional<std::string> SoundBank::file_problem(const std::filesystem::path& 
     return std::nullopt;
 }
 
-std::shared_ptr<const annokit::audio::Pcm> SoundBank::load(std::string_view relative) const {
-    const auto path = find(relative);
+annokit::core::Result<annokit::audio::Pcm> SoundBank::decode(std::string_view relative) const {
+    const auto path = m_game->resolve(relative);
     if (!path) {
-        return nullptr;
+        return annokit::core::make_error(annokit::core::ErrorCode::NotFound, std::string(relative) + ": not found");
     }
-    auto pcm = decode_file(*path);
+    return decode_file(*path);
+}
+
+std::shared_ptr<const annokit::audio::Pcm> SoundBank::load(std::string_view relative) const {
+    auto pcm = decode(relative);
     if (!pcm) {
         m_error = pcm.error().message;
         return nullptr;

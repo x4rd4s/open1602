@@ -68,8 +68,9 @@ public:
     /// The music of the content packages, after MUSIC8's tracks (docs/modding/sounds.md); the music
     /// starts anew with them.
     void set_package_music(std::vector<audio::MusicTrack> tracks);
-    /// The sounds of the packages (sounds.toml), decoded here once; buildings and figures play them
-    /// by their numbers. A file that cannot be decoded stays silent, with a line in the log.
+    /// The sounds of the packages (sounds.toml), decoded once beside the game; buildings and figures
+    /// play them by their numbers as soon as all are there. A file that cannot be decoded stays silent, with a line in
+    /// the log.
     void set_package_sounds(std::span<const assets::PackageSound> sounds);
     /// Titles of the music (empty without device) and the one playing now.
     [[nodiscard]] std::vector<std::string> tracks() const;
@@ -153,6 +154,17 @@ private:
     [[nodiscard]] audio::AudioSettings audible() const noexcept;
     /// Hands the audible settings to effects, voices and music.
     void apply();
+    /// Hands the packages' sounds to the effects once they are all decoded.
+    void take_package_sounds();
+    /// A sound of the weather, made beside the game when first asked for; nullptr until it is there.
+    struct WeatherSound {
+        std::shared_ptr<audio::SoundLoader::Job> job;
+        std::shared_ptr<const annokit::audio::Pcm> pcm;
+    };
+    const std::shared_ptr<const annokit::audio::Pcm>& made(WeatherSound& sound,
+                                                           const std::function<annokit::audio::Pcm()>& make);
+    /// Plays the claps whose sound is there.
+    void clap();
     /// Mixes until the device holds `ms` of sound.
     void top_up(std::uint32_t ms);
 
@@ -167,6 +179,8 @@ private:
     std::unique_ptr<audio::Music> m_music;
     std::vector<audio::MusicTrack> m_package_music;
     std::vector<assets::PackageSound> m_package_sounds;
+    audio::SoundLoader m_loader;                                           ///< the packages' and the weather's sounds
+    std::vector<std::shared_ptr<audio::SoundLoader::Job>> m_package_jobs;  ///< as m_package_sounds
     audio::AudioSettings m_settings;
     bool m_allow_effects = true;  ///< false with --no-sound
     bool m_allow_music = true;    ///< false with --no-music
@@ -185,8 +199,9 @@ private:
     bool m_video = false;
     std::map<std::pair<std::uint16_t, std::uint8_t>, std::uint64_t> m_cycles;
     /// The weather's sounds, made when first heard; the rain's loop playing (kNoVoice: none).
-    std::shared_ptr<const annokit::audio::Pcm> m_rain;
-    std::array<std::shared_ptr<const annokit::audio::Pcm>, 4> m_thunder;  ///< near, near, far, far
+    WeatherSound m_rain;
+    std::array<WeatherSound, 4> m_thunder;                                     ///< near, near, far, far
+    std::vector<std::pair<std::size_t, annokit::audio::PlayOptions>> m_claps;  ///< of m_thunder, to play
     annokit::audio::Mixer::VoiceId m_rain_voice = annokit::audio::Mixer::kNoVoice;
     std::uint32_t m_thunder_variant = 0;  ///< figure, anim -> last cycle heard
 };

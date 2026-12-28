@@ -424,7 +424,8 @@ annokit::core::Result<std::unique_ptr<MapViewer>> MapViewer::create(const assets
         render::collect_building_figures(viewer->m_state->world, viewer->m_buildings, viewer->m_figures);
     viewer->m_local_player = sim::playing_human(viewer->m_state->world);
     viewer->m_app_settings.player_id = player_id;  // settings.cfg says the same, unless it cannot be written
-    if (auto texts = assets::TextTable::load(game)) {
+    const auto texts = assets::TextTable::load(game);
+    if (texts) {
         viewer->m_city_names = texts->section("STAEDTE");
         viewer->m_ship_names = texts->section("SHIPS");
         viewer->m_campaign_labels = texts->section("KAMPAGNE");
@@ -498,7 +499,6 @@ annokit::core::Result<std::unique_ptr<MapViewer>> MapViewer::create(const assets
         }
     }
     if (options.frame) {
-        const auto texts = assets::TextTable::load(game);
         viewer->m_hud = Hud::create(viewer->m_window->sdl_renderer(), game, viewer->m_palette,
                                     texts ? &texts.value() : nullptr, data_fixes);
         if (!viewer->m_hud) {

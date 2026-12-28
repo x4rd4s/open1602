@@ -26,6 +26,8 @@ public:
     std::shared_ptr<const annokit::audio::Pcm> get(std::string_view relative);
     /// Decodes a file without keeping it (music).
     [[nodiscard]] std::shared_ptr<const annokit::audio::Pcm> load(std::string_view relative) const;
+    /// The same, touching nothing of the bank: another thread may call it.
+    [[nodiscard]] annokit::core::Result<annokit::audio::Pcm> decode(std::string_view relative) const;
     /// Where a sound is (case does not matter); nothing if it is missing (reported in `last_error`).
     [[nodiscard]] std::optional<std::filesystem::path> find(std::string_view relative) const;
     /// Reads and decodes a file; touches no bank, so another thread may call it.

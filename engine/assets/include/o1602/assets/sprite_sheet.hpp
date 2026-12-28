@@ -42,6 +42,10 @@ class SpriteSheet {
 public:
     static annokit::core::Result<SpriteSheet> from_chunk_file(ChunkFile file);
     static annokit::core::Result<SpriteSheet> load(const std::filesystem::path& path);
+    /// A sheet of sprite `index` of a file alone, without reading the rest of the file (the
+    /// terrain's sheet has tens of megabytes). The sprites' chunk must be the file's first, as in all
+    /// of the original's.
+    static annokit::core::Result<SpriteSheet> load_sprite(const std::filesystem::path& path, std::uint32_t index);
 
     [[nodiscard]] std::size_t size() const noexcept { return m_infos.size(); }
     [[nodiscard]] const SpriteInfo& info(std::size_t index) const { return m_infos.at(index); }

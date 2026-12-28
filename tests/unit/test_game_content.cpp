@@ -468,6 +468,19 @@ TEST_CASE("game content: a zip archive is a package with the hash of the same fi
     CHECK(!std::filesystem::exists(packages[0].folder / "__MACOSX"));
     CHECK(packages[1].name == "Addon");
 
+    // An archive that did not change is not read again; unpacked files that did are put right.
+    const auto when = std::filesystem::last_write_time(mods / "addon.zip");
+    write_bytes(mods / "addon.zip", std::string(std::filesystem::file_size(mods / "addon.zip"), 'x'));
+    std::filesystem::last_write_time(mods / "addon.zip", when);
+    write_bytes(packages[0].folder / "gfx" / "tower.txt", "other");
+    write_bytes(packages[0].folder / "mod.toml", "version = \"7\"\n");
+    const std::vector<assets::ModPackage> warm = assets::load_mod_packages(mods, warnings);
+    CHECK(warnings.empty());
+    REQUIRE(ids(warm) == "Packed addon folder twice");
+    CHECK(warm[0].version == "1");
+    CHECK(warm[0].hash == packages[0].hash);
+    CHECK(warm[1].hash == packages[1].hash);
+
     // A changed archive is unpacked again; what the old one left behind is removed.
     const std::filesystem::path before = packages[0].folder;
     write_zip(mods / "Packed.ZIP", {{"mod.toml", "version = \"1.1\"\n"}});

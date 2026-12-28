@@ -2,6 +2,9 @@
 #include "o1602/assets/sprite_sheet.hpp"
 
 #include <algorithm>
+#include <array>
+#include <fstream>
+#include <span>
 
 #include "annokit/core/byte_reader.hpp"
 #include "annokit/core/file.hpp"
@@ -31,6 +34,8 @@ constexpr std::uint64_t kMaxSheetPixels = std::uint64_t{256} << 20;
 /// Pixels a sprite may claim per byte of its RLE data (HI-7). Transparent rows at the bottom cost
 /// no byte, so the rows are no bound; the original's sprites claim at most 3 418 pixels per byte.
 constexpr std::uint64_t kMaxPixelsPerByte = 16384;
+/// Bytes a sprite read alone may have: far more than any of the original's (screens of 1024 x 768 have less).
+constexpr std::uint32_t kMaxRecord = 16U << 20;
 }  // namespace
 
 std::vector<std::uint8_t> IndexedImage::to_rgba(const Palette& palette) const {
@@ -130,6 +135,62 @@ annokit::core::Result<SpriteSheet> SpriteSheet::load(const std::filesystem::path
         return make_error(sheet.error().code, annokit::core::path_to_utf8(path) + ": " + sheet.error().message);
     }
     return sheet;
+}
+
+annokit::core::Result<SpriteSheet> SpriteSheet::load_sprite(const std::filesystem::path& path, std::uint32_t index) {
+    const auto fail = [&](ErrorCode code, const char* why) {
+        return make_error(code, annokit::core::path_to_utf8(path) + ": sprite " + std::to_string(index) + " " + why);
+    };
+    std::ifstream in(path, std::ios::binary);
+    const auto read = [&in](std::uint64_t at, std::span<std::uint8_t> out) {
+        in.seekg(static_cast<std::streamoff>(at));
+        in.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(out.size()));
+        return static_cast<bool>(in);
+    };
+    // The chunk's head (name and size), the sprite's place in the table and its record's head.
+    constexpr std::size_t kChunkName = 16;
+    constexpr std::size_t kChunkHead = kChunkName + 4;
+    std::array<std::uint8_t, kChunkHead> head{};
+    std::array<std::uint8_t, 4> first{};
+    std::array<std::uint8_t, 4> place{};
+    std::array<std::uint8_t, kRecordHeaderSize> record{};
+    if (!read(0, head) || !read(kChunkHead, first)) {
+        return fail(ErrorCode::IoError, "cannot be read");
+    }
+    if (index >= annokit::core::ByteReader::load_u32(first, 0) / 4) {
+        return fail(ErrorCode::OutOfRange, "is not in the sheet");
+    }
+    const std::uint32_t size = annokit::core::ByteReader::load_u32(head, kChunkName);
+    if (!read(kChunkHead + std::uint64_t{index} * 4, place)) {
+        return fail(ErrorCode::IoError, "cannot be read");
+    }
+    const std::uint32_t offset = annokit::core::ByteReader::load_u32(place, 0);
+    if (!read(kChunkHead + std::uint64_t{offset}, record)) {
+        return fail(ErrorCode::IoError, "cannot be read");
+    }
+    const std::uint32_t length = annokit::core::ByteReader::load_u32(record, 12);
+    if (offset > size || length < kRecordHeaderSize || length > size - offset || length > kMaxRecord) {
+        return fail(ErrorCode::InvalidFormat, "has an invalid length");
+    }
+    // The same file with this sprite alone: head, a table of one place, the record.
+    annokit::core::Bytes bytes(kChunkHead + 4 + std::size_t{length});
+    std::copy(head.begin(), head.begin() + kChunkName, bytes.begin());
+    const auto put = [&bytes](std::size_t at, std::uint32_t v) {
+        for (std::size_t i = 0; i < 4; ++i) {
+            bytes[at + i] = static_cast<std::uint8_t>(v >> (8 * i));
+        }
+    };
+    put(kChunkName, 4 + length);
+    put(kChunkHead, 4);
+    if (!read(kChunkHead + std::uint64_t{offset}, std::span(bytes).subspan(kChunkHead + 4))) {
+        return fail(ErrorCode::IoError, "cannot be read");
+    }
+    auto file = ChunkFile::from_bytes(std::move(bytes));
+    if (!file) {
+        return fail(file.error().code, "cannot be read");
+    }
+    auto sheet = from_chunk_file(std::move(file).value());
+    return sheet ? std::move(sheet) : fail(sheet.error().code, "cannot be read");
 }
 
 annokit::core::Result<IndexedImage> SpriteSheet::decode_true_colour(std::size_t index, const SpriteInfo& info,

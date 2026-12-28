@@ -10,7 +10,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
-#include <future>
 #include <map>
 #include <memory>
 #include <optional>
@@ -25,6 +24,7 @@
 
 #include "o1602/audio/package_music.hpp"
 #include "o1602/audio/sound_bank.hpp"
+#include "o1602/audio/sound_loader.hpp"
 
 namespace o1602::audio {
 
@@ -245,8 +245,11 @@ public:
     bool speak(std::uint16_t base, std::uint8_t count);
     /// The video the last messages asked for (the latest wins), once.
     [[nodiscard]] std::optional<std::uint16_t> take_video() noexcept { return std::exchange(m_video, std::nullopt); }
-    /// Starts the next voice when the last one has ended.
-    void update();
+    /// Starts the next voice when the last one has ended; its file is read beside the game, so it
+    /// speaks a moment later.
+    void update() { next(false); }
+    /// As update(), but waits for the file (tests).
+    void finish_loading() { next(true); }
     void stop_all();
     [[nodiscard]] std::size_t waiting() const noexcept;
     [[nodiscard]] bool speaking() const noexcept { return m_mixer->playing(m_voice); }
@@ -263,6 +266,8 @@ private:
     bool queue(std::uint16_t base, std::uint8_t count);
     /// An own sound into a free slot.
     bool queue(std::shared_ptr<const annokit::audio::Pcm> sound);
+    void next(bool wait);
+    void play(std::shared_ptr<const annokit::audio::Pcm> pcm);
     annokit::audio::Mixer* m_mixer;
     SoundBank* m_bank;
     Effects* m_effects;
@@ -273,6 +278,8 @@ private:
     std::array<Slot, kSlots> m_queue{};
     std::size_t m_cursor = 0;
     annokit::audio::Mixer::VoiceId m_voice = annokit::audio::Mixer::kNoVoice;
+    SoundLoader m_loader;
+    std::shared_ptr<SoundLoader::Job> m_loading;  ///< the next voice, on its way
 };
 
 inline constexpr std::uint16_t kMessageRepeatVoice = 0x10;    ///< a repeat speaks again
@@ -378,11 +385,11 @@ private:
     std::uint64_t m_mode_ms = 0;  ///< game time of the last shot or mode change
     bool m_fading = false;
     std::uint32_t m_fade_ms = 0;
-    /// The track whose file a thread decodes. Dropped when the music stops; the thread ends on its
-    /// own (a future of a packaged_task does not wait for it).
+    SoundLoader m_loader;
+    /// The track whose file is decoded. Dropped when the music stops.
     struct Loading {
         std::string title;
-        std::future<annokit::core::Result<annokit::audio::Pcm>> pcm;
+        std::shared_ptr<SoundLoader::Job> pcm;
     };
     std::optional<Loading> m_loading;
 };

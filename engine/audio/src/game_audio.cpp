@@ -3,14 +3,11 @@
 
 #include <algorithm>
 #include <cctype>
-#include <chrono>
 #include <cmath>
 #include <cstdio>
-#include <exception>
 #include <filesystem>
 #include <iterator>
 #include <system_error>
-#include <thread>
 
 #include "annokit/core/file.hpp"
 
@@ -354,34 +351,53 @@ bool Voices::speak(std::uint16_t base, std::uint8_t count) {
     return count > 0 && m_settings.speech[0] && queue(base, count);
 }
 
-void Voices::update() {
+void Voices::play(std::shared_ptr<const annokit::audio::Pcm> pcm) {
+    annokit::audio::PlayOptions o;
+    o.group = annokit::audio::Group::Speech;
+    // Voices are a quarter less attenuated than the effects.
+    o.volume = m_settings.effect_volume <= kMinVolume
+                   ? 0.0F
+                   : gain_of(m_settings.effect_volume - m_settings.effect_volume / 4);
+    m_voice = m_mixer->play(std::move(pcm), o);
+}
+
+void Voices::next(bool wait) {
     if (m_mixer->playing(m_voice)) {
         return;
     }
     m_voice = annokit::audio::Mixer::kNoVoice;
-    for (std::size_t i = 0; i < kSlots; ++i) {
-        const std::size_t at = (m_cursor + i) % kSlots;
+    for (;;) {
+        if (m_loading) {
+            if (!wait && !m_loading->ready()) {
+                return;
+            }
+            auto pcm = std::exchange(m_loading, nullptr)->take();
+            if (pcm) {
+                play(std::make_shared<const annokit::audio::Pcm>(std::move(pcm).value()));
+                return;
+            }
+            // A missing file (the original references some): try the next one.
+        }
+        std::size_t at = m_cursor;
+        for (std::size_t i = 0; i < kSlots && m_queue[at].free(); ++i) {
+            at = (at + 1) % kSlots;
+        }
         if (m_queue[at].free()) {
-            continue;
+            return;
         }
         Slot slot = std::exchange(m_queue[at], Slot{});
         m_cursor = (at + 1) % kSlots;
-        auto pcm = slot.sound ? std::move(slot.sound) : m_bank->load("Speech8/" + std::to_string(slot.number) + ".wav");
-        if (pcm) {
-            annokit::audio::PlayOptions o;
-            o.group = annokit::audio::Group::Speech;
-            // Voices are a quarter less attenuated than the effects.
-            o.volume = m_settings.effect_volume <= kMinVolume
-                           ? 0.0F
-                           : gain_of(m_settings.effect_volume - m_settings.effect_volume / 4);
-            m_voice = m_mixer->play(std::move(pcm), o);
+        if (slot.sound) {
+            play(std::move(slot.sound));
             return;
         }
-        // A missing file (the original references some): try the next one.
+        m_loading = m_loader.start(
+            [bank = m_bank, file = "Speech8/" + std::to_string(slot.number) + ".wav"] { return bank->decode(file); });
     }
 }
 
 void Voices::stop_all() {
+    m_loading.reset();
     m_queue.fill(Slot{});
     m_mixer->stop(m_voice);
     m_voice = annokit::audio::Mixer::kNoVoice;
@@ -489,14 +505,12 @@ void Music::set_settings(const AudioSettings& s) {
         m_enabled[i] = std::none_of(s.disabled_songs.begin(), s.disabled_songs.end(),
                                     [&](const std::string& t) { return lower(t) == lower(m_tracks[i]); });
     }
-    const bool playing_disabled =
-        !m_title.empty() && std::any_of(s.disabled_songs.begin(), s.disabled_songs.end(),
-                                        [&](const std::string& t) { return lower(t) == lower(m_title); });
-    if (!s.music || (playing_disabled && !m_battle)) {
-        // Off, or the track playing was switched off in the list: it stops at once.
-        m_mixer->stop(m_voice);
-        m_voice = annokit::audio::Mixer::kNoVoice;
-        m_title.clear();
+    const std::string& now = m_loading ? m_loading->title : m_title;
+    const bool now_disabled = !now.empty() && std::any_of(s.disabled_songs.begin(), s.disabled_songs.end(),
+                                                          [&](const std::string& t) { return lower(t) == lower(now); });
+    if (!s.music || (now_disabled && !m_battle)) {
+        // Off, or the track playing (or about to) was switched off in the list: it stops at once.
+        stop();
     } else if (!m_fading) {
         m_mixer->set_volume(m_voice, setting_gain(s.music_volume), 0.0F);
     }
@@ -616,35 +630,22 @@ void Music::start(const std::string& title) {
         m_broken.insert(title);
         return;
     }
-    // The thread gets its own copy of the path: it may outlive the bank (the program ends).
-    std::packaged_task<annokit::core::Result<annokit::audio::Pcm>()> task(
-        [file = *path] { return SoundBank::decode_file(file); });
-    m_loading = Loading{title, task.get_future()};
-    try {
-        std::thread(std::move(task)).detach();
-    } catch (const std::system_error&) {  // NOLINT(bugprone-empty-catch)
-        // No thread to be had: the future says so (take_loaded).
-    }
+    m_loading = Loading{title, m_loader.start([file = *path] { return SoundBank::decode_file(file); })};
 }
 
 void Music::take_loaded(bool wait) {
     if (!m_loading) {
         return;
     }
-    if (!wait && m_loading->pcm.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+    if (!wait && !m_loading->pcm->ready()) {
         return;
     }
     Loading loading = std::move(*m_loading);
     m_loading.reset();
-    annokit::core::Result<annokit::audio::Pcm> pcm =
-        annokit::core::make_error(annokit::core::ErrorCode::PlatformError, loading.title + ": not enough memory");
-    try {
-        pcm = loading.pcm.get();
-    } catch (const std::exception&) {  // NOLINT(bugprone-empty-catch)
-        // As a file that cannot be played.
-    }
+    auto pcm = loading.pcm->take();
     if (!pcm) {
-        std::fprintf(stderr, "music: %s; the track is passed over from now on\n", pcm.error().message.c_str());
+        std::fprintf(stderr, "music: %s: %s; the track is passed over from now on\n", loading.title.c_str(),
+                     pcm.error().message.c_str());
         m_broken.insert(loading.title);
         return;
     }

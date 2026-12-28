@@ -2,12 +2,15 @@
 // Sound files and the mixer (docs/formats/wav.md).
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <memory>
+#include <new>
 #include <optional>
 #include <vector>
 
@@ -21,6 +24,7 @@
 #include "o1602/assets/package_sounds.hpp"
 #include "o1602/audio/game_audio.hpp"
 #include "o1602/audio/package_music.hpp"
+#include "o1602/audio/sound_loader.hpp"
 
 using namespace o1602;
 
@@ -315,6 +319,8 @@ TEST_CASE("audio: voice messages wait in four slots and speak one at a time") {
     effects.flush();  // the fifth found no room: event.wav
     CHECK(mixer.playing_count(annokit::audio::Group::Effects) == 1);
     voices.update();
+    CHECK(!voices.speaking());  // read beside the game first
+    voices.finish_loading();
     CHECK(voices.speaking());
     CHECK(voices.waiting() == 3);
     voices.update();
@@ -508,6 +514,47 @@ TEST_CASE("audio: music by name, battle music near shots, back after 25 s with a
     music.update(27'000, 4000);
     music.finish_loading();
     CHECK(music.playing() == "b Song");
+    // Switched off, or taken off the list, while a track is decoded: it does not start.
+    const auto switched = [&](audio::AudioSettings now) {
+        s.music = true;
+        s.disabled_songs.clear();
+        music.set_settings(s);
+        music.play("c song");
+        music.set_settings(now);
+        music.finish_loading();
+        return music.playing();
+    };
+    CHECK(switched(s) == "c song");
+    audio::AudioSettings off = s;
+    off.music = false;
+    CHECK(switched(off).empty());
+    off = s;
+    off.disabled_songs = {"C Song"};
+    CHECK(switched(off).empty());
+}
+
+TEST_CASE("audio: the loader decodes in turn, skips what nobody waits for and ends in order") {
+    audio::SoundLoader loader;
+    std::promise<void> go;
+    std::atomic<int> made = 0;
+    const auto sound = [&made] {
+        ++made;
+        return annokit::core::Result<annokit::audio::Pcm>(annokit::audio::Pcm{});
+    };
+    auto first = loader.start([&go, sound] {
+        go.get_future().wait();
+        return sound();
+    });
+    CHECK(!first->ready());
+    auto dropped = loader.start(sound);
+    auto bad = loader.start([]() -> annokit::core::Result<annokit::audio::Pcm> { throw std::bad_alloc(); });
+    auto last = loader.start(sound);
+    dropped.reset();
+    go.set_value();
+    CHECK(last->take().ok());
+    CHECK(first->ready());
+    CHECK(!bad->take().ok());
+    CHECK(made == 2);
 }
 
 TEST_CASE("audio: scenery is heard no farther than in the original's view at that zoom") {

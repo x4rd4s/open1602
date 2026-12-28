@@ -144,6 +144,28 @@ std::string hex16(std::uint64_t value) {
     return out;
 }
 
+/// The end of the names of unpacked_note().
+constexpr std::string_view kUnpackedNote = ".unpacked";
+
+/// The file that notes which archive of a package was unpacked last (file_stamp) and the hash of what
+/// was in it.
+std::filesystem::path unpacked_note(const std::filesystem::path& unpacked, const std::string& id) {
+    return unpacked / annokit::core::path_from_utf8(id + std::string(kUnpackedNote));
+}
+
+/// A file's size and time of change as text, empty if it cannot be read.
+std::string file_stamp(const std::filesystem::path& path) {
+    std::error_code ec;
+    const std::uintmax_t size = std::filesystem::file_size(path, ec);
+    if (ec) {
+        return {};
+    }
+    const auto time = std::filesystem::last_write_time(path, ec);
+    return ec ? std::string()
+              : std::to_string(size) + " " +
+                    std::to_string(static_cast<std::int64_t>(time.time_since_epoch().count())) + " ";
+}
+
 }  // namespace
 
 std::uint64_t content_fingerprint(const GameDirectory& game) {
@@ -199,6 +221,21 @@ annokit::core::Status unpack_package(ModPackage& package, const std::filesystem:
     if (!valid_package_id(package.id)) {
         return fail("a name that cannot be a package's");
     }
+    // The archive as it was when it was last unpacked: nothing to unpack, however large it is. Whether
+    // the files are still what they were, load_mod_packages sees by their hash.
+    const std::filesystem::path note = unpacked_note(unpacked, package.id);
+    const std::string stamp = file_stamp(package.archive);
+    std::error_code ec;
+    if (const auto noted = annokit::core::read_file(note); noted && !stamp.empty()) {
+        const std::string_view text(reinterpret_cast<const char*>(noted->data()), noted->size());
+        if (text.size() == stamp.size() + 16 && text.starts_with(stamp)) {
+            package.folder =
+                unpacked / annokit::core::path_from_utf8(package.id + "-" + std::string(text.substr(stamp.size())));
+            if (std::filesystem::is_directory(package.folder, ec)) {
+                return annokit::core::Ok{};
+            }
+        }
+    }
     auto bytes = annokit::core::read_file(package.archive);
     if (!bytes) {
         return fail(bytes.error().message);
@@ -236,7 +273,6 @@ annokit::core::Status unpack_package(ModPackage& package, const std::filesystem:
     }
     const ContentPackage content{package.id, {}, package_hash(files)};
     const std::filesystem::path folder = cached_package_folder(unpacked, content);
-    std::error_code ec;
     if (!std::filesystem::is_directory(folder, ec) || package_hash(folder) != content.hash) {
         auto stored = store_package(unpacked, content, files);
         if (!stored) {
@@ -244,6 +280,10 @@ annokit::core::Status unpack_package(ModPackage& package, const std::filesystem:
         }
     }
     package.folder = folder;
+    const std::string text = stamp + hex16(content.hash);
+    // Without the note the archive is only read again the next time.
+    (void)annokit::core::write_file(
+        note, std::span(reinterpret_cast<const std::uint8_t*>(text.data()), stamp.empty() ? 0 : text.size()));
     return annokit::core::Ok{};
 }
 
@@ -450,7 +490,7 @@ std::vector<ModPackage> read_mod_packages(const std::filesystem::path& mods, std
         }
     };
     const std::filesystem::path unpacked = unpacked_packages_folder(mods);
-    std::set<std::filesystem::path> unpacked_in_use;
+    std::set<std::filesystem::path> unpacked_in_use;  // folders and notes
     for (ModPackage& package : mod_packages(mods)) {
         if (package.id.size() > kMaxPackageIdLength) {
             unreadable(package,
@@ -463,6 +503,7 @@ std::vector<ModPackage> read_mod_packages(const std::filesystem::path& mods, std
                 continue;
             }
             unpacked_in_use.insert(package.folder.filename());
+            unpacked_in_use.insert(unpacked_note(unpacked, package.id).filename());
         }
         const std::filesystem::path manifest = package.folder / kManifestFile;
         std::error_code ec;
@@ -490,7 +531,7 @@ std::vector<ModPackage> read_mod_packages(const std::filesystem::path& mods, std
         if (text.ends_with(".incoming")) {
             text.resize(text.size() - 9);
         }
-        if (is_hashed_name(text) && unpacked_in_use.count(name) == 0) {
+        if ((is_hashed_name(text) || text.ends_with(kUnpackedNote)) && unpacked_in_use.count(name) == 0) {
             unused.push_back(it->path());
         }
     }
@@ -504,10 +545,28 @@ std::vector<ModPackage> load_mod_packages(const std::filesystem::path& mods, std
                                           std::span<const std::string> disabled,
                                           std::vector<PackageProblem>* problems) {
     std::vector<PackageProblem> found;
-    std::vector<ModPackage> packages =
-        order_packages(read_mod_packages(mods, warnings, &found), warnings, disabled, &found);
-    for (ModPackage& package : packages) {
-        package.hash = package_hash(package.folder);
+    std::vector<ModPackage> packages;
+    const std::size_t warned = warnings.size();
+    const std::filesystem::path unpacked = unpacked_packages_folder(mods);
+    // Whether every archive's unpacked files are what the archive holds; the others are unpacked again
+    // the next time they are read.
+    const auto read = [&] {
+        warnings.resize(warned);
+        found.clear();
+        packages = order_packages(read_mod_packages(mods, warnings, &found), warnings, disabled, &found);
+        bool whole = true;
+        for (ModPackage& package : packages) {
+            package.hash = package_hash(package.folder);
+            if (!package.archive.empty() && package.folder != cached_package_folder(unpacked, package.content())) {
+                std::error_code ec;
+                std::filesystem::remove(unpacked_note(unpacked, package.id), ec);
+                whole = false;
+            }
+        }
+        return whole;
+    };
+    if (!read()) {
+        read();
     }
     if (problems != nullptr) {
         problems->insert(problems->end(), found.begin(), found.end());

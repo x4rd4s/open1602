@@ -20,7 +20,7 @@ inline constexpr std::uint32_t kFieldButtonWidth = 74;
 inline constexpr std::uint32_t kFieldButtonHeight = 74;
 
 /// Sprite `sprite` of the terrain at the largest zoom level, as the map draws it: STADTFLD.BSH, the
-/// packages' images and the original's buildings they draw anew. Reads the files each time.
+/// packages' images and the original's buildings they draw anew. Reads the sprite from its file each time.
 [[nodiscard]] IconPixels terrain_picture(const assets::GameDirectory& game, const assets::Palette& palette,
                                          std::span<const assets::PackageImage> images,
                                          std::span<const assets::SpriteRedirect> redirects, std::uint32_t sprite);

@@ -146,10 +146,13 @@ bool GameSound::open_device() {
 }
 
 void GameSound::set_settings(const audio::AudioSettings& settings) {
+    const audio::AudioSettings before = audible();
     m_settings = settings;
     const audio::AudioSettings on = audible();
-    if (m_output == nullptr && (on.effects || on.music) && !open_device()) {
-        return;
+    // Without a device one is looked for when sound or music is switched on, not at every move of a
+    // slider.
+    if ((on.effects && !before.effects) || (on.music && !before.music)) {
+        (void)open_device();
     }
     apply();
 }
@@ -159,19 +162,35 @@ void GameSound::set_package_sounds(std::span<const assets::PackageSound> sounds)
         return;
     }
     m_package_sounds.assign(sounds.begin(), sounds.end());
-    std::vector<std::shared_ptr<const annokit::audio::Pcm>> decoded;
+    // Until the new ones are decoded none plays: the numbers of the old ones are others' now.
+    m_effects.set_package_sounds({});
+    m_effects.set_replaced_sounds({});
+    m_package_jobs.clear();
     for (const assets::PackageSound& sound : m_package_sounds) {
+        m_package_jobs.push_back(m_loader.start([file = sound.file] { return audio::SoundBank::decode_file(file); }));
+    }
+}
+
+void GameSound::take_package_sounds() {
+    if (m_package_jobs.empty() ||
+        !std::all_of(m_package_jobs.begin(), m_package_jobs.end(), [](const auto& job) { return job->ready(); })) {
+        return;
+    }
+    std::vector<std::shared_ptr<const annokit::audio::Pcm>> decoded;
+    for (std::size_t i = 0; i < m_package_sounds.size(); ++i) {
+        const assets::PackageSound& sound = m_package_sounds[i];
         const std::size_t slot = sound.number - assets::kFirstPackageSound;
         if (decoded.size() <= slot) {
             decoded.resize(slot + 1);
         }
-        auto pcm = audio::SoundBank::decode_file(sound.file);
+        auto pcm = m_package_jobs[i]->take();
         if (!pcm) {
             std::fprintf(stderr, "sounds.toml: %s: %s\n", sound.id.c_str(), pcm.error().message.c_str());
             continue;
         }
         decoded[slot] = std::make_shared<const annokit::audio::Pcm>(std::move(pcm).value());
     }
+    m_package_jobs.clear();
     // In place of the original's: a later package's wins.
     std::vector<std::shared_ptr<const annokit::audio::Pcm>> replaced;
     for (const assets::PackageSound& sound : m_package_sounds) {
@@ -536,13 +555,14 @@ void GameSound::set_rain(float strength) {
         m_mixer.set_volume(m_rain_voice, volume, 0.0F);
         return;
     }
-    if (!m_rain) {
-        m_rain = std::make_shared<const annokit::audio::Pcm>(audio::rain_loop());
+    const auto& rain = made(m_rain, [] { return audio::rain_loop(); });
+    if (!rain) {
+        return;
     }
     annokit::audio::PlayOptions o;
     o.volume = volume;
     o.loop = true;
-    m_rain_voice = m_mixer.play(m_rain, o);
+    m_rain_voice = m_mixer.play(rain, o);
 }
 
 void GameSound::thunder(bool near, float volume, float pan) {
@@ -552,14 +572,35 @@ void GameSound::thunder(bool near, float volume, float pan) {
     }
     // Two of each kind, in turn, so two claps in a row differ.
     const std::size_t slot = (near ? 0U : 2U) + (m_thunder_variant++ % 2U);
-    if (!m_thunder[slot]) {
-        m_thunder[slot] =
-            std::make_shared<const annokit::audio::Pcm>(audio::thunder(static_cast<std::uint32_t>(slot), near));
-    }
     annokit::audio::PlayOptions o;
     o.volume = std::clamp(volume, 0.0F, 1.0F) * audio::setting_gain(on.effect_volume);
     o.pan = std::clamp(pan, -1.0F, 1.0F);
-    m_mixer.play(m_thunder[slot], o);
+    m_claps.emplace_back(slot, o);
+    clap();
+}
+
+void GameSound::clap() {
+    std::erase_if(m_claps, [this](const auto& c) {
+        const std::size_t slot = c.first;
+        const auto& pcm =
+            made(m_thunder[slot], [slot] { return audio::thunder(static_cast<std::uint32_t>(slot), slot < 2); });
+        if (pcm) {
+            m_mixer.play(pcm, c.second);
+        }
+        return pcm != nullptr;
+    });
+}
+
+const std::shared_ptr<const annokit::audio::Pcm>& GameSound::made(WeatherSound& sound,
+                                                                  const std::function<annokit::audio::Pcm()>& make) {
+    if (!sound.pcm && !sound.job) {
+        sound.job = m_loader.start([make] { return annokit::core::Result<annokit::audio::Pcm>(make()); });
+    }
+    if (sound.job && sound.job->ready()) {
+        auto pcm = std::exchange(sound.job, nullptr)->take();
+        sound.pcm = std::make_shared<const annokit::audio::Pcm>(pcm ? std::move(pcm).value() : annokit::audio::Pcm{});
+    }
+    return sound.pcm;
 }
 
 void GameSound::figures(const std::vector<const std::vector<render::FigureInstance>*>& lists,
@@ -667,6 +708,8 @@ void GameSound::frame(std::uint64_t game_ms, std::uint32_t real_ms) {
     if (m_output == nullptr) {
         return;
     }
+    take_package_sounds();
+    clap();
     m_effects.flush();
     // While a video plays, the voices and the music wait.
     if (!m_video) {

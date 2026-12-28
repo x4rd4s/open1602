@@ -224,6 +224,39 @@ TEST_CASE("sprite sheet: unterminated RLE is an error, not a crash") {
     CHECK(!sheet->decode(0).ok());
 }
 
+TEST_CASE("sprite sheet: one sprite of a file without the rest of it") {
+    std::vector<std::uint8_t> payload;
+    put_u32(payload, 8);
+    put_u32(payload, 8 + 24);
+    for (const std::uint8_t colour : {std::uint8_t{7}, std::uint8_t{9}}) {
+        put_u32(payload, 1);
+        put_u32(payload, 1);
+        put_u32(payload, 1);
+        put_u32(payload, 24);
+        payload.insert(payload.end(), {0, 1, colour, 0xFE, 0xFF, 0xFE, 0xFE, 0xFE});
+    }
+    std::vector<std::uint8_t> file;
+    put_chunk(file, "BSH", payload);
+    const auto path = std::filesystem::temp_directory_path() / "o1602_one_sprite.bsh";
+    const auto write = [&] { REQUIRE(annokit::core::write_file(path, file).ok()); };
+    write();
+    const auto sheet = assets::SpriteSheet::load_sprite(path, 1);
+    REQUIRE(sheet.ok());
+    CHECK(sheet->size() == 1);
+    const auto image = sheet->decode(0);
+    REQUIRE(image.ok());
+    CHECK((image->indices == std::vector<std::uint8_t>{9}));
+    CHECK(!assets::SpriteSheet::load_sprite(path, 2).ok());
+    // A record that says it is longer than the file, and a file cut off.
+    file[20 + 8 + 24 + 12 + 3] = 0x7F;
+    write();
+    CHECK(!assets::SpriteSheet::load_sprite(path, 1).ok());
+    file.resize(22);
+    write();
+    CHECK(!assets::SpriteSheet::load_sprite(path, 0).ok());
+    std::filesystem::remove(path);
+}
+
 TEST_CASE("sprite sheet: a few bytes cannot claim gigabytes of pixels (HI-7, HI-18)") {
     // One record of two rows, `n` offsets pointing at it.
     const auto sheet_of = [](std::uint32_t width, std::uint32_t height, std::uint32_t n) {
