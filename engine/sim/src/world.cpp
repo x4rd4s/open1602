@@ -430,6 +430,7 @@ void load_ships(World& world, const assets::ChunkFile& file, const assets::Build
     constexpr std::uint8_t kFlagOneWay = 1U << 3;
     constexpr std::uint8_t kFlagForSale = 1U << 2;
     constexpr std::uint8_t kFlagRepair = 1U << 4;
+    std::unordered_set<std::uint32_t> ids;  // of the ships so far
     for (const auto& s : *records) {
         std::uint32_t at_x = s.x;
         std::uint32_t at_y = s.y;
@@ -448,7 +449,7 @@ void load_ships(World& world, const assets::ChunkFile& file, const assets::Build
         }
         Ship ship;
         ship.id = ship_id_of_slot(s.slot);
-        if (world.ship(ship.id) != nullptr) {
+        if (!ids.insert(ship.id).second) {
             ship.id = 0;  // a duplicate slot: the next free id
         }
         ship.source_slot = s.slot;
@@ -520,6 +521,7 @@ void load_ships(World& world, const assets::ChunkFile& file, const assets::Build
             }
         }
         world.add_ship(std::move(ship));
+        ids.insert(world.ships().back().id);
     }
 }
 

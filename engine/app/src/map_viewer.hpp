@@ -813,6 +813,9 @@ private:
     /// The world's sprites of every zoom level go and are loaded again in the background; the map
     /// stays black meanwhile (m_graphics_reloading).
     void reload_graphics();
+    /// Another game or the seasons' switch: if a zoom level has the colours of another season, all are made again.
+    /// Replaced one by one, as at a change of season, they would turn from green to snow and back while zooming.
+    void drop_other_seasons();
     /// What a click on the frame asked for.
     void apply_hud(const Hud::Action& action) override;
     /// The resource bar: money, and goods and inhabitants of the city under the mouse.

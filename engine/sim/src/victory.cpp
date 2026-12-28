@@ -72,7 +72,8 @@ bool can_win(const World& world, const VictoryConditions& v, PlayerId player) {
 }
 
 VictoryCheck check_victory(const World& world, const assets::BuildingTable& buildings,
-                           const assets::FigureTable& figures, const VictoryConditions& v, PlayerId player) {
+                           const assets::FigureTable& figures, const VictoryConditions& v, PlayerId player,
+                           std::span<const std::uint32_t> workers) {
     VictoryCheck check;
     check.required = victory_required(v);
     if (check.required == 0 || !can_win(world, v, player)) {
@@ -81,7 +82,6 @@ VictoryCheck check_victory(const World& world, const assets::BuildingTable& buil
     const Player& p = *world.player(player);
     std::uint32_t a = 0;
     if ((check.required & (victory::kInhabitants | victory::kClass | victory::kIslands)) != 0) {
-        const std::vector<std::uint32_t> workers = city_workers(world, buildings);
         std::uint64_t einwohner = 0;
         std::uint64_t upper = 0;
         std::set<std::uint16_t> islands;

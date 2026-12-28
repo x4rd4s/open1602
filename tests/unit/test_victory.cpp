@@ -8,6 +8,7 @@
 #include "../test_framework.hpp"
 
 #include "o1602/assets/cod_parser.hpp"
+#include "o1602/sim/mission.hpp"
 #include "o1602/sim/save_game.hpp"
 #include "o1602/sim/simulation.hpp"
 #include "o1602/sim/victory.hpp"
@@ -98,7 +99,7 @@ struct Game {
         world.add_ship(s);
     }
     [[nodiscard]] sim::VictoryCheck check(const sim::VictoryConditions& v, sim::PlayerId p) const {
-        return sim::check_victory(world, buildings, figures, v, p);
+        return sim::check_victory(world, buildings, figures, v, p, sim::city_workers(world, buildings));
     }
 };
 

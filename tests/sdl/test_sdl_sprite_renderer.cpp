@@ -220,6 +220,42 @@ TEST_CASE("sdl sprite renderer: a checker-only sprite colours part of its shape 
     CHECK(canvas.at(5, 8) == kBackground);
 }
 
+TEST_CASE("sdl sprite renderer: the checkers of a demolition are drawn together") {
+    test::Canvas canvas(256, 64);
+    const auto atlas = test_atlas();
+    render::SdlSpriteRenderer renderer(canvas.renderer());
+    REQUIRE(renderer.upload(atlas).ok());
+    canvas.clear(kBackground);
+    std::vector<render::DrawCommand> gone;
+    for (std::int32_t i = 0; i < 60; ++i) {
+        auto c = sprite(static_cast<std::uint32_t>(i % 2), 4 + (i % 30) * 8, i < 30 ? 8 : 24);
+        c.mode = render::DrawCommand::Mode::CheckerOnly;
+        c.tint = i < 30 ? assets::Rgba{255, 255, 0, 255} : assets::Rgba{0, 255, 0, 255};
+        gone.push_back(c);
+    }
+    CHECK(renderer.draw(gone, 0, 0, 1) == 60);  // the first picture finds out whether it can
+    canvas.clear(kBackground);
+    CHECK(renderer.draw(gone, 0, 0, 1) == 60);
+    CHECK(renderer.batches() == 1);
+    canvas.read();
+    const auto count = [&](int x0, int y0, int w, int h, assets::Rgba colour) {
+        int n = 0;
+        for (int y = y0; y < y0 + h; ++y) {
+            for (int x = x0; x < x0 + w; ++x) {
+                n += test::near(canvas.at(x, y), colour) ? 1 : 0;
+            }
+        }
+        return n;
+    };
+    // SDL's software renderer cannot mask them and tints the sprites instead.
+    if (count(4, 5, 4, 3, assets::Rgba{255, 255, 0, 255}) != 0) {
+        CHECK(count(4, 5, 4, 3, assets::Rgba{255, 255, 0, 255}) == 6);
+        CHECK(count(12, 6, 2, 2, assets::Rgba{255, 255, 0, 255}) == 2);
+        CHECK(count(4, 21, 4, 3, assets::Rgba{0, 255, 0, 255}) == 6);
+    }
+    CHECK(count(4, 21, 4, 3, assets::Rgba{255, 255, 0, 255}) == 0);
+}
+
 TEST_CASE("sdl sprite renderer: an overlay diamond fills the tile in its colour, not its corners") {
     test::Canvas canvas(64, 40);
     const auto atlas = test_atlas();

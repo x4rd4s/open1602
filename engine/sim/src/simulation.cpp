@@ -1414,6 +1414,8 @@ void Simulation::players_tick() {
             return;
         }
     }
+    const std::vector<std::uint32_t> workers =
+        victory.goals() ? city_workers(*m_world, *m_buildings) : std::vector<std::uint32_t>{};
     for (std::size_t i = 0; i < m_world->players().size(); ++i) {
         const auto id = static_cast<PlayerId>(i);
         Player* player = m_world->player(id);
@@ -1428,7 +1430,7 @@ void Simulation::players_tick() {
             accomplish(id);
             return;
         }
-        if (victory.goals() && check_victory(*m_world, *m_buildings, *m_figures, victory, id).won) {
+        if (victory.goals() && check_victory(*m_world, *m_buildings, *m_figures, victory, id, workers).won) {
             accomplish(id, victory_message, true);
             return;
         }
@@ -1654,6 +1656,7 @@ void Simulation::accomplish(PlayerId winner, std::uint16_t message, bool co_winn
             GameEvent{GameEvent::Kind::MissionAccomplished, id, kNoPlayer, GameEvent::Reason::None, text});
     };
     win(winner, message);
+    const std::vector<std::uint32_t> workers = city_workers(*m_world, *m_buildings);
     for (std::size_t i = 0; i < m_world->players().size() && co_winners; ++i) {
         const auto id = static_cast<PlayerId>(i);
         if (id == winner || !m_world->players()[i].active()) {
@@ -1662,7 +1665,7 @@ void Simulation::accomplish(PlayerId winner, std::uint16_t message, bool co_winn
         if (check_mission(*m_world, *m_buildings, *m_figures, id).won) {
             const Mission* m = m_world->mission_of(m_world->players()[i]);
             win(id, m != nullptr ? m->success_message : std::uint16_t{0});
-        } else if (victory.goals() && check_victory(*m_world, *m_buildings, *m_figures, victory, id).won) {
+        } else if (victory.goals() && check_victory(*m_world, *m_buildings, *m_figures, victory, id, workers).won) {
             win(id, message);
         }
     }

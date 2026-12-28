@@ -148,7 +148,10 @@ struct KontorOrigin {
 /// The standing Kontors of an island, row by row. Kept per block of the map and taken again only
 /// for the blocks whose revision changed (IslandMap::block_revision()), so ships asking every tick
 /// scan no tiles while the island stands still.
-// ponytail: thread_local cache keyed by map address, never shrinks; a few KB per island ever seen.
+// shortcut: a thread's cache keyed by map address, emptied when more islands than a world's come
+// together (after many loaded games); a member of the world if it ever costs time.
+constexpr std::size_t kMaxKontorCaches = 512;
+
 const std::vector<KontorOrigin>& island_kontors(const IslandMap& map, const assets::BuildingTable& buildings) {
     struct Cache {
         const assets::BuildingTable* buildings = nullptr;
@@ -157,6 +160,9 @@ const std::vector<KontorOrigin>& island_kontors(const IslandMap& map, const asse
         std::vector<KontorOrigin> all;
     };
     thread_local std::unordered_map<const IslandMap*, Cache> caches;
+    if (caches.size() > kMaxKontorCaches && !caches.contains(&map)) {
+        caches.clear();
+    }
     Cache& c = caches[&map];
     const std::size_t count = std::size_t{map.blocks_x()} * map.blocks_y();
     if (c.buildings != &buildings || c.revisions.size() != count) {
@@ -941,23 +947,11 @@ void Fleet::build_squares() {
     const std::vector<Ship>& ships = m_world->ships();
     m_square_cols = (m_world->width() + kSquareTiles - 1) / kSquareTiles + 1;
     m_square_rows = (m_world->height() + kSquareTiles - 1) / kSquareTiles + 1;
-    // Clear against the old dimensions before a smaller world can discard any squares.
-    for (const std::size_t index : m_occupied_squares) {
-        m_squares[index].clear();
-    }
-    m_occupied_squares.clear();
-    m_squares.resize(std::size_t{m_square_cols} * m_square_rows);
-    for (std::size_t i = 0; i < ships.size(); ++i) {
+    m_squares.rebuild(std::size_t{m_square_cols} * m_square_rows, ships.size(), [&](std::size_t i) {
         const std::uint32_t col = std::min<std::uint32_t>(ships[i].x / kSquareTiles, m_square_cols - 1);
         const std::uint32_t row = std::min<std::uint32_t>(ships[i].y / kSquareTiles, m_square_rows - 1);
-        const std::size_t index = std::size_t{row} * m_square_cols + col;
-        auto& square = m_squares[index];
-        if (square.empty()) {
-            m_occupied_squares.push_back(index);
-        }
-        square.push_back(static_cast<std::uint32_t>(i));
-    }
-    m_squared_ships = ships.size();
+        return row * m_square_cols + col;
+    });
     m_squares_valid = true;
 }
 
@@ -984,8 +978,10 @@ void Fleet::near_ships(std::int32_t x, std::int32_t y, std::int32_t range, Visit
     m_near.clear();
     for (std::uint32_t row = r0; row <= r1; ++row) {
         for (std::uint32_t col = c0; col <= c1; ++col) {
-            const std::vector<std::uint32_t>& square = m_squares[std::size_t{row} * m_square_cols + col];
-            m_near.insert(m_near.end(), square.begin(), square.end());
+            m_squares.any(std::size_t{row} * m_square_cols + col, [&](std::uint32_t i) {
+                m_near.push_back(i);
+                return false;
+            });
         }
     }
     // In the order of the ship list, as the scans over all ships were.
@@ -995,7 +991,7 @@ void Fleet::near_ships(std::int32_t x, std::int32_t y, std::int32_t range, Visit
             return;
         }
     }
-    for (std::size_t i = m_squared_ships; i < ships.size(); ++i) {
+    for (std::size_t i = m_squares.size(); i < ships.size(); ++i) {
         if (!ships[i].cart() && visit(ships[i])) {
             return;
         }
@@ -1298,24 +1294,29 @@ Fleet::Planned Fleet::plan(Ship& ship, std::int32_t radius) {
             SeaPlan::Danger{tx - kTowerReach + 1, ty - kTowerReach + 1, tx + kTowerReach, ty + kTowerReach});
     }
     r.goal = goal_of(*m_world, *m_buildings, m_sea, ship.target);
-    SeaCourse course = m_planner.plan(m_sea, r);
+    // Every search counts against the tick's, also the ones that ask why there is no way.
+    const auto search = [&] {
+        m_plans_left -= std::min(m_plans_left, 1U);
+        return m_planner.plan(m_sea, r);
+    };
+    SeaCourse course = search();
     if (course.path.empty() && !course.reached_goal && !r.ships.empty() && !r.soft_ships) {
         // Ships lying still close the way, e.g. next to the goal: plan past them at once, as the
         // original does only after a failed plan and a pause (issue 928).
         r.soft_ships = true;
-        course = m_planner.plan(m_sea, r);
+        course = search();
     }
     if (course.path.empty() && !course.reached_goal && !r.ships.empty()) {
         // No way: whether only ships under way close it; they pass in a moment.
         if (std::erase_if(r.ships, [](const SeaPlan::Obstacle& o) { return o.moving; }) != 0) {
-            const SeaCourse lying = m_planner.plan(m_sea, r);
+            const SeaCourse lying = search();
             if (!lying.path.empty() || lying.reached_goal) {
                 return Planned::ShipsPassing;
             }
         }
         // Whether only the ships nearby close it, e.g. one lying in a narrow inlet (S-121).
         r.ships.clear();
-        const SeaCourse free = m_planner.plan(m_sea, r);
+        const SeaCourse free = search();
         return !free.path.empty() || free.reached_goal ? Planned::ShipsInWay : Planned::NoWay;
     }
     if (course.path.empty()) {
@@ -1664,7 +1665,6 @@ void Fleet::decide(Ship& ship) {
         return;
     }
     if (want_plan) {
-        --m_plans_left;
         const Planned planned = plan(ship, radius);
         if (planned == Planned::ShipsPassing) {
             start_wait(ship, kAheadWaitMs);  // not a failure: the way opens in a moment (issue 928)

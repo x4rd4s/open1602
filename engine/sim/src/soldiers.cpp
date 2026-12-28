@@ -64,54 +64,32 @@ bool computer_controlled(const World& world, PlayerId p, bool classic_computers)
 
 }  // namespace
 
+std::uint32_t Military::grid_square(const Soldier& s) const noexcept {
+    const std::int32_t sx = std::clamp(s.cell_x() >> kSquareShift, 0, m_grid_w - 1);
+    const std::int32_t sy = std::clamp(s.cell_y() >> kSquareShift, 0, m_grid_h - 1);
+    return static_cast<std::uint32_t>(sy * m_grid_w + sx);
+}
+
 void Military::grid_build() {
     const std::vector<Soldier>& all = m_world->soldiers();
     const std::int32_t w = static_cast<std::int32_t>((2 * m_world->width()) >> kSquareShift) + 1;
     const std::int32_t h = static_cast<std::int32_t>((2 * m_world->height()) >> kSquareShift) + 1;
-    if (w == m_grid_w && h == m_grid_h && m_grid.size() == static_cast<std::size_t>(w) * static_cast<std::size_t>(h)) {
-        // Only the squares used since the last build hold units (TB-23): a large world with few
-        // units does not clear all its squares every tick.
-        for (const std::uint32_t square : m_square_of) {
-            m_grid[square].clear();
-        }
-    } else {
-        m_grid_w = w;
-        m_grid_h = h;
-        m_grid.assign(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), {});
-    }
-    m_square_of.clear();
-    for (std::size_t i = 0; i < all.size(); ++i) {
-        const std::int32_t sx = std::clamp(all[i].cell_x() >> kSquareShift, 0, m_grid_w - 1);
-        const std::int32_t sy = std::clamp(all[i].cell_y() >> kSquareShift, 0, m_grid_h - 1);
-        const auto square = static_cast<std::uint32_t>(sy * m_grid_w + sx);
-        m_grid[square].push_back(static_cast<std::uint32_t>(i));
-        m_square_of.push_back(square);
-    }
+    m_grid_w = w;
+    m_grid_h = h;
+    m_grid.rebuild(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), all.size(),
+                   [&](std::size_t i) { return grid_square(all[i]); });
     m_grid_data = all.data();
 }
 
 bool Military::grid_valid() const noexcept {
     const std::vector<Soldier>& all = m_world->soldiers();
-    return m_grid_data != nullptr && m_grid_data == all.data() && m_square_of.size() == all.size();
+    return m_grid_data != nullptr && m_grid_data == all.data() && m_grid.size() == all.size();
 }
 
 void Military::grid_moved(const Soldier& s) {
-    if (!grid_valid()) {
-        return;
+    if (grid_valid()) {
+        m_grid.move(static_cast<std::uint32_t>(&s - m_grid_data), grid_square(s));
     }
-    const auto i = static_cast<std::uint32_t>(&s - m_grid_data);
-    const std::int32_t sx = std::clamp(s.cell_x() >> kSquareShift, 0, m_grid_w - 1);
-    const std::int32_t sy = std::clamp(s.cell_y() >> kSquareShift, 0, m_grid_h - 1);
-    const auto square = static_cast<std::uint32_t>(sy * m_grid_w + sx);
-    if (square == m_square_of[i]) {
-        return;
-    }
-    std::vector<std::uint32_t>& old = m_grid[m_square_of[i]];
-    const auto it = std::find(old.begin(), old.end(), i);
-    *it = old.back();
-    old.pop_back();
-    m_grid[square].push_back(i);
-    m_square_of[i] = square;
 }
 
 template <typename Visit>
@@ -132,11 +110,10 @@ void Military::near_units(std::int32_t cx, std::int32_t cy, std::int32_t r, Visi
     const std::int32_t y1 = std::clamp((cy + r) >> kSquareShift, 0, m_grid_h - 1);
     for (std::int32_t sy = y0; sy <= y1; ++sy) {
         for (std::int32_t sx = x0; sx <= x1; ++sx) {
-            for (const std::uint32_t i : m_grid[static_cast<std::size_t>(sy) * static_cast<std::size_t>(m_grid_w) +
-                                                static_cast<std::size_t>(sx)]) {
-                if (visit(all[i])) {
-                    return;
-                }
+            const std::size_t square =
+                static_cast<std::size_t>(sy) * static_cast<std::size_t>(m_grid_w) + static_cast<std::size_t>(sx);
+            if (m_grid.any(square, [&](std::uint32_t i) { return visit(all[i]); })) {
+                return;
             }
         }
     }

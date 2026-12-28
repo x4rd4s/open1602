@@ -141,15 +141,46 @@ namespace o1602::sim {
 struct FleetGridTest {
     static void check(Fleet& fleet, std::size_t occupied) {
         fleet.build_squares();
-        CHECK(fleet.m_occupied_squares.size() == occupied);
         std::size_t count = 0;
-        for (const auto& square : fleet.m_squares) {
-            CHECK(std::is_sorted(square.begin(), square.end()));
-            count += square.size();
+        std::size_t used = 0;
+        for (std::size_t square = 0; square < std::size_t{fleet.m_square_cols} * fleet.m_square_rows; ++square) {
+            std::vector<std::uint32_t> in;
+            fleet.m_squares.any(square, [&](std::uint32_t i) {
+                in.push_back(i);
+                return false;
+            });
+            CHECK(std::is_sorted(in.begin(), in.end()));
+            count += in.size();
+            used += in.empty() ? 0U : 1U;
         }
+        CHECK(used == occupied);
         CHECK(count == fleet.m_world->ships().size());
     }
 };
+
+TEST_CASE("ships: the lists of who is in which square keep everyone who moves") {
+    SquareLists lists;
+    lists.rebuild(4, 5, [](std::size_t i) { return static_cast<std::uint32_t>(i % 2); });
+    const auto in = [&](std::size_t square) {
+        std::vector<std::uint32_t> out;
+        lists.any(square, [&](std::uint32_t i) {
+            out.push_back(i);
+            return false;
+        });
+        std::sort(out.begin(), out.end());
+        return out;
+    };
+    lists.move(2, 3);  // from the middle of its square
+    lists.move(1, 3);
+    lists.move(1, 3);  // where it is already
+    CHECK((in(0) == std::vector<std::uint32_t>{0, 4}));
+    CHECK(in(1) == std::vector<std::uint32_t>{3});
+    CHECK((in(3) == std::vector<std::uint32_t>{1, 2}));
+    CHECK(lists.any(0, [](std::uint32_t) { return true; }));
+    lists.rebuild(4, 1, [](std::size_t) { return 2U; });
+    CHECK((in(0).empty() && in(1).empty() && in(3).empty()));
+    CHECK(in(2) == std::vector<std::uint32_t>{0});
+}
 
 }  // namespace o1602::sim
 

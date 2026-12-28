@@ -382,10 +382,28 @@ SeaCourse SeaPlanner::plan(const SeaMap& sea, const SeaPlan& r) {
     std::optional<std::size_t> edge;  // best visited cell on the window edge towards the aim point
     std::int32_t edge_distance = sea_distance(r.aim_x - r.start_x, r.aim_y - r.start_y);
     const bool aim_outside = !inside(r.aim_x, r.aim_y);
+    // To an aim beyond the window the leg ends on the cell furthest along the route, the cheapest one
+    // of those: known beforehand how far the route gets in the window, the search ends there instead
+    // of going over all the water in it.
+    const bool routed = aim_outside && r.guided && plan_route(sea, r);
+    std::uint32_t furthest = 1;  // the start's own region is no progress
+    const auto route_step = [&](std::int32_t x, std::int32_t y) {
+        const std::uint32_t region = sea.region(x, y);  // none where the ship's own tile lies on land (piers)
+        return region != SeaMap::kNoRegion ? m_route_step[region] : 0U;
+    };
+    for (std::int32_t y = std::max(y0, 0); routed && y < world_y1; ++y) {
+        for (std::int32_t x = std::max(x0, 0); x < world_x1; ++x) {
+            furthest = std::max(furthest, route_step(x, y));
+        }
+    }
+    std::optional<std::size_t> leg;
     while (waiting != 0) {
         const Open n = pop();
         if ((m_state[n.cell] & kVisited) != 0) {
             continue;
+        }
+        if (leg && n.cost > m_cost[*leg]) {
+            break;
         }
         m_state[n.cell] |= kVisited;
         const std::int32_t cx = column(n.cell);
@@ -393,6 +411,9 @@ SeaCourse SeaPlanner::plan(const SeaMap& sea, const SeaPlan& r) {
         if (n.cell != start && r.goal && r.goal(cx, cy)) {
             goal = n.cell;
             break;
+        }
+        if (furthest > 1 && route_step(cx, cy) == furthest && (!leg || n.cell < *leg)) {
+            leg = n.cell;
         }
         if (aim_outside && (cx == x0 || cy == y0 || cx == x0 + size - 1 || cy == y0 + size - 1)) {
             const std::int32_t d = sea_distance(r.aim_x - cx, r.aim_y - cy);
@@ -429,8 +450,8 @@ SeaCourse SeaPlanner::plan(const SeaMap& sea, const SeaPlan& r) {
             }
         }
     }
-    std::optional<std::size_t> end = goal ? goal : edge;
-    if (!goal && r.guided && plan_route(sea, r)) {
+    std::optional<std::size_t> end = goal ? goal : leg ? leg : edge;
+    if (!goal && !leg && r.guided && (routed || plan_route(sea, r))) {
         // The leg ends on the visited cell furthest along the route, the cheapest one of those.
         std::uint32_t best_step = 1;  // the start's own region is no progress
         std::uint32_t best_cost = kInfinite;
@@ -441,11 +462,7 @@ SeaCourse SeaPlanner::plan(const SeaMap& sea, const SeaPlan& r) {
                 if ((m_state[c] & kVisited) == 0) {
                     continue;
                 }
-                const std::uint32_t region = sea.region(x, y);
-                if (region == SeaMap::kNoRegion) {
-                    continue;  // the ship's own tile can lie on land (piers)
-                }
-                const std::uint32_t step = m_route_step[region];
+                const std::uint32_t step = route_step(x, y);
                 if (step > best_step || (step == best_step && step > 1 && m_cost[c] < best_cost)) {
                     best_step = step;
                     best_cost = m_cost[c];
@@ -453,11 +470,11 @@ SeaCourse SeaPlanner::plan(const SeaMap& sea, const SeaPlan& r) {
                 }
             }
         }
-        clear_route();
         if (best) {
             end = best;
         }
     }
+    clear_route();
     if (!end) {
         return course;
     }

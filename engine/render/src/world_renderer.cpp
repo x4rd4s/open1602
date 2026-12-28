@@ -1615,6 +1615,7 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
     // The flowers of the row, drawn after its flat tiles: they lie on other pages of the atlas.
     std::vector<DrawCommand>& flowers = scratch.flowers;
     flowers.clear();
+    std::vector<std::int32_t>& high = scratch.high;
     // Whether view tile (vx, vy) is forest or a river, looked at once a frame like the veil.
     const auto forest_or_river = [&](std::int32_t vx, std::int32_t vy) {
         if (vx < grid_x0 || vx >= grid_x0 + grid_w || vx >= view_w || vy < grid_y0 || vy >= view_h) {
@@ -1670,9 +1671,13 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
     for (std::int32_t d = d_begin; d <= d_end; ++d) {
         const std::int32_t row_bottom = d * half_h + th - 1;
         const auto [vx_lo, vx_hi] = row_tiles(d);
+        high.clear();
         for (int pass = 0; pass < 2; ++pass) {
             const bool high_pass = pass == 1;
-            for (std::int32_t vx = vx_lo; vx <= vx_hi; ++vx) {
+            // The second pass goes over the tiles with something high only, as the first one found them.
+            const std::int32_t tiles = high_pass ? static_cast<std::int32_t>(high.size()) : vx_hi - vx_lo + 1;
+            for (std::int32_t tile = 0; tile < tiles; ++tile) {
+                const std::int32_t vx = high_pass ? high[static_cast<std::size_t>(tile)] : vx_lo + tile;
                 const std::int32_t vy = d - vx;
                 const std::int32_t sx = (vx - vy + view_h - 1) * half_w;
                 std::uint32_t wx = 0;
@@ -1686,6 +1691,13 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                 const auto veiled = static_cast<std::uint8_t>(layers.veil != nullptr ? veil_tile(vx, vy) : kLit);
                 if (wc.island != sim::World::kSea) {
                     map = &world.islands()[wc.island].map;
+                    if (!high_pass) {
+                        const assets::BuildingType* b =
+                            cell != nullptr && !cell->empty() ? buildings.by_sprite(cell->sprite) : nullptr;
+                        if ((b != nullptr && b->high) || layers.ghost_cells != nullptr) {
+                            high.push_back(vx);
+                        }
+                    }
                 }
                 if (!high_pass && (circle || covered)) {
                     add_outline(vx, vy, wx, wy, sx, row_bottom, cell);
