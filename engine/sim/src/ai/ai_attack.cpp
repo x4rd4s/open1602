@@ -72,6 +72,8 @@ void Engine::note_war_party(AiPlayer& p, const City& t, const Convoy& cv) {
     for (const Ship* s : landing_ships(p)) {
         holds += free_holds(*s) + soldiers_aboard(*s);
     }
+    // And the ships it may order for the war (war_ships_wanted).
+    holds += kWarShipHolds * static_cast<std::size_t>(war_ships_most());
     const std::uint32_t key = city_param(t);
     const std::size_t lacking = cv.needs - cv.has;
     if (cv.needs > holds || (st.war_party != 0 && st.war_party_city != key && lacking >= st.war_party)) {

@@ -188,7 +188,7 @@ kAlone | engine/sim/src/ai/ai_projection.cpp | derived from: the first and only 
 kLandingMost | engine/sim/src/ai/ai_types.hpp | derived from: the soldiers ashore per attack by difficulty (issue 1210); the lowest is the original's fixed 8
 kWarShips | engine/sim/src/ai/ai_types.hpp | derived from: the ships a war adds by difficulty (issue 1210)
 kLeastParty | engine/sim/src/ai/ai_types.hpp | derived from: attack_ok's existing limit of 4 soldiers at home for an attack (kFewSoldiers + 1), named
-kHolds | engine/sim/src/ai/ai_logistics.cpp | derived from: the holds of the smallest ship a yard builds, for the ships that carry a number of soldiers
+kWarShipHolds | engine/sim/src/ai/ai_types.hpp | derived from: the holds of the smallest ship a yard builds, for the ships that carry a number of soldiers
 16 | engine/sim/src/ai/ai_types.hpp | derived from: kLandingMost, twice the original's 8 (issue 1210)
 24 | engine/sim/src/ai/ai_types.hpp | derived from: kLandingMost, three times the original's 8 (issue 1210)
 40 | engine/sim/src/ai/ai_types.hpp | derived from: kLandingMost, five times the original's 8 (issue 1210)

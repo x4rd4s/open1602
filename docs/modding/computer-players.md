@@ -518,7 +518,7 @@ their soldiers and ships attack every enemy near them on their own. Improved com
   Those at guard posts on its home island are called to the port for it, and stay there while the
   ships board. When all of them are too few it starts nothing. At least a third of them stays
   at home as long as four go. A party has to be enough for the whole city: after the towers over its
-  way it goes for the others, so each of them counts with its walk there, with a quarter to spare.
+  way it goes for the others, so each of them counts with its walk there and its fire, with a quarter to spare.
   The soldiers it has ashore for one attack are at most 8, 16, 24 or 40 by the difficulty (as many
   as it takes against a city with towers), and while there are fewer
   another convoy may follow. The original's computers land with one ship at a time and at most 8.
@@ -526,8 +526,9 @@ their soldiers and ships attack every enemy near them on their own. Improved com
   or 4 beyond its peacetime fleet by the difficulty, from its budget and never in debt. After the
   war they carry goods.
   When a war leaves its soldiers on an island without a city of its own, a ship takes them home;
-  only without gold are they disbanded there, as the original's computers do. An attack whose ship
-  reached the beach but landed nobody counts as one without a landing.
+  only without gold are they disbanded there, as the original's computers do. After an attack whose ship reached the beach but landed nobody the city is left be at once.
+  An army beyond its budget shrinks as soon as the gold would be gone within half an hour, not only
+  in debt, though never while a war of its own gets anywhere.
   A city with no market and no Kontor standing falls with its towers, which its soldiers go for
   wherever they stand: then all its towers count as over the landing, whether or not they cover
   the beach or a way. A troop ship whose soldiers are too few calls the landing off and

@@ -56,6 +56,7 @@ inline constexpr std::array<std::uint32_t, 4> kLandingMost{8, 16, 24, 40};
 /// Open1602 (issue 1210): ships beyond its peacetime fleet an improved computer orders for a war, by
 /// difficulty.
 inline constexpr std::array<std::int32_t, 4> kWarShips{0, 1, 2, 4};
+inline constexpr std::size_t kWarShipHolds = 4;  ///< the holds of the smallest ship a yard builds
 inline constexpr std::size_t kLeastParty = 4;    ///< soldiers at home an attack starts with (attack_ok)
 inline constexpr std::uint32_t kExpedition = 4;  ///< standing party at the boarding port
 inline constexpr std::uint32_t kRaidParty = 2;   ///< enough against an exposed outpost

@@ -571,9 +571,21 @@ void Engine::missions(AiPlayer& p) {
                             p.strategy.war_check_ms = p.strategy.raid_until_ms;
                         }
                     }
-                    // Open1602: not when nobody got off: it sent the same ship there again 12 times.
+                    // Open1602: not when nobody got off (it sent the same ship there again 12 times): the next
+                    // one would not either, so the city is left be at once.
                     if (soldiers_aboard(*s) < aboard) {
                         forget_attack_tries(p, owner);
+                    } else if (rivals()) {
+                        // The city of its last attack on that player (start_attack).
+                        auto& tries = p.strategy.attack_tries;
+                        const auto last = std::find_if(tries.rbegin(), tries.rend(), [&](const auto& e) {
+                            const City* c = param_city(e.first);
+                            return c != nullptr && c->owner == owner;
+                        });
+                        if (last != tries.rend()) {
+                            const std::uint32_t key = last->first;
+                            tries.insert(tries.end(), kAttackTries, {key, std::max<std::uint64_t>(now_ms(), 1)});
+                        }
                     }
                     if (logging() && rivals()) {
                         log_landing(p, *s, first_id, owner);

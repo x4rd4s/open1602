@@ -799,7 +799,14 @@ void Engine::recruit(AiPlayer& p) {
     // army (army_target) stays whole; it only adds nothing while in debt.
     const std::int32_t upkeep = rivals() ? military_cost(p) : 0;
     const std::int32_t budget = upkeep != 0 ? army_budget(p) : 0;
-    if (rivals() && net_income(p) < 0 && player(p).money < -1000 && !war_economy(p)) {
+    // Open1602 (issue 1210): also with an army beyond its budget and gold gone within the half hour a
+    // soldier's disbanding pays back. Attacks that no longer throw soldiers away left armies that ran
+    // it into debt, and then nearly all of them went at once.
+    const std::int32_t net = rivals() ? net_income(p) : 0;
+    const bool broke = player(p).money < -1000 ||
+                       (upkeep > budget &&
+                        player(p).money + (std::int64_t{net} + trade_balance(player(p))) * kDisbandPaybackMinutes < 0);
+    if (net < 0 && broke && !war_economy(p)) {
         const auto counts = army_counts(p.player);
         const std::uint32_t units = counts[0] + counts[1] + counts[2] + counts[3];
         const Balance& bal = m_world.balance();

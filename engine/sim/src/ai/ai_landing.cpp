@@ -233,8 +233,9 @@ void Engine::convoy_sails(AiPlayer& p, Ship& s, ShipNote& n, const City& t,
         if (os == nullptr || o.param != param) {
             continue;
         }
-        boarding = boarding || o.mission == 5;
-        if (o.mission == 6 && (os == &s || !ship_moving(*os))) {
+        const bool still = os == &s || !ship_moving(*os);
+        boarding = boarding || o.mission == 5 || (o.mission == 6 && !still);
+        if (o.mission == 6 && still) {
             convoy.push_back(os);
         }
     }
@@ -604,9 +605,9 @@ void Engine::shell_towers(AiPlayer& p, Ship& s, ShipNote& n, const City& t, cons
         if (os == nullptr || o.param != param || (o.mission != 5 && o.mission != 6)) {
             continue;
         }
-        if (o.mission == 5) {
-            boarding = true;
-        } else if (os == &s || !ship_moving(*os)) {
+        if (o.mission == 5 || (os != &s && ship_moving(*os))) {
+            boarding = true;  // or on its way to its place at home: the party is not whole yet
+        } else {
             convoy.push_back(os);
         }
     }
@@ -699,7 +700,7 @@ std::size_t Engine::storm_needs(const AiPlayer& p, const City& c, const std::vec
     // on the straight line from `from` (Military::cell_us by the land's Wegspeed, the walk T):
     // unit i fires from T on until it falls at i D, so k give the sum of i D - T over the i whose
     // i D is past T. The towers of `later` it goes for one after the other once those have fallen:
-    // each adds its work and its walk, and only the fiercest of them its fire.
+    // each adds its work, its walk and its fire (towers of a city cover each other).
     if (plain != nullptr) {
         *plain = SIZE_MAX;
     }
@@ -745,7 +746,6 @@ std::size_t Engine::storm_needs(const AiPlayer& p, const City& c, const std::vec
     std::uint64_t work = 0;    // unit-ms
     std::uint64_t threat = 0;  // 1/32 HP per second
     std::uint64_t walk = 0;    // T, ms: the longest walk through a tower's reach, and those to the later ones
-    std::uint64_t fiercest = 0;
     for (std::size_t j = 0; j < towers.size() + later.size(); ++j) {
         const bool first = j < towers.size();
         const TowerCover& tc = first ? towers[j] : later[j - towers.size()];
@@ -805,11 +805,7 @@ std::size_t Engine::storm_needs(const AiPlayer& p, const City& c, const std::vec
             return SIZE_MAX;
         }
         work += std::uint64_t{tc.health} * n * 1000U / on;
-        if (first) {
-            threat += tc.threat;
-        } else {
-            fiercest = std::max<std::uint64_t>(fiercest, tc.threat);
-        }
+        threat += tc.threat;
     }
     for (const Soldier& o : m_world.soldiers()) {
         if (o.island != c.island || o.away() || !m_world.diplomacy().hostile(p.player, o.owner)) {
@@ -824,7 +820,6 @@ std::size_t Engine::storm_needs(const AiPlayer& p, const City& c, const std::vec
         work += std::uint64_t{now} * n * 1000U / fire;
         threat += std::uint64_t{Combat::scaled_damage(ft->combat.hit, now, max)} * 1000U / ft->work_time_ms;
     }
-    threat = std::max(threat, fiercest);
     if (threat == 0) {
         if (plain != nullptr) {
             *plain = 1;

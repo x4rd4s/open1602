@@ -1444,6 +1444,7 @@ private:
     /// Improved computers (issue 1210): the ships of four holds a war or the arming for one lacks to
     /// carry the soldiers that would go at once (attack_keeps, landing_most), at most kWarShips.
     [[nodiscard]] std::int32_t war_ships_wanted(AiPlayer& p);
+    [[nodiscard]] std::int32_t war_ships_most() const;  ///< kWarShips of this difficulty
     /// Improved computers (issue 1210): the soldiers an attack may take: those at the home Kontor first, then
     /// those at guard posts or without an order elsewhere on its island.
     [[nodiscard]] std::vector<Soldier*> muster(const AiPlayer& p, const City& home);
