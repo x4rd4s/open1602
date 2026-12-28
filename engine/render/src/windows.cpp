@@ -815,7 +815,8 @@ void window_light_commands(std::span<const DrawCommand> map, const WindowLightTa
 }
 
 std::vector<std::pair<std::uint32_t, std::uint32_t>> lit_sprites(const assets::BuildingTable& buildings) {
-    return building_sprite_ranges(buildings, [](const assets::BuildingType& b) { return lit_at_night(b); });
+    // Shared: an unused entry of the game data has the doctor's pictures too.
+    return building_sprite_ranges(buildings, [](const assets::BuildingType& b) { return lit_at_night(b); }, true);
 }
 
 std::vector<std::pair<std::uint32_t, std::uint32_t>> dark_glass_sprites(const assets::BuildingTable& buildings) {

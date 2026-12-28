@@ -253,7 +253,7 @@ assets::Rgba season_colour(assets::Rgba colour, Season season) noexcept {
 }
 
 std::vector<std::pair<std::uint32_t, std::uint32_t>> building_sprite_ranges(
-    const assets::BuildingTable& buildings, const std::function<bool(const assets::BuildingType&)>& pick) {
+    const assets::BuildingTable& buildings, const std::function<bool(const assets::BuildingType&)>& pick, bool shared) {
     std::vector<std::uint8_t> marks;  // per sprite: 1 picked, 2 another building's as well (it wins)
     for (const assets::BuildingType& b : buildings.types()) {
         const std::uint64_t end = std::uint64_t{b.gfx} + assets::building_sprite_count(b);
@@ -263,7 +263,7 @@ std::vector<std::pair<std::uint32_t, std::uint32_t>> building_sprite_ranges(
         if (marks.size() < end) {
             marks.resize(static_cast<std::size_t>(end), 0);
         }
-        const std::uint8_t mark = pick(b) ? 1 : 2;
+        const std::uint8_t mark = pick(b) ? 1 : (shared ? 0 : 2);
         for (std::uint64_t i = b.gfx; i < end; ++i) {
             marks[static_cast<std::size_t>(i)] = std::max(marks[static_cast<std::size_t>(i)], mark);
         }

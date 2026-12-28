@@ -53,9 +53,11 @@ struct CalendarDay {
 [[nodiscard]] float grid_noise(float u, float v, std::int64_t period, std::uint32_t seed) noexcept;
 
 /// The sprites of the buildings `pick` takes, in ranges (first sprite, count); a sprite that any
-/// other building has as well is left out (a building on a field's sprite is no field).
+/// other building has as well is left out (a building on a field's sprite is no field), but with
+/// `shared`.
 [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> building_sprite_ranges(
-    const assets::BuildingTable& buildings, const std::function<bool(const assets::BuildingType&)>& pick);
+    const assets::BuildingTable& buildings, const std::function<bool(const assets::BuildingType&)>& pick,
+    bool shared = false);
 
 /// The sprites of the terrain sheet that are nature, in ranges (first sprite, count): ground,
 /// forest, fields, slopes, rivers, the coast and the sea. Snow covers them wholly; on the others

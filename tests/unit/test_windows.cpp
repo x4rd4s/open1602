@@ -9,6 +9,8 @@
 
 #include "../test_framework.hpp"
 
+#include "o1602/assets/building_table.hpp"
+#include "o1602/assets/cod_parser.hpp"
 #include "o1602/render/sprite_atlas.hpp"
 #include "o1602/render/windows.hpp"
 
@@ -794,4 +796,22 @@ TEST_CASE("windows: a building with few windows lights a larger share of them, t
     // Of 480 windows about 352 and 315.
     CHECK(few_lit > many_lit + 20);
     CHECK(few_lit < many_lit + 60);
+}
+
+TEST_CASE("windows: a lit building whose pictures an unlit entry has as well is lit") {
+    const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
+    const auto table = assets::BuildingTable::from_cod(
+        assets::cod::parse("Objekt: HAUS\n"
+                           "  @Nummer: 0\n  Id: 20817\n  Gfx: 50\n  Size: 2, 2\n  Kind: 14\n"
+                           "  Objekt: HAUS_PRODTYP\n    Kind: 22\n  EndObj\n"
+                           "  @Nummer: +1\n  Id: 21411\n  Gfx: 50\n  Size: 2, 2\n  Kind: 14\n"
+                           "  Objekt: HAUS_PRODTYP\n    Kind: 0\n  EndObj\n"
+                           "  @Nummer: +1\n  Id: 21412\n  Gfx: 60\n  Size: 2, 2\n  Kind: 14\n"
+                           "EndObj\n",
+                           types));
+    REQUIRE(table.ok());
+    const auto lit = render::lit_sprites(*table);
+    REQUIRE(lit.size() == 1);
+    CHECK(lit[0].first == 50);
+    CHECK(lit[0].second == 4);
 }
