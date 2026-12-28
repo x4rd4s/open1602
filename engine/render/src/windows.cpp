@@ -752,7 +752,7 @@ void window_light_commands(std::span<const DrawCommand> map, const WindowLightTa
     }
     // The canvas is black: a sprite's black shape matters only over a light drawn before it. A
     // coarse grid over the lights marks where they are.
-    constexpr std::int32_t kCell = 16;
+    constexpr std::int32_t kCell = 8;
     std::int32_t left = INT32_MAX;
     std::int32_t top = INT32_MAX;
     std::int32_t right = INT32_MIN;
@@ -766,25 +766,30 @@ void window_light_commands(std::span<const DrawCommand> map, const WindowLightTa
     }
     const std::int32_t columns = (right - left) / kCell + 1;
     const std::int32_t rows = (bottom - top) / kCell + 1;
-    std::vector<std::uint8_t> lit_cells(static_cast<std::size_t>(columns) * static_cast<std::size_t>(rows), 0);
-    // Calls `f` on every cell of the box (x0, y0) .. (x1, y1) inside the grid until it returns true.
-    const auto any_cell = [&](std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1, auto&& f) {
-        if (x1 < left || y1 < top || x0 > right || y0 > bottom) {
-            return false;
+    // The lights and the shapes over them lie on different pages of the atlas. In the order of the map
+    // almost every one would be a draw call of its own; in layers, a light after the shapes it lies
+    // over and a shape after the lights it covers, each layer is drawn at once.
+    struct Cell {
+        std::uint16_t light = 0;  ///< the layer of the last light here (odd), 0: none
+        std::uint16_t shape = 0;  ///< the layer of the last shape here (even)
+    };
+    std::vector<Cell> lit_cells(static_cast<std::size_t>(columns) * static_cast<std::size_t>(rows));
+    std::vector<std::pair<std::uint16_t, DrawCommand>> layered;
+    // Calls `f` on every cell of the box from (x0, y0) up to, not including, (x1, y1).
+    const auto each_cell = [&](std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1, auto&& f) {
+        if (x1 <= left || y1 <= top || x0 > right || y0 > bottom) {
+            return;
         }
         const std::int32_t cx0 = (std::max(x0, left) - left) / kCell;
         const std::int32_t cy0 = (std::max(y0, top) - top) / kCell;
-        const std::int32_t cx1 = (std::min(x1, right) - left) / kCell;
-        const std::int32_t cy1 = (std::min(y1, bottom) - top) / kCell;
+        const std::int32_t cx1 = (std::min(x1 - 1, right) - left) / kCell;
+        const std::int32_t cy1 = (std::min(y1 - 1, bottom) - top) / kCell;
         for (std::int32_t cy = cy0; cy <= cy1; ++cy) {
             for (std::int32_t cx = cx0; cx <= cx1; ++cx) {
-                if (f(lit_cells[static_cast<std::size_t>(cy) * static_cast<std::size_t>(columns) +
-                                static_cast<std::size_t>(cx)])) {
-                    return true;
-                }
+                f(lit_cells[static_cast<std::size_t>(cy) * static_cast<std::size_t>(columns) +
+                            static_cast<std::size_t>(cx)]);
             }
         }
-        return false;
     };
     std::size_t next = 0;
     for (std::size_t i = lights.front().first; i < map.size(); ++i) {
@@ -792,25 +797,44 @@ void window_light_commands(std::span<const DrawCommand> map, const WindowLightTa
         // The last season's picture lies over the new one, which hides the same already.
         if (!c.overlay() && !c.faded() && c.mode != DrawCommand::Mode::Shadow) {
             const AtlasRect& r = atlas.rect(c.sprite);
-            if (!r.empty() &&
-                any_cell(c.x, c.y - r.height, c.x + r.width, c.y, [](std::uint8_t cell) { return cell != 0; })) {
+            std::uint16_t light_below = 0;
+            if (!r.empty()) {
+                each_cell(c.x, c.y - r.height, c.x + r.width, c.y,
+                          [&](const Cell& cell) { light_below = std::max(light_below, cell.light); });
+            }
+            if (light_below != 0) {
                 DrawCommand shape = c;
                 shape.mode = DrawCommand::Mode::Shadow;
                 const bool see_through =
                     c.mode == DrawCommand::Mode::Translucent || c.mode == DrawCommand::Mode::Tinted;
                 shape.tint = assets::Rgba{0, 0, 0, see_through ? c.tint.a : std::uint8_t{255}};
-                out.push_back(shape);
+                const auto layer = static_cast<std::uint16_t>(light_below + 1);
+                layered.emplace_back(layer, shape);
+                each_cell(c.x, c.y - r.height, c.x + r.width, c.y,
+                          [&](Cell& cell) { cell.shape = std::max(cell.shape, layer); });
             }
         }
         for (; next < lights.size() && lights[next].first == i; ++next) {
             const DrawCommand& l = lights[next].second;
             const AtlasRect& r = atlas.rect(l.sprite);
-            any_cell(l.x, l.y - r.height, l.x + r.width, l.y, [](std::uint8_t& cell) {
-                cell = 1;
-                return false;
+            std::uint16_t layer = 1;
+            each_cell(l.x, l.y - r.height, l.x + r.width, l.y, [&](const Cell& cell) {
+                layer = std::max({layer, cell.light, static_cast<std::uint16_t>(cell.shape + 1)});
             });
-            out.push_back(l);
+            each_cell(l.x, l.y - r.height, l.x + r.width, l.y, [&](Cell& cell) { cell.light = layer; });
+            layered.emplace_back(layer, l);
         }
+    }
+    // Black over black is black in any order: the shapes of a layer by page. The lights keep theirs.
+    std::stable_sort(layered.begin(), layered.end(), [&](const auto& a, const auto& b) {
+        if (a.first != b.first || a.first % 2 != 0) {
+            return a.first < b.first;
+        }
+        return atlas.rect(a.second.sprite).page < atlas.rect(b.second.sprite).page;
+    });
+    out.reserve(layered.size());
+    for (const auto& [layer, c] : layered) {
+        out.push_back(c);
     }
 }
 

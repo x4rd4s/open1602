@@ -5,7 +5,10 @@
 // is preserved). Nearest filtering keeps the pixel art sharp at integer pixel scales.
 #pragma once
 
+#include <array>
 #include <cstdint>
+#include <map>
+#include <span>
 #include <vector>
 
 #include "annokit/core/result.hpp"
@@ -48,13 +51,19 @@ public:
 private:
     static constexpr std::uint16_t kUntextured = 0xFFFF;  ///< batch of overlay diamonds
     static constexpr std::uint16_t kHatched = 0xFFFE;     ///< batch of hatched diamonds (m_hatch)
+    static constexpr std::uint16_t kChecked = 0xFFFD;     ///< batch of checkers (m_checker)
+    static constexpr int kCheckersSide = 1024;            ///< pixels, or as large as the largest sprite
+
+    struct CheckerPlace {
+        float x, y, w, h;
+    };
 
     void release();
     void flush(std::uint16_t page);
-    /// The checker of a DrawCommand::Mode::Checkered sprite, over the sprite already drawn:
-    /// built in m_checker from m_checker_pattern masked by the sprite's shape, then drawn at
-    /// (x0, y0) - (x1, y1). False where the renderer cannot (no render targets or blend mode).
-    bool draw_checker(const DrawCommand& c, std::int32_t height, float x0, float y0, float x1, float y1);
+    /// Makes the checkers of the Mode::Checkered and Mode::CheckerOnly sprites of `commands`, the first
+    /// one always, further ones while there is room: m_checker_pattern masked by the sprite's shape.
+    /// False where the renderer cannot (no render targets or blend mode).
+    bool make_checkers(std::span<const DrawCommand> commands);
 
     SDL_Renderer* m_renderer;
     const SpriteAtlas* m_atlas = nullptr;
@@ -66,9 +75,10 @@ private:
     static constexpr int kHatchHeight = 32;
     SDL_Texture* m_hatch = nullptr;
     /// For Mode::Checkered: a white checkerboard as large as the largest sprite and a column more
-    /// (hatch_pixel), and the render target the checker of one sprite is put together in.
+    /// (hatch_pixel), and the render target the checkers of a picture are put together in.
     SDL_Texture* m_checker_pattern = nullptr;
     SDL_Texture* m_checker = nullptr;
+    std::map<std::array<std::uint32_t, 3>, CheckerPlace> m_checkers;  ///< by checker_key: its place in m_checker
     bool m_checker_failed = false;
     std::vector<SDL_Vertex> m_vertices;
     std::vector<int> m_indices;

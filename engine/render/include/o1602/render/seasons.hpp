@@ -150,6 +150,7 @@ public:
         m_source.size(i, width, height);
     }
     bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override;
+    [[nodiscard]] bool full_colour() const override { return true; }
 
 private:
     void colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba) const;

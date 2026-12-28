@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <map>
+#include <set>
 #include <thread>
 #include <tuple>
 
@@ -263,6 +264,17 @@ annokit::core::Result<SpriteAtlas> SpriteAtlas::build(std::span<const SpriteSour
     std::vector<std::vector<std::uint8_t>> indices;
     std::vector<std::uint8_t> valid;  ///< 0 corrupt, 1 RGBA in `decoded`, 2 first palette's places in `indices`
     const auto fits = [&](const Entry& e) { return e.width + kPad <= page_size && e.height + kPad <= page_size; };
+    // A season's terrain, and with it the one it is faded with (as many sprites, laid side by side),
+    // stay in RGBA: drawn over each other tile by tile, they would change the page every time.
+    std::set<std::uint32_t> full_counts;
+    for (const SpriteSource* source : sources) {
+        if (source->full_colour()) {
+            full_counts.insert(source->count());
+        }
+    }
+    const auto indexed = [&](const Entry& e) {
+        return !atlas.m_palettes.empty() && !full_counts.contains(e.source->count());
+    };
     const auto decode_batch = [&](std::size_t first, std::size_t count) {
         decoded.resize(std::max(decoded.size(), count));
         indices.resize(decoded.size());
@@ -281,8 +293,7 @@ annokit::core::Result<SpriteAtlas> SpriteAtlas::build(std::span<const SpriteSour
                 if (!e.source->pixels(e.local, decoded[j]) || decoded[j].size() < pixels * 4) {
                     continue;
                 }
-                valid[j] =
-                    !atlas.m_palettes.empty() && to_indices(colour_index[0], decoded[j], pixels, indices[j]) ? 2 : 1;
+                valid[j] = indexed(e) && to_indices(colour_index[0], decoded[j], pixels, indices[j]) ? 2 : 1;
             }
         };
         sim::run_parallel(std::min<std::size_t>(workers, count), work);
@@ -317,7 +328,7 @@ annokit::core::Result<SpriteAtlas> SpriteAtlas::build(std::span<const SpriteSour
             continue;  // corrupt sprite: drawn as missing
         }
         std::size_t kind = valid[k - batch_first] == 2 ? 1 : 0;
-        if (kind == 0 && !atlas.m_palettes.empty() &&
+        if (kind == 0 && indexed(e) &&
             sprite_colours(decoded[k - batch_first], std::size_t{e.width} * e.height, own_colours)) {
             kind = 1 + palette_for(e, own_colours);
             to_indices(colour_index[kind - 1], decoded[k - batch_first], std::size_t{e.width} * e.height,
