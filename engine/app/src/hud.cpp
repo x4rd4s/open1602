@@ -1365,7 +1365,7 @@ constexpr std::int32_t kQuestionButtonW = 320;
 constexpr std::int32_t kQuestionButtonH = 44;
 constexpr std::int32_t kQuestionGap = 8;
 constexpr std::int32_t kQuestionSwatch = 28;
-/// The room of a banner's colour at the left end of a button; as much stays free at its right end.
+/// The room of a banner's colour at the left end of a button; a short text leaves as much free at its right end.
 constexpr std::int32_t kQuestionSwatchRoom = kQuestionGap + 2 + kQuestionSwatch;
 constexpr std::int32_t kQuestionMargin = 24;
 constexpr std::int32_t kQuestionTextTop = 23;  ///< the heading's first line
@@ -1460,9 +1460,13 @@ ui::Rect Hud::layout_question() {
         f.button(kQuestionOption + static_cast<ui::Form::Id>(i), ui::Rect{x, y, cell, kQuestionButtonH},
                  banner ? std::string{} : m_choices[i].text, true, i == 0);
         if (banner) {
-            // The text beside the colour, cut before it would reach it.
-            f.label(ui::Rect{x + kQuestionSwatchRoom, y, cell - 2 * kQuestionSwatchRoom, kQuestionButtonH},
-                    m_choices[i].text, ui::Align::Centre, i == 0 ? ui::Form::Tone::Heading : ui::Form::Tone::Normal);
+            // The text beside the colour, centred on the button unless it needs the right end's room
+            // too; it is cut before it would reach the colour.
+            const std::string& text = m_choices[i].text;
+            const std::int32_t centred = cell - 2 * kQuestionSwatchRoom;
+            const std::int32_t room = unwrapped_width(font, text) <= centred ? centred : cell - kQuestionSwatchRoom;
+            f.label(ui::Rect{x + kQuestionSwatchRoom, y, room, kQuestionButtonH}, text, ui::Align::Centre,
+                    i == 0 ? ui::Form::Tone::Heading : ui::Form::Tone::Normal);
             const std::int32_t colour =
                 *banner < m_banner_palette.size() ? m_banner_palette[*banner] : m_other_banner_palette;
             f.swatch(ui::Rect{x + kQuestionGap + 2, y + 10, kQuestionSwatch, kQuestionButtonH - 20}, colour);
