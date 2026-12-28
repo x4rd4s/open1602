@@ -181,10 +181,9 @@ std::size_t Engine::walking_to_port(PlayerId owner, const City& home) {
 Engine::Convoy Engine::plan_garrison(AiPlayer& p, const City& t, const City& home, const std::vector<Ship*>& ships,
                                      std::pair<std::int32_t, std::int32_t> from,
                                      const std::vector<TowerCover>& shelled) {
-    const Diplomacy& treaties = m_world.diplomacy();  // ai-view: Regel: treaties, shown to every player
     bool guarded = !city_towers(p, t).empty();
     for (const Soldier& o : m_world.soldiers()) {  // ai-view: gesehen: soldiers on an island it knows
-        guarded = guarded || (o.island == t.island && !o.away() && treaties.hostile(p.player, o.owner));
+        guarded = guarded || (o.island == t.island && !o.away() && fought_at(p, t, o.owner));
     }
     if (!guarded) {
         return Convoy{1, 0, 0, 0};
@@ -300,12 +299,17 @@ std::vector<std::pair<std::int32_t, std::int32_t>> Engine::way_to(const City& c,
     return way;
 }
 
+bool Engine::fought_at(const AiPlayer& p, const City& c, PlayerId owner) const {
+    // The city's own too while the peace with it still stands: a war is weighed before it is declared.
+    return owner == c.owner ||
+           m_world.diplomacy().hostile(p.player, owner);  // ai-view: Regel: treaties, shown to every player
+}
+
 std::vector<Engine::TowerCover> Engine::city_towers(const AiPlayer& p, const City& c) const {
     std::vector<TowerCover> out;
     for (const Tower& tw : m_world.towers()) {  // ai-view: gesehen: buildings on an island it knows
         const Tile b = tw.island == c.island ? tile(tw.island, tw.x, tw.y) : Tile{};
-        if (!b.valid() || b.city != c.index || b.type->destroyed ||
-            !m_world.diplomacy().hostile(p.player, tw.owner)) {  // ai-view: Regel: treaties, shown to every player
+        if (!b.valid() || b.city != c.index || b.type->destroyed || !fought_at(p, c, tw.owner)) {
             continue;
         }
         const auto f = m_sim.combat().fighter(Target::building(tw.island, tw.x, tw.y));
@@ -381,8 +385,7 @@ std::vector<Engine::TowerCover> Engine::towers_over_way(const AiPlayer& p, const
     }
     std::vector<std::pair<std::int32_t, TowerCover>> found;  // distance, tower
     for (const Tower& tw : m_world.towers()) {
-        if (tw.island != c.island ||
-            (!m_world.diplomacy().hostile(p.player, tw.owner) && !(aggressor(p) && tw.owner == c.owner))) {
+        if (tw.island != c.island || !fought_at(p, c, tw.owner)) {
             continue;
         }
         const auto f = combat.fighter(Target::building(tw.island, tw.x, tw.y));
@@ -454,7 +457,7 @@ Engine::Shelling Engine::plan_shelling(const AiPlayer& p, const City& t, const s
         gain += c.value;
     }
     for (const Tower& tw : m_world.towers()) {
-        if (tw.island != t.island || !m_world.diplomacy().hostile(p.player, tw.owner)) {
+        if (tw.island != t.island || !fought_at(p, t, tw.owner)) {
             continue;
         }
         const auto f = combat.fighter(Target::building(tw.island, tw.x, tw.y));
@@ -809,7 +812,7 @@ std::size_t Engine::storm_needs(const AiPlayer& p, const City& c, const std::vec
         threat += tc.threat;
     }
     for (const Soldier& o : m_world.soldiers()) {
-        if (o.island != c.island || o.away() || !m_world.diplomacy().hostile(p.player, o.owner)) {
+        if (o.island != c.island || o.away() || !fought_at(p, c, o.owner)) {
             continue;
         }
         const assets::FigureType* ft = figures->get(o.figure);

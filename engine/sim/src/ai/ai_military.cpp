@@ -969,9 +969,14 @@ void Engine::recruit(AiPlayer& p) {
     // Open1602 (feedback 19, K7): with enemy soldiers inside its cities, units as fast as its castles
     // train them while it has gold, beyond the budget; the army target bounds how many.
     const bool emergency = pays && player(p).money > 0 && intruder_strength(p) != 0;
-    const bool can_add = !pays || party || emergency ||
-                         (training == 0 && may_add_unit(weighted_army(p.player) < core, player(p).money, next,
-                                                        civil_income(p), army_budget(p)));
+    // Open1602 (issue 1210): beyond the core nobody whose upkeep the gold does not last an hour for:
+    // it raised soldiers for a war and disbanded them in debt right after.
+    const bool below_core = weighted_army(p.player) < core;
+    const bool lasts = below_core || !heading_for_debt(player(p).money, std::int64_t{net} + trade_balance(player(p)) -
+                                                                            unit_upkeep_estimate(p));
+    const bool can_add = !pays || emergency ||
+                         (lasts && (party || (training == 0 && may_add_unit(below_core, player(p).money, next,
+                                                                            civil_income(p), army_budget(p)))));
     // A tower beside the market (cannons from the city: 2 t in the home city, 1 t elsewhere).
     const bool home = p.home_valid && p.home_island == c->island && p.home_city == c->index;
     const std::uint32_t cannons_needed = home ? 0x41U : 0x20U;

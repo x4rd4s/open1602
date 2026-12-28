@@ -3692,6 +3692,61 @@ TEST_CASE("ai war plan: computers start no war on each other with the rule off (
     CHECK(!sim::Rules::original().computer_wars);
 }
 
+TEST_CASE("ai war plan: an improved computer declares war only with a city in reach of its soldiers and ships") {
+    // Half of the wars ended without an attack (issue 1210). Without a ship it arms for one, against
+    // guards it cannot beat it does neither.
+    for (const auto& [guards, ships, war, arms] :
+         {std::tuple{0, 1, true, false}, {0, 0, false, true}, {30, 2, false, false}}) {
+        Coast a;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        a.build(kKontor, 0, 14, kHuman, 1);
+        a.build(kMarket, 6, 6, kHuman, 1);
+        for (std::int32_t k = 0; k < 4; ++k) {
+            a.build(kHouse, 12 + 3 * k, 20, kHuman, 1);
+        }
+        for (std::int32_t k = 0; k < 6; ++k) {
+            a.add(kComputer, 2 * (10 + 23) + k, 2 * (10 + 18), 0);
+        }
+        for (std::int32_t k = 0; k < guards; ++k) {
+            a.add(kHuman, 2 * (60 + 10) + k % 10, 2 * (10 + 16) + k / 10, 1);
+        }
+        for (std::int32_t k = 0; k < ships; ++k) {
+            sim::Ship ship =
+                sim::make_ship("Ship", 41, 15 + 2 * static_cast<std::uint32_t>(k), kShipFigure, kComputer, 2);
+            ship.cargo.resize(4);
+            ship.cannons = 4;
+            a.world.add_ship(ship);
+        }
+        a.world.player(kHuman)->role = sim::PlayerRole::Computer;
+        a.world.player(kComputer)->money = 100'000;
+        a.world.island(1).discover(kComputer);
+        auto settings = a.world.game_settings();
+        settings.difficulty = 2;
+        a.world.set_game_settings(settings);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.cities = 1;
+        p.home_valid = true;
+        p.max_stage = sim::ai::stage::kMain;
+        p.strategy.character = sim::ai::character::kConqueror;
+        p.strategy.stances.resize(a.world.players().size());
+        p.strategy.stances[kHuman] = sim::ai::stance::kPressure;
+        for (const sim::Ship& o : a.world.ships()) {
+            sim::ai::ShipNote n;
+            n.id = o.id;
+            p.ships.push_back(n);
+        }
+        a.world.set_time_ms(3'600'000);
+        engine.war_plan_for(p);
+        CHECK((p.strategy.war_target == kHuman) == war);
+        CHECK(p.strategy.war_arming == arms);
+    }
+}
+
 TEST_CASE("ai alliances: an improved computer notices a war declared in the very step of its last look") {
     // Only wars younger than the time between two looks counted, so one declared right after the
     // look, or while a look was late, never had it ask its ally for help.

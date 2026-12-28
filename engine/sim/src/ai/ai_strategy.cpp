@@ -798,9 +798,25 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
     if (!war_carried(p)) {
         return;
     }
+    // Open1602 (issue 1210): and only with a city of it that the soldiers and ships there are now
+    // could take. Half of the wars ended without a single attack, their armies raised and disbanded
+    // for nothing. Short of ships alone it orders those first (war_ships_wanted).
+    if (rivals() && !war_target_in_reach(p, best)) {
+        st.war_arming = true;
+        st.war_arming = war_ships_wanted(p) > 0;
+        return;
+    }
     log(p, "declares war on player %u (war plan, %u soldiers, strength %u against %u%s)", best, units, own,
         view(p).threat(best), best_motive ? ", for an island that grows a crop it lacks" : "");
     start_war(p, best);
+}
+
+bool Engine::war_target_in_reach(AiPlayer& p, PlayerId b) {
+    return !landing_ships(p).empty() &&
+           std::ranges::any_of(m_world.cities(), [&](const City& c) {  // ai-view: gesehen: city_known
+               std::size_t convoy = 0;
+               return c.owner == b && city_known(p, c) && attack_ok(p, c, convoy);
+           });
 }
 
 bool Engine::holds_wanted_crop(const AiPlayer& p, PlayerId b) const {

@@ -1129,6 +1129,8 @@ private:
     [[nodiscard]] std::int32_t unit_upkeep_estimate(const AiPlayer& p) const;
     /// Whether a war it wages or fears allows a deficit for a while.
     [[nodiscard]] bool war_economy(const AiPlayer& p) const;
+    /// Improved computers: whether an attack on a known city of `b` could start now (attack_ok).
+    [[nodiscard]] bool war_target_in_reach(AiPlayer& p, PlayerId b);
     /// In debt, or losing gold with little left; a war that gets somewhere allows more (war_economy).
     [[nodiscard]] bool short_of_gold(const AiPlayer& p) const;
     [[nodiscard]] bool incomes_ok(const AiPlayer& p, std::int32_t minimum) const;
@@ -1617,6 +1619,8 @@ private:
                                            const std::vector<std::pair<std::uint32_t, std::uint32_t>>& units,
                                            std::pair<std::int32_t, std::int32_t> from, std::size_t* plain = nullptr,
                                            const std::vector<TowerCover>& shelled = {}) const;
+    /// Whether an attack of `p` on city `c` meets `owner` as an enemy.
+    [[nodiscard]] bool fought_at(const AiPlayer& p, const City& c, PlayerId owner) const;
     /// The hostile towers standing in the city `c`.
     [[nodiscard]] std::vector<TowerCover> city_towers(const AiPlayer& p, const City& c) const;
     /// Open1602: the half-tile cells (tile centres) of the soldiers' walk from cell `from` to the
