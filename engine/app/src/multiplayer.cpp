@@ -138,7 +138,12 @@ net::ClientSession::Connect MapViewer::connect_to(const HostAddress& host) {
         }
         m_relay_room = std::make_shared<annokit::net::RelayRoom>();
         m_relay_room->code = host.address;
-        return [connector = *connector, room = m_relay_room] { return annokit::net::relay_join(connector, room); };
+        return [connector = *connector, room = m_relay_room]() -> std::unique_ptr<annokit::net::Transport> {
+            // A room that is gone does not come back, and asking on would use up the attempts the
+            // relay allows an address, also those of the others behind the same router.
+            return room->failure == annokit::net::RelayFailure::NoRoom ? nullptr
+                                                                       : annokit::net::relay_join(connector, room);
+        };
     }
     m_relay_room.reset();
     return [host]() -> std::unique_ptr<annokit::net::Transport> {
@@ -153,7 +158,7 @@ void MapViewer::watch_relay() {
         return;
     }
     const RelayFailure failure = m_relay_room->failure;
-    const bool open = !m_relay_room->code.empty() && failure == RelayFailure::None;
+    const bool open = m_relay_room->open;
     if (open && !m_relay_open) {
         const std::string code = annokit::net::format_room_code(m_relay_room->code);
         std::fprintf(stderr, "multiplayer: others join with the invite code %s\n", code.c_str());
@@ -1033,7 +1038,7 @@ annokit::core::Status MapViewer::start_hosted_game() {
 
 // --- Joining ---
 
-annokit::core::Status MapViewer::join_game(HostAddress host, const std::string& password,
+annokit::core::Status MapViewer::join_game(const HostAddress& host, const std::string& password,
                                            std::optional<PackageOffer> fetch, bool watch) {
     if (m_session && m_session->ended()) {
         end_session();  // one that ended in its game stood only to show the game

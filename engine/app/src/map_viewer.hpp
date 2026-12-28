@@ -751,7 +751,7 @@ private:
     };
     /// Joins the game at `host`; with `fetch` it asks the host for these packages first. With `watch`
     /// it asks for no slot, only to watch (if the game lets computers watch).
-    annokit::core::Status join_game(HostAddress host, const std::string& password,
+    annokit::core::Status join_game(const HostAddress& host, const std::string& password,
                                     std::optional<PackageOffer> fetch = std::nullopt, bool watch = false);
     /// The packages this computer has, its own and those received, as a host sends them to
     /// computers that lack them.
