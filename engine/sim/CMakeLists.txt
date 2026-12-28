@@ -2,13 +2,18 @@
 # Deterministic simulation. Must not depend on platform, render, audio or ui (ADR 0004, 0005).
 
 add_library(o1602_sim
+    src/ai/ai_attack.cpp
     src/ai/ai_build.cpp
     src/ai/ai_chains.cpp
     src/ai/ai_core.cpp
+    src/ai/ai_diplomacy.cpp
+    src/ai/ai_ground_war.cpp
+    src/ai/ai_landing.cpp
     src/ai/ai_landuse.cpp
     src/ai/ai_projection.cpp
     src/ai/ai_logistics.cpp
     src/ai/ai_military.cpp
+    src/ai/ai_missions.cpp
     src/ai/ai_planner.cpp
     src/ai/ai_settle.cpp
     src/ai/ai_sheet.cpp

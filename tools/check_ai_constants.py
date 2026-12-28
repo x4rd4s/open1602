@@ -94,6 +94,20 @@ def changes(text: str) -> list[tuple[str, int, str, str]]:
     return rows
 
 
+def without_moved(rows: list[tuple[str, int, str, str]]) -> list[tuple[str, int, str, str]]:
+    """The changed lines without those that only moved: taken out in one place, the same put in elsewhere."""
+    left = {sign: collections.Counter(body.strip() for _, _, s, body in rows if s == sign) for sign in "+-"}
+    moved = {sign: left["+"] & left["-"] for sign in "+-"}
+    rest = []
+    for row in rows:
+        body = row[3].strip()
+        if moved[row[2]][body] > 0:
+            moved[row[2]][body] -= 1
+        else:
+            rest.append(row)
+    return rest
+
+
 def load_allowlist(root: pathlib.Path) -> list[tuple[str, str]]:
     entries = []
     path = root / ALLOWLIST
@@ -113,7 +127,7 @@ def allowed(entries: list[tuple[str, str]], value: str, path: str) -> bool:
 
 
 def check(text: str, entries: list[tuple[str, str]]) -> list[str]:
-    rows = changes(text)
+    rows = without_moved(changes(text))
     added = collections.Counter()
     removed = collections.Counter()
     names_removed = set()
