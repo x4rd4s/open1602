@@ -689,25 +689,33 @@ void begin_new_start(World& world, std::uint64_t seed) {
     world.set_saved_rules(std::nullopt);
 }
 
+namespace {
+
+/// What a start draws beside the plan's islands: the crops left to it, and the start places.
+void draw_start(World& world, const assets::BuildingTable& buildings, std::uint64_t seed) {
+    roll_random_fertility(world, seed);
+    if (std::optional<ScenarioInfo> info = world.scenario_info(); info && info->shuffle_starts) {
+        // Once, as the game starts: a game saved of it keeps its places.
+        shuffle_start_places(world, buildings, seed);
+        info->shuffle_starts = false;
+        world.set_scenario_info(std::move(info));
+    }
+}
+
+}  // namespace
+
 annokit::core::Result<World> start_scenario(World world, const assets::GameDirectory& game,
                                             const assets::BuildingTable& buildings, const WorldStart& start,
                                             std::vector<std::string>* warnings) {
     if (const auto& planned = world.planned_islands(); planned && !planned->plan.islands.empty()) {
         auto rolled = roll_planned_islands(world, game, buildings, start, warnings);
-        if (!rolled) {
-            return rolled.error();
+        if (rolled) {
+            draw_start(*rolled, buildings, start.seed);
         }
-        world = std::move(rolled).value();
-    } else if (planned) {
-        world.set_planned_islands(std::nullopt);  // nothing to make: the game needs no plan
+        return rolled;
     }
-    roll_random_fertility(world, start.seed);
-    if (std::optional<ScenarioInfo> info = world.scenario_info(); info && info->shuffle_starts) {
-        // Once, as the game starts: a game saved of it keeps its places.
-        shuffle_start_places(world, buildings, start.seed);
-        info->shuffle_starts = false;
-        world.set_scenario_info(std::move(info));
-    }
+    world.set_planned_islands(std::nullopt);  // nothing to make: the game needs no plan
+    draw_start(world, buildings, start.seed);
     return world;
 }
 
