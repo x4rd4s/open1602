@@ -622,10 +622,8 @@ void services_on(World& world, const assets::BuildingTable& buildings, std::uint
     };
     std::vector<Source> sources;
     const IslandMap& map = world.islands()[island].map;
-    for (const Production& p : world.productions()) {
-        if (!p.used || p.island != island) {
-            continue;
-        }
+    for (const std::uint64_t slot : world.island_productions(island)) {
+        const Production& p = world.productions()[static_cast<std::uint32_t>(slot)];
         const MapCell& cell = map.top(p.x, p.y);
         if (cities != nullptr && cities->count(cell.city) == 0) {
             continue;

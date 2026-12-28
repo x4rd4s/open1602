@@ -308,7 +308,11 @@ annokit::core::Result<World> start_new_game(const assets::GameDirectory& game, c
     WorldSettings settings = *options.custom;
     settings.difficulty = options.difficulty;
     settings.seed = options.world.seed;
-    const std::vector<TemplateInfo> templates = island_templates(game, buildings, options.world.package_islands);
+    // Reading the hundreds of templates takes a moment: not for islands of their own shape only.
+    std::vector<TemplateInfo> templates;
+    if (settings.shapes != WorldSettings::Shapes::Own) {
+        templates = island_templates(game, buildings, options.world.package_islands);
+    }
     auto plan = plan_world(settings, templates, warnings);
     if (!plan) {
         return plan.error();

@@ -1170,7 +1170,7 @@ annokit::core::Result<WorldPlan> Planner::run() {
         return annokit::core::make_error(annokit::core::ErrorCode::LimitExceeded,
                                          "1 to " + std::to_string(kMaxPlayers) + " players");
     }
-    if (m_templates.empty()) {
+    if (m_templates.empty() && !free_sizes()) {
         return annokit::core::make_error(annokit::core::ErrorCode::NotFound,
                                          "no island templates in the game directory");
     }

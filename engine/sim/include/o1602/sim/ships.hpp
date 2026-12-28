@@ -29,6 +29,7 @@
 #include "o1602/sim/pathfinding.hpp"
 #include "o1602/sim/rules.hpp"
 #include "o1602/sim/sea_paths.hpp"
+#include "o1602/sim/square_lists.hpp"
 #include "o1602/sim/world.hpp"
 
 namespace o1602::sim {
@@ -665,11 +666,9 @@ private:
     static constexpr std::int32_t kSquareTiles = 8;
     static constexpr std::int32_t kSquareSlack = 4;
     friend struct FleetGridTest;
-    std::vector<std::vector<std::uint32_t>> m_squares;
-    std::vector<std::size_t> m_occupied_squares;
+    SquareLists m_squares;
     std::uint32_t m_square_cols = 0;
     std::uint32_t m_square_rows = 0;
-    std::size_t m_squared_ships = 0;
     bool m_squares_valid = false;
     mutable std::vector<std::uint32_t> m_near;  ///< scratch of near_ships()
     std::uint32_t m_plans_left = 0;             ///< course searches still allowed in this tick (TB-1)

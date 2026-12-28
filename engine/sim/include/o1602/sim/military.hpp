@@ -28,6 +28,7 @@
 #include "o1602/sim/land_paths.hpp"
 #include "o1602/sim/pathfinding.hpp"
 #include "o1602/sim/rules.hpp"
+#include "o1602/sim/square_lists.hpp"
 #include "o1602/sim/world.hpp"
 
 namespace o1602::sim {
@@ -298,6 +299,7 @@ private:
     /// The units list in squares (review AU7), for the units' loop of tick(): built before it and
     /// kept up to date as each unit moves. Outside the loop, or once the list has changed, the
     /// queries look at all units. Never saved.
+    [[nodiscard]] std::uint32_t grid_square(const Soldier& s) const noexcept;
     void grid_build();
     void grid_moved(const Soldier& s);
     [[nodiscard]] bool grid_valid() const noexcept;
@@ -346,9 +348,8 @@ private:
     std::vector<MilitaryEvent> m_events;
     std::vector<std::uint32_t> m_ids;  ///< scratch of tick(): the units in their order
     // The squares of grid_build(): the units of each by their place in World::soldiers().
-    std::vector<std::vector<std::uint32_t>> m_grid;
-    std::vector<std::uint32_t> m_square_of;  ///< per unit: its square
-    const Soldier* m_grid_data = nullptr;    ///< the list the squares were built for
+    SquareLists m_grid;
+    const Soldier* m_grid_data = nullptr;  ///< the list the squares were built for
     std::int32_t m_grid_w = 0;
     std::int32_t m_grid_h = 0;
     std::vector<PendingHit> m_due;     ///< scratch of resolve_hits()

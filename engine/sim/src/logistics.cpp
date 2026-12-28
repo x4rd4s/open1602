@@ -1452,9 +1452,10 @@ void Logistics::call_hunter(Handle deer_handle) {
         std::int32_t distance;
     };
     std::vector<Candidate> candidates;
-    for (std::uint32_t i = 0; i < m_world->productions().size(); ++i) {
+    for (const std::uint64_t slot : m_world->island_productions(deer->island)) {
+        const auto i = static_cast<std::uint32_t>(slot);
         const Production& p = m_world->productions()[i];
-        if (p.island != deer->island || !p.enabled) {
+        if (!p.enabled) {
             continue;
         }
         const std::int32_t dx = std::abs(deer->tile.x - p.x);

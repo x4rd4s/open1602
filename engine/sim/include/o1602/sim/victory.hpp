@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 
 #include "o1602/assets/building_table.hpp"
 #include "o1602/assets/figure_table.hpp"
@@ -49,10 +50,11 @@ struct VictoryCheck {
 [[nodiscard]] bool can_win(const World& world, const VictoryConditions& v, PlayerId player);
 
 /// Checks the conditions for `player` (every 5 s of game time, Simulation::players_tick). A player
-/// that cannot win, or conditions without goals, give nothing.
+/// that cannot win, or conditions without goals, give nothing. `workers`: city_workers(), taken once
+/// for all players.
 [[nodiscard]] VictoryCheck check_victory(const World& world, const assets::BuildingTable& buildings,
                                          const assets::FigureTable& figures, const VictoryConditions& v,
-                                         PlayerId player);
+                                         PlayerId player, std::span<const std::uint32_t> workers);
 
 /// Whether the time limit is over at `time_ms` of game time.
 [[nodiscard]] constexpr bool time_limit_over(const VictoryConditions& v, std::uint64_t time_ms) noexcept {
