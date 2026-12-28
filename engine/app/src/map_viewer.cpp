@@ -722,6 +722,7 @@ void MapViewer::start_preloading() {
     if (m_app_settings.display.day_night) {
         options.lit_sprites = render::lit_sprites(m_buildings);
         options.dark_glass_sprites = render::dark_glass_sprites(m_buildings);
+        options.framed_glass_sprites = render::framed_glass_sprites(m_buildings);
         options.painted_light_sprites = render::painted_light_sprites(m_buildings);
         options.lit_buildings = render::lit_buildings(m_buildings);
     }

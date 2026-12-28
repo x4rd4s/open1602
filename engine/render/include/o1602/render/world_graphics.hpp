@@ -100,6 +100,8 @@ struct GraphicsOptions {
     std::vector<std::pair<std::uint32_t, std::uint32_t>> lit_sprites{};
     /// Those of them whose blue is no glass (dark_glass_sprites).
     std::vector<std::pair<std::uint32_t, std::uint32_t>> dark_glass_sprites{};
+    /// Those of them whose panes are brown and framed (framed_glass_sprites).
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> framed_glass_sprites{};
     /// Those of them that paint their windows lit while they work (painted_light_sprites).
     RestFrames painted_light_sprites{};
     /// The buildings they belong to (lit_buildings).

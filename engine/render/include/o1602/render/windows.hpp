@@ -54,6 +54,11 @@ struct WindowRules {
     /// Whether clear blue counts as sunlit glass. Not on buildings whose blue is banners, awnings
     /// and roofs (dark_glass_sprites).
     bool blue_glass = true;
+    /// Whether glass is whatever a light grey frame encloses (framed_glass_rules): brown panes with
+    /// a reflection, in a wall with shades as dark as they are.
+    bool framed_glass = false;
+    float min_frame_value = 0.4F;        ///< the frame (HSV value)
+    float max_frame_saturation = 0.45F;  ///< and its saturation at most
     /// Rows of the sprite below sunlit glass at least: blue paving in front of a wall is none.
     std::uint32_t min_blue_below = 12;
 };
@@ -72,6 +77,11 @@ struct WindowRules {
 /// The lit sprites whose blue is no glass (WindowRules::blue_glass): the markets' awnings, the
 /// towers' banners and roofs and the workshops' painted walls. They take dark_glass_rules.
 [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> dark_glass_sprites(
+    const assets::BuildingTable& buildings);
+
+/// The lit sprites whose panes are brown and framed (WindowRules::framed_glass): the theatre's.
+/// They take framed_glass_rules.
+[[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> framed_glass_sprites(
     const assets::BuildingTable& buildings);
 
 /// Per sprite, the sprite of the same tile in the resting picture.
@@ -94,6 +104,10 @@ struct LitBuilding {
 /// The rules for the dark glass sprites: no blue glass, and the many dark gaps at the edges of
 /// their roofs and gables (the workshops') are no windows, whatever their size.
 [[nodiscard]] WindowRules dark_glass_rules(WindowRules rules) noexcept;
+
+/// The rules for the framed glass sprites: what a light frame encloses, about half of it dark (the
+/// rest reflects). Blind windows have the wall's colour in them.
+[[nodiscard]] WindowRules framed_glass_rules(WindowRules rules) noexcept;
 
 /// Where the lit windows of a terrain sprite lie in the atlas: the first of its kWindowVariants
 /// pictures and their place relative to the sprite (x from its left, y from its bottom, both
@@ -129,7 +143,8 @@ public:
     using Ranges = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
     WindowLightSource(const SpriteSource& terrain, const Ranges& lit, const Ranges& dark_glass,
                       const WindowRules& rules, const SpriteSource* large = nullptr, std::uint32_t scale = 1,
-                      const RestFrames& painted = {}, std::span<const LitBuilding> buildings = {});
+                      const RestFrames& painted = {}, std::span<const LitBuilding> buildings = {},
+                      const Ranges& framed_glass = {});
     [[nodiscard]] std::uint32_t count() const override {
         return static_cast<std::uint32_t>(m_boxes.size()) * kWindowVariants;
     }

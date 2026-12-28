@@ -815,3 +815,74 @@ TEST_CASE("windows: a lit building whose pictures an unlit entry has as well is 
     CHECK(lit[0].first == 50);
     CHECK(lit[0].second == 4);
 }
+
+namespace {
+
+/// A brown wall with a framed brown pane that reflects at (4, 4), a blind window whose frame holds
+/// the wall at (16, 4), a dark pane without a frame at (4, 18) and a narrow framed strip at (18, 18).
+Sprite theatre_wall() {
+    Sprite s(28, 28);
+    s.fill(0, 0, 28, 28, 140, 88, 31);
+    s.fill(3, 3, 7, 6, 154, 176, 173);
+    s.fill(4, 4, 5, 4, 35, 41, 15);
+    s.fill(4, 7, 2, 1, 140, 88, 31);
+    s.fill(15, 3, 7, 10, 154, 176, 173);
+    s.fill(16, 4, 5, 8, 140, 88, 31);
+    s.fill(4, 18, 5, 6, 35, 41, 15);
+    s.fill(17, 17, 5, 9, 154, 176, 173);
+    s.fill(18, 18, 3, 7, 35, 41, 15);
+    return s;
+}
+
+}  // namespace
+
+TEST_CASE("windows: the framed glass rules take brown panes in a light frame only") {
+    const Sprite s = theatre_wall();
+    std::uint16_t count = 0;
+    CHECK(render::find_windows(s.rgba, s.width, s.height, render::WindowRules{}, count).size() == s.rgba.size() / 4);
+    CHECK(count == 0);
+    const auto ids = render::find_windows(s.rgba, s.width, s.height, render::framed_glass_rules({}), count);
+    REQUIRE(count == 1);
+    CHECK(s.at(ids, 4, 4) == 1);
+    CHECK(s.at(ids, 4, 7) == 1);  // the reflection belongs to it
+    CHECK(s.at(ids, 3, 4) == 0);  // the frame
+    CHECK(std::count(ids.begin(), ids.end(), std::uint16_t{1}) == 20);
+}
+
+TEST_CASE("windows: only the framed glass sprites, the theatre's, take the framed glass rules") {
+    class Walls final : public render::SpriteSource {
+    public:
+        [[nodiscard]] std::uint32_t count() const override { return 2; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override {
+            width = m_s.width;
+            height = m_s.height;
+        }
+        bool pixels(std::uint32_t, std::vector<std::uint8_t>& rgba) const override {
+            rgba = m_s.rgba;
+            return true;
+        }
+
+    private:
+        Sprite m_s = theatre_wall();
+    };
+    const Walls walls;
+    const render::WindowLightSource lights(walls, {{0, 2}}, {}, render::WindowRules{}, nullptr, 1, {}, {}, {{1, 1}});
+    const auto lit = lights.table(0);
+    CHECK(lit.size() == 1);
+    CHECK(lit.count(1) == 1);
+
+    const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
+    const auto table = assets::BuildingTable::from_cod(
+        assets::cod::parse("Objekt: HAUS\n"
+                           "  @Nummer: 0\n  Id: 20815\n  Gfx: 50\n  Size: 3, 3\n  Kind: 14\n"
+                           "  Objekt: HAUS_PRODTYP\n    Kind: 21\n  EndObj\n"
+                           "  @Nummer: +1\n  Id: 20817\n  Gfx: 90\n  Size: 2, 2\n  Kind: 14\n"
+                           "  Objekt: HAUS_PRODTYP\n    Kind: 22\n  EndObj\n"
+                           "EndObj\n",
+                           types));
+    REQUIRE(table.ok());
+    const auto framed = render::framed_glass_sprites(*table);
+    REQUIRE(framed.size() == 1);
+    CHECK(framed[0].first == 50);
+    CHECK(framed[0].second == 9);
+}
