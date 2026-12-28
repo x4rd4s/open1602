@@ -791,20 +791,20 @@ const std::optional<ForcedSeason>& forced_season() {
 }  // namespace
 
 render::Season MapViewer::wanted_season() const {
-    if (m_season_cheat && !m_editor && m_state) {
+    if (m_season_cheat && m_state && !m_state->view_only) {
         return *m_season_cheat;
     }
-    if (forced_season() && !m_editor && m_state) {
+    if (forced_season() && m_state && !m_state->view_only) {
         return forced_season()->season;
     }
-    if (!m_app_settings.display.seasons || m_editor || !m_state) {
+    if (!m_app_settings.display.seasons || !m_state || m_state->view_only) {
         return render::Season::Summer;
     }
     return render::season_at(m_state->simulation.game_time_ms());
 }
 
 float MapViewer::season_shown_progress(render::Season season) const {
-    if (m_editor || !m_state || m_season_cheat || wanted_season() != season) {
+    if (!m_state || m_state->view_only || m_season_cheat || wanted_season() != season) {
         return 1.0F;  // a season picked by hand is there at once
     }
     if (forced_season()) {
@@ -3071,6 +3071,8 @@ void MapViewer::apply_display(const DisplaySettings& display) {
         // The dithered sheets and the lit windows are only in the atlas while they are used.
         start_preloading();
         reload_graphics();
+    } else if (display.seasons != before.seasons) {
+        drop_other_seasons();
     }
     if (display.free_zoom != before.free_zoom) {
         m_zoom_target = 0.0;
@@ -3189,6 +3191,20 @@ void MapViewer::reload_graphics() {
     }
     m_preloader->request(render::preload_order(m_camera.view().zoom));
     m_graphics_reloading = true;
+}
+
+void MapViewer::drop_other_seasons() {
+    const render::Season season = wanted_season();
+    const bool fade = season_shown_progress(season) < 1.0F;
+    const auto other = [&](const std::optional<ZoomGraphics>& level) {
+        return level && (level->graphics.season != season || level->graphics.season_fade.previous.empty() == fade);
+    };
+    if (std::any_of(m_graphics.begin(), m_graphics.end(), other) ||
+        std::any_of(m_incoming.begin(), m_incoming.end(), other)) {
+        start_preloading();
+        reload_graphics();
+        m_graphics_reloading = m_session != nullptr;  // alone the game waits; others must not wait for this computer
+    }
 }
 
 void MapViewer::recreate_textures() {
@@ -4876,6 +4892,7 @@ void MapViewer::adopt_state(std::unique_ptr<GameState> next, const std::filesyst
     }
     m_camera.set_world_size(m_state->world.width(), m_state->world.height());
     m_camera.center_on(home_tile());
+    drop_other_seasons();
 }
 
 namespace {
