@@ -137,6 +137,12 @@ void Steps::revert(sim::World& world) {
     }
 }
 
+void Steps::settle(const sim::World& world) {
+    if (!m_steps.empty()) {
+        m_steps.back()->settle(world);
+    }
+}
+
 std::size_t Steps::memory() const noexcept {
     std::size_t total = sizeof(*this) + m_kind.size();
     for (const std::unique_ptr<Operation>& op : m_steps) {

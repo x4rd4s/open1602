@@ -57,11 +57,12 @@ annokit::core::Result<std::unique_ptr<Operation>> edit(sim::World after, std::st
 WorldEdit::WorldEdit(sim::World after, std::string_view kind) : m_other(std::move(after)), m_kind(kind) {}
 
 void WorldEdit::apply(sim::World& world) {
+    m_other.take_dropped_tiles(world);
     std::swap(world, m_other);
 }
 
 void WorldEdit::revert(sim::World& world) {
-    std::swap(world, m_other);
+    apply(world);
 }
 
 void FertilityEdit::apply(sim::World& world) {
@@ -264,9 +265,10 @@ annokit::core::Result<std::unique_ptr<Operation>> remove_placeholder(const sim::
 }
 
 std::size_t world_memory(const sim::World& world) noexcept {
-    std::size_t n = sizeof(sim::World) + std::size_t{world.width()} * world.height() * sizeof(sim::World::Cell);
+    std::size_t n = sizeof(sim::World) +
+                    (world.has_cells() ? std::size_t{world.width()} * world.height() * sizeof(sim::World::Cell) : 0);
     for (const sim::WorldIsland& island : world.islands()) {
-        const std::size_t tiles = std::size_t{island.map.width()} * island.map.height();
+        const std::size_t tiles = island.map.has_tiles() ? std::size_t{island.map.width()} * island.map.height() : 0;
         n += sizeof(island) + 2 * tiles * sizeof(sim::MapCell) +
              std::size_t{island.map.blocks_x()} * island.map.blocks_y() * sizeof(std::uint64_t);
     }

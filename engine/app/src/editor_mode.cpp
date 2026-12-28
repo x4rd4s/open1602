@@ -922,7 +922,13 @@ EditorModel MapViewer::editor_model() const {
     }
     const editor::Document& doc = m_editor->document;
     const sim::World& world = doc.world();
-    if (m_hud && m_hud->editor_panel() != nullptr) {
+    // What only some pages show is made while one of them is open.
+    using Page = EditorPanel::Page;
+    const EditorPanel* panel = m_hud ? m_hud->editor_panel() : nullptr;
+    const auto on = [panel](std::initializer_list<Page> pages) {
+        return panel != nullptr && std::find(pages.begin(), pages.end(), panel->page()) != pages.end();
+    };
+    if (on({Page::Find})) {
         for (const Found& f : editor_find(m_hud->editor_panel()->find_text())) {
             m.found.push_back(f.label);
         }
@@ -930,7 +936,12 @@ EditorModel MapViewer::editor_model() const {
     m.file = m_editor->file.empty() ? m_editor->source_name : shown_name(m_editor->file);
     m.modified = doc.modified();
     m.savegame = m_editor->slot.has_value();
-    editor_markers_model(m);
+    if (on({Page::Markers, Page::MarkerName})) {
+        editor_markers_model(m);
+    }
+    if (on({Page::Script})) {
+        editor_script_model(m);
+    }
     editor_packages_model(m);
     m.width = world.width();
     m.height = world.height();
@@ -947,10 +958,14 @@ EditorModel MapViewer::editor_model() const {
     m.can_redo = doc.history().can_redo();
     m.notice = m_editor->notice;
     m.notice_is_error = m_editor->notice_error;
-    m.files = m_editor_file_rows;
+    if (on({Page::Open, Page::IslandFiles, Page::ScriptFiles})) {
+        m.files = m_editor_file_rows;
+    }
     editor_properties(m);
     m.overlays = {m_show_owners, m_show_island_numbers, m_show_coordinates};
-    m.check = m_editor->check;
+    if (on({Page::Check})) {
+        m.check = m_editor->check;
+    }
     if (m_editor->pick.kind == EditorPick::Kind::Island && m_editor->pick.island < world.islands().size()) {
         m.island = m_editor->pick.island;
         m.island_free = world.island_use(m_editor->pick.island) == sim::World::IslandUse::None;
@@ -960,7 +975,7 @@ EditorModel MapViewer::editor_model() const {
         m.island_crops = sim::climate_crops(world.balance().climates, world.islands()[m_editor->pick.island]);
     }
     m.placing = m_editor->placing.has_value();
-    if (m_hud && m_hud->editor_panel() && m_hud->editor_panel()->page() == EditorPanel::Page::New) {
+    if (on({Page::New})) {
         for (std::size_t i = 0; i < landscape_choices(); ++i) {
             m.landscapes.push_back(landscape_choice_name(i));
         }
@@ -968,8 +983,8 @@ EditorModel MapViewer::editor_model() const {
     for (const sim::Climate& c : world.balance().climates) {
         m.climates.push_back(c.name(ui::current_language()));
     }
-    if (m_hud && m_hud->editor_panel() && m_hud->editor_panel()->page() == EditorPanel::Page::Islands) {
-        const EditorNewIsland& wanted = m_hud->editor_panel()->new_island();
+    if (on({Page::Islands})) {
+        const EditorNewIsland& wanted = panel->new_island();
         const std::uint8_t climate = new_island_climate(world, wanted.climate).first;
         const std::uint8_t size = std::min<std::uint8_t>(wanted.size, sim::templates::kSizeClasses - 1);
         const auto& packaged = m_options.world.package_islands;
@@ -992,7 +1007,7 @@ EditorModel MapViewer::editor_model() const {
         m.placeholder_size = e.size;
     }
     m.terrain = m_editor->terrain;
-    {
+    if (on({Page::Terrain})) {
         const auto pieces =
             editor::terrain_pieces(m_buildings, static_cast<editor::TerrainGroup>(m_editor->terrain.group));
         m.terrain_pieces = pieces.size();
@@ -1017,7 +1032,10 @@ EditorModel MapViewer::editor_model() const {
             m.terrain_turns = b->rotate > 0;
         }
     }
-    editor_object_model(m);
+    m.objects = m_editor->objects;
+    if (on({Page::Objects})) {
+        editor_object_model(m);
+    }
     if (m_input) {
         const auto mx = static_cast<std::int32_t>(m_input->mouse_x());
         const auto my = static_cast<std::int32_t>(m_input->mouse_y());
@@ -1028,23 +1046,32 @@ EditorModel MapViewer::editor_model() const {
     editor_city_model(m);
     editor_ship_model(m);
     editor_unit_model(m);
-    editor_players_model(m);
-    editor_rules_model(m);
-    editor_goals_model(m);
-    editor_scenario_model(m);
+    if (on({Page::Players, Page::PlayerName, Page::PlayerMoney, Page::Attitude, Page::Relations, Page::Neutrals,
+            Page::Goals, Page::TestAs})) {
+        editor_players_model(m);
+    }
+    if (on({Page::Rules, Page::Random})) {
+        editor_rules_model(m);
+    }
+    m.previewing = m_editor->preview_plan.has_value();
+    m.preview_roll = m_editor->preview_rolls;
+    m.preview_islands = m.previewing ? m_state->world.islands().size() : 0;
+    if (on({Page::Goals, Page::GoalText})) {
+        editor_goals_model(m);
+    }
+    if (on({Page::Scenario, Page::ScenarioText})) {
+        editor_scenario_model(m);
+    }
     m.terrain_selected = m_editor->selection.has_value();
     m.clip_width = m_editor->clip.width;
     m.clip_height = m_editor->clip.height;
-    if (m_hud && m_hud->editor_panel() && m_hud->editor_panel()->page() == EditorPanel::Page::WorldSize) {
+    if (on({Page::WorldSize})) {
         const auto [w, h] = editor::used_size(world);
         m.used_width = w;
         m.used_height = h;
     }
-    if (m_hud && m_hud->editor_panel() && m_hud->editor_panel()->page() == EditorPanel::Page::SaveAs) {
-        // Only while a name is typed: the folder is read every frame then.
-        for (const std::filesystem::path& p : files_in(data_folder() / kOwnScenariosFolder, {kScenarioEnding})) {
-            m.own_names.push_back(shown_name(p));
-        }
+    if (on({Page::SaveAs})) {
+        m.own_names = m_editor_disk.own_names;
     }
     return m;
 }
@@ -2126,6 +2153,10 @@ void MapViewer::draw_editor_marks() {
         const auto [ax, ay] = screen(wx0, wy0);
         const auto [bx, by] = screen(wx1, wy1);
         const double length = std::hypot(bx - ax, by - ay);
+        if (std::max(ax, bx) < v.x || std::max(ay, by) < v.y || std::min(ax, bx) > v.x + v.w ||
+            std::min(ay, by) > v.y + v.h) {
+            return;  // beside the view
+        }
         const auto dots = static_cast<std::int32_t>(std::min(4000.0, length / 6.0));
         for (std::int32_t d = 0; d <= dots; ++d) {
             const double t = dots == 0 ? 0.0 : static_cast<double>(d) / dots;
@@ -2154,10 +2185,12 @@ void MapViewer::draw_editor_marks() {
     };
     // The rim of a set of tiles: each side of a tile whose neighbour is not in the set.
     const auto rim = [&](const std::vector<std::pair<std::uint32_t, std::uint32_t>>& tiles, std::int32_t ink) {
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> sorted = tiles;
+        std::sort(sorted.begin(), sorted.end());
         const auto in = [&](std::int64_t x, std::int64_t y) {
             return x >= 0 && y >= 0 &&
-                   std::find(tiles.begin(), tiles.end(),
-                             std::pair{static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)}) != tiles.end();
+                   std::binary_search(sorted.begin(), sorted.end(),
+                                      std::pair{static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)});
         };
         for (const auto& [tx, ty] : tiles) {
             const auto x = static_cast<double>(tx);
@@ -2348,10 +2381,8 @@ void MapViewer::draw_editor_marks() {
                 std::int64_t x0 = std::int64_t{tile->x} - (std::int64_t{w} - 1) / 2;
                 std::int64_t y0 = std::int64_t{tile->y} - (std::int64_t{h} - 1) / 2;
                 bool fits = false;
-                if (const auto order = editor_object_order(tile->x, tile->y)) {
+                if (const auto& [at, order, plan] = editor_object_hover(tile->x, tile->y); order) {
                     // Where a click would put it: a Kontor finds its coast near the mouse.
-                    sim::BuildPlan plan = sim::plan_build(world, m_buildings, *order);
-                    (void)editor::refuse_second_city(world, *order, plan);
                     fits = plan.placed > 0;
                     const sim::PlannedBuild& p = plan.items.front();
                     if (fits && p.type != nullptr) {
@@ -2438,6 +2469,29 @@ void MapViewer::draw_editor_marks() {
     }
 }
 
+void MapViewer::editor_look_at_disk() {
+    using Page = EditorPanel::Page;
+    const EditorPanel* panel = m_hud->editor_panel();
+    const std::optional<Page> page = panel != nullptr ? std::optional(panel->page()) : std::nullopt;
+    const std::uint64_t now = annokit::platform::real_ticks_ms();
+    constexpr std::uint64_t kAgainMs = 1000;
+    if (page == m_editor_disk.page && now - m_editor_disk.at_ms < kAgainMs) {
+        return;
+    }
+    m_editor_disk.page = page;
+    m_editor_disk.at_ms = now;
+    if (page == Page::SaveAs) {
+        m_editor_disk.own_names.clear();
+        for (const std::filesystem::path& p : files_in(data_folder() / kOwnScenariosFolder, {kScenarioEnding})) {
+            m_editor_disk.own_names.push_back(shown_name(p));
+        }
+    } else if (page == Page::Script) {
+        std::error_code ec;
+        m_editor_disk.script_there =
+            !m_editor->script_file.empty() && std::filesystem::is_regular_file(m_editor->script_file, ec);
+    }
+}
+
 void MapViewer::apply_editor() {
     if (!m_editor || !m_hud) {
         return;
@@ -2463,6 +2517,8 @@ void MapViewer::apply_editor() {
         m_editor->placing.reset();
     }
     editor_keep_recovery();
+    editor_look_at_disk();
+    m_editor_hover.reset();
     m_hud->set_editor_model(editor_model());
     m_hud->set_editor_chrome(editor_chrome());
 }
@@ -2690,7 +2746,11 @@ void MapViewer::editor_paint(editor::TerrainStroke& stroke, std::int64_t x, std:
         editor::TerrainStroke& into = live ? *m_editor->stroke : stroke;
         // Land close to another island's land: the two were not joined (one has cities or
         // buildings), so the brush stops short of it and open sea stays between them.
-        constexpr std::int64_t kApart = 4;  // dark sea between the two surfs
+        constexpr std::int64_t kApart = 4;               // dark sea between the two surfs
+        std::vector<bool> free(world.islands().size());  // asked for at every tile about the brush
+        for (std::size_t i = 0; i < free.size(); ++i) {
+            free[i] = world.island_use(i) == sim::World::IslandUse::None;
+        }
         const auto by_other = [&](std::uint32_t tx, std::uint32_t ty, std::uint16_t own) {
             const std::int64_t W = world.width();
             const std::int64_t H = world.height();
@@ -2700,9 +2760,7 @@ void MapViewer::editor_paint(editor::TerrainStroke& stroke, std::int64_t x, std:
                      nx <= std::min<std::int64_t>(W - 1, std::int64_t{tx} + kApart); ++nx) {
                     const sim::World::Cell& at =
                         world.cell(static_cast<std::uint32_t>(nx), static_cast<std::uint32_t>(ny));
-                    if (at.island == sim::World::kSea || at.island == own ||
-                        (world.island_use(at.island) == sim::World::IslandUse::None &&
-                         world.island_use(own) == sim::World::IslandUse::None)) {
+                    if (at.island == sim::World::kSea || at.island == own || (free[at.island] && free[own])) {
                         continue;  // two islands without cities are joined instead
                     }
                     const sim::MapCell& top = world.islands()[at.island].map.top(at.local_x, at.local_y);

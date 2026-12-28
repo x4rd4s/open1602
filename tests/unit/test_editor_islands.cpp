@@ -133,6 +133,46 @@ TEST_CASE("editor islands: a long drag keeps one copy of the world, undo and red
     CHECK(world.scenario_script() == "abc");
 }
 
+TEST_CASE("editor islands: a small change keeps only what differs, undo and redo give the same bytes") {
+    const auto buildings = make_buildings();
+    editor::Document document(make_world(buildings));
+    const std::size_t whole = editor::world_memory(document.world());
+    std::vector<annokit::core::Bytes> states;
+    const auto bytes = [&] {
+        auto saved = document.save(buildings);
+        REQUIRE(saved.ok());
+        return std::move(saved).value();
+    };
+    states.push_back(bytes());
+    const std::size_t described = document.history().memory();
+    // One tile of island 2 changed, then a script: island 1 and the sea are the same throughout.
+    sim::World after = document.world();
+    sim::MapCell cell = after.islands()[1].map.top(3, 3);
+    cell.city = 1;
+    CHECK(!after.islands()[1].map.has_city_tiles());
+    after.island(1).map.set_top_cell(3, 3, cell);
+    CHECK(after.islands()[1].map.has_city_tiles());
+    document.perform(std::make_unique<editor::WorldEdit>(std::move(after), "tile"));
+    states.push_back(bytes());
+    after = document.world();
+    after.set_scenario_script("-- a");
+    document.perform(std::make_unique<editor::WorldEdit>(std::move(after), "script"));
+    states.push_back(bytes());
+    CHECK(document.history().memory() - described < whole / 10);
+    for (int round = 0; round < 2; ++round) {
+        CHECK(document.undo());
+        CHECK(bytes() == states[1]);
+        CHECK(document.undo());
+        CHECK(bytes() == states[0]);
+        CHECK(!document.world().islands()[1].map.has_city_tiles());
+        CHECK(document.redo());
+        CHECK(bytes() == states[1]);
+        CHECK(document.world().islands()[1].map.has_city_tiles());
+        CHECK(document.redo());
+        CHECK(bytes() == states[2]);
+    }
+}
+
 TEST_CASE("editor islands: a move onto another island or off the map is refused") {
     const auto buildings = make_buildings();
     const sim::World world = make_world(buildings);

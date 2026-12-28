@@ -124,6 +124,8 @@ public:
         : m_steps(std::move(steps)), m_kind(kind) {}
     void apply(sim::World& world) override;
     void revert(sim::World& world) override;
+    /// Only the last step: the world is as that one left it.
+    void settle(const sim::World& world) override;
     [[nodiscard]] std::size_t memory() const noexcept override;
     [[nodiscard]] std::string_view kind() const noexcept override { return m_kind; }
 

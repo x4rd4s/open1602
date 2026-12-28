@@ -8,6 +8,7 @@ void History::perform(sim::World& world, std::unique_ptr<Operation> op) {
         return;
     }
     op->apply(world);
+    op->settle(world);
     record(std::move(op));
 }
 

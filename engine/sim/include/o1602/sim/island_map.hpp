@@ -74,6 +74,14 @@ public:
     /// unique among all maps: equal revisions mean equal tiles. A copy of the map shares the
     /// revisions while it is the same.
     [[nodiscard]] std::uint64_t block_revision(std::size_t block) const { return m_revisions[block]; }
+    /// Whether any tile on top belongs to a city; counted as the tiles are written.
+    [[nodiscard]] bool has_city_tiles() const noexcept { return m_city_tiles != 0; }
+
+    /// For a map kept aside next to one with the same tiles (World::drop_tiles_of()): lets go of its
+    /// tiles if `other` has just the same, by their revisions. Its size stays; nothing may be read
+    /// or written until World::take_dropped_tiles().
+    void drop_tiles_of(const IslandMap& other);
+    [[nodiscard]] bool has_tiles() const noexcept { return !m_top.empty(); }
 
     /// Changes the picture of a tile in place (a field ripening or harvested: the original swaps
     /// the sprite bits of the grid word).
@@ -129,7 +137,7 @@ public:
 
     /// Sets a tile of either layer as it was saved (Open1602's own savegame chunk).
     void set_top_cell(std::uint32_t x, std::uint32_t y, const MapCell& cell) {
-        m_top[index(x, y)] = cell;
+        write_top(index(x, y), cell);
         touch(x, y);
     }
     void set_ground_cell(std::uint32_t x, std::uint32_t y, const MapCell& cell) {
@@ -139,8 +147,10 @@ public:
 
     /// Territory: the city (and its owner) a tile belongs to.
     void set_city(std::uint32_t x, std::uint32_t y, std::uint8_t city, PlayerId owner) {
-        m_top[index(x, y)].city = city;
-        m_top[index(x, y)].owner = owner;
+        MapCell cell = m_top[index(x, y)];
+        cell.city = city;
+        cell.owner = owner;
+        write_top(index(x, y), cell);
         touch(x, y);
     }
 
@@ -197,6 +207,12 @@ private:
                                 std::uint8_t rotation, std::uint8_t anim_phase, PlayerId owner, std::uint8_t city,
                                 Mode mode, std::uint8_t random = 0);
     [[nodiscard]] std::size_t index(std::uint32_t x, std::uint32_t y) const { return std::size_t{y} * m_width + x; }
+    /// Every write of a whole cell on top: keeps m_city_tiles.
+    void write_top(std::size_t i, const MapCell& cell) {
+        m_city_tiles -= m_top[i].city != MapCell::kNoCity ? 1U : 0U;
+        m_city_tiles += cell.city != MapCell::kNoCity ? 1U : 0U;
+        m_top[i] = cell;
+    }
     /// A new revision for the block of tile (x, y) (block_revision()).
     void touch(std::uint32_t x, std::uint32_t y) {
         m_revisions[std::size_t{y / kBlockSide} * blocks_x() + x / kBlockSide] = next_revision();
@@ -209,6 +225,7 @@ private:
     std::vector<MapCell> m_top;
     std::vector<MapCell> m_ground;
     std::vector<std::uint64_t> m_revisions;  ///< per block
+    std::size_t m_city_tiles = 0;            ///< tiles on top with a city
 };
 
 /// Whether a building belongs to the land of a city: roads, piers, crop fields, towers,

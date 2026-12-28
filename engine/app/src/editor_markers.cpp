@@ -88,20 +88,23 @@ void MapViewer::editor_markers_model(EditorModel& m) const {
     if (m_editor->marker && *m_editor->marker < world.markers().size()) {
         m.marker = m_editor->marker;
     }
-    const std::string& source = world.scenario_script();
+}
+
+void MapViewer::editor_script_model(EditorModel& m) const {
+    const std::string& source = m_editor->document.world().scenario_script();
     m.script_bytes = source.size();
     m.script_lines = source.empty() ? 0
                                     : static_cast<std::size_t>(std::count(source.begin(), source.end(), '\n')) +
                                           (source.back() == '\n' ? 0 : 1);
     if (!m_editor->script_file.empty()) {
         m.script_file = ui::from_utf8(annokit::core::path_to_utf8(m_editor->script_file.filename()));
-        std::error_code ec;
-        m.script_reload = std::filesystem::is_regular_file(m_editor->script_file, ec);
+        m.script_reload = m_editor_disk.script_there;
     }
-    // Only while the dialog is open: the text is read through each frame then.
-    if (m_hud && m_hud->editor_panel() != nullptr && m_hud->editor_panel()->page() == EditorPanel::Page::Script) {
-        m.script_problem = ui::from_utf8(script_problem(source));
+    // Compiled only when the text changed.
+    if (!m_editor_script_checked || m_editor_script_checked->first != source) {
+        m_editor_script_checked = std::pair{source, ui::from_utf8(script_problem(source))};
     }
+    m.script_problem = m_editor_script_checked->second;
 }
 
 void MapViewer::editor_markers_stepped(const std::vector<sim::ScenarioMarker>& before) {

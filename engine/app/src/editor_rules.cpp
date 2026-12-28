@@ -109,9 +109,6 @@ void MapViewer::editor_rules_model(EditorModel& m) const {
     for (const editor::RandomElement& e : editor::random_elements(m_editor->document.world(), m_buildings)) {
         m.randoms.push_back(EditorRandom{random_label(e), e.random, e.fixed});
     }
-    m.previewing = m_editor->preview_plan.has_value();
-    m.preview_roll = m_editor->preview_rolls;
-    m.preview_islands = m.previewing ? m_state->world.islands().size() : 0;
 }
 
 void MapViewer::editor_roll() {

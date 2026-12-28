@@ -664,7 +664,7 @@ std::optional<EditorRequest> EditorPanel::command(EditorCommand command, const E
             return press(kCheck, model, true);
         case EditorCommand::TestPlay:
             // With more than one player, the test asks whom it is played as.
-            if (model.player_slots.size() > 1) {
+            if (model.players > 1) {
                 m_page = Page::TestAs;
                 return std::nullopt;
             }

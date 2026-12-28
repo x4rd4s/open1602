@@ -31,14 +31,16 @@ namespace o1602::editor {
 /// About how much memory a world holds, for History's limit.
 [[nodiscard]] std::size_t world_memory(const sim::World& world) noexcept;
 
-/// A change of the world kept as the whole other world: doing and taking it back both swap the
-/// world with the one kept. For the changes of islands, which are rare and touch much.
+/// A change of the world kept as the other world: doing and taking it back both swap the world with
+/// the one kept. Settled, it keeps only the tiles that differ, nearly all of a world's memory, so a
+/// ship renamed or a building placed costs little.
 class WorldEdit final : public Operation {
 public:
     /// The world after the change; `kind` names it (operation.hpp).
     WorldEdit(sim::World after, std::string_view kind);
     void apply(sim::World& world) override;
     void revert(sim::World& world) override;
+    void settle(const sim::World& world) override { m_other.drop_tiles_of(world); }
     [[nodiscard]] std::size_t memory() const noexcept override { return sizeof(*this) + world_memory(m_other); }
     [[nodiscard]] std::string_view kind() const noexcept override { return m_kind; }
 

@@ -20,6 +20,13 @@ IslandMap::IslandMap(std::uint32_t width, std::uint32_t height)
     touch_all();
 }
 
+void IslandMap::drop_tiles_of(const IslandMap& other) {
+    if (m_width == other.m_width && m_height == other.m_height && m_revisions == other.m_revisions) {
+        m_top = {};
+        m_ground = {};
+    }
+}
+
 void IslandMap::touch_all() {
     for (auto& r : m_revisions) {
         r = next_revision();
@@ -90,7 +97,7 @@ annokit::core::Status IslandMap::write(const assets::BuildingType& b, std::int32
         }
         const auto phase = static_cast<std::uint8_t>(anim_phase & 0xFU);
         const auto bits = static_cast<std::uint8_t>(random & 0x1FU);
-        m_top[i] = MapCell{static_cast<std::uint16_t>(b.gfx + k), rotation, phase, o, c, bits};
+        write_top(i, MapCell{static_cast<std::uint16_t>(b.gfx + k), rotation, phase, o, c, bits});
         if (mode == Mode::LoadGround) {
             m_ground[i] = m_top[i];
         }

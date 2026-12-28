@@ -501,12 +501,21 @@ public:
         std::uint16_t island = kSea;  ///< index into islands(), kSea for open sea
         std::uint16_t local_x = 0;
         std::uint16_t local_y = 0;
+        friend bool operator==(const Cell&, const Cell&) = default;
     };
 
     [[nodiscard]] const Cell& cell(std::uint32_t x, std::uint32_t y) const {
         return m_cells[std::size_t{y} * m_width + x];
     }
     [[nodiscard]] const std::vector<WorldIsland>& islands() const noexcept { return m_islands; }
+    /// For a world kept aside (the editor's undo): lets go of the tiles that `other` has just the
+    /// same. Nothing may ask this world for a tile until take_dropped_tiles().
+    void drop_tiles_of(const World& other);
+    /// Takes the tiles let go from `other`, which is left without them: afterwards this world is
+    /// whole and `other` is the one kept aside.
+    void take_dropped_tiles(World& other) noexcept;
+    /// False once drop_tiles_of() let the world's own tiles (not the islands') go.
+    [[nodiscard]] bool has_cells() const noexcept { return !m_cells.empty(); }
     /// Mutable island for the simulation (fields growing, deposits running out).
     [[nodiscard]] WorldIsland& island(std::size_t index) { return m_islands[index]; }
 

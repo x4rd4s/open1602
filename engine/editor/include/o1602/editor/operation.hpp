@@ -23,6 +23,9 @@ public:
     virtual void apply(sim::World& world) = 0;
     /// Takes the edit back: the world is as it was before apply().
     virtual void revert(sim::World& world) = 0;
+    /// The edit is done and becomes the history's newest step: it may let go of what `world` has the
+    /// same. From here on it meets the world only as apply() and revert() leave it.
+    virtual void settle(const sim::World& /*world*/) {}
     /// About how much memory the operation holds, for History's limit.
     [[nodiscard]] virtual std::size_t memory() const noexcept = 0;
     /// What it does, as a key of the interface's texts ("tiles", "markers").

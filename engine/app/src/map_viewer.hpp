@@ -452,6 +452,8 @@ private:
     /// The page "Markers": a click selects the marker under it or sets a point, a drag an area.
     bool editor_marker_stroke(std::optional<render::TilePos> tile, Stroke phase);
     void editor_markers_model(EditorModel& m) const;
+    /// The dialog "Script": the scenario's script, its file and its first problem.
+    void editor_script_model(EditorModel& m) const;
     void editor_markers_request(const EditorRequest& request);
     /// The marker chosen again after a step undone or done again changed the markers (`before`).
     void editor_markers_stepped(const std::vector<sim::ScenarioMarker>& before);
@@ -520,6 +522,8 @@ private:
     void editor_request(const EditorRequest& request, bool confirmed = false);
     /// The page "Music and sound": the game's audio settings changed from the editor.
     void editor_sound_request(const EditorRequest& request);
+    /// What the open page shows of files on disk, read when it opens and once a second.
+    void editor_look_at_disk();
     /// The model of the editor's panel for this frame.
     [[nodiscard]] EditorModel editor_model() const;
     /// The files the page "Open" lists: the own scenarios, then the game's.
@@ -1150,6 +1154,25 @@ private:
         std::string package_scenario{};
     };
     std::optional<EditorSession> m_editor;
+    /// The building in hand at the tile under the mouse: where a click puts it and whether it fits.
+    /// Several places of a frame ask, and finding a coast tries up to 200 places.
+    struct EditorHover {
+        std::pair<std::int64_t, std::int64_t> tile;
+        std::optional<sim::BuildOrder> order;  ///< nothing: not on an island, or nobody to build for
+        sim::BuildPlan plan;
+    };
+    mutable std::optional<EditorHover> m_editor_hover;  ///< of this frame
+    [[nodiscard]] const EditorHover& editor_object_hover(std::int64_t x, std::int64_t y) const;
+    /// What editor_look_at_disk() found.
+    struct EditorDisk {
+        std::optional<EditorPanel::Page> page;
+        std::uint64_t at_ms = 0;
+        std::vector<std::string> own_names;  ///< EditorModel::own_names
+        bool script_there = false;           ///< the script's file can be read again
+    };
+    EditorDisk m_editor_disk;
+    /// The script last checked and what is wrong with it (EditorModel::script_problem).
+    mutable std::optional<std::pair<std::string, std::string>> m_editor_script_checked;
     /// The editor aside while a test game of its map runs: its world (view only), its document,
     /// the view and the source the editor had.
     struct TestPlay {

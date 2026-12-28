@@ -67,6 +67,26 @@ void forget_towers(std::vector<Tower>& towers, std::size_t index) {
 
 }  // namespace
 
+void World::drop_tiles_of(const World& other) {
+    if (m_width == other.m_width && m_cells == other.m_cells) {
+        m_cells = {};
+    }
+    for (std::size_t i = 0; i < std::min(m_islands.size(), other.m_islands.size()); ++i) {
+        m_islands[i].map.drop_tiles_of(other.m_islands[i].map);
+    }
+}
+
+void World::take_dropped_tiles(World& other) noexcept {
+    if (m_cells.empty()) {
+        m_cells = std::exchange(other.m_cells, {});
+    }
+    for (std::size_t i = 0; i < std::min(m_islands.size(), other.m_islands.size()); ++i) {
+        if (!m_islands[i].map.has_tiles()) {
+            std::swap(m_islands[i].map, other.m_islands[i].map);
+        }
+    }
+}
+
 World::IslandUse World::island_use(std::size_t index) const {
     if (!m_simulation_state.empty()) {
         return IslandUse::RunningGame;
@@ -95,12 +115,8 @@ World::IslandUse World::island_use(std::size_t index) const {
                 return IslandUse::Buildings;
             }
         }
-        for (std::uint32_t y = 0; y < map.height(); ++y) {
-            for (std::uint32_t x = 0; x < map.width(); ++x) {
-                if (map.top(x, y).city != MapCell::kNoCity) {
-                    return IslandUse::Cities;  // land of a city that is gone: a game's buildings
-                }
-            }
+        if (map.has_city_tiles()) {
+            return IslandUse::Cities;  // land of a city that is gone: a game's buildings
         }
     }
     return IslandUse::None;

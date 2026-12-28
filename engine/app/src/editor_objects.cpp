@@ -1136,6 +1136,18 @@ std::optional<sim::BuildOrder> MapViewer::editor_object_order(std::int64_t x, st
     return order;
 }
 
+const MapViewer::EditorHover& MapViewer::editor_object_hover(std::int64_t x, std::int64_t y) const {
+    if (!m_editor_hover || m_editor_hover->tile != std::pair{x, y}) {
+        EditorHover hover{{x, y}, editor_object_order(x, y), {}};
+        if (hover.order) {
+            hover.plan = sim::plan_build(m_state->world, m_buildings, *hover.order);
+            (void)editor::refuse_second_city(m_state->world, *hover.order, hover.plan);
+        }
+        m_editor_hover = std::move(hover);
+    }
+    return *m_editor_hover;
+}
+
 std::optional<EditorObjects> MapViewer::editor_object_at(std::uint32_t x, std::uint32_t y) const {
     const sim::World& world = m_state->world;
     if (!m_editor || x >= world.width() || y >= world.height()) {
@@ -1197,13 +1209,14 @@ void MapViewer::editor_object_ghost(
         return;
     }
     const auto tile = m_input->tile_at_mouse();
-    const auto order = tile ? editor_object_order(tile->x, tile->y) : std::nullopt;
+    if (!tile) {
+        return;
+    }
+    const auto& [at_tile, order, plan] = editor_object_hover(tile->x, tile->y);
     if (!order) {
         return;
     }
     sim::World& world = m_state->world;
-    sim::BuildPlan plan = sim::plan_build(world, m_buildings, *order);
-    (void)editor::refuse_second_city(world, *order, plan);
     sim::IslandMap& map = world.island(order->island).map;
     for (const sim::PlannedBuild& item : plan.items) {
         if (!item.ok() || item.type == nullptr) {
@@ -1704,13 +1717,11 @@ std::string MapViewer::editor_hover_refusal(std::int64_t x, std::int64_t y) cons
         return special_refusal(editor_special_fits(x, y));
     }
     if (tool == Tool::Build) {
-        const auto order = editor_object_order(x, y);
+        const auto& [at, order, plan] = editor_object_hover(x, y);
         if (!order) {
             return ui::tr(object_owners(world).empty() ? "editor.objects.note.no_players"
                                                        : "editor.objects.refused.island");
         }
-        sim::BuildPlan plan = sim::plan_build(world, m_buildings, *order);
-        (void)editor::refuse_second_city(world, *order, plan);
         return !plan.items.empty() && !plan.items.front().ok() ? build_refusal(plan.items.front().refusal)
                                                                : std::string();
     }
