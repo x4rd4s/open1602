@@ -3380,10 +3380,6 @@ void MapViewer::apply_hud(const Hud::Action& action) {
             if (answer_update_question(action.step) || answer_installation_question(action.step)) {
                 break;
             }
-            if (m_fetch_offer) {
-                answer_package_offer(action.step != 0);
-                break;
-            }
             if (auto pending = std::exchange(m_editor_pending, std::nullopt)) {
                 // "Discard the changes?" of the editor.
                 if (action.step == 0) {

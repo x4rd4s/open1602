@@ -723,20 +723,36 @@ private:
     void handle_multiplayer(const MultiplayerEvent& e);
     /// Answers searches for the hosted game, in the menu and in the game.
     void update_lan_beacon();
-    /// Opens a lobby for `setup` on its port.
+    /// Where a game is hosted: an address, or over the relay server a room with an invite code.
+    struct HostAddress {
+        std::string address;  ///< a name or IPv4 address, or the code
+        std::uint16_t port = net::kDefaultPort;
+        bool code = false;
+        friend bool operator==(const HostAddress&, const HostAddress&) = default;
+    };
+    /// Connects to the relay server, if one is set and its address can be read.
+    [[nodiscard]] std::optional<annokit::net::RelayConnector> relay_connector() const;
+    /// The host's end of a new game or, with `room`, of one in that room (host migration): on `port`,
+    /// or over the relay server.
+    [[nodiscard]] annokit::core::Result<std::unique_ptr<annokit::net::Transport>> listen(
+        std::uint16_t port, bool internet, std::shared_ptr<annokit::net::RelayRoom> room = nullptr);
+    /// What connects this computer to a host, now and again after a broken connection.
+    [[nodiscard]] net::ClientSession::Connect connect_to(const HostAddress& host);
+    /// Tells the host of an internet game its code, and when the relay server is lost or back.
+    void watch_relay();
+    /// Opens a lobby for `setup` on its port or over the relay server.
     annokit::core::Status host_lobby(const HostSetup& setup);
     /// The host starts the game of its lobby: makes the world, gives the slots their players.
     annokit::core::Status start_hosted_game();
-    /// Joins the host at `address`; with `fetch_packages` it asks the host for the packages of the
-    /// game this computer lacks, which the person agreed to download (docs/modding/packages.md).
-    /// With `watch` it asks for no slot, only to watch (if the game lets computers watch).
-    annokit::core::Status join_game(const std::string& address, std::uint16_t port, const std::string& password,
-                                    bool fetch_packages = false, bool watch = false);
-    /// The host has packages of its game this computer lacks and would send them: asks the person,
-    /// the answer joins again with them or goes back to the search (m_fetch_offer).
-    void offer_packages(std::span<const assets::ContentPackage> packages, std::uint64_t bytes, std::string refusal);
-    /// The person's answer to offer_packages().
-    void answer_package_offer(bool yes);
+    /// The mods of a game this computer lacks and its host sends (docs/modding/packages.md).
+    struct PackageOffer {
+        std::vector<assets::ContentPackage> packages;
+        std::uint64_t bytes = 0;
+    };
+    /// Joins the game at `host`; with `fetch` it asks the host for these packages first. With `watch`
+    /// it asks for no slot, only to watch (if the game lets computers watch).
+    annokit::core::Status join_game(HostAddress host, const std::string& password,
+                                    std::optional<PackageOffer> fetch = std::nullopt, bool watch = false);
     /// The packages this computer has, its own and those received, as a host sends them to
     /// computers that lack them.
     [[nodiscard]] std::vector<net::SharedPackage> shared_packages() const;
@@ -962,29 +978,22 @@ private:
     EventPresenter m_events;
     /// A multiplayer game: drives the simulation in place of Simulation::advance().
     std::unique_ptr<net::Session> m_session;
-    std::uint64_t m_rating_ms = 0;                  ///< when the open score sheets were last refreshed (refresh_rating)
-    bool m_host_game_loaded = false;                ///< this client runs the game its host sent
-    std::vector<sim::PlayerRole> m_session_roles;   ///< who steered each player last frame (empty: not yet)
-    std::string m_host_address;                     ///< of the host joined
-    std::uint16_t m_host_port = net::kDefaultPort;  ///< of the host joined: the successor hosts on it too
+    std::uint64_t m_rating_ms = 0;                 ///< when the open score sheets were last refreshed (refresh_rating)
+    bool m_host_game_loaded = false;               ///< this client runs the game its host sent
+    std::vector<sim::PlayerRole> m_session_roles;  ///< who steered each player last frame (empty: not yet)
+    HostAddress m_host_at;                         ///< the host joined; the successor hosts on its port too
+    /// Of a game over the relay server, hosted or joined: its room. Null for any other.
+    std::shared_ptr<annokit::net::RelayRoom> m_relay_room;
+    bool m_relay_open = false;  ///< (host) the room stood at the last look (watch_relay)
+    bool m_relay_gone = false;  ///< (host) ... and is gone for good, which was said
     /// The slot this computer last played and its token, at the host it was taken in by: joining the
     /// same host again asks for that slot back (MS-4), for as long as the program runs.
     struct Rejoin {
-        std::string address;
-        std::uint16_t port = net::kDefaultPort;
+        HostAddress host;
         sim::PlayerId seat = sim::kNoPlayer;
         std::uint64_t token = 0;
     };
     std::optional<Rejoin> m_rejoin;
-    /// Packages a host would send, waiting for the person's answer, and where to join with them.
-    struct FetchOffer {
-        std::string address;
-        std::uint16_t port = net::kDefaultPort;
-        std::string password;
-        std::string refusal;  ///< the host's refusal, shown if the person says no
-        bool watch = false;   ///< only to watch, as asked first
-    };
-    std::optional<FetchOffer> m_fetch_offer;
     /// A game loaded alone that waits for the person to choose their player (player_choice).
     struct PendingLoad {
         LoadedGame game;
@@ -995,12 +1004,12 @@ private:
         std::vector<Hud::ChoiceOption> options;
     };
     std::optional<PendingLoad> m_pending_load;
-    std::string m_join_password;       ///< of the game joined last, for joining it again with its packages
-    bool m_join_watch = false;         ///< the game joined last only to watch, the same way again
-    bool m_fetching_packages = false;  ///< the game joined last was asked for its packages
-    bool m_migrating = false;          ///< following a successor, its game not here yet
-    std::string m_successor_name;      ///< the one followed
-    bool m_left_multiplayer = false;   ///< the end screen shows a multiplayer game whose session was left
+    std::string m_join_password;             ///< of the game joined last, for joining it again with its packages
+    bool m_join_watch = false;               ///< the game joined last only to watch, the same way again
+    std::optional<PackageOffer> m_fetching;  ///< the packages the game joined last was asked for
+    bool m_migrating = false;                ///< following a successor, its game not here yet
+    std::string m_successor_name;            ///< the one followed
+    bool m_left_multiplayer = false;         ///< the end screen shows a multiplayer game whose session was left
     /// The local player's commands: to m_state's simulation, or to m_session while there is one.
     CommandSink m_command_sink;
     std::unique_ptr<net::LanBrowser> m_lan_browser;  ///< while the multiplayer menu looks for games

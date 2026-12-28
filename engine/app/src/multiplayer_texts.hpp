@@ -10,6 +10,8 @@
 #include <string>
 #include <string_view>
 
+#include "annokit/net/relay.hpp"
+
 #include "o1602/assets/game_content.hpp"
 #include "o1602/net/protocol.hpp"
 #include "o1602/net/session.hpp"
@@ -133,6 +135,18 @@ enum class MpText : std::uint16_t {
     LoadLoading,
     Spectator,
     StartNow,
+    Internet,
+    InviteCode,
+    OverInternet,
+    InternetHint,
+    HostCode,
+    HostCodeWaiting,
+    CopyCode,
+    CodeNotice,
+    RelayLost,
+    RelayRoomGone,
+    FetchingMods,
+    CodeJoining,
 };
 
 /// The catalogue key of a text ("net.player_joined").
@@ -147,9 +161,11 @@ enum class MpText : std::uint16_t {
 [[nodiscard]] std::string mp_text(net::EndReason reason);
 /// `packages` (RefuseReason::Packages): the packages of the game this computer lacks.
 [[nodiscard]] std::string mp_text(net::RefuseReason reason, std::span<const assets::ContentPackage> packages = {});
+/// Why the relay server of an internet game did not connect this computer.
+[[nodiscard]] std::string mp_text(annokit::net::RelayFailure failure);
 /// "2.4 MB", "640 KB": the size of packages a host would send.
 [[nodiscard]] std::string mp_size(std::uint64_t bytes);
-/// The question whether to download `packages` (`bytes` together) from the host.
-[[nodiscard]] std::string mp_package_offer(std::span<const assets::ContentPackage> packages, std::uint64_t bytes);
+/// That `packages` (`bytes` together) are being downloaded from the host.
+[[nodiscard]] std::string mp_fetching(std::span<const assets::ContentPackage> packages, std::uint64_t bytes);
 
 }  // namespace o1602::app

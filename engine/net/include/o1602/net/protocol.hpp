@@ -40,7 +40,13 @@ namespace o1602::net {
 /// 42: release 0.9.7: improved computers buying what a razed Kontor needs and building it again,
 /// which a build of 41 would play otherwise.
 /// 43: a joining computer counts on a script's failures and draws the same numbers at its top level.
-inline constexpr std::uint16_t kProtocolVersion = 43;
+/// 44: Hello::build.
+inline constexpr std::uint16_t kProtocolVersion = 44;
+
+/// What the simulation of this program was built from (a hash of its sources, cmake/SimulationBuild.cmake):
+/// the same on every system, another one as soon as anything that decides how a game goes was
+/// changed. Between releases that happens without a new kProtocolVersion.
+[[nodiscard]] std::uint64_t simulation_build() noexcept;
 
 /// The port Open1602 hosts on unless told otherwise (annokit::net::enet_listen).
 inline constexpr std::uint16_t kDefaultPort = 16020;
@@ -105,7 +111,7 @@ struct Hello {
     /// The content packages installed on the computer, each with its version and hash: it joins
     /// only with every package the game uses; those it has beyond them it does not load for the game.
     std::vector<assets::ContentPackage> packages;
-    /// The person agreed to download the packages it lacks (Refused::share_bytes): the host sends
+    /// The program downloads the packages it lacks (Refused::share_bytes): the host sends
     /// them (PackageFiles) before it takes the computer in.
     bool fetch_packages = false;
     /// Only to watch: no slot, not even a free one or the one this person played before, if the
@@ -115,6 +121,8 @@ struct Hello {
     /// the person the slot they played before in this game (Player::owner, player_verifier()),
     /// even after a restart of the program or a change of host.
     std::uint64_t player = 0;
+    /// The host takes only computers whose simulation is its own, to the line.
+    std::uint64_t build = simulation_build();
 };
 
 /// Commands of the computer's player, in the order given; the host puts them into the next frame
@@ -155,7 +163,7 @@ struct Welcome {
 
 /// Why the host does not take a computer (it disconnects right after).
 enum class RefuseReason : std::uint8_t {
-    Version,   ///< another kProtocolVersion
+    Version,   ///< another kProtocolVersion or simulation_build()
     Content,   ///< other game data
     Full,      ///< no free slot and no spectators
     Closed,    ///< the host takes nobody in a running game

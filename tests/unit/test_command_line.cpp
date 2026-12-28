@@ -132,6 +132,22 @@ TEST_CASE("command line: a new game with its own world, and the player's name") 
     CHECK(error_of({"--new-game", "0", "--island-shapes", "round"}) == "bad value for --island-shapes: round");
 }
 
+TEST_CASE("command line: games over the relay server") {
+    const std::string relay = "example.org:16022/" + std::string(64, 'a');
+    const auto host = parse({"--host-internet", "--relay", relay.c_str()});
+    REQUIRE(static_cast<bool>(host));
+    REQUIRE(host->options.multiplayer.has_value());
+    CHECK(host->options.multiplayer->role == app::ViewerOptions::Multiplayer::Role::Host);
+    CHECK(host->options.multiplayer->internet);
+    CHECK(host->options.relay == relay);
+    const auto join = parse({"--join-code", "abcd-ef0l"});
+    REQUIRE(static_cast<bool>(join));
+    REQUIRE(join->options.multiplayer.has_value());
+    CHECK(join->options.multiplayer->code);
+    CHECK(join->options.multiplayer->address == "ABCDEF01");
+    CHECK(!join->options.menu);
+}
+
 TEST_CASE("command line: the player's name alone is the multiplayer menu's for this run") {
     const auto c = parse({"--name", "Merlin"});
     REQUIRE(static_cast<bool>(c));
@@ -166,6 +182,8 @@ TEST_CASE("command line: wrong values are named, not taken in part") {
     CHECK(error_of({"--frames", "12abc"}) == "bad value for --frames: 12abc");
     CHECK(error_of({"--seed", "1x"}) == "bad value for --seed: 1x");
     CHECK(error_of({"--zoom", "3"}) == "bad value for --zoom: 3");
+    CHECK(error_of({"--join-code", "ABCD"}) == "bad value for --join-code: ABCD");
+    CHECK(error_of({"--relay", "example.org"}) == "bad value for --relay: example.org");
     CHECK(error_of({"--join", "host:0"}) == "bad value for --join: host:0");
     const std::string too_many = std::to_string(sim::kMaxPlayers + 1);
     CHECK(error_of({"--players", too_many.c_str()}) == "bad value for --players: " + too_many);

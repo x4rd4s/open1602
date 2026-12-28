@@ -21,6 +21,7 @@ ClientSession::ClientSession(std::unique_ptr<annokit::net::Transport> transport,
                              SessionConfig config)
     : Session(std::move(transport), std::move(config)), m_hello(std::move(hello)), m_load(std::move(load)) {
     m_hello.protocol = kProtocolVersion;
+    m_hello.build = simulation_build();
     m_hello.name.resize(std::min(m_hello.name.size(), kMaxNameLength));
     m_hello.password.resize(std::min(m_hello.password.size(), kMaxPasswordLength));
 }
@@ -375,6 +376,9 @@ void ClientSession::package_files(PackageFiles& m) {
     if (!m_hello.fetch_packages || !m_keep_package || m_welcomed) {
         end(EndReason::ProtocolError);  // only before it is taken in, when it asked for them
         return;
+    }
+    for (const assets::PackageFile& file : m.files) {
+        m_package_bytes += file.bytes.size();
     }
     if (!m_package) {
         if (m.index != 0) {

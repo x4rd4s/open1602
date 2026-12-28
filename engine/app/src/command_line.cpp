@@ -11,6 +11,7 @@
 
 #include "annokit/core/file.hpp"
 #include "annokit/core/text.hpp"
+#include "annokit/net/relay.hpp"
 
 #include "o1602/assets/game_directory.hpp"
 #include "o1602/sim/world_plan.hpp"
@@ -454,6 +455,24 @@ annokit::core::Result<CommandLine> parse_command_line(int argc, const char* cons
         } else if (arg == "--host") {
             multiplayer.role = ViewerOptions::Multiplayer::Role::Host;
             multiplayer_given = true;
+        } else if (arg == "--host-internet") {
+            multiplayer.role = ViewerOptions::Multiplayer::Role::Host;
+            multiplayer.internet = true;
+            multiplayer_given = true;
+        } else if (arg == "--join-code" && has_value) {
+            const auto code = annokit::net::parse_room_code(argv[++i]);
+            if (!code) {
+                return bad(i);
+            }
+            multiplayer.role = ViewerOptions::Multiplayer::Role::Join;
+            multiplayer.address = *code;
+            multiplayer.code = true;
+            multiplayer_given = true;
+        } else if (arg == "--relay" && has_value) {
+            options.relay = argv[++i];
+            if (!annokit::net::parse_relay_address(options.relay)) {
+                return bad(i);
+            }
         } else if (arg == "--join" && has_value) {
             // HOST or HOST:PORT (IPv4 or a name).
             const std::string_view to = argv[++i];

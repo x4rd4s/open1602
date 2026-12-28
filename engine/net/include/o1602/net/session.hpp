@@ -631,6 +631,10 @@ public:
     [[nodiscard]] std::uint64_t total_bytes() const noexcept {
         return m_whole.empty() ? (m_part.empty() ? 0 : m_part_total) : m_whole.size();
     }
+    /// Bytes of the packages the host sends (Hello::fetch_packages) that are here so far.
+    [[nodiscard]] std::uint64_t package_bytes() const noexcept {
+        return m_package_bytes + (m_welcomed ? 0 : received_bytes());
+    }
     /// The host left the running game and it can move on: this computer hosts it next
     /// (hosts_next()), or follows the successor at successor_address().
     [[nodiscard]] bool can_migrate() const noexcept;
@@ -694,6 +698,7 @@ private:
     KeepPackage m_keep_package;
     /// The files so far of a package that comes in several PackageFiles messages.
     std::optional<PackageFiles> m_package;
+    std::uint64_t m_package_bytes = 0;  ///< of the files taken in
     /// Pacing what goes to the host as it would admit it (MS-17): commands and work in the frames
     /// run since the last sending, so that the host does not have to drop any.
     std::uint32_t m_send_commands = 0;

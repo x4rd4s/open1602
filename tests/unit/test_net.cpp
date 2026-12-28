@@ -24,6 +24,8 @@
 
 #include "annokit/net/enet_transport.hpp"
 #include "annokit/net/loopback.hpp"
+#include "annokit/net/relay.hpp"
+#include "annokit/net/relay_server.hpp"
 
 #include "o1602/assets/building_table.hpp"
 #include "o1602/assets/figure_table.hpp"
@@ -3059,4 +3061,114 @@ TEST_CASE("net: over real UDP, a game read for longer than the connection's time
     CHECK(client.frames() > 20);
     CHECK(std::chrono::steady_clock::now() - start >= std::chrono::seconds(10));
     CHECK(host.roster().size() == 2);  // the host never let it go
+}
+
+TEST_CASE("net: a computer whose simulation was built from other sources is refused as another version") {
+    CHECK(net::simulation_build() != 0);
+    annokit::net::LoopbackNetwork network(5, 0);
+    Host host(network);
+    auto link = network.connect();
+    net::Hello hello;
+    hello.content = kContent;
+    hello.name = "Fremd";
+    hello.build ^= 1;
+    std::vector<annokit::net::TransportEvent> events;
+    std::optional<net::RefuseReason> refused;
+    for (int i = 0; i < 30 && !refused; ++i) {
+        network.advance(kStepMs);
+        host.update(kStepMs);
+        events.clear();
+        link->poll(events);
+        for (const auto& e : events) {
+            if (e.kind == annokit::net::TransportEvent::Kind::Connected) {
+                link->send(0, net::encode(hello));
+            } else if (const auto m = net::decode(e.data)) {
+                if (const auto* r = std::get_if<net::Refused>(&*m)) {
+                    refused = r->reason;
+                }
+            }
+        }
+    }
+    CHECK(refused == net::RefuseReason::Version);
+}
+
+TEST_CASE("net: a game over a relay goes on with the successor when its host leaves") {
+    using annokit::net::RelayRoom;
+    annokit::net::LoopbackNetwork network(5, 0);
+    annokit::net::RelayServer relay(network.listen());
+    const annokit::net::RelayConnector connect = [&] { return network.connect(); };
+    std::uint64_t now = 0;
+
+    struct Member {
+        std::shared_ptr<RelayRoom> room = std::make_shared<RelayRoom>();
+        Game game;
+        std::unique_ptr<net::Session> session;
+    };
+    const auto start = [&](Member& m, const std::string& code, const std::string& name) {
+        m.room->code = code;
+        net::Hello hello;
+        hello.content = kContent;
+        hello.name = name;
+        m.session = std::make_unique<net::ClientSession>(
+            annokit::net::relay_join(connect, m.room), hello,
+            [&m](std::span<const std::uint8_t> save) { return m.game.load(save); }, net::SessionConfig{});
+    };
+    std::vector<Member*> everyone;
+    const auto run = [&](int steps) {
+        for (int i = 0; i < steps; ++i) {
+            now += kStepMs;
+            network.advance(kStepMs);
+            relay.update(now);
+            for (Member* m : everyone) {
+                if (m->session) {
+                    m->session->update(kStepMs);
+                }
+            }
+        }
+    };
+
+    Member host;
+    host.game = Game::fresh();
+    host.session =
+        std::make_unique<net::HostSession>(annokit::net::relay_host(connect, host.room), *host.game.simulation,
+                                           buildings(), net::Seat{0}, "Gastgeber", kContent, net::SessionConfig{});
+    everyone = {&host};
+    run(10);
+    REQUIRE(!host.room->code.empty());
+    Member a;
+    Member b;
+    start(a, host.room->code, "Anna");
+    everyone.push_back(&a);
+    run(20);
+    start(b, host.room->code, "Bernd");
+    everyone.push_back(&b);
+    run(300);
+    auto* ca = dynamic_cast<net::ClientSession*>(a.session.get());
+    auto* cb = dynamic_cast<net::ClientSession*>(b.session.get());
+    REQUIRE(ca->playing());
+    REQUIRE(cb->playing());
+    const net::Seat seat_of_b = cb->local_seat();
+    CHECK(ca->successor() == ca->local_seat());
+
+    host.session.reset();
+    run(20);
+    REQUIRE(ca->hosts_next());
+    REQUIRE(cb->can_migrate());
+    const std::uint64_t left_at = cb->frames();
+    // Bernd is faster than the successor: he tries until the room has a host again.
+    auto follows = std::make_shared<RelayRoom>();
+    follows->code = b.room->code;
+    b.session = std::make_unique<net::ClientSession>(
+        *cb, [&connect, follows] { return annokit::net::relay_join(connect, follows); });
+    run(40);
+    CHECK(follows->failure == annokit::net::RelayFailure::NoHost);
+    a.session = std::make_unique<net::HostSession>(annokit::net::relay_host(connect, a.room), *ca, buildings());
+    run(300);
+    cb = dynamic_cast<net::ClientSession*>(b.session.get());
+    CHECK(cb->playing());
+    CHECK(cb->welcomed());
+    CHECK(cb->local_seat() == seat_of_b);
+    CHECK(cb->frames() > left_at);
+    CHECK(a.room->code == host.room->code);
+    CHECK(relay.counts().broke_rules == 0);
 }

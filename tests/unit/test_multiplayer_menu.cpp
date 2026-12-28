@@ -161,6 +161,61 @@ TEST_CASE("multiplayer menu: searching, joining by address and back") {
     CHECK(back->kind == MultiplayerEvent::Kind::Close);
 }
 
+TEST_CASE("multiplayer menu: games over the internet, joined and hosted with an invite code") {
+    MultiplayerMenu menu(ui::FormStyle{});
+    app::MultiplayerModel model;
+    model.name = "Anna";
+    menu.open();
+    CHECK(!find_text(menu, model, "Invite code").has_value());  // only with a relay server
+    model.internet = true;
+    CHECK(click_at(menu, model, 800, 166).empty());  // the code's field
+    menu.type("abcd-efg");
+    CHECK(menu.key(model, 13).empty());  // too short
+    CHECK(click_at(menu, model, 800, 166).empty());
+    menu.type("h");
+    (void)menu.key(model, 9);  // Tab: the password
+    menu.type("geheim");
+    auto events = menu.key(model, 13);
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].kind == MultiplayerEvent::Kind::Join);
+    CHECK(events[0].code);
+    CHECK(events[0].address == "ABCDEFGH");
+    CHECK(events[0].password == "geheim");
+    CHECK(!events[0].watch);
+    // By address it goes on as before.
+    CHECK(click_at(menu, model, 800, 418).empty());
+    menu.type("10.0.0.7");
+    events = menu.key(model, 13);
+    REQUIRE(events.size() == 1);
+    CHECK(!events[0].code);
+    CHECK(events[0].address == "10.0.0.7");
+
+    // Hosting: over the internet neither a port nor the local network counts.
+    CHECK(click(menu, model, "Create game").empty());
+    CHECK(find_text(menu, model, "UDP port").has_value());
+    CHECK(click(menu, model, "Over the internet").empty());
+    CHECK(!find_text(menu, model, "UDP port").has_value());
+    events = click(menu, model, "Open lobby");
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].setup.internet);
+
+    annokit::net::LoopbackNetwork network;
+    net::Lobby lobby;
+    lobby.seats.resize(4);
+    net::HostSession host(network.listen(), lobby, 0, "Anna", 1);
+    host.update(0);
+    model.session = &host;
+    model.hosting = true;
+    model.code = "";
+    menu.show_lobby();
+    CHECK(find_text(menu, model, "Connecting to the server ...").has_value());
+    model.code = "ABCDEFGH";
+    CHECK(find_text(menu, model, "Invite code: ABCD-EFGH").has_value());
+    events = click(menu, model, "Copy");
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].kind == MultiplayerEvent::Kind::CopyCode);
+}
+
 TEST_CASE("multiplayer menu: a field keeps the keys when the mouse leaves it, until a click beside") {
     MultiplayerMenu menu(ui::FormStyle{});
     app::MultiplayerModel model;

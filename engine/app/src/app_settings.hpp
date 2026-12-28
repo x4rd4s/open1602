@@ -62,6 +62,9 @@ struct AppSettings {
     /// Multiplayer hosts joined by address, the latest first ("name[:port]"); at most kMaxHosts.
     std::vector<std::string> remembered_hosts;
     static constexpr std::size_t kMaxHosts = 8;
+    /// The relay server for games over the internet, "host[:port]/key" as it prints it at its start
+    /// (annokit::net::parse_relay_address); empty: games over the internet are not offered.
+    std::string relay;
     /// Packages of the mods folder turned off in the menu "Mods" (their ids, UTF-8): new games do
     /// not use them (docs/modding/packages.md).
     std::vector<std::string> disabled_mods;

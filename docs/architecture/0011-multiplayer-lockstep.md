@@ -110,7 +110,9 @@ menu in `engine/app` (`multiplayer_menu.hpp`, `multiplayer.cpp`).
    player IDs, on another computer, or after a new ID) asks first which one to play, a button per
    player with its name and colour (`Hud::ask_choice`); the game behind the question waits.
 9. **Same data.** When a computer joins, the host checks the protocol version (from the first three
-   bytes of `Hello`, which never change, so that any other version is told so) and a fingerprint of the
+   bytes of `Hello`, which never change, so that any other version is told so), the simulation's
+   build (`Hello::build`, protocol version 44: a hash of the sources that decide how a game goes, made
+   by `cmake/SimulationBuild.cmake`, the same on every system) and a fingerprint of the
    game data the simulation depends on (`haeuser.cod`, `figuren.cod`), and the game's password if it
    has one. The names for new cities and ships (`Text.cod` of the installation that began the game)
    are part of the simulation's saved state, so they reach every computer with the game and
@@ -118,8 +120,8 @@ menu in `engine/app` (`multiplayer_menu.hpp`, `multiplayer.cpp`).
    installed on the computer, each with version and hash; the host lets it in only with every
    package the game uses (`World::packages()`, before the start those given with
    `HostSession::set_packages`) and otherwise refuses it with `RefuseReason::Packages`, naming what
-   is missing (protocol version 14), with their size when it would send them. A computer whose
-   player agrees asks again with `Hello::fetch_packages`; the host sends the files (`PackageFiles`)
+   is missing (protocol version 14), with their size when it would send them. The computer then
+   asks again by itself with `Hello::fetch_packages`, and its menu shows what is coming in; the host sends the files (`PackageFiles`)
    before it takes the computer in, and the computer keeps a package only when its files have the
    game's hash (protocol version 15). Packages the computer has in addition are not loaded for the
    game ([packages.md](../modding/packages.md#packages-a-host-sends)).
@@ -251,6 +253,20 @@ menu in `engine/app` (`multiplayer_menu.hpp`, `multiplayer.cpp`).
       Private means that no other player's computer gets the line, not that it is secret from
       the host.
     - *Protocol.* Version 13: `Chat::everyone`, `to` and `missed`, `Lobby::spectators_chat`.
+18. **Over the internet, without an open port.** A host may open its game over a relay
+    instead of on a port of its own. Both sides connect outwards to the relay (annokit's `annokit-relay`,
+    [its protocol, threats and limits](https://github.com/x4rd4s/annokit/blob/main/docs/relay.md)), which
+    gives the host a room with a code of 8 characters; whoever types the code joins. The relay only passes
+    messages on: the star, the lockstep and every check of the host stay as they are, as
+    `annokit::net::relay_host` and `relay_join` are `net::Transport`s like any other.
+    - *Address.* The relay is named by `relay = host[:port]/<public key>` in `settings.cfg` or by
+      `--relay`. Without one the menus do not offer games over the internet.
+    - *Encryption.* Every computer's connection to the relay is encrypted and the relay is known by its
+      key. The relay itself could read what it passes on.
+    - *Host migration.* The host names the successor to the relay as well (`Transport::name_successor`).
+      Only that computer can take the room over, and the code stays the same, so the others come back
+      through the same relay without reaching each other's addresses.
+    - *Addresses.* Players joined by code do not learn each other's addresses.
 
 ## Rationale
 
@@ -276,7 +292,7 @@ menu in `engine/app` (`multiplayer_menu.hpp`, `multiplayer.cpp`).
   5 s of real time, and hashing the blocks of tiles that changed (point 5). The host writes games for joining computers a few at once and then at most one a second; it packs
   them on a worker.
 - A host behind a router needs UDP port 16020 (or the one it chose) forwarded for players on the
-  internet; the menu says so.
+  internet who join by address; the menu says so. Over a relay (point 18) it needs nothing.
 - The host tells every computer the address of the successor, and the successor verifiers of the
   slots' tokens, not the tokens: the successor is a player too, and the host still runs while it
   holds them. Changing the host costs one savegame sent to
@@ -284,12 +300,11 @@ menu in `engine/app` (`multiplayer_menu.hpp`, `multiplayer.cpp`).
 
 ## Open
 
-- Host migration beyond the local network: the successor is reached at the address the host saw,
+- Host migration on the internet without a relay: the successor is reached at the address the host saw,
   on the old host's port, so on the internet only when that port is open at the successor too.
   Players who had left before the host and want to come back still look for the old host; the
-  new host is not shown in the search of the local network (the others reach it by address). A
-  relay for hosts behind strict NAT, IPv6 (ENet 1.3 knows IPv4 only), searches beyond the local
-  network.
+  new host is not shown in the search of the local network (the others reach it by address). IPv6
+  (ENet 1.3 knows IPv4 only), searches beyond the local network.
 - Replays: the savegame plus the session's frames are already all one needs.
 - End-to-end encryption of private chat lines (point 17), so that the host passes them on unread:
   a key pair per computer, its public key in the roster, each line sealed for its recipients.

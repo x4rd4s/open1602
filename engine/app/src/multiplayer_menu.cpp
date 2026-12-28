@@ -5,6 +5,8 @@
 #include <charconv>
 #include <random>
 
+#include "annokit/net/relay.hpp"
+
 #include "o1602/ui/list_scroll.hpp"
 #include "o1602/ui/localization.hpp"
 
@@ -28,6 +30,10 @@ constexpr Id kRefresh = 7;
 constexpr Id kJoin = 8;
 constexpr Id kBrowseUp = 9;
 constexpr Id kBrowseDown = 10;
+constexpr Id kCode = 11;
+constexpr Id kCodePassword = 12;  ///< the same text as kJoinPassword
+constexpr Id kJoinCode = 13;
+constexpr Id kWatchCode = 14;
 constexpr Id kBrowseRow = 100;  ///< + row
 constexpr std::size_t kBrowseRows = 14;
 // Creating
@@ -54,6 +60,7 @@ constexpr Id kTakeOver = 55;
 constexpr Id kHostSpeed = 56;
 constexpr Id kSpectatorChat = 57;
 constexpr Id kSpectatorSpeed = 58;
+constexpr Id kInternet = 59;
 constexpr Id kListRow = 200;  ///< + row
 constexpr std::size_t kListRows = 11;
 // The lobby
@@ -94,6 +101,7 @@ constexpr Id kWatchGame = 71;     ///< the game chosen in the list, only to watc
 constexpr Id kConnectWatch = 72;  ///< the address typed in, only to watch
 // The game's settings, on the create screen and in the lobby
 constexpr Id kSettings = 80;
+constexpr Id kCopyCode = 81;
 
 constexpr std::size_t kMaxAddress = 64;
 constexpr std::size_t kMaxNumber = 10;
@@ -440,7 +448,7 @@ void MultiplayerMenu::layout(const MultiplayerModel& model) {
             layout_lobby(model);
             break;
         case Screen::Connecting:
-            layout_connecting();
+            layout_connecting(model);
             break;
         case Screen::Settings:
             break;  // the start dialog's own form
@@ -558,22 +566,37 @@ void MultiplayerMenu::layout_browse(const MultiplayerModel& model) {
     f.label(Rect{48, 626, 620, 30}, m_notice.empty() ? tr(MpText::SearchHint) : m_notice, Align::Left,
             m_notice.empty() ? Tone::Dim : Tone::Warning);
 
-    // Joining by address, creating.
-    f.panel(Rect{700, 84, 284, 236});
-    f.label(Rect{708, 92, 268, 30}, tr(MpText::ConnectDirectly), Align::Left, Tone::Heading);
-    f.label(Rect{708, 124, 268, 24}, tr(MpText::HostAddress), Align::Left, Tone::Dim);
-    f.field(kAddress, Rect{712, 150, 260, 32}, m_address);
-    f.label(Rect{708, 186, 268, 24}, tr(MpText::Password), Align::Left, Tone::Dim);
-    f.field(kJoinPassword, Rect{712, 212, 260, 32}, m_join_password, true);
-    f.button(kConnect, Rect{712, 262, 128, 40}, tr(MpText::Connect), parse_address(m_address).has_value());
-    f.button(kConnectWatch, Rect{844, 262, 128, 40}, tr(MpText::Watch), parse_address(m_address).has_value());
-    f.button(kCreate, Rect{700, 340, 284, 56}, tr(MpText::CreateGame), true, true);
-    f.paragraph(Rect{700, 410, 284, 120}, tr(MpText::HostHint, std::to_string(net::kDefaultPort)), Tone::Dim);
+    // Joining by invite code or address, creating.
+    const JoinPanel direct{
+        MpText::ConnectDirectly, MpText::HostAddress, kAddress, kJoinPassword, kConnect, kConnectWatch};
+    const bool address = parse_address(m_address).has_value();
+    if (model.internet) {
+        layout_join_panel(84, {MpText::Internet, MpText::InviteCode, kCode, kCodePassword, kJoinCode, kWatchCode},
+                          m_code, annokit::net::parse_room_code(m_code).has_value());
+        layout_join_panel(336, direct, m_address, address);
+        f.button(kCreate, Rect{700, 600, 284, 56}, tr(MpText::CreateGame), true, true);
+    } else {
+        layout_join_panel(84, direct, m_address, address);
+        f.button(kCreate, Rect{700, 340, 284, 56}, tr(MpText::CreateGame), true, true);
+        f.paragraph(Rect{700, 410, 284, 120}, tr(MpText::HostHint, std::to_string(net::kDefaultPort)), Tone::Dim);
+    }
 
     f.button(kBack, Rect{40, kBottomY, 180, 44}, tr(MpText::Back));
     f.button(kRefresh, Rect{596, kBottomY, 180, 44}, tr(MpText::Refresh));
     f.button(kWatchGame, Rect{392, kBottomY, 180, 44}, tr(MpText::Watch), m_selected.has_value());
     f.button(kJoin, Rect{804, kBottomY, 180, 44}, tr(MpText::Join), m_selected.has_value());
+}
+
+void MultiplayerMenu::layout_join_panel(std::int32_t y, const JoinPanel& ids, const std::string& text, bool valid) {
+    ui::Form& f = m_form;
+    f.panel(Rect{700, y, 284, 236});
+    f.label(Rect{708, y + 8, 268, 30}, tr(ids.heading), Align::Left, Tone::Heading);
+    f.label(Rect{708, y + 40, 268, 24}, tr(ids.label), Align::Left, Tone::Dim);
+    f.field(ids.field, Rect{712, y + 66, 260, 32}, text);
+    f.label(Rect{708, y + 102, 268, 24}, tr(MpText::Password), Align::Left, Tone::Dim);
+    f.field(ids.password, Rect{712, y + 128, 260, 32}, m_join_password, true);
+    f.button(ids.join, Rect{712, y + 178, 128, 40}, tr(MpText::Connect), valid);
+    f.button(ids.watch, Rect{844, y + 178, 128, 40}, tr(MpText::Watch), valid);
 }
 
 // --- Creating a game ---
@@ -650,26 +673,38 @@ void MultiplayerMenu::layout_create(const MultiplayerModel& model) {
     f.field(kTitle, Rect{668, 152, 304, 34}, m_setup.title);
     f.label(Rect{664, 194, 312, 24}, tr(MpText::PasswordOptional), Align::Left, Tone::Dim);
     f.field(kPassword, Rect{668, 220, 304, 34}, m_setup.password, true);
-    f.check(kLan, Rect{668, 270, 304, 30}, tr(MpText::ShowOnLan), m_setup.lan);
-    f.check(kJoinRunning, Rect{668, 302, 304, 30}, tr(MpText::AllowJoinRunning), m_setup.join_running);
-    f.check(kSpectators, Rect{668, 334, 304, 30}, tr(MpText::AllowSpectators), m_setup.spectators);
-    f.check(kSpectatorChat, Rect{668, 366, 304, 30}, tr(MpText::AllowSpectatorChat), m_setup.spectators_chat,
-            m_setup.spectators);
-    f.check(kTakeOver, Rect{668, 398, 304, 30}, tr(MpText::ComputerTakesOver), m_setup.computer_takes_over);
-    f.check(kDedicated, Rect{668, 430, 304, 30}, tr(MpText::HostOnly), m_setup.dedicated);
-    f.check(kHostSpeed, Rect{668, 462, 304, 30}, tr(MpText::HostControlsSpeed), m_setup.host_controls_speed);
-    f.check(kSpectatorSpeed, Rect{668, 494, 304, 30}, tr(MpText::SpectatorsSpeed), m_setup.spectators_speed,
-            m_setup.spectators && !m_setup.host_controls_speed);
+    const bool internet = model.internet && m_setup.internet;
+    std::int32_t y = model.internet ? 260 : 270;
+    const auto check = [&](Id id, MpText text, bool on, bool enabled = true) {
+        f.check(id, Rect{668, y, 304, 30}, tr(text), on, enabled);
+        y += model.internet ? 30 : 32;
+    };
+    if (model.internet) {
+        check(kInternet, MpText::OverInternet, m_setup.internet);
+    }
+    check(kLan, MpText::ShowOnLan, m_setup.lan && !internet, !internet);
+    check(kJoinRunning, MpText::AllowJoinRunning, m_setup.join_running);
+    check(kSpectators, MpText::AllowSpectators, m_setup.spectators);
+    check(kSpectatorChat, MpText::AllowSpectatorChat, m_setup.spectators_chat, m_setup.spectators);
+    check(kTakeOver, MpText::ComputerTakesOver, m_setup.computer_takes_over);
+    check(kDedicated, MpText::HostOnly, m_setup.dedicated);
+    check(kHostSpeed, MpText::HostControlsSpeed, m_setup.host_controls_speed);
+    check(kSpectatorSpeed, MpText::SpectatorsSpeed, m_setup.spectators_speed,
+          m_setup.spectators && !m_setup.host_controls_speed);
     if (m_setup.kind != HostSetup::Kind::Savegame) {
         // A savegame keeps the settings it was started with; the lobby shows them.
         settings_button(532, m_setup.game_settings(), true);
     }
-    f.label(Rect{664, 620, 150, 34}, tr(MpText::Port), Align::Left, Tone::Dim);
-    f.field(kPort, Rect{820, 620, 152, 34}, m_port_text);
+    if (internet) {
+        f.paragraph(Rect{664, 610, 312, 54}, tr(MpText::InternetHint), Tone::Dim);
+    } else {
+        f.label(Rect{664, 620, 150, 34}, tr(MpText::Port), Align::Left, Tone::Dim);
+        f.field(kPort, Rect{820, 620, 152, 34}, m_port_text);
+    }
 
     const bool chosen = m_setup.kind == HostSetup::Kind::Endless || m_chosen.has_value();
     const auto port = number(m_port_text);
-    const bool valid = chosen && port && *port > 0 && *port <= 65535 &&
+    const bool valid = chosen && (internet || (port && *port > 0 && *port <= 65535)) &&
                        (m_setup.kind != HostSetup::Kind::Endless || number(m_seed_text).has_value());
     f.button(kCreateBack, Rect{40, kBottomY, 180, 44}, tr(MpText::Back));
     f.button(kOpenLobby, Rect{764, kBottomY, 220, 44}, tr(MpText::OpenLobby), valid, true);
@@ -695,8 +730,18 @@ void MultiplayerMenu::layout_lobby(const MultiplayerModel& model) {
                                                                        : tr(MpText::Multiplayer);
     }
     f.label(kHeading, title, Align::Left, Tone::Heading);
-    f.label(Rect{560, 32, 424, 32}, model.hosting ? tr(MpText::HostPort, std::to_string(model.port)) : lobby.game,
-            Align::Right, Tone::Dim);
+    if (model.code && !model.code->empty()) {
+        // What the others need, so that it stands out.
+        f.label(Rect{560, 32, 290, 32}, tr(MpText::HostCode, annokit::net::format_room_code(*model.code)), Align::Right,
+                Tone::Heading);
+        f.button(kCopyCode, Rect{860, 28, 124, 38}, tr(MpText::CopyCode));
+    } else {
+        f.label(Rect{560, 32, 424, 32},
+                model.code      ? tr(MpText::HostCodeWaiting)
+                : model.hosting ? tr(MpText::HostPort, std::to_string(model.port))
+                                : lobby.game,
+                Align::Right, Tone::Dim);
+    }
 
     // While the game starts, who is in it and how far they are with it; before, the slots.
     const bool starting = lobby.started && session->starting();
@@ -1049,9 +1094,17 @@ void MultiplayerMenu::layout_join_progress(const MultiplayerModel& model, Rect b
     }
 }
 
-void MultiplayerMenu::layout_connecting() {
+void MultiplayerMenu::layout_connecting(const MultiplayerModel& model) {
     m_form.label(kHeading, tr(MpText::Multiplayer), Align::Left, Tone::Heading);
-    m_form.label(Rect{40, 340, 944, 40}, tr(MpText::Connecting, m_connecting), Align::Centre);
+    if (model.fetching.empty()) {
+        m_form.label(Rect{40, 340, 944, 40}, tr(MpText::Connecting, m_connecting), Align::Centre);
+    } else {
+        m_form.paragraph(Rect{212, 280, 600, 90}, model.fetching);
+        const double done = model.join_total > 0
+                                ? static_cast<double>(model.join_received) / static_cast<double>(model.join_total)
+                                : 0.0;
+        m_form.progress(Rect{212, 380, 600, 20}, std::min(done, 1.0));
+    }
     m_form.button(kCancel, Rect{40, kBottomY, 180, 44}, tr(MpText::Back));
 }
 
@@ -1066,6 +1119,20 @@ std::optional<MultiplayerEvent> MultiplayerMenu::join_event(const std::string& a
     e.kind = MultiplayerEvent::Kind::Join;
     e.address = parsed->first;
     e.port = parsed->second;
+    e.password = m_join_password;
+    e.watch = watch;
+    return e;
+}
+
+std::optional<MultiplayerEvent> MultiplayerMenu::code_event(bool watch) const {
+    auto code = annokit::net::parse_room_code(m_code);
+    if (!code) {
+        return std::nullopt;
+    }
+    MultiplayerEvent e;
+    e.kind = MultiplayerEvent::Kind::Join;
+    e.address = std::move(*code);
+    e.code = true;
     e.password = m_join_password;
     e.watch = watch;
     return e;
@@ -1092,6 +1159,10 @@ void MultiplayerMenu::click(const MultiplayerModel& model, Id id, std::vector<Mu
                 event(MultiplayerEvent::Kind::Search);
             } else if (id == kConnect || id == kConnectWatch) {
                 if (auto e = join_event(m_address, id == kConnectWatch)) {
+                    out.push_back(std::move(*e));
+                }
+            } else if (id == kJoinCode || id == kWatchCode) {
+                if (auto e = code_event(id == kWatchCode)) {
                     out.push_back(std::move(*e));
                 }
             } else if ((id == kJoin || id == kWatchGame) && m_selected) {
@@ -1144,6 +1215,8 @@ void MultiplayerMenu::click(const MultiplayerModel& model, Id id, std::vector<Mu
             } else if (id == kRoll) {
                 m_setup.seed = random_seed();
                 m_seed_text = std::to_string(m_setup.seed);
+            } else if (id == kInternet) {
+                m_setup.internet = !m_setup.internet;
             } else if (id == kLan) {
                 m_setup.lan = !m_setup.lan;
             } else if (id == kJoinRunning) {
@@ -1181,6 +1254,7 @@ void MultiplayerMenu::click(const MultiplayerModel& model, Id id, std::vector<Mu
                 HostSetup setup = m_setup;
                 setup.seed = number(m_seed_text).value_or(m_setup.seed);
                 setup.port = static_cast<std::uint16_t>(number(m_port_text).value_or(net::kDefaultPort));
+                setup.internet = setup.internet && model.internet;
                 if (setup.title.empty()) {
                     setup.title = tr(MpText::DefaultTitle, m_name);
                 }
@@ -1217,6 +1291,8 @@ void MultiplayerMenu::click(const MultiplayerModel& model, Id id, std::vector<Mu
                 event(MultiplayerEvent::Kind::Ready)->ready = m_ready;
             } else if (id == kStart) {
                 event(MultiplayerEvent::Kind::Start);
+            } else if (id == kCopyCode) {
+                event(MultiplayerEvent::Kind::CopyCode);
             } else if (id == kStartNow) {
                 event(MultiplayerEvent::Kind::StartNow);
             } else if (id == kSeatsUp) {
@@ -1330,7 +1406,10 @@ std::string* MultiplayerMenu::field_text(Id id) {
             return m_screen == Screen::Browse ? &m_name : nullptr;
         case kAddress:
             return m_screen == Screen::Browse ? &m_address : nullptr;
+        case kCode:
+            return m_screen == Screen::Browse ? &m_code : nullptr;
         case kJoinPassword:
+        case kCodePassword:
             return m_screen == Screen::Browse ? &m_join_password : nullptr;
         case kSeed:
             return m_screen == Screen::Create ? &m_seed_text : nullptr;
@@ -1352,8 +1431,10 @@ std::size_t MultiplayerMenu::field_limit(Id id) const {
         case kName:
             return net::kMaxNameLength;
         case kAddress:
+        case kCode:
             return kMaxAddress;
         case kJoinPassword:
+        case kCodePassword:
         case kPassword:
             return net::kMaxPasswordLength;
         case kTitle:
@@ -1398,12 +1479,13 @@ std::vector<MultiplayerEvent> MultiplayerMenu::key(const MultiplayerModel& model
     switch (key) {
         case 9: {
             // The next field of the screen.
-            constexpr std::array<Id, 8> kOrder = {kName,     kAddress, kJoinPassword, kTitle,
-                                                  kPassword, kSeed,    kPort,         kChat};
+            constexpr std::array<Id, 10> kOrder = {kName,  kCode,     kCodePassword, kAddress, kJoinPassword,
+                                                   kTitle, kPassword, kSeed,         kPort,    kChat};
             const auto it = std::find(kOrder.begin(), kOrder.end(), *focus);
+            const auto& shown = m_form.widgets();
             for (std::size_t n = 1; n <= kOrder.size(); ++n) {
                 const Id next = kOrder[(static_cast<std::size_t>(it - kOrder.begin()) + n) % kOrder.size()];
-                if (field_text(next) != nullptr) {
+                if (std::any_of(shown.begin(), shown.end(), [&](const auto& w) { return w.id == next; })) {
                     m_form.set_focus(next);
                     break;
                 }
@@ -1426,6 +1508,10 @@ std::vector<MultiplayerEvent> MultiplayerMenu::key(const MultiplayerModel& model
                 e.kind = MultiplayerEvent::Kind::Name;
                 e.text = m_name;
                 out.push_back(std::move(e));
+            } else if (*focus == kCode || *focus == kCodePassword) {
+                if (auto e = code_event()) {
+                    out.push_back(std::move(*e));
+                }
             } else if (*focus == kAddress || *focus == kJoinPassword) {
                 if (auto e = join_event(m_address)) {
                     out.push_back(std::move(*e));

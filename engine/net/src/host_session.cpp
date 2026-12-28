@@ -523,7 +523,7 @@ void HostSession::receive(annokit::net::LinkId link, std::span<const std::uint8_
 }
 
 void HostSession::hello(Peer& peer, const Hello& m) {
-    if (m.protocol != kProtocolVersion) {
+    if (m.protocol != kProtocolVersion || m.build != simulation_build()) {
         drop(peer, RefuseReason::Version);
         return;
     }
@@ -537,7 +537,7 @@ void HostSession::hello(Peer& peer, const Hello& m) {
     }
     std::vector<assets::ContentPackage> missing = assets::missing_packages(packages(), m.packages);
     if (!missing.empty()) {
-        // Sent only to a computer with the password, and only once its person agreed to them.
+        // Sent only to a computer with the password, and only when it asks for them.
         const std::uint64_t bytes = share_bytes(missing);
         if (!m.fetch_packages || bytes == 0) {
             drop(peer, RefuseReason::Packages, std::move(missing), bytes);
@@ -1429,6 +1429,7 @@ void HostSession::hand_over() {
     const auto successor = std::find_if(m_peers.begin(), m_peers.end(), [&](const auto& p) {
         return !p->gone && p->welcomed && p->seat != sim::kNoPlayer && p->seat == m_successor;
     });
+    m_transport->name_successor(successor == m_peers.end() ? 0 : (*successor)->link);
     if (successor == m_peers.end()) {
         m_standby_link.reset();
         return;

@@ -2,7 +2,7 @@
 
 *[Deutsche Fassung](play-online.de.md)*
 
-One of you is the **host**: the game runs on that person's PC and the others connect to it. There are two ways:
+One of you is the **host**: the game runs on that person's PC and the others connect to it. There are two ways (a third one, [with an invite code](#with-an-invite-code-in-testing), is in testing):
 
 | | Option 1: port forwarding | Option 2: Tailscale |
 |---|---|---|
@@ -95,6 +95,16 @@ You set this up only once. After that, Tailscale just has to be switched on for 
 | "The host has another version of Open1602 …" | Everyone updates in the main menu under "Updates". |
 | "The host has other game data." | Someone's Anno 1602 files are changed or very old. Install the game again there (GOG edition or History Edition). |
 | "Wrong password." | Type the password again; upper and lower case matter. |
-| "The game needs mods …" | Install the same mods as the host. |
+| "The game needs mods …" | Missing mods normally come from the host by themselves. If they are too large for that, install the same mods as the host. |
 
 If the host still cannot be reached with option 1, switch to option 2.
+
+## With an invite code (in testing)
+
+With a relay server nobody has to set up a router or another program. There is no public server yet; if someone in your group runs [one](https://github.com/x4rd4s/annokit/blob/main/docs/relay.md), it goes like this:
+
+1. **Everyone** closes Open1602 and adds the line `relay = <address of the server>/<its key>` to `settings.cfg` in Open1602's user data folder. Whoever runs the server knows both.
+2. **The host** ticks "Over the internet" when creating the game, copies the invite code from the lobby and sends it to the others.
+3. **The others** type the code under "Invite code" on the "Multiplayer" screen.
+
+If the host leaves, the game goes on with another player, and the code stays the same. Whoever runs the server could read what you write in the chat.

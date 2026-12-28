@@ -2,7 +2,7 @@
 
 *[English version](play-online.md)*
 
-Einer von euch ist der **Gastgeber**: Auf seinem PC läuft das Spiel, die anderen verbinden sich mit ihm. Es gibt zwei Wege:
+Einer von euch ist der **Gastgeber**: Auf seinem PC läuft das Spiel, die anderen verbinden sich mit ihm. Es gibt zwei Wege (ein dritter, [mit Einladungscode](#mit-einladungscode-im-test), wird gerade getestet):
 
 | | Variante 1: Portfreigabe | Variante 2: Tailscale |
 |---|---|---|
@@ -92,6 +92,16 @@ Das Einrichten ist nur einmal nötig. Danach muss Tailscale beim Spielen nur bei
 | „Der Gastgeber hat eine andere Version von Open1602 …“ | Alle aktualisieren im Hauptmenü unter „Updates“. |
 | „Der Gastgeber hat andere Spieldaten.“ | Bei jemandem sind Dateien von Anno 1602 verändert oder sehr alt. Installiert das Spiel dort neu (Königsedition oder History Edition). |
 | „Falsches Kennwort.“ | Kennwort neu eintippen, Groß- und Kleinschreibung beachten. |
-| „Das Spiel braucht Mods …“ | Dieselben Mods installieren wie der Gastgeber. |
+| „Das Spiel braucht Mods …“ | Fehlende Mods kommen normalerweise von selbst vom Gastgeber. Sind sie dafür zu groß, installiert dieselben Mods wie der Gastgeber. |
 
 Bleibt der Gastgeber mit Variante 1 unerreichbar, wechselt zu Variante 2.
+
+## Mit Einladungscode (im Test)
+
+Mit einem Relay-Server muss niemand am Router oder mit einem weiteren Programm etwas einrichten. Einen öffentlichen Server gibt es noch nicht; betreibt jemand aus eurer Gruppe [einen eigenen](https://github.com/x4rd4s/annokit/blob/main/docs/relay.md) (Anleitung auf Englisch), geht es so:
+
+1. **Alle** beenden Open1602 und tragen in `settings.cfg` im Benutzerordner von Open1602 die Zeile `relay = <Adresse des Servers>/<sein Schlüssel>` ein. Beides kennt, wer den Server betreibt.
+2. **Der Gastgeber** setzt beim Erstellen des Spiels den Haken bei „Über das Internet“, kopiert in der Lobby den Einladungscode und schickt ihn den anderen.
+3. **Die Mitspieler** geben den Code auf der Seite „Mehrspieler“ unter „Einladungscode“ ein.
+
+Geht der Gastgeber, läuft das Spiel bei einem anderen Spieler weiter, und der Code bleibt derselbe. Wer den Server betreibt, könnte mitlesen, was ihr im Chat schreibt.

@@ -51,6 +51,9 @@ struct HostSetup {
     std::string title;             ///< the game's name
     std::string password;
     bool lan = true;  ///< answer searches on the local network
+    /// Over the relay server: the others join with an invite code, not by address or on the local
+    /// network, and `lan` and `port` do not count.
+    bool internet = false;
     bool join_running = true;
     bool spectators = true;
     bool spectators_chat = true;       ///< spectators may write in the chat (they always read it)
@@ -116,11 +119,16 @@ struct MultiplayerModel {
     bool hosting = false;
     bool everyone_ready = false;             ///< (host) every other player is ready
     std::uint16_t port = net::kDefaultPort;  ///< (host) the game's port
-    std::deque<ChatLine> chat;               ///< newest last
+    bool internet = false;                   ///< games over the internet are offered (AppSettings::relay)
+    /// (host over the internet) The code the others join with; empty until the server gave one.
+    std::optional<std::string> code;
+    std::deque<ChatLine> chat;  ///< newest last
     /// (joining) How far the game from the host has come, and the bytes of it so far and in all.
     net::ClientSession::JoinStage join = net::ClientSession::JoinStage::None;
     std::uint64_t join_received = 0;
     std::uint64_t join_total = 0;
+    /// (joining) The mods of the game being downloaded from the host first; empty: none.
+    std::string fetching;
 };
 
 struct MultiplayerEvent {
@@ -140,11 +148,13 @@ struct MultiplayerEvent {
         Name,        ///< the player's name changed to `text`
         SetBanner,   ///< slot `seat` gets `banner` (the own slot; the host also the computer's and open ones)
         Settings,    ///< (host, in the lobby) the game's settings are now `setup.settings`
+        CopyCode,    ///< (host) the invite code to the clipboard
         StartNow,    ///< (host) stop waiting for the players still loading the game at the start
     };
     Kind kind = Kind::Close;
     std::string address{};
     std::uint16_t port = net::kDefaultPort;
+    bool code = false;  ///< (Join) `address` is an invite code
     std::string password{};
     bool watch = false;  ///< (Join) only to watch, without a slot
     HostSetup setup{};
@@ -259,7 +269,18 @@ private:
     /// While the game starts (net::Session::starting()): everyone in the game with how far they are
     /// with it, in place of the slots, from row m_start_first on. Returns where the rows end.
     std::int32_t layout_start_list(const MultiplayerModel& model);
-    void layout_connecting();
+    /// One of the ways to join on the search screen, from row `y`: the field for an invite code or an
+    /// address, the game's password, and the buttons.
+    struct JoinPanel {
+        MpText heading;
+        MpText label;
+        ui::Form::Id field;
+        ui::Form::Id password;
+        ui::Form::Id join;
+        ui::Form::Id watch;
+    };
+    void layout_join_panel(std::int32_t y, const JoinPanel& ids, const std::string& text, bool valid);
+    void layout_connecting(const MultiplayerModel& model);
     /// The game from the host on its way (MultiplayerModel::join), in `box` of the lobby.
     void layout_join_progress(const MultiplayerModel& model, ui::Rect box);
     /// The start dialog over the screen: the host's settings to choose, or to look at.
@@ -282,6 +303,7 @@ private:
     };
     [[nodiscard]] std::vector<BrowseRow> browse_rows(const MultiplayerModel& model) const;
     std::optional<MultiplayerEvent> join_event(const std::string& address, bool watch = false) const;
+    std::optional<MultiplayerEvent> code_event(bool watch = false) const;
     [[nodiscard]] std::string state_text(const net::GameInfo& info) const;
 
     ui::Form m_form;
@@ -307,6 +329,7 @@ private:
     std::string m_name;
     bool m_name_known = false;  ///< m_name was taken from the model
     std::string m_address;
+    std::string m_code;  ///< the invite code typed in
     std::string m_join_password;
     std::optional<std::string> m_selected;  ///< address of the chosen row
     std::size_t m_browse_first = 0;

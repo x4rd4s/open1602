@@ -7,7 +7,7 @@ how a package describes itself, in which order packages are loaded and which pac
 **Status:** Done are the manifest `mod.toml` with name, version, description, dependencies and
 load order, the hash of a package's files, the list of packages every game keeps in its savegame,
 multiplayer games that let in only computers with the game's packages, a host that sends its
-packages to a computer that lacks them and agrees, the main menu's screen "Mods" and packages as
+packages to a computer that lacks them, the main menu's screen "Mods" and packages as
 zip archives ([below](#a-package-as-a-zip-archive)). What is still open of adding content of a
 package's own is in [open-work.md](open-work.md).
 
@@ -161,12 +161,9 @@ bytes. Two copies of a package compare equal only when all their files do.
 A computer that lacks packages of a multiplayer game can get them from the host. The host offers
 them when it has every missing package with the game's files and they come to at most 256 MiB
 together (`SessionConfig::max_share_bytes`); only a computer that gave the right password learns
-of them. The player is asked first, with the names and the size: "This game needs mods this
-computer does not have: lighthouse 1.2 (2.4 MB). Download them from the host?" Without a yes,
-nothing is sent and the game is not joined.
-
-With a yes, the computer joins again and asks for the packages (`Hello::fetch_packages`). The host
-sends their files (`PackageFiles`, at most 16 MiB of files a message, so a single file of a
+of them. The computer gets them by itself, without a question: it joins again and asks for the
+packages (`Hello::fetch_packages`), while the screen names them with their size and lets the player
+cancel. The host sends their files (`PackageFiles`, at most 16 MiB of files a message, so a single file of a
 package may not be larger), then takes the computer in as usual. The computer writes each package
 into `<user data folder>/mods-cache/<id>-<hash>/` and keeps it only when its files have the hash
 the game names; a path that would leave that folder, a name Windows does not allow (`con`, a dot or blank at the

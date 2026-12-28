@@ -48,6 +48,7 @@ void put(annokit::core::ByteWriter& out, const Hello& m) {
     put_packages(out, m.packages);
     out.boolean(m.fetch_packages);
     out.boolean(m.watch);
+    out.u64(m.build);
 }
 
 void put(annokit::core::ByteWriter& out, const CommandBatch& m) {
@@ -242,6 +243,7 @@ Hello get_hello(In& in) {
     m.packages = get_packages(in);
     m.fetch_packages = in.boolean();
     m.watch = in.boolean();
+    m.build = in.u64();
     return m;
 }
 

@@ -99,12 +99,15 @@ struct ViewerOptions {
     struct Multiplayer {
         enum class Role : std::uint8_t { Host, Join };
         Role role = Role::Host;
-        std::string address;  ///< Join: the host's name or IPv4 address
+        std::string address;    ///< Join: the host's name or IPv4 address, or an invite code (`code`)
+        bool code = false;      ///< Join: `address` is an invite code
+        bool internet = false;  ///< Host: over the relay server, for others with the invite code
         std::uint16_t port = net::kDefaultPort;
         std::string name;      ///< the player's name for the others; empty: the menu's
         std::string password;  ///< Join: the game's password, if it has one
     };
     std::optional<Multiplayer> multiplayer;
+    std::string relay;  ///< the relay server for this run (AppSettings::relay); empty: the settings'
 };
 
 /// The game time of a frame in a run of N frames (--frames N): 16 ms, about the 60 frames a second

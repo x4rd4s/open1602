@@ -16,6 +16,7 @@ using namespace o1602;
 
 TEST_CASE("app settings: names are written as UTF-8 and read back") {
     app::AppSettings s;
+    s.relay = "relay.example.org/00ff";
     s.player_name = "J\xfcrgen";  // Windows-1252, as typed in the menu
     s.remembered_hosts = {"example.org:2601"};
     const std::string text = app::write_settings(s);
@@ -23,6 +24,7 @@ TEST_CASE("app settings: names are written as UTF-8 and read back") {
     CHECK(text.find("UTF-8") != std::string::npos);
     const app::AppSettings back = app::parse_settings(text, app::AppSettings{});
     CHECK(back.player_name == "J\xfcrgen");
+    CHECK(back.relay == s.relay);
     CHECK(back.remembered_hosts.size() == 1);
     CHECK(back.remembered_hosts[0] == "example.org:2601");
 }

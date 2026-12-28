@@ -8,7 +8,23 @@ add_library(o1602_net
     src/lan.cpp
     src/protocol.cpp
     src/session.cpp
+    "${CMAKE_CURRENT_BINARY_DIR}/simulation_build.cpp"
 )
+
+# simulation_build(): a hash of the sources that decide how a game goes, made anew when one changes.
+file(GLOB_RECURSE simulation_sources CONFIGURE_DEPENDS
+    "${PROJECT_SOURCE_DIR}/engine/assets/*.[ch]pp"
+    "${PROJECT_SOURCE_DIR}/engine/script/*.[ch]pp"
+    "${PROJECT_SOURCE_DIR}/engine/sim/*.[ch]pp"
+    "${PROJECT_SOURCE_DIR}/data/balance/*")
+add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/simulation_build.cpp"
+    COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
+            "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/simulation_build.cpp"
+            -P "${PROJECT_SOURCE_DIR}/cmake/SimulationBuild.cmake"
+    DEPENDS ${simulation_sources} "${PROJECT_SOURCE_DIR}/CMakeLists.txt"
+            "${PROJECT_SOURCE_DIR}/cmake/SimulationBuild.cmake"
+    COMMENT "Hashing the simulation's sources"
+    VERBATIM)
 add_library(o1602::net ALIAS o1602_net)
 
 target_include_directories(o1602_net PUBLIC include)

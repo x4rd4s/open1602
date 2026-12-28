@@ -136,6 +136,18 @@ constexpr std::array kTexts = {
     Entry{MpText::LoadLoading, "net.load_loading"},
     Entry{MpText::Spectator, "net.spectator"},
     Entry{MpText::StartNow, "net.start_now"},
+    Entry{MpText::Internet, "net.internet"},
+    Entry{MpText::InviteCode, "net.invite_code"},
+    Entry{MpText::OverInternet, "net.over_internet"},
+    Entry{MpText::InternetHint, "net.internet_hint"},
+    Entry{MpText::HostCode, "net.host_code"},
+    Entry{MpText::HostCodeWaiting, "net.host_code_waiting"},
+    Entry{MpText::CopyCode, "net.copy_code"},
+    Entry{MpText::CodeNotice, "net.code_notice"},
+    Entry{MpText::RelayLost, "net.relay_lost"},
+    Entry{MpText::RelayRoomGone, "net.relay_room_gone"},
+    Entry{MpText::FetchingMods, "net.fetching_mods"},
+    Entry{MpText::CodeJoining, "net.code_joining"},
 };
 
 constexpr bool in_order() {
@@ -147,7 +159,7 @@ constexpr bool in_order() {
     return true;
 }
 static_assert(in_order(), "kTexts must list every MpText in order");
-static_assert(kTexts.size() == static_cast<std::size_t>(MpText::StartNow) + 1, "a text is missing");
+static_assert(kTexts.size() == static_cast<std::size_t>(MpText::CodeJoining) + 1, "a text is missing");
 
 /// "lighthouse 1.2, weather" in the fonts' Windows-1252.
 std::string package_names(std::span<const assets::ContentPackage> packages) {
@@ -230,6 +242,28 @@ std::string mp_text(net::RefuseReason reason, std::span<const assets::ContentPac
     return {};
 }
 
+std::string mp_text(annokit::net::RelayFailure failure) {
+    using annokit::net::RelayFailure;
+    switch (failure) {
+        case RelayFailure::None:
+            return {};
+        case RelayFailure::Unreachable:
+            return ui::tr("net.relay.unreachable");
+        case RelayFailure::Version:
+            return ui::tr("net.relay.version");
+        case RelayFailure::NoRoom:
+            return ui::tr("net.relay.no_room");
+        case RelayFailure::NoHost:
+        case RelayFailure::HostThere:
+            return ui::tr("net.relay.no_host");
+        case RelayFailure::Full:
+            return ui::tr("net.relay.full");
+        case RelayFailure::TooMany:
+            return ui::tr("net.relay.too_many");
+    }
+    return {};
+}
+
 std::string mp_size(std::uint64_t bytes) {
     constexpr std::uint64_t kKb = 1024;
     constexpr std::uint64_t kMb = kKb * kKb;
@@ -240,8 +274,8 @@ std::string mp_size(std::uint64_t bytes) {
     return ui::tr("net.size_mb", {std::to_string(tenths / 10), std::to_string(tenths % 10)});
 }
 
-std::string mp_package_offer(std::span<const assets::ContentPackage> packages, std::uint64_t bytes) {
-    return ui::tr("net.fetch_question", {package_names(packages), mp_size(bytes)});
+std::string mp_fetching(std::span<const assets::ContentPackage> packages, std::uint64_t bytes) {
+    return mp_text(MpText::FetchingMods, package_names(packages), mp_size(bytes));
 }
 
 }  // namespace o1602::app

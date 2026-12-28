@@ -186,6 +186,8 @@ AppSettings parse_settings(std::string_view text, const AppSettings& defaults) {
             if (!value.empty() && s.remembered_hosts.size() < AppSettings::kMaxHosts) {
                 s.remembered_hosts.push_back(from_file(value));
             }
+        } else if (key == "relay") {
+            s.relay = std::string(value);
         } else if (key == "disabled_mod") {
             if (!value.empty() &&
                 std::find(s.disabled_mods.begin(), s.disabled_mods.end(), value) == s.disabled_mods.end()) {
@@ -269,6 +271,10 @@ std::string write_settings(const AppSettings& s) {
         if (const std::string text = to_file(host); !text.empty()) {
             out += "remembered_host = " + text + "\n";
         }
+    }
+    if (!s.relay.empty()) {
+        out += "# The relay server for games over the internet\n";
+        out += "relay = " + s.relay + "\n";
     }
     if (!s.disabled_mods.empty()) {
         out += "# Packages of the mods folder turned off in the menu \"Mods\"\n";
