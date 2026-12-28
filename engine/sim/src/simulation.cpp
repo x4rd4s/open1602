@@ -87,19 +87,26 @@ Simulation::Simulation(World& world, const assets::BuildingTable& buildings, con
     if (m_rules.reveal_resources) {
         world.explore_islands();
     }
-    // What the human players see from the start; a game saved by Open1602 brings its own below.
-    m_vision.reset(world, m_rules.map_visibility, m_rules.reveal_resources, m_figures, m_buildings);
+    // What the human players see from the start, unless a game saved by Open1602 brings its own.
+    m_vision.expect(m_rules.map_visibility, m_rules.reveal_resources);
+    const auto start_vision = [&] {
+        m_vision.reset(world, m_rules.map_visibility, m_rules.reveal_resources, m_figures, m_buildings);
+    };
     if (const std::vector<std::uint8_t> state = world.take_simulation_state(); !state.empty()) {
         // Each part loads whole or not at all, but a later part may fail after an earlier one
         // was taken over: then all go back to how they are now, fresh.
         annokit::core::ByteWriter fresh;
         save_state(fresh);
         if (restore_state(state)) {
+            if (m_vision.active() && !m_vision.started()) {
+                start_vision();
+            }
             return;  // a game saved by Open1602 continues where it was
         }
         m_state_damaged = true;
         (void)restore_state(fresh.take());
     }
+    start_vision();
     // As the original after every load: the computer players look at the world anew.
     m_ai.reset();
     // As when the original loads a game: every deer spot gets its deer.
