@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // The picture of the whole map (Shift+F12) while the game goes on: a copy of everything the map is
-// drawn from, taken in one frame, and the picture drawn from it over the next ones.
+// drawn from, taken in one frame, and the picture drawn from it and written over the next ones.
 #pragma once
 
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <vector>
 
 #include "zoom_graphics.hpp"
 
+#include "annokit/core/png_writer.hpp"
 #include "annokit/core/result.hpp"
 
 #include "o1602/assets/building_table.hpp"
@@ -43,21 +45,23 @@ public:
         bool blend = true;  ///< season_fade_commands
     };
 
+    /// The picture goes into the PNG `path`; given up before it is done, it leaves no file.
     [[nodiscard]] static annokit::core::Result<std::unique_ptr<MapPicture>> take(const Source& source,
                                                                                  const render::MapPicturePlan& plan,
                                                                                  SDL_Renderer* renderer,
-                                                                                 std::int32_t max_side);
+                                                                                 std::int32_t max_side,
+                                                                                 const std::filesystem::path& path);
 
-    /// Draws parts until `deadline`, at least one if the thread that takes them is free by then.
-    /// Not between SDL_RenderClear and the frame's present. True once the picture is done.
+    /// Draws parts until `deadline`, none while the thread that takes and packs them is busy.
+    /// Not between SDL_RenderClear and the frame's present. True once the PNG is written.
     annokit::core::Result<bool> draw_until(std::chrono::steady_clock::time_point deadline);
-    /// The drawn picture (opaque RGBA), once.
-    [[nodiscard]] annokit::core::Result<std::vector<std::uint8_t>> pixels() { return m_picture->take(); }
-    [[nodiscard]] const render::MapPicturePlan& plan() const noexcept { return m_plan; }
+    [[nodiscard]] const std::filesystem::path& path() const noexcept { return m_path; }
 
 private:
-    MapPicture(const Source& source, const render::MapPicturePlan& plan, std::unique_ptr<render::SdlPicture> picture);
+    MapPicture(const Source& source, const render::MapPicturePlan& plan, const std::filesystem::path& path,
+               annokit::core::PngFile file);
 
+    std::filesystem::path m_path;
     render::MapPicturePlan m_plan;
     sim::World m_world;
     sim::Vision m_vision;
@@ -78,6 +82,7 @@ private:
     std::vector<render::DrawCommand> m_commands;
     std::vector<render::DrawCommand> m_fade_scratch;
     render::DrawListScratch m_scratch;
+    annokit::core::PngFile m_file;  ///< m_picture's thread writes into it
     std::unique_ptr<render::SdlPicture> m_picture;
 };
 

@@ -1101,8 +1101,10 @@ int MapViewer::run() {
         save_settings();  // the window's size for the next start
     }
     finish_autosave();
-    draw_map_picture(true);
-    finish_map_picture(true);
+    if (m_options.max_frames != 0) {
+        draw_map_picture(true);  // a run of a script; a player who quits does not wait for it
+    }
+    m_map_picture.reset();
     if (m_options.max_frames != 0) {
         const std::uint64_t elapsed = std::max<std::uint64_t>(annokit::platform::real_ticks_ms() - run_start, 1);
         std::fprintf(stderr, "%u frames in %llu ms (%.1f fps), %zu sprites in %zu batches in the last frame\n", frames,
@@ -5196,7 +5198,6 @@ void MapViewer::present() {
         m_hud->next_frame();
     }
     draw_map_picture();
-    finish_map_picture();
 }
 
 void MapViewer::quick_save() {
@@ -5237,7 +5238,7 @@ void MapViewer::request_screenshot() {
 
 void MapViewer::request_map_picture() {
     notify(ui::tr("notice.map_picture_busy"), "notice.map_picture_busy");
-    m_map_picture_wanted = !m_map_picture && !m_map_picture_job;  // one at a time: each takes much memory
+    m_map_picture_wanted = !m_map_picture;  // one at a time: each takes much memory
 }
 
 annokit::core::Status MapViewer::take_map_picture() {
@@ -5257,7 +5258,7 @@ annokit::core::Status MapViewer::take_map_picture() {
     layers.effects = &m_effects;
     auto picture = MapPicture::take(
         {m_state->world, m_state->simulation.vision(), m_buildings, m_clock, layers, graphics, !m_software_renderer},
-        plan, m_window->sdl_renderer(), m_window->max_texture_size());
+        plan, m_window->sdl_renderer(), m_window->max_texture_size(), next_screenshot_path("map"));
     if (!picture) {
         return picture.error();
     }
@@ -5271,8 +5272,11 @@ void MapViewer::draw_map_picture(bool wait) {
     }
     // Few enough that the game stays fluent; a part begun is drawn to its end.
     constexpr std::chrono::milliseconds kPerFrame{4};
-    const auto drawn =
-        m_map_picture->draw_until(std::chrono::steady_clock::now() + (wait ? std::chrono::hours{1} : kPerFrame));
+    auto drawn = m_map_picture->draw_until(std::chrono::steady_clock::now() + kPerFrame);
+    while (wait && drawn && !*drawn) {
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        drawn = m_map_picture->draw_until(std::chrono::steady_clock::now() + kPerFrame);
+    }
     if (drawn && !*drawn) {
         return;
     }
@@ -5281,28 +5285,8 @@ void MapViewer::draw_map_picture(bool wait) {
         map_picture_failed(drawn.error());
         return;
     }
-    auto pixels = picture->pixels();
-    if (!pixels) {
-        map_picture_failed(pixels.error());
-        return;
-    }
-    const render::MapPicturePlan& plan = picture->plan();
-    const std::filesystem::path path = next_screenshot_path("map");
-    // shortcut: the encoder holds the picture unpacked and packed at once, about 1 GB for the largest
-    // for some seconds; a PNG writer that works row by row if that is too much somewhere.
-    try {
-        m_map_picture_job = MapPictureJob{
-            std::async(std::launch::async,
-                       [path, width = static_cast<std::uint32_t>(plan.width),
-                        height = static_cast<std::uint32_t>(plan.height), rgba = std::move(pixels).value()] {
-                           std::error_code ec;
-                           std::filesystem::create_directories(path.parent_path(), ec);
-                           return annokit::core::write_png_rgba(path, width, height, rgba);
-                       }),
-            annokit::core::path_to_utf8(path.filename())};
-    } catch (const std::system_error& e) {  // no thread
-        map_picture_failed(annokit::core::make_error(annokit::core::ErrorCode::PlatformError, e.what()));
-    }
+    const std::string file = annokit::core::path_to_utf8(picture->path().filename());
+    notify(ui::tr("notice.screenshot_saved", {ui::from_utf8(file)}), "notice.screenshot_saved " + file);
 }
 
 void MapViewer::give_up_map_picture() {
@@ -5314,27 +5298,6 @@ void MapViewer::give_up_map_picture() {
 
 void MapViewer::map_picture_failed(const annokit::core::Error& error) {
     notify(ui::tr("notice.screenshot_failed", {ui::error_text(error, "map picture")}), "notice.screenshot_failed");
-}
-
-void MapViewer::finish_map_picture(bool wait) {
-    if (!m_map_picture_job ||
-        (!wait && m_map_picture_job->written.wait_for(std::chrono::seconds(0)) != std::future_status::ready)) {
-        return;
-    }
-    MapPictureJob job = std::move(*m_map_picture_job);
-    m_map_picture_job.reset();
-    annokit::core::Status status = annokit::core::Ok{};
-    try {
-        status = job.written.get();
-    } catch (const std::exception& e) {  // no memory for packing it
-        status = annokit::core::make_error(annokit::core::ErrorCode::PlatformError,
-                                           std::string("the picture could not be written: ") + e.what());
-    }
-    if (status) {
-        notify(ui::tr("notice.screenshot_saved", {ui::from_utf8(job.file)}), "notice.screenshot_saved " + job.file);
-    } else {
-        map_picture_failed(status.error());
-    }
 }
 
 std::filesystem::path MapViewer::next_screenshot_path(const std::string& name) {

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -17,10 +18,18 @@ using namespace o1602;
 namespace {
 
 /// The whole picture, each part drawn by `draw`(x, y, w, h).
+render::SdlPicture::Rows into(std::vector<std::uint8_t>& pixels) {
+    return [&pixels](std::span<const std::uint8_t> rows) {
+        pixels.insert(pixels.end(), rows.begin(), rows.end());
+        return annokit::core::Status(annokit::core::Ok{});
+    };
+}
+
 template <class Draw>
 std::vector<std::uint8_t> draw_all(SDL_Renderer* renderer, int width, int height, int shrink, int max_side,
                                    const Draw& draw) {
-    auto picture = render::SdlPicture::start(renderer, width, height, shrink, max_side);
+    std::vector<std::uint8_t> pixels;
+    auto picture = render::SdlPicture::start(renderer, width, height, shrink, max_side, into(pixels));
     REQUIRE(picture.ok());
     render::SdlPicture& p = **picture;
     while (!p.done()) {
@@ -29,9 +38,8 @@ std::vector<std::uint8_t> draw_all(SDL_Renderer* renderer, int width, int height
         draw(part.x, part.y, part.width, part.height);
         REQUIRE(p.end().ok());
     }
-    auto pixels = p.take();
-    REQUIRE(pixels.ok());
-    return std::move(pixels).value();
+    REQUIRE(p.finish().ok());
+    return pixels;
 }
 
 }  // namespace
@@ -90,24 +98,38 @@ TEST_CASE("sdl picture: a shrunk picture takes the mean of the pixels drawn, acr
 
 TEST_CASE("sdl picture: parts skipped stay black and opaque, and one given up halfway leaves nothing behind") {
     test::Canvas canvas(8, 8);
-    auto picture = render::SdlPicture::start(canvas.renderer(), 8, 4, 1, 4);
+    std::vector<std::uint8_t> pixels;
+    auto picture = render::SdlPicture::start(canvas.renderer(), 8, 12, 1, 4, into(pixels));
     REQUIRE(picture.ok());
-    (*picture)->skip();
+    REQUIRE((*picture)->skip().ok());
     REQUIRE((*picture)->begin().ok());
     test::clear(canvas.renderer(), assets::Rgba{255, 255, 255, 255});
     REQUIRE((*picture)->end().ok());
+    for (int part = 0; part < 4; ++part) {  // two more bands of them
+        CHECK(!(*picture)->done());
+        REQUIRE((*picture)->skip().ok());
+    }
     CHECK((*picture)->done());
-    const auto pixels = (*picture)->take();
-    REQUIRE(pixels.ok());
-    REQUIRE(pixels->size() == std::size_t{8} * 4 * 4);
-    CHECK((*pixels)[0] == 0);
-    CHECK((*pixels)[3] == 255);
-    CHECK((*pixels)[4 * 4] == 255);
+    REQUIRE((*picture)->finish().ok());
+    REQUIRE(pixels.size() == std::size_t{8} * 12 * 4);
+    CHECK(pixels[0] == 0);
+    CHECK(pixels[3] == 255);
+    CHECK(pixels[4 * 4] == 255);
+    CHECK(pixels[(5 * 8 + 4) * 4] == 0);  // nothing left of the band above
+    CHECK(pixels[(5 * 8 + 4) * 4 + 3] == 255);
 
-    auto given_up = render::SdlPicture::start(canvas.renderer(), 64, 64, 1, 16);
+    auto given_up = render::SdlPicture::start(canvas.renderer(), 64, 64, 1, 16, into(pixels));
     REQUIRE(given_up.ok());
     REQUIRE((*given_up)->begin().ok());
     REQUIRE((*given_up)->end().ok());
     given_up->reset();
     CHECK(SDL_GetRenderTarget(canvas.renderer()) == nullptr);
+
+    // What the taker of the rows says stops the picture.
+    auto full = render::SdlPicture::start(canvas.renderer(), 4, 8, 1, 4, [](std::span<const std::uint8_t>) {
+        return annokit::core::Status(annokit::core::make_error(annokit::core::ErrorCode::IoError, "disk full"));
+    });
+    REQUIRE(full.ok());
+    REQUIRE((*full)->skip().ok());
+    CHECK(!(*full)->skip().ok());
 }

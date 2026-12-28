@@ -49,35 +49,37 @@ annokit::core::Status put_part(const Surface& read, std::int32_t width, std::int
     return annokit::core::Ok{};
 }
 
+void blacken(std::vector<std::uint8_t>& rgba) {
+    std::fill(rgba.begin(), rgba.end(), std::uint8_t{0});
+    for (std::size_t i = 3; i < rgba.size(); i += 4) {
+        rgba[i] = 255;
+    }
+}
+
 }  // namespace
 
 SdlPicture::SdlPicture(SDL_Renderer* renderer, std::int32_t width, std::int32_t height, std::int32_t shrink,
-                       std::int32_t step)
-    : m_renderer(renderer), m_width(width), m_height(height), m_shrink(shrink), m_step(step) {}
+                       std::int32_t step, Rows rows)
+    : m_renderer(renderer), m_width(width), m_height(height), m_shrink(shrink), m_step(step), m_rows(std::move(rows)) {}
 
 annokit::core::Result<std::unique_ptr<SdlPicture>> SdlPicture::start(SDL_Renderer* renderer, std::int32_t width,
                                                                      std::int32_t height, std::int32_t shrink,
-                                                                     std::int32_t max_side) {
+                                                                     std::int32_t max_side, Rows rows) {
     constexpr std::int32_t kPartSide = 1024;  // small enough that drawing one does not hold up a frame
     const std::int32_t step = (max_side > 0 ? std::min(max_side, kPartSide) : kPartSide) / shrink;
-    std::unique_ptr<SdlPicture> picture(new SdlPicture(renderer, width, height, shrink, step));
+    std::unique_ptr<SdlPicture> picture(new SdlPicture(renderer, width, height, shrink, step, std::move(rows)));
     picture->m_texture =
         SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, step * shrink, step * shrink);
     if (picture->m_texture == nullptr) {
         return annokit::platform::sdl_error("SDL_CreateTexture");
     }
-    // Hundreds of megabytes: not in the frame either.
-    picture->m_work = std::async(std::launch::async, [&pixels = picture->m_pixels, width, height] {
-        pixels.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4);
-        for (std::size_t i = 3; i < pixels.size(); i += 4) {
-            pixels[i] = 255;
-        }
-        return annokit::core::Status(annokit::core::Ok{});
-    });
+    picture->m_band.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(std::min(step, height)) * 4);
+    blacken(picture->m_band);
     return picture;
 }
 
 SdlPicture::~SdlPicture() {
+    m_given_up = true;
     if (m_work.valid()) {
         m_work.wait();
     }
@@ -105,12 +107,47 @@ SdlPicture::Part SdlPicture::next() const noexcept {
             std::min(m_step, m_height - m_y) * m_shrink};
 }
 
-void SdlPicture::skip() noexcept {
+annokit::core::Status SdlPicture::hand_on(std::size_t height) {
+    const std::span<const std::uint8_t> band(m_band);
+    const std::size_t pitch = static_cast<std::size_t>(m_width) * 4;
+    constexpr std::size_t kRows = 32;  // packing them takes a few hundredths of a second: giving up is quick
+    for (std::size_t y = 0; y < height && !m_given_up; y += kRows) {
+        if (auto status = m_rows(band.subspan(y * pitch, std::min(kRows, height - y) * pitch)); !status) {
+            return status;
+        }
+    }
+    blacken(m_band);
+    return annokit::core::Ok{};
+}
+
+annokit::core::Status SdlPicture::move_on(std::function<annokit::core::Status()> put) {
+    const auto height = static_cast<std::size_t>(std::min(m_step, m_height - m_y));
     m_x += m_step;
-    if (m_x >= m_width) {
+    const bool band_done = m_x >= m_width;
+    if (band_done) {
         m_x = 0;
         m_y += m_step;
     }
+    if (!put && !band_done) {
+        return annokit::core::Ok{};
+    }
+    if (auto status = settle(); !status) {
+        return status;
+    }
+    try {
+        m_work = std::async(std::launch::async, [this, put = std::move(put), band_done, height] {
+            auto status = put ? put() : annokit::core::Status(annokit::core::Ok{});
+            return status && band_done ? hand_on(height) : status;
+        });
+    } catch (const std::exception& e) {  // no thread or no memory
+        return annokit::core::make_error(annokit::core::ErrorCode::PlatformError,
+                                         std::string("the picture could not be made: ") + e.what());
+    }
+    return annokit::core::Ok{};
+}
+
+annokit::core::Status SdlPicture::skip() {
+    return move_on({});
 }
 
 annokit::core::Status SdlPicture::begin() {
@@ -129,31 +166,15 @@ annokit::core::Status SdlPicture::end() {
     auto read_error = read ? annokit::core::Status(annokit::core::Ok{})
                            : annokit::core::Status(annokit::platform::sdl_error("SDL_RenderReadPixels"));
     SDL_SetRenderTarget(m_renderer, nullptr);
-    if (auto status = settle(); !status) {
-        return status;
-    }
     if (!read_error) {
         return read_error;
     }
     const std::size_t pitch = static_cast<std::size_t>(m_width) * 4;
-    std::uint8_t* to = m_pixels.data() + static_cast<std::size_t>(m_y) * pitch + static_cast<std::size_t>(m_x) * 4;
-    try {
-        m_work = std::async(std::launch::async,
-                            [read = std::move(read), w = part.width / m_shrink, h = part.height / m_shrink,
-                             shrink = m_shrink, to, pitch] { return put_part(read, w, h, shrink, to, pitch); });
-    } catch (const std::exception& e) {  // no thread or no memory
-        return annokit::core::make_error(annokit::core::ErrorCode::PlatformError,
-                                         std::string("the picture could not be made: ") + e.what());
-    }
-    skip();
-    return annokit::core::Ok{};
-}
-
-annokit::core::Result<std::vector<std::uint8_t>> SdlPicture::take() {
-    if (auto status = settle(); !status) {
-        return status.error();
-    }
-    return std::move(m_pixels);
+    std::uint8_t* to = m_band.data() + static_cast<std::size_t>(m_x) * 4;
+    // std::function wants what it holds to be copyable, which a unique_ptr is not.
+    return move_on([read = std::make_shared<const Surface>(std::move(read)), w = part.width / m_shrink,
+                    h = part.height / m_shrink, shrink = m_shrink, to,
+                    pitch] { return put_part(*read, w, h, shrink, to, pitch); });
 }
 
 }  // namespace o1602::render

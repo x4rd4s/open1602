@@ -224,11 +224,9 @@ private:
     /// Keeps the whole map as the player knows it now, without the interface, the weather and the
     /// hour's light: draw_map_picture() makes the picture of it.
     annokit::core::Status take_map_picture();
-    /// Goes on with the map picture for a few milliseconds and hands it, once drawn, to a thread that
-    /// writes the PNG (`wait`: draws all that is left).
+    /// Goes on with the map picture for a few milliseconds and says how it went once it is on the disk
+    /// (`wait`: goes on until then).
     void draw_map_picture(bool wait = false);
-    /// Says how the map picture on its way to the disk went, once it is there (`wait`: waits for it).
-    void finish_map_picture(bool wait = false);
     /// Before the graphics it is drawn with go.
     void give_up_map_picture();
     void map_picture_failed(const annokit::core::Error& error);
@@ -1211,19 +1209,13 @@ private:
     };
     std::optional<ScreenshotRequest> m_screenshot;  ///< read in the next present()
     std::optional<std::string> m_screenshot_error;  ///< why the last one failed
-    /// A picture of the whole map on its way to the disk (packed and written on another thread).
-    struct MapPictureJob {
-        std::future<annokit::core::Status> written;
-        std::string file;
-    };
-    std::optional<MapPictureJob> m_map_picture_job;
-    std::unique_ptr<MapPicture> m_map_picture;    ///< being drawn (after m_graphics and the window)
-    bool m_map_picture_wanted = false;            ///< taken after the next frame
-    std::vector<render::EffectFigure> m_effects;  ///< volcano fire, lava, fights, scenery of this frame
-    render::Ambient m_ambient;                    ///< life in the picture, no part of the game
-    render::CombatEffects m_combat;               ///< hits, cannon smoke and wrecks, only a picture
-    std::unique_ptr<GameSound> m_sound;           ///< effects, voices and music (after the window)
-    std::unique_ptr<Hud> m_hud;                   ///< panel and status bar (after the window), may be null
+    std::unique_ptr<MapPicture> m_map_picture;      ///< being drawn (after m_graphics and the window)
+    bool m_map_picture_wanted = false;              ///< taken after the next frame
+    std::vector<render::EffectFigure> m_effects;    ///< volcano fire, lava, fights, scenery of this frame
+    render::Ambient m_ambient;                      ///< life in the picture, no part of the game
+    render::CombatEffects m_combat;                 ///< hits, cannon smoke and wrecks, only a picture
+    std::unique_ptr<GameSound> m_sound;             ///< effects, voices and music (after the window)
+    std::unique_ptr<Hud> m_hud;                     ///< panel and status bar (after the window), may be null
     /// Mouse and keys on the map, the selection (after the window, the sound and the panel).
     std::unique_ptr<MapInput> m_input;
     GamepadInput m_gamepad;                      ///< controllers as mouse and keys (gamepad.hpp)

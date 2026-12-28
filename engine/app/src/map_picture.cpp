@@ -7,9 +7,10 @@
 
 namespace o1602::app {
 
-MapPicture::MapPicture(const Source& source, const render::MapPicturePlan& plan,
-                       std::unique_ptr<render::SdlPicture> picture)
-    : m_plan(plan),
+MapPicture::MapPicture(const Source& source, const render::MapPicturePlan& plan, const std::filesystem::path& path,
+                       annokit::core::PngFile file)
+    : m_path(path),
+      m_plan(plan),
       m_world(source.world),
       m_vision(source.vision),
       m_buildings(source.buildings),
@@ -24,7 +25,7 @@ MapPicture::MapPicture(const Source& source, const render::MapPicturePlan& plan,
       m_layers(source.layers),
       m_graphics(source.graphics),
       m_blend(source.blend),
-      m_picture(std::move(picture)) {
+      m_file(std::move(file)) {
     m_land_figures.reserve(source.layers.land_figures.size());
     m_layers.land_figures.clear();
     for (const auto* list : source.layers.land_figures) {
@@ -49,13 +50,25 @@ MapPicture::MapPicture(const Source& source, const render::MapPicturePlan& plan,
 
 annokit::core::Result<std::unique_ptr<MapPicture>> MapPicture::take(const Source& source,
                                                                     const render::MapPicturePlan& plan,
-                                                                    SDL_Renderer* renderer, std::int32_t max_side) {
+                                                                    SDL_Renderer* renderer, std::int32_t max_side,
+                                                                    const std::filesystem::path& path) {
     try {
-        auto picture = render::SdlPicture::start(renderer, plan.width, plan.height, plan.shrink, max_side);
+        std::error_code ec;
+        std::filesystem::create_directories(path.parent_path(), ec);
+        auto file = annokit::core::PngFile::create(path, static_cast<std::uint32_t>(plan.width),
+                                                   static_cast<std::uint32_t>(plan.height));
+        if (!file) {
+            return file.error();
+        }
+        std::unique_ptr<MapPicture> made(new MapPicture(source, plan, path, std::move(file).value()));
+        auto picture = render::SdlPicture::start(
+            renderer, plan.width, plan.height, plan.shrink, max_side,
+            [&out = made->m_file](std::span<const std::uint8_t> rows) { return out.add_rows(rows); });
         if (!picture) {
             return picture.error();
         }
-        return std::unique_ptr<MapPicture>(new MapPicture(source, plan, std::move(picture).value()));
+        made->m_picture = std::move(picture).value();
+        return made;
     } catch (const std::exception& e) {  // the copy of a large world may find no memory
         return annokit::core::make_error(annokit::core::ErrorCode::PlatformError,
                                          std::string("the picture could not be made: ") + e.what());
@@ -64,13 +77,15 @@ annokit::core::Result<std::unique_ptr<MapPicture>> MapPicture::take(const Source
 
 annokit::core::Result<bool> MapPicture::draw_until(std::chrono::steady_clock::time_point deadline) {
     const render::WorldGraphics& graphics = m_graphics.graphics;
-    while (!m_picture->done() && m_picture->wait_until(deadline)) {
+    while (!m_picture->done() && m_picture->wait_until(std::chrono::steady_clock::now())) {
         const render::SdlPicture::Part part = m_picture->next();
         render::build_world_draw_list(m_world, m_buildings, m_clock, m_plan.view,
                                       render::Viewport{part.x, part.y, part.width, part.height}, m_layers, m_commands,
                                       m_scratch);
         if (m_commands.empty()) {
-            m_picture->skip();  // beyond the map's edge
+            if (auto status = m_picture->skip(); !status) {  // beyond the map's edge
+                return status.error();
+            }
         } else {
             render::season_fade_commands(m_commands, graphics.season_fade, m_layers.season_progress, graphics.atlas,
                                          m_plan.view, m_fade_scratch, m_blend);
@@ -87,7 +102,16 @@ annokit::core::Result<bool> MapPicture::draw_until(std::chrono::steady_clock::ti
             break;
         }
     }
-    return m_picture->done() && m_picture->wait_until(deadline);
+    if (!m_picture->done() || !m_picture->wait_until(std::chrono::steady_clock::now())) {
+        return false;
+    }
+    if (auto status = m_picture->finish(); !status) {
+        return status.error();
+    }
+    if (auto status = m_file.finish(); !status) {
+        return status.error();
+    }
+    return true;
 }
 
 }  // namespace o1602::app
