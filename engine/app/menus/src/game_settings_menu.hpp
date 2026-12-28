@@ -142,6 +142,8 @@ private:
     void picture(const sim::WorldPreview& p);
     /// A preset with what the dialog does not decide (the players of a multiplayer game) kept.
     [[nodiscard]] EndlessSetup keep_decided(EndlessSetup preset) const;
+    /// Open1602's defaults for this dialog.
+    [[nodiscard]] EndlessSetup defaults() const;
     /// A new world number: any 64 bits, in a multiplayer game one the host can type (as its
     /// "world number" field takes).
     [[nodiscard]] std::uint64_t new_seed() const;

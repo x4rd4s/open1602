@@ -1107,6 +1107,24 @@ TEST_CASE("multiplayer menu: in the lobby everyone's preview shows the host's wo
     CHECK(menu.settings_dialog().setup().world_seed == 4711);
 }
 
+TEST_CASE("multiplayer menu: the cheats are off unless the host turns them on, and the lobby shows it") {
+    using app::EndlessSetup;
+    using app::SetupScope;
+    CHECK(EndlessSetup::defaults(SetupScope::Endless).rules.cheats == sim::Cheats::Code);  // alone, as the original
+    MultiplayerMenu menu(ui::FormStyle{});
+    app::MultiplayerModel model;
+    model.name = "Bernd";
+    CHECK(model.settings.rules.cheats == sim::Cheats::Off);
+    menu.open();
+    (void)click(menu, model, "Create game");
+    CHECK(find_text(menu, model, ui::tr("setup.summary", {ui::tr("setup.defaults")})).has_value());
+    model.settings.rules.cheats = sim::Cheats::Code;
+    MultiplayerMenu again(ui::FormStyle{});
+    again.open();
+    (void)click(again, model, "Create game");
+    CHECK(find_text(again, model, ui::tr("setup.summary", {ui::tr("setup.custom")})).has_value());
+}
+
 TEST_CASE("multiplayer menu: the host chooses the settings of the game") {
     MultiplayerMenu menu(ui::FormStyle{});
     app::MultiplayerModel model;

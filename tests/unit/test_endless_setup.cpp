@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -1626,4 +1627,19 @@ TEST_CASE("game settings: a setting the mouse rests on shows its explanation unt
     (void)menu.mouse(1000, 20, false);
     (void)menu.draw(kNoFonts);
     CHECK(menu.tooltip().empty());
+}
+
+TEST_CASE("game setup: the defaults of a game for several players have the cheats off") {
+    // The dialog's defaults, also for a scenario; alone they stay the original's.
+    for (const auto& [scope, mode, cheats] :
+         {std::tuple{app::SetupScope::Scenario, app::GameSettingsMenu::Mode::Apply, sim::Cheats::Off},
+          std::tuple{app::SetupScope::MultiplayerEndless, app::GameSettingsMenu::Mode::Apply, sim::Cheats::Off},
+          std::tuple{app::SetupScope::Scenario, app::GameSettingsMenu::Mode::Start, sim::Cheats::Code}}) {
+        app::GameSettingsMenu settings(ui::FormStyle{});
+        EndlessSetup start;
+        start.rules.cheats = sim::Cheats::Start;
+        settings.open(start, scope, mode);
+        (void)click(settings, ui::tr("setup.defaults"));
+        CHECK(settings.setup().rules.cheats == cheats);
+    }
 }

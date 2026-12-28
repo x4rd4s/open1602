@@ -146,7 +146,7 @@ std::optional<std::uint32_t> lobby_value(std::string_view text, std::string_view
 /// Open1602's defaults, the original's rules, or something else: in the words of the start dialog.
 std::string rules_summary(sim::Rules rules) {
     rules.victory = {};  // the game's goal, not its rules: the start dialog shows it on a page of its own
-    if (rules == sim::Rules::open1602()) {
+    if (rules == EndlessSetup::defaults(SetupScope::MultiplayerEndless).rules) {
         return ui::tr("setup.defaults");
     }
     if (rules == sim::Rules::original()) {

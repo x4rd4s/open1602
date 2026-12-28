@@ -286,6 +286,8 @@ EndlessSetup EndlessSetup::defaults(SetupScope scope) {
     EndlessSetup s;
     if (scope == SetupScope::MultiplayerEndless) {
         s.world.starts = Starts::Together;  // all ships at one place, as the original's multiplayer maps
+        // Whoever joins could use the original's codes: only if the host wants them.
+        s.rules.cheats = sim::Cheats::Off;
     }
     return s;
 }

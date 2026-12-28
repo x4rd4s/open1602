@@ -440,7 +440,7 @@ GameSettingsMenu::Result GameSettingsMenu::mouse(std::int32_t x, std::int32_t y,
     } else if (*id == kOriginal && editable) {
         m_setup = keep_decided(EndlessSetup::original(m_scope));
     } else if (*id == kDefaults && editable) {
-        m_setup = keep_decided(EndlessSetup::defaults(m_scope));
+        m_setup = defaults();
     } else if (*id == kBack) {
         return back() ? Result::None : Result::Back;
     } else if (*id == kStart && editable) {
@@ -458,6 +458,14 @@ EndlessSetup GameSettingsMenu::keep_decided(EndlessSetup preset) const {
         preset = multiplayer_setup(preset, m_setup.world.players);
     }
     return preset;
+}
+
+EndlessSetup GameSettingsMenu::defaults() const {
+    EndlessSetup setup = EndlessSetup::defaults(m_scope);
+    if (m_mode == Mode::Apply) {  // a scenario for several players, as their endless game
+        setup.rules.cheats = EndlessSetup::defaults(SetupScope::MultiplayerEndless).rules.cheats;
+    }
+    return keep_decided(setup);
 }
 
 void GameSettingsMenu::layout() {
@@ -681,7 +689,7 @@ void GameSettingsMenu::layout() {
                  same_setup(m_setup, keep_decided(EndlessSetup::original(m_scope)), m_scope));
         tip(Rect{520, kBottomY, 240, 44}, "setup.defaults");
         f.button(kDefaults, Rect{520, kBottomY, 240, 44}, ui::tr("setup.defaults"), true,
-                 same_setup(m_setup, keep_decided(EndlessSetup::defaults(m_scope)), m_scope));
+                 same_setup(m_setup, defaults(), m_scope));
     }
     f.button(kStart, Rect{804, kBottomY, 180, 44}, ui::tr(m_mode == Mode::Apply ? "setup.apply" : "setup.start"), true,
              true);
