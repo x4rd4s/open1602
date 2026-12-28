@@ -702,7 +702,7 @@ TEST_CASE("ai arena: an hour of two computers develops the same on every platfor
             // Improved computers build again the houses and markets they lost, and a market for houses left without
             // one. The fingerprint holds the goods statistics of the running quarter of an hour only.
             test::check_golden(aggressors ? "arena after an hour" : "arena after an hour, three characters",
-                               s.state_hash(), aggressors ? 0x1154902b94fbdee9ULL : 0x2b03eb81939daeb6ULL);
+                               s.state_hash(), aggressors ? 0xf46e3fb8d49d5ceeULL : 0xbbb7afdd1a766280ULL);
         }
     }
 }

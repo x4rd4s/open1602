@@ -8,3 +8,6 @@ more_kontors | engine/sim/src/ai/ai_settle.cpp | Regel: the game setting "Kontor
 more_kontors | engine/sim/src/ai/ai_planner.cpp | Regel: the game setting "Kontors per city" (Rules::more_kontors), chosen at the start and shown to every player
 player | engine/sim/src/ai/ai_strategy.cpp | Regel: whether a seat is a person's (Player::role), shown to every player; only a person gets the message with the reason of a refusal
 islands | engine/sim/src/ai/ai_core.cpp | Buchung: how many islands there are, to refuse a saved state whose notes name one there is not; no decision follows from it
+cities | engine/sim/src/ai/ai_core.cpp | Buchung: how many cities there are, to forget what was worked out for one that is gone; no decision follows from it
+island_productions | engine/sim/src/ai/ai_engine.hpp | Buchung: which entries of the list of productions lie on an island, instead of going through all of them; the same productions are read as before
+island_productions | engine/sim/src/ai/ai_planner.cpp | Buchung: which entries of the list of productions lie on an island, instead of going through all of them; the same productions are read as before

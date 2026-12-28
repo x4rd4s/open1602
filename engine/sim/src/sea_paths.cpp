@@ -45,6 +45,7 @@ bool sailable_building(const assets::BuildingType& building) noexcept {
 void SeaMap::rebuild(const World& world, const assets::BuildingTable& buildings) {
     m_width = world.width();
     m_height = world.height();
+    ++m_revision;
     m_cells.assign(std::size_t{m_width} * m_height, 0);
     for (std::uint32_t y = 0; y < m_height; ++y) {
         for (std::uint32_t x = 0; x < m_width; ++x) {
@@ -76,7 +77,10 @@ void SeaMap::update_island(const World& world, const assets::BuildingTable& buil
     if (index >= world.islands().size()) {
         return;
     }
-    set_island_cells(world, buildings, index, x0, y0, x1, y1);
+    if (!set_island_cells(world, buildings, index, x0, y0, x1, y1)) {
+        return;  // what is built inland leaves the water as it was
+    }
+    ++m_revision;
     // The blocks the changed tiles lie in get new regions.
     const WorldIsland& island = world.islands()[index];
     const std::int64_t wx0 = std::int64_t{island.x} + std::max(x0, 0);
@@ -91,8 +95,9 @@ void SeaMap::update_island(const World& world, const assets::BuildingTable& buil
     label_blocks(static_cast<std::uint32_t>(wx0 / kBlock), static_cast<std::uint32_t>(wy0 / kBlock), bx1, by1);
 }
 
-void SeaMap::set_island_cells(const World& world, const assets::BuildingTable& buildings, std::uint16_t index,
+bool SeaMap::set_island_cells(const World& world, const assets::BuildingTable& buildings, std::uint16_t index,
                               std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1) {
+    bool changed = false;
     const WorldIsland& island = world.islands()[index];
     const IslandMap& map = island.map;
     const auto from_x = static_cast<std::uint32_t>(std::max(x0, 0));
@@ -109,9 +114,13 @@ void SeaMap::set_island_cells(const World& world, const assets::BuildingTable& b
             }
             const MapCell& c = map.top(lx, ly);
             const assets::BuildingType* b = c.empty() ? nullptr : buildings.by_sprite(c.sprite);
-            m_cells[std::size_t{wy} * m_width + wx] = b != nullptr && sailable_building(*b) ? 1 : 0;
+            const std::uint8_t sea = b != nullptr && sailable_building(*b) ? 1 : 0;
+            std::uint8_t& cell = m_cells[std::size_t{wy} * m_width + wx];
+            changed = changed || cell != sea;
+            cell = sea;
         }
     }
+    return changed;
 }
 
 void SeaMap::label_blocks(std::uint32_t bx0, std::uint32_t by0, std::uint32_t bx1, std::uint32_t by1) {

@@ -4289,7 +4289,7 @@ TEST_CASE("ai: an improved computer lays the missing road to a mine no road touc
         mine.island = city->island;
         mine.x = 40;
         mine.y = 20;
-        g.world.productions().push_back(mine);
+        g.world.set_production(mine);
         engine.mine_roads(p, *city);
         // A road beside the mine's 1 x 2 tiles (40, 20..21) now, for the improved computer's mine only.
         const bool touched =

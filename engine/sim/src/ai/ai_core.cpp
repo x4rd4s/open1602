@@ -67,6 +67,7 @@ CommandResult Engine::execute(const Command& command) {
         }
     }
     m_census.valid = false;  // a command may add, move or remove units
+    m_flows.valid = false;
     return m_sim.execute(command);
 }
 
@@ -202,7 +203,7 @@ void Engine::track(const AiPlayer& p) const {
         military_cost(p), static_cast<long long>(kontors), static_cast<long long>(trade_balance(player(p)) - kontors),
         static_cast<long long>(young_colonies_gap(p)), static_cast<unsigned long long>(sold),
         static_cast<unsigned long long>(bought));
-    const std::vector<std::int32_t> costs = running_costs(m_world, m_buildings, p.player);
+    const std::vector<std::int32_t>& costs = flows().costs;
     for (std::size_t index = 0; index < m_world.cities().size(); ++index) {
         const City& c = m_world.cities()[index];
         if (c.owner != p.player) {
@@ -689,6 +690,17 @@ bool Engine::accepts(const State& state) const {
     return true;
 }
 
+void Engine::drop_lost_cities() {
+    if (m_world.cities().size() == m_cities_kept) {
+        return;
+    }
+    m_cities_kept = m_world.cities().size();
+    const auto lost = [&](const auto& entry) { return city(entry.first.first, entry.first.second) == nullptr; };
+    std::erase_if(m_free_land, lost);
+    std::erase_if(m_cart_reach, lost);
+    std::erase_if(m_city_scans, [&](const CityScans& s) { return city(s.island, s.city) == nullptr; });
+}
+
 void Engine::tick(std::uint32_t dt_ms) {
     if (!m_state.initialised) {
         reset();
@@ -699,6 +711,8 @@ void Engine::tick(std::uint32_t dt_ms) {
     }
     const auto dt = static_cast<std::int32_t>(dt_ms);
     m_census.valid = false;
+    m_flows.valid = false;
+    drop_lost_cities();
     m_budgets.clear();  // gold_budget's flows are worked out anew in each step
     m_value_baselines.clear();
     m_in_tick = true;
@@ -707,6 +721,7 @@ void Engine::tick(std::uint32_t dt_ms) {
         ~Leave() {
             e.m_in_tick = false;
             e.m_census.valid = false;
+            e.m_flows.valid = false;
         }
     } leave{*this};
     island_controller();
@@ -818,8 +833,12 @@ bool Engine::directs(std::uint32_t ship) const {
 void Engine::step(AiPlayer& p) {
     const std::uint8_t id = top(p);
     run_task(p);
-    if (id != kRoot && !p.pirates) {
-        target_scan(p);  // one foreign city after every step
+    // One foreign city after every step; an improved computer looks at one about every half second,
+    // each computer in a step of its own, as a look can take long. An odd number of steps: the root
+    // task often has every other one.
+    constexpr std::uint64_t kScanSteps = 11;
+    if (id != kRoot && !p.pirates && (classic() || (now_ms() / kStepMs + p.player) % kScanSteps == 0)) {
+        target_scan(p);
     }
     m_state.max_score = std::max(m_state.max_score, p.score);
 }
@@ -1274,7 +1293,9 @@ void Engine::help_asked(PlayerId asker, PlayerId ally, PlayerId enemy) {
     }
     for (AiPlayer& p : m_state.players) {
         if (p.player == ally && !p.pirates) {
-            p.strategy.help_asks.emplace_back(std::uint32_t{asker} * kHelpKey + enemy, now_ms());
+            const std::uint32_t key = std::uint32_t{asker} * kHelpKey + enemy;
+            std::erase_if(p.strategy.help_asks, [&](const auto& ask) { return ask.first == key; });
+            p.strategy.help_asks.emplace_back(key, now_ms());
             log(p, "its ally %u asks for help against player %u", asker, enemy);
         }
     }
@@ -1437,7 +1458,7 @@ void Engine::report(AiPlayer& p) {
     log(p, "report: gold %d, civil %d, net %d, earned %d, stage %u, last need kind %d slot %d", player(p).money,
         civil_income(p), net_income(p), earned_income(p), unsigned{p.max_stage}, need < 0 ? -1 : need >> 8,
         need < 0 ? -1 : need & 0xFF);
-    const std::vector<std::int32_t> costs = running_costs(m_world, m_buildings, p.player);
+    const std::vector<std::int32_t>& costs = flows().costs;
     for (const CityPlan& r : p.plans) {
         const City* c = city(r.island, r.city);
         if (c == nullptr || c->owner != p.player) {

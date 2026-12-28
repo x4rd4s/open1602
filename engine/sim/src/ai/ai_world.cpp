@@ -189,8 +189,8 @@ std::uint32_t Engine::kontor_level(const City& c) const {
 std::uint32_t Engine::market_count(const City& c, bool kontors) const {
     std::uint32_t n = 0;
     const IslandMap& map = m_world.islands()[c.island].map;
-    for (const Production& pr : m_world.productions()) {
-        if (!pr.used || pr.island != c.island || !map.contains(pr.x, pr.y)) {
+    for (const Production& pr : productions_on(c.island)) {
+        if (!map.contains(pr.x, pr.y)) {
             continue;
         }
         const MapCell& cell = map.top(pr.x, pr.y);
@@ -209,8 +209,8 @@ std::uint32_t Engine::market_count(const City& c, bool kontors) const {
 std::uint32_t Engine::building_count(const City& c) const {
     std::uint32_t n = 0;
     const IslandMap& map = m_world.islands()[c.island].map;
-    for (const Production& pr : m_world.productions()) {
-        if (pr.used && pr.island == c.island && map.contains(pr.x, pr.y) && map.top(pr.x, pr.y).city == c.index) {
+    for (const Production& pr : productions_on(c.island)) {
+        if (map.contains(pr.x, pr.y) && map.top(pr.x, pr.y).city == c.index) {
             ++n;
         }
     }

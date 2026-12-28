@@ -724,11 +724,11 @@ void Engine::shed_producers(AiPlayer& p, City& c) {
     std::vector<std::pair<std::int32_t, std::int32_t>> shed;
     std::uint32_t selling = 0;  // kept only because their ware sold in the last hour
     std::uint32_t farms = 0;    // farms with fields, which only go off
-    for (const Production& pr : m_world.productions()) {
+    for (const Production& pr : productions_on(c.island)) {
         if (shed.size() >= kShedPerVisit) {
             break;
         }
-        if (!pr.used || pr.island != c.island || !map.contains(pr.x, pr.y)) {
+        if (!map.contains(pr.x, pr.y)) {
             continue;
         }
         const MapCell& cell = map.top(pr.x, pr.y);
@@ -845,9 +845,8 @@ void Engine::production_switches(AiPlayer& p, City& c) {
     if (rivals()) {
         feeds[m_buildings.food_ware()] = true;
         std::vector<const assets::BuildingType*> types;
-        for (const Production& pr : m_world.productions()) {
-            if (pr.used && pr.island == c.island && map.contains(pr.x, pr.y) && map.top(pr.x, pr.y).city == c.index &&
-                !map.top(pr.x, pr.y).empty()) {
+        for (const Production& pr : productions_on(c.island)) {
+            if (map.contains(pr.x, pr.y) && map.top(pr.x, pr.y).city == c.index && !map.top(pr.x, pr.y).empty()) {
                 if (const assets::BuildingType* b = m_buildings.by_sprite(map.top(pr.x, pr.y).sprite);
                     b != nullptr && b->raw_ware != 0) {
                     types.push_back(b);
@@ -864,9 +863,10 @@ void Engine::production_switches(AiPlayer& p, City& c) {
             }
         }
     }
-    for (std::size_t i = 0; i < m_world.productions().size(); ++i) {
-        const Production& pr = m_world.productions()[i];
-        if (!pr.used || pr.island != c.island || !map.contains(pr.x, pr.y)) {
+    for (const std::uint64_t slot : m_world.island_productions(c.island)) {
+        const auto index = static_cast<std::uint32_t>(slot);
+        const Production& pr = m_world.productions()[index];
+        if (!map.contains(pr.x, pr.y)) {
             continue;
         }
         const MapCell& cell = map.top(pr.x, pr.y);
@@ -878,7 +878,6 @@ void Engine::production_switches(AiPlayer& p, City& c) {
             b->prod_kind < prod::kWorkshop || b->prod_kind > prod::kFisher) {
             continue;
         }
-        const auto index = static_cast<std::uint32_t>(i);
         bool enabled = pr.enabled;
         // Open1602: what its cities go short of (critical_short) keeps running in debt; the ships
         // carry the stock to where it is missing.
@@ -1001,9 +1000,21 @@ void Engine::nothing_to_do(AiPlayer& p) {
     }
 }
 
+const Engine::Flows& Engine::flows() const {
+    if (!m_in_tick || !m_flows.valid) {
+        m_flows.costs = running_costs(m_world, m_buildings);
+        m_flows.upkeep.clear();
+        if (m_sim.figures() != nullptr) {
+            m_flows.upkeep = military_upkeep(m_world, *m_sim.figures());
+        }
+        m_flows.valid = true;
+    }
+    return m_flows;
+}
+
 std::int32_t Engine::civil_income(const AiPlayer& p) const {
     // Taxes less the running costs of all own cities, per minute.
-    const std::vector<std::int32_t> costs = running_costs(m_world, m_buildings, p.player);
+    const std::vector<std::int32_t>& costs = flows().costs;
     std::int32_t sum = 0;
     for (std::size_t i = 0; i < m_world.cities().size(); ++i) {
         const City& c = m_world.cities()[i];
@@ -1016,10 +1027,7 @@ std::int32_t Engine::civil_income(const AiPlayer& p) const {
 
 std::int32_t Engine::military_cost(const AiPlayer& p) const {
     // What its army costs a minute; nothing for the original's computers (pays_upkeep).
-    if (m_sim.figures() == nullptr) {
-        return 0;
-    }
-    const std::vector<std::uint32_t> upkeep = military_upkeep(m_world, *m_sim.figures());
+    const std::vector<std::uint32_t>& upkeep = flows().upkeep;
     return p.player < upkeep.size() ? static_cast<std::int32_t>(upkeep[p.player]) : 0;
 }
 
@@ -1067,7 +1075,7 @@ std::int32_t Engine::earned_income(const AiPlayer& p) const {
 
 bool Engine::incomes_ok(const AiPlayer& p, std::int32_t minimum) const {
     // Every inhabited city of the computer earns at least `minimum` per minute.
-    const std::vector<std::int32_t> costs = running_costs(m_world, m_buildings, p.player);
+    const std::vector<std::int32_t>& costs = flows().costs;
     for (std::size_t i = 0; i < m_world.cities().size(); ++i) {
         const City& c = m_world.cities()[i];
         if (c.owner == p.player && population(c) > 0 && tax_income(c, m_buildings) - costs[i] < minimum) {
@@ -2111,8 +2119,8 @@ std::uint32_t Engine::made_per_minute(const City& c, const assets::BuildingType&
     const IslandMap& map = island_of(c.island).map;
     std::uint64_t sum = 0;
     std::uint32_t n = 0;
-    for (const Production& pr : m_world.productions()) {
-        if (!pr.used || pr.island != c.island || !has_window(pr) || !map.contains(pr.x, pr.y)) {
+    for (const Production& pr : productions_on(c.island)) {
+        if (!has_window(pr) || !map.contains(pr.x, pr.y)) {
             continue;
         }
         const MapCell& cell = map.top(pr.x, pr.y);

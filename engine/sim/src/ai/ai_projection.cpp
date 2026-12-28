@@ -142,8 +142,8 @@ CityProjection Engine::project_city(const AiPlayer& p, const City& c, std::uint3
     }
     if (!extra.empty()) {
         const IslandMap& map = island_of(c.island).map;
-        for (const Production& pr : m_world.productions()) {  // ai-view: eigen: the own city's workshops
-            if (!pr.used || pr.island != c.island || !map.contains(pr.x, pr.y)) {
+        for (const Production& pr : productions_on(c.island)) {  // ai-view: eigen: the own city's workshops
+            if (!map.contains(pr.x, pr.y)) {
                 continue;
             }
             const MapCell& cell = map.top(pr.x, pr.y);

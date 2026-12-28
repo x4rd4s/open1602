@@ -180,3 +180,5 @@ kIgnoredTrust | engine/sim/src/ai/ai_strategy.cpp | derived from: less than kHel
 kMost | engine/sim/src/ai/ai_military.cpp | derived from: 2^64 over the 32 times a sum of storm_party stays below it, halved: no overflow
 58 | engine/sim/src/ai/ai_military.cpp | derived from: kMost
 24 | engine/sim/src/ai/ai_strategy.cpp | derived from: where a surprise attack's parameter holds its target's player (kMissionStage)
+kScanSteps | engine/sim/src/ai/ai_core.cpp | derived from: half a second of steps, odd because the root task often has every other step
+11 | engine/sim/src/ai/ai_core.cpp | derived from: kScanSteps

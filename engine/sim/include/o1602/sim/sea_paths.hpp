@@ -54,6 +54,8 @@ public:
     }
     [[nodiscard]] std::uint32_t width() const noexcept { return m_width; }
     [[nodiscard]] std::uint32_t height() const noexcept { return m_height; }
+    /// Grows whenever a tile becomes sailable or stops being so; at least 1 once built.
+    [[nodiscard]] std::uint64_t revision() const noexcept { return m_revision; }
 
     // ---- Coarse map: water regions of 16 x 16 tile blocks ----
 
@@ -88,7 +90,8 @@ public:
                                                                                          std::int32_t y);
 
 private:
-    void set_island_cells(const World& world, const assets::BuildingTable& buildings, std::uint16_t island,
+    /// Whether a tile changed.
+    bool set_island_cells(const World& world, const assets::BuildingTable& buildings, std::uint16_t island,
                           std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1);
     /// Labels the regions of the blocks bx0..bx1, by0..by1 (inclusive) and renumbers all regions.
     void label_blocks(std::uint32_t bx0, std::uint32_t by0, std::uint32_t bx1, std::uint32_t by1);
@@ -97,6 +100,7 @@ private:
 
     std::uint32_t m_width = 0;
     std::uint32_t m_height = 0;
+    std::uint64_t m_revision = 0;
     std::vector<std::uint8_t> m_cells;  ///< 1 = sailable
     std::uint32_t m_blocks_x = 0;
     std::uint32_t m_blocks_y = 0;

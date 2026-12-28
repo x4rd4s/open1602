@@ -586,9 +586,11 @@ bool Engine::rim_goal(const Ship& ship, std::uint16_t island, std::int64_t& best
     const auto h = static_cast<std::int32_t>(isl.map.height());
     bool found = false;
     for (std::int32_t y = y0; y < y0 + h; ++y) {
-        for (std::int32_t x = x0; x < x0 + w; ++x) {
-            if ((x != x0 && x != x0 + w - 1 && y != y0 && y != y0 + h - 1) || !sea.sailable(x, y)) {
-                continue;  // the rim of the rectangle, where the sea comes in
+        // Only the rim of the rectangle, where the sea comes in.
+        const bool whole_row = y == y0 || y == y0 + h - 1;
+        for (std::int32_t x = x0; x < x0 + w; x += whole_row ? 1 : std::max(w - 1, 1)) {
+            if (!sea.sailable(x, y)) {
+                continue;
             }
             const std::int64_t dx = x - static_cast<std::int64_t>(ship.x);
             const std::int64_t dy = y - static_cast<std::int64_t>(ship.y);
@@ -1099,10 +1101,11 @@ bool Engine::open_sea_ahead(std::uint16_t island, std::int32_t x, std::int32_t y
 const std::vector<std::uint8_t>& Engine::open_sea_joined(std::uint16_t island) const {
     // The water tiles of the island's rectangle a ship reaches from outside it, by tile index:
     // flooded over the sailable tiles from those along the rectangle's edge that border the water
-    // beyond it. Kept while the island's tiles stay the same.
-    const std::uint64_t revision = island_revision(island);
-    if (m_open_sea.island == island && m_open_sea.revision == revision && !m_open_sea.tiles.empty()) {
-        return m_open_sea.tiles;
+    // beyond it. Kept while the water stays the same.
+    OpenSea& kept = m_open_sea[island];
+    const std::uint64_t revision = m_sim.fleet().sea().revision();
+    if (kept.revision == revision) {
+        return kept.tiles;
     }
     const WorldIsland& isl = island_of(island);
     const SeaMap& sea = m_sim.fleet().sea();
@@ -1110,7 +1113,7 @@ const std::vector<std::uint8_t>& Engine::open_sea_joined(std::uint16_t island) c
     const auto h = static_cast<std::int32_t>(isl.map.height());
     const auto ox = static_cast<std::int32_t>(isl.x);
     const auto oy = static_cast<std::int32_t>(isl.y);
-    std::vector<std::uint8_t>& out = m_open_sea.tiles;
+    std::vector<std::uint8_t>& out = kept.tiles;
     out.assign(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0);
     const auto at = [w](std::int32_t x, std::int32_t y) {
         return static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
@@ -1143,8 +1146,7 @@ const std::vector<std::uint8_t>& Engine::open_sea_joined(std::uint16_t island) c
             }
         }
     }
-    m_open_sea.island = island;
-    m_open_sea.revision = revision;
+    kept.revision = revision;
     return out;
 }
 
@@ -1152,10 +1154,11 @@ const std::vector<std::uint8_t>& Engine::wide_sea_joined(std::uint16_t island) c
     // Open1602 (feedback 22): the water tiles of the island's rectangle a ship reaches from outside
     // it without passing a channel one tile wide, by tile index: flooded over squares of two by two
     // sailable tiles from those that reach beyond the rectangle; a tile of a square reached is
-    // reached. Kept while the island's tiles stay the same.
-    const std::uint64_t revision = island_revision(island);
-    if (m_wide_sea.island == island && m_wide_sea.revision == revision && !m_wide_sea.tiles.empty()) {
-        return m_wide_sea.tiles;
+    // reached. Kept while the water stays the same.
+    OpenSea& kept = m_wide_sea[island];
+    const std::uint64_t revision = m_sim.fleet().sea().revision();
+    if (kept.revision == revision) {
+        return kept.tiles;
     }
     const WorldIsland& isl = island_of(island);
     const SeaMap& sea = m_sim.fleet().sea();
@@ -1194,7 +1197,7 @@ const std::vector<std::uint8_t>& Engine::wide_sea_joined(std::uint16_t island) c
             }
         }
     }
-    std::vector<std::uint8_t>& out = m_wide_sea.tiles;
+    std::vector<std::uint8_t>& out = kept.tiles;
     out.assign(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0);
     for (std::int32_t y = 0; y < h; ++y) {
         for (std::int32_t x = 0; x < w; ++x) {
@@ -1205,8 +1208,7 @@ const std::vector<std::uint8_t>& Engine::wide_sea_joined(std::uint16_t island) c
             }
         }
     }
-    m_wide_sea.island = island;
-    m_wide_sea.revision = revision;
+    kept.revision = revision;
     return out;
 }
 
@@ -2047,7 +2049,7 @@ std::int64_t Engine::colony_deficit(const AiPlayer& p) const {
     // and five of them founded on a margin of 500 a minute took a computer into a debt of 79,000.
     // A young colony (young_colony) is left out: with its Kontor alone it cost little, and each
     // founding made the next one look cheaper.
-    const std::vector<std::int32_t> costs = running_costs(m_world, m_buildings, p.player);
+    const std::vector<std::int32_t>& costs = flows().costs;
     std::int64_t sum = 0;
     std::int64_t n = 0;
     for (std::size_t i = 0; i < m_world.cities().size(); ++i) {

@@ -1344,10 +1344,7 @@ void Engine::mine_roads(AiPlayer& p, const City& c) {
     if (!rivals()) {
         return;
     }
-    for (const Production& pr : m_world.productions()) {  // ai-view: eigen: the own city's mines and fishers
-        if (!pr.used || pr.island != c.island) {
-            continue;
-        }
+    for (const Production& pr : productions_on(c.island)) {  // ai-view: eigen: the own city's mines and fishers
         const auto at = building_at(m_world, m_buildings, pr.island, TilePos{pr.x, pr.y});
         if (!at || at->city != c.index || at->type == nullptr ||
             (at->type->prod_kind != prod::kMine && at->type->prod_kind != prod::kFisher)) {

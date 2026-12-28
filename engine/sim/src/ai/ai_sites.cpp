@@ -1417,17 +1417,15 @@ const Engine::CartReach& Engine::cart_reach(const AiPlayer& p) const {
     // its circle. Taken again when a tile of the island changed.
     const IslandMap& map = m_world.islands()[p.island].map;
     const std::uint64_t revisions = island_revision(p.island);
-    CartReach& r = m_cart_reach;
-    if (r.taken && r.island == p.island && r.city == p.city && r.revisions == revisions) {
+    CartReach& r = m_cart_reach[{p.island, p.city}];
+    if (r.taken && r.revisions == revisions) {
         return r;
     }
-    r.island = p.island;
-    r.city = p.city;
     r.revisions = revisions;
     r.taken = true;
     r.areas.clear();
-    for (const Production& pr : m_world.productions()) {
-        if (!pr.used || pr.island != p.island || !map.contains(pr.x, pr.y)) {
+    for (const Production& pr : productions_on(p.island)) {
+        if (!map.contains(pr.x, pr.y)) {
             continue;
         }
         const MapCell& cell = map.top(pr.x, pr.y);

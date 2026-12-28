@@ -74,8 +74,8 @@ std::vector<Catchment> Engine::own_circles(const AiPlayer& p,
                                            std::vector<std::uint32_t>* types) const {
     std::vector<Catchment> circles;
     const IslandMap& map = m_world.islands()[p.island].map;
-    for (const Production& pr : m_world.productions()) {
-        if (!pr.used || pr.island != p.island || !map.contains(pr.x, pr.y)) {
+    for (const Production& pr : productions_on(p.island)) {
+        if (!map.contains(pr.x, pr.y)) {
             continue;
         }
         const MapCell& cell = map.top(pr.x, pr.y);

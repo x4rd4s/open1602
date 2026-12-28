@@ -946,10 +946,12 @@ std::optional<std::size_t> Engine::supply_source(AiPlayer& p, std::uint16_t home
         std::optional<std::size_t> best;
         std::uint64_t best_cost = 0;
         std::uint16_t best_price = 1000;
+        // Open1602: nor from a port with a danger the ship does not outgun (sails_safe). Asked last: it
+        // looks at every ship.
+        const auto safe = [&](const City& c) { return ship == nullptr || sails_safe(p, *ship, city_point(c)); };
         for (std::size_t i = 0; i < cities.size(); ++i) {
             const City& c = cities[i];
-            // Open1602: nor from a port with a danger the ship does not outgun (sails_safe).
-            if (c.island == home_island || (ship != nullptr && !sails_safe(p, *ship, city_point(c)))) {
+            if (c.island == home_island) {
                 continue;
             }
             if (c.owner == p.player) {
@@ -958,7 +960,7 @@ std::optional<std::size_t> Engine::supply_source(AiPlayer& p, std::uint16_t home
                 // between two cities a minute apart, eight runs each way within two hours.
                 const bool takes = supply(c, w) <= demand(c, w) && supply(*home, w) > demand(*home, w);
                 if (!takes && std::ranges::count(routed_wares(p, 0, c), w) == 0 &&
-                    own_spare(c, w, reserve, is_home(p, c)) != 0) {
+                    own_spare(c, w, reserve, is_home(p, c)) != 0 && safe(c)) {
                     const std::uint32_t sec = sail_seconds(p, at, city_point(c));
                     if (!nearest || sec < nearest_s) {
                         nearest = i;
@@ -976,7 +978,7 @@ std::optional<std::size_t> Engine::supply_source(AiPlayer& p, std::uint16_t home
                 continue;
             }
             const City::Trade* t = c.trade_of(w);
-            if (t == nullptr || t->sell_price >= 1000 || partner_spare(p, c, w) == 0) {
+            if (t == nullptr || t->sell_price >= 1000 || partner_spare(p, c, w) == 0 || !safe(c)) {
                 continue;
             }
             const std::uint64_t cost = std::uint64_t{t->sell_price} * (600 + sail_seconds(p, at, city_point(c)));

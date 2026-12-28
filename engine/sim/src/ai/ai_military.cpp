@@ -728,8 +728,8 @@ bool Engine::guard_post(AiPlayer& p, City& c, CityPlan& r, std::int32_t& x, std:
     if (r.posts.empty() || stale) {
         r.posts.clear();
         const IslandMap& map = island_of(c.island).map;
-        for (const Production& pr : m_world.productions()) {
-            if (!pr.used || pr.island != c.island || !map.contains(pr.x, pr.y)) {
+        for (const Production& pr : productions_on(c.island)) {
+            if (!map.contains(pr.x, pr.y)) {
                 continue;
             }
             if (market_at(pr.x, pr.y) && r.posts.size() < max_posts) {
@@ -1845,8 +1845,8 @@ std::vector<std::pair<std::int32_t, std::int32_t>> Engine::way_to(const City& c,
     // a party walks or cuts its way along (way_in).
     std::vector<std::pair<std::int32_t, std::int32_t>> way;
     std::optional<std::pair<std::int32_t, std::int32_t>> goal;
-    for (const Production& pr : m_world.productions()) {
-        if (!goal && pr.used && pr.island == c.island) {
+    for (const Production& pr : productions_on(c.island)) {
+        if (!goal) {
             const Tile tt = tile(c.island, pr.x, pr.y);
             // Open1602 (feedback 16, K1): an improved computer's way leads to a market still
             // standing, not to one its soldiers destroyed.
@@ -1903,10 +1903,7 @@ std::vector<Engine::TowerCover> Engine::towers_over_way(const AiPlayer& p, const
         // (attack_orders), so a tower beside any of them shoots it too, not only one over the way
         // to the first market.
         const WorldIsland& isl = island_of(c.island);
-        for (const Production& pr : m_world.productions()) {
-            if (!pr.used || pr.island != c.island) {
-                continue;
-            }
+        for (const Production& pr : productions_on(c.island)) {
             const Tile tt = tile(c.island, pr.x, pr.y);
             if (tt.valid() && tt.city == c.index && (tt.prod == prod::kMarket || tt.prod == prod::kKontor) &&
                 !tt.type->destroyed) {
@@ -1919,10 +1916,7 @@ std::vector<Engine::TowerCover> Engine::towers_over_way(const AiPlayer& p, const
     // (tower_goals), so every tower of it lies in the way.
     bool towers_only = false;
     if (rivals()) {
-        bool standing = std::ranges::any_of(m_world.productions(), [&](const Production& pr) {
-            if (!pr.used || pr.island != c.island) {
-                return false;
-            }
+        bool standing = std::ranges::any_of(productions_on(c.island), [&](const Production& pr) {
             const Tile tt = tile(c.island, pr.x, pr.y);
             return tt.valid() && tt.city == c.index && tt.prod == prod::kMarket && !tt.type->destroyed;
         });
@@ -2500,10 +2494,14 @@ std::uint32_t Engine::danger_near(const AiPlayer& p, std::pair<std::int32_t, std
     std::uint32_t war_most = 0;
     std::uint32_t merchant_mounted = 0;
     std::uint32_t merchant_most = 0;
-    own_cannons(p.player, true, war_mounted, war_most);
-    own_cannons(p.player, false, merchant_mounted, merchant_most);
+    bool counted = false;
     std::uint32_t strength = 0;
     for (const Ship& o : m_world.ships()) {  // ai-view: gesehen: ships are drawn everywhere
+        const std::int32_t distance =
+            std::max(std::abs(std::int32_t{o.x} - at.first), std::abs(std::int32_t{o.y} - at.second));
+        if (!pirate_threat(false, distance)) {
+            continue;
+        }
         const assets::FigureType* type = armable(o);
         if (type == nullptr || o.owner == p.player || o.sinking || o.held) {
             continue;
@@ -2516,9 +2514,13 @@ std::uint32_t Engine::danger_near(const AiPlayer& p, std::pair<std::int32_t, std
         const auto nest = [&](const City& c) { return c.owner == o.owner && ship_at_city(o, c); };
         const auto& cities = m_world.cities();  // ai-view: gesehen: the nest beside a pirate in sight
         const bool at_nest = pirate && !ship_moving(o) && std::ranges::any_of(cities, nest);
-        if (!pirate_threat(at_nest,
-                           std::max(std::abs(std::int32_t{o.x} - at.first), std::abs(std::int32_t{o.y} - at.second)))) {
+        if (!pirate_threat(at_nest, distance)) {
             continue;
+        }
+        if (!counted) {
+            counted = true;
+            own_cannons(p.player, true, war_mounted, war_most);
+            own_cannons(p.player, false, merchant_mounted, merchant_most);
         }
         const bool war = warship(o.figure);
         const std::uint32_t cannons = sees_all() ? o.cannons
@@ -3802,8 +3804,8 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
                              m_world.behaviour(*owner) == FactionBehaviour::Settlers &&
                              (a.strategy.war_target == c.owner ? a.strategy.raid : !defending);
         const IslandMap& map = island_of(island).map;
-        for (const Production& pr : m_world.productions()) {
-            if (!pr.used || pr.island != island || !map.contains(pr.x, pr.y)) {
+        for (const Production& pr : productions_on(island)) {
+            if (!map.contains(pr.x, pr.y)) {
                 continue;
             }
             const Tile t = tile(island, pr.x, pr.y);
@@ -4129,8 +4131,8 @@ std::vector<std::pair<std::int32_t, std::int32_t>> Engine::attack_targets(const 
     // What a landing goes for: the markets, or the Kontor of a small city (by origin).
     std::vector<std::pair<std::int32_t, std::int32_t>> targets;
     const IslandMap& map = island_of(c.island).map;
-    for (const Production& pr : m_world.productions()) {
-        if (!pr.used || pr.island != c.island || !map.contains(pr.x, pr.y)) {
+    for (const Production& pr : productions_on(c.island)) {
+        if (!map.contains(pr.x, pr.y)) {
             continue;
         }
         const Tile tt = tile(c.island, pr.x, pr.y);

@@ -468,7 +468,7 @@ void Engine::restructure(AiPlayer& p) {
         }
         return false;
     };
-    const std::vector<std::int32_t> costs = running_costs(m_world, m_buildings, p.player);
+    const std::vector<std::int32_t>& costs = flows().costs;
     const std::int32_t enough = std::max(kRestructureSaving, deficit / 4);
     CityPlan* worst = nullptr;
     std::int32_t worst_net = 0;

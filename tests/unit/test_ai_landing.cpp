@@ -2589,9 +2589,7 @@ TEST_CASE("ai landing: surprise expedition against an active rival") {
         } else if (change == Change::Broke) {
             a.world.player(kComputer)->money = -1;
         } else if (change == Change::MarketLost) {
-            for (auto& pr : a.world.productions()) {
-                pr.used = !(pr.island == 1 && pr.x == 6 && pr.y == 6) && pr.used;
-            }
+            REQUIRE(a.world.remove_production(1, 6, 6).has_value());
         } else if (change == Change::Alliance) {
             using Order = sim::DiplomacyOrder;
             REQUIRE(s.execute(Order{kHuman, kComputer, Order::Kind::Alliance, sim::Treaty::Offered}).accepted);

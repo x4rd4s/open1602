@@ -18,6 +18,7 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -1603,12 +1604,18 @@ private:
     static constexpr std::uint8_t kCartInside = 1;
     static constexpr std::uint8_t kCartReached = 2;
     struct CartReach {
-        std::uint16_t island = 0;
-        std::uint8_t city = MapCell::kNoCity;
         std::uint64_t revisions = 0;  ///< island_revision() it was taken at
         bool taken = false;
         std::vector<CartArea> areas;
     };
+    /// The used productions of an island, in the order of World::productions.
+    [[nodiscard]] auto productions_on(std::uint16_t island) const {
+        return m_world.island_productions(island) |
+               std::views::transform(
+                   [&list = std::as_const(m_world).productions()](std::uint64_t slot) -> const Production& {
+                       return list[static_cast<std::uint32_t>(slot)];
+                   });
+    }
     [[nodiscard]] const CartReach& cart_reach(const AiPlayer& p) const;
     /// Whether the carriers of a shipyard `b` placed at (x, y) with `rotation` reach a market or
     /// the Kontor of p's city (Logistics::send_yard_carrier's search).
@@ -2254,6 +2261,15 @@ private:
         std::int64_t reliable = 0;
     };
     mutable std::vector<BudgetCache> m_budgets;
+    /// What every city's buildings and every player's army cost a minute (running_costs,
+    /// military_upkeep), summed once a step for all computers until a command changes something.
+    struct Flows {
+        bool valid = false;
+        std::vector<std::int32_t> costs;    ///< by city, as World::cities
+        std::vector<std::uint32_t> upkeep;  ///< by player
+    };
+    [[nodiscard]] const Flows& flows() const;
+    mutable Flows m_flows;
     /// free_land's count per island and city, by block of the map: the block's revision and the
     /// land its tiles take (revision 0: not counted yet; revisions start at 1).
     struct FreeLandBlock {
@@ -2261,8 +2277,8 @@ private:
         std::int64_t lost = 0;
     };
     mutable std::map<std::pair<std::uint16_t, std::uint8_t>, std::vector<FreeLandBlock>> m_free_land;
-    /// cart_reach() of the last city asked, and its finder.
-    mutable CartReach m_cart_reach;
+    /// cart_reach() by island and city, and its finder.
+    mutable std::map<std::pair<std::uint16_t, std::uint8_t>, CartReach> m_cart_reach;
     mutable PathFinder m_reach_finder;
     /// The step colony_plan last ran in, per player.
     std::vector<std::uint64_t> m_colony_plan_ms;
@@ -2319,15 +2335,16 @@ private:
     std::vector<CartLogged> m_cart_logged;
     /// Player and city whose sealed beaches were logged (only the log).
     mutable std::vector<std::pair<PlayerId, std::uint32_t>> m_sealed_logged;
-    /// open_sea_joined's last island.
+    /// The answers of open_sea_joined and wide_sea_joined for an island, at SeaMap::revision().
     struct OpenSea {
-        std::uint16_t island = 0;
         std::uint64_t revision = 0;
         std::vector<std::uint8_t> tiles;
     };
-    mutable OpenSea m_open_sea;
-    /// wide_sea_joined's last island.
-    mutable OpenSea m_wide_sea;
+    mutable std::map<std::uint16_t, OpenSea> m_open_sea;
+    mutable std::map<std::uint16_t, OpenSea> m_wide_sea;
+    /// Forgets what is kept of cities that are gone.
+    void drop_lost_cities();
+    std::size_t m_cities_kept = 0;  ///< the cities at the last drop_lost_cities
     /// need_public's last held line by island, city and slot: the gate and its ware (only the log).
     mutable std::map<std::tuple<std::uint16_t, std::uint8_t, std::uint8_t>, std::pair<const char*, unsigned>>
         m_held_logged;
