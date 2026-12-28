@@ -270,7 +270,8 @@ menu in `engine/app` (`multiplayer_menu.hpp`, `multiplayer.cpp`).
       relay knows whose connection it was.
     - *The relay restarts.* A host's ticket outlives the relay, so the room is there again with the same
       code. The others wait up to a minute for the relay (`server_lost_ms`), and a successor does not
-      take over meanwhile; the chat says every 10 s that the computer is still trying.
+      take over meanwhile; the chat says every 10 s that the computer is still trying. The host's game
+      stands still for as long (`HostSession::hold`), so that it does not play on alone.
     - *Addresses.* Players joined by code do not learn each other's addresses.
 
 ## Rationale

@@ -184,6 +184,7 @@ void MapViewer::watch_relay() {
     if (!m_relay_room || host_session() == nullptr || m_relay_gone) {
         return;
     }
+    host_session()->hold(!m_relay_room->open);
     const RelayFailure failure = m_relay_room->failure;
     if (m_relay_room->open && m_relay_open != true) {
         m_relay_open = true;
@@ -206,6 +207,7 @@ void MapViewer::watch_relay() {
         return;
     }
     m_relay_gone = true;
+    host_session()->hold(false);
     const std::string why = never_open ? mp_text(failure) : mp_text(MpText::RelayRoomGone);
     if (host_session()->started()) {
         session_line(why, never_open ? "the relay server did not open a room" : "the relay server forgot the room");

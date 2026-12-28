@@ -365,6 +365,12 @@ public:
     void start(sim::Simulation& simulation, const assets::BuildingTable& buildings);
     /// Stops waiting for the players still loading the game at the start: it runs now, they catch up.
     void start_now();
+    /// The server between the host and the others is away: as nobody else can play, the game stands
+    /// still while someone may come back, at most for SessionConfig::server_lost_ms.
+    void hold(bool on) noexcept {
+        m_hold = on;
+        m_hold_ms = on ? m_hold_ms : 0;
+    }
 
     /// Frames complete so far (all frames below this one).
     [[nodiscard]] std::uint64_t closed() const noexcept { return m_closed; }
@@ -552,6 +558,8 @@ private:
     std::vector<std::pair<Seat, std::uint32_t>> m_vacant;
     /// A person's slot left in the running game, and how much longer newcomers do not get it (MS-5).
     std::vector<std::pair<Seat, std::uint32_t>> m_reserved;
+    bool m_hold = false;  ///< hold()
+    std::uint32_t m_hold_ms = 0;
     std::uint64_t m_compared = 0;
     std::uint64_t m_matched = 0;
     std::vector<annokit::net::LinkId> m_roster_links;  ///< the link of each roster() entry (unused for the host's own)

@@ -3240,6 +3240,7 @@ struct RelayGame {
             if (relay) {
                 relay->update(now);
             }
+            dynamic_cast<net::HostSession&>(*host.session).hold(!host.room->open);
             for (Member* m : {&host, &anna, &bernd}) {
                 if (m->session && !m->dead) {
                     m->session->update(kStepMs);
@@ -3276,7 +3277,11 @@ TEST_CASE("net: a game goes on after the relay was away for longer than a host m
     const net::Seat anna = g.anna.client().local_seat();
     const std::string code = g.host.room->code;
     g.relay.reset();
-    g.run(30'000);
+    g.run(100);
+    const std::uint64_t frames = g.host.session->frames();
+    g.run(29'800);
+    CHECK(g.host.session->frames() == frames);  // it waits for the others
+    CHECK(g.host.session->waiting());
     CHECK(!g.anna.client().ended());
     CHECK(!g.bernd.client().ended());
     CHECK(g.anna.reconnecting == 3);  // told again and again
@@ -3312,7 +3317,10 @@ TEST_CASE("net: without the relay for a minute, a game goes its own ways") {
     RelayGame g;
     REQUIRE(g.anna.client().playing());
     g.relay.reset();
-    g.run(61'000);
+    g.run(59'000);
+    const std::uint64_t frames = g.host.session->frames();
+    g.run(2'500);
+    CHECK(g.host.session->frames() > frames);  // the host plays on alone
     CHECK(g.anna.client().ended());
     CHECK(g.anna.client().hosts_next());
     CHECK(g.bernd.client().ended());

@@ -440,6 +440,9 @@ void HostSession::update(std::uint32_t real_ms, const sim::Simulation::BeforeTic
         update_lead(real_ms);
         if (wait_for_start(real_ms)) {
             m_waiting = true;  // the first frame waits until every player has the game
+        } else if (m_hold && !m_reserved.empty() && m_hold_ms < m_config.server_lost_ms) {
+            m_hold_ms += real_ms;
+            m_waiting = true;
         } else {
             run(real_ms, before_tick);
         }
