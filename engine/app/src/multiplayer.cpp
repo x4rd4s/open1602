@@ -5,10 +5,10 @@
 #include <SDL3/SDL_clipboard.h>
 #include <algorithm>
 #include <cstdio>
-#include <ctime>
 #include <memory>
 #include <random>
 
+#include "local_time.hpp"
 #include "map_viewer.hpp"
 
 #include "annokit/core/file.hpp"
@@ -951,13 +951,7 @@ annokit::core::Status MapViewer::start_hosted_game() {
             o.custom = settings.world_settings();
         }
         std::random_device device;
-        const std::time_t now = std::time(nullptr);
-        if (const std::tm* t = std::localtime(&now)) {
-            o.game_id = sim::new_game_id(static_cast<std::uint32_t>(t->tm_year + 1900),
-                                         static_cast<std::uint32_t>(t->tm_mon + 1),
-                                         static_cast<std::uint32_t>(t->tm_mday), static_cast<std::uint32_t>(t->tm_hour),
-                                         static_cast<std::uint32_t>(t->tm_min), device());
-        }
+        o.game_id = new_game_id_now(device());
         std::vector<std::string> notes;
         auto installed = installed_mods();
         if (!installed) {

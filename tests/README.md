@@ -7,6 +7,7 @@ small framework of its own ([test_framework.hpp](test_framework.hpp)).
 - `unit/`: unit tests. They need no original game data and run everywhere, including CI.
 - `data/`: tests against the original game data and real savegames. Their names start with `data:`.
   They skip themselves when the data is missing.
+- `fuzz/`: fuzzers, built only on request, see [below](#fuzzing).
 - `sdl/`: tests of the window on `annokit::platform` and of `engine/render/sdl` (`o1602_sdl_tests`), see
   [below](#tests-of-the-sdl-layer).
 
@@ -62,7 +63,7 @@ ctest --preset debug -R tool:
 ## Coverage
 
 The `coverage` preset is a Debug build with `O1602_COVERAGE=ON` (gcov instrumentation, GCC or
-Clang). CI's coverage job builds it with GCC, runs `o1602_tests --no-data` and reports the lines and
+Clang). CI's coverage job builds it with GCC and with the game, runs `o1602_tests --no-data` and `o1602_sdl_tests`, and reports the lines and
 branches of `engine/` with [gcovr](https://gcovr.com); the summary is on the job's page, the HTML
 report in its `coverage` artifact. Locally:
 
@@ -71,6 +72,21 @@ cmake --preset coverage && cmake --build --preset coverage
 ./build/coverage/tests/o1602_tests --no-data
 mkdir -p coverage && gcovr --root . --object-directory build/coverage --filter 'engine/' --html-details coverage/index.html --print-summary
 ```
+
+## Fuzzing
+
+`fuzz/` has a [libFuzzer](https://llvm.org/docs/LibFuzzer.html) program for each kind of data that
+comes from outside: savegames, network messages, files of an installation or a package, scripts and
+the settings file. They need Clang. CI runs each for ten minutes a day and uploads what it finds.
+
+```sh
+cmake --preset asan -DO1602_BUILD_FUZZERS=ON -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+cmake --build --preset asan
+tests/fuzz/run.sh build/asan/tests/fuzz corpus 60           # all, 60 seconds each
+./build/asan/tests/fuzz/fuzz_save findings/save-crash-...   # one finding again
+```
+
+A finding gets a unit test with the smallest input that shows it.
 
 ## Tests of the SDL layer
 

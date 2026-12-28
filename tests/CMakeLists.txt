@@ -285,7 +285,7 @@ if(TARGET o1602-tool)
         ARGS aggressor "${_files}/world.gam")
     o1602_tool_test(aggressor-exists 1 STDERR "^error: [^\\n]*world.gam exists; pass --overwrite"
         ARGS aggressor "${_files}/haeuser.cod" "${_files}/world.gam")
-    o1602_tool_test(aggressor-unknown-option 2 STDERR "^usage:\\n"
+    o1602_tool_test(aggressor-unknown-option 2 STDERR "^error: aggressor has no option --plyer\\n$"
         ARGS aggressor "${_files}/world.gam" "${_files}/aggressor-out.o1602" --plyer 2)
     # Commands that need the installation say so.
     o1602_tool_test(new-world-without-data 1
@@ -338,6 +338,10 @@ if(TARGET o1602-tool)
         STDERR "^error: [^\\n]*does not look like an Anno 1602 installation \\(missing haeuser.cod\\)\\n$"
         ARGS scenario check "${_files}/world.gam")
     set_tests_properties(tool:scenario-check-without-data PROPERTIES ENVIRONMENT "ANNO1602_DIR=${_files}/no-installation")
+    # An option of another command, and one that is only the start of an option.
+    o1602_tool_test(foreign-option 2 STDERR "^error: state has no option --minutes\\n$"
+        ARGS state "${_files}/world.gam" --minutes 5)
+    o1602_tool_test(cut-option 2 STDERR "^error: bench has no option --reload\\n$" ARGS bench --reload 5)
     o1602_tool_test(bench-two-files 2 STDERR "^usage:\\n" ARGS bench a.gam b.gam)
     # Arguments: a number that is none, an option without its value, a flag before a file.
     o1602_tool_test(bad-number 2 STDERR "^error: --minutes: '6O' is not a whole number\\n$" ARGS bench --minutes 6O)
@@ -347,5 +351,5 @@ if(TARGET o1602-tool)
             ARGS new-world out.gam --world ${_pair})
     endforeach()
     o1602_tool_test(missing-value 2 STDERR "^error: --seed needs a value\\n$" ARGS new-world out.gam --seed)
-    o1602_tool_test(flag-before-file 0 STDOUT "\\n4 chunks\\n$" ARGS chunks --owners "${_files}/world.gam")
+    o1602_tool_test(flag-before-file 0 STDOUT "^player 0: " ARGS state --wares "${_files}/world.gam")
 endif()

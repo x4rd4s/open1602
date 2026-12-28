@@ -26,7 +26,9 @@
 // The commands live in formats.cpp, mods.cpp, savegames.cpp, render.cpp, scenario.cpp, templates.cpp,
 // video.cpp, windows.cpp and seasons.cpp (declared in tool.hpp).
 
+#include <algorithm>
 #include <cstdio>
+#include <iterator>
 #include <string>
 #include <string_view>
 
@@ -172,6 +174,49 @@ annokit::core::Result<assets::Palette> load_palette(const Args& args) {
     return assets::Palette::load(*path);
 }
 
+/// A command and the options it knows, each with a blank after it.
+struct Command {
+    std::string_view name;
+    int (*run)(const Args&);
+    std::string_view options;
+};
+constexpr Command kCommands[] = {
+    {"chunks", cmd_chunks, ""},
+    {"cod", cmd_cod, ""},
+    {"cod-dump", cmd_cod_dump, "--predefined --type "},
+    {"bsh-info", cmd_bsh_info, ""},
+    {"bsh-export", cmd_bsh_export, "--count --first --palette --sheet "},
+    {"islands", cmd_islands, ""},
+    {"template-stats", cmd_template_stats, "--count "},
+    {"savegames", cmd_savegames, ""},
+    {"export", cmd_export, "--via-own "},
+    {"set-rules", cmd_set_rules, "--mods --more-kontors "},
+    {"aggressor", cmd_aggressor, "--mods --overwrite --player "},
+    {"new-world", cmd_new_world,
+     "--gold-islands --island-coast --island-count --island-forest --island-gap --island-lakes --island-land "
+     "--island-max --island-min --island-mountains --island-outline --island-preset --island-shapes --island-sizes "
+     "--island-spread --island-veins --level --mods --players --seed --together --villages --volcano-islands "
+     "--without-original --world "},
+    {"bench", cmd_bench,
+     "--ai --ai-no-raw-colonies --ai-phase --army --computer-cities --human-seat --level --minutes --mods --out "
+     "--out-stages --per-player --period --players --reload-at --reload-every --reload-minutes --repeat --reveal "
+     "--reveal-resources --seed --victory-all --victory-computers --victory-islands --wall --world "},
+    {"scenario", cmd_scenario, "--author --language --name --original-limits --stars "},
+    {"smk", cmd_smk, "--every --png --wav "},
+    {"bk2", cmd_bk2, "--every --png --wav "},
+    {"webm", cmd_webm, "--every --png --wav "},
+    {"state", cmd_state,
+     "--buildings --city-metrics --mods --production --summary --town-instances --town-maps --towns --wares "},
+    {"render-island", cmd_render_island, "--anim --base --island --no-template --rotation --zoom "},
+    {"render-world", cmd_render_world,
+     "--banner --build --mods --original-data --original-flags --original-sheets --owners --reveal --rotation --season "
+     "--season-change --simulate --size --tile --time --walkers --zoom "},
+    {"window-sheet", cmd_window_sheet, ""},
+    {"season-sheet", cmd_season_sheet, "--nature --season --zoom "},
+    {"check-mod", cmd_check_mod, "--json "},
+    {"export-island", cmd_export_island, ""},
+};
+
 }  // namespace o1602::tool
 
 int main(int argc, char** argv) {
@@ -187,77 +232,16 @@ int main(int argc, char** argv) {
         }
         return 2;
     }
-    if (command == "chunks") {
-        return cmd_chunks(args);
+    const auto it = std::ranges::find(kCommands, command, &Command::name);
+    if (it == std::end(kCommands)) {
+        return usage();
     }
-    if (command == "cod") {
-        return cmd_cod(args);
+    // A mistyped option would otherwise do nothing, and the command something else than asked for.
+    for (const auto& [option, value] : args.options) {
+        if (it->options.find(std::string(option) + " ") == std::string_view::npos) {
+            std::fprintf(stderr, "error: %s has no option %s\n", argv[1], std::string(option).c_str());
+            return 2;
+        }
     }
-    if (command == "cod-dump") {
-        return cmd_cod_dump(args);
-    }
-    if (command == "bsh-info") {
-        return cmd_bsh_info(args);
-    }
-    if (command == "bsh-export") {
-        return cmd_bsh_export(args);
-    }
-    if (command == "render-island") {
-        return cmd_render_island(args);
-    }
-    if (command == "render-world") {
-        return cmd_render_world(args);
-    }
-    if (command == "season-sheet") {
-        return cmd_season_sheet(args);
-    }
-    if (command == "window-sheet") {
-        return cmd_window_sheet(args);
-    }
-    if (command == "savegames") {
-        return cmd_savegames(args);
-    }
-    if (command == "islands") {
-        return cmd_islands(args);
-    }
-    if (command == "smk") {
-        return cmd_smk(args);
-    }
-    if (command == "bk2") {
-        return cmd_bk2(args);
-    }
-    if (command == "webm") {
-        return cmd_webm(args);
-    }
-    if (command == "set-rules") {
-        return cmd_set_rules(args);
-    }
-    if (command == "aggressor") {
-        return cmd_aggressor(args);
-    }
-    if (command == "state") {
-        return cmd_state(args);
-    }
-    if (command == "new-world") {
-        return cmd_new_world(args);
-    }
-    if (command == "bench") {
-        return cmd_bench(args);
-    }
-    if (command == "template-stats") {
-        return cmd_template_stats(args);
-    }
-    if (command == "export") {
-        return cmd_export(args);
-    }
-    if (command == "scenario") {
-        return cmd_scenario(args);
-    }
-    if (command == "check-mod") {
-        return cmd_check_mod(args);
-    }
-    if (command == "export-island") {
-        return cmd_export_island(args);
-    }
-    return usage();
+    return it->run(args);
 }

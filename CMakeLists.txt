@@ -70,6 +70,14 @@ option(O1602_BUILD_TESTS  "Build unit tests"                         ON)
 option(O1602_BUILD_TOOLS  "Build command line tools (o1602-tool)"    ON)
 option(O1602_BUILD_GAME   "Build the game executable (needs SDL3)"   OFF)
 option(O1602_WARNINGS_AS_ERRORS "Treat compiler warnings as errors"  OFF)
+option(O1602_BUILD_FUZZERS "Build the fuzzers of tests/fuzz (Clang)" OFF)
+option(O1602_PRECOMPILE_HEADERS "Precompile the standard headers most sources include" OFF)
+if(O1602_BUILD_FUZZERS)
+    if(MSVC OR NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "O1602_BUILD_FUZZERS needs Clang: -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++")
+    endif()
+    add_compile_options(-fsanitize=fuzzer-no-link)  # annokit too: the fuzzers see which code they reach
+endif()
 
 # The programs a player starts (the game, o1602-tool and, on Windows, the DLLs they need) land in
 # one folder on every platform. The presets for playing (release, vcpkg) build the game and set it
@@ -116,6 +124,19 @@ endif()
 if(O1602_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
+endif()
+
+if(O1602_BUILD_FUZZERS)
+    add_subdirectory(tests/fuzz)
+endif()
+
+if(O1602_PRECOMPILE_HEADERS)
+    foreach(_target o1602_assets o1602_sim o1602_render o1602_ui o1602_menus o1602_tests open1602)
+        if(TARGET ${_target})
+            target_precompile_headers(${_target} PRIVATE <algorithm> <array> <cstdint> <filesystem> <functional> <map>
+                <memory> <optional> <span> <string> <string_view> <utility> <variant> <vector>)
+        endif()
+    endforeach()
 endif()
 
 # Says which programs this build makes, so a build without the game does not go unnoticed.

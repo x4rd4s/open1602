@@ -9,7 +9,6 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <ctime>
 #include <filesystem>
 #include <future>
 #include <limits>
@@ -28,6 +27,7 @@
 #include "diagnostics.hpp"
 #include "endless_setup.hpp"
 #include "fertility_view.hpp"
+#include "local_time.hpp"
 #include "mod_rules.hpp"
 #include "tile_status.hpp"
 
@@ -5248,13 +5248,7 @@ annokit::core::Status MapViewer::start_endless(std::uint8_t level, sim::BannerId
     // The world the islands' page showed, else a new one.
     const std::uint64_t seed = setup.world_seed != 0 ? setup.world_seed : (std::uint64_t{device()} << 32U) | device();
     endless_world(o, m_options.world, setup, seed);
-    const std::time_t now = std::time(nullptr);
-    if (const std::tm* t = std::localtime(&now)) {
-        o.game_id =
-            sim::new_game_id(static_cast<std::uint32_t>(t->tm_year + 1900), static_cast<std::uint32_t>(t->tm_mon + 1),
-                             static_cast<std::uint32_t>(t->tm_mday), static_cast<std::uint32_t>(t->tm_hour),
-                             static_cast<std::uint32_t>(t->tm_min), device());
-    }
+    o.game_id = new_game_id_now(device());
     std::vector<std::string> notes;
     auto mods = installed_mods();
     if (!mods) {
@@ -5629,10 +5623,9 @@ void MapViewer::map_picture_failed(const annokit::core::Error& error) {
 
 std::filesystem::path MapViewer::next_screenshot_path(const std::string& name) {
     const std::filesystem::path folder = data_folder() / "screenshots";
-    const std::time_t now = std::time(nullptr);
     char stamp[32] = "";
-    if (const std::tm* local = std::localtime(&now)) {
-        std::strftime(stamp, sizeof stamp, "-%Y%m%d-%H%M%S", local);
+    if (const auto local = local_time()) {
+        std::strftime(stamp, sizeof stamp, "-%Y%m%d-%H%M%S", &*local);
     }
     std::filesystem::path path = folder / (name + stamp + ".png");
     std::error_code ec;

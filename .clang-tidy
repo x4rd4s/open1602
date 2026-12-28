@@ -1,7 +1,7 @@
 # Static analysis for engine/ (the CI job "clang-tidy"). The excluded checks flag deliberate code:
 # fixed-point and pixel arithmetic (integer division, narrow loop counters, widening casts), the
-# original's byte-sized enums and record layouts, optionals checked by the line before, and
-# unchecked C library returns (fprintf and friends).
+# original's byte-sized enums and record layouts, equal branches with different reasons, optionals
+# checked in a way the check does not follow, and unchecked C library returns (fprintf and friends).
 Checks: >
   bugprone-*,
   -bugprone-easily-swappable-parameters,
@@ -9,15 +9,14 @@ Checks: >
   -bugprone-implicit-widening-of-multiplication-result,
   -bugprone-unchecked-optional-access,
   -bugprone-too-small-loop-variable,
+  -bugprone-branch-clone,
   -bugprone-misplaced-widening-cast,
   -bugprone-integer-division,
-  -bugprone-branch-clone,
   performance-*,
   -performance-enum-size,
   -performance-move-const-arg,
   -performance-inefficient-vector-operation,
   concurrency-*,
-  -concurrency-mt-unsafe,
   cert-err34-c,
   cert-err52-cpp,
   cert-err58-cpp,

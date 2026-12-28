@@ -17,7 +17,6 @@
 #include <charconv>
 #include <cstdio>
 #include <cstdlib>
-#include <ctime>
 #include <optional>
 #include <random>
 #include <string>
@@ -30,6 +29,7 @@
 #include "diagnostics.hpp"
 #include "game_folder.hpp"
 #include "game_folder_dialog.hpp"
+#include "local_time.hpp"
 #include "map_viewer.hpp"
 
 #include "annokit/core/file.hpp"
@@ -262,15 +262,7 @@ int run_program(int argc, char** argv) {
     if (command.new_game) {
         sim::NewGameOptions& new_game_options = *command.new_game;
         new_game_options.layout = command.layout.value_or(sim::layout_for_seed(options.world.seed));
-        const std::time_t now = std::time(nullptr);
-        const std::tm* local = std::localtime(&now);
-        new_game_options.game_id = local != nullptr
-                                       ? sim::new_game_id(static_cast<std::uint32_t>(local->tm_year + 1900),
-                                                          static_cast<std::uint32_t>(local->tm_mon + 1),
-                                                          static_cast<std::uint32_t>(local->tm_mday),
-                                                          static_cast<std::uint32_t>(local->tm_hour),
-                                                          static_cast<std::uint32_t>(local->tm_min), device())
-                                       : device();
+        new_game_options.game_id = app::new_game_id_now(device());
         new_game_options.world = options.world;
         if (const auto& custom = new_game_options.custom) {
             std::fprintf(stderr, "new endless game: own world %ux%u, %u players, level %u, seed %llu\n", custom->width,

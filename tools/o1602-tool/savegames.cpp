@@ -955,11 +955,7 @@ int cmd_set_rules(const Args& args) {
 }
 
 int cmd_aggressor(const Args& args) {
-    // Only its own options: a mistyped --player would otherwise make every computer an aggressor.
-    const bool known = std::ranges::all_of(args.options, [](const auto& o) {
-        return o.first == "--player" || o.first == "--overwrite" || o.first == "--mods";
-    });
-    if (!known || args.positional.empty() || args.positional.size() > 2 ||
+    if (args.positional.empty() || args.positional.size() > 2 ||
         (args.options.contains("--player") && !args.number("--player"))) {
         return usage();
     }
