@@ -2,8 +2,11 @@
 #include <algorithm>
 #include <chrono>
 #include <exception>
+#include <future>
+#include <iterator>
 #include <limits>
 #include <new>
+#include <optional>
 #include <random>
 #include <utility>
 
@@ -97,6 +100,12 @@ struct HostSession::Peer {
     bool start_wait = false;          ///< the game's first frame waits for it (SessionConfig::start_wait_ms)
     std::uint32_t start_idle_ms = 0;  ///< since its game last made progress, while the start waits for it
     std::deque<FrameHash> hashes;     ///< reported ahead of the host, not compared yet
+    /// While the packages it lacks are read (greet_waiting()): what it said, which they are and their
+    /// messages.
+    std::optional<Hello> waiting;
+    std::vector<assets::ContentPackage> packages;
+    std::vector<std::vector<std::uint8_t>> package_messages;
+    std::future<std::vector<std::vector<std::uint8_t>>> reading;
 };
 
 HostSession::HostSession(std::unique_ptr<annokit::net::Transport> transport, sim::Simulation& simulation,
@@ -392,6 +401,7 @@ void HostSession::update(std::uint32_t real_ms, const sim::Simulation::BeforeTic
                 break;
         }
     }
+    greet_waiting();
     if (m_chat_ms += real_ms; m_chat_ms >= 1000) {
         m_chat_ms = 0;
         for (const auto& p : m_peers) {
@@ -402,7 +412,7 @@ void HostSession::update(std::uint32_t real_ms, const sim::Simulation::BeforeTic
     }
     // A connection that never says who it is would hold one of the few connections for good.
     for (const auto& p : m_peers) {
-        if (p->gone || p->welcomed) {
+        if (p->gone || p->welcomed || p->waiting) {
             continue;
         }
         p->greeting_ms += real_ms;
@@ -480,7 +490,8 @@ void HostSession::receive(annokit::net::LinkId link, std::span<const std::uint8_
         drop(*peer, RefuseReason::Invalid);
         return;
     }
-    if (auto* hello_message = std::get_if<Hello>(&*message); hello_message != nullptr && !peer->welcomed) {
+    if (auto* hello_message = std::get_if<Hello>(&*message);
+        hello_message != nullptr && !peer->welcomed && !peer->waiting) {
         hello(*peer, *hello_message);
     } else if (!peer->welcomed) {
         drop(*peer, RefuseReason::Invalid);  // anything before Hello, or a message only the host sends
@@ -603,9 +614,18 @@ void HostSession::hello(Peer& peer, const Hello& m) {
         drop(peer, RefuseReason::Full);  // the roster would not decode any more (LC-1)
         return;
     }
-    if (!missing.empty() && !send_packages(peer, missing)) {  // only now: hundreds of MB, maybe
-        drop(peer, RefuseReason::Packages, std::move(missing));
+    if (!missing.empty() && peer.package_messages.empty()) {
+        // Only now: hundreds of megabytes, maybe. Read beside the game; then greet_waiting() goes on.
+        peer.waiting = m;
+        read_packages(peer, std::move(missing));
         return;
+    }
+    if (missing != peer.packages) {
+        drop(peer, RefuseReason::Packages, std::move(missing));  // another game was chosen meanwhile
+        return;
+    }
+    for (const std::vector<std::uint8_t>& message : peer.package_messages) {
+        send_bytes(peer.link, message);
     }
     peer.welcomed = true;
     peer.game_due = started();
@@ -1134,35 +1154,83 @@ std::uint64_t HostSession::share_bytes(std::span<const assets::ContentPackage> m
     return total <= m_config.max_share_bytes ? std::max<std::uint64_t>(total, 1) : 0;
 }
 
-bool HostSession::send_packages(Peer& peer, std::span<const assets::ContentPackage> missing) {
-    for (const assets::ContentPackage& p : missing) {
-        const auto shared =
-            std::find_if(m_shared.begin(), m_shared.end(), [&](const SharedPackage& s) { return s.package == p; });
-        auto files = assets::read_package_files(shared->folder);
-        if (!files || assets::package_hash(shared->folder) != p.hash) {
-            return false;  // changed since the game started
-        }
-        // The files in messages of at most kMaxPackageFilesBytes, in their order.
-        std::vector<PackageFiles> messages(1, PackageFiles{p, 0, 1, {}});
-        std::size_t bytes = 0;
-        for (assets::PackageFile& f : *files) {
-            if (f.bytes.size() > kMaxPackageFilesBytes) {
-                return false;
-            }
-            if ((bytes + f.bytes.size() > kMaxPackageFilesBytes || messages.back().files.size() == kMaxPackageFiles) &&
-                !messages.back().files.empty()) {
-                messages.push_back(PackageFiles{p, static_cast<std::uint32_t>(messages.size()), 1, {}});
-                bytes = 0;
-            }
-            bytes += f.bytes.size();
-            messages.back().files.push_back(std::move(f));
-        }
-        for (PackageFiles& message : messages) {
-            message.count = static_cast<std::uint32_t>(messages.size());
-            send(peer.link, message);
-        }
+namespace {
+
+/// The messages that carry the package's files; empty if they changed since the game started.
+std::vector<std::vector<std::uint8_t>> package_messages(const SharedPackage& shared) {
+    auto files = assets::read_package_files(shared.folder);
+    if (!files || assets::package_hash(*files) != shared.package.hash) {
+        return {};
     }
-    return true;
+    // The files in messages of at most kMaxPackageFilesBytes, in their order.
+    std::vector<PackageFiles> messages(1, PackageFiles{shared.package, 0, 1, {}});
+    std::size_t bytes = 0;
+    for (assets::PackageFile& f : *files) {
+        if (f.bytes.size() > kMaxPackageFilesBytes) {
+            return {};
+        }
+        if ((bytes + f.bytes.size() > kMaxPackageFilesBytes || messages.back().files.size() == kMaxPackageFiles) &&
+            !messages.back().files.empty()) {
+            messages.push_back(PackageFiles{shared.package, static_cast<std::uint32_t>(messages.size()), 1, {}});
+            bytes = 0;
+        }
+        bytes += f.bytes.size();
+        messages.back().files.push_back(std::move(f));
+    }
+    std::vector<std::vector<std::uint8_t>> encoded;
+    for (PackageFiles& message : messages) {
+        message.count = static_cast<std::uint32_t>(messages.size());
+        encoded.push_back(encode(message));
+        message.files = {};  // hundreds of megabytes, maybe: not twice
+    }
+    return encoded;
+}
+
+}  // namespace
+
+void HostSession::read_packages(Peer& peer, std::vector<assets::ContentPackage> missing) {
+    std::vector<SharedPackage> shared;
+    for (const assets::ContentPackage& p : missing) {  // share_bytes() found every one
+        shared.push_back(
+            *std::find_if(m_shared.begin(), m_shared.end(), [&](const SharedPackage& s) { return s.package == p; }));
+    }
+    peer.packages = std::move(missing);
+    try {
+        peer.reading = std::async(std::launch::async, [shared = std::move(shared)] {
+            std::vector<std::vector<std::uint8_t>> all;
+            for (const SharedPackage& s : shared) {
+                auto messages = package_messages(s);
+                if (messages.empty()) {
+                    return std::vector<std::vector<std::uint8_t>>{};
+                }
+                std::move(messages.begin(), messages.end(), std::back_inserter(all));
+            }
+            return all;
+        });
+    } catch (const std::exception&) {  // no thread
+        drop(peer, RefuseReason::Packages, peer.packages);
+    }
+}
+
+void HostSession::greet_waiting() {
+    for (std::size_t i = 0; i < m_peers.size(); ++i) {
+        Peer& p = *m_peers[i];
+        if (p.gone || !p.reading.valid() || p.reading.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+            continue;
+        }
+        try {
+            p.package_messages = p.reading.get();
+        } catch (const std::exception&) {  // no memory
+            p.package_messages.clear();
+        }
+        const std::optional<Hello> waited = std::exchange(p.waiting, std::nullopt);
+        if (p.package_messages.empty()) {
+            drop(p, RefuseReason::Packages, p.packages);
+        } else {
+            hello(p, *waited);  // asked again: its slot may be gone meanwhile
+        }
+        p.package_messages = {};
+    }
 }
 
 void HostSession::drop(Peer& peer, std::optional<RefuseReason> tell, std::vector<assets::ContentPackage> packages,

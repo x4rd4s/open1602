@@ -445,7 +445,9 @@ private:
     /// The bytes of `missing` if this host sends them all (share_packages), else 0.
     [[nodiscard]] std::uint64_t share_bytes(std::span<const assets::ContentPackage> missing) const;
     /// Sends the computer the files of `missing` (PackageFiles); false if one could not be read.
-    bool send_packages(Peer& peer, std::span<const assets::ContentPackage> missing);
+    void read_packages(Peer& peer, std::vector<assets::ContentPackage> missing);
+    /// Takes in who waited for their packages to be read from the disk.
+    void greet_waiting();
     void refresh_roster();
     void init_lobby();
     /// The token of a slot (made when it is first needed).

@@ -127,17 +127,6 @@ std::string same_name(std::span<const PackageFile> files) {
     return twice != names.end() ? *twice : std::string();
 }
 
-/// What package_hash gives for these files, ordered by their paths.
-std::uint64_t files_hash(std::span<const PackageFile> files) {
-    std::uint64_t h = hash_number(files.size(), 0);
-    for (const PackageFile& f : files) {
-        h = hash_text(f.path, h);
-        h = hash_number(f.bytes.size(), h);
-        h = annokit::core::xxh64(f.bytes, h);
-    }
-    return h;
-}
-
 /// Whether `name` is that of an unpacked archive or a received package: <id>-<16 hex digits>.
 bool is_hashed_name(std::string_view name) noexcept {
     const std::size_t dash = name.rfind('-');
@@ -245,7 +234,7 @@ annokit::core::Status unpack_package(ModPackage& package, const std::filesystem:
     if (twice != files.end()) {
         return fail(twice->path + " is in the archive twice");
     }
-    const ContentPackage content{package.id, {}, files_hash(files)};
+    const ContentPackage content{package.id, {}, package_hash(files)};
     const std::filesystem::path folder = cached_package_folder(unpacked, content);
     std::error_code ec;
     if (!std::filesystem::is_directory(folder, ec) || package_hash(folder) != content.hash) {
@@ -424,6 +413,16 @@ annokit::core::Status read_manifest(ModPackage& package, std::string_view utf8, 
     }
     package = std::move(read);
     return annokit::core::Ok{};
+}
+
+std::uint64_t package_hash(std::span<const PackageFile> files) {
+    std::uint64_t h = hash_number(files.size(), 0);
+    for (const PackageFile& f : files) {
+        h = hash_text(f.path, h);
+        h = hash_number(f.bytes.size(), h);
+        h = annokit::core::xxh64(f.bytes, h);
+    }
+    return h;
 }
 
 std::uint64_t package_hash(const std::filesystem::path& folder) {

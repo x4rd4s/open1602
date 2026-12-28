@@ -267,6 +267,7 @@ void ClientSession::receive(std::span<const std::uint8_t> bytes) {
             return;
         }
         m_part_total = part->total;
+        m_part.reserve(m_part_total);  // grown step by step it would be there twice
         m_part.insert(m_part.end(), part->bytes.begin(), part->bytes.end());
         if (m_part.size() == m_part_total) {
             std::vector<std::uint8_t> whole = std::move(m_part);

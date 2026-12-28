@@ -201,6 +201,8 @@ inline constexpr std::size_t kMaxPackagePathLength = 255;
 /// kMaxPackagePathLength bytes. A path from another computer is written only when it is.
 [[nodiscard]] bool safe_package_path(std::string_view path) noexcept;
 
+/// package_hash of the folder these files, ordered by their paths, are all of.
+[[nodiscard]] std::uint64_t package_hash(std::span<const PackageFile> files);
 /// The bytes of every file of a package's folder (as package_hash counts them, in its order).
 [[nodiscard]] annokit::core::Result<std::vector<PackageFile>> read_package_files(const std::filesystem::path& folder);
 /// The bytes of every file of a package's folder together.

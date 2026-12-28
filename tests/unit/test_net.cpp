@@ -1262,7 +1262,11 @@ TEST_CASE("net: the host sends the packages a computer lacks once it asks for th
         return stored.ok();
     });
     Computer unasked(network, "Unasked", 0, kContent, {}, {}, {}, true);  // nowhere to keep them
-    run_for(network, host, {&asks, &fetches, &unasked}, 1000);
+    // The host reads the files beside the game: in real time, not the network's.
+    for (int i = 0; i < 1000 && !(fetches.session->playing() && unasked.session->ended()); ++i) {
+        run_for(network, host, {&asks, &fetches, &unasked}, 100);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
 
     REQUIRE(!asks.events.empty());
     CHECK(asks.events.back().refused == net::RefuseReason::Packages);
