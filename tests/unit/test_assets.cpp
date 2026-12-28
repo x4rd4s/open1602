@@ -237,7 +237,7 @@ TEST_CASE("sprite sheet: one sprite of a file without the rest of it") {
     }
     std::vector<std::uint8_t> file;
     put_chunk(file, "BSH", payload);
-    const auto path = std::filesystem::temp_directory_path() / "o1602_one_sprite.bsh";
+    const auto path = test::temp_path("o1602_one_sprite.bsh");
     const auto write = [&] { REQUIRE(annokit::core::write_file(path, file).ok()); };
     write();
     const auto sheet = assets::SpriteSheet::load_sprite(path, 1);
