@@ -462,7 +462,10 @@ MapViewer::~MapViewer() {
 void MapViewer::quit() {
     const bool changed =
         (m_editor && m_editor->document.modified()) || (m_test_play && m_test_play->editor.document.modified());
-    if (changed && m_hud && !m_hud->asking()) {
+    if (changed && m_hud) {
+        if (m_hud->asking()) {
+            return;  // the open question comes first: the changes are never dropped unasked
+        }
         // The editor's changes are not kept anywhere else: ask first.
         EditorRequest request{EditorRequest::Kind::Close};
         request.name = "quit";

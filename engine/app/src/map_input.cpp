@@ -608,6 +608,13 @@ void MapInput::handle_key(int key, int scancode, std::uint16_t mod, std::optiona
         m_hud->close_help();
         return;
     }
+    if (m_hud && m_hud->asking()) {
+        // The key for quitting works while a question is open, whatever it asks.
+        if (const auto b = pressed(ui::KeyContext::General); b && b->action == ui::KeyAction::Quit) {
+            run_action(*b);
+            return;
+        }
+    }
     if (m_hud && m_hud->choosing()) {
         // A choice: the keys 1 to 9 take that option, Enter the first, Escape its own.
         std::optional<int> index;

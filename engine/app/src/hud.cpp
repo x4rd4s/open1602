@@ -1365,6 +1365,8 @@ constexpr std::int32_t kQuestionButtonW = 320;
 constexpr std::int32_t kQuestionButtonH = 44;
 constexpr std::int32_t kQuestionGap = 8;
 constexpr std::int32_t kQuestionSwatch = 28;
+/// The room of a banner's colour at the left end of a button; as much stays free at its right end.
+constexpr std::int32_t kQuestionSwatchRoom = kQuestionGap + 2 + kQuestionSwatch;
 constexpr std::int32_t kQuestionMargin = 24;
 constexpr std::int32_t kQuestionTextTop = 23;  ///< the heading's first line
 constexpr std::int32_t kQuestionBodyGap = 9;   ///< between the heading and the text below it
@@ -1407,12 +1409,20 @@ ui::Rect Hud::layout_question() {
     const auto rows = n == 0 ? 1
                              : static_cast<std::int32_t>((n + static_cast<std::size_t>(columns) - 1) /
                                                          static_cast<std::size_t>(columns));
-    const std::int32_t cell = kQuestionSwatch + kQuestionGap + kQuestionButtonW;
-    const std::int32_t row_width = columns * cell + (columns - 1) * 2 * kQuestionGap;
+    const std::int32_t widest = std::min(kQuestionMaxW, static_cast<std::int32_t>(v.w / s));
+    // The buttons get wider for a long text (a player's name) as far as the window can.
+    const std::int32_t gaps = (columns - 1) * 2 * kQuestionGap;
+    std::int32_t option_needs = 0;
+    for (const ChoiceOption& option : m_choices) {
+        option_needs =
+            std::max(option_needs, unwrapped_width(font, option.text) + (option.banner ? 2 * kQuestionSwatchRoom : 0));
+    }
+    const std::int32_t cell = std::max(kQuestionSwatch + kQuestionGap + kQuestionButtonW,
+                                       std::min(option_needs, (widest - 2 * kQuestionMargin - gaps) / columns));
+    const std::int32_t row_width = columns * cell + gaps;
     // A little wider for a long line, never wider than the screen; the buttons always fit.
     const std::int32_t text_needs =
         std::max(unwrapped_width(font, heading), body.empty() ? 0 : unwrapped_width(font, body));
-    const std::int32_t widest = std::min(kQuestionMaxW, static_cast<std::int32_t>(v.w / s));
     const std::int32_t width =
         std::max({kQuestionMinW, row_width + 2 * kQuestionMargin, std::min(text_needs + 2 * kQuestionMargin, widest)});
     const std::int32_t text_w = width - 2 * kQuestionMargin;
@@ -1446,9 +1456,13 @@ ui::Rect Hud::layout_question() {
         const std::int32_t y = top + row * (kQuestionButtonH + kQuestionGap);
         // Enter takes the first option: it is highlighted. The banner's colour is a field at the
         // left end of the button, so that a click on it chooses the option too.
+        const auto& banner = m_choices[i].banner;
         f.button(kQuestionOption + static_cast<ui::Form::Id>(i), ui::Rect{x, y, cell, kQuestionButtonH},
-                 m_choices[i].text, true, i == 0);
-        if (const auto& banner = m_choices[i].banner) {
+                 banner ? std::string{} : m_choices[i].text, true, i == 0);
+        if (banner) {
+            // The text beside the colour, cut before it would reach it.
+            f.label(ui::Rect{x + kQuestionSwatchRoom, y, cell - 2 * kQuestionSwatchRoom, kQuestionButtonH},
+                    m_choices[i].text, ui::Align::Centre, i == 0 ? ui::Form::Tone::Heading : ui::Form::Tone::Normal);
             const std::int32_t colour =
                 *banner < m_banner_palette.size() ? m_banner_palette[*banner] : m_other_banner_palette;
             f.swatch(ui::Rect{x + kQuestionGap + 2, y + 10, kQuestionSwatch, kQuestionButtonH - 20}, colour);
