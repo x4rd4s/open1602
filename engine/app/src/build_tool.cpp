@@ -532,7 +532,7 @@ BuildTool::Layout BuildTool::copy_layout(const sim::World& world, sim::PlayerId 
         int group = 0;  // 0 roads and walls, 1 fields and trees, 2 buildings
     };
     std::vector<Found> found;
-    std::vector<sim::TilePos> seen;
+    std::vector<bool> seen(std::size_t{map.width()} * map.height());  // by origin
     for (std::int32_t y = y0; y <= y1; ++y) {
         for (std::int32_t x = x0; x <= x1; ++x) {
             const auto at = sim::building_at(world, *m_buildings, spot.island, {x, y});
@@ -541,10 +541,12 @@ BuildTool::Layout BuildTool::copy_layout(const sim::World& world, sim::PlayerId 
             }
             // A big building is met on each of its tiles: once is enough.
             if (at->width * at->height > 1) {
-                if (std::find(seen.begin(), seen.end(), at->origin) != seen.end()) {
+                const std::size_t origin =
+                    static_cast<std::size_t>(at->origin.y) * map.width() + static_cast<std::size_t>(at->origin.x);
+                if (seen[origin]) {
                     continue;
                 }
-                seen.push_back(at->origin);
+                seen[origin] = true;
             }
             const sim::MapCell& cell =
                 map.top(static_cast<std::uint32_t>(at->origin.x), static_cast<std::uint32_t>(at->origin.y));

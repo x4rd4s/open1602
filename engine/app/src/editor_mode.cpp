@@ -8,6 +8,8 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <future>
+#include <limits>
 #include <memory>
 #include <random>
 #include <tuple>
@@ -312,7 +314,8 @@ annokit::core::Status MapViewer::enter_editor(sim::World world, const std::files
         }
         return annokit::core::make_error(annokit::core::ErrorCode::PlatformError, "not enough memory for the map");
     }
-    finish_autosave();  // the old game's, before its world goes
+    finish_save();  // the old game's, before its world goes
+    finish_editor_recovery(true);
     // The old document edits the old world: it goes first, and an editor waiting for its test game.
     m_editor.reset();
     m_test_play.reset();
@@ -613,7 +616,27 @@ std::filesystem::path MapViewer::editor_recovery_file() {
     return data_folder() / "editor-recovery.o1602";
 }
 
+void MapViewer::finish_editor_recovery(bool wait) {
+    if (!m_editor_recovery_job.valid() ||
+        (!wait && m_editor_recovery_job.wait_for(std::chrono::seconds(0)) != std::future_status::ready)) {
+        return;
+    }
+    std::string error;
+    try {
+        if (const auto written = m_editor_recovery_job.get(); !written) {
+            error = written.error().message;
+        }
+    } catch (const std::exception& e) {
+        error = e.what();
+    }
+    if (!error.empty()) {
+        std::fprintf(stderr, "editor: no recovery: %s\n", error.c_str());
+        m_editor_recovery_state = std::numeric_limits<std::uint64_t>::max();  // tried again in a minute
+    }
+}
+
 void MapViewer::drop_editor_recovery() {
+    finish_editor_recovery(true);  // else it lands after the removal
     std::error_code ec;
     const std::filesystem::path file = editor_recovery_file();
     if (std::filesystem::remove(file, ec)) {
@@ -624,6 +647,7 @@ void MapViewer::drop_editor_recovery() {
 }
 
 void MapViewer::editor_keep_recovery(bool now_or_never) {
+    finish_editor_recovery(now_or_never);
     const editor::Document& doc = m_editor->document;
     if (!doc.modified()) {
         if (m_editor_recovery_written) {
@@ -636,7 +660,7 @@ void MapViewer::editor_keep_recovery(bool now_or_never) {
         return;
     }
     const std::uint64_t now = annokit::platform::real_ticks_ms();
-    if (m_editor->stroke || m_editor->preview_plan) {
+    if (m_editor_recovery_job.valid() || m_editor->stroke || m_editor->preview_plan) {
         return;  // not while a stroke is drawn or the map shows a roll of the dice
     }
     if (!now_or_never) {
@@ -650,24 +674,39 @@ void MapViewer::editor_keep_recovery(bool now_or_never) {
     }
     m_editor_recovery_ms = now;
     m_editor_recovery_state = doc.history().state();
-    auto bytes = sim::write_game(m_state->world, m_buildings);
-    if (!bytes) {
-        std::fprintf(stderr, "editor: no recovery: %s\n", bytes.error().message.c_str());
-        return;
-    }
-    const std::filesystem::path file = editor_recovery_file();
-    std::error_code ec;
-    std::filesystem::create_directories(file.parent_path(), ec);
     // The file it came from: a savegame's, so that it is recovered as that savegame.
     const std::filesystem::path from = m_editor->slot ? slot_file(save_folder(), *m_editor->slot) : m_editor->file;
-    const std::string note = annokit::core::path_to_utf8(from) + "\n" + m_editor->source_name + "\n";
-    const auto* data = reinterpret_cast<const std::uint8_t*>(note.data());
-    if (auto written = annokit::core::write_file_atomic(file, *bytes); !written) {
-        std::fprintf(stderr, "editor: no recovery: %s\n", written.error().message.c_str());
+    std::string note = annokit::core::path_to_utf8(from) + "\n" + m_editor->source_name + "\n";
+    try {
+        // In the frame only the map as it is now; packing and writing it on a thread of their own.
+        auto sections = sim::encode_game(m_state->world, m_buildings);
+        if (!sections) {
+            std::fprintf(stderr, "editor: no recovery: %s\n", sections.error().message.c_str());
+            return;
+        }
+        m_editor_recovery_job =
+            std::async(std::launch::async,
+                       [file = editor_recovery_file(), bytes = std::move(sections).value(),
+                        note = std::move(note)]() -> annokit::core::Status {
+                           const auto packed = sim::pack_game(bytes, sim::SaveOptions{.compress = true, .fast = true});
+                           if (!packed) {
+                               return packed.error();
+                           }
+                           std::error_code ec;
+                           std::filesystem::create_directories(file.parent_path(), ec);
+                           if (auto written = annokit::core::write_file_atomic(file, *packed); !written) {
+                               return written;
+                           }
+                           const auto* data = reinterpret_cast<const std::uint8_t*>(note.data());
+                           return annokit::core::write_file_atomic(recovery_note(file),
+                                                                   std::span<const std::uint8_t>(data, note.size()));
+                       });
+    } catch (const std::exception& e) {  // no memory or no thread
+        std::fprintf(stderr, "editor: no recovery: %s\n", e.what());
         return;
     }
-    (void)annokit::core::write_file_atomic(recovery_note(file), std::span<const std::uint8_t>(data, note.size()));
     m_editor_recovery_written = true;
+    finish_editor_recovery(now_or_never);
 }
 
 void MapViewer::editor_offer_recovery() {
@@ -793,7 +832,7 @@ void MapViewer::editor_end_test_play() {
     }
     TestPlay parked = std::move(*m_test_play);
     m_test_play.reset();
-    finish_autosave();
+    finish_save();
     // A game played since the test game may have had other packages than the editor's world.
     SharedMods mods;
     if (auto of_editor = mods_for(parked.packages)) {

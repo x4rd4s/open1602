@@ -143,12 +143,24 @@ std::int32_t GoodsWindow::ware_icon(const sim::World& world, std::uint8_t ware) 
 }
 
 void GoodsWindow::wheel(std::int32_t notches) noexcept {
+    m_shown.reset();
     if (m_detail) {
         return;
     }
     const std::size_t last = m_row_count > m_visible_rows ? m_row_count - m_visible_rows : 0;
     const auto step = static_cast<std::size_t>(std::abs(notches)) * 3;
     m_scroll = notches > 0 ? (m_scroll > step ? m_scroll - step : 0) : std::min(last, m_scroll + step);
+}
+
+const std::vector<ui::DrawItem>& GoodsWindow::shown(const sim::World& world, const assets::BuildingTable& buildings,
+                                                    const assets::FigureTable& figures, sim::PlayerId player,
+                                                    const std::array<const ui::Font*, ui::kFontSlots>& fonts,
+                                                    std::uint64_t now_ms) {
+    if (!m_shown || m_shown->player != player || m_shown->fonts != fonts || m_shown->scale != scale() ||
+        now_ms - m_shown->at_ms >= kRefreshMs) {
+        m_shown = Shown{draw(world, buildings, figures, player, fonts), player, fonts, scale(), now_ms};
+    }
+    return m_shown->items;
 }
 
 std::vector<ui::DrawItem> GoodsWindow::draw(const sim::World& world, const assets::BuildingTable& buildings,
@@ -671,6 +683,7 @@ bool GoodsWindow::on_back_arrow(ui::Form::Id id, std::int32_t x) const {
 }
 
 void GoodsWindow::step_island(bool forward) noexcept {
+    m_shown.reset();
     const std::size_t count = m_islands.size() + 1;
     std::size_t at = 0;
     if (m_island) {
@@ -682,6 +695,7 @@ void GoodsWindow::step_island(bool forward) noexcept {
 }
 
 GoodsWindow::Result GoodsWindow::mouse(std::int32_t x, std::int32_t y, bool down, ui::MouseButton button) {
+    m_shown.reset();
     const auto id = m_form.mouse(x, y, down, button);
     if (!id) {
         return Result::None;

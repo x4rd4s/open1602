@@ -166,6 +166,23 @@ TEST_CASE("goods window: only the player's own cities, all islands or one") {
     CHECK(shows(w, kRow + kFood));
 }
 
+TEST_CASE("goods window: what is shown follows the game a few times a second, and input at once") {
+    sim::World world = make_world();
+    city(world, 0, 0).goods[kWood] = 10 * kTon;
+    GoodsWindow w(app::GoodsStyle{}, names(25), 192);
+    w.open();
+    const auto shown = [&](std::uint64_t now) {
+        return w.shown(world, assets::BuildingTable{}, kFigures, 0, kNoFonts, now);
+    };
+    CHECK(draws_text(shown(1000), tons(10)));
+    city(world, 0, 0).goods[kWood] = 12 * kTon;
+    CHECK(draws_text(shown(1000 + GoodsWindow::kRefreshMs - 1), tons(10)));
+    CHECK(draws_text(shown(1000 + GoodsWindow::kRefreshMs), tons(12)));
+    city(world, 0, 0).goods[kWood] = 13 * kTon;
+    w.wheel(1);
+    CHECK(draws_text(shown(1000 + GoodsWindow::kRefreshMs), tons(13)));
+}
+
 TEST_CASE("goods window: the arrows beside the island go forward and back") {
     const sim::World world = make_world();
     for (const double scale : {1.0, 2.0}) {

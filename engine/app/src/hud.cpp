@@ -2231,8 +2231,9 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
     if (m_help) {
         // Over everything: only its tabs are the D-pad's targets.
         ui::begin_pointer_targets(x, y);
+        const ui::Rect box = help_box();
         for (std::size_t p = 0; p < kKeyHelpPages; ++p) {
-            ui::add_pointer_tab(x, y, help_tab(help_box(), p), p == m_help_page);
+            ui::add_pointer_tab(x, y, help_tab(box, p), p == m_help_page);
         }
         // The key overview takes the click: on a tab it turns to that page, outside the window it
         // closes, elsewhere in it nothing happens (a click just beside a tab must not close it).
@@ -2240,7 +2241,6 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
             m_modal_press = ModalPress::Elsewhere;
         } else if (m_modal_press != ModalPress::None) {
             m_modal_press = ModalPress::None;
-            const ui::Rect box = help_box();
             for (std::size_t p = 0; p < kKeyHelpPages; ++p) {
                 if (help_tab(box, p).contains(x, y)) {
                     m_help_page = p;
@@ -3022,7 +3022,8 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
         const ui::Rect r = goods_rect();
         // A shadow at the lower right, the parchment, then the window's ink.
         draw_parchment(2, r, GoodsWindow::kHeight);
-        m_renderer->draw(m_goods->draw(world, buildings, *m_figure_table, m_local, m_renderer->fonts(m_goods->scale())),
+        m_renderer->draw(m_goods->shown(world, buildings, *m_figure_table, m_local, m_renderer->fonts(m_goods->scale()),
+                                        annokit::platform::ticks_ms()),
                          r.x, r.y, m_goods->scale());
     }
     if (m_relations_open && m_relations) {

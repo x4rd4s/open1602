@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <functional>
 #include <future>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -219,7 +220,10 @@ private:
     /// Where the camera starts and Home goes: the local player's Kontor, else his first ship,
     /// else the first island.
     [[nodiscard]] render::TilePos home_tile() const override;
-    annokit::core::Status save_screenshot(const std::filesystem::path& path);
+    /// Reads the drawn frame; a thread turns it into a PNG at `path`.
+    annokit::core::Result<std::future<annokit::core::Status>> start_screenshot(const std::filesystem::path& path);
+    /// Says how the screenshot being written went, once it is done (`wait`: waits for it).
+    void finish_screenshot(bool wait);
     /// Shows the drawn frame. A screenshot asked for since the last one is read first: SDL can read
     /// the picture back only before it is presented.
     void present();
@@ -236,7 +240,7 @@ private:
     /// data folder, never over an older one. Pictures of the map have another `name`.
     [[nodiscard]] static std::filesystem::path next_screenshot_path(const std::string& name = "open1602");
     /// Saves the game: Open1602's own savegame, or a .GAM the original loads if the path ends in
-    /// .gam. Never into the game's installation. An autosave still being written is finished
+    /// .gam. Never into the game's installation. One still being written is finished
     /// first, so it never lands over a newer file.
     annokit::core::Status save_game(const std::filesystem::path& path);
     /// Where a savegame for `path` goes (absolute), unless that lies in the game's installation
@@ -260,9 +264,13 @@ private:
     /// (only while a game is played, not in the menus or while a multiplayer game stands). The game
     /// is captured in the frame; packing and writing the file run on a thread of their own.
     void autosave_if_due();
-    /// Waits for the autosave being written (if any) and names its slot; `wait` false: only if it
-    /// is done already.
-    void finish_autosave(bool wait = true);
+    /// Captures the game now and has a thread pack and write it to `path`; `done` hears how that
+    /// went (finish_save()). An error if it did not even start: `done` is not called then.
+    annokit::core::Status start_save(const std::filesystem::path& path,
+                                     std::function<void(const annokit::core::Status&)> done);
+    /// Waits for the savegame being written (if any) and tells whoever wanted it; `wait` false:
+    /// only if it is done already.
+    void finish_save(bool wait = true);
     /// The settings and savegame names of the user's data folder into the panel (at the start).
     void load_options();
     /// Chooses the language of Open1602's own texts: --language, else settings.cfg, else the
@@ -501,6 +509,8 @@ private:
     /// `now_or_never`: written at once if it is due at all (before a test game).
     void editor_keep_recovery(bool now_or_never = false);
     void drop_editor_recovery();
+    /// The recovery a thread is writing: reports its failure once it is done (`wait`: waits for it).
+    void finish_editor_recovery(bool wait);
     /// After the editor opened from the menu: the recovery of a session that ended without saving
     /// is offered.
     void editor_offer_recovery();
@@ -950,15 +960,14 @@ private:
     std::uint64_t m_title_real_ms = 0;              ///< real and game time of the last title (the speed reached)
     std::uint64_t m_title_game_ms = 0;
     AutosaveTimer m_autosave;
-    /// An autosave on its way to the disk (packing and writing on another thread).
-    struct AutosaveJob {
+    /// The campaign parts found by game id: finding one reads every scenario of the game.
+    std::map<std::uint32_t, std::optional<CampaignPart>> m_campaign_parts;
+    /// An autosave or quick save on its way to the disk (packing and writing on another thread).
+    struct SaveJob {
         std::future<annokit::core::Status> written;
-        std::uint8_t humans = 0;
-        std::int32_t minutes = 0;
-        std::uint64_t capture_us = 0;  ///< the part in the frame
-        std::chrono::steady_clock::time_point started;
+        std::function<void(const annokit::core::Status&)> done;  ///< called in a frame once it is written
     };
-    std::optional<AutosaveJob> m_autosave_job;
+    std::optional<SaveJob> m_save_job;
     bool m_debug_title = annokit::core::environment_variable("O1602_DEBUG_TITLE").has_value();
     ViewerOptions m_options;
     std::unique_ptr<GameState> m_state;  ///< the running game (after m_buildings, m_figures, m_options)
@@ -1188,7 +1197,8 @@ private:
     std::optional<TestPlay> m_test_play;
     std::uint64_t m_editor_recovery_ms = 0;     ///< real time of the last recovery written; 0: none yet
     std::uint64_t m_editor_recovery_state = 0;  ///< the history's state it holds
-    bool m_editor_recovery_written = false;     ///< written for the document open now
+    std::future<annokit::core::Status> m_editor_recovery_job;
+    bool m_editor_recovery_written = false;  ///< written for the document open now
     /// A request of the editor waiting for the answer to "discard the changes?".
     std::optional<EditorRequest> m_editor_pending;
     /// The files of the page "Open", in the order of the panel's list.
@@ -1239,13 +1249,18 @@ private:
     };
     std::optional<ScreenshotRequest> m_screenshot;  ///< read in the next present()
     std::optional<std::string> m_screenshot_error;  ///< why the last one failed
-    std::unique_ptr<MapPicture> m_map_picture;      ///< being drawn (after m_graphics and the window)
-    bool m_map_picture_wanted = false;              ///< taken after the next frame
-    std::vector<render::EffectFigure> m_effects;    ///< volcano fire, lava, fights, scenery of this frame
-    render::Ambient m_ambient;                      ///< life in the picture, no part of the game
-    render::CombatEffects m_combat;                 ///< hits, cannon smoke and wrecks, only a picture
-    std::unique_ptr<GameSound> m_sound;             ///< effects, voices and music (after the window)
-    std::unique_ptr<Hud> m_hud;                     ///< panel and status bar (after the window), may be null
+    struct ScreenshotJob {
+        ScreenshotRequest request;
+        std::future<annokit::core::Status> written;
+    };
+    std::optional<ScreenshotJob> m_screenshot_job;
+    std::unique_ptr<MapPicture> m_map_picture;    ///< being drawn (after m_graphics and the window)
+    bool m_map_picture_wanted = false;            ///< taken after the next frame
+    std::vector<render::EffectFigure> m_effects;  ///< volcano fire, lava, fights, scenery of this frame
+    render::Ambient m_ambient;                    ///< life in the picture, no part of the game
+    render::CombatEffects m_combat;               ///< hits, cannon smoke and wrecks, only a picture
+    std::unique_ptr<GameSound> m_sound;           ///< effects, voices and music (after the window)
+    std::unique_ptr<Hud> m_hud;                   ///< panel and status bar (after the window), may be null
     /// Mouse and keys on the map, the selection (after the window, the sound and the panel).
     std::unique_ptr<MapInput> m_input;
     GamepadInput m_gamepad;                      ///< controllers as mouse and keys (gamepad.hpp)
@@ -1266,6 +1281,16 @@ private:
         bool valid = false;
     };
     mutable CircleCache m_circle_cache;
+    /// public_coverage() of the last frame that asked for it, and for what.
+    struct CoverageCache {
+        const assets::BuildingType* type = nullptr;
+        std::uint16_t island = 0;
+        sim::PlayerId player = sim::kNoPlayer;
+        std::optional<sim::TilePos> moved_from;
+        std::uint64_t construction = 0;
+        std::vector<sim::Catchment> areas;
+    };
+    mutable CoverageCache m_coverage_cache;
     std::uint64_t m_construction_serial = 0;       ///< counts the frames in which buildings came or went
     std::optional<sim::BuildBill> m_pending_bill;  ///< costs of the order the build tool shows
     /// The city that order builds in (island, city): the resource bar shows its goods even where

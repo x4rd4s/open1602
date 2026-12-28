@@ -673,7 +673,7 @@ void MapViewer::warn_if_state_damaged() const {
 }
 
 MapViewer::~MapViewer() {
-    finish_autosave();  // the file it writes is complete before the program ends
+    finish_save();  // the file it writes is complete before the program ends
     // The textures of the video and the HUD as well as the world's sprites, the sound's threads.
     // The other members with something of SDL's follow by themselves: m_sdl and m_window, declared
     // before all of them, go last.
@@ -1116,7 +1116,7 @@ int MapViewer::run() {
         }
         save_settings();  // the window's size for the next start
     }
-    finish_autosave();
+    finish_save();
     if (m_options.max_frames != 0) {
         draw_map_picture(true);  // a run of a script; a player who quits does not wait for it
     }
@@ -1374,11 +1374,26 @@ annokit::core::Status write_save_file(const std::filesystem::path& target, std::
     return annokit::core::write_file_atomic(target, bytes);
 }
 
+/// Whether a job started with std::async is done.
+[[nodiscard]] bool is_ready(const std::future<annokit::core::Status>& job) {
+    return job.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+}
+
+/// What such a job returns; an exception in it (no memory) is an error as well.
+[[nodiscard]] annokit::core::Status result_of(std::future<annokit::core::Status>& job) {
+    try {
+        return job.get();
+    } catch (const std::exception& e) {
+        return annokit::core::make_error(annokit::core::ErrorCode::PlatformError,
+                                         std::string("the file could not be written: ") + e.what());
+    }
+}
+
 }  // namespace
 
 void MapViewer::autosave_if_due() {
-    finish_autosave(false);
-    if (m_autosave_job) {
+    finish_save(false);
+    if (m_save_job) {
         return;  // the last one is still on its way to the disk: the next waits for it
     }
     // Not the world behind the menus, nor a multiplayer game that stands. Every computer of a
@@ -1390,72 +1405,68 @@ void MapViewer::autosave_if_due() {
         !m_autosave.due(m_state->simulation.game_time_ms(), m_app_settings.display.autosave_minutes)) {
         return;
     }
-    // In the frame only what has to see the game as it is now: its sections, unpacked. Packing
-    // and writing the file read nothing of the game and run on a thread of their own.
     const auto started = std::chrono::steady_clock::now();
-    const auto target = prepare_save(slot_file(save_folder(), kLastGameSlot));
-    annokit::core::Result<annokit::core::Bytes> sections =
-        target ? annokit::core::make_error(annokit::core::ErrorCode::PlatformError, "not enough memory")
-               : target.error();
-    try {
-        if (target) {
-            sections = sim::encode_game(m_state->world, m_buildings, &m_state->simulation);
-        }
-    } catch (const std::bad_alloc&) {  // NOLINT(bugprone-empty-catch)
-        // The game goes on without this autosave.
-    }
-    if (!sections) {
-        std::fprintf(stderr, "autosave: %s\n", sections.error().message.c_str());
-        return;
-    }
-    AutosaveJob job;
-    job.humans = human_players();
-    job.minutes = m_app_settings.display.autosave_minutes;
-    job.started = started;
-    job.capture_us = static_cast<std::uint64_t>(
-        std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count());
-    try {
-        job.written = std::async(
-            std::launch::async, [file = *target, bytes = std::move(sections).value()]() -> annokit::core::Status {
-                auto packed = sim::pack_game(bytes, sim::SaveOptions{.compress = true, .fast = true});
-                if (!packed) {
-                    return packed.error();
-                }
-                return write_save_file(file, *packed);
-            });
-    } catch (const std::system_error& e) {  // no thread
-        std::fprintf(stderr, "autosave: %s\n", e.what());
-        return;
-    }
-    m_autosave_job = std::move(job);
-}
-
-void MapViewer::finish_autosave(bool wait) {
-    if (!m_autosave_job) {
-        return;
-    }
-    if (!wait && m_autosave_job->written.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
-        return;
-    }
-    AutosaveJob job = std::move(*m_autosave_job);
-    m_autosave_job.reset();
-    annokit::core::Status status = annokit::core::Ok{};
-    try {
-        status = job.written.get();
-    } catch (const std::exception& e) {
-        status = annokit::core::make_error(annokit::core::ErrorCode::PlatformError,
-                                           std::string("the savegame could not be written: ") + e.what());
-    }
+    const auto since = [started] {
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+    };
+    const auto in_frame = std::make_shared<double>(0.0);
+    const auto status = start_save(
+        slot_file(save_folder(), kLastGameSlot),
+        [this, since, in_frame, humans = human_players(),
+         minutes = m_app_settings.display.autosave_minutes](const annokit::core::Status& written) {
+            if (!written) {
+                std::fprintf(stderr, "autosave: %s\n", written.error().message.c_str());
+                return;
+            }
+            remember_slot(kLastGameSlot, std::string(kLastGameName), humans);
+            std::fprintf(stderr,
+                         "autosave: kept as %s after %d minutes of game time (%.1f ms in the frame, %.0f ms in all)\n",
+                         kLastGameName.data(), minutes, *in_frame, since());
+        });
+    *in_frame = since();
     if (!status) {
         std::fprintf(stderr, "autosave: %s\n", status.error().message.c_str());
+    }
+}
+
+annokit::core::Status MapViewer::start_save(const std::filesystem::path& path,
+                                            std::function<void(const annokit::core::Status&)> done) {
+    finish_save();  // one at a time, in order
+    const auto target = prepare_save(path);
+    if (!target) {
+        return target.error();
+    }
+    try {
+        // In the frame only what has to see the game as it is now: its sections, unpacked. Packing
+        // and writing the file read nothing of the game and run on a thread of their own.
+        auto sections = sim::encode_game(m_state->world, m_buildings, &m_state->simulation);
+        if (!sections) {
+            return sections.error();
+        }
+        m_save_job = SaveJob{
+            std::async(std::launch::async,
+                       [file = *target, bytes = std::move(sections).value()]() -> annokit::core::Status {
+                           auto packed = sim::pack_game(bytes, sim::SaveOptions{.compress = true, .fast = true});
+                           if (!packed) {
+                               return packed.error();
+                           }
+                           return write_save_file(file, *packed);
+                       }),
+            std::move(done)};
+    } catch (const std::exception& e) {  // no memory or no thread: the game goes on without this save
+        return annokit::core::make_error(annokit::core::ErrorCode::PlatformError,
+                                         std::string("the savegame could not be written: ") + e.what());
+    }
+    return annokit::core::Ok{};
+}
+
+void MapViewer::finish_save(bool wait) {
+    if (!m_save_job || (!wait && !is_ready(m_save_job->written))) {
         return;
     }
-    remember_slot(kLastGameSlot, std::string(kLastGameName), job.humans);
-    const auto total =
-        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - job.started).count();
-    std::fprintf(stderr, "autosave: kept as %s after %d minutes of game time (%.1f ms in the frame, %lld ms in all)\n",
-                 kLastGameName.data(), job.minutes, static_cast<double>(job.capture_us) / 1000.0,
-                 static_cast<long long>(total));
+    SaveJob job = std::move(*m_save_job);
+    m_save_job.reset();
+    job.done(result_of(job.written));
 }
 
 std::string MapViewer::tile_status() const {
@@ -1565,8 +1576,18 @@ render::TileLighting MapViewer::tile_lighting() const {
             l.outline(world_catchment(spot->island,
                                       sim::catchment_of(*b, m_tool.rotation(), sim::TilePos{spot->x, spot->y})));
             // What the player's public buildings of its type already reach on the island.
-            for (const sim::Catchment& area :
-                 public_coverage(m_state->world, m_buildings, m_local_player, spot->island, *b, moved_from)) {
+            CoverageCache& cache = m_coverage_cache;
+            if (cache.type != b || cache.island != spot->island || cache.player != m_local_player ||
+                cache.moved_from != moved_from || cache.construction != m_construction_serial) {
+                cache = CoverageCache{
+                    b,
+                    spot->island,
+                    m_local_player,
+                    moved_from,
+                    m_construction_serial,
+                    public_coverage(m_state->world, m_buildings, m_local_player, spot->island, *b, moved_from)};
+            }
+            for (const sim::Catchment& area : cache.areas) {
                 l.cover(world_catchment(spot->island, area));
             }
         }
@@ -2155,9 +2176,14 @@ void MapViewer::render() {
             };
             // The demolish tool's drag also takes the blueprints in it: hatched like the buildings.
             std::vector<std::pair<std::uint16_t, sim::TilePos>> fitted;
+            const render::TileBox drawn = drawn_tiles();  // none beside the view: a large plan costs only what shows
             for (const sim::Blueprint& b : m_state->world.blueprints()) {
                 const assets::BuildingType* type = m_buildings.by_id(b.building);
                 if (b.player != m_local_player || type == nullptr || b.island >= m_state->world.islands().size()) {
+                    continue;
+                }
+                if (const sim::WorldIsland& isl = m_state->world.islands()[b.island];
+                    !drawn.contains(static_cast<double>(isl.x) + b.x, static_cast<double>(isl.y) + b.y)) {
                     continue;
                 }
                 sim::IslandMap& map = m_state->world.island(b.island).map;
@@ -2588,6 +2614,7 @@ void MapViewer::add_fertility_marks() {
             return;
         }
         const sim::World& world = m_state->world;
+        const render::TileBox drawn = drawn_tiles();
         const assets::BuildingType* piece = m_editor->objects.tool == EditorObjects::Tool::Build && m_hud != nullptr &&
                                                     m_hud->editor_panel() != nullptr &&
                                                     m_hud->editor_panel()->page() == EditorPanel::Page::Objects
@@ -2596,11 +2623,11 @@ void MapViewer::add_fertility_marks() {
         const std::uint8_t crop = piece != nullptr ? fertility_crop(m_buildings, *piece) : std::uint8_t{0};
         const auto spot = m_input->spot_at_mouse();
         if (crop != 0 && spot) {
-            fertility_marks(world, m_buildings, m_local_player, spot->island, crop, m_tile_marks, true);
+            fertility_marks(world, m_buildings, m_local_player, spot->island, crop, m_tile_marks, true, drawn);
             return;
         }
         for (std::uint16_t i = 0; i < world.islands().size(); ++i) {
-            ground_marks(world, m_buildings, i, m_tile_marks);
+            ground_marks(world, m_buildings, i, m_tile_marks, drawn);
         }
         return;
     }
@@ -2616,7 +2643,7 @@ void MapViewer::add_fertility_marks() {
     if (island) {
         // A spectator (no player of its own) knows every island, and every player's fields.
         fertility_marks(m_state->world, m_buildings, m_local_player, *island, crop, m_tile_marks,
-                        m_local_player == sim::kNoPlayer);
+                        m_local_player == sim::kNoPlayer, drawn_tiles());
     }
 }
 
@@ -3779,7 +3806,7 @@ annokit::core::Result<std::filesystem::path> MapViewer::prepare_save(const std::
 }
 
 annokit::core::Status MapViewer::save_game(const std::filesystem::path& path) {
-    finish_autosave();  // its file must not land after this one
+    finish_save();  // its file must not land after this one
     const auto target = prepare_save(path);
     if (!target) {
         return target.error();
@@ -4134,7 +4161,7 @@ void give_chosen_banner(sim::World& world, std::optional<sim::BannerId> banner) 
 
 annokit::core::Status MapViewer::load_game(const std::filesystem::path& path, const sim::Rules* rules,
                                            std::optional<sim::BannerId> banner, bool new_start) {
-    finish_autosave();  // "continue" right after an autosave loads the file it wrote
+    finish_save();  // "continue" right after an autosave loads the file it wrote
     if (m_session && m_session->ended()) {
         end_session();  // one that ended in its game stood only to show the game
     }
@@ -4842,7 +4869,12 @@ void MapViewer::adopt_state(std::unique_ptr<GameState> next, const std::filesyst
     if (!m_campaign_part && !source.empty() && !m_state->view_only) {
         // A savegame: the part whose file the game id came from.
         if (const auto folder = m_game.resolve("Szenes")) {
-            m_campaign_part = campaign_part_by_game_id(*folder, sim::game_identity(m_state->world).game_id);
+            const std::uint32_t id = sim::game_identity(m_state->world).game_id;
+            const auto [known, first] = m_campaign_parts.try_emplace(id);
+            if (first) {
+                known->second = campaign_part_by_game_id(*folder, id);
+            }
+            m_campaign_part = known->second;
         }
     }
     use_game_packages();
@@ -5211,22 +5243,20 @@ void MapViewer::update_cursor(bool video_full_screen) {
 
 void MapViewer::present() {
     if (auto request = std::exchange(m_screenshot, std::nullopt)) {
-        const auto status = save_screenshot(request->path);
-        m_screenshot_error.reset();
-        if (!status) {
-            m_screenshot_error = status.error().message;
+        finish_screenshot(true);
+        std::future<annokit::core::Status> written;
+        if (auto started = start_screenshot(request->path)) {
+            written = std::move(started).value();
+        } else {
+            std::promise<annokit::core::Status> failed;
+            failed.set_value(started.error());
+            written = failed.get_future();
         }
-        if (request->notify) {
-            const std::string file = annokit::core::path_to_utf8(request->path.filename());
-            if (status) {
-                m_events.notify(ui::tr("notice.screenshot_saved", {ui::from_utf8(file)}),
-                                "notice.screenshot_saved " + file, annokit::platform::ticks_ms());
-            } else {
-                m_events.notify(ui::tr("notice.screenshot_failed", {ui::error_text(status.error(), "screenshot")}),
-                                "notice.screenshot_failed", annokit::platform::ticks_ms());
-            }
-        }
+        const bool wait = !request->notify;  // a script's: it goes on once the file is there
+        m_screenshot_job = ScreenshotJob{std::move(*request), std::move(written)};
+        finish_screenshot(wait);
     }
+    finish_screenshot(false);
     m_window->present();
     if (m_hud) {
         m_hud->next_frame();
@@ -5240,14 +5270,17 @@ void MapViewer::quick_save() {
         return;
     }
     const std::filesystem::path path = save_folder() / ("quicksave" + std::string(sim::kSaveExtension));
-    const auto status = save_game(path);
-    const std::string file = annokit::core::path_to_utf8(path.filename());
-    if (status) {
-        m_events.notify(ui::tr("notice.game_saved", {ui::from_utf8(file)}), "notice.game_saved " + file,
-                        annokit::platform::ticks_ms());
-    } else {
-        m_events.notify(ui::tr("notice.save_failed", {ui::error_text(status.error(), "save")}), "notice.save_failed",
-                        annokit::platform::ticks_ms());
+    const auto done = [this, file = annokit::core::path_to_utf8(path.filename())](const annokit::core::Status& status) {
+        if (status) {
+            m_events.notify(ui::tr("notice.game_saved", {ui::from_utf8(file)}), "notice.game_saved " + file,
+                            annokit::platform::ticks_ms());
+        } else {
+            m_events.notify(ui::tr("notice.save_failed", {ui::error_text(status.error(), "save")}),
+                            "notice.save_failed", annokit::platform::ticks_ms());
+        }
+    };
+    if (const auto started = start_save(path, done); !started) {
+        done(started);
     }
 }
 
@@ -5266,6 +5299,7 @@ void MapViewer::quick_load() {
 }
 
 void MapViewer::request_screenshot() {
+    finish_screenshot(true);  // its name is taken
     // Read in the next present(), when the frame is complete.
     m_screenshot = ScreenshotRequest{next_screenshot_path(), true};
 }
@@ -5349,34 +5383,64 @@ std::filesystem::path MapViewer::next_screenshot_path(const std::string& name) {
     return path;
 }
 
-annokit::core::Status MapViewer::save_screenshot(const std::filesystem::path& path) {
-    SDL_Surface* surface = SDL_RenderReadPixels(m_window->sdl_renderer(), nullptr);
-    if (surface == nullptr) {
+annokit::core::Result<std::future<annokit::core::Status>> MapViewer::start_screenshot(
+    const std::filesystem::path& path) {
+    using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
+    Surface frame(SDL_RenderReadPixels(m_window->sdl_renderer(), nullptr), &SDL_DestroySurface);
+    if (!frame) {
         return annokit::platform::sdl_error("SDL_RenderReadPixels");
     }
-    SDL_Surface* rgba = SDL_ConvertSurface(surface, SDL_PIXELFORMAT_RGBA32);
-    SDL_DestroySurface(surface);
-    if (rgba == nullptr) {
-        return annokit::platform::sdl_error("SDL_ConvertSurface");
+    auto write = [path, frame = std::move(frame)]() -> annokit::core::Status {
+        const Surface rgba(SDL_ConvertSurface(frame.get(), SDL_PIXELFORMAT_RGBA32), &SDL_DestroySurface);
+        if (!rgba) {
+            return annokit::platform::sdl_error("SDL_ConvertSurface");
+        }
+        const auto width = static_cast<std::uint32_t>(rgba->w);
+        const auto height = static_cast<std::uint32_t>(rgba->h);
+        std::vector<std::uint8_t> pixels(std::size_t{width} * height * 4);
+        for (std::uint32_t y = 0; y < height; ++y) {
+            const auto* row =
+                static_cast<const std::uint8_t*>(rgba->pixels) + std::size_t{y} * static_cast<std::size_t>(rgba->pitch);
+            std::copy_n(row, std::size_t{width} * 4,
+                        pixels.begin() + static_cast<std::ptrdiff_t>(std::size_t{y} * width * 4));
+        }
+        for (std::size_t i = 3; i < pixels.size(); i += 4) {
+            pixels[i] = 255;
+        }
+        if (path.has_parent_path()) {
+            std::error_code ec;
+            std::filesystem::create_directories(path.parent_path(), ec);
+        }
+        return annokit::core::write_png_rgba(path, width, height, pixels);
+    };
+    try {
+        return std::async(std::launch::async, std::move(write));
+    } catch (const std::exception& e) {  // no thread
+        return annokit::core::make_error(annokit::core::ErrorCode::PlatformError, e.what());
     }
-    const auto width = static_cast<std::uint32_t>(rgba->w);
-    const auto height = static_cast<std::uint32_t>(rgba->h);
-    std::vector<std::uint8_t> pixels(std::size_t{width} * height * 4);
-    for (std::uint32_t y = 0; y < height; ++y) {
-        const auto* row =
-            static_cast<const std::uint8_t*>(rgba->pixels) + std::size_t{y} * static_cast<std::size_t>(rgba->pitch);
-        std::copy_n(row, std::size_t{width} * 4,
-                    pixels.begin() + static_cast<std::ptrdiff_t>(std::size_t{y} * width * 4));
+}
+
+void MapViewer::finish_screenshot(bool wait) {
+    if (!m_screenshot_job || (!wait && !is_ready(m_screenshot_job->written))) {
+        return;
     }
-    SDL_DestroySurface(rgba);
-    for (std::size_t i = 3; i < pixels.size(); i += 4) {
-        pixels[i] = 255;
+    ScreenshotJob job = std::move(*m_screenshot_job);
+    m_screenshot_job.reset();
+    const annokit::core::Status status = result_of(job.written);
+    m_screenshot_error.reset();
+    if (!status) {
+        m_screenshot_error = status.error().message;
     }
-    if (path.has_parent_path()) {
-        std::error_code ec;
-        std::filesystem::create_directories(path.parent_path(), ec);
+    if (!job.request.notify) {
+        return;
     }
-    return annokit::core::write_png_rgba(path, width, height, pixels);
+    if (status) {
+        const std::string file = annokit::core::path_to_utf8(job.request.path.filename());
+        notify(ui::tr("notice.screenshot_saved", {ui::from_utf8(file)}), "notice.screenshot_saved " + file);
+    } else {
+        notify(ui::tr("notice.screenshot_failed", {ui::error_text(status.error(), "screenshot")}),
+               "notice.screenshot_failed");
+    }
 }
 
 sim::GameOutcome MapViewer::local_outcome() const {
