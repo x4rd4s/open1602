@@ -355,6 +355,11 @@ struct Rules {
     /// nor yard). Off with the original's settings.
     bool computers_buy_ships = true;
 
+    /// Open1602 (issue 1216): improved computers start wars on other computers. Off, they fight only
+    /// humans, pirates and natives, as the original's do, so that a computer a mission asks to help
+    /// is not wiped out by another. The original's computers never do, whatever it says.
+    bool computer_wars = true;
+
     /// How many cities a computer founds: four as in the original, or scaled to the world.
     ComputerCities computer_cities = ComputerCities::Scaled;
 
@@ -459,6 +464,7 @@ struct Rules {
         r.computer_players = Computers::Game;
         r.revised_bread = false;
         r.computers_buy_ships = false;
+        r.computer_wars = false;
         r.computer_cities = ComputerCities::Original;
         r.more_carts = false;
         r.more_kontors = false;

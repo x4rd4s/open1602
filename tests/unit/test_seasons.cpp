@@ -567,9 +567,10 @@ TEST_CASE("seasons: in winter a forest's dark branches show through the snow") {
     CHECK(forest[12 * 4] + 40 < meadow[12 * 4]);  // the branch darker than the snow around it
 }
 
-TEST_CASE("seasons: snow on red tiles and on slate under the sky, not on a wall below a roof") {
+TEST_CASE("seasons: snow on red tiles, not on a wall below or beside their roof") {
     // 21 x 60, open sky above row 5. Left (x 0..9): red tiles over a dark grey wall; x 10 plaster;
-    // right (x 11..20): slate from the sky down to row 44; plaster below both, the plate at the foot.
+    // right (x 11..20): a wall in slate's colours from the sky down to row 44; plaster below both, the plate at the
+    // foot.
     constexpr std::uint32_t kW = 21;
     constexpr std::uint32_t kH = 60;
     constexpr assets::Rgba kSlate{60, 64, 72, 255};
@@ -597,8 +598,7 @@ TEST_CASE("seasons: snow on red tiles and on slate under the sky, not on a wall 
     CHECK(rgba[at(4, 15)] > 180);  // the tiles under snow
     CHECK(rgba[at(4, 15) + 1] > 180);
     CHECK(rgba[at(4, 30)] == summer[at(4, 30)]);    // the wall below them as it was
-    CHECK(rgba[at(15, 8)] > 150);                   // the slate at the top under snow
-    CHECK(rgba[at(15, 42)] == summer[at(15, 42)]);  // far below the sky bare
+    CHECK(rgba[at(15, 8)] == summer[at(15, 8)]);    // the one beside them too, up to its top
     CHECK(rgba[at(10, 50)] == summer[at(10, 50)]);  // the plaster as it was
 }
 
@@ -649,28 +649,25 @@ TEST_CASE("seasons: a slate roof lies under snow down to its eaves, deeper than 
 }
 
 TEST_CASE("seasons: a blue roof under snow, a green copper roof bare") {
-    // Two roofs side by side under the sky, 10 x 20 each, a column of plaster between them.
-    constexpr std::uint32_t kW = 21;
+    constexpr std::uint32_t kW = 10;
     constexpr std::uint32_t kH = 60;
     constexpr assets::Rgba kBlue{70, 110, 190, 255};
     constexpr assets::Rgba kCopper{40, 170, 150, 255};
     constexpr assets::Rgba kPlaster{220, 210, 180, 255};
-    std::vector<std::uint8_t> rgba(std::size_t{kW} * kH * 4, 0);
-    const auto at = [&](std::uint32_t x, std::uint32_t y) { return (std::size_t{y} * kW + x) * 4; };
-    for (std::uint32_t y = 5; y < kH; ++y) {
-        for (std::uint32_t x = 0; x < kW; ++x) {
-            const assets::Rgba c = y >= 25 || x == 10 ? kPlaster : x < 10 ? kBlue : kCopper;
-            rgba[at(x, y)] = c.r;
-            rgba[at(x, y) + 1] = c.g;
-            rgba[at(x, y) + 2] = c.b;
-            rgba[at(x, y) + 3] = 255;
+    for (const assets::Rgba roof : {kBlue, kCopper}) {  // of 20 rows under the sky
+        std::vector<std::uint8_t> rgba(std::size_t{kW} * kH * 4, 0);
+        for (std::size_t p = std::size_t{5} * kW; p < std::size_t{kW} * kH; ++p) {
+            const assets::Rgba c = p >= std::size_t{25} * kW ? kPlaster : roof;
+            rgba[p * 4] = c.r;
+            rgba[p * 4 + 1] = c.g;
+            rgba[p * 4 + 2] = c.b;
+            rgba[p * 4 + 3] = 255;
         }
+        render::snow_on_roofs(rgba, kW, kH, 0);
+        const std::size_t at = (std::size_t{15} * kW + 4) * 4;
+        CHECK((rgba[at] > 180) == (roof.r == kBlue.r));
+        CHECK((rgba[at + 1] == roof.g) == (roof.r == kCopper.r));
     }
-    const std::vector<std::uint8_t> summer = rgba;
-    render::snow_on_roofs(rgba, kW, kH, 0);
-    CHECK(rgba[at(4, 15)] > 180);                   // the blue roof white
-    CHECK(rgba[at(16, 15)] == summer[at(16, 15)]);  // the copper as it was
-    CHECK(rgba[at(16, 15) + 1] == summer[at(16, 15) + 1]);
 }
 
 TEST_CASE("seasons: a dock in winter lies wholly under a thin, even cover of snow, its stone showing through") {
@@ -1025,7 +1022,7 @@ TEST_CASE("seasons: the natives' and the pirates' buildings have snow drawn in e
     }
     CHECK(!render::drawn_snow(22241, 0).empty());  // the tower of a single tile, on land and on the beach
     CHECK(!render::drawn_snow(22242, 0).empty());
-    CHECK(render::drawn_snow(20601, 0).empty());
+    CHECK(render::drawn_snow(20501, 0).empty());
 
     const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
     const auto table = assets::BuildingTable::from_cod(
@@ -1042,6 +1039,56 @@ TEST_CASE("seasons: the natives' and the pirates' buildings have snow drawn in e
     CHECK(pictures[1].snow.data() == render::drawn_snow(22202, 1).data());
     CHECK(pictures[4].sprites.front().sprite == 40);
     CHECK(!pictures[4].snow.empty());
+}
+
+TEST_CASE("seasons: players' buildings with walls like their roofs have snow drawn in every rotation") {
+    for (const std::uint32_t building :
+         {20311U, 20313U, 20315U, 20503U, 20527U, 20601U, 20611U, 20655U, 20805U, 22003U, 22101U, 22105U, 22111U}) {
+        for (std::uint32_t r = 0; r < 4; ++r) {
+            CHECK(!render::drawn_snow(building, r).empty());
+        }
+    }
+    // One picture for several sides or buildings: the same shapes.
+    CHECK(render::drawn_snow(20311, 3).data() == render::drawn_snow(20311, 0).data());
+    CHECK(render::drawn_snow(20611, 2).data() == render::drawn_snow(20605, 0).data());
+    CHECK(render::drawn_snow(22101, 3).data() == render::drawn_snow(22101, 1).data());
+}
+
+TEST_CASE("seasons: columns in the colours of slate stay bare beside a roof of red tiles or copper") {
+    // 40 x 60, open sky above row 5: a roof on the left, on the right a wall of slate's colours up to the sky.
+    constexpr std::uint32_t kW = 40;
+    constexpr std::uint32_t kH = 60;
+    constexpr assets::Rgba kStone{60, 64, 72, 255};
+    for (const assets::Rgba roof : {kRoof, assets::Rgba{40, 170, 150, 255}, kStone}) {
+        std::vector<std::uint8_t> rgba(std::size_t{kW} * kH * 4, 0);
+        for (std::uint32_t y = 5; y < kH; ++y) {
+            for (std::uint32_t x = 0; x < kW; ++x) {
+                const assets::Rgba c = x < 20 && y < 25 ? roof : kStone;
+                const std::size_t at = (std::size_t{y} * kW + x) * 4;
+                rgba[at] = c.r;
+                rgba[at + 1] = c.g;
+                rgba[at + 2] = c.b;
+                rgba[at + 3] = 255;
+            }
+        }
+        render::snow_on_roofs(rgba, kW, kH, 0);
+        const std::size_t wall = (std::size_t{10} * kW + 30) * 4;
+        CHECK((rgba[wall] == kStone.r) == (roof.r != kStone.r));  // alone it is a slate roof under snow
+    }
+}
+
+TEST_CASE("seasons: a ruin takes snow only on its tops, as a wall") {
+    const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
+    const auto table = assets::BuildingTable::from_cod(
+        assets::cod::parse("Objekt: HAUS\n"
+                           "  @Nummer: 0\n  Id: 22121\n  Gfx: 10\n  Size: 1, 1\n  Kind: 14\n  Destroyflg: 1\n"
+                           "  @Nummer: +1\n  Id: 20501\n  Gfx: 50\n  Size: 1, 1\n  Kind: 14\n  Destroyflg: 0\n"
+                           "EndObj\n",
+                           types));
+    REQUIRE(table.ok());
+    const auto walls = render::wall_sprites(*table);
+    REQUIRE(walls.size() == 1);
+    CHECK(walls.front().first == 10);
 }
 
 TEST_CASE("seasons: drawn snow slides off the eaves unevenly, the same at each zoom level") {

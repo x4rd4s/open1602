@@ -761,7 +761,7 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
     for (std::size_t bi = 0; bi < st.stances.size(); ++bi) {
         const auto b = static_cast<PlayerId>(bi);
         const Player* pl = m_world.player(b);
-        if (pl == nullptr || (pl->role == PlayerRole::Human && level == 0)) {
+        if (pl == nullptr || (pl->role == PlayerRole::Human && level == 0) || spares(b)) {
             continue;
         }
         if (st.stances[bi] != stance::kPressure || m_world.diplomacy().war_barred(p.player, b, now_ms())) {
@@ -1004,10 +1004,15 @@ std::uint64_t Engine::war_rest_ms(const AiPlayer& p) const {
     return aggressor(p) ? kAggressorRestMinutes[std::min<std::uint8_t>(difficulty(), 3)] * 60'000 : kWarRestMs;
 }
 
+bool Engine::spares(PlayerId b) const {
+    const Player* pl = m_world.player(b);  // ai-view: Regel: public role
+    return !m_sim.rules().computer_wars && pl != nullptr && pl->role == PlayerRole::Computer;
+}
+
 bool Engine::surprise_target(const AiPlayer& p, PlayerId b) const {
     const Player* pl = m_world.player(b);  // ai-view: Regel: public role, status and faction
     const Diplomacy& d = m_world.diplomacy();
-    return b != p.player && pl != nullptr && pl->status == PlayerStatus::Playing &&
+    return b != p.player && pl != nullptr && pl->status == PlayerStatus::Playing && !spares(b) &&
            // At peace or already at war (one that declared, or ignores its peace offer): the same
            // rules for either role. On the easiest level a human at peace is spared.
            (pl->role == PlayerRole::Computer ||
@@ -1441,7 +1446,7 @@ void Engine::alliances(AiPlayer& p, std::uint64_t last_look_ms, bool broke) {
                     continue;
                 }
             }
-            if (st.war_target == kNoPlayer && !broke && !resting && !d.war_barred(p.player, x, now) &&
+            if (st.war_target == kNoPlayer && !broke && !resting && !spares(x) && !d.war_barred(p.player, x, now) &&
                 !appeased_by(p, x) && d.relation(p.player, x).peace != Treaty::None && asked(a, x) && war_supplied(p)) {
                 log(p, "joins its ally %u in the war on player %u", a, x);
                 start_war(p, x);

@@ -46,6 +46,8 @@ std::string rule_label(SetupItem item) {
             return ui::tr("editor.rules.label.trade_carts");
         case SetupItem::BalanceShips:
             return ui::tr("editor.rules.label.ship_holds");
+        case SetupItem::ComputerWars:
+            return ui::tr("editor.rules.label.computer_wars");
         case SetupItem::ShipPurchases:
             return ui::tr("editor.rules.label.ship_purchases");
         case SetupItem::ComputerCities:

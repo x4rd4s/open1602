@@ -345,7 +345,7 @@ std::vector<std::pair<std::uint32_t, std::uint32_t>> road_sprites(const assets::
 std::vector<std::pair<std::uint32_t, std::uint32_t>> wall_sprites(const assets::BuildingTable& buildings) {
     namespace kind = assets::kind;
     return building_sprite_ranges(buildings, [](const assets::BuildingType& b) {
-        return (b.kind >= kind::kGate && b.kind <= kind::kTowerBeach) || b.kind == kind::kBridge;
+        return (b.kind >= kind::kGate && b.kind <= kind::kTowerBeach) || b.kind == kind::kBridge || b.destroyed;
     });
 }
 
@@ -605,6 +605,11 @@ bool red_tiles(const Hsv& c) noexcept {
     return (c.h <= 22.0F || c.h >= 340.0F || (c.h <= 30.0F && c.v < 0.3F)) && c.s >= 0.4F && c.v >= 0.05F;
 }
 
+/// Green copper: it stays bare, as its colour is what the building is known by.
+bool copper_roof(const Hsv& c) noexcept {
+    return c.h >= 150.0F && c.h <= 180.0F && c.s >= 0.5F && c.v >= 0.2F;
+}
+
 std::uint8_t roof_colours(const Hsv& c) noexcept {
     std::uint8_t out = 0;
     if (c.h >= 15.0F && c.h <= 40.0F && c.s >= 0.3F && c.v >= 0.12F && c.v <= 0.6F) {
@@ -649,9 +654,10 @@ std::vector<float> roof_snow(std::span<const std::uint8_t> rgba, std::uint32_t w
     const float wide = px(4.0F);        // along this many columns at least (not a wall's edge under an eave)
     const float verge = px(3.0F);       // under a steep edge of the sky (a gable's) snow only this deep
     const float wood_wide = px(10.0F);  // wood along more: a finial or a post's tip over a gable is none
-    const float deep = px(40.0F);       // slate and blue take snow down to this far below the sky
-    const float fade = px(6.0F);        // thinning over the last pixels of it
-    const float drift = px(7.0F);       // the snow's lower edge waves over this many columns
+    // Slate and blue take snow down to this far below the sky, thinning over the last pixels of it.
+    const float deep = px(tops_only ? 5.0F : 40.0F);
+    const float fade = px(tops_only ? 3.0F : 6.0F);
+    const float drift = px(7.0F);  // the snow's lower edge waves over this many columns
     // Shingles and boards (walls of planks, palisades too): only their tops; on walls only the stakes' tips.
     const float wood = px(tops_only ? 5.0F : 36.0F);
     const float wood_fade = px(tops_only ? 3.0F : 6.0F);
@@ -661,11 +667,14 @@ std::vector<float> roof_snow(std::span<const std::uint8_t> rgba, std::uint32_t w
     const auto hole = static_cast<std::size_t>(px(12.0F * scale));  // a gap in a roof (a window, a few pixels)
     const std::uint32_t ground = plate_rows(zoom);
     const auto on_plate = [&](std::size_t p) { return foot.empty() ? p / width + ground >= height : foot[p] != 0; };
-    constexpr float kStep = 0.04F;   // a roof's colour (around a pixel) changes this little from pixel to pixel
-    constexpr float kRange = 0.12F;  // and this little from where it meets the sky (slate)
-    constexpr float kRidge = 0.3F;   // and this little from its ridge's
+    constexpr float kStep = 0.04F;    // a roof's colour (around a pixel) changes this little from pixel to pixel
+    constexpr float kRange = 0.12F;   // and this little from where it meets the sky (slate)
+    constexpr float kRidge = 0.3F;    // and this little from its ridge's
+    constexpr float kOneRoof = 0.1F;  // tiles or copper on this share of the building: all its roofs are of them
 
     std::vector<std::uint8_t> tiles(n, 0);
+    std::size_t copper = 0;
+    std::size_t above_plate = 0;
     std::vector<std::uint32_t> depth(n, 0);  // opaque pixels above, up to the sky
     const std::uint32_t top = height + 1;    // the top edge: the building may go on in the sprite above
     for (std::uint32_t x = 0; x < width; ++x) {
@@ -681,6 +690,8 @@ std::vector<float> roof_snow(std::span<const std::uint8_t> rgba, std::uint32_t w
             if (!on_plate(p)) {
                 const Hsv c = to_hsv(assets::Rgba{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], 255});
                 tiles[p] = red_tiles(c) ? 1 : 0;
+                copper += copper_roof(c) ? 1U : 0U;
+                ++above_plate;
             }
         }
     }
@@ -808,9 +819,15 @@ std::vector<float> roof_snow(std::span<const std::uint8_t> rgba, std::uint32_t w
         }
     }
     const std::vector<float> tiled = roof;
+    // Under a roof of red tiles or of copper everything of another colour is a wall or a column.
+    const auto roof_pixels = static_cast<std::size_t>(std::ranges::count(tiled, 1.0F)) + copper;
+    const bool one_roof = !tops_only && static_cast<float>(roof_pixels) >= kOneRoof * static_cast<float>(above_plate);
     // The others: from where they meet the sky down over the colour of the roof there, as far as it
     // goes on smoothly, thinning towards the depth of their kind.
     for (const std::uint8_t colour : {kSlate, kMossy, kBlue, kShingles}) {
+        if (one_roof) {
+            break;
+        }
         const auto most = [&](std::size_t q) {
             if (colour != kShingles) {
                 return deep;

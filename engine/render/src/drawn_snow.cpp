@@ -4,6 +4,8 @@
 #include <cmath>
 #include <tuple>
 
+#include "drawn_roofs.hpp"
+
 #include "o1602/assets/game_data.hpp"
 #include "o1602/render/seasons.hpp"
 
@@ -645,22 +647,34 @@ constexpr std::array<SnowShape, 536> kShapes{{
 constexpr auto kPictureOf = [](const SnowShape& s) { return std::tuple(s.building, std::uint32_t{s.rotation}); };
 static_assert(std::ranges::is_sorted(kShapes, {}, kPictureOf));
 
-/// The building whose picture `building` shares (their sprites are copies).
-constexpr std::uint32_t same_picture(std::uint32_t building) noexcept {
+/// The building and rotation whose picture this one shares (their sprites are copies).
+constexpr std::tuple<std::uint32_t, std::uint32_t> same_picture(std::uint32_t building,
+                                                                std::uint32_t rotation) noexcept {
     switch (building) {
         case id::kClayTowerAlt:
-            return id::kClayTower;
+            return {id::kClayTower, rotation};
         case id::kClayHousesAlt:
-            return id::kClayHouses;
+            return {id::kClayHouses, rotation};
         case id::kThatchHutsAlt:
-            return id::kThatchHuts;
+            return {id::kThatchHuts, rotation};
         case id::kThatchPenAlt:
-            return id::kThatchPen;
+            return {id::kThatchPen, rotation};
         case id::kPirateTowerAlt:
-            return id::kPirateTower;
+            return {id::kPirateTower, rotation};
         default:
-            return building;
+            break;
     }
+    if (building >= id::kPioneerHouses && building < id::kSettlerHouses) {  // one picture for all sides
+        // The two last look like another one.
+        return {building > id::kPioneerHouses + 8 ? id::kHouse : building, 0};
+    }
+    if (building == id::kCastle1 || building == id::kCastle3) {  // these too
+        return {building, 0};
+    }
+    if (building == id::kontor(1) || building == id::kontor(3)) {  // one for each two opposite sides
+        return {building, rotation % 2};
+    }
+    return {building, rotation};
 }
 
 constexpr std::int64_t kNoisePeriod = 1024;  // wider than any picture
@@ -747,8 +761,14 @@ bool far_from_edges(std::span<const Spot> outline, float x, float y, float radiu
 }  // namespace
 
 std::span<const SnowShape> drawn_snow(std::uint32_t building, std::uint32_t rotation) noexcept {
-    const auto found = std::ranges::equal_range(kShapes, std::tuple(same_picture(building), rotation), {}, kPictureOf);
-    return {found.begin(), found.end()};
+    const auto of = same_picture(building, rotation);
+    for (const std::span<const SnowShape> shapes : {std::span<const SnowShape>(kShapes), drawn_roofs()}) {
+        const auto found = std::ranges::equal_range(shapes, of, {}, kPictureOf);
+        if (!found.empty()) {
+            return found;
+        }
+    }
+    return {};
 }
 
 std::vector<float> snow_cover(std::span<const SnowShape> shapes, SnowShape::Kind kind, std::int32_t left,
