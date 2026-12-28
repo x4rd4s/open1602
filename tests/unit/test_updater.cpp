@@ -122,6 +122,10 @@ std::string text_of(const fs::path& file) {
 
 }  // namespace
 
+TEST_CASE("updater: the program knows its release key") {
+    CHECK(app::release_keys().size() == 1);
+}
+
 TEST_CASE("updater: a copy updates itself only from a release package it may write") {
     const fs::path base = test::temp_path("o1602-test-update-target");
     fs::remove_all(base);

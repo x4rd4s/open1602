@@ -7,7 +7,7 @@ game is in [playing.md](playing.md).
 The release packages hold only the engine. They are built by
 [.github/workflows/release.yml](../.github/workflows/release.yml), which publishes a release for every
 pushed tag `vX.Y.Z` that matches the version in `CMakeLists.txt`; its notes start with what changed,
-written by hand in [releases/](releases) as `vX.Y.Z.md`. Linux packages need glibc 2.39 or newer.
+written by hand in [releases/](releases) as `vX.Y.Z.md`. Linux packages need glibc 2.35 or newer.
 
 ## Original game data
 

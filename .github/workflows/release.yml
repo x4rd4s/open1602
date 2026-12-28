@@ -90,16 +90,17 @@ jobs:
           echo "name=$name" >> "$GITHUB_OUTPUT"
           echo "Packages are named Open1602-$name-<platform>${tag:+, published as $tag}"
 
-      # The platforms this run builds (see the top). Built on Ubuntu 24.04, the Linux package needs
-      # glibc 2.39 (Ubuntu 24.04, Debian 13, Fedora 40 and newer, Arch).
+      # The platforms this run builds (see the top). The Linux packages are built in a container of
+      # Ubuntu 22.04: they need its glibc 2.35 or a newer one (Ubuntu 22.04, Debian 12, Fedora 36,
+      # SteamOS 3.5 and newer, Arch).
       - name: Choose the platforms
         id: platforms
         shell: bash
         env:
           CHOICE: ${{ github.event_name == 'pull_request' && 'without-macos' || inputs.platforms || 'all' }}
         run: |
-          linux='{"name":"Linux","os":"ubuntu-24.04","platform":"linux-x64"}'
-          linux_arm='{"name":"Linux ARM","os":"ubuntu-24.04-arm","platform":"linux-arm64"}'
+          linux='{"name":"Linux","os":"ubuntu-24.04","platform":"linux-x64","container":"ubuntu:22.04"}'
+          linux_arm='{"name":"Linux ARM","os":"ubuntu-24.04-arm","platform":"linux-arm64","container":"ubuntu:22.04"}'
           windows='{"name":"Windows","os":"windows-2025","platform":"windows-x64"}'
           macos='{"name":"macOS","os":"macos-15","platform":"macos-universal"}'
           case "$CHOICE" in
@@ -114,6 +115,7 @@ jobs:
     name: Package (${{ matrix.name }})
     needs: version
     runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}  # none on Windows and macOS
     strategy:
       fail-fast: false
       matrix:
@@ -129,11 +131,14 @@ jobs:
       - name: Install dependencies (Linux)
         timeout-minutes: 35
         if: runner.os == 'Linux'
+        # The container brings no tools, and its CMake is too old for the project.
         run: >
-          .github/scripts/apt-install.sh ninja-build zlib1g-dev libx11-dev libxext-dev
+          .github/scripts/apt-install.sh ca-certificates git gcc-12 g++-12 python3-pip pkg-config
+          ninja-build zlib1g-dev libx11-dev libxext-dev
           libxrandr-dev libxcursor-dev libxi-dev libxss-dev libwayland-dev libxkbcommon-dev wayland-protocols
           libegl1-mesa-dev libgl1-mesa-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libudev-dev
           libdecor-0-dev libdbus-1-dev
+          && pip3 install cmake==3.31.6
 
       - name: Install dependencies (macOS)
         timeout-minutes: 35
@@ -155,22 +160,25 @@ jobs:
           case "$RUNNER_OS" in
             Windows) flags='-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DCMAKE_POLICY_DEFAULT_CMP0091=NEW' ;;
             macOS)   flags='-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' ;;
-            Linux)   flags='-DCMAKE_POSITION_INDEPENDENT_CODE=ON' ;;
+            Linux)   flags='-DCMAKE_POSITION_INDEPENDENT_CODE=ON'
+                     echo "CC=gcc-12" >> "$GITHUB_ENV"
+                     echo "CXX=g++-12" >> "$GITHUB_ENV" ;;
           esac
           echo "DEP_FLAGS=$flags" >> "$GITHUB_ENV"
+          echo "DEPS=$RUNNER_TEMP" >> "$GITHUB_ENV"  # as the container sees it, unlike runner.temp
 
       - name: Cache SDL3 (static)
         id: sdl-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
-          path: ${{ runner.temp }}/sdl3
-          key: sdl3-static-v2-${{ env.SDL_VERSION }}-${{ matrix.platform }}-${{ env.MACOSX_DEPLOYMENT_TARGET }}
+          path: ${{ env.DEPS }}/sdl3
+          key: sdl3-static-v3-${{ env.SDL_VERSION }}-${{ matrix.platform }}-${{ env.MACOSX_DEPLOYMENT_TARGET }}
 
       - name: Build SDL3 (static)
         if: steps.sdl-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
-          git clone --depth 1 --branch "release-$SDL_VERSION" https://github.com/libsdl-org/SDL sdl-src
+          .github/scripts/fetch-source.sh SDL "$SDL_VERSION" sdl-src
           cmake -S sdl-src -B sdl-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF \
                 -DSDL_SHARED=OFF -DSDL_STATIC=ON $DEP_FLAGS -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/sdl3"
           cmake --build sdl-build
@@ -182,14 +190,14 @@ jobs:
         id: zlib-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
-          path: ${{ runner.temp }}/zlib
+          path: ${{ env.DEPS }}/zlib
           key: zlib-mt-${{ env.ZLIB_VERSION }}-${{ matrix.platform }}
 
       - name: Build zlib (Windows, static runtime)
         if: runner.os == 'Windows' && steps.zlib-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
-          git clone --depth 1 --branch "v$ZLIB_VERSION" https://github.com/madler/zlib zlib-src
+          .github/scripts/fetch-source.sh zlib "$ZLIB_VERSION" zlib-src
           cmake -S zlib-src -B zlib-build -G Ninja -DCMAKE_BUILD_TYPE=Release $DEP_FLAGS \
                 -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/zlib"
           cmake --build zlib-build
@@ -262,7 +270,13 @@ jobs:
         shell: bash
         run: |
           case "$RUNNER_OS" in
-            Linux)   deps=$(ldd "$PROGRAM"); unwanted='SDL3|libstdc\+\+' ;;
+            Linux)   deps=$(ldd "$PROGRAM"); unwanted='SDL3|libstdc\+\+'
+                     glibc=$(objdump -T "$PROGRAM" | grep -oE 'GLIBC_[0-9.]+' | sort -uV | tail -1)
+                     echo "newest glibc symbol: $glibc"
+                     if [[ "$(printf '%s\n' "$glibc" GLIBC_2.35 | sort -V | tail -1)" != GLIBC_2.35 ]]; then
+                       echo "::error::$PROGRAM needs $glibc, the packages promise glibc 2.35"
+                       exit 1
+                     fi ;;
             Windows) deps=$(dumpbin //nologo //dependents "$PROGRAM"); unwanted='SDL3|MSVCP|VCRUNTIME' ;;
             macOS)   deps=$(otool -L "$PROGRAM"); unwanted='SDL3|/opt/homebrew|/usr/local'
                      archs=$(lipo -archs "$PROGRAM")
@@ -423,8 +437,8 @@ jobs:
           |---|---|---|
           | Windows 10/11 (64-bit) | \`Open1602-${TAG#v}-windows-x64.zip\` | unpack, start \`open1602.exe\` |
           | macOS 11 or newer (Apple silicon and Intel) | \`Open1602-${TAG#v}-macos-universal.zip\` | unpack, right click \`Open1602.app\` > Open (the app is not notarised) |
-          | Linux x86-64 (glibc 2.39+: Ubuntu 24.04, Debian 13, Fedora 40, Arch) | \`Open1602-${TAG#v}-linux-x64.tar.gz\` | unpack, start \`bin/open1602\` |
-          | Linux ARM64 (glibc 2.39+, as above) | \`Open1602-${TAG#v}-linux-arm64.tar.gz\` | unpack, start \`bin/open1602\` |
+          | Linux x86-64 (glibc 2.35+: Ubuntu 22.04, Debian 12, Fedora 36, SteamOS 3.5, Arch) | \`Open1602-${TAG#v}-linux-x64.tar.gz\` | unpack, start \`bin/open1602\` |
+          | Linux ARM64 (glibc 2.35+, as above) | \`Open1602-${TAG#v}-linux-arm64.tar.gz\` | unpack, start \`bin/open1602\` |
 
           SHA-256 checksums are in \`SHA256SUMS.txt\`.
           EOF

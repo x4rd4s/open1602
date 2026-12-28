@@ -6,27 +6,25 @@
 # address, size and SHA-256. The signature, Ed25519 over the file's bytes, goes to update.toml.sig
 # as 128 hexadecimal digits.
 #
-#   update-manifest.sh <folder> <tag> <repository> <private key PEM> [<expected public key, hex>]
+#   update-manifest.sh <folder> <tag> <repository> <private key PEM> <expected public key, hex>
 #
-# With the expected public key, the script refuses a private key whose public half differs, so that
-# a wrong secret cannot publish update information no copy of Open1602 believes.
+# The script refuses a private key whose public half is not the expected one, so that a wrong secret
+# cannot publish update information no copy of Open1602 believes.
 set -euo pipefail
 
 folder=$1
 tag=$2
 repository=$3
 key=$4
-expected=${5:-}
+expected=${5:?the release key kReleaseKey was not found in the sources}
 version=${tag#v}
 
 hex() { od -An -tx1 -v | tr -d ' \n'; }
 
-if [[ -n "$expected" ]]; then
-  public=$(openssl pkey -in "$key" -pubout -outform DER | tail -c 32 | hex)
-  if [[ "$public" != "$expected" ]]; then
-    echo "::error::the signing key's public half $public is not the release key $expected" >&2
-    exit 1
-  fi
+public=$(openssl pkey -in "$key" -pubout -outform DER | tail -c 32 | hex)
+if [[ "$public" != "$expected" ]]; then
+  echo "::error::the signing key's public half $public is not the release key $expected" >&2
+  exit 1
 fi
 
 manifest="$folder/update.toml"
