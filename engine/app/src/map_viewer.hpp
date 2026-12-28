@@ -984,8 +984,8 @@ private:
     HostAddress m_host_at;                         ///< the host joined; the successor hosts on its port too
     /// Of a game over the relay server, hosted or joined: its room. Null for any other.
     std::shared_ptr<annokit::net::RelayRoom> m_relay_room;
-    bool m_relay_open = false;  ///< (host) the room stood at the last look (watch_relay)
-    bool m_relay_gone = false;  ///< (host) ... and is gone for good, which was said
+    std::optional<bool> m_relay_open;  ///< (host) what the player was told last: others can join, or not now
+    bool m_relay_gone = false;         ///< (host) ... and is gone for good, which was said
     /// The slot this computer last played and its token, at the host it was taken in by: joining the
     /// same host again asks for that slot back (MS-4), for as long as the program runs.
     struct Rejoin {

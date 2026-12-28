@@ -116,7 +116,7 @@ std::optional<annokit::net::RelayConnector> MapViewer::relay_connector() const {
 
 annokit::core::Result<std::unique_ptr<annokit::net::Transport>> MapViewer::listen(
     std::uint16_t port, bool internet, std::shared_ptr<annokit::net::RelayRoom> room) {
-    m_relay_open = false;
+    m_relay_open.reset();
     m_relay_gone = false;
     if (!internet) {
         m_relay_room.reset();
@@ -158,20 +158,23 @@ void MapViewer::watch_relay() {
         return;
     }
     const RelayFailure failure = m_relay_room->failure;
-    const bool open = m_relay_room->open;
-    if (open && !m_relay_open) {
+    if (m_relay_room->open && m_relay_open != true) {
+        m_relay_open = true;
         const std::string code = annokit::net::format_room_code(m_relay_room->code);
         std::fprintf(stderr, "multiplayer: others join with the invite code %s\n", code.c_str());
         // Said again after a break: whoever dropped out may need it.
         session_line(mp_text(MpText::CodeNotice, code), {});
-    } else if (m_relay_open && !open) {
-        session_line(MpText::RelayLost);
     }
-    m_relay_open = open;
     const bool never_open = m_relay_room->code.empty();
     if (failure == RelayFailure::None ||
         (!never_open && failure != RelayFailure::NoRoom && failure != RelayFailure::Version)) {
-        return;  // in the room, on the way there, or trying again
+        // In the room, on the way there, or trying again.
+        // (HostThere: the relay has yet to notice that the host this computer follows is gone.)
+        if (failure != RelayFailure::None && failure != RelayFailure::HostThere && m_relay_open != false) {
+            m_relay_open = false;
+            session_line(MpText::RelayLost);
+        }
+        return;
     }
     m_relay_gone = true;
     const std::string why = never_open ? mp_text(failure) : mp_text(MpText::RelayRoomGone);
