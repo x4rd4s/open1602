@@ -164,7 +164,8 @@ together (`SessionConfig::max_share_bytes`); only a computer that gave the right
 of them. The computer gets them by itself, without a question: it joins again and asks for the
 packages (`Hello::fetch_packages`), while the screen names them with their size and lets the player
 cancel. The host sends their files (`PackageFiles`, at most 16 MiB of files a message, so a single file of a
-package may not be larger), then takes the computer in as usual. The computer writes each package
+package may not be larger), then takes the computer in as usual. A
+computer breaks off a host that sends more than those 256 MiB or more than 65,536 files. The computer writes each package
 into `<user data folder>/mods-cache/<id>-<hash>/` and keeps it only when its files have the hash
 the game names; a path that would leave that folder, a name Windows does not allow (`con`, a dot or blank at the
 end) or two files whose names differ only in capital letters refuse the whole package. Packages received

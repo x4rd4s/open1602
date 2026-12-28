@@ -72,10 +72,22 @@ public:
     void list(std::vector<T>& v, std::size_t min_size, Read read) {
         const std::uint32_t n = count(min_size);
         v.clear();
-        for (std::uint32_t i = 0; i < n && m_ok; ++i) {
+        for (std::uint32_t i = 0; i < n && take_memory(sizeof(T)); ++i) {
             read(v.emplace_back());
         }
     }
+    /// Counts memory that what is read takes; false once a reader's data takes more than kMaxMemory.
+    /// Some records take a few bytes in the data and thousands in memory.
+    bool take_memory(std::size_t bytes) noexcept {
+        if (bytes > m_memory_left) {
+            m_ok = false;
+        } else {
+            m_memory_left -= bytes;
+        }
+        return m_ok;
+    }
+    /// Per section of a savegame. The largest parts of a full world stay far below.
+    static constexpr std::size_t kMaxMemory = std::size_t{512} << 20U;
     TilePos tile() {
         const std::int32_t x = i32();
         return TilePos{x, i32()};
@@ -101,6 +113,7 @@ private:
         return *v;
     }
     annokit::core::ByteReader& m_r;
+    std::size_t m_memory_left = kMaxMemory;
     bool m_ok = true;
 };
 

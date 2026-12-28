@@ -129,6 +129,30 @@ TEST_CASE("history edition: the stored files of an RDA 2.2 archive are read, pac
     CHECK(!assets::RdaArchive::from_bytes(broken).ok());
 }
 
+TEST_CASE("history edition: blocks that share one large directory are refused") {
+    // Every block names the same 2,000 files before it: 4,000 blocks would make 8 million entries.
+    constexpr std::size_t kEntry = 560;
+    constexpr std::size_t kFiles = 2000;
+    constexpr std::size_t kBlocks = 4000;
+    constexpr std::size_t kFirst = 0x318 + kFiles * kEntry;
+    std::vector<std::uint8_t> file(kFirst + kBlocks * 32);
+    const std::string magic = "Resource File V2.2";
+    std::copy(magic.begin(), magic.end(), file.begin());
+    const auto put = [&](std::size_t at, std::uint64_t v, std::size_t bytes) {
+        for (std::size_t i = 0; i < bytes; ++i) {
+            file[at + i] = static_cast<std::uint8_t>(v >> (8 * i));
+        }
+    };
+    put(0x310, kFirst, 8);
+    for (std::size_t b = 0; b < kBlocks; ++b) {
+        const std::size_t at = kFirst + b * 32;
+        put(at + 4, kFiles, 4);
+        put(at + 8, kFiles * kEntry, 8);
+        put(at + 24, at + 32, 8);
+    }
+    CHECK(!assets::RdaArchive::from_bytes(std::move(file)).ok());
+}
+
 TEST_CASE("history edition: texts.xml gives the lines in a language, English when it lacks one") {
     const auto texts = assets::HistoryTexts::parse(kTexts);
     REQUIRE(texts.ok());

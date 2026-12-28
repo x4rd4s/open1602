@@ -390,6 +390,11 @@ void ClientSession::package_files(PackageFiles& m) {
     for (const assets::PackageFile& file : m.files) {
         m_package_bytes += file.bytes.size();
     }
+    m_package_files += m.files.size();
+    if (m_package_bytes > m_config.max_share_bytes || m_package_files > kMaxSharedFiles) {
+        end(EndReason::ProtocolError);  // no host sends as much: it would fill the memory and the disk
+        return;
+    }
     if (!m_package) {
         if (m.index != 0) {
             end(EndReason::ProtocolError);

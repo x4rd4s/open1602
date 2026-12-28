@@ -168,6 +168,8 @@ reads them all; `apply.cpp` checks what was read against the world and applies i
   sections have at most 20 bytes per tile of the world (`MAPW` needs that much for land) plus
   128 MiB, and never more than 1 GiB; a file without `META` at most 256 MiB. A larger game is not
   written (refused before it is packed) and a file promising more is refused before it is unpacked.
+- What a section holds takes at most 512 MiB in memory once read (`StateIn::kMaxMemory`); a file with
+  more is refused, as only a damaged or made-up one has it.
 - Islands are addressed by their number: every island needs a number of its own (`validate` refuses
   two with the same number). Numbers above 255 (more than 256 islands) use version 3 of `ISLE`,
   version 2 of `EPOC` and version 4 of `FLEE`; `MAPW` version 2 holds them always. An island can be

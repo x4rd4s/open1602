@@ -4,6 +4,8 @@
 // that does not hold together.
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -538,6 +540,27 @@ TEST_CASE("save game: a list grows with the records the data holds, not with its
     CHECK(in2.ok());
     REQUIRE(list.size() == 2);
     CHECK(list[1] == 6);
+}
+
+TEST_CASE("save game: records of a few bytes cannot take memory without end") {
+    struct Large {
+        std::array<std::uint8_t, std::size_t{16} << 20U> bytes;
+    };
+    // 100 records of a byte each, 16 MiB in memory: more than a reader gives out.
+    std::vector<std::uint8_t> data(104, 0);
+    data[0] = 100;
+    annokit::core::ByteReader reader(data);
+    sim::StateIn in(reader);
+    std::size_t read = 0;
+    const std::size_t most = sim::StateIn::kMaxMemory / sizeof(Large);
+    while (in.take_memory(sizeof(Large))) {
+        ++read;
+    }
+    CHECK(read == most);
+    CHECK(!in.ok());
+    std::vector<Large> list;
+    in.list(list, 1, [&](Large&) { in.u8(); });
+    CHECK(list.empty());
 }
 
 TEST_CASE("save game: an island far outside the world or a world beyond the limit is refused") {

@@ -146,6 +146,7 @@ struct SessionConfig {
     std::uint32_t server_lost_ms = 60'000;
     /// (Host) The bytes of packages it sends at most to a computer that lacks them and asks for them
     /// (HostSession::share_packages); a computer that lacks more is refused as without sharing.
+    /// (Computer) The most it takes from a host, whatever that host says.
     std::uint64_t max_share_bytes = 256U << 20;
 };
 
@@ -721,9 +722,12 @@ private:
     std::vector<std::uint8_t> m_whole;
     std::size_t m_next = 0;
     KeepPackage m_keep_package;
+    /// Files of all packages together that a computer takes from a host.
+    static constexpr std::uint64_t kMaxSharedFiles = 1U << 16;
     /// The files so far of a package that comes in several PackageFiles messages.
     std::optional<PackageFiles> m_package;
     std::uint64_t m_package_bytes = 0;  ///< of the files taken in
+    std::uint64_t m_package_files = 0;
     /// Pacing what goes to the host as it would admit it (MS-17): commands and work in the frames
     /// run since the last sending, so that the host does not have to drop any.
     std::uint32_t m_send_commands = 0;

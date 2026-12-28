@@ -1329,6 +1329,45 @@ TEST_CASE("net: the host sends the packages a computer lacks once it asks for th
     std::filesystem::remove_all(root);
 }
 
+TEST_CASE("net: a computer takes no more packages from a host than one may send") {
+    // A host that goes on and on: more bytes than allowed, or files without end.
+    for (const bool large : {true, false}) {
+        annokit::net::LoopbackNetwork network(5, 0);
+        auto host = network.listen();
+        net::SessionConfig config;
+        config.max_share_bytes = 1000;
+        Computer guest(network, "Guest", 0, kContent, config, {}, {}, true);
+        std::size_t kept = 0;
+        guest.session->keep_packages_with([&](const assets::ContentPackage&, std::span<const assets::PackageFile>) {
+            ++kept;
+            return true;
+        });
+        net::PackageFiles message{{"lighthouse", "1", 1}, 0, 1, {}};
+        if (large) {
+            message.files.push_back({"a", std::vector<std::uint8_t>(400)});
+        } else {
+            for (std::uint32_t i = 0; i < net::kMaxPackageFiles; ++i) {
+                message.files.push_back({"f" + std::to_string(i), {}});
+            }
+        }
+        std::optional<annokit::net::LinkId> link;
+        for (int i = 0; i < 60 && !guest.session->ended(); ++i) {
+            network.advance(kStepMs);
+            std::vector<annokit::net::TransportEvent> events;
+            host->poll(events);
+            for (const annokit::net::TransportEvent& e : events) {
+                link = e.link;
+            }
+            if (link) {
+                host->send(*link, net::encode(message));
+            }
+            guest.update(kStepMs);
+        }
+        CHECK(guest.session->end_reason() == net::EndReason::ProtocolError);
+        CHECK(kept == (large ? 2U : 16U));
+    }
+}
+
 TEST_CASE("net: in the lobby the host asks for the packages it was given") {
     annokit::net::LoopbackNetwork network(5, 0);
     net::Lobby lobby;

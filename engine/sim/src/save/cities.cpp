@@ -340,6 +340,9 @@ std::vector<Decoded::CityLedger> read_ledgers(Reader& in, std::uint16_t version)
         std::vector<GoodsLedger::Ware> wares;
         for (auto& [ware, w] : read) {
             if (ware >= wares.size()) {
+                if (!in.in().take_memory((std::size_t{ware} + 1 - wares.size()) * sizeof(GoodsLedger::Ware))) {
+                    return;
+                }
                 wares.resize(std::size_t{ware} + 1);
             }
             wares[ware] = std::move(w);

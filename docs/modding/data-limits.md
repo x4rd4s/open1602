@@ -35,6 +35,8 @@ size memory and refuse or cut what lies outside. These are the limits.
 | `goods.toml` | goods the packages declare | 197 in a game: ware numbers 59 to 255 ([goods.md](goods.md)) | the table is passed over, with a warning |
 | `own_buildings.toml` | buildings a package declares | 256 per package; `Id` 20000 to 23500 in all, the highest free ones ([own-buildings.md](own-buildings.md)) | the table is passed over, with a warning |
 | `.gad` | `Include` | 4 levels deep, 1 MiB of text in all | the rest is left out, with a warning |
+| `.cod` | a text | 4096 characters | it is cut off, with a message |
+| `.cod` | `Objekt` blocks in each other | 32 deep | deeper ones count as one of the 32nd level, with a message |
 | both | diagnostics of a file | 1000 messages | one more says that more follow; the rest are not listed |
 | `.bsh`, `.zei` | rows of a sprite | no more than the bytes that follow its header, plus one | the file is refused |
 | `.bsh`, `.zei` | pixels of all sprites of a sheet | 256 M | the file is refused |

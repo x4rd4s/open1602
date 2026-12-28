@@ -240,3 +240,31 @@ TEST_CASE("cod: repeated statements are kept in the history") {
     CHECK(doc.root.history[0].second[2].integer == 80);
     CHECK(doc.root.history[1].second[1].integer == 8);
 }
+
+TEST_CASE("cod: a text that doubles with every line and blocks without end stay small") {
+    std::string text = "S: \"abcdefgh\"\n";
+    for (int i = 0; i < 60; ++i) {
+        text += "S: S + S\n";
+    }
+    const auto doubled = cod::parse(text);
+    CHECK(doubled.symbols.find("S")->values[0].text.size() == 4096);
+    CHECK(!doubled.diagnostics.empty());
+
+    // Each block inside the one before: read, copied and freed without running out of stack.
+    std::string nested;
+    for (int i = 0; i < 100000; ++i) {
+        nested += "Objekt: HAUS\nNummer: 1\n";
+    }
+    nested += "Gfx: 7\n";
+    for (int i = 0; i < 100000; ++i) {
+        nested += "EndObj\n";
+    }
+    nested += "Objekt: HAUS\nNummer: 5\nGfx: 9\nEndObj\n";
+    const auto deep = cod::parse(nested, kObjectTypes);
+    const cod::Document copy = deep;
+    const auto* houses = copy.root.records("HAUS");
+    REQUIRE(houses != nullptr);
+    CHECK(houses->contains(1));
+    REQUIRE(houses->contains(5));  // every EndObj found its block
+    CHECK(houses->at(5).integer("Gfx") == 9);
+}

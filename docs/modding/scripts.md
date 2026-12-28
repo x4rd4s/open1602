@@ -220,10 +220,12 @@ What differs from plain Lua:
 | memory of each package's script | 32 MiB | the script stops with "the script needs more than ... bytes of memory" |
 | instructions of the top level, and of all `on_...` calls of a tick together | 10 million | the script stops with "the script ran too long"; a `pcall` in the script cannot catch it for good. The script hears no more events of that tick |
 | arguments of a call from the game | 200 | the call fails |
+| what a script gives one of the game's functions | 4 MiB, a table held several times counts each time | the call fails with "too much was given at once" |
 
 A failed script reports its name, its line and the cause, for example `quests:2: no ships`. The game
 goes on; the script's globals keep what they held before the error.
 
 The instruction limit counts the script's own instructions, 1000 for each call and one for each key
-`pairs` and `next` look at; time spent inside a single library
-function, such as a pattern search of `string.find` on a long text, is not counted.
+`pairs` and `next` look at. Work inside a library function counts too: every step of a pattern search
+(`string.find` and its like), every element that `table.insert` at a position, `remove`, `move`,
+`unpack`, `concat` and `sort` go through, and 16 bytes of a long string made or compared as one.

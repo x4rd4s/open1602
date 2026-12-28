@@ -26,7 +26,7 @@ constexpr std::size_t kNameChars = 260;
 /// them hold files Open1602 reads; the History Edition's have none.
 constexpr std::uint32_t kFlagsUnreadable = 1U | 2U | 4U;
 constexpr std::uint32_t kFlagDeleted = 8U;
-/// A directory larger than this is refused (the History Edition's largest has some 2 000 entries).
+/// Directories larger than this are refused (the History Edition's largest has some 2 000 entries).
 constexpr std::uint64_t kMaxDirectory = std::uint64_t{64} << 20;
 constexpr std::size_t kMaxBlocks = 4096;
 
@@ -110,7 +110,9 @@ annokit::core::Result<std::vector<RdaArchive::Entry>> read_directory(std::uint64
         // The directory lies right before its block's header; one stored as it is has an entry
         // per file. Others (compressed, encrypted) are left out.
         if ((flags & (kFlagsUnreadable | kFlagDeleted)) == 0 && files > 0) {
-            if (stored != std::uint64_t{files} * kEntrySize || stored > kMaxDirectory || stored > block) {
+            // All directories together: blocks of a damaged archive could share one again and again.
+            if (stored != std::uint64_t{files} * kEntrySize || stored > kMaxDirectory - entries.size() * kEntrySize ||
+                stored > block) {
                 return make_error(ErrorCode::InvalidFormat, "RDA directory has an invalid size");
             }
             std::vector<std::uint8_t> directory(static_cast<std::size_t>(stored));

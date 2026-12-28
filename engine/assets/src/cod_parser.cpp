@@ -147,6 +147,8 @@ struct Statement {
     std::vector<Token> tokens;
 };
 
+constexpr std::size_t kMaxText = 4096;  ///< of a string value
+
 class Parser {
 public:
     Parser(std::string_view text, Document& doc) : m_text(text), m_doc(doc) {}
@@ -290,6 +292,10 @@ public:
                     v.text = t.value.text;
                 } else if (t.op == Op::Add) {
                     v.text += t.value.text;
+                }
+                if (v.text.size() > kMaxText) {  // "S: S + S" doubles it with every line
+                    diag(st.line, "a text longer than " + std::to_string(kMaxText) + " characters (cut off)");
+                    v.text.resize(kMaxText);
                 }
                 v.type = ValueType::String;
             } else {
@@ -467,6 +473,8 @@ constexpr std::int32_t kMaxObjFill = 10000;  // original: clamped to the table s
 // Records all ObjFill statements of one file may make, nested records counted: a copy holds the
 // children of its source, so nested fills multiply (HI-2). 400 times the original's 500 houses.
 constexpr std::int64_t kMaxFilledRecords = 200000;
+// Records nested in each other: they are copied, counted and freed recursively. The original's go 2 deep.
+constexpr std::size_t kMaxDepth = 32;
 
 /// The record and its nested records, counted up to just over `limit`.
 std::int64_t record_count(const Object& o, std::int64_t limit) {
@@ -508,7 +516,12 @@ public:
             if (type.empty()) {
                 type = std::to_string(sym.values[0].integer);
             }
-            Object* parent = &current_record();
+            Object* parent = m_levels.back().parent;
+            if (m_levels.size() <= kMaxDepth) {
+                parent = &current_record();
+            } else {  // stays at the deepest level, so that its EndObj still fits
+                m_parser.diag(st.line, "Objekt blocks nested more than " + std::to_string(kMaxDepth) + " deep");
+            }
             m_levels.push_back(Level{std::move(type), 0, parent});
             m_doc.symbols.define("Nummer", 0);
         } else if (st.lhs == "EndObj") {

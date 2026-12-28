@@ -2196,7 +2196,7 @@ annokit::core::Status Logistics::load(annokit::core::ByteReader& reader, std::ui
     StateIn in(reader);
     std::vector<std::pair<std::optional<Walker>, std::uint32_t>> slots;
     const std::uint32_t n = in.count(5);  // no reserve: a walker takes far more memory than its 5 bytes
-    for (std::uint32_t i = 0; i < n && in.ok(); ++i) {
+    for (std::uint32_t i = 0; i < n && in.take_memory(sizeof(slots[0])); ++i) {
         const std::uint32_t generation = in.u32();
         std::optional<Walker> w;
         if (in.boolean()) {
@@ -2224,7 +2224,8 @@ annokit::core::Status Logistics::load(annokit::core::ByteReader& reader, std::ui
     }
     std::unordered_set<std::uint64_t> tiles;
     const std::uint32_t reserved = in.count(8);
-    for (std::uint32_t i = 0; i < reserved; ++i) {
+    constexpr std::size_t kSetEntry = 4 * sizeof(std::uint64_t);  // with its node and bucket, about
+    for (std::uint32_t i = 0; i < reserved && in.take_memory(kSetEntry); ++i) {
         tiles.insert(in.u64());
     }
     LogisticsStats stats;
