@@ -421,9 +421,10 @@ void Engine::logistics(AiPlayer& p) {
         }
         update_fleet_target(p);
         // Open1602: an improved computer orders no further ship while one of its own lies idle.
-        const bool spare = rivals() && std::ranges::any_of(own_ships(p), [&](const Ship* s) {
-                               return ship_idle(p, *s) && !s->for_sale;
-                           });
+        // But for a war: war_ships_wanted has counted the holds of the idle ones.
+        const bool spare =
+            rivals() && war_ships_wanted(p) == 0 &&
+            std::ranges::any_of(own_ships(p), [&](const Ship* s) { return ship_idle(p, *s) && !s->for_sale; });
         const bool enough = static_cast<std::int32_t>(own_ships(p).size()) >= p.fleet_target;
         const bool bought = !enough && !spare && buy_ship(p);
         if ((!p.yard_valid && (enough || bought)) || (!enough && spare)) {
@@ -1867,6 +1868,11 @@ void Engine::update_fleet_target(AiPlayer& p) {
             t = ships + 1;
         }
     }
+    const std::int32_t war = war_ships_wanted(p);
+    if (war != 0) {
+        t = std::max(t,
+                     std::min(ships + war, t + kWarShips[std::min<std::size_t>(difficulty(), kWarShips.size() - 1)]));
+    }
     const std::uint32_t limit = m_sim.rules().max_ships_per_player;
     const std::int32_t before = p.fleet_target;
     p.fleet_target = limit != 0 ? std::min<std::int32_t>(t, static_cast<std::int32_t>(limit)) : t;
@@ -1879,8 +1885,31 @@ void Engine::update_fleet_target(AiPlayer& p) {
         }
     }
     if (rivals() && p.fleet_target != before) {
-        log(p, "fleet target %d (ships %d, cities %d, for supply %d)", p.fleet_target, ships, n, supply);
+        log(p, "fleet target %d (ships %d, cities %d, for supply %d, for war %d)", p.fleet_target, ships, n, supply,
+            war);
     }
+}
+
+std::int32_t Engine::war_ships_wanted(AiPlayer& p) {
+    const City* home = rivals() && !p.pirates ? home_city(p) : nullptr;
+    if (home == nullptr || player(p).money < 0 || (p.strategy.war_target == kNoPlayer && !p.strategy.war_arming)) {
+        return 0;
+    }
+    const std::size_t near = muster(p, *home).size();
+    const std::size_t go = std::min<std::size_t>(near - attack_keeps(near), landing_most());
+    std::size_t holds = 0;
+    for (const Ship* s : own_ships(p)) {
+        const auto note = std::ranges::find(p.ships, s->id, &ShipNote::id);
+        if (s->id != p.settle.ship && (note == p.ships.end() || !note->supply)) {
+            holds += usable_holds(*s, *m_sim.m_figures);
+        }
+    }
+    if (go <= holds) {
+        return 0;
+    }
+    constexpr std::size_t kHolds = 4;  // of the smallest ship a yard builds
+    return std::min(static_cast<std::int32_t>((go - holds + kHolds - 1) / kHolds),
+                    kWarShips[std::min<std::size_t>(difficulty(), kWarShips.size() - 1)]);
 }
 
 std::pair<std::int32_t, std::int32_t> Engine::city_point(const City& c) const {

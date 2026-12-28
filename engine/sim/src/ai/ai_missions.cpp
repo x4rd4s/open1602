@@ -355,11 +355,18 @@ void Engine::missions(AiPlayer& p) {
                 const City* home = surprise ? staging_city(p) : home_city(p);
                 const std::uint32_t aboard = soldiers_aboard(*s);
                 if (home != nullptr && n.counter != 0 && free_holds(*s) != 0) {
+                    // Open1602 (issue 1210): some of the soldiers stay at home (attack_keeps).
+                    const std::uint32_t room =
+                        rivals() && !surprise ? attack_room(p, *s, *home, n.param) : free_holds(*s);
                     if (rivals() && move_to_board(p, *s, n, *home)) {
                         break;
                     }
-                    const std::size_t before = soldiers_near(p.player, *home, 8, 16).size();
-                    board(p, *s, *home, free_holds(*s));
+                    // Those called from their posts to the port (start_attack) are waited for.
+                    const bool gathering = rivals() && !surprise && walking_to_port(p.player, *home) != 0;
+                    const std::size_t before = room != 0 ? soldiers_near(p.player, *home, 8, 16).size() : 0;
+                    if (room != 0) {
+                        board(p, *s, *home, room);
+                    }
                     --n.counter;
                     // Open1602: soldiers still on their way aboard are waited for too: off a ship
                     // moved to where they can board it (move_to_board) they leave the Kontor's
@@ -379,7 +386,7 @@ void Engine::missions(AiPlayer& p) {
                         log(p, "ship %u waits for the soldiers walking aboard (%u aboard, %u tries left)", s->id,
                             aboard, unsigned{n.counter});
                     }
-                    if (before != 0 || walking) {
+                    if (before != 0 || walking || gathering) {
                         break;
                     }
                 }

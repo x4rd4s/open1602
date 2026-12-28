@@ -513,6 +513,16 @@ their soldiers and ships attack every enemy near them on their own. Improved com
   shortest walk over open land from the beach (the straight line where none leads there, as
   through a forest), at the land's `Wegspeed`, every unit after the first slowed by the crowd on
   the way as the soldiers are.
+  A city without towers over the landing it attacks the same way: with as many ships as the hostile
+  soldiers it knows on the island take, about half as many again as guards of the same strength.
+  Those at guard posts on its home island are called to the port for it, and stay there while the
+  ships board. When all of them are too few it starts nothing. At least a third of them stays
+  at home as long as four go; only a party that storms towers takes everybody. The soldiers it has
+  ashore for one attack are at most 8, 16, 24 or 40 by the difficulty, and while there are fewer
+  another convoy may follow. The original's computers land with one ship at a time and at most 8.
+  In a war, or arming for one, it orders the ships whose holds those soldiers lack: up to 0, 1, 2
+  or 4 beyond its peacetime fleet by the difficulty, from its budget and never in debt. After the
+  war they carry goods.
   A city with no market and no Kontor standing falls with its towers, which its soldiers go for
   wherever they stand: then all its towers count as over the landing, whether or not they cover
   the beach or a way. A troop ship whose soldiers are too few calls the landing off and

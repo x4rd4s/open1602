@@ -9,6 +9,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <unordered_set>
 
 #include "ai_engine.hpp"
 #include "ai_tables.hpp"
@@ -61,7 +62,7 @@ void Engine::plan_landing(AiPlayer& p, Ship& s, ShipNote& n) {
     const City* t = param_city(n.param);
     if (t == nullptr || t->owner == p.player || building_count(*t) <= 3 ||
         m_world.diplomacy().relation(p.player, t->owner).peace == Treaty::Signed ||
-        soldiers_on_island(p.player, t->island) >= 8) {
+        soldiers_on_island(p.player, t->island) >= landing_most()) {
         mission_end(p, s, n);
         return;
     }
@@ -82,8 +83,185 @@ void Engine::plan_landing(AiPlayer& p, Ship& s, ShipNote& n) {
             shell_towers(p, s, n, *t, towers, *beach);
             return;
         }
+        convoy_sails(p, s, n, *t, *beach);
+        return;
     }
     ship_send(p, s, water_near(t->island, beach->first, beach->second), kMissionLanding, t->owner);
+}
+
+std::uint32_t Engine::landing_most() const {
+    return rivals() ? kLandingMost[std::min<std::size_t>(difficulty(), kLandingMost.size() - 1)] : 8U;
+}
+
+std::vector<std::pair<std::uint32_t, std::uint32_t>> Engine::party_ashore(const AiPlayer& p,
+                                                                          std::uint16_t island) const {
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> out;
+    for (const Soldier& u : m_world.soldiers()) {  // ai-view: eigen: its own soldiers
+        if (u.owner == p.player && u.island == island && !u.away() && !u.dying()) {
+            out.emplace_back(u.figure, u.health);
+        }
+    }
+    return out;
+}
+
+std::size_t Engine::attack_keeps(std::size_t soldiers) noexcept {
+    return std::min(soldiers / 3, soldiers - std::min(soldiers, kLeastParty));
+}
+
+std::uint32_t Engine::attack_room(AiPlayer& p, const Ship& s, const City& home, std::uint32_t param) {
+    const std::uint32_t holds = free_holds(s);
+    const City* t = param_city(param);
+    if (t == nullptr) {
+        return holds;
+    }
+    // A party that storms towers takes everybody (plan_convoy).
+    if (towers_over_landing(p, *t)) {
+        return holds;
+    }
+    const auto near = soldiers_near(p.player, home, 8, SIZE_MAX);
+    const auto all = muster(p, home);
+    std::size_t party = all.size();
+    std::size_t elsewhere = 0;  // on their way aboard the attack's other ships
+    for (const ShipNote& o : p.ships) {
+        const Ship* os = m_world.ship(o.id);  // ai-view: eigen: its own ships
+        if (os == nullptr || o.param != param || (o.mission != 5 && o.mission != 6)) {
+            continue;
+        }
+        party += soldiers_aboard(*os);
+        if (o.id != s.id) {
+            elsewhere += static_cast<std::size_t>(std::ranges::count_if(near, [&](const Soldier* u) {
+                return u->target.kind == Target::Kind::Ship && u->target.ship == o.id;
+            }));
+        }
+    }
+    const std::size_t ashore = soldiers_on_island(p.player, t->island);
+    const std::size_t go = std::min<std::size_t>(party - attack_keeps(party),
+                                                 landing_most() - std::min<std::size_t>(landing_most(), ashore));
+    // Those at their posts stay first, then some of those at the Kontor.
+    const std::size_t posted = all.size() - near.size() - walking_to_port(p.player, home);
+    const std::size_t stay = party - go > posted ? party - go - posted : std::size_t{0};
+    return static_cast<std::uint32_t>(
+        std::min<std::size_t>(holds, near.size() > stay + elsewhere ? near.size() - stay - elsewhere : std::size_t{0}));
+}
+
+bool Engine::towers_over_landing(AiPlayer& p, const City& t) {
+    const auto beach = landing_beach(p, t);
+    return beach && !covering_towers(p, t, *beach).empty();
+}
+
+std::vector<Soldier*> Engine::muster(const AiPlayer& p, const City& home) {
+    std::vector<Soldier*> out = soldiers_near(p.player, home, 8, SIZE_MAX);
+    const std::unordered_set<const Soldier*> near(out.begin(), out.end());
+    for (Soldier& s : m_world.soldiers()) {  // ai-view: eigen: its own soldiers
+        if (s.owner == p.player && s.island == home.island && !s.away() && !near.contains(&s) &&
+            (s.target.empty() || s.target.kind == Target::Kind::Position || s.target.kind == Target::Kind::Spot)) {
+            out.push_back(&s);
+        }
+    }
+    return out;
+}
+
+std::size_t Engine::walking_to_port(PlayerId owner, const City& home) {
+    if (!home.warehouse_x || !home.warehouse_y) {
+        return 0;
+    }
+    const Target rally = port_rally(island_of(home.island), home);
+    const auto near = soldiers_near(owner, home, 8, SIZE_MAX);
+    const auto there = [&](const Soldier& s) {
+        return s.owner == owner && s.island == home.island && !s.away() && s.target == rally;
+    };
+    const auto all = std::ranges::count_if(m_world.soldiers(), there);  // ai-view: eigen: its own soldiers
+    const auto arrived = std::ranges::count_if(near, [&](const Soldier* s) { return there(*s); });
+    return static_cast<std::size_t>(all - arrived);
+}
+
+Engine::Convoy Engine::plan_garrison(AiPlayer& p, const City& t, const City& home, const std::vector<Ship*>& ships,
+                                     std::pair<std::int32_t, std::int32_t> from) {
+    const bool guarded = std::ranges::any_of(
+        m_world.soldiers(), [&](const Soldier& o) {  // ai-view: gesehen: soldiers on an island it knows
+            return o.island == t.island && !o.away() &&
+                   m_world.diplomacy().hostile(p.player, o.owner);  // ai-view: Regel: treaties, shown to every player
+        });
+    if (!guarded) {
+        return Convoy{1, 0, 0, 0};
+    }
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> party = party_ashore(p, t.island);
+    const std::size_t ashore = party.size();
+    const auto near = muster(p, home);
+    const std::size_t go = std::min<std::size_t>(near.size() - attack_keeps(near.size()),
+                                                 landing_most() - std::min<std::size_t>(landing_most(), ashore));
+    Convoy out;
+    std::size_t boarded = 0;
+    for (std::size_t k = 0; k < ships.size() && party.size() < landing_most(); ++k) {
+        for (const CargoSlot& h : ships[k]->cargo) {
+            if (is_soldier_ware(h.ware)) {
+                party.emplace_back(hold_unit(h), 0U);
+            }
+        }
+        for (std::uint32_t holds = free_holds(*ships[k]); holds != 0 && boarded < go; --holds, ++boarded) {
+            party.emplace_back(near[boarded]->figure, near[boarded]->health);
+        }
+        if (party.size() == ashore) {
+            break;
+        }
+        // Half as many again as guards of the same strength: storm_needs counts their fire in full
+        // until the last has fallen.
+        out.needs = storm_needs(p, t, {}, party, from, &out.plain);
+        out.has = party.size();
+        if (out.needs <= out.has) {
+            out.ships = k + 1;
+            return out;
+        }
+    }
+    out.ships = 0;
+    return out;
+}
+
+void Engine::convoy_sails(AiPlayer& p, Ship& s, ShipNote& n, const City& t,
+                          std::pair<std::int32_t, std::int32_t> beach) {
+    // Open1602 (issue 1210): the ships of one attack sail together, as those that storm towers do
+    // (shell_towers), so that their soldiers fight side by side.
+    const std::uint32_t param = city_param(t);
+    std::vector<Ship*> convoy;
+    bool boarding = false;
+    for (const ShipNote& o : p.ships) {
+        Ship* os = m_world.ship(o.id);  // ai-view: eigen: its own ships
+        if (os == nullptr || o.param != param) {
+            continue;
+        }
+        boarding = boarding || o.mission == 5;
+        if (o.mission == 6 && (os == &s || !ship_moving(*os))) {
+            convoy.push_back(os);
+        }
+    }
+    if (boarding && n.counter != 0) {
+        --n.counter;
+        return;
+    }
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> party = party_ashore(p, t.island);
+    for (const Ship* o : convoy) {
+        for (const CargoSlot& h : o->cargo) {
+            if (is_soldier_ware(h.ware)) {
+                party.emplace_back(hold_unit(h), 0U);
+            }
+        }
+    }
+    const WorldIsland& isl = island_of(t.island);
+    const std::size_t needs = storm_needs(p, t, {}, party,
+                                          {2 * (static_cast<std::int32_t>(isl.x) + beach.first) + 1,
+                                           2 * (static_cast<std::int32_t>(isl.y) + beach.second) + 1});
+    const bool enough = needs <= party.size();
+    if (!enough || convoy.size() > 1) {
+        log(p, "%zu ships of the attack on city %u/%u %s: %zu soldiers with those ashore, its guards take %zu",
+            convoy.size(), t.island, t.index, enough ? "sail together" : "call it off", party.size(), needs);
+    }
+    for (Ship* o : convoy) {
+        if (enough) {
+            ship_send(p, *o, water_near(t.island, beach.first, beach.second), kMissionLanding, t.owner);
+        } else {
+            mission_end(p, *o, note(p, o->id));
+        }
+    }
 }
 
 std::vector<std::pair<std::int32_t, std::int32_t>> Engine::way_to(const City& c, std::int32_t cx,
@@ -1013,17 +1191,14 @@ bool Engine::takes_landing(const AiPlayer& p, const Ship& s, const ShipNote& n) 
 
 bool Engine::storms_alone(const AiPlayer& p, const Ship& s, PlayerId owner) {
     // The towers over the way from the ship to a city of `owner` on the island it lies off
-    // (towers_over_way) against the soldiers aboard (storm_needs); none over the way: it lands.
+    // (towers_over_way) and the island's guards against the soldiers aboard and ashore (storm_needs).
     for (const City& c : m_world.cities()) {
         if (c.owner != owner || c.island != s.near_island) {
             continue;
         }
         const auto towers =
             towers_over_way(p, c, 2 * static_cast<std::int32_t>(s.x) + 1, 2 * static_cast<std::int32_t>(s.y) + 1);
-        if (towers.empty()) {
-            continue;
-        }
-        std::vector<std::pair<std::uint32_t, std::uint32_t>> party;
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> party = party_ashore(p, c.island);
         for (const CargoSlot& h : s.cargo) {
             if (is_soldier_ware(h.ware)) {
                 party.emplace_back(hold_unit(h), 0U);

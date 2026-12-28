@@ -680,9 +680,9 @@ TEST_CASE("ai landing: an attack weighs the shelling with the warships free for 
 }
 
 TEST_CASE("ai landing: an improved computer starts no attack its landing would end at once") {
-    // plan_landing ends a landing with 8 of the computer's soldiers on the island; the original's
-    // attack_ok starts one up to 10. An improved computer's attack_ok holds to the 8, so that no
-    // ship sails only to turn home.
+    // plan_landing ends a landing with 8 of the computer's soldiers on the island on the easiest
+    // level (kLandingMost); the original's attack_ok starts one up to 10. An improved computer's
+    // attack_ok holds to the 8, so that no ship sails only to turn home.
     for (const bool classic : {false, true}) {
         Coast a;
         a.build(kKontor, 28, 14, kComputer, 0);
@@ -704,6 +704,9 @@ TEST_CASE("ai landing: an improved computer starts no attack its landing would e
         a.world.add_ship(ship);
         REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
         a.world.island(1).discover(kComputer);
+        auto settings = a.world.game_settings();
+        settings.difficulty = 0;
+        a.world.set_game_settings(settings);
         sim::Rules rules;
         rules.bugs.classic_ai = classic;
         sim::Simulation s(a.world, a.buildings, a.figures, rules);
@@ -718,7 +721,104 @@ TEST_CASE("ai landing: an improved computer starts no attack its landing would e
         n.id = a.world.ships().back().id;
         p.ships.push_back(n);
         CHECK(engine.attack_ok_for(p, *a.world.city(1, 1)) == classic);
+        // On the next level more follow the eight.
+        settings.difficulty = 1;
+        a.world.set_game_settings(settings);
+        CHECK(engine.attack_ok_for(p, *a.world.city(1, 1)));
     }
+}
+
+TEST_CASE("ai landing: an improved computer brings as many ships as the city's guards take, together (issue 1210)") {
+    // Against four swordsmen six go, half as many again: two ships of four holds, where one landed
+    // four beside them before. A third of the nine at home stay. Against twelve it starts nothing.
+    // Those at posts away from the Kontor are called to the port for it.
+    for (const auto& [guards, posted] : {std::pair{4, 0}, std::pair{4, 7}, std::pair{12, 0}}) {
+        Coast a;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        a.build(kKontor, 0, 14, kHuman, 1);
+        a.build(kMarket, 6, 6, kHuman, 1);
+        for (std::int32_t k = 0; k < 4; ++k) {
+            a.build(kHouse, 12 + 3 * k, 20, kHuman, 1);
+        }
+        for (std::int32_t k = 0; k < 9; ++k) {
+            a.add(kComputer, 2 * (10 + (k < posted ? 10 : 23)) + k % 6, 2 * (10 + 18) + k / 6, 0);
+            if (k < posted) {
+                sim::Soldier& u = a.world.soldiers().back();
+                u.target = sim::Target::spot(static_cast<std::uint32_t>(u.pos_x / sim::kPosUnit),
+                                             static_cast<std::uint32_t>(u.pos_y / sim::kPosUnit));
+            }
+        }
+        for (std::int32_t k = 0; k < guards; ++k) {
+            a.add(kHuman, 2 * (60 + 24) + k % 6, 2 * (10 + 25) + k / 6, 1);
+        }
+        for (const std::uint32_t y : {15U, 18U}) {
+            sim::Ship ship = sim::make_ship("Ship", 41, y, kShipFigure, kComputer, 2);
+            ship.cargo.resize(4);
+            ship.cannons = 4;
+            a.world.add_ship(ship);
+        }
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        a.world.island(1).discover(kComputer);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        std::size_t most = 0;  // the first to set foot on the island, all in one step
+        std::size_t least_home = 9;
+        for (std::uint32_t t = 0; t < 4 * 60'000 && most == 0; t += sim::Simulation::kTickMs) {
+            s.tick();
+            most = a.soldiers_on(kComputer, 1);
+            least_home = std::min(least_home, a.soldiers_on(kComputer, 0));
+        }
+        if (guards == 4) {
+            CHECK(most == 6);
+            CHECK(least_home == 3);
+        } else {
+            CHECK(most == 0);
+            CHECK(least_home == 9);
+        }
+    }
+}
+
+TEST_CASE("ai landing: a third of the soldiers stay at home as long as four go (issue 1210)") {
+    using sim::ai::Engine;
+    CHECK(Engine::attack_keeps(0) == 0);
+    CHECK(Engine::attack_keeps(4) == 0);
+    CHECK(Engine::attack_keeps(5) == 1);
+    CHECK(Engine::attack_keeps(12) == 4);
+}
+
+TEST_CASE("ai landing: an improved computer at war wants the ships its soldiers lack (issue 1210)") {
+    // 24 soldiers at home: 16 may go at the hardest level, a ship of four holds carries four of them.
+    Coast a;
+    a.build(kKontor, 28, 14, kComputer, 0);
+    a.build(kMarket, 18, 14, kComputer, 0);
+    for (std::int32_t k = 0; k < 24; ++k) {
+        a.add(kComputer, 2 * (10 + 23) + k % 6, 2 * (10 + 18) + k / 6, 0);
+    }
+    sim::Ship ship = sim::make_ship("Ship", 41, 15, kShipFigure, kComputer, 2);
+    ship.cargo.resize(4);
+    a.world.add_ship(ship);
+    const auto wanted = [&](std::uint8_t level, bool arming, std::int32_t money) {
+        auto settings = a.world.game_settings();
+        settings.difficulty = level;
+        a.world.set_game_settings(settings);
+        a.world.player(kComputer)->money = money;
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.strategy.war_arming = arming;
+        return engine.war_ships_wanted_for(p);
+    };
+    CHECK(wanted(3, true, 1000) == 3);  // 16 soldiers, 4 holds
+    CHECK(wanted(2, true, 1000) == 2);  // the level's most
+    CHECK(wanted(1, true, 1000) == 1);
+    CHECK(wanted(0, true, 1000) == 0);
+    CHECK(wanted(3, false, 1000) == 0);  // at peace
+    CHECK(wanted(3, true, -1) == 0);     // in debt
 }
 
 TEST_CASE("ai landing: an improved computer leaves a city be after attacks on it that landed none") {

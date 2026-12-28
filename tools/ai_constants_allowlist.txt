@@ -185,3 +185,18 @@ kScanSteps | engine/sim/src/ai/ai_core.cpp | derived from: half a second of step
 kFields | engine/sim/src/ai/ai_crops.cpp | derived from: the six crops of the plantations (game_data.hpp) with the slots of their farms, in the order the original's computers look at them; the lists it replaces stood in seven places
 kOrder | engine/sim/src/ai/ai_crops.cpp | derived from: the crops by the class that asks for their good first, the order of the two lists of needs it replaces (colony_candidates, colony_crop_missing)
 kAlone | engine/sim/src/ai/ai_projection.cpp | derived from: the first and only island of a world made for one city
+kLandingMost | engine/sim/src/ai/ai_types.hpp | derived from: the soldiers ashore per attack by difficulty (issue 1210); the lowest is the original's fixed 8
+kWarShips | engine/sim/src/ai/ai_types.hpp | derived from: the ships a war adds by difficulty (issue 1210)
+kLeastParty | engine/sim/src/ai/ai_types.hpp | derived from: attack_ok's existing limit of 4 soldiers at home for an attack (kFewSoldiers + 1), named
+kHolds | engine/sim/src/ai/ai_logistics.cpp | derived from: the holds of the smallest ship a yard builds, for the ships that carry a number of soldiers
+16 | engine/sim/src/ai/ai_types.hpp | derived from: kLandingMost, twice the original's 8 (issue 1210)
+24 | engine/sim/src/ai/ai_types.hpp | derived from: kLandingMost, three times the original's 8 (issue 1210)
+40 | engine/sim/src/ai/ai_types.hpp | derived from: kLandingMost, five times the original's 8 (issue 1210)
+8 | engine/sim/src/ai/ai_types.hpp | derived from: kLandingMost, the original's limit of soldiers ashore
+2 | engine/sim/src/ai/ai_attack.cpp | derived from: half tiles per tile (2 * tile + 1, a tile's middle), as the convoy's landing point beside it
+2 | engine/sim/src/ai/ai_landing.cpp | derived from: half tiles per tile (2 * tile + 1, a tile's middle), as in attack_ok
+3 | engine/sim/src/ai/ai_landing.cpp | derived from: the third of the soldiers that stays at home in an attack (attack_keeps, issue 1210)
+8 | engine/sim/src/ai/ai_landing.cpp | derived from: the original's limit of soldiers ashore, and the 8 tiles around the home Kontor soldiers_near looks in (as in attack_ok)
+8 | engine/sim/src/ai/ai_logistics.cpp | derived from: the 8 tiles around the home Kontor soldiers_near looks in (as in attack_ok)
+8 | engine/sim/src/ai/ai_missions.cpp | derived from: the 8 tiles around the home Kontor soldiers_near looks in (as in attack_ok)
+5 | engine/sim/src/ai/ai_military.cpp | derived from: ShipNote::mission 5, an attack's ship taking troops on board at home (missions(), case 5), during which guard() leaves the soldiers at the port
