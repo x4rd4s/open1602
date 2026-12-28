@@ -787,6 +787,7 @@ void MapViewer::start_preloading_for(render::Season season, bool fade, bool hint
     for (const render::Zoom z : render::preload_order(m_camera.view().zoom)) {
         const auto& shown = m_graphics[static_cast<std::size_t>(z)];
         if (shown && shown->graphics.season == season && shown->graphics.season_fade.previous.empty() == !fade) {
+            m_incoming[static_cast<std::size_t>(z)].reset();  // another season's, it would replace the right one
             continue;
         }
         needed.push_back(z);
@@ -1206,7 +1207,7 @@ int MapViewer::run() {
             m_input->sync_text_input();
             if (m_hud && m_hud->menu_active()) {
                 apply_menu();  // no game runs behind the menu, but for a multiplayer game
-                if (!m_hud->menu_active()) {
+                if (m_running && !m_hud->menu_active()) {
                     // Menu just closed for a game: ensure the current zoom's graphics before
                     // render() so the first frame never flashes black.
                     if (!m_session) {

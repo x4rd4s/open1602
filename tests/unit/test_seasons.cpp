@@ -1223,4 +1223,13 @@ TEST_CASE("seasons: palette lookup matches direct calculation and prepare honour
     winter.prepare(&cancel);
     std::vector<std::uint8_t> px;
     CHECK(winter.pixels(2, px));  // on-demand fallback still works if prepare() was cancelled
+    // Several sources read the same prepared picture: it is there for each of them.
+    const render::SeasonSource shared(scene, render::Season::Winter, nature, ground, forest, 0, {}, {}, {},
+                                      {{.sprites = {{2, 0, 0}, {3, 1, 0}}}}, palette);
+    shared.prepare();
+    for (int reader = 0; reader < 2; ++reader) {
+        std::vector<std::uint8_t> again;
+        CHECK(shared.pixels(2, again));
+        CHECK(again == px);
+    }
 }

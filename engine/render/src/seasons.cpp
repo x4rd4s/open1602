@@ -539,59 +539,41 @@ void around_binary_pair(const std::vector<std::uint8_t>& a, const std::vector<st
     }
 }
 
-/// O(1)-per-pixel mean of the 3 RGB channels (scaled to 0..1) over opaque pixels in a single pass.
+/// Mean of the RGB channels (0 .. 1) over the opaque pixels of each pixel's (2 r + 1)^2 neighbourhood,
+/// also of a transparent pixel's: an animation's frame may show something where the still picture is open.
 std::array<std::vector<float>, 3> around_rgb(std::span<const std::uint8_t> rgba, std::uint32_t width,
                                              std::uint32_t height, std::uint32_t r) {
     const std::size_t n = std::size_t{width} * height;
     std::array<std::vector<float>, 3> out{std::vector<float>(n, 0.0F), std::vector<float>(n, 0.0F),
                                           std::vector<float>(n, 0.0F)};
-    if (n == 0) {
-        return out;
-    }
-    const std::size_t stride = std::size_t{width} + 1;
-    const std::size_t ps_size = (std::size_t{height} + 1) * stride;
-    std::array<std::vector<std::uint32_t>, 3> ps{std::vector<std::uint32_t>(ps_size, 0),
-                                                 std::vector<std::uint32_t>(ps_size, 0),
-                                                 std::vector<std::uint32_t>(ps_size, 0)};
-    std::vector<std::uint32_t> ps_cnt(ps_size, 0);
-    for (std::uint32_t y = 0; y < height; ++y) {
-        const std::size_t row = std::size_t{y} * width;
-        const std::size_t prev = std::size_t{y} * stride;
-        const std::size_t cur = prev + stride;
-        std::uint32_t run_r = 0;
-        std::uint32_t run_g = 0;
-        std::uint32_t run_b = 0;
-        std::uint32_t run_cnt = 0;
-        for (std::uint32_t x = 0; x < width; ++x) {
-            const std::size_t p = (row + x) * 4;
-            if (rgba[p + 3] != 0) {
-                run_r += rgba[p];
-                run_g += rgba[p + 1];
-                run_b += rgba[p + 2];
-                ++run_cnt;
-            }
-            ps[0][cur + x + 1] = ps[0][prev + x + 1] + run_r;
-            ps[1][cur + x + 1] = ps[1][prev + x + 1] + run_g;
-            ps[2][cur + x + 1] = ps[2][prev + x + 1] + run_b;
-            ps_cnt[cur + x + 1] = ps_cnt[prev + x + 1] + run_cnt;
+    static const std::array<float, 256> kShare = [] {
+        std::array<float, 256> share{};
+        for (std::size_t v = 0; v < share.size(); ++v) {
+            share[v] = static_cast<float>(v) / 255.0F;
         }
-    }
+        return share;
+    }();
     for (std::uint32_t y = 0; y < height; ++y) {
         const std::uint32_t y0 = y > r ? y - r : 0;
         const std::uint32_t y1 = std::min(y + r, height - 1);
-        const std::size_t row = std::size_t{y} * width;
         for (std::uint32_t x = 0; x < width; ++x) {
-            if (rgba[(row + x) * 4 + 3] == 0) {
-                continue;
-            }
             const std::uint32_t x0 = x > r ? x - r : 0;
             const std::uint32_t x1 = std::min(x + r, width - 1);
-            const std::uint32_t cnt = rect_sum(ps_cnt, stride, x0, y0, x1, y1);
-            if (cnt > 0) {
-                const float denom = 255.0F * static_cast<float>(cnt);
-                for (std::size_t k = 0; k < 3; ++k) {
-                    out[k][row + x] = static_cast<float>(rect_sum(ps[k], stride, x0, y0, x1, y1)) / denom;
+            std::array<float, 3> sum{};
+            std::uint32_t count = 0;
+            for (std::uint32_t ny = y0; ny <= y1; ++ny) {
+                for (std::uint32_t nx = x0; nx <= x1; ++nx) {
+                    const std::uint8_t* q = &rgba[(std::size_t{ny} * width + nx) * 4];
+                    if (q[3] != 0) {
+                        sum[0] += kShare[q[0]];
+                        sum[1] += kShare[q[1]];
+                        sum[2] += kShare[q[2]];
+                        ++count;
+                    }
                 }
+            }
+            for (std::size_t k = 0; count > 0 && k < 3; ++k) {
+                out[k][std::size_t{y} * width + x] = sum[k] / static_cast<float>(count);
             }
         }
     }
@@ -1244,7 +1226,7 @@ void SeasonSource::prepare(const std::atomic<bool>* cancel) const {
 
 bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const {
     if (i < m_premade.size() && !m_premade[i].empty()) {
-        rgba = std::move(m_premade[i]);
+        rgba = m_premade[i];  // a copy: other sources (docks, river mouths) read the same picture
         return true;
     }
     if (i < m_picture_of.size() && m_picture_of[i] >= 0) {
