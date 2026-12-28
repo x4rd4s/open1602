@@ -141,6 +141,7 @@ add_executable(o1602_tests
     unit/test_world_generator.cpp
     unit/test_new_game.cpp
     unit/test_ai.cpp
+    unit/test_ai_crops.cpp
     unit/test_ai_arena.cpp
     unit/test_ai_military.cpp
     unit/test_ai_landing.cpp

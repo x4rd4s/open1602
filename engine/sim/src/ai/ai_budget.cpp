@@ -252,28 +252,10 @@ std::int64_t Engine::gate_value(const AiPlayer& p, std::uint8_t good) const {
     return value;
 }
 
-namespace {
-
-/// The good a colony's crop is grown for, 0 for one that opens no class (ore, gold, cotton).
-// shortcut: the original's fixed crop and ware ids; upgrade (PM) to the table's chain from the crop's
-// field to a class's need when mods add crops, which P2.8's colony value then follows.
-std::uint8_t crop_good(std::uint8_t crop) {
-    switch (crop) {
-        case ware::kWineField:
-        case ware::kSugarField:
-            return ware::kAlcohol;
-        case ware::kTobaccoField:
-            return ware::kTobaccoGoods;
-        case ware::kSpiceField:
-            return ware::kSpices;
-        case ware::kCocoaField:
-            return ware::kCocoa;
-        default:
-            return 0;
-    }
+std::uint8_t Engine::crop_good(std::uint8_t field) const {
+    const Crop* crop = crop_of(field);
+    return crop != nullptr && crop->only_source ? crop->good : 0;
 }
-
-}  // namespace
 
 Inflow Engine::colony_inflow(const City& home, std::uint8_t crop, const Commitment& c) const {
     // shortcut: the colony covers what the home city lacks of the good, from the interim delivery

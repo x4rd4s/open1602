@@ -6,6 +6,7 @@ add_library(o1602_sim
     src/ai/ai_build.cpp
     src/ai/ai_chains.cpp
     src/ai/ai_core.cpp
+    src/ai/ai_crops.cpp
     src/ai/ai_diplomacy.cpp
     src/ai/ai_ground_war.cpp
     src/ai/ai_landing.cpp

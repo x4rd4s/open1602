@@ -812,27 +812,21 @@ bool Engine::holds_wanted_crop(const AiPlayer& p, PlayerId b) const {
     // refuses the colony (gate f29b, x3 g4-404-p0: P0 razed P2's city, its budget refused the
     // colony, and a third player took the island).
     const bool room = settle_room(p);
-    const auto crops = std::to_array<std::pair<std::uint8_t, std::uint8_t>>({
-        {ware::kSpiceField, ware::kSpices},
-        {ware::kTobaccoField, ware::kTobaccoGoods},
-        {ware::kWineField, ware::kAlcohol},
-        {ware::kSugarField, ware::kAlcohol},
-        {ware::kCocoaField, ware::kCocoa},
-        {ware::kCottonField, ware::kCloth},
-    });
     // Open1602 (gate f43 read): lacking as a player sees it. Of 14 crop wars, 6 were declared for
     // crops the attacker's own islands grew already and 3 with 68 t or more of the good in store
     // (x3 o4-808-p0: P3 fell to such a war): used beyond what is made (goods_short) is not enough.
     const auto grown = [&](std::uint8_t good) {
-        return std::ranges::any_of(crops,
-                                   [&](const auto& k) { return k.second == good && crop_available(p, k.first); });
+        return std::ranges::any_of(m_crops,
+                                   [&](const Crop& k) { return k.good == good && crop_available(p, k.field); });
     };
     const auto dry = [&](std::uint8_t good) {
         return std::ranges::any_of(m_world.cities(), [&](const City& c) {
             return c.owner == p.player && demand(c, good) != 0 && c.stock(good) == 0;
         });
     };
-    for (const auto& [field, good] : crops) {
+    for (const Crop& k : m_crops) {
+        const std::uint8_t field = k.field;
+        const std::uint8_t good = k.good;
         if (!crop_war_motive(crop_lacking(goods_short(p.player, good) != 0, grown(good), dry(good)),
                              room && colony_affordable(p, field), fertile_island_free(p, field))) {
             continue;

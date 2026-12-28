@@ -1629,6 +1629,11 @@ bool Engine::fertile_island_free(const AiPlayer& p, std::uint8_t crop) const {
     return false;
 }
 
+const Crop* Engine::crop_of(std::uint8_t field) const {
+    const auto crop = std::ranges::find(m_crops, field, &Crop::field);
+    return crop != m_crops.end() ? &*crop : nullptr;
+}
+
 bool Engine::crop_available(const AiPlayer& p, std::uint8_t crop) const {
     // Some city of any computer player lies on an island that grows the crop fully
     // (ore: a big or small vein; gold: a big one). Shared by all the original's computers; an
@@ -1650,20 +1655,13 @@ bool Engine::crop_blocked(const AiPlayer& p, const City& c, std::uint8_t crop) c
     // no site there after repeated tries (the plan's slot blocked, as home_shortfall reads it) makes
     // little of it: counted as the crop's city, the computer bought the good for hours and never
     // founded the colony that would grow it.
-    static constexpr auto kFarms =
-        std::to_array<std::pair<std::uint8_t, std::uint8_t>>({{ware::kSpiceField, kSlotSpices},
-                                                              {ware::kTobaccoField, kSlotTobacco},
-                                                              {ware::kWineField, kSlotWine},
-                                                              {ware::kCocoaField, kSlotCocoa},
-                                                              {ware::kCottonField, kSlotCotton},
-                                                              {ware::kSugarField, kSlotSugar}});
-    const auto farm = std::ranges::find(kFarms, crop, &std::pair<std::uint8_t, std::uint8_t>::first);
-    if (farm == kFarms.end()) {
+    const Crop* farm = crop_of(crop);
+    if (farm == nullptr) {
         return false;
     }
     const auto plan =
         std::ranges::find_if(p.plans, [&](const CityPlan& r) { return r.island == c.island && r.city == c.index; });
-    return plan != p.plans.end() && plan->slots[farm->second].fail_level >= 2;
+    return plan != p.plans.end() && plan->slots[farm->slot].fail_level >= 2;
 }
 
 std::vector<std::uint8_t> Engine::colony_candidates(AiPlayer& p) {
@@ -1684,14 +1682,7 @@ std::vector<std::uint8_t> Engine::colony_candidates(AiPlayer& p) {
     // out of soonest, alcohol from wine or sugar: settlers without it fell back and the city into
     // debt, while the original went for spices and tobacco first.
     if (const City* home = rivals() ? home_city(p) : nullptr) {
-        struct Need {
-            std::uint8_t good;
-            std::array<std::uint8_t, 2> crops;
-        };
-        std::array<Need, 4> needs{{{ware::kAlcohol, {ware::kWineField, ware::kSugarField}},
-                                   {ware::kTobaccoGoods, {ware::kTobaccoField, 0}},
-                                   {ware::kSpices, {ware::kSpiceField, 0}},
-                                   {ware::kCocoa, {ware::kCocoaField, 0}}}};
+        std::vector<CropGood> needs = m_crop_goods;
         // What the houses will use once they rise counts too (demand_ahead): a colony founded for
         // the next class's tobacco grew sugar instead, and the city's tavern never opened.
         const auto lasts = [&](std::uint8_t w) -> std::uint64_t {
@@ -1701,23 +1692,22 @@ std::vector<std::uint8_t> Engine::colony_candidates(AiPlayer& p) {
             }
             return std::uint64_t{home->stock(w)} * 256 / used;
         };
-        std::ranges::stable_sort(needs, {}, [&](const Need& n) { return lasts(n.good); });
-        for (const Need& n : needs) {
+        std::ranges::stable_sort(needs, {}, [&](const CropGood& n) { return lasts(n.good); });
+        for (const CropGood& n : needs) {
             if (lasts(n.good) == std::numeric_limits<std::uint64_t>::max() ||
-                std::ranges::any_of(n.crops, [&](std::uint8_t crop) { return crop != 0 && crop_available(p, crop); })) {
+                std::ranges::any_of(n.fields, [&](std::uint8_t crop) { return crop_available(p, crop); })) {
                 continue;
             }
-            for (const std::uint8_t crop : n.crops) {
-                if (crop != 0 && crop != skip) {
+            for (const std::uint8_t crop : n.fields) {
+                if (crop != skip) {
                     add(crop);
                 }
             }
         }
     }
-    for (const std::uint8_t crop : {ware::kSpiceField, ware::kTobaccoField, ware::kWineField, ware::kCocoaField,
-                                    ware::kCottonField, ware::kSugarField}) {
-        if (crop != skip && !crop_available(p, crop)) {
-            add(crop);
+    for (const Crop& crop : m_crops) {
+        if (crop.field != skip && !crop_available(p, crop.field)) {
+            add(crop.field);
         }
     }
     struct Pair {
@@ -1755,26 +1745,21 @@ Engine::Chain Engine::colony_chain(const AiPlayer& p, std::uint8_t crop) const {
         const auto d = need_def(slots(), slot, m_world.balance().computer_producers);
         return d ? by_id(d->fixed) : nullptr;
     };
-    switch (crop) {
-        case ware::kSpiceField:
-            return {{{producer(ware::kSpices, crop), fields}}};
-        case ware::kWineField:
-            return {{{producer(ware::kAlcohol, crop), fields}}};
-        case ware::kCocoaField:
-            return {{{producer(ware::kCocoa, crop), fields}}};
-        case ware::kTobaccoField:
-            return {{{producer(ware::kTobacco, crop), fields}, {producer(ware::kTobaccoGoods, ware::kTobacco), 1}}};
-        case ware::kSugarField:
-            return {{{producer(ware::kSugar, crop), fields}, {producer(ware::kAlcohol, ware::kSugar), 1}}};
-        case ware::kCottonField:
-            return {{{producer(ware::kWool, crop), fields}, {producer(ware::kCloth, ware::kWool), 1}}};
-        case ware::kOre:
-            return {{{mine(kSlotIronMine), 1}}};
-        case ware::kGold:
-            return {{{mine(kSlotGoldMine), 1}}};
-        default:
-            return {};
+    if (crop == ware::kOre) {
+        return {{{mine(kSlotIronMine), 1}}};
     }
+    if (crop == ware::kGold) {
+        return {{{mine(kSlotGoldMine), 1}}};
+    }
+    const Crop* c = crop_of(crop);
+    if (c == nullptr) {
+        return {};
+    }
+    Chain chain{{{producer(c->harvest, crop), fields}}};
+    if (c->good != c->harvest) {
+        chain.parts.emplace_back(producer(c->good, c->harvest), 1);
+    }
+    return chain;
 }
 
 std::int64_t Engine::chain_upkeep(const AiPlayer& p, std::uint8_t crop) const {
@@ -1819,30 +1804,9 @@ std::int64_t Engine::colony_rank(const AiPlayer& p, std::uint8_t crop) {
     const Balance& at = m_world.balance();
     const auto& classes = m_buildings.resident_classes();
     const std::uint8_t food = m_buildings.food_ware();
-    std::uint8_t good = 0;  // the inhabitants' good the crop brings
-    switch (crop) {
-        case ware::kWineField:
-        case ware::kSugarField:
-            good = ware::kAlcohol;
-            break;
-        case ware::kTobaccoField:
-            good = ware::kTobaccoGoods;
-            break;
-        case ware::kSpiceField:
-            good = ware::kSpices;
-            break;
-        case ware::kCocoaField:
-            good = ware::kCocoa;
-            break;
-        case ware::kCottonField:
-            good = ware::kCloth;
-            break;
-        case ware::kGold:
-            good = ware::kJewellery;
-            break;
-        default:
-            break;
-    }
+    // The inhabitants' good the crop brings.
+    const Crop* grown = crop_of(crop);
+    const std::uint8_t good = grown != nullptr ? grown->good : crop == ware::kGold ? ware::kJewellery : ware::kNone;
     // The taxes a minute of a full house of class k at the home city's rate.
     const auto house_tax = [&](std::size_t k) -> std::int64_t {
         return class_taxes(*home, k, m_sheet.max_per_house(k));

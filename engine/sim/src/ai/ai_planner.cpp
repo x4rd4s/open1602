@@ -3017,17 +3017,9 @@ bool Engine::colony_crop_missing(AiPlayer& p) {
     if (home == nullptr || population(*home, 1) == 0 || population(*home) < kColonySaveFrom) {
         return false;
     }
-    struct Need {
-        std::uint8_t good;
-        std::array<std::uint8_t, 2> crops;
-    };
-    static constexpr std::array<Need, 4> kNeeds{{{ware::kAlcohol, {ware::kWineField, ware::kSugarField}},
-                                                 {ware::kTobaccoGoods, {ware::kTobaccoField, 0}},
-                                                 {ware::kSpices, {ware::kSpiceField, 0}},
-                                                 {ware::kCocoa, {ware::kCocoaField, 0}}}};
-    return std::ranges::any_of(kNeeds, [&](const Need& n) {
+    return std::ranges::any_of(m_crop_goods, [&](const CropGood& n) {
         return demand_ahead(*home, n.good) != 0 &&
-               std::ranges::none_of(n.crops, [&](std::uint8_t crop) { return crop != 0 && crop_available(p, crop); });
+               std::ranges::none_of(n.fields, [&](std::uint8_t crop) { return crop_available(p, crop); });
     });
 }
 
@@ -3596,18 +3588,15 @@ std::vector<Engine::LuxuryCrop> Engine::luxury_crops(const AiPlayer& p) const {
         const assets::BuildingType* b = producer(w, raw);
         return b != nullptr ? b->running_cost : 0;
     };
-    return {{
-        {kSlotSpices, ware::kSpiceField, ware::kSpices, upkeep(ware::kSpices, ware::kSpiceField), true},
-        {kSlotTobacco, ware::kTobaccoField, ware::kTobaccoGoods,
-         upkeep(ware::kTobacco, ware::kTobaccoField) + upkeep(ware::kTobaccoGoods, ware::kTobacco), true},
-        {kSlotWine, ware::kWineField, ware::kAlcohol, upkeep(ware::kAlcohol, ware::kWineField), true},
-        {kSlotCocoa, ware::kCocoaField, ware::kCocoa, upkeep(ware::kCocoa, ware::kCocoaField),
-         p.score >= 3 || m_state.max_score >= 3},
-        {kSlotCotton, ware::kCottonField, ware::kCloth,
-         upkeep(ware::kWool, ware::kCottonField) + upkeep(ware::kCloth, ware::kWool), p.max_stage >= stage::kCitizens},
-        {kSlotSugar, ware::kSugarField, ware::kAlcohol,
-         upkeep(ware::kSugar, ware::kSugarField) + upkeep(ware::kAlcohol, ware::kSugar), true},
-    }};
+    std::vector<LuxuryCrop> out;
+    for (const Crop& c : m_crops) {
+        const bool eligible = c.field == ware::kCocoaField    ? p.score >= 3 || m_state.max_score >= 3
+                              : c.field == ware::kCottonField ? p.max_stage >= stage::kCitizens
+                                                              : true;
+        out.push_back({c.slot, c.field, c.good,
+                       upkeep(c.harvest, c.field) + (c.good != c.harvest ? upkeep(c.good, c.harvest) : 0), eligible});
+    }
+    return out;
 }
 
 void produce_minute(const Sheet& sheet, const assets::BuildingType& b, std::vector<std::uint32_t>& stock) {
@@ -3808,22 +3797,21 @@ bool Engine::luxury(AiPlayer& p, std::uint32_t n, bool exclusive) {
         }
     }
     bool wine_island = false;
-    using Crop = LuxuryCrop;
-    const std::vector<Crop> crops = luxury_crops(p);
+    const std::vector<LuxuryCrop> crops = luxury_crops(p);
     // Open1602: an improved computer plants first what its people go without (critical_short),
     // then what its home city's people run out of soonest; for a critical good as many fields as
     // make up what its cities lack, beyond the order's number.
-    std::vector<Crop> order = crops;
+    std::vector<LuxuryCrop> order = crops;
     if (rivals()) {
         wine_island = view(p).fertility(c->island, ware::kWineField).value_or(0) == 128;
-        std::ranges::stable_sort(order, {}, [&](const Crop& crop) {
+        std::ranges::stable_sort(order, {}, [&](const LuxuryCrop& crop) {
             if (critical_short(p.player, crop.good) != 0) {
                 return std::uint64_t{0};
             }
             return goods_ahead(p.player, crop.good) != 0 ? 1 : 2 + stock_lasts(*home, crop.good) / 2;
         });
     }
-    for (const Crop& crop : order) {
+    for (const LuxuryCrop& crop : order) {
         if (!crop.eligible) {
             continue;
         }
@@ -3851,7 +3839,7 @@ bool Engine::luxury(AiPlayer& p, std::uint32_t n, bool exclusive) {
             }
             // Not while another crop for the same good grows fully here (half_crop_planted).
             std::uint32_t other = 0;
-            for (const Crop& o : crops) {
+            for (const LuxuryCrop& o : crops) {
                 if (o.slot != crop.slot && o.good == crop.good && o.eligible && o.upkeep < budget) {
                     other = std::max(other, view(p).fertility(c->island, o.field).value_or(0));
                 }

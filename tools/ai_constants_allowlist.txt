@@ -182,3 +182,5 @@ kMost | engine/sim/src/ai/ai_landing.cpp | derived from: 2^64 over the 32 times 
 24 | engine/sim/src/ai/ai_strategy.cpp | derived from: where a surprise attack's parameter holds its target's player (kMissionStage)
 kScanSteps | engine/sim/src/ai/ai_core.cpp | derived from: half a second of steps, odd because the root task often has every other step
 11 | engine/sim/src/ai/ai_core.cpp | derived from: kScanSteps
+kFields | engine/sim/src/ai/ai_crops.cpp | derived from: the six crops of the plantations (game_data.hpp) with the slots of their farms, in the order the original's computers look at them; the lists it replaces stood in seven places
+kOrder | engine/sim/src/ai/ai_crops.cpp | derived from: the crops by the class that asks for their good first, the order of the two lists of needs it replaces (colony_candidates, colony_crop_missing)

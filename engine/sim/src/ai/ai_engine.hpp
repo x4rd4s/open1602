@@ -36,6 +36,7 @@
 #include <vector>
 
 #include "ai_chains.hpp"
+#include "ai_crops.hpp"
 #include "ai_overview.hpp"
 #include "ai_sheet.hpp"
 #include "ai_state.hpp"
@@ -141,6 +142,8 @@ public:
     [[nodiscard]] std::uint64_t kontor_offer(const City& c, std::uint8_t w) const;
     /// Whether a city of the computer (of any computer for the original's) lies on an island that
     /// grows `crop` fully (ai_settle.cpp).
+    /// The crop of field ware `field`, nullptr for ore, gold and what no plantation grows.
+    [[nodiscard]] const Crop* crop_of(std::uint8_t field) const;
     [[nodiscard]] bool crop_available(const AiPlayer& p, std::uint8_t crop) const;
     /// Whether guard() sends soldier `s` near the Kontor to `post` (ai_military.cpp).
     [[nodiscard]] bool guard_takes(const Soldier& s, const Target& post) const;
@@ -614,6 +617,9 @@ private:
                                          const ColonyUpkeep* derived = nullptr) const;
     /// P2.7: what a colony of `crop` brings the home city: the home's demand of the crop's good it
     /// does not get (Demand less Residents over the budget's horizon), from the colony's delivery on.
+    /// The good a colony's crop opens a class with, 0 for one that opens none (ore, gold, and cotton,
+    /// whose wool comes from sheep too).
+    [[nodiscard]] std::uint8_t crop_good(std::uint8_t field) const;
     [[nodiscard]] Inflow colony_inflow(const City& home, std::uint8_t crop, const Commitment& c) const;
     /// P2.8: colony_inflow as the action list a colony is (colony_bundle), for the home city.
     [[nodiscard]] ColonyBundle colony_bundle(const City& home, std::uint8_t crop, Commitment& c) const;
@@ -1849,6 +1855,8 @@ private:
     const assets::BuildingTable& m_buildings;
     /// The economy's figures from the building table (P2.1), read once.
     Sheet m_sheet;
+    std::vector<Crop> m_crops;           ///< what the table makes of each crop
+    std::vector<CropGood> m_crop_goods;  ///< and the goods only they bring
     State& m_state;
     Player m_nobody;  ///< stands in for a player slot that is gone
     /// Producers by ware: up to four records per ware, in file order.

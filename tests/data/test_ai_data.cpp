@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "../../engine/sim/src/ai/ai_crops.hpp"
 #include "../../engine/sim/src/ai/ai_engine.hpp"
 #include "../test_framework.hpp"
 #include "fixtures.hpp"
@@ -105,6 +106,24 @@ void run_minutes(sim::Simulation& sim, std::uint32_t minutes) {
 }
 
 }  // namespace
+
+TEST_CASE("data: the computers grow each crop for the good the original's do") {
+    const Setup s = setup_or_skip();
+    const std::vector<sim::ai::Crop> crops = sim::ai::crops_of(s.buildings);
+    const auto check = [&](std::uint8_t field, std::uint8_t harvest, std::uint8_t good) {
+        const auto c = std::ranges::find(crops, field, &sim::ai::Crop::field);
+        REQUIRE(c != crops.end());
+        CHECK(c->harvest == harvest);
+        CHECK(c->good == good);
+        CHECK(c->only_source == (field != sim::ware::kCottonField));
+    };
+    check(sim::ware::kSpiceField, sim::ware::kSpices, sim::ware::kSpices);
+    check(sim::ware::kTobaccoField, sim::ware::kTobacco, sim::ware::kTobaccoGoods);
+    check(sim::ware::kWineField, sim::ware::kAlcohol, sim::ware::kAlcohol);
+    check(sim::ware::kCocoaField, sim::ware::kCocoa, sim::ware::kCocoa);
+    check(sim::ware::kCottonField, sim::ware::kWool, sim::ware::kCloth);
+    check(sim::ware::kSugarField, sim::ware::kSugar, sim::ware::kAlcohol);
+}
 
 TEST_CASE("data: the computers of a new endless game found their cities and build them up") {
     const Setup s = setup_or_skip();

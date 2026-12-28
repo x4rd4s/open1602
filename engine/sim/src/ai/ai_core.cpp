@@ -53,6 +53,8 @@ Engine::Engine(Simulation& sim, State& state)
         }
     }
     m_package_needs = ai::package_needs(m_buildings, m_sheet);
+    m_crops = crops_of(m_buildings);
+    m_crop_goods = crop_goods(m_crops);
 }
 
 CommandResult Engine::execute(const Command& command) {

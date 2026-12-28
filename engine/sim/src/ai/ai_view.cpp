@@ -77,11 +77,9 @@ bool View::grows(std::uint16_t island, std::uint8_t crop) const {
 }
 
 std::uint32_t View::full_crops(std::uint16_t island) const {
-    // Open1602 TODO(PM): a fixed list of the six luxury field wares, not the goods table.
     std::uint32_t n = 0;
-    for (const std::uint8_t w : {ware::kSpiceField, ware::kTobaccoField, ware::kWineField, ware::kCottonField,
-                                 ware::kCocoaField, ware::kSugarField}) {
-        n += fertility(island, w).value_or(0) == 128 ? 1U : 0U;
+    for (const Crop& c : m_engine.m_crops) {
+        n += fertility(island, c.field).value_or(0) == 128 ? 1U : 0U;
     }
     return n;
 }
