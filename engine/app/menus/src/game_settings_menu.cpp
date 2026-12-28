@@ -103,7 +103,7 @@ constexpr Group kBugGroups[] = {
 
 // Open1602's changes to the balance, each on its own.
 constexpr Group kBalanceGroups[] = {
-    {"setup.group.balance", SetupItem::BalanceBread, SetupItem::TowerFire, kLeft},
+    {"setup.group.balance", SetupItem::BalanceBread, SetupItem::StrickenStay, kLeft},
 };
 
 // The disasters and how often they come.

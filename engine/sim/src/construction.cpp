@@ -2865,6 +2865,11 @@ BuildPlan execute_build(World& world, const assets::BuildingTable& buildings, co
     return plan;
 }
 
+bool kept_by_disaster(const World& world, std::uint16_t island, TilePos origin) {
+    return world.stricken_stay() && disaster_at(world, island, static_cast<std::uint16_t>(origin.x),
+                                                static_cast<std::uint16_t>(origin.y)) != nullptr;
+}
+
 std::vector<TilePos> plan_demolish(const World& world, const assets::BuildingTable& buildings,
                                    const DemolishOrder& order) {
     std::vector<TilePos> result;
@@ -2909,6 +2914,9 @@ std::vector<TilePos> plan_demolish(const World& world, const assets::BuildingTab
                     continue;
                 }
                 seen[bit] = true;
+            }
+            if (kept_by_disaster(world, order.island, b->origin)) {
+                continue;
             }
             // Unchanged original terrain stays (trees and fields excepted).
             const MapCell& top =

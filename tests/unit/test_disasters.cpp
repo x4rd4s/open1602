@@ -228,6 +228,40 @@ TEST_CASE("disasters: a fire burns the house down after 25 epochs") {
     CHECK(count(town.events, sim::DisasterEvent::Kind::BurnedDown, false) == 1);
 }
 
+TEST_CASE("disasters: burning and plague-struck buildings cannot be demolished with Rules::stricken_stay") {
+    CHECK(!sim::Rules::open1602().stricken_stay);
+    CHECK(!sim::Rules::original().stricken_stay);
+    for (const bool rule : {false, true}) {
+        Town t;
+        t.finish({});
+        for (const std::int32_t x : {5, 10, 15}) {
+            REQUIRE(t.world.island(0).map.build(*t.buildings.by_id(kPioneerHouse), x, 5, 0, 0, 0, 0).ok());
+            t.add_house(static_cast<std::uint16_t>(x), 5, 0, 2);
+        }
+        sim::Rules rules;
+        rules.stricken_stay = rule;
+        t.world.set_saved_rules(rules);
+        sim::Simulation simulation(t.world, t.buildings, t.figures, rules);
+        // The order names another tile of the house than its origin.
+        const auto demolish = [&](std::int32_t x) {
+            return simulation.execute(sim::DemolishOrder{0, 0, {x + 1, 6}, {x + 1, 6}}).demolished;
+        };
+        const auto burn = [&](std::int32_t x, sim::Disaster::Kind kind) {
+            REQUIRE(sim::start_disaster(t.world, t.buildings, 0, {x, 5}, kind, 20, nullptr));
+        };
+        burn(5, sim::Disaster::Kind::Fire);
+        burn(10, sim::Disaster::Kind::Plague);
+        CHECK(demolish(5) == (rule ? 0U : 1U));
+        CHECK(demolish(10) == (rule ? 0U : 1U));
+        CHECK(demolish(15) == 1);  // a sound house goes either way
+        CHECK((t.at(5, 5) != nullptr) == rule);
+        if (rule) {
+            REQUIRE(sim::end_disaster(t.world, 0, {5, 5}, sim::Disaster::Kind::Fire, nullptr));
+            CHECK(demolish(5) == 1);
+        }
+    }
+}
+
 TEST_CASE("disasters: a plague ends by itself, the house stays") {
     Town town;
     town.place(kCitizenHouse, 4, 8);

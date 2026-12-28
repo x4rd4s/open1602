@@ -458,6 +458,7 @@ std::size_t setup_choices(SetupItem item) noexcept {
         case SetupItem::TradeCarts:
         case SetupItem::Kontors:
         case SetupItem::TowerFire:
+        case SetupItem::StrickenStay:
         case SetupItem::FertileFields:
         case SetupItem::ClimateCrops:
         case SetupItem::BigOreVeins:
@@ -551,6 +552,8 @@ std::size_t setup_choice(const EndlessSetup& setup, SetupItem item) noexcept {
             return r.more_kontors ? 1 : 0;
         case SetupItem::TowerFire:
             return r.fire_over_at_towers ? 1 : 0;
+        case SetupItem::StrickenStay:
+            return r.stricken_stay ? 1 : 0;
         case SetupItem::FertileFields:
             return r.fertile_fields ? 1 : 0;
         case SetupItem::ClimateCrops:
@@ -742,6 +745,9 @@ void choose(EndlessSetup& setup, SetupItem item, std::size_t choice) {
             break;
         case SetupItem::TowerFire:
             r.fire_over_at_towers = choice == 1;
+            break;
+        case SetupItem::StrickenStay:
+            r.stricken_stay = choice == 1;
             break;
         case SetupItem::FertileFields:
             r.fertile_fields = choice == 1;
@@ -1052,6 +1058,7 @@ sim::Rules original_balance(sim::Rules rules) noexcept {
     rules.cities_per_island = original.cities_per_island;
     rules.more_kontors = original.more_kontors;
     rules.fire_over_at_towers = original.fire_over_at_towers;
+    rules.stricken_stay = original.stricken_stay;
     return rules;
 }
 
@@ -1061,14 +1068,15 @@ sim::Rules open1602_balance(sim::Rules rules) noexcept {
     rules.wider_hunting = open1602.wider_hunting;
     rules.large_ship_holds = open1602.large_ship_holds;
     rules.cities_per_island = open1602.cities_per_island;
-    // Kontors per city and the fire at towers stay as chosen: opt-ins, not Open1602's changes.
+    // Kontors per city, the fire at towers and stricken buildings stay as chosen: opt-ins, not Open1602's changes.
     return rules;
 }
 
 std::string balance_summary(const sim::Rules& rules) {
     const sim::Rules original = original_balance(rules);
     // The opt-ins count only while on: off is the original's way and Open1602's default alike.
-    const std::size_t opt_ins = (rules.more_kontors ? 1U : 0U) + (rules.fire_over_at_towers ? 1U : 0U);
+    const std::size_t opt_ins =
+        (rules.more_kontors ? 1U : 0U) + (rules.fire_over_at_towers ? 1U : 0U) + (rules.stricken_stay ? 1U : 0U);
     const std::size_t total = static_cast<std::size_t>(SetupItem::CitiesPerIsland) -
                               static_cast<std::size_t>(SetupItem::BalanceBread) + 1 + opt_ins;
     const std::size_t n = (rules.revised_bread != original.revised_bread ? 1U : 0U) +
@@ -1184,6 +1192,7 @@ bool setup_item_offered(SetupScope scope, SetupItem item) noexcept {
         case SetupItem::TradeCarts:
         case SetupItem::Kontors:
         case SetupItem::TowerFire:
+        case SetupItem::StrickenStay:
         case SetupItem::FertileFields:
         case SetupItem::ShipPurchases:
         case SetupItem::ComputerCities:
@@ -1283,6 +1292,7 @@ std::string_view setup_label_key(SetupItem item) {
         "setup.cities_per_island",
         "setup.kontors",
         "setup.tower_fire",
+        "setup.stricken_stay",
         "setup.map",
         "setup.size",
         "setup.players",
@@ -1392,6 +1402,8 @@ std::string setup_value(SetupItem item, std::size_t choice) {
             return ui::tr(choice == 1 ? "setup.kontors.more" : "setup.kontors.one");
         case SetupItem::TowerFire:
             return ui::tr(choice == 1 ? "setup.tower_fire.over" : "setup.tower_fire.original");
+        case SetupItem::StrickenStay:
+            return ui::tr(choice == 1 ? "setup.stricken_stay.on" : "setup.stricken_stay.original");
         case SetupItem::FertileFields:
             return ui::tr(choice == 1 ? "setup.fertile_fields.all" : "setup.fertile_fields.original");
         case SetupItem::ClimateCrops:
@@ -1757,6 +1769,10 @@ bool read_setup_line(EndlessSetup& setup, std::string_view key, std::string_view
         if (value == "over" || value == "original") {
             r.fire_over_at_towers = value == "over";
         }
+    } else if (key == "stricken_stay") {
+        if (value == "on" || value == "original") {
+            r.stricken_stay = value == "on";
+        }
     } else if (key == "fertile_fields") {
         if (value == "all" || value == "original") {
             r.fertile_fields = value == "all";
@@ -1938,6 +1954,7 @@ std::string write_setup(const EndlessSetup& setup, std::string_view prefix) {
     line("trade_carts", r.more_carts ? "more" : "one");
     line("kontors", r.more_kontors ? "more" : "one");
     line("tower_fire", r.fire_over_at_towers ? "over" : "original");
+    line("stricken_stay", r.stricken_stay ? "on" : "original");
     line("cheats", r.cheats == sim::Cheats::Code ? "code" : r.cheats == sim::Cheats::Start ? "start" : "off");
     line("fertile_fields", r.fertile_fields ? "all" : "original");
     line("climate_crops", r.climate_crops ? "all" : "original");

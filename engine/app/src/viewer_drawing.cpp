@@ -764,6 +764,11 @@ void MapViewer::render() {
             // the picture before letting go: its ground shows, under its outline in the yellow
             // checkerboard, at its own depth, so that what stays standing in front covers it.
             const sim::WorldIsland& isl = m_state->world.islands()[demolish->island];
+            if (const sim::MovablePiece piece =
+                    sim::movable_at(m_state->world, m_buildings, m_local_player, demolish->island, demolish->to);
+                piece.type != nullptr && sim::kept_by_disaster(m_state->world, demolish->island, piece.origin)) {
+                m_tool_status = ui::tr("build.move.disaster");
+            }
             sim::show_demolished(m_state->world, m_buildings, *demolish, [&](std::uint32_t x, std::uint32_t y) {
                 const sim::MapCell cell = isl.map.top(x, y);
                 saved.push_back(Saved{demolish->island, x, y, cell});

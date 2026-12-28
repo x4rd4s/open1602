@@ -859,6 +859,10 @@ public:
     /// Whether a city may have further Kontors (Rules::more_kontors), set like the bugs above.
     [[nodiscard]] bool more_kontors() const noexcept { return m_more_kontors; }
     void set_more_kontors(bool on) noexcept { m_more_kontors = on; }
+    /// Whether burning and plague-struck buildings cannot be demolished (Rules::stricken_stay), set
+    /// like the bugs above.
+    [[nodiscard]] bool stricken_stay() const noexcept { return m_stricken_stay; }
+    void set_stricken_stay(bool on) noexcept { m_stricken_stay = on; }
     /// The most cities one island holds (Rules::cities_per_island), set like the bugs above; a
     /// world no game runs keeps the original's.
     [[nodiscard]] std::uint32_t cities_per_island() const noexcept { return m_cities_per_island; }
@@ -897,10 +901,12 @@ public:
         OriginalBugs original_bugs;
         bool fertile_fields;
         bool more_kontors;
+        bool stricken_stay;
         std::uint32_t cities_per_island;
     };
     [[nodiscard]] Probed before_probe() const {
-        return {m_ships, m_cities, m_random, m_original_bugs, m_fertile_fields, m_more_kontors, m_cities_per_island};
+        return {m_ships,          m_cities,       m_random,        m_original_bugs,
+                m_fertile_fields, m_more_kontors, m_stricken_stay, m_cities_per_island};
     }
     void after_probe(Probed before) {
         set_ships(std::move(before.ships));
@@ -909,6 +915,7 @@ public:
         m_original_bugs = before.original_bugs;
         m_fertile_fields = before.fertile_fields;
         m_more_kontors = before.more_kontors;
+        m_stricken_stay = before.stricken_stay;
         m_cities_per_island = before.cities_per_island;
     }
 
@@ -1021,6 +1028,7 @@ private:
     OriginalBugs m_original_bugs;
     bool m_fertile_fields = false;
     bool m_more_kontors = false;
+    bool m_stricken_stay = false;
     std::uint32_t m_cities_per_island = original::kMaxCitiesPerIsland;
     std::vector<CostBuilding> m_cost_buildings;
     std::unordered_map<std::uint64_t, std::uint32_t> m_house_index;       ///< key: island, y, x

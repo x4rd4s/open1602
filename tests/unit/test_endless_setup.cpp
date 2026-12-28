@@ -354,6 +354,21 @@ TEST_CASE("endless setup: the values reach the rules and the world") {
     CHECK(app::open1602_balance(s.rules).fire_over_at_towers);
     CHECK(!app::original_balance(s.rules).fire_over_at_towers);
     app::choose(s, SetupItem::TowerFire, 0);
+    // Burning and plague-struck buildings that cannot be demolished: an opt-in on the same page.
+    CHECK(!EndlessSetup::defaults().rules.stricken_stay);
+    CHECK(!EndlessSetup::original().rules.stricken_stay);
+    CHECK(value_of(s, SetupItem::StrickenStay) == ui::tr("setup.stricken_stay.original"));
+    app::choose(s, SetupItem::StrickenStay, 1);
+    CHECK(s.rules.stricken_stay);
+    CHECK(value_of(s, SetupItem::StrickenStay) == ui::tr("setup.stricken_stay.on"));
+    CHECK(app::write_setup(s).find("endless.stricken_stay = on\n") != std::string::npos);
+    CHECK(app::read_setup_line(read, "stricken_stay", "on"));
+    CHECK(read.rules.stricken_stay);
+    CHECK(app::balance_item(SetupItem::StrickenStay));
+    CHECK(app::setup_item_offered(app::SetupScope::Scenario, SetupItem::StrickenStay));
+    CHECK(app::open1602_balance(s.rules).stricken_stay);
+    CHECK(!app::original_balance(s.rules).stricken_stay);
+    app::choose(s, SetupItem::StrickenStay, 0);
     // Fertile fields: by the island by default and in the original, every field where the crop grows on choice.
     CHECK(!s.rules.fertile_fields);
     CHECK(value_of(s, SetupItem::FertileFields) == ui::tr("setup.fertile_fields.original"));
@@ -1508,7 +1523,7 @@ TEST_CASE("game setup: the page of the balance changes, each on its own") {
                 }
                 if (d.text.size() > 20 && hint.compare(0, 20, d.text, 0, 20) == 0) {
                     hint_y = std::min(hint_y, d.y);
-                } else if (d.text == app::setup_label(SetupItem::CitiesPerIsland)) {
+                } else if (d.text == app::setup_label(SetupItem::StrickenStay)) {
                     lowest = std::max(lowest, d.y);
                 }
             }

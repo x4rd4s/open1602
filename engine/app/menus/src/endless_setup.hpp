@@ -83,6 +83,7 @@ enum class SetupItem : std::uint8_t {
     CitiesPerIsland,  ///< Rules::cities_per_island
     Kontors,          ///< Rules::more_kontors, off in both presets of the page (a choice, no change of Open1602's)
     TowerFire,        ///< Rules::fire_over_at_towers, as Kontors a choice, off in both presets
+    StrickenStay,     ///< Rules::stricken_stay, as Kontors a choice, off in both presets
     // World
     Map,
     WorldSize,
@@ -166,7 +167,7 @@ enum class SetupItem : std::uint8_t {
 [[nodiscard]] std::string disasters_summary(const sim::Rules& rules);
 /// Whether an item is on the page of the balance changes.
 [[nodiscard]] constexpr bool balance_item(SetupItem item) noexcept {
-    return item >= SetupItem::BalanceBread && item <= SetupItem::TowerFire;
+    return item >= SetupItem::BalanceBread && item <= SetupItem::StrickenStay;
 }
 /// The rules of the page of the balance changes as in the original (all off), the others as in `rules`.
 [[nodiscard]] sim::Rules original_balance(sim::Rules rules) noexcept;

@@ -960,6 +960,7 @@ TEST_CASE("construction: the rule for fertile fields is kept in the savegame") {
         rules.climate_crops = all;
         rules.big_ore_veins = all;
         rules.fire_over_at_towers = all;
+        rules.stricken_stay = all;
         rules.reveal_resources = all;
         rules.map_visibility = all ? sim::MapVisibility::Fog : sim::MapVisibility::All;
         world.set_saved_rules(rules);
@@ -972,6 +973,7 @@ TEST_CASE("construction: the rule for fertile fields is kept in the savegame") {
         CHECK(loaded->saved_rules()->climate_crops == all);
         CHECK(loaded->saved_rules()->big_ore_veins == all);
         CHECK(loaded->saved_rules()->fire_over_at_towers == all);
+        CHECK(loaded->saved_rules()->stricken_stay == all);
         CHECK(loaded->saved_rules()->reveal_resources == all);
         CHECK(loaded->saved_rules()->map_visibility == (all ? sim::MapVisibility::Fog : sim::MapVisibility::All));
     }

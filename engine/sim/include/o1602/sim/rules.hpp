@@ -377,6 +377,11 @@ struct Rules {
     /// and with the original's settings.
     bool fire_over_at_towers = false;
 
+    /// Open1602 (issue 1203): a burning or plague-struck building cannot be demolished until the
+    /// disaster is over; in the original pulling it down ends the fire or plague at once. Holds for
+    /// the computer players too. Off by default and with the original's settings.
+    bool stricken_stay = false;
+
     /// Open1602: the hunter's hut reaches 12 tiles instead of the original's 8
     /// (data/balance/wider_hunting.toml), so that it finds enough deer. On by default; the
     /// original's settings keep the original's reach.
@@ -457,6 +462,7 @@ struct Rules {
         r.more_carts = false;
         r.more_kontors = false;
         r.fire_over_at_towers = false;
+        r.stricken_stay = false;
         r.wider_hunting = false;
         r.large_ship_holds = false;
         r.aggressors = false;

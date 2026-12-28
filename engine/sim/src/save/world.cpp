@@ -73,6 +73,7 @@ enum RuleKey : std::uint16_t {
     kMoreKontors = 63,           // 1: a city may have further Kontors (Rules::more_kontors)
     kAggressors = 64,            // 1: improved computers can be dealt the aggressor (Rules::aggressors)
     kFireOverAtTowers = 65,      // 1: soldiers shoot at towers over buildings (Rules::fire_over_at_towers)
+    kStrickenStay = 66,          // 1: burning and plague-struck buildings cannot be demolished (Rules::stricken_stay)
     // The victory conditions (VictoryConditions).
     kWinInhabitants = 11,
     kWinResidentClass = 12,
@@ -253,6 +254,9 @@ void write_rules(Writer& out, const Rules& r) {
     }
     if (r.fire_over_at_towers) {
         values.emplace_back(kFireOverAtTowers, 1U);
+    }
+    if (r.stricken_stay) {
+        values.emplace_back(kStrickenStay, 1U);
     }
     if (r.reveal_resources) {
         values.emplace_back(kRevealResources, 1U);
@@ -445,6 +449,9 @@ Rules read_rules(Reader& in) {
                 break;
             case kFireOverAtTowers:
                 r.fire_over_at_towers = v != 0;
+                break;
+            case kStrickenStay:
+                r.stricken_stay = v != 0;
                 break;
             case kRevealResources:
                 r.reveal_resources = v != 0;

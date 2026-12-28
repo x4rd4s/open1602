@@ -252,9 +252,13 @@ struct DemolishOrder {
 /// Origins of the buildings an order removes: only the player's own, no Kontor while
 /// its city has other buildings; a rectangle larger than one tile leaves real buildings (houses,
 /// workshops, towers, mines, Kontors, shipyards, mills) standing and only clears roads, walls,
-/// fields, trees and ruins.
+/// fields, trees and ruins. With Rules::stricken_stay none that burns or has the plague.
 [[nodiscard]] std::vector<TilePos> plan_demolish(const World& world, const assets::BuildingTable& buildings,
                                                  const DemolishOrder& order);
+
+/// Whether the building with origin `origin` cannot be demolished now because it burns or has the
+/// plague (Rules::stricken_stay).
+[[nodiscard]] bool kept_by_disaster(const World& world, std::uint16_t island, TilePos origin);
 
 /// Shows on the map what a demolition would leave, for a preview while the order is still being
 /// dragged: the ground comes back where execute_demolish would lay it, nothing else changes.

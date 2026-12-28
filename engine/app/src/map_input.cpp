@@ -2045,14 +2045,17 @@ std::optional<ui::UnitRef> MapInput::unit_at_mouse() const {
 std::optional<BuildTool::Spot> MapInput::spot_at_mouse() const {
     if (m_tool.mode() == BuildTool::Mode::Demolish) {
         // As in the original, the demolish tool takes what its picture under the cursor shows (a
-        // roof, a tree's crown), where a click there would remove something; else the ground.
+        // roof, a tree's crown), where a click there would remove something; else the ground. One a
+        // disaster keeps standing is taken too, so that the click does not go to what is behind it.
         const sim::World& w = world();
         const auto hit = building_tile_at(m_mouse_x, m_mouse_y, [&](std::uint16_t island, const sim::SubTile& t) {
             return t.building != nullptr &&
-                   !sim::plan_demolish(
-                        w, m_buildings,
-                        sim::DemolishOrder{local(), island, {t.origin_x, t.origin_y}, {t.origin_x, t.origin_y}})
-                        .empty();
+                   ((sim::kept_by_disaster(w, island, {t.origin_x, t.origin_y}) &&
+                     sim::movable_at(w, m_buildings, local(), island, {t.origin_x, t.origin_y}).type != nullptr) ||
+                    !sim::plan_demolish(
+                         w, m_buildings,
+                         sim::DemolishOrder{local(), island, {t.origin_x, t.origin_y}, {t.origin_x, t.origin_y}})
+                         .empty());
         });
         if (hit) {
             return BuildTool::Spot{hit->island, hit->local_x, hit->local_y};
