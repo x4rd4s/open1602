@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Open1602 (P2.4): a computer city projected minute by minute. The copy runs the game's own steps
+// Open1602 (P2.4): a computer city projected minute by minute. A copy of the city runs the game's own steps
 // (advance_city, advance_houses) for the city alone, with the ledger's inflow of its goods: the
 // supply levels, satisfaction, growth, ascents and descents follow each other as in the game.
 
@@ -21,30 +21,53 @@
 
 namespace o1602::sim::ai {
 
+namespace {
+
+constexpr std::uint16_t kAlone = 0;  // the island's place in city_alone's world
+
+/// A world of `city` alone: its island, its houses, the players, the time. All that the city's own
+/// steps (advance_city, advance_houses) read, without copying the rest of a big game.
+// ai-view: eigen: only the own city is taken; nothing of another player's is read from it. Its steps
+// raise no events (nullptr). Their only draws pick a picture (a risen or fallen house's variant, a
+// ruin's), never an outcome; they come from streams of the default seed, not from the game's own, so
+// that the projection cannot foresee the game's next numbers, and the game's streams stay as they are.
+World city_alone(const World& world, const City& city) {
+    WorldIsland island = world.islands()[city.island];
+    island.x = 0;
+    island.y = 0;
+    World out(island.map.width(), island.map.height());
+    [[maybe_unused]] const auto placed = out.add_island(std::move(island));  // an empty map takes it
+    out.set_players(world.players());
+    out.set_factions(world.factions());
+    out.set_time_ms(world.time_ms());
+    out.house_clocks() = world.house_clocks();
+    out.reseed(kDefaultSimulationSeed);
+    City own = city;
+    own.island = kAlone;
+    out.add_city(std::move(own));
+    std::vector<House> houses;
+    for (const House& h : world.houses()) {
+        if (h.island == city.island && h.city == city.index) {
+            houses.push_back(h);
+            houses.back().island = kAlone;
+        }
+    }
+    out.set_houses(std::move(houses));
+    return out;
+}
+
+}  // namespace
+
 CityProjection Engine::project_city(const AiPlayer& p, const City& c, std::uint32_t minutes,
                                     std::span<const Inflow> extra, std::span<const Sheet::Producer* const> planned,
                                     std::span<const ServiceGrant> grants) const {
     CityProjection out;
-    // ai-view: eigen: the copy keeps only the own city's houses and runs only the own city; nothing
-    // of another player's is read from it. Its steps raise no events (nullptr). Their only draws pick
-    // a picture (a risen or fallen house's variant, a ruin's), never an outcome; still, the copy
-    // draws from streams of the default seed, not from the game's own, so that it cannot foresee
-    // the game's next numbers, and the game's streams stay as they are.
-    World copy = m_world;
-    copy.reseed(kDefaultSimulationSeed);
-    std::vector<House> others;
-    for (const House& h : copy.houses()) {
-        if (h.island != c.island || h.city != c.index) {
-            others.push_back(h);
-        }
-    }
-    for (const House& h : others) {
-        copy.remove_house(h.island, h.x, h.y);
-    }
-    City* city = copy.city(c.island, c.index);
-    if (city == nullptr) {
+    const City* own = m_world.city(c.island, c.index);  // ai-view: eigen: the own city projected
+    if (own == nullptr) {
         return out;
     }
+    World copy = city_alone(m_world, *own);
+    City* city = copy.city(kAlone, c.index);
     // P3.2: a planned public building serves the houses in its reach from the first minute, as
     // update_services would give them its bit once it stands; the copy's own steps do the rest.
     const IslandMap& tiles = island_of(c.island).map;
@@ -71,8 +94,8 @@ CityProjection Engine::project_city(const AiPlayer& p, const City& c, std::uint3
     for (const Inflow& in : extra) {
         city->ensure_ware(in.ware);
     }
-    out.running_cost = running_cost(copy, m_buildings, *city);
-    const std::uint32_t workers = city_workers(copy, m_buildings, *city);
+    out.running_cost = running_cost(m_world, m_buildings, *own);
+    const std::uint32_t workers = city_workers(m_world, m_buildings, *own);
     // Each ware's flows a minute (1/32 t, what a minute leaves over carried on). The steady ones
     // (production, workshops, what overflows) run at the budget's horizon rate, and so does trade at
     // the Kontor, as far as stock and room let it (P2.6). Own ships come and go in batches about as long apart as the
