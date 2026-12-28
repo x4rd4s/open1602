@@ -74,6 +74,7 @@ public:
             Move,          ///< build mode, the move tool (Open1602)
             Blueprint,     ///< blueprint mode on or off (Open1602)
             Templates,     ///< build mode, the copy tool, and the templates' list (Open1602)
+            Template,      ///< build mode, the template at `index` in hand (Open1602)
             Pipette,       ///< build mode, the pipette (Open1602)
             TurnBuilding,  ///< the building to place by `step` quarters
             ToolOff,       ///< another mode: no building tool
@@ -90,6 +91,7 @@ public:
         std::uint32_t building = 0;
         int step = 0;
         std::uint32_t ship = 0;
+        std::size_t index = 0;
     };
     /// The modes of the panel (CTRL.GAD).
     static constexpr std::int32_t kModeBuild = side_mode::kBuild;
@@ -273,7 +275,8 @@ public:
     [[nodiscard]] bool templates_open() const noexcept {
         return !m_menu_active && m_templates && m_templates->is_open();
     }
-    void set_templates_model(TemplatesModel model) { m_templates_model = std::move(model); }
+    /// The templates as their window lists them and the build menu offers them.
+    void set_templates_model(TemplatesModel model);
     [[nodiscard]] std::vector<TemplateRequest> take_template_requests() {
         return std::exchange(m_template_requests, {});
     }

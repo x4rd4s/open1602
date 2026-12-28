@@ -4,7 +4,9 @@
 #include <algorithm>
 #include <charconv>
 #include <cstdint>
+#include <map>
 #include <system_error>
+#include <utility>
 
 #include "annokit/core/file.hpp"
 #include "annokit/core/text.hpp"
@@ -66,6 +68,9 @@ std::string clean_template_name(std::string_view name) {
 std::string write_template(const BuildTemplate& t) {
     std::string out(kHeader);
     out += "name = " + ui::to_utf8(t.name) + "\n";
+    if (t.icon != 0) {
+        out += "icon = " + std::to_string(t.icon) + "\n";
+    }
     out += "size = " + std::to_string(t.layout.width) + " " + std::to_string(t.layout.height) + "\n";
     for (const BuildTool::Layout::Item& item : t.layout.items) {
         out += "item = " + std::to_string(item.building) + " " + std::to_string(item.x) + " " + std::to_string(item.y) +
@@ -91,6 +96,11 @@ std::optional<BuildTemplate> read_template(std::string_view text) {
         const std::string_view value = trim(line.substr(eq + 1));
         if (key == "name") {
             t.name = clean_template_name(annokit::core::is_utf8(value) ? ui::from_utf8(value) : std::string(value));
+        } else if (key == "icon") {
+            const auto v = numbers(value);
+            if (v && v->size() == 1 && (*v)[0] > 0 && (*v)[0] <= 0xFFFFFFFF) {
+                t.icon = static_cast<std::uint32_t>((*v)[0]);
+            }
         } else if (key == "size") {
             const auto v = numbers(value);
             if (v && v->size() == 2 && (*v)[0] > 0 && (*v)[1] > 0 && (*v)[0] <= kMaxSide && (*v)[1] <= kMaxSide) {
@@ -126,9 +136,58 @@ std::optional<BuildTemplate> read_template(std::string_view text) {
     return t;
 }
 
+namespace {
+
+/// What a building is in a template's view from above.
+TemplateEntry::Piece::Kind piece_kind(const assets::BuildingType& type) {
+    using Kind = TemplateEntry::Piece::Kind;
+    if (type.kind == sim::kind::kRoad || type.kind == sim::kind::kBridge || type.kind == sim::kind::kSquare ||
+        type.kind == sim::kind::kGate || type.kind == sim::kind::kWall || type.kind == sim::kind::kWallBeach) {
+        return Kind::Road;
+    }
+    if (type.kind == sim::kind::kForest) {
+        return Kind::Forest;
+    }
+    if (type.prod_kind == sim::prod::kGrowing || type.prod_kind == sim::prod::kRipe) {
+        return Kind::Field;
+    }
+    return type.prod_kind == sim::prod::kHouse ? Kind::House : Kind::Building;
+}
+
+bool counts_as_building(TemplateEntry::Piece::Kind kind) {
+    return kind == TemplateEntry::Piece::Kind::Building || kind == TemplateEntry::Piece::Kind::House;
+}
+
+}  // namespace
+
+std::uint32_t template_icon(const BuildTemplate& t, const ui::BuildMenuDefinition& menu,
+                            const assets::BuildingTable& buildings) {
+    if (t.icon != 0 && menu.category_of(t.icon) != nullptr) {
+        return t.icon;
+    }
+    // {a building, how many}: buildings before the rest, then the most; of equals the lowest Id.
+    std::map<std::uint32_t, std::size_t> counts;
+    for (const BuildTool::Layout::Item& item : t.layout.items) {
+        ++counts[item.building];
+    }
+    std::uint32_t best = 0;
+    std::pair<bool, std::size_t> best_rank;
+    for (const auto& [id, count] : counts) {
+        const assets::BuildingType* type = buildings.by_id(id);
+        if (type == nullptr || menu.category_of(id) == nullptr) {
+            continue;
+        }
+        const std::pair rank{counts_as_building(piece_kind(*type)), count};
+        if (best == 0 || rank > best_rank) {
+            best = id;
+            best_rank = rank;
+        }
+    }
+    return best;
+}
+
 TemplateEntry template_entry(std::string name, const BuildTool::Layout& layout,
                              const assets::BuildingTable& buildings) {
-    using Kind = TemplateEntry::Piece::Kind;
     TemplateEntry e;
     e.name = std::move(name);
     e.width = layout.width;
@@ -139,18 +198,8 @@ TemplateEntry template_entry(std::string name, const BuildTool::Layout& layout,
             continue;
         }
         e.cost.add(type->build_cost);
-        Kind kind = Kind::Building;
-        if (type->kind == sim::kind::kRoad || type->kind == sim::kind::kBridge || type->kind == sim::kind::kSquare ||
-            type->kind == sim::kind::kGate || type->kind == sim::kind::kWall || type->kind == sim::kind::kWallBeach) {
-            kind = Kind::Road;
-        } else if (type->kind == sim::kind::kForest) {
-            kind = Kind::Forest;
-        } else if (type->prod_kind == sim::prod::kGrowing || type->prod_kind == sim::prod::kRipe) {
-            kind = Kind::Field;
-        } else if (type->prod_kind == sim::prod::kHouse) {
-            kind = Kind::House;
-        }
-        if (kind == Kind::Building || kind == Kind::House) {
+        const TemplateEntry::Piece::Kind kind = piece_kind(*type);
+        if (counts_as_building(kind)) {
             ++e.buildings;
         }
         e.view.push_back(TemplateEntry::Piece{item.x, item.y, item.width, item.height, kind});
@@ -237,6 +286,19 @@ bool TemplateStore::rename(std::size_t index, std::string name) {
     }
     m_templates[index] = std::move(t);
     sort();
+    return true;
+}
+
+bool TemplateStore::set_icon(std::size_t index, std::uint32_t building) {
+    if (index >= m_templates.size()) {
+        return false;
+    }
+    BuildTemplate t = m_templates[index];
+    t.icon = building;
+    if (!write(t)) {
+        return false;
+    }
+    m_templates[index] = std::move(t);
     return true;
 }
 

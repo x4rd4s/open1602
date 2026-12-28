@@ -93,6 +93,11 @@ const BuildCategory* BuildMenuDefinition::category_of(std::uint32_t id) const no
     return nullptr;
 }
 
+const BuildButton* BuildMenuDefinition::button_of(std::uint32_t id) const noexcept {
+    const BuildCategory* c = category_of(id);
+    return c != nullptr ? c->button_at(c->index_of(id).value_or(0)) : nullptr;
+}
+
 namespace {
 
 /// A category of the original: its buildings' icons follow one after the other from

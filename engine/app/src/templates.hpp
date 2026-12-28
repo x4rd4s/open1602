@@ -8,13 +8,16 @@
 //
 //     # Open1602 template
 //     name = Weberviertel
+//     icon = 20605
 //     size = 6 5
 //     item = 20401 0 2 0 1 1
 //
+// `icon` is the building whose build menu icon stands for the template, left out while the game chooses.
 // Unknown lines are left out, so that later versions may add some.
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -24,12 +27,15 @@
 #include "build_tool.hpp"
 #include "template_window.hpp"
 
+#include "o1602/ui/build_menu.hpp"
+
 namespace o1602::app {
 
 struct BuildTemplate {
     std::string name;  ///< Windows-1252, as the game's fonts show it
     BuildTool::Layout layout;
-    std::string file;  ///< its file in the folder ("3.txt"), empty while it is not saved
+    std::uint32_t icon = 0;  ///< the building whose icon the player chose, 0: template_icon() finds one
+    std::string file;        ///< its file in the folder ("3.txt"), empty while it is not saved
 };
 
 /// The longest name a template takes, in characters.
@@ -56,6 +62,8 @@ public:
     bool add(std::string_view name, BuildTool::Layout layout);
     /// Gives the template at `index` another name; false if there is none or it could not be written.
     bool rename(std::size_t index, std::string name);
+    /// Gives the template at `index` a building's icon (0: the game chooses); false as rename().
+    bool set_icon(std::size_t index, std::uint32_t building);
     /// Deletes the template at `index` and its file.
     bool remove(std::size_t index);
     /// A name for the next template: "Vorlage 3" if there are two.
@@ -68,6 +76,12 @@ private:
     std::filesystem::path m_folder;
     std::vector<BuildTemplate> m_templates;
 };
+
+/// The building whose icon in `menu` stands for a template: the one chosen, if the menu has it,
+/// else the building the piece holds most of (roads, walls, fields and trees only without any
+/// other); 0 if the menu has none of them.
+[[nodiscard]] std::uint32_t template_icon(const BuildTemplate& t, const ui::BuildMenuDefinition& menu,
+                                          const assets::BuildingTable& buildings);
 
 /// A template (or the piece in hand) as the window lists it: its size, its buildings (roads, walls,
 /// fields and trees not counted), what building all of it costs, and its view from above. Items the

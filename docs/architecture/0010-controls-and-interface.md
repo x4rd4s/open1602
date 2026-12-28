@@ -129,9 +129,14 @@ The fifth entry, in a row above the tools, opens the templates (as later Anno ga
 copy tool picked up, kept under a name with Ctrl+S to be built again in any game. Their window by
 the side panel lists each with a small view from above, its size, number of buildings and costs;
 "Take" puts it into the copy tool's hand, "Rename" types a new name in its row, "Delete" asks once
-more. Each template is a small text file in the folder "templates" of the user's data folder, so
+more. "Icon" chooses which of the build menu's icons stands for it; without a choice it is that of
+the building the template holds most of. Each template is a small text file in the folder "templates" of the user's data folder, so
 players can pass them on; they are never part of a savegame or a multiplayer game. Buildings the
 game does not know (a mod not loaded) are left out when a template is taken.
+
+With at least one template, a small button below the right turning arrow opens them as a pop-up of
+icons like the buildings' (up to 24, the first by name; all are in the window). The name of the one
+under the mouse stands in the status bar, a click puts it in hand.
 
 The sixth entry, beside the templates in the row above the tools, is the pipette of the key C: the
 building under the mouse is tinted, and a click on it puts it in hand to be built again.

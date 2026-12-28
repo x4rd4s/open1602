@@ -58,10 +58,11 @@ TemplatesModel listed(std::size_t count) {
     return m;
 }
 
-// A row's buttons: take, rename, delete (design units, scale 1).
+// A row's buttons: take, rename, icon, delete (design units, scale 1).
 constexpr std::int32_t kTakeX = 150;
 constexpr std::int32_t kRenameX = 270;
-constexpr std::int32_t kRemoveX = 390;
+constexpr std::int32_t kIconX = 380;
+constexpr std::int32_t kRemoveX = 490;
 std::int32_t button_y(std::size_t row) {
     return 52 + static_cast<std::int32_t>(row) * 112 + 86;
 }
@@ -93,6 +94,12 @@ TEST_CASE("templates: a file keeps the name, the size and the items, and leaves 
     CHECK(edited->layout.items.size() == 1);
     CHECK(!app::read_template("# Open1602 template\nname = X\nitem = 20401 0 0 0 1 1\n").has_value());  // no size
     CHECK(!app::read_template("size = 3 3\n").has_value());                                             // no item
+    CHECK(text.find("icon") == std::string::npos);                                                      // none chosen
+    t.icon = 21401;
+    const auto with_icon = app::read_template(app::write_template(t));
+    REQUIRE(with_icon.has_value());
+    CHECK(with_icon->icon == 21401);
+    CHECK(app::read_template("icon = -3\nsize = 4 4\nitem = 20401 0 0 0 1 1\n")->icon == 0);
     CHECK(app::clean_template_name("  Ein\tsehr langer Name, der nicht passt  ") == "Einsehr langer Name, der");
 }
 
@@ -115,6 +122,9 @@ TEST_CASE("templates: the folder keeps them as files, sorted by name") {
     REQUIRE(store.rename(1, "Am Hafen"));
     CHECK(!store.rename(5, "Nichts"));
     CHECK(!store.rename(0, "   "));
+    REQUIRE(store.set_icon(0, 20605));
+    CHECK(!store.set_icon(5, 20605));
+    REQUIRE(store.rename(0, "Am Hafen"));  // keeps the icon
 
     // Another game reads the same.
     app::TemplateStore other(folder);
@@ -122,6 +132,7 @@ TEST_CASE("templates: the folder keeps them as files, sorted by name") {
     REQUIRE(other.all().size() == 2);
     CHECK(other.all()[0].name == "Am Hafen");
     CHECK(other.all()[0].file == "1.txt");
+    CHECK(other.all()[0].icon == 20605);
     CHECK(other.all()[0].layout.items.size() == 3);
 
     REQUIRE(other.remove(0));
@@ -245,7 +256,62 @@ TEST_CASE("templates: the window's entry counts the buildings and sums what they
     CHECK(e.view[1].kind == app::TemplateEntry::Piece::Kind::Building);
     CHECK(e.view[2].kind == app::TemplateEntry::Piece::Kind::House);
 
+    // Its icon in the build menu: the building it holds most of, a road only without any building,
+    // or the one the player chose.
+    const ui::BuildMenuDefinition& menu = ui::original_build_menu();
+    BuildTemplate t;
+    t.layout = piece();
+    t.layout.items.push_back({20605, 0, 3, 0, 2, 2});
+    t.layout.items.push_back({20401, 1, 2, 0, 1, 1});
+    t.layout.items.push_back({20401, 2, 2, 0, 1, 1});
+    CHECK(app::template_icon(t, menu, table.value()) == 20605);
+    t.icon = 21405;
+    CHECK(app::template_icon(t, menu, table.value()) == 21405);
+    t.icon = 99999;  // of a package not loaded
+    CHECK(app::template_icon(t, menu, table.value()) == 20605);
+    t.layout.items.resize(1);
+    CHECK(app::template_icon(t, menu, table.value()) == 20401);
+    t.layout.items[0].building = 21401;  // in no category
+    CHECK(app::template_icon(t, menu, table.value()) == 0);
+
     TemplateWindow w;
     w.open_list();
     CHECK(shows(w.draw(TemplatesModel{}, kNoFonts), "No templates yet"));
+}
+
+TEST_CASE("template window: a template gets an icon of the build menu, or the game's choice again") {
+    TemplateWindow w;
+    TemplatesModel m = listed(5);
+    m.entries[1].icon = 22521;
+    w.open_list();
+    const auto choose = [&] {
+        (void)w.draw(m, kNoFonts);
+        CHECK(!click(w, m, kIconX, button_y(1)).has_value());
+        CHECK(w.choosing_icon());
+        CHECK(shows(w.draw(m, kNoFonts), "Icon for \"Viertel 2\""));
+    };
+    choose();
+    // The second icon of the first row: the second building of the menu's first category.
+    const auto chosen = click(w, m, 16 + 58 + 20, 52 + 20);
+    REQUIRE(chosen.has_value());
+    CHECK(chosen->kind == TemplateRequest::Kind::Icon);
+    CHECK(chosen->index == 1);
+    CHECK(chosen->icon == ui::build_menu().categories[0].at(1));
+    CHECK(!w.choosing_icon());
+    CHECK(w.is_open());
+
+    choose();
+    const std::int32_t y = w.height(m) - 28;
+    const auto automatic = click(w, m, 60, y);
+    REQUIRE(automatic.has_value());
+    CHECK(automatic->kind == TemplateRequest::Kind::Icon);
+    CHECK(automatic->icon == 0);
+
+    choose();
+    CHECK(!click(w, m, TemplateWindow::kWidth - 80, y).has_value());  // cancel: back to the list
+    CHECK(!w.choosing_icon());
+    choose();
+    m.entries.resize(1);  // the template is gone meanwhile
+    (void)w.draw(m, kNoFonts);
+    CHECK(!w.choosing_icon());
 }

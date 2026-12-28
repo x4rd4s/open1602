@@ -35,6 +35,19 @@ constexpr std::int32_t kPreviewBlock = 3;  // BAUHAUS
 constexpr std::int32_t kPreviewW = 160;    // the preview's box (gadget size)
 constexpr std::int32_t kPreviewH = 110;
 
+/// BAU.GAD with the templates' button (Open1602) in the free place below the right turning arrow:
+/// above the categories stand the costs of the building shown.
+assets::GadgetLayout with_templates_button(assets::GadgetLayout bau) {
+    assets::Gadget g;
+    g.id = BuildPanel::kTemplatesButton;
+    g.kind = assets::GadgetKind::Graphic;
+    g.base = static_cast<std::int32_t>(bau.gadgets.size());
+    g.pos = {209, 467};
+    g.size = {40, 38};
+    bau.gadgets.push_back(g);
+    return bau;
+}
+
 /// LEISTE lines of the build menu's gadgets.
 std::optional<std::size_t> bau_help(std::int32_t id, bool auto_align) {
     if (id >= 31001 && id <= 31008) {
@@ -110,10 +123,38 @@ void float_popup(assets::GadgetLayout& layout, const BuildPanel::Floating& at, d
 // ---- Build menu ----------------------------------------------------------------------------------
 
 BuildPanel::BuildPanel(assets::GadgetLayout bau, const ui::BuildMenuDefinition& menu, const assets::TextTable* texts)
-    : m_bau(bau, 1.0), m_layout(std::move(bau)), m_menu(&menu), m_texts(texts), m_category(menu.default_category) {
+    : m_bau(with_templates_button(std::move(bau)), 1.0),
+      m_layout(m_bau.layout()),
+      m_menu(&menu),
+      m_texts(texts),
+      m_category(menu.default_category) {
     m_gfx_bauhaus = m_layout.constant("GFXBAUHAUS").value_or(m_gfx_bauhaus);
     m_gfx_ware = m_layout.constant("GFXWARE").value_or(m_gfx_ware);
     m_bau.set_selected(m_category, true);
+    m_bau.set_visible(kTemplatesButton, false);
+    m_templates.button = kTemplatesButton;
+}
+
+void BuildPanel::set_templates(const std::vector<TemplateIcon>& templates) {
+    if (m_popup && m_popup_category == kTemplatesButton) {
+        m_popup.reset();  // its icons are no longer these
+    }
+    m_templates.rows.clear();
+    for (std::size_t i = 0; i < std::min(templates.size(), ui::kMaxPopupRows * ui::kMaxRowIcons); ++i) {
+        if (i % ui::kMaxRowIcons == 0) {
+            m_templates.rows.emplace_back();
+        }
+        ui::BuildButton b;
+        if (const ui::BuildButton* icon = m_menu->button_of(templates[i].building)) {
+            b = *icon;
+        } else {
+            b.picture = "open1602:templates";
+        }
+        b.text = -1;
+        b.name = templates[i].name;
+        m_templates.rows.back().push_back(std::move(b));
+    }
+    m_bau.set_visible(kTemplatesButton, !templates.empty());
 }
 
 void BuildPanel::set_scale(double scale) {
@@ -271,6 +312,9 @@ void BuildPanel::open_popup(const ui::BuildCategory& category, const Available& 
     // that it never covers another category (the original puts it right above its button, over
     // the upper row).
     assets::Gadget anchor = *button;
+    if (category.button == kTemplatesButton) {
+        anchor.pos[1] = ui::kDesignHeight;  // stands above the categories, not over them
+    }
     for (const ui::BuildCategory& c : m_menu->categories) {
         if (const assets::Gadget* other = m_layout.find(c.button)) {
             anchor.pos[1] = std::min(anchor.pos[1], other->pos[1]);
@@ -284,8 +328,8 @@ void BuildPanel::open_popup(const ui::BuildCategory& category, const Available& 
     m_popup.emplace(std::move(layout), m_bau.scale());
     ui::show_popup_patches(*m_popup);
     m_popup_category = category.button;
-    if (floating) {
-        return;  // opened from the quick build menu: no button is held
+    if (floating || category.button == kTemplatesButton) {
+        return;  // opened from the quick build menu or by a click let go: no button is held
     }
     // The button is still held: the pop-up takes over this press, so that dragging onto an icon
     // and letting go there picks it. The panel underneath lets go of it: the release goes to the
@@ -381,7 +425,12 @@ std::optional<BuildPanel::Action> BuildPanel::mouse(std::int32_t x, std::int32_t
                        e.id < ui::kPopupSlot + 1000) {
                 const ui::BuildCategory* c = m_menu->category(m_popup_category);
                 const auto index = static_cast<std::size_t>(e.id - ui::kPopupSlot);
-                if (c != nullptr && c->demolish) {
+                if (m_popup_category == kTemplatesButton) {
+                    if (index < m_templates.size()) {
+                        m_picked[m_popup_category] = index;
+                        action = Action{Action::Kind::Template, 0, 0, index};
+                    }
+                } else if (c != nullptr && c->demolish) {
                     // The tools' pop-up: the tool picked.
                     m_picked[m_popup_category] = index;
                     if (const auto tool = m_tools.at(index); tool && static_cast<Tool>(*tool) == Tool::Blueprint) {
@@ -442,6 +491,8 @@ std::optional<BuildPanel::Action> BuildPanel::mouse(std::int32_t x, std::int32_t
             }
         } else if (e.kind == ui::PanelEvent::Kind::Clicked && (e.id == kRotateLeft || e.id == kRotateRight)) {
             action = Action{Action::Kind::Rotate, 0, e.id == kRotateLeft ? -1 : 1};
+        } else if (e.kind == ui::PanelEvent::Kind::Clicked && e.id == kTemplatesButton) {
+            open_popup(m_templates, [](std::uint32_t) { return true; }, x, y);
         } else if (e.kind == ui::PanelEvent::Kind::Clicked && e.id == kAutoAlign) {
             // Flipflg: the panel has already turned it over (flag 0x6C3064).
             action = Action{Action::Kind::OrientToRoad, 0, m_bau.selected(kAutoAlign) ? 1 : 0};
@@ -457,6 +508,9 @@ std::optional<std::string> BuildPanel::help(const std::vector<std::string>& leis
     if (m_popup) {
         const auto id = m_popup->hovered();
         if (id && *id >= ui::kPopupSlot && *id < ui::kPopupSlot + 1000) {
+            if (m_popup_category == kTemplatesButton) {
+                return name_of(m_templates, static_cast<std::size_t>(*id - ui::kPopupSlot));
+            }
             if (const ui::BuildCategory* c = m_menu->category(m_popup_category); c != nullptr && c->demolish) {
                 return name_of(m_tools, static_cast<std::size_t>(*id - ui::kPopupSlot));
             } else if (c != nullptr) {
@@ -466,6 +520,9 @@ std::optional<std::string> BuildPanel::help(const std::vector<std::string>& leis
         return std::nullopt;
     }
     if (const auto id = m_bau.hovered()) {
+        if (*id == kTemplatesButton) {
+            return ui::tr("build.tool.templates");
+        }
         if (const auto line = bau_help(*id, m_bau.selected(kAutoAlign)); line && *line < leiste.size()) {
             return leiste[*line];
         }
@@ -478,6 +535,11 @@ void BuildPanel::refresh(const assets::BuildingTable& buildings, const Available
     const ui::BuildCategory* category = m_menu->category(m_category);
     const auto id = current(available);
     const assets::BuildingType* b = id ? buildings.by_id(*id) : nullptr;
+    if (const auto icon = ui::package_icon_sprite("open1602:templates_button")) {
+        const auto lit = ui::package_icon_sprite("open1602:templates_button_press").value_or(*icon);
+        m_bau.set_graphic(kTemplatesButton, *icon, lit - *icon);
+    }
+    m_bau.set_selected(kTemplatesButton, m_popup && m_popup_category == kTemplatesButton);
     // Title: the building's name, "Abreißen", or nothing.
     if (category != nullptr && category->demolish) {
         const ui::BuildCategory tools = tools_category(category->button);

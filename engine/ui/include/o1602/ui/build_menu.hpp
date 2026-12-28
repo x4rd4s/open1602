@@ -66,6 +66,8 @@ struct BuildMenuDefinition {
     [[nodiscard]] const BuildCategory* category(std::int32_t button) const noexcept;
     /// The category a building is listed in, nothing if none.
     [[nodiscard]] const BuildCategory* category_of(std::uint32_t id) const noexcept;
+    /// The button of a building, nothing if no category lists it.
+    [[nodiscard]] const BuildButton* button_of(std::uint32_t id) const noexcept;
 };
 
 /// The original's categories and their row sizes.

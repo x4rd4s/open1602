@@ -335,6 +335,9 @@ Hud::Hud(SDL_Renderer* renderer, const assets::GameDirectory& game, const assets
                           ui::nearest_colour(palette, 120, 115, 110), ui::nearest_colour(palette, 230, 205, 90),
                           ui::nearest_colour(palette, 35, 80, 35)};
         m_templates->set_colours(colours);
+        if (m_build) {
+            m_templates->set_gfx_bauhaus(m_build->gfx_bauhaus());
+        }
         // The window "Warenbilanz" as a parchment: ink on sandstone, the grounds at half strength.
         GoodsStyle goods;
         goods.form.translucent = true;
@@ -919,6 +922,10 @@ std::optional<Hud::Action> Hud::build_action(const BuildPanel::Action& a) {
             break;
         case BuildPanel::Action::Kind::Templates:
             r = Action{Action::Kind::Templates};
+            break;
+        case BuildPanel::Action::Kind::Template:
+            r = Action{Action::Kind::Template};
+            r->index = a.index;
             break;
         case BuildPanel::Action::Kind::Pipette:
             r = Action{Action::Kind::Pipette};
@@ -1573,6 +1580,17 @@ ui::Rect Hud::blueprint_rect() const {
     const ui::Rect& v = m_regions.game_view;
     return {v.x + gap, v.y + gap, static_cast<std::int32_t>(BlueprintWindow::kWidth * s),
             static_cast<std::int32_t>(BlueprintWindow::kHeight * s)};
+}
+
+void Hud::set_templates_model(TemplatesModel model) {
+    m_templates_model = std::move(model);
+    if (m_build) {
+        std::vector<BuildPanel::TemplateIcon> icons;
+        for (const TemplateEntry& e : m_templates_model.entries) {
+            icons.push_back({e.name, e.icon});
+        }
+        m_build->set_templates(icons);
+    }
 }
 
 ui::Rect Hud::templates_rect() const {

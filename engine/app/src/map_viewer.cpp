@@ -522,6 +522,7 @@ annokit::core::Result<std::unique_ptr<MapViewer>> MapViewer::create(const assets
                 const assets::BuildingType* b = self->m_buildings.by_id(id);
                 return p != nullptr && b != nullptr && sim::building_available(*p, *b);
             });
+            viewer->show_templates();  // the build menu offers them from the start
         }
     }
     viewer->m_input = std::make_unique<MapInput>(
@@ -3619,6 +3620,9 @@ void MapViewer::apply_hud(const Hud::Action& action) {
             m_input->drop_units();
             open_templates();
             break;
+        case Hud::Action::Kind::Template:
+            take_template(action.index);
+            break;
         case Hud::Action::Kind::Blueprint:
             // The switch in the tools' pop-up: the build menu went back to what is in hand.
             m_input->toggle_blueprint();
@@ -4680,6 +4684,9 @@ void MapViewer::use_game_packages(bool again) {
     }
     ui::set_build_menu(
         ui::load_build_menu_mods(ui::original_build_menu(), used, m_buildings, problems, m_mods.rules.own));
+    if (m_hud) {
+        show_templates();  // their icons are the menu's
+    }
     try {
         std::vector<script::PackageScript> scripts = script::read_package_scripts(used, problems);
         // A package's scenario runs its own script after the packages'.
@@ -5932,7 +5939,9 @@ TemplateStore& MapViewer::template_store() {
 void MapViewer::show_templates() {
     TemplatesModel model;
     for (const BuildTemplate& t : template_store().all()) {
-        model.entries.push_back(template_entry(t.name, t.layout, m_buildings));
+        TemplateEntry& e = model.entries.emplace_back(template_entry(t.name, t.layout, m_buildings));
+        e.icon = template_icon(t, ui::build_menu(), m_buildings);
+        e.icon_chosen = t.icon != 0 && e.icon == t.icon;
     }
     if (const auto& layout = m_tool.layout(); layout && m_tool.mode() == BuildTool::Mode::Copy) {
         model.piece = template_entry({}, *layout, m_buildings);
@@ -5963,6 +5972,25 @@ void MapViewer::save_template() {
     m_hud->open_template_save(store.next_name());
 }
 
+void MapViewer::take_template(std::size_t index) {
+    const std::vector<BuildTemplate>& all = template_store().all();
+    if (index >= all.size()) {
+        return;
+    }
+    if (m_hud->mode() != Hud::kModeBuild) {
+        if (const auto rearm = m_hud->set_mode(Hud::kModeBuild)) {
+            apply_hud(*rearm);
+        }
+    }
+    if (m_tool.hold_layout(all[index].layout)) {
+        m_hud->show_tool_in_build_menu(BuildPanel::Tool::Copy);
+        m_input->drop_units();
+        m_hud->close_templates();  // the map is free for placing it
+    } else {
+        notify(ui::tr("template.unknown"), "template holds nothing this game knows");
+    }
+}
+
 void MapViewer::update_template_window() {
     // Saving closes the window before its request comes here: what was asked counts all the same.
     bool changed = false;
@@ -5973,6 +6001,7 @@ void MapViewer::update_template_window() {
                 if (const auto& layout = m_tool.layout(); layout && m_tool.mode() == BuildTool::Mode::Copy) {
                     if (store.add(r.name, *layout)) {
                         notify(ui::tr("template.saved", {r.name}), "template saved");
+                        changed = true;
                         // Said over the copy tool's costs, which the status line shows meanwhile.
                         m_notice_over_tool_until = annokit::platform::ticks_ms() + kNoticeOverToolMs;
                     } else {
@@ -5986,25 +6015,18 @@ void MapViewer::update_template_window() {
                 }
                 changed = true;
                 break;
+            case TemplateRequest::Kind::Icon:
+                if (!store.set_icon(r.index, r.icon)) {
+                    notify(ui::tr("template.failed"), "template's icon not saved");
+                }
+                changed = true;
+                break;
             case TemplateRequest::Kind::Remove:
                 (void)store.remove(r.index);
                 changed = true;
                 break;
             case TemplateRequest::Kind::Take:
-                if (r.index < store.all().size()) {
-                    if (m_hud->mode() != Hud::kModeBuild) {
-                        if (const auto rearm = m_hud->set_mode(Hud::kModeBuild)) {
-                            apply_hud(*rearm);
-                        }
-                    }
-                    if (m_tool.hold_layout(store.all()[r.index].layout)) {
-                        m_hud->show_tool_in_build_menu(BuildPanel::Tool::Copy);
-                        m_input->drop_units();
-                        m_hud->close_templates();  // the map is free for placing it
-                    } else {
-                        notify(ui::tr("template.unknown"), "template holds nothing this game knows");
-                    }
-                }
+                take_template(r.index);
                 break;
         }
     }

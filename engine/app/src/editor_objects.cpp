@@ -1037,6 +1037,7 @@ void MapViewer::editor_objects_request(const EditorRequest& request) {
     o.rotation &= 3U;
     if (o.tool == EditorObjects::Tool::Template && m_editor->objects.tool != EditorObjects::Tool::Template) {
         template_store().load();  // saved in a game meanwhile
+        show_templates();
     }
     m_editor->objects = o;
     m_editor->notice.clear();

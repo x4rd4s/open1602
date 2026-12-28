@@ -40,12 +40,14 @@ public:
             Blueprint,
             Move,
             Templates,
+            Template,
             Pipette,
             Off
         };
         Kind kind = Kind::Pick;
         std::uint32_t building = 0;  ///< Pick: HAUS Id (Off: nothing of the category available)
         int step = 0;                ///< Rotate: -1 left, +1 right; OrientToRoad: 1 on, 0 off
+        std::size_t index = 0;       ///< Template: its place in the list of set_templates()
     };
     /// Whether the local player may pick a building (sim::building_available).
     using Available = std::function<bool(std::uint32_t id)>;
@@ -112,6 +114,17 @@ public:
     /// copy tool and opens the list of the player's templates (Action::Kind::Templates).
     /// Pipette takes the building clicked on the map in hand, as its key does. In the pop-up's order.
     enum class Tool : std::uint8_t { Demolish, Copy, Blueprint, Move, Templates, Pipette };
+    /// A template as the build menu offers it: its name and the building whose icon it shows (0:
+    /// the templates' own).
+    struct TemplateIcon {
+        std::string name;
+        std::uint32_t building = 0;
+    };
+    /// The player's templates (Open1602). With at least one, a small button beside the preview opens
+    /// a pop-up of them like the buildings' (as many as it holds); one picked goes in hand
+    /// (Action::Kind::Template).
+    void set_templates(const std::vector<TemplateIcon>& templates);
+    static constexpr std::int32_t kTemplatesButton = 31901;  ///< not an Id of BAU.GAD
     /// Shows the tools' category with `tool` picked: a key started the tool (Delete, Ctrl+C).
     void show_tool(Tool tool);
     /// The tools' pop-up as a category of the menu: icons "open1602:<tool>", names in the
@@ -166,6 +179,7 @@ private:
     Tool m_tool = Tool::Demolish;                  ///< the tool picked last in the tools' pop-up
     bool m_copy_before_tools = false;              ///< the copy tool was in hand when the tools opened
     ui::BuildCategory m_tools;                     ///< that pop-up's icons
+    ui::BuildCategory m_templates;                 ///< the icons of the templates' pop-up
     std::optional<ui::Panel> m_popup;
     bool m_floating = false;  ///< popup_floating()
     std::int32_t m_popup_category = 0;

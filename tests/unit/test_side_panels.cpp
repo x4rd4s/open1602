@@ -432,6 +432,48 @@ TEST_CASE("side panel build menu: the templates are the fifth tool and take the 
     CHECK(tools.rows[1][0].name == "Templates");
 }
 
+TEST_CASE("side panel build menu: the templates' button opens a pop-up of them above the categories") {
+    Build b;
+    constexpr std::int32_t kButton = BuildPanel::kTemplatesButton;
+    CHECK(!b.click(kButton).has_value());  // no templates: no button
+    CHECK(!b.panel.popup_open());
+
+    std::vector<BuildPanel::TemplateIcon> templates{{"Haeuser", kBakery}, {"Strasse", kDirtRoad}, {"Leer", 0}};
+    b.panel.set_templates(templates);
+    CHECK(!b.click(kButton).has_value());
+    REQUIRE(b.panel.popup_open());
+    CHECK(b.panel.popup_category() == kButton);
+    CHECK(draws_sprite(*b.panel.popup(), 81 + 5));  // the bakery's icon
+    // The pop-up ends at the categories, as theirs do.
+    const auto slot = b.panel.popup()->position(ui::kPopupSlot);
+    const auto category = b.panel.panel().position(kWorkshops);
+    REQUIRE(slot.has_value());
+    REQUIRE(category.has_value());
+    CHECK((*slot)[1] == (*category)[1] - ui::kPopupRowStep + 5);
+    // The name under the mouse; a click takes the template and leaves the menu to the viewer.
+    const auto [x, y] = centre(*b.panel.popup(), ui::kPopupSlot + 1);
+    bool consumed = false;
+    (void)b.panel.mouse(x, y, false, b.available, consumed);
+    CHECK(b.panel.help({}) == "Strasse");
+    const auto a = b.release_on(1);
+    REQUIRE(a.has_value());
+    CHECK(a->kind == BuildPanel::Action::Kind::Template);
+    CHECK(a->index == 1);
+    CHECK(!b.panel.popup_open());
+
+    // No more than the pop-up holds; a change closes it, none left takes the button away.
+    templates.resize(30, {"Mehr", kSmith});
+    b.panel.set_templates(templates);
+    (void)b.click(kButton);
+    REQUIRE(b.panel.popup_open());
+    CHECK(b.panel.popup()->position(ui::kPopupSlot + 23).has_value());
+    CHECK(!b.panel.popup()->position(ui::kPopupSlot + 24).has_value());
+    b.panel.set_templates({});
+    CHECK(!b.panel.popup_open());
+    CHECK(!b.click(kButton).has_value());
+    CHECK(!b.panel.popup_open());
+}
+
 TEST_CASE("side panel build menu: the pipette is the sixth tool and gives way to the building it takes") {
     Build b;
     (void)b.press(kDemolishButton);

@@ -3,7 +3,8 @@
 // The window of the templates (Open1602, as in later Anno games; templates.hpp), beside the side
 // panel. Its list shows each template with a small view from above, its name, size, number of
 // buildings and costs, and takes one into the hand of the copy tool, renames it (typed in its row,
-// as a ship's name in the ship's window) or deletes it (after a second click). Saving a piece the
+// as a ship's name in the ship's window), gives it an icon for the build menu (one of the build
+// menu's own, on a page of their own) or deletes it (after a second click). Saving a piece the
 // copy tool holds (Ctrl+S) asks for the name in the same window. The window only edits what is typed
 // and tells what was clicked; the viewer keeps the templates.
 #pragma once
@@ -28,6 +29,8 @@ struct TemplateEntry {
     std::int32_t height = 0;
     std::size_t buildings = 0;
     sim::BuildBill cost;
+    std::uint32_t icon = 0;    ///< the building whose icon the build menu shows for it, 0: the templates' own
+    bool icon_chosen = false;  ///< the player chose it
     /// The view from above: the footprints of the items, each in the colour of its kind.
     struct Piece {
         enum class Kind : std::uint8_t { Building, House, Road, Field, Forest };
@@ -55,17 +58,21 @@ struct TemplatesModel {
 
 /// What a click or a key asked for.
 struct TemplateRequest {
-    enum class Kind : std::uint8_t { Take, Rename, Remove, Save };
+    enum class Kind : std::uint8_t { Take, Rename, Remove, Save, Icon };
     Kind kind = Kind::Take;
-    std::size_t index = 0;  ///< Take, Rename, Remove: the template in the model's list
-    std::string name;       ///< Rename, Save: the name typed
+    std::size_t index = 0;   ///< Take, Rename, Remove, Icon: the template in the model's list
+    std::string name;        ///< Rename, Save: the name typed
+    std::uint32_t icon = 0;  ///< Icon: the building whose icon it gets, 0: the game chooses
 };
 
 class TemplateWindow {
 public:
-    static constexpr std::int32_t kWidth = 460;
+    static constexpr std::int32_t kWidth = 560;
     /// Templates on one page of the list.
     static constexpr std::size_t kRows = 4;
+    /// Icons in a row, and rows of them on one page, to choose from (the original's 81 fill one).
+    static constexpr std::size_t kIconColumns = 9;
+    static constexpr std::size_t kIconRows = 9;
 
     explicit TemplateWindow(ui::FormStyle style = {}) : m_form(style) {}
 
@@ -76,6 +83,9 @@ public:
     [[nodiscard]] double scale() const noexcept { return m_form.scale(); }
     void set_colours(const TemplateColours& colours) noexcept { m_colours = colours; }
 
+    /// TOOLS.INC's GFXBAUHAUS: the build menu's icons are counted from it.
+    void set_gfx_bauhaus(std::int32_t gfx) noexcept { m_gfx_bauhaus = gfx; }
+
     /// Opens the list.
     void open_list();
     /// Asks for the name of a new template, `name` typed in already.
@@ -85,6 +95,8 @@ public:
     [[nodiscard]] bool saving() const noexcept { return m_mode == Mode::Save; }
     /// A name is being typed: the keys go here.
     [[nodiscard]] bool typing() const noexcept { return m_mode == Mode::Save || m_renaming.has_value(); }
+    /// An icon is being chosen for a template of the list.
+    [[nodiscard]] bool choosing_icon() const noexcept { return m_choosing.has_value(); }
     /// The widgets as laid out last, with the field typed in.
     [[nodiscard]] const ui::Form& form() const noexcept { return m_form; }
     [[nodiscard]] const std::string& text() const noexcept { return m_text; }
@@ -108,6 +120,7 @@ public:
 private:
     enum class Mode : std::uint8_t { Closed, List, Save };
     void layout(const TemplatesModel& model);
+    void layout_icons(const TemplateEntry& entry);
     void view(const TemplateEntry& entry, ui::Rect box);
     std::optional<TemplateRequest> commit();
 
@@ -116,7 +129,10 @@ private:
     std::string m_text;                     ///< the name being typed
     std::optional<std::size_t> m_renaming;  ///< the template whose name is typed
     std::optional<std::size_t> m_removing;  ///< the template whose delete button asks again
+    std::optional<std::size_t> m_choosing;  ///< the template an icon is chosen for
     std::size_t m_page = 0;
+    std::size_t m_icon_page = 0;
+    std::int32_t m_gfx_bauhaus = 81;
     TemplateColours m_colours;
 };
 

@@ -415,6 +415,8 @@ private:
     void open_templates();
     /// The templates' list as the window shows it (after a change of the templates).
     void show_templates();
+    /// The template at `index` of the store into the copy tool's hand.
+    void take_template(std::size_t index);
     /// The window of the templates: what was asked in it, saved, renamed, deleted or taken into
     /// the copy tool's hand.
     void update_template_window();
