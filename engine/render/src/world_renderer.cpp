@@ -275,7 +275,8 @@ void TileLighting::Circle::set(const sim::Catchment& area) {
     m_area = area;
     m_half = sim::circle_half_widths(area.radius);
     if (area.radius <= 1) {
-        std::fill(m_half.begin(), m_half.end(), area.radius);  // a square, as the figures' search
+        std::fill(m_half.begin(), m_half.end(),
+                  static_cast<std::uint8_t>(area.radius));  // a square, as the figures' search
     }
 }
 
