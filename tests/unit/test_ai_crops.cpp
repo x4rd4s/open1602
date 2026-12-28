@@ -87,3 +87,14 @@ TEST_CASE("ai: a package that gives a workshop another good changes what its cro
     t.set_resident_classes({});
     CHECK(crop(t, sim::ware::kSugarField).good == sim::ware::kAlcohol);
 }
+
+TEST_CASE("ai: a building of the natives says nothing about what a crop is grown for") {
+    // The natives of the original make tobacco goods straight from the field.
+    assets::BuildingTable t = table_of_farms();
+    assets::BuildingType natives = *t.by_id(kTobaccoShop);
+    natives.raw_ware = sim::ware::kTobaccoField;
+    natives.native = true;
+    REQUIRE(t.add(natives).ok());
+    CHECK(crop(t, sim::ware::kTobaccoField).harvest == sim::ware::kTobacco);
+    CHECK(crop(t, sim::ware::kTobaccoField).good == sim::ware::kTobaccoGoods);
+}

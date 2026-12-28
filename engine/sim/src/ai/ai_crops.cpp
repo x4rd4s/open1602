@@ -11,8 +11,10 @@ namespace o1602::sim::ai {
 
 namespace {
 
+/// Makes a good and is one a player can have: the natives' workshops take tobacco straight from the field.
 bool works(const assets::BuildingType& b) {
-    return b.id != 0 && b.ware != 0 && b.interval != 0 && b.produce_amount != 0 && b.prod_kind != prod::kRipe;
+    return b.id != 0 && !b.native && b.ware != 0 && b.interval != 0 && b.produce_amount != 0 &&
+           b.prod_kind != prod::kRipe;
 }
 
 /// A class of inhabitants of `table` asks for `ware`.
