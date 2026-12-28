@@ -34,10 +34,25 @@ public:
     /// Uploads the atlas pages (replacing previous ones). The atlas must outlive draw calls.
     annokit::core::Status upload(const SpriteAtlas& atlas);
     /// upload() a page at a time, e.g. one per frame while another renderer still draws (a fresh
-    /// renderer, or one after release()). `done` once the last page is there and it can draw.
+    /// renderer, one after release(), or one whose static pages remain after drop_seasonal()).
+    /// `done` once the last page is there and it can draw.
     annokit::core::Status upload_step(const SpriteAtlas& atlas, bool& done);
-    /// How many of the atlas' pages are there: their pixels are not needed any more.
-    [[nodiscard]] std::size_t uploaded_pages() const noexcept { return m_pages.size(); }
+    /// Uploads only the seasonal pages [atlas.static_page_count(), atlas.pages().size()) and new
+    /// palettes [atlas.static_palette_count(), atlas.palettes().size()) onto a fresh staging
+    /// renderer, borrowing static palettes from `base` (which must outlive this staging renderer
+    /// until adopt_seasonal() or destruction).
+    annokit::core::Status upload_seasonal_step(const SpriteAtlas& atlas, const SdlSpriteRenderer& base, bool& done);
+    /// Replaces only the seasonal pages [incoming's first_page ..) and palettes of this renderer
+    /// with those staged in `incoming`, keeping static pages and palettes untouched.
+    void adopt_seasonal(SdlSpriteRenderer& incoming, const SpriteAtlas& atlas) noexcept;
+    /// Releases seasonal pages [static_pages ..) and seasonal palettes [static_palettes ..),
+    /// keeping static textures, static palettes and helpers alive for a subsequent upload_step().
+    void drop_seasonal(std::size_t static_pages, std::size_t static_palettes) noexcept;
+    /// How many of the atlas' pages are there (including skipped static pages on a staging
+    /// renderer): their pixels are not needed any more.
+    [[nodiscard]] std::size_t uploaded_pages() const noexcept { return m_first_page + m_pages.size(); }
+    [[nodiscard]] std::size_t page_count() const noexcept { return m_pages.size(); }
+    [[nodiscard]] std::size_t palette_count() const noexcept { return m_palettes.size(); }
     /// The uploaded atlas was moved (its pages unchanged): it is drawn from its new place.
     void follow(const SpriteAtlas& atlas) noexcept { m_atlas = &atlas; }
 
@@ -59,6 +74,7 @@ private:
     };
 
     void release();
+    void reset_checker_if_needed(const SpriteAtlas& atlas) noexcept;
     void flush(std::uint16_t page);
     /// Makes the checkers of the Mode::Checkered and Mode::CheckerOnly sprites of `commands`, the first
     /// one always, further ones while there is room: m_checker_pattern masked by the sprite's shape.
@@ -67,6 +83,8 @@ private:
 
     SDL_Renderer* m_renderer;
     const SpriteAtlas* m_atlas = nullptr;
+    std::size_t m_first_page = 0;     ///< non-zero on a staging renderer during upload_seasonal_step
+    std::size_t m_first_palette = 0;  ///< non-zero on a staging renderer during upload_seasonal_step
     std::vector<SDL_Texture*> m_pages;
     std::vector<SDL_Palette*> m_palettes;  ///< those of the atlas' indexed pages
     /// Checkerboard, white and clear, one tile diamond wide (and a column more to shift the
@@ -79,6 +97,8 @@ private:
     SDL_Texture* m_checker_pattern = nullptr;
     SDL_Texture* m_checker = nullptr;
     std::map<std::array<std::uint32_t, 3>, CheckerPlace> m_checkers;  ///< by checker_key: its place in m_checker
+    int m_checker_width = 0;
+    int m_checker_height = 0;
     bool m_checker_failed = false;
     std::vector<SDL_Vertex> m_vertices;
     std::vector<int> m_indices;

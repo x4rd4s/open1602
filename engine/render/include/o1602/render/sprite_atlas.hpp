@@ -69,10 +69,42 @@ public:
                                                     const std::atomic<bool>* cancel = nullptr,
                                                     std::span<const assets::Rgba> indexed_colours = {});
 
+    /// Builds a base atlas whose first `reserved_sprites` sprite indices [0, reserved_sprites) are
+    /// left empty (sheet_base(0) == 0), to be populated on seasonal pages by build_overlay().
+    static annokit::core::Result<SpriteAtlas> build_static(std::uint32_t reserved_sprites,
+                                                           std::span<const SpriteSource* const> sources,
+                                                           std::uint32_t page_size = 2048,
+                                                           const std::atomic<bool>* cancel = nullptr,
+                                                           std::span<const assets::Rgba> indexed_colours = {});
+
+    /// Builds a complete atlas atop `base`: keeps `base`'s static rects, page headers and palettes
+    /// (without copying static page pixels) and packs `leading` into [0, leading->count()) and
+    /// `trailing` after `base`'s sprites onto new pages starting at base.pages().size().
+    static annokit::core::Result<SpriteAtlas> build_overlay(const SpriteAtlas& base, const SpriteSource* leading,
+                                                            std::span<const SpriteSource* const> trailing,
+                                                            const std::atomic<bool>* cancel = nullptr,
+                                                            std::span<const assets::Rgba> indexed_colours = {});
+
+    /// Same as build_overlay(const SpriteAtlas&, ...), moving `base`'s static page pixels intact
+    /// into the returned atlas (used on the initial full build).
+    static annokit::core::Result<SpriteAtlas> build_overlay(SpriteAtlas&& base, const SpriteSource* leading,
+                                                            std::span<const SpriteSource* const> trailing,
+                                                            const std::atomic<bool>* cancel = nullptr,
+                                                            std::span<const assets::Rgba> indexed_colours = {});
+
+    /// Copies rects, page headers (without pixel data), palettes and sheet bases for reuse with
+    /// build_overlay().
+    [[nodiscard]] SpriteAtlas clone_layout() const;
+
+    /// Pages and palettes belonging to the static base (0 for a plain build()).
+    [[nodiscard]] std::size_t static_page_count() const noexcept { return m_static_pages; }
+    [[nodiscard]] std::size_t static_palette_count() const noexcept { return m_static_palettes; }
+
     /// First sprite index of a sheet given to build().
     [[nodiscard]] std::uint32_t sheet_base(std::size_t sheet) const noexcept {
         return sheet < m_sheet_bases.size() ? m_sheet_bases[sheet] : 0;
     }
+    [[nodiscard]] std::size_t sheet_count() const noexcept { return m_sheet_bases.size(); }
 
     [[nodiscard]] std::size_t sprite_count() const noexcept { return m_rects.size(); }
     [[nodiscard]] const AtlasRect& rect(std::uint32_t sprite) const noexcept {
@@ -105,6 +137,8 @@ private:
     std::uint32_t m_page_size = 0;
     std::int32_t m_max_width = 0;
     std::int32_t m_max_height = 0;
+    std::size_t m_static_pages = 0;
+    std::size_t m_static_palettes = 0;
 };
 
 /// Draws the commands into `target` (RGBA8, already sized), with the target's top left corner at

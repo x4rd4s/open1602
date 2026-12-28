@@ -5,6 +5,7 @@
 // (the SGFX of some editions lacks animals, carriers and soldiers). Mods will add sources for their own images.
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <vector>
 
@@ -27,6 +28,9 @@ public:
     /// Whether the sprites' colours run together so finely that palettes would tear them apart over
     /// many pages, each a draw call of its own: an atlas with indexed pages keeps them in RGBA.
     [[nodiscard]] virtual bool full_colour() const { return false; }
+    /// Optional work ahead of decoding all sprites (e.g. multi-tile winter pictures, so worker
+    /// threads do not wait for each other). Stops early once `cancel` is set.
+    virtual void prepare(const std::atomic<bool>* /*cancel*/ = nullptr) const {}
 };
 
 /// The sprites of a BSH sheet, coloured with a palette.

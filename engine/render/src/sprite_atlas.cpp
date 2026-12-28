@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <map>
+#include <optional>
 #include <set>
 #include <thread>
 #include <tuple>
@@ -39,6 +40,18 @@ annokit::core::Result<SpriteAtlas> SpriteAtlas::build(std::span<const assets::Sp
 namespace {
 
 constexpr std::size_t kPaletteSize = 256;
+/// Cap palettes per (source, colour_group) so blended seasonal sprites fall back to shared RGBA
+/// pages instead of opening hundreds of sparse 4096-wide textures.
+constexpr std::size_t kMaxGroupPalettes = 4;
+
+struct PackEntry {
+    std::uint32_t index;  ///< global sprite index
+    const SpriteSource* source;
+    std::uint32_t local;
+    std::uint32_t group;  ///< SpriteSource::colour_group
+    std::uint32_t width;
+    std::uint32_t height;
+};
 
 std::uint32_t colour_key(const std::uint8_t* rgb) noexcept {
     return std::uint32_t{rgb[0]} << 16 | std::uint32_t{rgb[1]} << 8 | rgb[2];
@@ -131,68 +144,153 @@ bool sprite_colours(const std::vector<std::uint8_t>& rgba, std::size_t count, st
     return true;
 }
 
-}  // namespace
-
-annokit::core::Result<SpriteAtlas> SpriteAtlas::build(std::span<const SpriteSource* const> sources,
-                                                      std::uint32_t page_size, const std::atomic<bool>* cancel,
-                                                      std::span<const assets::Rgba> indexed_colours) {
+annokit::core::Status pack_entries(std::vector<AtlasRect>& rects, std::vector<AtlasPage>& pages,
+                                   std::vector<std::vector<assets::Rgba>>& palettes_out, std::int32_t& max_width,
+                                   std::int32_t& max_height, std::uint32_t page_size, std::vector<PackEntry>& entries,
+                                   const std::atomic<bool>* cancel, std::span<const assets::Rgba> indexed_colours) {
     constexpr std::uint32_t kPad = 1;
-    if (page_size == 0 || page_size > 0xFFFF) {
-        return make_error(ErrorCode::OutOfRange, "invalid atlas page size");
-    }
-    SpriteAtlas atlas;
-    atlas.m_page_size = page_size;
-    // The palettes' colours by colour. The first palette is complete from the start, so the
-    // threads that decode can look into it; the further ones grow as sprites are placed.
-    std::vector<ColourIndex> colour_index;
-    const auto add_colour = [&](std::size_t palette, std::uint32_t key) {
-        colour_index[palette].add(key, atlas.m_palettes[palette].size());
-        atlas.m_palettes[palette].push_back(assets::Rgba{static_cast<std::uint8_t>(key >> 16),
-                                                         static_cast<std::uint8_t>(key >> 8),
-                                                         static_cast<std::uint8_t>(key), 255});
-    };
-    const auto new_palette = [&] {
-        atlas.m_palettes.push_back({assets::Rgba{0, 0, 0, 0}});
-        colour_index.emplace_back();
-    };
-    if (!indexed_colours.empty()) {
-        new_palette();
-        for (const assets::Rgba& c : indexed_colours) {
-            const std::uint8_t rgb[] = {c.r, c.g, c.b};
-            if (colour_index[0].find(colour_key(rgb)) == 0 && atlas.m_palettes[0].size() < kPaletteSize) {
-                add_colour(0, colour_key(rgb));
-            }
-        }
-    }
-
-    struct Entry {
-        std::uint32_t index;  ///< global sprite index
-        const SpriteSource* source;
-        std::uint32_t local;
-        std::uint32_t group;  ///< SpriteSource::colour_group
-        std::uint32_t width;
-        std::uint32_t height;
-    };
-    std::vector<Entry> entries;
-    std::uint32_t total = 0;
-    for (const SpriteSource* source : sources) {
-        atlas.m_sheet_bases.push_back(total);
-        const std::uint32_t n = source->count();
-        for (std::uint32_t i = 0; i < n; ++i) {
-            Entry e{total + i, source, i, source->colour_group(i), 0, 0};
-            source->size(i, e.width, e.height);
-            entries.push_back(e);
-        }
-        total += n;
-    }
-    atlas.m_rects.resize(total);
+    const auto fits = [&](const PackEntry& e) { return e.width + kPad <= page_size && e.height + kPad <= page_size; };
+    const auto cancelled = [cancel] { return cancel != nullptr && cancel->load(std::memory_order_relaxed); };
 
     // Tallest first gives dense shelves; ties by width and index keep the order deterministic. The
     // same sprite of several sheets (a season's and the last one's terrain) lies side by side, so
     // drawing one over the other seldom changes the page.
-    std::stable_sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {
+    std::stable_sort(entries.begin(), entries.end(), [](const PackEntry& a, const PackEntry& b) {
         return std::tie(b.height, b.width, a.local) < std::tie(a.height, a.width, b.local);
     });
+    for (const PackEntry& e : entries) {
+        if (e.width != 0 && e.height != 0 && !fits(e)) {
+            return make_error(ErrorCode::OutOfRange,
+                              "sprite " + std::to_string(e.index) + " does not fit into an atlas page");
+        }
+    }
+    if (cancelled()) {
+        return make_error(ErrorCode::Unsupported, "cancelled");
+    }
+
+    const std::size_t first_new_page = pages.size();
+    const unsigned workers = std::clamp(std::thread::hardware_concurrency(), 1U, 16U);
+
+    // Fast RGBA path: pre-pack shelves upfront, allocate each page once at its exact final height,
+    // and decode + blit directly into disjoint slots in a single parallel pass.
+    if (indexed_colours.empty()) {
+        std::vector<AtlasRect> planned(entries.size());
+        std::size_t cur_page = 0;
+        bool open = false;
+        std::uint32_t sx = 0;
+        std::uint32_t sy = 0;
+        std::uint32_t sh = 0;
+        const auto open_page = [&] {
+            AtlasPage page;
+            page.width = page_size;
+            page.indexed = false;
+            page.palette = 0;
+            pages.push_back(std::move(page));
+            cur_page = pages.size() - 1;
+            open = true;
+            sx = 0;
+            sy = 0;
+            sh = 0;
+        };
+        for (std::size_t k = 0; k < entries.size(); ++k) {
+            const PackEntry& e = entries[k];
+            if (e.width == 0 || e.height == 0) {
+                continue;
+            }
+            if (!open) {
+                open_page();
+            }
+            if (sx + e.width + kPad > page_size) {
+                sy += sh;
+                sx = 0;
+                sh = 0;
+            }
+            if (sy + e.height + kPad > page_size) {
+                open_page();
+            }
+            pages[cur_page].height = std::max(pages[cur_page].height, std::min(page_size, sy + e.height + kPad));
+            planned[k] = AtlasRect{static_cast<std::uint16_t>(cur_page), static_cast<std::uint16_t>(sx),
+                                   static_cast<std::uint16_t>(sy), static_cast<std::uint16_t>(e.width),
+                                   static_cast<std::uint16_t>(e.height)};
+            sx += e.width + kPad;
+            sh = std::max(sh, e.height + kPad);
+        }
+        for (std::size_t p = first_new_page; p < pages.size(); ++p) {
+            if (cancelled()) {
+                return make_error(ErrorCode::Unsupported, "cancelled");
+            }
+            pages[p].pixels.assign(std::size_t{page_size} * pages[p].height * 4, 0);
+        }
+        if (!entries.empty()) {
+            std::atomic<std::size_t> next{0};
+            const auto work = [&] {
+                std::vector<std::uint8_t> rgba;
+                for (std::size_t k = next++; k < entries.size(); k = next++) {
+                    if (cancelled()) {
+                        return;
+                    }
+                    const AtlasRect& r = planned[k];
+                    if (r.empty()) {
+                        continue;
+                    }
+                    const PackEntry& e = entries[k];
+                    const std::size_t pixels = std::size_t{e.width} * e.height;
+                    if (!e.source->pixels(e.local, rgba) || rgba.size() < pixels * 4) {
+                        continue;  // corrupt sprite: drawn as missing
+                    }
+                    AtlasPage& page = pages[r.page];
+                    for (std::uint32_t y = 0; y < e.height; ++y) {
+                        const std::size_t src = std::size_t{y} * e.width * 4;
+                        const std::size_t dst = ((std::size_t{r.y} + y) * page_size + r.x) * 4;
+                        std::copy_n(rgba.data() + src, std::size_t{e.width} * 4, page.pixels.data() + dst);
+                    }
+                    rects[e.index] = r;
+                }
+            };
+            sim::run_parallel(std::min<std::size_t>(workers, entries.size()), work);
+        }
+        if (cancelled()) {
+            return make_error(ErrorCode::Unsupported, "cancelled");
+        }
+        for (const PackEntry& e : entries) {
+            const AtlasRect& r = rects[e.index];
+            if (!r.empty()) {
+                max_width = std::max(max_width, static_cast<std::int32_t>(r.width));
+                max_height = std::max(max_height, static_cast<std::int32_t>(r.height));
+            }
+        }
+        return annokit::core::Ok{};
+    }
+
+    // Indexed path: the first palette is complete from the start (reused if already present in
+    // `palettes_out`), so decoding threads can look into it; further palettes grow as needed,
+    // capped per (source, colour_group) to avoid exploding into hundreds of sparse pages.
+    std::vector<ColourIndex> colour_index(palettes_out.size());
+    const auto add_colour = [&](std::size_t palette, std::uint32_t key) {
+        colour_index[palette].add(key, palettes_out[palette].size());
+        palettes_out[palette].push_back(assets::Rgba{static_cast<std::uint8_t>(key >> 16U),
+                                                     static_cast<std::uint8_t>(key >> 8U),
+                                                     static_cast<std::uint8_t>(key), 255});
+    };
+    const auto new_palette = [&] {
+        palettes_out.push_back({assets::Rgba{0, 0, 0, 0}});
+        colour_index.emplace_back();
+    };
+    if (palettes_out.empty()) {
+        new_palette();
+        for (const assets::Rgba& c : indexed_colours) {
+            const std::uint8_t rgb[] = {c.r, c.g, c.b};
+            if (colour_index[0].find(colour_key(rgb)) == 0 && palettes_out[0].size() < kPaletteSize) {
+                add_colour(0, colour_key(rgb));
+            }
+        }
+    } else {
+        for (std::size_t i = 1; i < palettes_out[0].size(); ++i) {
+            const assets::Rgba& c = palettes_out[0][i];
+            const std::uint8_t rgb[] = {c.r, c.g, c.b};
+            colour_index[0].add(colour_key(rgb), i);
+        }
+    }
 
     // The RGBA pages and the indexed pages of each palette fill up side by side, each kind with
     // its own shelves: the RGBA pages' first, then those of the palettes.
@@ -203,14 +301,14 @@ annokit::core::Result<SpriteAtlas> SpriteAtlas::build(std::span<const SpriteSour
         std::uint32_t y = 0;
         std::uint32_t h = 0;
     };
-    std::vector<Shelves> shelves(1 + atlas.m_palettes.size());
+    std::vector<Shelves> shelves(1 + palettes_out.size());
     const auto new_page = [&](std::size_t kind) {
         AtlasPage page;
         page.width = page_size;
         page.indexed = kind > 0;
         page.palette = static_cast<std::uint16_t>(kind > 0 ? kind - 1 : 0);
-        atlas.m_pages.push_back(std::move(page));
-        shelves[kind] = Shelves{atlas.m_pages.size() - 1, true, 0, 0, 0};
+        pages.push_back(std::move(page));
+        shelves[kind] = Shelves{pages.size() - 1, true, 0, 0, 0};
     };
     // A page is as high as its shelves: its rows come as they are needed.
     const auto grow_page = [&](AtlasPage& page, std::uint32_t height) {
@@ -225,23 +323,27 @@ annokit::core::Result<SpriteAtlas> SpriteAtlas::build(std::span<const SpriteSour
         page.height = height;
     };
     // The palette after the first one for a sprite with these colours: of those of its colour
-    // group the one that lacks the fewest of them and has room for these, else a new one. Sprites
-    // tinted alike so share a palette, and its pages.
+    // group the one that lacks the fewest of them and has room for these, else a new one (up to
+    // kMaxGroupPalettes per group, after which sprites fall back to RGBA).
     std::vector<std::uint32_t> own_colours;
     std::map<std::pair<const SpriteSource*, std::uint32_t>, std::vector<std::size_t>> group_palettes;
-    const auto palette_for = [&](const Entry& e, const std::vector<std::uint32_t>& colours) {
+    const auto palette_for = [&](const PackEntry& e,
+                                 const std::vector<std::uint32_t>& colours) -> std::optional<std::size_t> {
         std::vector<std::size_t>& palettes = group_palettes[{e.source, e.group}];
-        std::size_t best = atlas.m_palettes.size();
+        std::size_t best = palettes_out.size();
         std::size_t best_lacking = kPaletteSize;
         for (std::size_t p : palettes) {
             const auto lacking = static_cast<std::size_t>(std::count_if(
                 colours.begin(), colours.end(), [&](std::uint32_t key) { return colour_index[p].find(key) == 0; }));
-            if (lacking < best_lacking && atlas.m_palettes[p].size() + lacking <= kPaletteSize) {
+            if (lacking < best_lacking && palettes_out[p].size() + lacking <= kPaletteSize) {
                 best = p;
                 best_lacking = lacking;
             }
         }
-        if (best == atlas.m_palettes.size()) {
+        if (best == palettes_out.size()) {
+            if (palettes.size() >= kMaxGroupPalettes) {
+                return std::nullopt;
+            }
             new_palette();
             shelves.emplace_back();
             palettes.push_back(best);
@@ -254,27 +356,23 @@ annokit::core::Result<SpriteAtlas> SpriteAtlas::build(std::span<const SpriteSour
         return best;
     };
 
-    // The sprites are decoded in parallel, a batch at a time (at most 1024 sprites or 64 MB), and
+    // The sprites are decoded in parallel, a batch at a time (at most 2048 sprites or 64 MB), and
     // placed one after the other in the order above: the atlas is the same on every machine
     // (FB-25). Sources decode from const data; TintedUnitSource guards its cache.
-    constexpr std::size_t kBatchSprites = 1024;
+    constexpr std::size_t kBatchSprites = 2048;
     constexpr std::size_t kBatchBytes = std::size_t{64} << 20;
-    const unsigned workers = std::clamp(std::thread::hardware_concurrency(), 1U, 8U);
     std::vector<std::vector<std::uint8_t>> decoded;
     std::vector<std::vector<std::uint8_t>> indices;
     std::vector<std::uint8_t> valid;  ///< 0 corrupt, 1 RGBA in `decoded`, 2 first palette's places in `indices`
-    const auto fits = [&](const Entry& e) { return e.width + kPad <= page_size && e.height + kPad <= page_size; };
     // A season's terrain, and with it the one it is faded with (as many sprites, laid side by side),
     // stay in RGBA: drawn over each other tile by tile, they would change the page every time.
     std::set<std::uint32_t> full_counts;
-    for (const SpriteSource* source : sources) {
-        if (source->full_colour()) {
-            full_counts.insert(source->count());
+    for (const PackEntry& e : entries) {
+        if (e.local == 0 && e.source->full_colour()) {
+            full_counts.insert(e.source->count());
         }
     }
-    const auto indexed = [&](const Entry& e) {
-        return !atlas.m_palettes.empty() && !full_counts.contains(e.source->count());
-    };
+    const auto indexed = [&](const PackEntry& e) { return !full_counts.contains(e.source->count()); };
     const auto decode_batch = [&](std::size_t first, std::size_t count) {
         decoded.resize(std::max(decoded.size(), count));
         indices.resize(decoded.size());
@@ -282,11 +380,11 @@ annokit::core::Result<SpriteAtlas> SpriteAtlas::build(std::span<const SpriteSour
         std::atomic<std::size_t> next{0};
         const auto work = [&] {
             for (std::size_t j = next++; j < count; j = next++) {
-                if (cancel != nullptr && cancel->load(std::memory_order_relaxed)) {
+                if (cancelled()) {
                     return;
                 }
-                const Entry& e = entries[first + j];
-                if (e.width == 0 || e.height == 0 || !fits(e)) {
+                const PackEntry& e = entries[first + j];
+                if (e.width == 0 || e.height == 0) {
                     continue;
                 }
                 const std::size_t pixels = std::size_t{e.width} * e.height;
@@ -302,16 +400,12 @@ annokit::core::Result<SpriteAtlas> SpriteAtlas::build(std::span<const SpriteSour
     std::size_t batch_first = 0;
     std::size_t batch_end = 0;
     for (std::size_t k = 0; k < entries.size(); ++k) {
-        const Entry& e = entries[k];
-        if (cancel != nullptr && cancel->load(std::memory_order_relaxed)) {
+        const PackEntry& e = entries[k];
+        if (cancelled()) {
             return make_error(ErrorCode::Unsupported, "cancelled");
         }
         if (e.width == 0 || e.height == 0) {
             continue;
-        }
-        if (!fits(e)) {
-            return make_error(ErrorCode::OutOfRange,
-                              "sprite " + std::to_string(e.index) + " does not fit into an atlas page");
         }
         if (k >= batch_end) {
             batch_first = k;
@@ -330,9 +424,11 @@ annokit::core::Result<SpriteAtlas> SpriteAtlas::build(std::span<const SpriteSour
         std::size_t kind = valid[k - batch_first] == 2 ? 1 : 0;
         if (kind == 0 && indexed(e) &&
             sprite_colours(decoded[k - batch_first], std::size_t{e.width} * e.height, own_colours)) {
-            kind = 1 + palette_for(e, own_colours);
-            to_indices(colour_index[kind - 1], decoded[k - batch_first], std::size_t{e.width} * e.height,
-                       indices[k - batch_first]);
+            if (const auto pal = palette_for(e, own_colours)) {
+                kind = 1 + *pal;
+                to_indices(colour_index[*pal], decoded[k - batch_first], std::size_t{e.width} * e.height,
+                           indices[k - batch_first]);
+            }
         }
         const std::vector<std::uint8_t>& pixels = kind > 0 ? indices[k - batch_first] : decoded[k - batch_first];
         if (!shelves[kind].open) {
@@ -347,7 +443,7 @@ annokit::core::Result<SpriteAtlas> SpriteAtlas::build(std::span<const SpriteSour
             new_page(kind);
         }
         Shelves& s = shelves[kind];
-        AtlasPage& page = atlas.m_pages[s.page];
+        AtlasPage& page = pages[s.page];
         grow_page(page, std::min(page_size, s.y + e.height + kPad));
         const std::size_t bytes = page.pixel_bytes();
         for (std::uint32_t y = 0; y < e.height; ++y) {
@@ -356,16 +452,162 @@ annokit::core::Result<SpriteAtlas> SpriteAtlas::build(std::span<const SpriteSour
             std::copy_n(pixels.begin() + static_cast<std::ptrdiff_t>(src), std::size_t{e.width} * bytes,
                         page.pixels.begin() + static_cast<std::ptrdiff_t>(dst));
         }
-        atlas.m_rects[e.index] = AtlasRect{static_cast<std::uint16_t>(s.page), static_cast<std::uint16_t>(s.x),
-                                           static_cast<std::uint16_t>(s.y), static_cast<std::uint16_t>(e.width),
-                                           static_cast<std::uint16_t>(e.height)};
-        atlas.m_max_width = std::max(atlas.m_max_width, static_cast<std::int32_t>(e.width));
-        atlas.m_max_height = std::max(atlas.m_max_height, static_cast<std::int32_t>(e.height));
+        rects[e.index] = AtlasRect{static_cast<std::uint16_t>(s.page), static_cast<std::uint16_t>(s.x),
+                                   static_cast<std::uint16_t>(s.y), static_cast<std::uint16_t>(e.width),
+                                   static_cast<std::uint16_t>(e.height)};
+        max_width = std::max(max_width, static_cast<std::int32_t>(e.width));
+        max_height = std::max(max_height, static_cast<std::int32_t>(e.height));
         s.x += e.width + kPad;
         s.h = std::max(s.h, e.height + kPad);
     }
-    for (AtlasPage& page : atlas.m_pages) {
-        page.pixels.shrink_to_fit();
+    for (std::size_t p = first_new_page; p < pages.size(); ++p) {
+        pages[p].pixels.shrink_to_fit();
+    }
+    return annokit::core::Ok{};
+}
+
+}  // namespace
+
+annokit::core::Result<SpriteAtlas> SpriteAtlas::build(std::span<const SpriteSource* const> sources,
+                                                      std::uint32_t page_size, const std::atomic<bool>* cancel,
+                                                      std::span<const assets::Rgba> indexed_colours) {
+    if (page_size == 0 || page_size > 0xFFFF) {
+        return make_error(ErrorCode::OutOfRange, "invalid atlas page size");
+    }
+    SpriteAtlas atlas;
+    atlas.m_page_size = page_size;
+    std::vector<PackEntry> entries;
+    std::uint32_t total = 0;
+    for (const SpriteSource* source : sources) {
+        if (cancel != nullptr && cancel->load(std::memory_order_relaxed)) {
+            return make_error(ErrorCode::Unsupported, "cancelled");
+        }
+        source->prepare(cancel);
+        atlas.m_sheet_bases.push_back(total);
+        const std::uint32_t n = source->count();
+        for (std::uint32_t i = 0; i < n; ++i) {
+            PackEntry e{total + i, source, i, source->colour_group(i), 0, 0};
+            source->size(i, e.width, e.height);
+            entries.push_back(e);
+        }
+        total += n;
+    }
+    atlas.m_rects.resize(total);
+    if (auto status = pack_entries(atlas.m_rects, atlas.m_pages, atlas.m_palettes, atlas.m_max_width,
+                                   atlas.m_max_height, page_size, entries, cancel, indexed_colours);
+        !status) {
+        return status.error();
+    }
+    return atlas;
+}
+
+annokit::core::Result<SpriteAtlas> SpriteAtlas::build_static(std::uint32_t reserved_sprites,
+                                                             std::span<const SpriteSource* const> sources,
+                                                             std::uint32_t page_size, const std::atomic<bool>* cancel,
+                                                             std::span<const assets::Rgba> indexed_colours) {
+    if (page_size == 0 || page_size > 0xFFFF) {
+        return make_error(ErrorCode::OutOfRange, "invalid atlas page size");
+    }
+    SpriteAtlas atlas;
+    atlas.m_page_size = page_size;
+    atlas.m_sheet_bases.push_back(0);  // slot 0 reserved for the leading seasonal sheet
+    std::vector<PackEntry> entries;
+    std::uint32_t total = reserved_sprites;
+    for (const SpriteSource* source : sources) {
+        if (cancel != nullptr && cancel->load(std::memory_order_relaxed)) {
+            return make_error(ErrorCode::Unsupported, "cancelled");
+        }
+        source->prepare(cancel);
+        atlas.m_sheet_bases.push_back(total);
+        const std::uint32_t n = source->count();
+        for (std::uint32_t i = 0; i < n; ++i) {
+            PackEntry e{total + i, source, i, source->colour_group(i), 0, 0};
+            source->size(i, e.width, e.height);
+            entries.push_back(e);
+        }
+        total += n;
+    }
+    atlas.m_rects.resize(total);
+    if (auto status = pack_entries(atlas.m_rects, atlas.m_pages, atlas.m_palettes, atlas.m_max_width,
+                                   atlas.m_max_height, page_size, entries, cancel, indexed_colours);
+        !status) {
+        return status.error();
+    }
+    atlas.m_static_pages = atlas.m_pages.size();
+    atlas.m_static_palettes = atlas.m_palettes.size();
+    return atlas;
+}
+
+SpriteAtlas SpriteAtlas::clone_layout() const {
+    SpriteAtlas copy;
+    copy.m_rects = m_rects;
+    copy.m_pages.reserve(m_pages.size());
+    for (const AtlasPage& p : m_pages) {
+        copy.m_pages.push_back(AtlasPage{p.width, p.height, p.indexed, p.palette, {}});
+    }
+    copy.m_palettes = m_palettes;
+    copy.m_sheet_bases = m_sheet_bases;
+    copy.m_page_size = m_page_size;
+    copy.m_max_width = m_max_width;
+    copy.m_max_height = m_max_height;
+    copy.m_static_pages = m_static_pages;
+    copy.m_static_palettes = m_static_palettes;
+    return copy;
+}
+
+annokit::core::Result<SpriteAtlas> SpriteAtlas::build_overlay(const SpriteAtlas& base, const SpriteSource* leading,
+                                                              std::span<const SpriteSource* const> trailing,
+                                                              const std::atomic<bool>* cancel,
+                                                              std::span<const assets::Rgba> indexed_colours) {
+    return build_overlay(base.clone_layout(), leading, trailing, cancel, indexed_colours);
+}
+
+annokit::core::Result<SpriteAtlas> SpriteAtlas::build_overlay(SpriteAtlas&& base, const SpriteSource* leading,
+                                                              std::span<const SpriteSource* const> trailing,
+                                                              const std::atomic<bool>* cancel,
+                                                              std::span<const assets::Rgba> indexed_colours) {
+    SpriteAtlas atlas = std::move(base);
+    if (atlas.m_page_size == 0 || atlas.m_page_size > 0xFFFF) {
+        return make_error(ErrorCode::OutOfRange, "invalid atlas page size");
+    }
+    atlas.m_static_pages = atlas.m_pages.size();
+    atlas.m_static_palettes = atlas.m_palettes.size();
+    std::vector<PackEntry> entries;
+    if (leading != nullptr) {
+        if (cancel != nullptr && cancel->load(std::memory_order_relaxed)) {
+            return make_error(ErrorCode::Unsupported, "cancelled");
+        }
+        leading->prepare(cancel);
+        const std::uint32_t n = leading->count();
+        if (n > atlas.m_rects.size()) {
+            return make_error(ErrorCode::OutOfRange, "leading source exceeds reserved sprite slots");
+        }
+        for (std::uint32_t i = 0; i < n; ++i) {
+            PackEntry e{i, leading, i, leading->colour_group(i), 0, 0};
+            leading->size(i, e.width, e.height);
+            entries.push_back(e);
+        }
+    }
+    auto total = static_cast<std::uint32_t>(atlas.m_rects.size());
+    for (const SpriteSource* source : trailing) {
+        if (cancel != nullptr && cancel->load(std::memory_order_relaxed)) {
+            return make_error(ErrorCode::Unsupported, "cancelled");
+        }
+        source->prepare(cancel);
+        atlas.m_sheet_bases.push_back(total);
+        const std::uint32_t n = source->count();
+        for (std::uint32_t i = 0; i < n; ++i) {
+            PackEntry e{total + i, source, i, source->colour_group(i), 0, 0};
+            source->size(i, e.width, e.height);
+            entries.push_back(e);
+        }
+        total += n;
+    }
+    atlas.m_rects.resize(total);
+    if (auto status = pack_entries(atlas.m_rects, atlas.m_pages, atlas.m_palettes, atlas.m_max_width,
+                                   atlas.m_max_height, atlas.m_page_size, entries, cancel, indexed_colours);
+        !status) {
+        return status.error();
     }
     return atlas;
 }

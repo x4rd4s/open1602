@@ -2052,3 +2052,171 @@ TEST_CASE("render: a text inserted twice replaces its value, the old one is give
     cache.for_each([&left](int v) { left.push_back(v); });
     CHECK((left == std::vector<int>{2}));
 }
+
+TEST_CASE("sprite atlas: static base and seasonal overlay keep static pages and fill reserved slots") {
+    const auto palette = make_palette();
+    const assets::Rgba c_static_a{10, 1, 2, 255};
+    const assets::Rgba c_static_b{20, 2, 4, 255};
+    const assets::Rgba c_lead_1{30, 3, 6, 255};
+    const assets::Rgba c_lead_2{40, 4, 8, 255};
+    const assets::Rgba c_trail{50, 5, 10, 255};
+    const OneColourSource static_src({c_static_a, c_static_b});
+    const OneColourSource lead_v1({c_lead_1, c_lead_2});
+    const OneColourSource lead_v2({c_trail, c_lead_1});
+    const OneColourSource trail_src({c_trail});
+    const render::SpriteSource* static_ptrs[] = {&static_src};
+    const render::SpriteSource* trail_ptrs[] = {&trail_src};
+
+    for (const bool indexed : {false, true}) {
+        const auto colours =
+            indexed ? std::span<const assets::Rgba>(palette.colours()) : std::span<const assets::Rgba>();
+        auto base = render::SpriteAtlas::build_static(2, static_ptrs, 16, nullptr, colours);
+        REQUIRE(base.ok());
+        CHECK(base->static_page_count() == base->pages().size());
+        CHECK(base->sheet_base(0) == 0);
+        CHECK(base->sheet_base(1) == 2);
+        CHECK(base->rect(0).empty());
+        CHECK(!base->rect(2).empty());
+
+        const render::SpriteAtlas layout = base->clone_layout();
+        REQUIRE(layout.pages().size() == base->pages().size());
+        for (const render::AtlasPage& p : layout.pages()) {
+            CHECK(p.pixels.empty());
+            CHECK(p.width == 16);
+            CHECK(p.height > 0);
+        }
+
+        // Initial full build moves static page pixels intact.
+        auto full = render::SpriteAtlas::build_overlay(std::move(*base), &lead_v1, trail_ptrs, nullptr, colours);
+        REQUIRE(full.ok());
+        CHECK(full->sprite_count() == 5);
+        CHECK(full->sheet_base(0) == 0);
+        CHECK(full->sheet_base(1) == 2);
+        CHECK(full->sheet_base(2) == 4);
+        CHECK(full->rect(2).page < full->static_page_count());
+        CHECK(full->rect(0).page >= full->static_page_count());
+        CHECK(full->rect(4).page >= full->static_page_count());
+        for (const render::AtlasPage& p : full->pages()) {
+            CHECK(!p.pixels.empty());
+        }
+
+        // Seasonal overlay atop pixel-free layout only allocates seasonal page pixels.
+        auto overlay = render::SpriteAtlas::build_overlay(layout, &lead_v2, trail_ptrs, nullptr, colours);
+        REQUIRE(overlay.ok());
+        CHECK(overlay->sprite_count() == 5);
+        CHECK(overlay->static_page_count() == full->static_page_count());
+        for (std::size_t p = 0; p < overlay->static_page_count(); ++p) {
+            CHECK(overlay->pages()[p].pixels.empty());
+        }
+        for (std::size_t p = overlay->static_page_count(); p < overlay->pages().size(); ++p) {
+            CHECK(!overlay->pages()[p].pixels.empty());
+        }
+        // Blitting seasonal sprite 0 from overlay yields c_trail.
+        render::RgbaImage target;
+        target.width = 4;
+        target.height = 2;
+        target.pixels.assign(4 * 2 * 4, 0);
+        render::blit_draw_list({render::DrawCommand{0, 0, 2}}, *overlay, target, 0, 0);
+        CHECK(target.pixels[0] == c_trail.r);
+        CHECK(target.pixels[1] == c_trail.g);
+        CHECK(target.pixels[2] == c_trail.b);
+        CHECK(target.pixels[3] == 255);
+    }
+}
+
+TEST_CASE("sprite atlas: indexed pages cap palettes per group and fall back to RGBA") {
+    class ManyColoursSource final : public render::SpriteSource {
+    public:
+        [[nodiscard]] std::uint32_t count() const override { return 10; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override {
+            width = 16;
+            height = 12;
+        }
+        bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
+            rgba.resize(16U * 12U * 4U);
+            for (std::uint32_t p = 0; p < 192; ++p) {
+                rgba[p * 4] = static_cast<std::uint8_t>((i * 23 + p) & 255U);
+                rgba[p * 4 + 1] = static_cast<std::uint8_t>(100 + i * 15);
+                rgba[p * 4 + 2] = static_cast<std::uint8_t>((p * 3 + i) & 255U);
+                rgba[p * 4 + 3] = 255;
+            }
+            return true;
+        }
+    };
+    const auto palette = make_palette();
+    const ManyColoursSource source;
+    const render::SpriteSource* sources[] = {&source};
+    auto atlas = render::SpriteAtlas::build(std::span<const render::SpriteSource* const>(sources), 256, nullptr,
+                                            std::span<const assets::Rgba>(palette.colours()));
+    REQUIRE(atlas.ok());
+    // At most palette 0 + 4 per-group palettes; the remaining sprites fall back to RGBA.
+    CHECK(atlas->palettes().size() <= 5);
+    bool has_rgba = false;
+    for (const render::AtlasPage& p : atlas->pages()) {
+        has_rgba = has_rgba || !p.indexed;
+    }
+    CHECK(has_rgba);
+    // Every sprite blits back with exact colours whether indexed or RGBA.
+    for (std::uint32_t i = 0; i < source.count(); ++i) {
+        std::vector<std::uint8_t> expected;
+        REQUIRE(source.pixels(i, expected));
+        render::RgbaImage target;
+        target.width = 16;
+        target.height = 12;
+        target.pixels.assign(16U * 12U * 4U, 0);
+        render::blit_draw_list({render::DrawCommand{i, 0, 12}}, *atlas, target, 0, 0);
+        CHECK(target.pixels == expected);
+    }
+}
+
+TEST_CASE("sprite hit mask: parallel build and aliased overlay match exact visibility") {
+    class PatternSource final : public render::SpriteSource {
+    public:
+        [[nodiscard]] std::uint32_t count() const override { return 320; }
+        void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override {
+            width = 11 + (i % 7);
+            height = 13 + (i % 5);
+        }
+        bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
+            std::uint32_t w = 0;
+            std::uint32_t h = 0;
+            size(i, w, h);
+            rgba.assign(std::size_t{w} * h * 4, 0);
+            for (std::uint32_t y = 0; y < h; ++y) {
+                for (std::uint32_t x = 0; x < w; ++x) {
+                    if (((x + y + i) % 3) != 0) {
+                        rgba[(std::size_t{y} * w + x) * 4 + 3] = 255;
+                    }
+                }
+            }
+            return true;
+        }
+    };
+    const PatternSource src;
+    const render::SpriteSource* sources[] = {&src};
+    auto atlas = render::SpriteAtlas::build(sources, 512);
+    REQUIRE(atlas.ok());
+    const auto full = render::SpriteHitMask::build(*atlas, 0);
+    for (std::uint32_t s = 0; s < src.count(); ++s) {
+        std::uint32_t w = 0;
+        std::uint32_t h = 0;
+        src.size(s, w, h);
+        for (std::uint32_t y = 0; y < h; ++y) {
+            for (std::uint32_t x = 0; x < w; ++x) {
+                CHECK(full.visible(s, static_cast<std::int32_t>(x), static_cast<std::int32_t>(y)) ==
+                      (((x + y + s) % 3) != 0));
+            }
+        }
+    }
+
+    // Base mask [0, 300) + overlay [300, 320) with alias [300, 312) -> [0, 3) (repeat 4) and own [312, 320).
+    auto base = std::make_shared<render::SpriteHitMask>(render::SpriteHitMask::build_range(*atlas, 0, 300));
+    const auto overlay =
+        render::SpriteHitMask::build_overlay(base, *atlas, {render::SpriteHitMask::Alias{300, 12, 0, 4}});
+    CHECK(overlay.visible(300, 0, 0) == base->visible(0, 0, 0));
+    CHECK(overlay.visible(303, 1, 0) == base->visible(0, 1, 0));
+    CHECK(overlay.visible(304, 1, 1) == base->visible(1, 1, 1));
+    CHECK(overlay.visible(311, 2, 1) == base->visible(2, 2, 1));
+    CHECK(overlay.visible(315, 0, 0) == full.visible(315, 0, 0));
+    CHECK(overlay.visible(315, 1, 0) == full.visible(315, 1, 0));
+}

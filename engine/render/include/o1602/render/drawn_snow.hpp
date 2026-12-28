@@ -49,8 +49,9 @@ struct SnowShape {
 /// How thick the snow of `shapes` lies on each pixel, 0 .. 1 (soft and uneven at its edges; -1: bare), either
 /// that on the ground (`kind` Ground: the outlines alone) or that on the building, of a picture of
 /// `width` x `height` at zoom level `zoom` whose upper left pixel is (left, top) from the points' origin.
+/// With `rgba` (width * height * 4) given, transparent pixels are left at 0.
 [[nodiscard]] std::vector<float> snow_cover(std::span<const SnowShape> shapes, SnowShape::Kind kind, std::int32_t left,
                                             std::int32_t top, std::uint32_t width, std::uint32_t height,
-                                            std::uint32_t zoom);
+                                            std::uint32_t zoom, std::span<const std::uint8_t> rgba = {});
 
 }  // namespace o1602::render

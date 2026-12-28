@@ -5,6 +5,7 @@
 // loaded, so that at night only the windows light up (DisplaySettings::day_night).
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -129,7 +130,8 @@ public:
     using Ranges = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
     WindowLightSource(const SpriteSource& terrain, const Ranges& lit, const Ranges& dark_glass,
                       const WindowRules& rules, const SpriteSource* large = nullptr, std::uint32_t scale = 1,
-                      const RestFrames& painted = {}, std::span<const LitBuilding> buildings = {});
+                      const RestFrames& painted = {}, std::span<const LitBuilding> buildings = {},
+                      const std::atomic<bool>* cancel = nullptr);
     [[nodiscard]] std::uint32_t count() const override {
         return static_cast<std::uint32_t>(m_boxes.size()) * kWindowVariants;
     }

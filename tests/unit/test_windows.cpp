@@ -852,3 +852,10 @@ TEST_CASE("windows: the theatre is not lit, it has no real windows") {
     b.prod_kind = assets::prod::kTheater;
     CHECK(!render::lit_at_night(b));
 }
+
+TEST_CASE("windows: constructor honours cancellation") {
+    const House house;
+    const std::atomic<bool> cancel{true};
+    const render::WindowLightSource lights(house, {{1, 1}}, {}, render::WindowRules{}, nullptr, 1, {}, {}, &cancel);
+    CHECK(lights.count() == 0);
+}

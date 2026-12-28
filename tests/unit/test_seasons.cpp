@@ -1158,3 +1158,69 @@ TEST_CASE("seasons: no memory for a building's picture ends neither the program 
     CHECK(throws([&] { (void)render::SpriteAtlas::build(sources, 256); }));
     CHECK(render::SpriteAtlas::build(sources, 256));
 }
+
+TEST_CASE("seasons: palette lookup matches direct calculation and prepare honours cancellation") {
+    const std::array<assets::Rgba, 6> palette{{{40, 140, 50, 255},
+                                               {25, 95, 35, 255},
+                                               {30, 130, 180, 255},
+                                               {180, 130, 80, 255},
+                                               {140, 50, 40, 255},
+                                               {90, 90, 95, 255}}};
+    class PaletteScene final : public render::SpriteSource {
+    public:
+        explicit PaletteScene(std::array<assets::Rgba, 6> pal) : m_pal(pal) {}
+        [[nodiscard]] std::uint32_t count() const override { return 4; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override {
+            width = 16;
+            height = 16;
+        }
+        bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
+            rgba.assign(16U * 16U * 4U, 0);
+            for (std::uint32_t y = 0; y < 16; ++y) {
+                for (std::uint32_t x = 0; x < 16; ++x) {
+                    const assets::Rgba c = m_pal[(x + y + i) % m_pal.size()];
+                    const std::size_t p = (std::size_t{y} * 16 + x) * 4;
+                    rgba[p] = c.r;
+                    rgba[p + 1] = c.g;
+                    rgba[p + 2] = c.b;
+                    rgba[p + 3] = 255;
+                }
+            }
+            return true;
+        }
+
+    private:
+        std::array<assets::Rgba, 6> m_pal;
+    };
+    const PaletteScene scene(palette);
+    const std::vector<bool> nature{true, true, false, false};
+    const std::vector<bool> ground{true, false, false, false};
+    const std::vector<bool> forest{false, true, false, false};
+    for (const render::Season season : {render::Season::Spring, render::Season::Autumn, render::Season::Winter}) {
+        const render::SeasonSource direct(scene, season, nature, ground, forest);
+        const render::SeasonSource cached(scene, season, nature, ground, forest, 0, {}, {}, {}, {}, palette);
+        cached.prepare();
+        for (std::uint32_t i = 0; i < scene.count(); ++i) {
+            std::vector<std::uint8_t> a;
+            std::vector<std::uint8_t> b;
+            REQUIRE(direct.pixels(i, a));
+            REQUIRE(cached.pixels(i, b));
+            CHECK(a == b);
+        }
+    }
+    const render::SouthWinterSource sw_direct(scene, nature);
+    const render::SouthWinterSource sw_cached(scene, nature, palette);
+    for (std::uint32_t i = 0; i < scene.count(); ++i) {
+        std::vector<std::uint8_t> a;
+        std::vector<std::uint8_t> b;
+        REQUIRE(sw_direct.pixels(i, a));
+        REQUIRE(sw_cached.pixels(i, b));
+        CHECK(a == b);
+    }
+    const render::SeasonSource winter(scene, render::Season::Winter, nature, ground, forest, 0, {}, {}, {},
+                                      {{.sprites = {{2, 0, 0}, {3, 1, 0}}}}, palette);
+    const std::atomic<bool> cancel{true};
+    winter.prepare(&cancel);
+    std::vector<std::uint8_t> px;
+    CHECK(winter.pixels(2, px));  // on-demand fallback still works if prepare() was cancelled
+}
