@@ -3172,3 +3172,148 @@ TEST_CASE("net: a game over a relay goes on with the successor when its host lea
     CHECK(a.room->code == host.room->code);
     CHECK(relay.counts().broke_rules == 0);
 }
+
+namespace {
+
+/// A host and two others in a game over a relay, each with the way back that the program gives it.
+struct RelayGame {
+    struct Member {
+        std::shared_ptr<annokit::net::RelayRoom> room = std::make_shared<annokit::net::RelayRoom>();
+        Game game;
+        std::unique_ptr<net::Session> session;
+        bool dead = false;  ///< its program no longer runs
+        int reconnecting = 0;
+
+        [[nodiscard]] net::ClientSession& client() { return dynamic_cast<net::ClientSession&>(*session); }
+    };
+    annokit::net::LoopbackNetwork network{5, 0};
+    annokit::net::SecretKey secret = annokit::net::make_secret_key();
+    std::optional<annokit::net::RelayServer> relay;
+    const annokit::net::Transport* host_wire = nullptr;
+    std::uint64_t now = 0;
+    Member host;
+    Member anna;
+    Member bernd;
+
+    RelayGame() {
+        start_relay();
+        host.game = Game::fresh();
+        const auto wire = [this] {
+            auto link = network.connect();
+            host_wire = link.get();
+            return link;
+        };
+        host.session =
+            std::make_unique<net::HostSession>(annokit::net::relay_host(wire, host.room), *host.game.simulation,
+                                               buildings(), net::Seat{0}, "Gastgeber", kContent, net::SessionConfig{});
+        run(200);
+        join(anna, "Anna");
+        join(bernd, "Bernd");
+    }
+    void start_relay() { relay.emplace(network.listen(), annokit::net::RelayLimits{}, secret); }
+
+    void join(Member& m, const std::string& name) {
+        m.room->code = host.room->code;
+        const auto connect = [this, room = m.room] {
+            return annokit::net::relay_join([this] { return network.connect(); }, room);
+        };
+        net::Hello hello;
+        hello.content = kContent;
+        hello.name = name;
+        auto client = std::make_unique<net::ClientSession>(
+            connect(), hello, [&m](std::span<const std::uint8_t> save) { return m.game.load(save); },
+            net::SessionConfig{});
+        client->reconnect_with(connect, [room = m.room] {
+            using annokit::net::RelayFailure;
+            return room->failure == RelayFailure::Unreachable ? net::HostSign::NoServer
+                   : room->failure == RelayFailure::NoHost    ? net::HostSign::Away
+                                                              : net::HostSign::Unknown;
+        });
+        m.session = std::move(client);
+        run(1500);
+    }
+
+    void run(std::uint32_t ms) {
+        for (std::uint32_t t = 0; t < ms; t += kStepMs) {
+            now += kStepMs;
+            network.advance(kStepMs);
+            if (relay) {
+                relay->update(now);
+            }
+            for (Member* m : {&host, &anna, &bernd}) {
+                if (m->session && !m->dead) {
+                    m->session->update(kStepMs);
+                    for (const net::SessionEvent& e : m->session->take_events()) {
+                        m->reconnecting += e.kind == net::SessionEvent::Kind::Reconnecting ? 1 : 0;
+                    }
+                }
+            }
+        }
+    }
+};
+
+}  // namespace
+
+TEST_CASE("net: a host that vanishes is followed sooner when the relay says that it is away") {
+    RelayGame g;
+    REQUIRE(g.anna.client().playing());
+    REQUIRE(g.bernd.client().playing());
+    REQUIRE(g.anna.client().successor() == g.anna.client().local_seat());
+    g.host.dead = true;
+    g.network.cut(*g.host_wire);
+    g.run(4000);  // it may still come back
+    CHECK(!g.anna.client().ended());
+    CHECK(!g.bernd.client().ended());
+    g.run(3000);
+    CHECK(g.anna.client().hosts_next());
+    CHECK(g.bernd.client().can_migrate());
+}
+
+TEST_CASE("net: a game goes on after the relay was away for longer than a host may be") {
+    RelayGame g;
+    REQUIRE(g.anna.client().playing());
+    REQUIRE(g.bernd.client().playing());
+    const net::Seat anna = g.anna.client().local_seat();
+    const std::string code = g.host.room->code;
+    g.relay.reset();
+    g.run(30'000);
+    CHECK(!g.anna.client().ended());
+    CHECK(!g.bernd.client().ended());
+    CHECK(g.anna.reconnecting == 3);  // told again and again
+    g.start_relay();
+    g.run(500);
+    // The host asks the relay again after a second of real time.
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+    g.run(4000);
+    CHECK(g.host.room->open);
+    CHECK(g.host.room->code == code);
+    REQUIRE(g.anna.client().playing());
+    REQUIRE(g.bernd.client().playing());
+    CHECK(g.anna.client().local_seat() == anna);
+    CHECK(g.anna.client().successor() == anna);
+    g.run(6000);
+    auto& host = dynamic_cast<net::HostSession&>(*g.host.session);
+    CHECK(host.fingerprints_compared() > 0);
+    CHECK(host.fingerprints_matched() == host.fingerprints_compared());
+
+    // The successor is known to the relay again as well.
+    g.host.dead = true;
+    g.network.cut(*g.host_wire);
+    g.run(7000);
+    REQUIRE(g.anna.client().hosts_next());
+    g.anna.session = std::make_unique<net::HostSession>(
+        annokit::net::relay_host([&g] { return g.network.connect(); }, g.anna.room), g.anna.client(), buildings());
+    g.run(500);
+    CHECK(g.anna.room->open);
+    CHECK(g.anna.room->code == code);
+}
+
+TEST_CASE("net: without the relay for a minute, a game goes its own ways") {
+    RelayGame g;
+    REQUIRE(g.anna.client().playing());
+    g.relay.reset();
+    g.run(61'000);
+    CHECK(g.anna.client().ended());
+    CHECK(g.anna.client().hosts_next());
+    CHECK(g.bernd.client().ended());
+}

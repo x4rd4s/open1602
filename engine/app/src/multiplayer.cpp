@@ -108,6 +108,29 @@ annokit::core::Status MapViewer::start_multiplayer() {
 
 // --- Connections: by address, or over the relay server ---
 
+namespace {
+
+/// What the relay said of the host at the last attempt; nothing for a game without one (`room` null).
+std::function<net::HostSign()> host_sign(std::shared_ptr<annokit::net::RelayRoom> room) {
+    if (!room) {
+        return {};
+    }
+    return [room = std::move(room)] {
+        using annokit::net::RelayFailure;
+        switch (room->failure) {
+            case RelayFailure::Unreachable:
+                return net::HostSign::NoServer;
+            case RelayFailure::NoHost:
+            case RelayFailure::NoRoom:
+                return net::HostSign::Away;
+            default:
+                return net::HostSign::Unknown;
+        }
+    };
+}
+
+}  // namespace
+
 std::optional<annokit::net::RelayConnector> MapViewer::relay_connector() const {
     const auto address =
         annokit::net::parse_relay_address(m_options.relay.empty() ? m_app_settings.relay : m_options.relay);
@@ -127,6 +150,7 @@ annokit::core::Result<std::unique_ptr<annokit::net::Transport>> MapViewer::liste
         return annokit::core::make_error(annokit::core::ErrorCode::Unsupported, "no relay server is set");
     }
     m_relay_room = room ? std::move(room) : std::make_shared<annokit::net::RelayRoom>();
+    m_relay_room->failure = annokit::net::RelayFailure::None;  // that of a member, whose host left, is over
     return annokit::net::relay_host(std::move(*connector), m_relay_room);
 }
 
@@ -469,7 +493,10 @@ bool MapViewer::migrate() {
                          static_cast<unsigned>(m_host_at.port));
         }
         m_successor_name = client->successor_name();
-        m_session = std::make_unique<net::ClientSession>(*client, connect_to(m_host_at));
+        const net::ClientSession::Connect connect = connect_to(m_host_at);
+        auto follower = std::make_unique<net::ClientSession>(*client, connect);
+        follower->reconnect_with(connect, host_sign(m_relay_room));
+        m_session = std::move(follower);
         m_migrating = true;
         text = MpText::HostMoving;
         successor = m_successor_name;
@@ -1092,7 +1119,7 @@ annokit::core::Status MapViewer::join_game(const HostAddress& host, const std::s
     client->load_in_background([this](std::vector<std::uint8_t> save) { return prepare_host_game(std::move(save)); });
     // A broken connection: back to this host first; only if it cannot be reached, on to the
     // successor (MS-2).
-    client->reconnect_with(connect);
+    client->reconnect_with(connect, host_sign(m_relay_room));
     // Packages the host sends: into the cache, before the game that uses them is loaded.
     client->keep_packages_with(
         [this](const assets::ContentPackage& package, std::span<const assets::PackageFile> files) {

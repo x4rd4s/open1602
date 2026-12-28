@@ -139,9 +139,21 @@ struct SessionConfig {
     /// back into its host's game, with its token, before it takes the host for gone and moves on to
     /// the successor (MS-2); the successor itself tries twice as long. Needs ClientSession::reconnect_with().
     std::uint32_t reconnect_ms = 10'000;
+    /// ... or only so long while a server between the two says that the host is away (HostSign::Away):
+    /// then it is not this computer's connection that broke.
+    std::uint32_t host_away_ms = 5'000;
+    /// ... and how long it waits for that server itself, without which nobody can host for the others.
+    std::uint32_t server_lost_ms = 60'000;
     /// (Host) The bytes of packages it sends at most to a computer that lacks them and asks for them
     /// (HostSession::share_packages); a computer that lacks more is refused as without sharing.
     std::uint64_t max_share_bytes = 256U << 20;
+};
+
+/// What a computer that lost its host knows of it from a server between them.
+enum class HostSign : std::uint8_t {
+    Unknown,  ///< nothing (there is no server), or the host is there
+    Away,     ///< the server has no connection to the host either
+    NoServer  ///< the server cannot be reached
 };
 
 /// A package of the game a host may send to computers that lack it: what the game names, and the
@@ -598,7 +610,11 @@ public:
     /// host did not say it leaves), the computer tries to get back into its slot for
     /// SessionConfig::reconnect_ms before it moves on to the successor. Without, it only moves on
     /// when the host said it leaves.
-    void reconnect_with(Connect connect) { m_reconnect = std::move(connect); }
+    /// `sign`: what is known of the host meanwhile, if there is a server in between (a relay).
+    void reconnect_with(Connect connect, std::function<HostSign()> sign = {}) {
+        m_reconnect = std::move(connect);
+        m_host_sign = std::move(sign);
+    }
     /// Where the packages go that the host sends when the Hello asks for them (Hello::fetch_packages),
     /// before the game that uses them is loaded. Without, a computer that gets one ends the session.
     void keep_packages_with(KeepPackage keep) { m_keep_package = std::move(keep); }
@@ -667,6 +683,7 @@ private:
     void send_commands();
     /// The connection to the host broke: back into the slot with the token (m_reconnect).
     void reconnect();
+    void tell_reconnecting();
     /// Players in the game as the roster has them (the host's own too).
     [[nodiscard]] std::uint32_t players() const noexcept;
 
@@ -708,14 +725,18 @@ private:
     std::uint8_t m_load_reported = kNoLoadReport;  ///< LoadProgress::percent last told the host
     std::uint32_t m_since_load_report = 0;         ///< ms
     static constexpr std::uint8_t kNoLoadReport = 0xff;
-    std::optional<Standby> m_standby;  ///< from the host, if it named this computer its successor
-    Connect m_connect;                 ///< following a successor: connects again after a failure
-    Connect m_reconnect;               ///< to the host, after a broken connection (reconnect_with())
-    bool m_host_leaving = false;       ///< the host said it leaves (HostLeaving)
-    bool m_reconnecting = false;       ///< trying to get back to the host with m_connect
-    bool m_host_gone = false;          ///< it could not be reached again: as good as left
-    std::uint32_t m_migration_ms = 0;  ///< since it began to follow
-    std::uint32_t m_retry_ms = 0;      ///< since the last connection failed
+    std::optional<Standby> m_standby;       ///< from the host, if it named this computer its successor
+    Connect m_connect;                      ///< following a successor: connects again after a failure
+    Connect m_reconnect;                    ///< to the host, after a broken connection (reconnect_with())
+    std::function<HostSign()> m_host_sign;  ///< (reconnect_with())
+    bool m_host_leaving = false;            ///< the host said it leaves (HostLeaving)
+    bool m_reconnecting = false;            ///< trying to get back to the host with m_connect
+    bool m_host_gone = false;               ///< it could not be reached again: as good as left
+    std::uint32_t m_migration_ms = 0;       ///< since it began to follow
+    std::uint32_t m_away_ms = 0;            ///< (reconnecting) the server said that the host is away
+    std::uint32_t m_server_ms = 0;          ///< (reconnecting) the server could not be reached
+    std::uint32_t m_notice_ms = 0;          ///< (reconnecting) since the player was told
+    std::uint32_t m_retry_ms = 0;           ///< since the last connection failed
 };
 
 }  // namespace o1602::net
