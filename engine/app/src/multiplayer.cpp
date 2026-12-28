@@ -129,6 +129,9 @@ sim::Simulation* MapViewer::start_host_game(annokit::core::Result<sim::World> wo
         std::fprintf(stderr, "multiplayer: %s\n", replaced.error().message.c_str());
         return nullptr;
     }
+    if (m_scripts_failed) {
+        return nullptr;  // without them this game would soon differ from the host's
+    }
     if (m_migrating) {
         m_camera = view;
     }

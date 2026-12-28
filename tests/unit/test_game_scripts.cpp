@@ -295,6 +295,53 @@ TEST_CASE("script: the state and random numbers go on after a save, the same as 
     CHECK(straight_state[0].data == continued_state[0].data);
 }
 
+TEST_CASE("script: a computer that joins counts a script's failures on and has the same globals") {
+    const std::string source =
+        "local mine = math.random(1000000)\n"  // the top level runs again on the computer that joins
+        "function on_second() state = {mine = mine, roll = math.random(1000)}; error('no lamp oil') end\n";
+    Game host;
+    auto host_scripts = host.run(one("lighthouse", source));
+    host.ticks(20 * 4);
+    REQUIRE(host_scripts->save_states()[0].errors == 4);
+    const auto join = [&](Game& game) {
+        const annokit::core::Bytes chunk = sim::encode_extension(host.world, host.buildings, &host.simulation, {});
+        REQUIRE(sim::apply_extension(game.world, game.buildings, chunk, {}).ok());
+        return game.run(one("lighthouse", source));
+    };
+    Game guest;
+    auto guest_scripts = join(guest);
+    host.ticks(20 * 8);
+    guest.ticks(20 * 8);
+    CHECK(host_scripts->save_states() == guest_scripts->save_states());
+    CHECK(host_scripts->save_states()[0].stopped);
+    CHECK(host_scripts->save_states()[0].errors == script::kMaxScriptErrors);
+    // And one that joins once the script was stopped does not run it either.
+    Game late;
+    auto late_scripts = join(late);
+    host.ticks(20 * 2);
+    late.ticks(20 * 2);
+    CHECK(host_scripts->save_states() == late_scripts->save_states());
+}
+
+TEST_CASE("script: coordinates beyond every number are refused, not cut off to a tile") {
+    Game game;
+    auto scripts = game.run(one("edge",
+                                "local low, high = math.mininteger, math.maxinteger\n"
+                                "function on_start()\n"
+                                "  print(pcall(game.build, 0, 0, 'anno1602:road', low, 0))\n"
+                                "  print(pcall(game.demolish, 0, 0, 0, low))\n"
+                                "  print(pcall(game.destroy, 0, low, high))\n"
+                                "  print(pcall(game.add_unit, 0, 1, high, low))\n"
+                                "  print(pcall(game.add_ship, 0, 1, low, 0))\n"
+                                "end\n"));
+    game.ticks(1);
+    const auto notes = scripts->take_notes();
+    REQUIRE(notes.size() == 5);
+    for (const auto& note : notes) {
+        CHECK(note.text.starts_with("false") || note.text == "true\tfalse");
+    }
+}
+
 TEST_CASE("script: the scripts' state is part of the game's fingerprint") {
     Game a;
     Game b;
@@ -359,6 +406,8 @@ TEST_CASE("script: the state of the scripts goes through the savegame section") 
     state.package = "quests";
     state.random = sim::Random(7, 9);
     state.data = {1, 6, 0, 0, 0, 0};
+    state.errors = 10;
+    state.stopped = true;
     game.world.set_script_states({state});
     const annokit::core::Bytes chunk = sim::encode_extension(game.world, game.buildings, nullptr, {});
     sim::World loaded(64, 64);

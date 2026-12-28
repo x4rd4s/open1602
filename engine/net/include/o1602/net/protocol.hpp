@@ -39,7 +39,8 @@ namespace o1602::net {
 /// play otherwise.
 /// 42: release 0.9.7: improved computers buying what a razed Kontor needs and building it again,
 /// which a build of 41 would play otherwise.
-inline constexpr std::uint16_t kProtocolVersion = 42;
+/// 43: a joining computer counts on a script's failures and draws the same numbers at its top level.
+inline constexpr std::uint16_t kProtocolVersion = 43;
 
 /// The port Open1602 hosts on unless told otherwise (annokit::net::enet_listen).
 inline constexpr std::uint16_t kDefaultPort = 16020;

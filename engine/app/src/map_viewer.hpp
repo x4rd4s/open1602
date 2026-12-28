@@ -328,6 +328,7 @@ private:
     /// are not used (ADR 0007 section 7). A missing or different package is noted in the status line.
     /// `again`: their catalogues are read again even if the packages are the same.
     void use_game_packages(bool again = false);
+    bool m_scripts_failed = false;  ///< the game shown runs without its scripts: no memory for them
     /// What the main menu asked for this frame.
     void apply_menu();
     /// Updates (viewer_updates.cpp): the updater for this copy, its leftovers removed, and the

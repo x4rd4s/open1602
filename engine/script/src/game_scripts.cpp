@@ -56,6 +56,11 @@ std::optional<std::int64_t> integer(std::span<const annokit::script::Value> args
     return std::nullopt;
 }
 
+/// Whether a script's coordinate can be a tile's: beyond it would be cut off to another tile's.
+bool tile_number(std::int64_t v) {
+    return v >= -0xFFFF && v <= 0xFFFF;
+}
+
 /// The ware number of a trade good: a number, "anno1602:<name or number>", "<package>:<name>", or a
 /// name of the package's own goods.toml.
 std::optional<std::uint8_t> ware_argument(const sim::World& world, std::string_view package,
@@ -483,12 +488,24 @@ GameScripts::GameScripts(std::vector<PackageScript> scripts, const sim::World& w
 
         const auto saved = std::find_if(world.script_states().begin(), world.script_states().end(),
                                         [&](const sim::ScriptState& s) { return s.package == p.name; });
-        p.random = saved != world.script_states().end() ? saved->random : new_random(world, p.name);
         p.started = saved != world.script_states().end();
 
-        if (const annokit::core::Status ran = p.sandbox.run(p.name, script.source); !ran) {
+        // The top level runs again on a computer that joins and after loading: numbers of its own
+        // that are the same each time, or what it draws would differ there. The game's come after it.
+        const std::uint64_t id = annokit::core::xxh64(bytes_of(p.name));
+        p.random = sim::Random(id, id);
+        const annokit::core::Status ran = p.sandbox.run(p.name, script.source);
+        p.random = p.started ? saved->random : new_random(world, p.name);
+        if (!ran) {
             fail(p, ran.error().message);
             p.stopped = true;
+        }
+        if (p.started) {
+            // Counted on every computer alike: one that joins must stop the script at the same call.
+            p.errors = saved->errors;
+            p.stopped = p.stopped || saved->stopped;
+        }
+        if (!ran) {
             continue;
         }
         if (saved != world.script_states().end()) {
@@ -698,7 +715,7 @@ void GameScripts::add_api(Package& package) {
                 return script_error("game.build: no such building");
             }
             if (!island || !x || !y || !rotation || *island < 0 || *island > 0xFFFF || *rotation < 0 || *rotation > 3 ||
-                std::abs(*x) > 0xFFFF || std::abs(*y) > 0xFFFF) {
+                !tile_number(*x) || !tile_number(*y)) {
                 return script_error("game.build: the island, x, y and the rotation (0 to 3) must be integers");
             }
             sim::BuildOrder order;
@@ -728,8 +745,7 @@ void GameScripts::add_api(Package& package) {
             if (!player) {
                 return script_error("game.demolish: no such player");
             }
-            if (!island || !x || !y || *island < 0 || *island > 0xFFFF || std::abs(*x) > 0xFFFF ||
-                std::abs(*y) > 0xFFFF) {
+            if (!island || !x || !y || *island < 0 || *island > 0xFFFF || !tile_number(*x) || !tile_number(*y)) {
                 return script_error("game.demolish: the island, x and y must be integers");
             }
             sim::DemolishOrder order;
@@ -750,10 +766,10 @@ void GameScripts::add_api(Package& package) {
             if (!island || !x || !y) {
                 return script_error("game.destroy: the island, x and y must be integers");
             }
-            return annokit::script::Value{
-                *island >= 0 && *island <= 0xFFFF && std::abs(*x) <= 0xFFFF && std::abs(*y) <= 0xFFFF &&
-                m_simulation->script_destroy(static_cast<std::uint16_t>(*island), static_cast<std::int32_t>(*x),
-                                             static_cast<std::int32_t>(*y))};
+            return annokit::script::Value{*island >= 0 && *island <= 0xFFFF && tile_number(*x) && tile_number(*y) &&
+                                          m_simulation->script_destroy(static_cast<std::uint16_t>(*island),
+                                                                       static_cast<std::int32_t>(*x),
+                                                                       static_cast<std::int32_t>(*y))};
         });
     add("move_ship",
         [this](std::span<const annokit::script::Value> args) -> annokit::core::Result<annokit::script::Value> {
@@ -834,7 +850,7 @@ void GameScripts::add_api(Package& package) {
             if (!player) {
                 return script_error("game.add_unit: no such player");
             }
-            if (!x || !y || std::abs(*x) > 0xFFFF || std::abs(*y) > 0xFFFF) {
+            if (!x || !y || !tile_number(*x) || !tile_number(*y)) {
                 return script_error("game.add_unit: x and y must be integers");
             }
             if (!family) {
@@ -865,7 +881,7 @@ void GameScripts::add_api(Package& package) {
             if (!player) {
                 return script_error("game.add_ship: no such player");
             }
-            if (!x || !y || std::abs(*x) > 0xFFFF || std::abs(*y) > 0xFFFF) {
+            if (!x || !y || !tile_number(*x) || !tile_number(*y)) {
                 return script_error("game.add_ship: x and y must be integers");
             }
             if (!figure) {
@@ -1367,6 +1383,8 @@ std::vector<sim::ScriptState> GameScripts::save_states() {
         sim::ScriptState state;
         state.package = package->name;
         state.random = package->random;
+        state.errors = static_cast<std::uint32_t>(package->errors);
+        state.stopped = package->stopped;
         if (auto data = package->sandbox.save_table(kStateTable)) {
             state.data = std::move(data).value();
         } else if (m_notes.size() < kMaxPendingMessages) {

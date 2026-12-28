@@ -4336,7 +4336,9 @@ void MapViewer::use_game_packages(bool again) {
                 script::PackageScript{std::string(script::kScenarioScript), own, std::string(script::kScenarioScript)});
         }
         m_state->use_scripts(std::move(scripts));
+        m_scripts_failed = false;
     } catch (const std::bad_alloc&) {
+        m_scripts_failed = true;
         problems.emplace_back("not enough memory for the scripts");
     }
     for (const std::string& p : problems) {

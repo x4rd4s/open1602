@@ -195,6 +195,9 @@ constexpr std::uint16_t kSlotsWithPublic = 2;
 constexpr std::uint16_t kSlotsWithWideServices = 3;
 /// SCRP version 2: each script's table `campaign` after its table `state`.
 constexpr std::uint16_t kScriptsWithCampaign = 2;
+/// SCRP version 3: after it how often the script failed and whether it was stopped; written only
+/// when one failed.
+constexpr std::uint16_t kScriptsWithErrors = 3;
 
 /// Upper limit of a package scenario's id: a package's id, ':' and a name of as many bytes.
 constexpr std::size_t kMaxScenarioIdLength = 2 * assets::kMaxPackageIdLength + 1;
@@ -337,7 +340,7 @@ constexpr std::uint16_t max_version(std::uint32_t id) noexcept {
         return kSectionedSimulation;
     }
     if (id == kScripts) {
-        return kScriptsWithCampaign;
+        return kScriptsWithErrors;
     }
     if (id == kClimates) {
         return kClimatesWithShares;
@@ -1030,6 +1033,8 @@ void encode_sections(annokit::core::ByteWriter& out, const World& world, const a
         // Version 1 while no script keeps a campaign table, so that older versions read it.
         const bool campaign =
             std::any_of(scripts->begin(), scripts->end(), [](const ScriptState& s) { return !s.campaign.empty(); });
+        const bool errors = std::any_of(scripts->begin(), scripts->end(),
+                                        [](const ScriptState& s) { return s.errors != 0 || s.stopped; });
         section(
             out, kScripts,
             [&](Writer& o) {
@@ -1038,12 +1043,19 @@ void encode_sections(annokit::core::ByteWriter& out, const World& world, const a
                     o.u64(s.random.state());
                     o.u64(s.random.increment());
                     o.u8s(s.data);
-                    if (campaign) {
+                    if (campaign || errors) {
                         o.u8s(s.campaign);
+                    }
+                    if (errors) {
+                        o.u32(s.errors);
+                        o.u8(s.stopped ? 1 : 0);
                     }
                 });
             },
-            Need::Optional, campaign ? kScriptsWithCampaign : std::uint16_t{1});
+            Need::Optional,
+            errors     ? kScriptsWithErrors
+            : campaign ? kScriptsWithCampaign
+                       : std::uint16_t{1});
     }
     if (!world.package_scenario().empty()) {
         section(out, kScenario, [&](Writer& o) { o.string(world.package_scenario()); }, Need::Optional);
@@ -1741,6 +1753,12 @@ annokit::core::Status apply_sections(World& world, const assets::BuildingTable& 
                     in.u8s(s.data);
                     if (version >= kScriptsWithCampaign) {
                         in.u8s(s.campaign);
+                    }
+                    if (version >= kScriptsWithErrors) {
+                        std::uint8_t stopped = 0;
+                        in.u32(s.errors);
+                        in.u8(stopped);
+                        s.stopped = stopped != 0;
                     }
                     s.random = Random::from_state(random, increment);
                     // A package's id, or a package scenario's ("<package>:<name>").

@@ -16,6 +16,8 @@ struct ScriptState {
     std::vector<std::uint8_t> data;  ///< its table `state` (annokit::script::Sandbox::save_table)
     /// Its table `campaign`, which goes on to the next part of a package's campaign; empty for none.
     std::vector<std::uint8_t> campaign;
+    std::uint32_t errors = 0;  ///< failed calls so far
+    bool stopped = false;      ///< called no more for the rest of the game
     friend bool operator==(const ScriptState&, const ScriptState&) = default;
 };
 

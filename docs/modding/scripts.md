@@ -169,7 +169,8 @@ The game saves the table `state` of each script with the game, and the script's 
 on where they stopped. When the game is loaded, the game runs the script's top level again and then
 sets `state` to what was saved; `on_start` is not called again. So everything a game has to remember
 belongs in `state`; other globals are made anew from the top level, and a computer that joins a
-multiplayer game later starts from `state` too.
+multiplayer game later starts from `state` too. For this `math.random` gives the top level the same
+numbers every time, in every game: draw a game's own numbers in `on_start` and keep them in `state`.
 
 `state` keeps booleans, numbers, strings and tables of them (keys that are booleans, numbers or
 strings). Functions and coroutines in it are not saved, nor tables nested deeper than 32. The
@@ -179,7 +180,7 @@ fingerprint that computers of a multiplayer game compare includes `state`.
 
 A failed script is reported in the status line and in the log with its package, line and cause; the
 game goes on. A script whose top level fails is not called for the rest of the game, and neither is
-one that failed 10 times. What a script prints goes to the log.
+one that failed 10 times (counted on after loading). What a script prints goes to the log.
 
 ## The language
 

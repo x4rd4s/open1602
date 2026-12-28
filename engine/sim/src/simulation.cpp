@@ -1558,7 +1558,8 @@ std::optional<std::int64_t> Simulation::script_goods(std::uint16_t island, std::
         c->goods[ware] += added;
         return std::int64_t{added};
     }
-    const auto taken = static_cast<std::uint32_t>(std::min<std::int64_t>(-amount, c->available(ware)));
+    const std::uint32_t there = c->available(ware);
+    const auto taken = static_cast<std::uint32_t>(-std::max<std::int64_t>(amount, -std::int64_t{there}));
     c->goods[ware] -= taken;
     return -std::int64_t{taken};
 }
