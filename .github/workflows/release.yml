@@ -298,9 +298,11 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
+          # Not piped into grep -q: it stops at the first match, and pipefail counts that as a failure.
+          names=$(strings "$PROGRAM")
           missing=0
           for lib in libpipewire-0.3.so libpulse.so libasound.so libudev.so libdecor-0.so libdbus-1.so; do
-            if ! strings "$PROGRAM" | grep -q "^$lib"; then
+            if ! grep -q "^$lib" <<< "$names"; then
               echo "::error::SDL was built without the backend for $lib"
               missing=1
             fi
