@@ -93,6 +93,7 @@ public:
     /// before is forgotten: its release may have gone elsewhere while the window was closed, and
     /// it would otherwise keep the other button from clicking.
     void open() noexcept {
+        m_shown.reset();
         m_detail.reset();
         m_scroll = 0;
         m_form.cancel_press();
@@ -100,6 +101,7 @@ public:
     /// Opens on the page of `ware` for the player's cities on `island` (a click on the good in a
     /// Kontor's stock).
     void open_ware(std::uint8_t ware, std::uint16_t island) noexcept {
+        m_shown.reset();
         m_tab = Tab::Goods;
         m_detail = ware;
         m_island = island;
@@ -107,13 +109,17 @@ public:
         m_form.cancel_press();
     }
     /// Forgets the button held (the game lost the focus: its release may never come).
-    void cancel_press() noexcept { m_form.cancel_press(); }
+    void cancel_press() noexcept {
+        m_shown.reset();
+        m_form.cancel_press();
+    }
     /// Escape: from a good's page back to the table; false on the table (the window closes).
     bool back() noexcept {
         if (!m_detail) {
             return false;
         }
         m_detail.reset();
+        m_shown.reset();
         return true;
     }
     /// The next or previous island (all of them, then each in turn), as the arrows beside its name.
@@ -127,6 +133,14 @@ public:
     [[nodiscard]] std::vector<ui::DrawItem> draw(const sim::World& world, const assets::BuildingTable& buildings,
                                                  const assets::FigureTable& figures, sim::PlayerId player,
                                                  const std::array<const ui::Font*, ui::kFontSlots>& fonts);
+    /// draw(), worked out again after input, for another player or in other fonts, else only every
+    /// kRefreshMs: the balance of a large game is too much work for each frame.
+    [[nodiscard]] const std::vector<ui::DrawItem>& shown(const sim::World& world,
+                                                         const assets::BuildingTable& buildings,
+                                                         const assets::FigureTable& figures, sim::PlayerId player,
+                                                         const std::array<const ui::Font*, ui::kFontSlots>& fonts,
+                                                         std::uint64_t now_ms);
+    static constexpr std::uint64_t kRefreshMs = 200;
     /// The mouse in pixels relative to the window's top left.
     Result mouse(std::int32_t x, std::int32_t y, bool down, ui::MouseButton button = ui::MouseButton::Left);
 
@@ -153,6 +167,15 @@ public:
     [[nodiscard]] static std::string lasts_text(std::optional<std::uint32_t> minutes);
 
 private:
+    /// What shown() drew last, and for what.
+    struct Shown {
+        std::vector<ui::DrawItem> items;
+        sim::PlayerId player = sim::kNoPlayer;
+        std::array<const ui::Font*, ui::kFontSlots> fonts{};
+        double scale = 0.0;
+        std::uint64_t at_ms = 0;
+    };
+    std::optional<Shown> m_shown;  ///< nothing after input
     using Painter = ParchmentPainter;
     /// Whether pixel column `x` is on the left arrow of the button `id` (the island's or the player's).
     [[nodiscard]] bool on_back_arrow(ui::Form::Id id, std::int32_t x) const;

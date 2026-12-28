@@ -140,4 +140,12 @@ TEST_CASE("fertility view: nothing on an island the player has neither explored 
     world.island(0).explore(0);
     app::fertility_marks(world, buildings, 0, 0, kTobacco, marks);
     CHECK(marks.size() == 16);
+    // Only what is drawn: the island lies at (10, 10), so these are its first two columns.
+    marks.clear();
+    app::fertility_marks(world, buildings, 0, 0, kTobacco, marks, false, render::TileBox{0.0, 0.0, 11.0, 50.0});
+    CHECK(marks.size() == 4);
+    marks.clear();
+    app::fertility_marks(world, buildings, 0, 0, kTobacco, marks, false, render::TileBox{30.0, 0.0, 40.0, 50.0});
+    app::ground_marks(world, buildings, 0, marks, render::TileBox{30.0, 0.0, 40.0, 50.0});
+    CHECK(marks.empty());
 }
