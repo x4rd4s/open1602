@@ -88,6 +88,7 @@ information fit in and the controls follow today's real-time strategy games (202
 | R | rotate building |
 | Shift+R | rotate building the other way (History Edition) |
 | hold Shift | keep building after placing |
+| Shift + drag with the paved road | pave every dirt road of the own cities in the rectangle, wooden bridges become stone ones once unlocked; everything else stays as it is (Open1602). Also as the second of two clicks |
 | C | pipette: the building under the mouse as the building order (a grown house as the first house); also outside the build menu, which it opens (Open1602), unless units are selected |
 | Delete | demolish tool |
 | Ctrl+C | copy tool (Open1602): drag over a piece of the own city, or click a building, and it hangs at the mouse to be built again elsewhere; R turns it |
@@ -382,6 +383,18 @@ window. A key of a real keyboard hides it.
   an offset per unit.
 - Deviations from the original in the controls are not bugs in the sense of ADR 0006, but
   interface settings; the simulation is not affected by them.
+
+## Voice messages one by one (2026-12-28)
+
+The voice options of the side panel (issue #1217) keep the original's kinds, and a kind with more than
+one message opens in place: its messages stand below it, each with a lamp (`audio::kSpeechLines`; a
+new line there needs its text `options.speech.line.<name>`). One kind is open at a time, and the list
+scrolls. Some messages off light half of the kind's lamp; a click on that lamp switches the whole kind.
+Everything is on by default, as in the original. A message switched off by itself is silent and keeps
+its text and icon; a kind switched off sounds the message sound instead, as in the original. The
+messages about ships and soldiers of one's own, which only the original's master switch mutes, belong
+to „Kommandos“, a kind without messages in the original. `muted_speech` in settings.cfg names the
+messages that are off.
 
 ## Orders with the left button (2026-12-25)
 

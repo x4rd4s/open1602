@@ -1797,6 +1797,7 @@ void MapInput::handle_event(const SDL_Event& event) {
                     break;  // a click on the panel: the road's start stays for the next click on the map
                 }
                 const auto spot = spot_at_mouse();
+                m_tool.set_pave_area((SDL_GetModState() & SDL_KMOD_SHIFT) != 0);
                 if (spot && m_click_roads && m_tool.anchor(*spot)) {
                     break;  // the first click of a road or wall: its start stays, the next click builds
                 }

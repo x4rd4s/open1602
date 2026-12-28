@@ -50,6 +50,20 @@ assets::GadgetLayout disk_layout(bool history) {
     return layout(48002, 48080, {48014, 48016, 48017});
 }
 
+/// ANNO.GAD: the seven voice rows where the original has them, the names over the whole row.
+assets::GadgetLayout anno_layout() {
+    assets::GadgetLayout anno = layout(66001, 66060, {66028, 66038});
+    for (assets::Gadget& g : anno.gadgets) {
+        const bool label = g.id >= 66031 && g.id <= 66037;
+        if (label || (g.id >= 66021 && g.id <= 66027)) {
+            g.pos = {15, 404 + (g.id - (label ? 66031 : 66021)) * 25};
+            g.size = {label ? 226 : 33, 25};
+            g.no_select = label;
+        }
+    }
+    return anno;
+}
+
 struct Options {
     assets::TextTable texts = assets::TextTable::parse("[GAME]\n" + std::string(40, '\n'));
     OptionsPanel panel;
@@ -57,8 +71,7 @@ struct Options {
     /// The History Edition's OPTION.GAD has a button for its own settings screen (47016).
     explicit Options(bool history = false)
         : panel(history ? layout(47002, 47040) : layout(47002, 47040, {47016}), disk_layout(history),
-                layout(49002, 49060, {}, {49015, 49018}), layout(66001, 66060, {66028, 66038}), &texts) {
-    }  // seven voice rows
+                layout(49002, 49060, {}, {49015, 49018}), anno_layout(), &texts) {}
 
     /// Whether gadget `id` of the page shown answers the mouse.
     bool answers(std::int32_t id, OptionsModel& model) {
@@ -448,6 +461,74 @@ TEST_CASE("options panel: the trade routes get an eighth voice row like the seve
     CHECK(model.audio.speech[7]);
     o.click(66028, model);
     CHECK(model.audio.speech[audio::kSpeechRoutes]);
+}
+
+TEST_CASE("options panel: a kind of voice messages opens in place and switches them one by one") {
+    Options o;
+    OptionsModel model;
+    audio::AudioSettings& a = model.audio;
+    const auto click = [&](std::int32_t id) {
+        const auto events = o.click(id, model);
+        o.panel.refresh(model);
+        return events;
+    };
+    const auto shown = [&](std::int32_t id) { return o.answers(id, model); };
+    o.panel.opened();
+    o.panel.refresh(model);
+    click(47013);
+    CHECK(!shown(66121));          // everything fits: no arrows
+    CHECK(shown(66103));           // the other players open
+    CHECK(!click(66104).empty());  // trade has one message only: its name switches it
+    CHECK(!a.speech[4]);
+    click(66104);
+    CHECK(a.speech[4]);
+
+    // The other players: six lines below them. The list moves up a row, so that all six are seen.
+    const std::int32_t before = (*o.panel.panel().position(66023))[0];
+    CHECK(click(66103).empty());
+    CHECK((*o.panel.panel().position(66022))[0] == before);
+    CHECK((*o.panel.panel().position(66023))[0] == before + 18);
+    CHECK((*o.panel.panel().position(66028))[0] == before + 18);
+    CHECK(shown(66121));
+    CHECK(!click(66024).empty());  // the second line: a rival's new ship
+    CHECK(audio::line_muted(a, 0x0B));
+    CHECK(!audio::line_muted(a, 0x0E));
+    CHECK(audio::speech_state(a, 3) == audio::SpeechState::Partly);
+    CHECK(!o.panel.panel().selected(66022));  // the kind's lamp is half lit
+    const std::vector<std::string> leiste(256, "line");
+    CHECK(shown(66024));
+    CHECK(o.panel.help(leiste, model) == ui::tr("options.speech.line_on"));
+    click(66022);  // the kind's lamp: all of it on, then all off
+    CHECK(audio::speech_state(a, 3) == audio::SpeechState::On);
+    CHECK(o.panel.panel().selected(66024));
+    click(66022);
+    CHECK(audio::speech_state(a, 3) == audio::SpeechState::Off);
+    CHECK(!o.panel.panel().selected(66024));
+
+    // The list ends with the trade routes, scrolled by the arrow and by the wheel.
+    click(66121);
+    CHECK(o.panel.wheel(-20, model));
+    o.panel.refresh(model);
+    click(66028);
+    CHECK(!a.speech[audio::kSpeechRoutes]);
+    CHECK(o.panel.wheel(20, model));
+    o.panel.refresh(model);
+    click(66103);  // closed again
+    CHECK((*o.panel.panel().position(66024))[0] == before);
+    CHECK(!shown(66121));
+
+    // A kind at the foot of the list moves up so that its lines are seen.
+    click(66107);
+    CHECK(shown(66104));  // diplomacy, three rows higher
+    click(66025);
+    CHECK(audio::line_muted(a, 0x4D));
+    click(66105);  // the line's name switches it too
+    CHECK(!audio::line_muted(a, 0x4D));
+
+    // All voice messages off: the lines take no clicks either.
+    click(66004);
+    CHECK(!shown(66025));
+    CHECK(!shown(66105));
 }
 
 TEST_CASE("options panel: a held volume slider is heard at once and saved once when let go") {

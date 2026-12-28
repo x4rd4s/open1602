@@ -89,6 +89,9 @@ public:
     bool anchor(const Spot& spot) noexcept;
     /// The start of a road or wall stays after its first click: the next press goes on from it.
     [[nodiscard]] bool anchored() const noexcept { return m_anchored && m_drag_start.has_value(); }
+    /// Shift held (Open1602): a drag with the paved road covers a rectangle and paves only the
+    /// player's own dirt roads in it, wooden bridges becoming stone ones; the rest stays as it is.
+    void set_pave_area(bool on) noexcept { m_pave_area = on; }
     /// A field or forest being dragged out: its rectangle is shown hatched instead of the crops
     /// or trees (History Edition).
     [[nodiscard]] bool hatched_drag() const noexcept;
@@ -185,6 +188,11 @@ public:
     [[nodiscard]] std::string describe() const;
 
 private:
+    /// What paves the player's dirt roads and wooden bridges in the rectangle from `from` to `to`.
+    [[nodiscard]] std::vector<sim::BuildItem> paving(const sim::World& world, sim::PlayerId player,
+                                                     const assets::BuildingType& road, const Spot& from,
+                                                     const Spot& to) const;
+
     const assets::BuildingTable* m_buildings;
     std::vector<const assets::BuildingType*> m_list;
     std::size_t m_selected = 0;
@@ -193,6 +201,7 @@ private:
     bool m_orient_to_road = false;
     bool m_blueprint = false;
     bool m_unpaid_blueprints = false;
+    bool m_pave_area = false;
     std::optional<std::uint32_t> m_ship;  ///< the ship that founds, chosen in its window
     std::optional<Spot> m_drag_start;
     bool m_anchored = false;                              ///< m_drag_start stays after its click (anchor())

@@ -100,6 +100,19 @@ public:
 
 private:
     enum class Page : std::uint8_t { Root, Disk, Musik, Anno };
+    /// A row of the voice list: a kind of messages, or one of its lines (audio::kSpeechLines).
+    struct SpeechRow {
+        std::uint8_t kind = 0;
+        std::optional<std::size_t> line;
+    };
+    /// The rows of the voice list: every kind, the lines of the open one below it.
+    [[nodiscard]] std::vector<SpeechRow> speech_rows() const;
+    /// The row that place `id - first` of the list shows, nothing if `id` is none of its places.
+    [[nodiscard]] std::optional<SpeechRow> speech_row(std::int32_t id, std::int32_t first) const;
+    /// Whether a row is a kind with messages to switch one by one.
+    [[nodiscard]] static bool opens(const SpeechRow& row);
+    /// Opens a kind, or closes it, and scrolls so that as much of it as fits is seen.
+    void open_kind(std::uint8_t kind);
     std::string text(std::string_view section, std::size_t line) const;
     void refresh_disk(const OptionsModel& model);
     void refresh_musik(const OptionsModel& model);
@@ -108,8 +121,8 @@ private:
 
     ui::Panel m_option;
     ui::Panel m_disk;
-    ui::Panel m_musik;
     ui::Panel m_anno;
+    ui::Panel m_musik;
     const assets::TextTable* m_texts;
     Page m_page = Page::Root;
     std::size_t m_slot = 0;             ///< the selected savegame
@@ -120,11 +133,15 @@ private:
     std::int32_t m_slots_up = 0;
     bool m_then_quit = false;  ///< the next Save leaves the game (open_savegames)
     bool m_editing = false;
-    bool m_new_slot = false;        ///< the name is typed into a free slot (Enter saves)
-    std::string m_name;             ///< the name being typed
-    ui::TextCaret m_caret;          ///< in m_name
-    bool m_renamed = false;         ///< m_name is the new name of the selected slot (until saved)
-    std::size_t m_list_first = 0;   ///< first music title shown
+    bool m_new_slot = false;         ///< the name is typed into a free slot (Enter saves)
+    std::string m_name;              ///< the name being typed
+    ui::TextCaret m_caret;           ///< in m_name
+    bool m_renamed = false;          ///< m_name is the new name of the selected slot (until saved)
+    std::size_t m_list_first = 0;    ///< first music title shown
+    std::uint8_t m_speech_open = 0;  ///< the kind of voice messages whose lines are shown, 0: none
+    std::size_t m_speech_first = 0;  ///< first row of the voice list shown
+    /// How far each row of the voice list stands to the right now.
+    std::array<std::int32_t, audio::kMessageKinds - 1> m_speech_indent{};
     bool m_volume_unsaved = false;  ///< a volume slider moved and has not been let go yet
     std::int32_t m_humans_icon = 507;
 };

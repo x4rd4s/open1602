@@ -7,6 +7,7 @@
 #pragma once
 
 #include <array>
+#include <bitset>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -69,6 +70,74 @@ inline constexpr std::size_t kMessageKinds = 9;
 /// original gives it kind 0, which only the master switch mutes.
 inline constexpr std::uint8_t kSpeechRoutes = 8;
 
+/// One line of the voice options below its kind: the messages `first` .. `last` (MELDUNG numbers)
+/// are switched together.
+struct SpeechLine {
+    std::uint8_t kind;
+    std::uint16_t first;
+    std::uint16_t last;
+    std::string_view name;  ///< in the settings file and the texts ("options.speech.line.<name>")
+};
+/// Open1602: the voice messages that can be switched one by one, by kind in the order shown. Trade
+/// and the trade routes have one message each and need no lines; the end of a game keeps to the
+/// master switch.
+inline constexpr auto kSpeechLines = std::to_array<SpeechLine>({
+    SpeechLine{1, 0x01, 0x01, "plague"},
+    SpeechLine{1, 0x02, 0x02, "fire"},
+    SpeechLine{1, 0x03, 0x03, "drought"},
+    SpeechLine{1, 0x04, 0x04, "curse"},
+    SpeechLine{1, 0x2A, 0x2A, "crops"},
+    SpeechLine{1, 0x2B, 0x2B, "ore"},
+    SpeechLine{1, 0x2C, 0x2C, "gold"},
+    SpeechLine{1, 0x2D, 0x2D, "vein_exhausted"},
+    SpeechLine{1, 0x2E, 0x2E, "treasure"},
+    SpeechLine{1, 0x2F, 0x2F, "natives"},
+    SpeechLine{1, 0x30, 0x30, "pirates"},
+    SpeechLine{1, 0x31, 0x31, "monument"},
+    SpeechLine{1, 0x32, 0x32, "triumphal_arch"},
+    SpeechLine{2, 0x11, 0x1E, "inhabitants"},
+    SpeechLine{2, 0x33, 0x33, "hunger"},
+    SpeechLine{2, 0x34, 0x34, "no_food"},
+    SpeechLine{2, 0x35, 0x35, "no_tobacco"},
+    SpeechLine{2, 0x36, 0x36, "no_spices"},
+    SpeechLine{2, 0x37, 0x37, "no_cocoa"},
+    SpeechLine{2, 0x38, 0x38, "no_alcohol"},
+    SpeechLine{2, 0x39, 0x39, "no_cloth"},
+    SpeechLine{2, 0x3A, 0x3A, "no_clothing"},
+    SpeechLine{2, 0x3B, 0x3B, "no_jewellery"},
+    SpeechLine{2, 0x48, 0x48, "no_material"},
+    SpeechLine{2, 0x3C, 0x3C, "wish_tavern"},
+    SpeechLine{2, 0x3D, 0x3D, "wish_church"},
+    SpeechLine{2, 0x3E, 0x3E, "wish_school"},
+    SpeechLine{2, 0x3F, 0x3F, "wish_college"},
+    SpeechLine{2, 0x40, 0x40, "wish_doctor"},
+    SpeechLine{2, 0x41, 0x41, "wish_baths"},
+    SpeechLine{2, 0x42, 0x42, "wish_theatre"},
+    SpeechLine{2, 0x43, 0x43, "cathedral"},
+    SpeechLine{2, 0x44, 0x44, "palace"},
+    SpeechLine{3, 0x0E, 0x0E, "rival_city"},
+    SpeechLine{3, 0x0B, 0x0B, "rival_ship"},
+    SpeechLine{3, 0x1F, 0x29, "rival_inhabitants"},
+    SpeechLine{3, 0x49, 0x4B, "rival_answer"},
+    SpeechLine{3, 0x59, 0x59, "player_left"},
+    SpeechLine{3, 0x5A, 0x5A, "rival_defeated"},
+    SpeechLine{5, 0x05, 0x05, "pirate_attack"},
+    SpeechLine{5, 0x08, 0x08, "ship_attacked"},
+    SpeechLine{5, 0x09, 0x09, "ship_sunk"},
+    SpeechLine{5, 0x0F, 0x0F, "town_attacked"},
+    SpeechLine{5, 0x10, 0x10, "landing"},
+    SpeechLine{6, 0x06, 0x06, "ship_built"},
+    SpeechLine{6, 0x07, 0x07, "ship_repaired"},
+    SpeechLine{6, 0x0C, 0x0C, "soldier_trained"},
+    SpeechLine{6, 0x0D, 0x0D, "soldiers_healed"},
+    SpeechLine{6, 0x45, 0x46, "army_full"},
+    SpeechLine{6, 0x47, 0x47, "fleet_full"},
+    SpeechLine{7, 0x4D, 0x4D, "peace_broken"},
+    SpeechLine{7, 0x4E, 0x4E, "peace_offered"},
+    SpeechLine{7, 0x50, 0x50, "trade_ended"},
+    SpeechLine{7, 0x51, 0x51, "trade_offered"},
+});
+
 struct AudioSettings {
     bool music = true;
     bool effects = true;
@@ -78,6 +147,8 @@ struct AudioSettings {
     /// Voice messages per kind (Text.cod [SPEECHKIND]): [0] all, [1..7] Ereignisse .. Diplomatie,
     /// [8] Open1602's trade routes (kSpeechRoutes).
     std::array<bool, kMessageKinds> speech{true, true, true, true, true, true, true, true, true};
+    /// Open1602: the lines (kSpeechLines) switched off one by one; their kind stays on.
+    std::bitset<kSpeechLines.size()> muted_lines;
     /// Videos of the messages per kind, the same kinds ("Video: k, TRUE" in Game.dat switches off).
     std::array<bool, kMessageKinds> video{true, true, true, true, true, true, true, true, true};
     std::vector<std::string> disabled_songs;  ///< by track title (the original keeps indices)
@@ -89,6 +160,19 @@ struct AudioSettings {
 [[nodiscard]] constexpr bool message_muted(const AudioSettings& settings, std::uint8_t kind) noexcept {
     return kind >= kSpeechRoutes && kind < settings.speech.size() && !settings.speech[kind];
 }
+
+/// How much of a kind is spoken.
+enum class SpeechState : std::uint8_t { Off, Partly, On };
+[[nodiscard]] SpeechState speech_state(const AudioSettings& settings, std::uint8_t kind) noexcept;
+/// Whether a line is spoken (the master switch aside).
+[[nodiscard]] bool line_on(const AudioSettings& settings, std::size_t line) noexcept;
+/// Whether message `message` (MELDUNG number) is switched off by its own line: it stays silent,
+/// without the message sound, and keeps its text and icon.
+[[nodiscard]] bool line_muted(const AudioSettings& settings, std::uint32_t message) noexcept;
+/// A click on a kind: all of it off when it is all on, else all of it on.
+void toggle_kind(AudioSettings& settings, std::uint8_t kind) noexcept;
+/// A click on a line. In a kind switched off, it becomes the only line spoken.
+void toggle_line(AudioSettings& settings, std::size_t line) noexcept;
 
 /// The audio lines of the original's Game.dat (read only; Open1602 never writes it): Musik,
 /// Samples, Random, Volume (the third value is the mission progress), Song, Speach, Video.
@@ -239,7 +323,8 @@ public:
     /// (flag 0x01), or at a quarter of the times (flag 0x08).
     std::uint16_t message(std::uint16_t message, bool visible);
     /// The same for a message described by its playback (own sound before the Speech8 voices).
-    std::uint16_t message(const MessagePlayback& m, bool visible);
+    /// `muted`: neither voice nor message sound (line_muted()); its video follows the video options.
+    std::uint16_t message(const MessagePlayback& m, bool visible, bool muted = false);
     /// One of `count` voice files base, base + 2, ... at random, without a message (the menu's
     /// "Wählt Euer Banner":). False if muted or no room.
     bool speak(std::uint16_t base, std::uint8_t count);

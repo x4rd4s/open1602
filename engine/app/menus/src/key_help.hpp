@@ -66,7 +66,8 @@ struct KeyHelpEntry {
 
 /// Adds the clicks with a modifier that windows know and no key binding names (Shift on the castle's
 /// send-out arrow, on cannons in a ship's hold) to the units of the units and ships page, and the
-/// building clicked twice (the circles of all of its type on the island) to the map.
+/// building clicked twice (the circles of all of its type on the island) to the map. The paved road
+/// dragged with Shift joins the building page.
 void add_click_lines(std::array<KeyHelpPage, kKeyHelpPages>& pages, bool original_mouse = false);
 
 /// The rows line `line` of section `section` takes: its text wrapped to the width of its column.

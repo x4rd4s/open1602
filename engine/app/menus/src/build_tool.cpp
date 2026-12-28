@@ -293,6 +293,39 @@ bool BuildTool::hatched_drag() const noexcept {
     return m_mode == Mode::Build && m_drag_start && b != nullptr && b->prod_kind == sim::prod::kGrowing;
 }
 
+std::vector<sim::BuildItem> BuildTool::paving(const sim::World& world, sim::PlayerId player,
+                                              const assets::BuildingType& road, const Spot& from,
+                                              const Spot& to) const {
+    std::vector<sim::BuildItem> items;
+    const sim::IslandMap& map = world.islands()[from.island].map;
+    const assets::BuildingType* bridge = bridge_for(*m_buildings, road, world.player(player));
+    const std::int32_t x1 = std::min(std::max(from.x, to.x), static_cast<std::int32_t>(map.width()) - 1);
+    const std::int32_t y1 = std::min(std::max(from.y, to.y), static_cast<std::int32_t>(map.height()) - 1);
+    for (std::int32_t y = std::max(std::min(from.y, to.y), 0); y <= y1; ++y) {
+        for (std::int32_t x = std::max(std::min(from.x, to.x), 0); x <= x1; ++x) {
+            const sim::MapCell& cell = map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
+            const assets::BuildingType* on =
+                cell.empty() || cell.owner != player ? nullptr : m_buildings->by_sprite(cell.sprite);
+            if (on == nullptr || items.size() >= sim::kMaxCommandItems) {
+                continue;
+            }
+            if (on->kind == sim::kind::kRoad) {
+                // A crossing or curve counts as its straight piece.
+                if (const assets::BuildingType* piece = orderable(*on);
+                    piece != nullptr && piece->id == sim::id::kRoadDirt) {
+                    items.push_back(sim::BuildItem{road.id, x, y, cell.rotation, 0});
+                }
+            } else if (on->kind == sim::kind::kBridge && bridge != nullptr) {
+                if (const auto turned =
+                        bridge_rotation(map, *m_buildings, *bridge, sim::DragStep{x, y, cell.rotation})) {
+                    items.push_back(sim::BuildItem{bridge->id, x, y, *turned, 0});
+                }
+            }
+        }
+    }
+    return items;
+}
+
 std::optional<sim::BuildOrder> BuildTool::build_order(const sim::World& world, sim::PlayerId player,
                                                       const Spot& spot) const {
     if (m_mode == Mode::Copy) {
@@ -338,7 +371,12 @@ std::optional<sim::BuildOrder> BuildTool::build_order(const sim::World& world, s
                 sim::BuildItem{variant_at(*m_buildings, *b, m_variant_seed, spot.island, x, y), x, y, m_rotation, 0});
         }
     };
-    if (const auto line = line_kind(*b); m_drag_start && line) {
+    if (m_pave_area && b->id == sim::id::kRoadStone && (start.x != spot.x || start.y != spot.y)) {
+        order.items = paving(world, player, *b, start, spot);
+        if (order.items.empty()) {
+            return std::nullopt;
+        }
+    } else if (const auto line = line_kind(*b); m_drag_start && line) {
         // The original's path search from the drag start to the cursor.
         const std::vector<sim::DragStep> path =
             sim::drag_path(world, *m_buildings, spot.island, *line, {start.x, start.y}, {spot.x, spot.y}, m_rotation);
