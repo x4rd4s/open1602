@@ -535,16 +535,16 @@ TEST_CASE("ai landing: an improved computer has a warship shell the tower over t
     // stays at home, four alone are too few, but the convoy's eight are enough, and the ships take
     // them on board without calling each other's over.
     std::uint32_t landed = 0;
-    CHECK(play(true, "6.0", towers, whole, {{10, 10}}, 12, &landed));
+    CHECK(play(true, "3.0", towers, whole, {{10, 10}}, 12, &landed));
     CHECK(landed == 8);
-    CHECK(!play(true, "6.0", towers, whole, {{10, 10}}, 4));
+    CHECK(!play(true, "3.0", towers, whole, {{10, 10}}, 4));
     // The second ship of the convoy sails slowly: the first, off the beach long before it, lands
     // no party too small alone, and the convoy turns home.
-    CHECK(!play(true, "6.0", towers, whole, {{10, 10}}, 12, &landed, true));
+    CHECK(!play(true, "3.0", towers, whole, {{10, 10}}, 12, &landed, true));
     CHECK(landed == 0);
     // Four soldiers still aboard the first ship and eight at home, too few alone: the convoy counts
     // both (trace trS: soldiers aboard were left out of the party).
-    CHECK(play(true, "6.0", towers, whole, {{10, 10}}, 8, &landed, false, 4));
+    CHECK(play(true, "3.0", towers, whole, {{10, 10}}, 8, &landed, false, 4));
     CHECK(landed == 8);
 }
 
@@ -778,6 +778,33 @@ TEST_CASE("ai landing: an improved computer brings as many ships as the city's g
     }
 }
 
+TEST_CASE("ai landing: an attack sails from the island with the most soldiers (issue 1210)") {
+    // Its castle stood on another island than its home: 40 soldiers waited there while five went.
+    Coast a;
+    a.build(kKontor, 28, 14, kComputer, 0);
+    a.build(kKontor, 0, 14, kComputer, 1);
+    const auto port = [&](std::int32_t here, std::int32_t there) {
+        a.world.soldiers().clear();
+        for (std::int32_t k = 0; k < here; ++k) {
+            a.add(kComputer, 2 * (10 + 23) + k, 2 * (10 + 18), 0);
+        }
+        for (std::int32_t k = 0; k < there; ++k) {
+            a.add(kComputer, 2 * (60 + 5) + k, 2 * (10 + 18), 1);
+        }
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        return engine.attack_port_for(p)->island;
+    };
+    CHECK(port(5, 9) == 1);
+    CHECK(port(5, 5) == 0);  // as many: home
+}
+
 TEST_CASE("ai landing: a third of the soldiers stay at home as long as four go (issue 1210)") {
     using sim::ai::Engine;
     CHECK(Engine::attack_keeps(0) == 0);
@@ -1008,12 +1035,12 @@ TEST_CASE("ai landing: a shelling that leaves a tower the party cannot storm sta
     bool called_off = false;
     play("8.0", false, ok, shelled, called_off);
     CHECK(!ok);
-    play("6.0", false, ok, shelled, called_off);
+    play("3.0", false, ok, shelled, called_off);
     CHECK(ok);
     play("8.0", true, ok, shelled, called_off);
     CHECK(!shelled);
     CHECK(called_off);
-    play("6.0", true, ok, shelled, called_off);
+    play("3.0", true, ok, shelled, called_off);
     CHECK(shelled);
     CHECK(!called_off);
 }

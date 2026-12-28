@@ -115,7 +115,7 @@ bool Engine::attack_ok(AiPlayer& p, const City& t, std::size_t& convoy) {
             }
         }
     }
-    const City* home = home_city(p);
+    const City* home = attack_port(p);
     // Open1602: an improved computer's landing ends with landing_most() of its soldiers on the island
     // (plan_landing), so it starts none there: the original's 10 here sent ships that turned home.
     if (home == nullptr || soldiers_on_island(p.player, t.island) >= (rivals() ? landing_most() : 10U)) {
@@ -297,6 +297,45 @@ std::uint32_t Engine::expedition_size(const AiPlayer& p, const City& port, bool 
     return count;
 }
 
+City* Engine::attack_port(AiPlayer& p) {
+    City* home = home_city(p);
+    if (!rivals() || home == nullptr) {
+        return home;
+    }
+    City* best = home;
+    std::size_t most = muster(p, *home).size();
+    for (const City& c : m_world.cities()) {  // ai-view: eigen: own cities
+        if (c.owner != p.player || c.island == best->island || !c.warehouse_x || !c.warehouse_y) {
+            continue;
+        }
+        if (const std::size_t n = muster(p, c).size(); n > most) {
+            best = city(c.island, c.index);
+            most = n;
+        }
+    }
+    return best;
+}
+
+City* Engine::port_of(AiPlayer& p, const Ship& s) {
+    City* best = nullptr;
+    std::int64_t best_d = 0;
+    for (const City& c : m_world.cities()) {  // ai-view: eigen: own cities
+        if (c.owner != p.player || !c.warehouse_x || !c.warehouse_y) {
+            continue;
+        }
+        const WorldIsland& isl = island_of(c.island);
+        const auto off = [](std::int64_t at, std::int64_t from, std::int64_t size) {
+            return std::max({std::int64_t{0}, from - at, at - (from + size - 1)});
+        };
+        const std::int64_t d = std::max(off(s.x, isl.x, isl.map.width()), off(s.y, isl.y, isl.map.height()));
+        if (best == nullptr || d < best_d) {
+            best = city(c.island, c.index);
+            best_d = d;
+        }
+    }
+    return best;
+}
+
 City* Engine::staging_city(AiPlayer& p) {
     // Recruits rally at the castle city's Kontor, even if a different city is now home.
     if (p.castle_island && *p.castle_island != p.home_island && !p.castles.empty()) {
@@ -316,7 +355,7 @@ void Engine::start_attack(AiPlayer& p, const City& t, std::size_t convoy, Ship* 
     if (!staging && m_world.diplomacy().relation(p.player, t.owner).peace == Treaty::Signed) {
         return;
     }
-    City* home = staging ? staging_city(p) : home_city(p);
+    City* home = staging ? staging_city(p) : attack_port(p);
     if (home == nullptr) {
         return;
     }

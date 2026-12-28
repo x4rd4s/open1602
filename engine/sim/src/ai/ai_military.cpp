@@ -703,8 +703,7 @@ bool Engine::guard_takes(const Soldier& s, const Target& post) const {
 
 void Engine::guard(AiPlayer& p, City& c, std::int32_t x, std::int32_t y, std::uint32_t n, bool castle_island) {
     // Soldiers beyond the reserve at the Kontor go to the post, but not while an attack boards there.
-    if (rivals() && home_city(p) == &c &&
-        std::ranges::any_of(p.ships, [](const ShipNote& ship) { return ship.mission == 5; })) {
+    if (rivals() && std::ranges::any_of(p.ships, [](const ShipNote& ship) { return ship.mission == 5; })) {
         return;
     }
     std::vector<Soldier*> near = soldiers_near(p.player, c, 8, 16);

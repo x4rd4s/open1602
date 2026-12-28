@@ -1265,8 +1265,11 @@ void Engine::land_freed(std::uint16_t island) {
             continue;
         }
         // Open1602 (Merlin, 2026-11-24): an island freed while the computer's soldiers fought
-        // there is its war's gain; it may settle it above its city limit (beyond_limit).
-        if (rivals() &&
+        // there is its war's gain; it may settle it above its city limit (beyond_limit). Not when it
+        // gave up a city of its own there.
+        const bool own = std::ranges::any_of(
+            p.plans, [&](const CityPlan& r) { return r.island == island && city(island, r.city) == nullptr; });
+        if (rivals() && !own &&
             std::ranges::any_of(
                 m_world.soldiers(),
                 [&](const Soldier& u) { return u.owner == p.player && u.island == island && !u.away(); }) &&

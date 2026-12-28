@@ -515,10 +515,12 @@ their soldiers and ships attack every enemy near them on their own. Improved com
   the way as the soldiers are.
   A city without towers over the landing it attacks the same way: with as many ships as the hostile
   soldiers it knows on the island take, about half as many again as guards of the same strength.
-  Those at guard posts on its home island are called to the port for it, and stay there while the
+  It sails from the island of its own with the most soldiers, which need not be its home. Those at guard
+  posts there are called to the port for it, and stay there while the
   ships board. When all of them are too few it starts nothing. At least a third of them stays
   at home as long as four go. A party has to be enough for the whole city: after the towers over its
-  way it goes for the others, so each of them counts with its walk there and its fire, with a quarter to spare.
+  way it goes for the others, so each of them counts with its walk there and its fire, and twice as many go as
+  that takes: on the way from one tower to the next few of them fire.
   The soldiers it has ashore for one attack are at most 8, 16, 24 or 40 by the difficulty (as many
   as it takes against a city with towers), and while there are fewer
   another convoy may follow. The original's computers land with one ship at a time and at most 8.

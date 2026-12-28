@@ -685,8 +685,9 @@ std::size_t Engine::attack_needs(const AiPlayer& p, const City& c, const std::ve
         }
     }
     const std::size_t needs = storm_needs(p, c, towers, units, from, plain, later);
-    // A quarter to spare, as raid_strong: the party reaches a tower one by one, not together.
-    return needs == SIZE_MAX || (towers.empty() && later.empty()) ? needs : needs + (needs + 3) / 4;
+    // Twice as many: on the way from one tower to the next hardly half of the party fires (measured
+    // in ten games; parties of the bare number wrecked one of three towers).
+    return needs == SIZE_MAX || (towers.empty() && later.empty()) ? needs : 2 * needs;
 }
 
 std::size_t Engine::storm_needs(const AiPlayer& p, const City& c, const std::vector<TowerCover>& towers,
@@ -1260,8 +1261,8 @@ bool Engine::storms_alone(const AiPlayer& p, const Ship& s, PlayerId owner) {
                 party.emplace_back(hold_unit(h), 0U);
             }
         }
-        return storm_needs(p, c, towers, party,
-                           {2 * static_cast<std::int32_t>(s.x) + 1, 2 * static_cast<std::int32_t>(s.y) + 1}) <=
+        return attack_needs(p, c, towers, party,
+                            {2 * static_cast<std::int32_t>(s.x) + 1, 2 * static_cast<std::int32_t>(s.y) + 1}) <=
                party.size();
     }
     return true;
@@ -1407,6 +1408,47 @@ std::optional<Target> Engine::landing_shore(const AiPlayer& p, const Ship& s, co
         }
     }
     return std::nullopt;
+}
+
+std::vector<std::uint32_t> Engine::reaching(const AiPlayer& p, const Ship& s, std::uint16_t island,
+                                            std::vector<std::uint32_t> soldiers) const {
+    const WorldIsland& isl = island_of(island);
+    const auto w = static_cast<std::int32_t>(isl.map.width());
+    const auto h = static_cast<std::int32_t>(isl.map.height());
+    std::vector<std::pair<std::int32_t, std::uint32_t>> out;  // distance to the ship, id
+    // Soldiers who can walk to each other reach the same: one flood for each such group.
+    while (!soldiers.empty()) {
+        const std::vector<std::uint8_t> reach = land_reach(p.player, island, {soldiers.front()});
+        bool boards = false;
+        for (std::int32_t i = 0; i < w * h && !boards; ++i) {
+            const std::int32_t cx = 2 * (static_cast<std::int32_t>(isl.x) + i % w);
+            const std::int32_t cy = 2 * (static_cast<std::int32_t>(isl.y) + i / w);
+            boards = reach[static_cast<std::size_t>(i)] != 0 &&
+                     (Military::boards_from(s, cx, cy) || Military::boards_from(s, cx + 1, cy) ||
+                      Military::boards_from(s, cx, cy + 1) || Military::boards_from(s, cx + 1, cy + 1));
+        }
+        std::vector<std::uint32_t> rest;
+        for (std::size_t k = 0; k < soldiers.size(); ++k) {
+            const Soldier& u = *m_world.soldier(soldiers[k]);  // ai-view: eigen: its own soldiers
+            const std::int32_t x = u.cell_x() / 2;
+            const std::int32_t y = u.cell_y() / 2;
+            const std::int32_t i = (y - static_cast<std::int32_t>(isl.y)) * w + x - static_cast<std::int32_t>(isl.x);
+            const bool in = i >= 0 && i < w * h && reach[static_cast<std::size_t>(i)] != 0;
+            if (k != 0 && !in) {
+                rest.push_back(u.id);
+            } else if (boards) {
+                out.emplace_back(sea_distance(x - static_cast<std::int32_t>(s.x), y - static_cast<std::int32_t>(s.y)),
+                                 u.id);
+            }
+        }
+        soldiers = std::move(rest);
+    }
+    std::ranges::stable_sort(out, {}, &std::pair<std::int32_t, std::uint32_t>::first);
+    std::vector<std::uint32_t> ids;
+    for (const auto& [d, id] : out) {
+        ids.push_back(id);
+    }
+    return ids;
 }
 
 std::optional<Target> Engine::boarding_water(const AiPlayer& p, const Ship& s, const City& c,

@@ -1894,7 +1894,7 @@ std::int32_t Engine::war_ships_most() const {
 }
 
 std::int32_t Engine::war_ships_wanted(AiPlayer& p) {
-    const City* home = rivals() && !p.pirates ? home_city(p) : nullptr;
+    const City* home = rivals() && !p.pirates ? attack_port(p) : nullptr;
     if (home == nullptr || player(p).money < 0 || (p.strategy.war_target == kNoPlayer && !p.strategy.war_arming)) {
         return 0;
     }

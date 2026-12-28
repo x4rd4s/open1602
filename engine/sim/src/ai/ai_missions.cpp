@@ -172,11 +172,23 @@ std::vector<std::uint32_t> Engine::boarders(const AiPlayer& p, const City& at) {
     return out;
 }
 
-void Engine::board(AiPlayer& p, Ship& s, const City& at, std::uint32_t max) {
+std::size_t Engine::board(AiPlayer& p, Ship& s, const City& at, std::uint32_t max) {
     SoldierOrder order;
     order.player = p.player;
     order.target = Target::other_ship(s.id);
-    for (const std::uint32_t id : boarders(p, at)) {
+    // Open1602 (issue 1210): the first of the list may stand where no way leads to the ship, and
+    // got the order again and again while others stood beside it.
+    std::vector<std::uint32_t> near = boarders(p, at);
+    if (rivals()) {
+        near.clear();
+        for (const Soldier* u : soldiers_near(p.player, at, 8, SIZE_MAX)) {
+            if (u->target.kind != Target::Kind::Building) {
+                near.push_back(u->id);
+            }
+        }
+        near = reaching(p, s, at.island, near);
+    }
+    for (const std::uint32_t id : near) {
         if (order.soldiers.size() >= max) {
             break;
         }
@@ -198,6 +210,7 @@ void Engine::board(AiPlayer& p, Ship& s, const City& at, std::uint32_t max) {
     if (!order.soldiers.empty()) {
         execute(order);
     }
+    return order.soldiers.size();
 }
 
 bool Engine::move_to_board(AiPlayer& p, Ship& s, ShipNote& n, const City& home) {
@@ -352,7 +365,7 @@ void Engine::missions(AiPlayer& p) {
             case kMissionStage:
             case 5: {
                 // Troops for an attack.
-                const City* home = surprise ? staging_city(p) : home_city(p);
+                const City* home = surprise ? staging_city(p) : rivals() ? port_of(p, *s) : home_city(p);
                 const std::uint32_t aboard = soldiers_aboard(*s);
                 if (home != nullptr && n.counter != 0 && free_holds(*s) != 0) {
                     // Open1602 (issue 1210): some of the soldiers stay at home (attack_keeps).
@@ -363,9 +376,10 @@ void Engine::missions(AiPlayer& p) {
                     }
                     // Those called from their posts to the port (start_attack) are waited for.
                     const bool gathering = rivals() && !surprise && walking_to_port(p.player, *home) != 0;
-                    const std::size_t before = room != 0 ? soldiers_near(p.player, *home, 8, 16).size() : 0;
+                    std::size_t before = room != 0 ? soldiers_near(p.player, *home, 8, 16).size() : 0;
                     if (room != 0) {
-                        board(p, *s, *home, room);
+                        const std::size_t called = board(p, *s, *home, room);
+                        before = rivals() && !surprise ? called : before;  // the others cannot reach it
                     }
                     --n.counter;
                     // Open1602: soldiers still on their way aboard are waited for too: off a ship
