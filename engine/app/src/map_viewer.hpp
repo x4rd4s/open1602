@@ -150,6 +150,15 @@ private:
 
     /// Starts loading the zoom levels in the background (window and banners must be there).
     void start_preloading();
+    /// Starts loading the zoom levels for an explicit `(season, fade)` target; `hinted` marks a
+    /// speculative target (e.g. lastgame.o1602 in the main menu or a savegame about to be read).
+    void start_preloading_for(render::Season season, bool fade, bool hinted);
+    /// Peeks the season and fade state of an Open1602 savegame from its header (without reading
+    /// the whole file); nothing if seasons are off/forced or the file is not an Open1602 save.
+    [[nodiscard]] std::optional<std::pair<render::Season, bool>> peek_save_season(
+        const std::filesystem::path& path) const;
+    /// Builds GraphicsOptions for a `(season, fade)` target (shared by preloading and fallback).
+    [[nodiscard]] render::GraphicsOptions make_graphics_options(render::Season season, bool fade) const;
     /// The graphics of `zoom` on the GPU; waits for the background if it is not done yet.
     annokit::core::Status ensure_graphics(render::Zoom zoom);
     /// The menu is shown: no world is drawn.
@@ -1054,15 +1063,26 @@ private:
     std::optional<render::Season> m_season_cheat;
     /// The season the zoom levels are made for (render::Season::Summer without seasons).
     render::Season m_preload_season = render::Season::Summer;
-    bool m_preload_fade = false;  ///< with the last season's pictures, while it is still replaced
+    bool m_preload_fade = false;    ///< with the last season's pictures, while it is still replaced
+    bool m_preload_hinted = false;  ///< target peeked from a savegame, not yet adopted into m_state
     /// Per zoom level: the next season's graphics while their pages are uploaded, one per frame.
-    std::array<std::optional<ZoomGraphics>, 3> m_incoming;
+    struct IncomingGraphics {
+        ZoomGraphics level;
+        bool seasonal_only = false;  ///< only seasonal pages staged; borrows static palettes from m_graphics
+    };
     bool m_software_renderer = false;  ///< SDL draws without a GPU
     /// After a device reset: the game goes on with a black map and the interface until the
     /// background has the zoom level shown, instead of standing still for seconds (FB-11).
     bool m_graphics_reloading = false;
     annokit::platform::MouseCursors m_cursors;  ///< the original's arrow and target
+    /// Season-independent CPU bases and parked GPU renderers (holding only static pages after
+    /// drop_other_seasons()), kept so season transitions only rebuild/upload seasonal pages.
+    /// Declared before m_graphics / m_incoming so reverse destruction destroys staging renderers
+    /// before active renderers and parked static renderers.
+    std::array<std::shared_ptr<const render::StaticWorldGraphics>, 3> m_static_graphics;
+    std::array<std::unique_ptr<render::SdlSpriteRenderer>, 3> m_static_renderers;
     std::array<std::optional<ZoomGraphics>, 3> m_graphics;
+    std::array<std::optional<IncomingGraphics>, 3> m_incoming;
     std::unique_ptr<render::GraphicsPreloader> m_preloader;  ///< the CPU side of the zoom levels
 
     render::Camera m_camera;

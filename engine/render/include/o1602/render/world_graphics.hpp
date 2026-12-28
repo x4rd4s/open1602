@@ -7,6 +7,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -21,6 +22,7 @@
 #include "o1602/assets/package_flags.hpp"
 #include "o1602/assets/package_graphics.hpp"
 #include "o1602/assets/palette.hpp"
+#include "o1602/assets/sprite_sheet.hpp"
 #include "o1602/render/banner.hpp"
 #include "o1602/render/dither.hpp"
 #include "o1602/render/docked_mouths.hpp"
@@ -37,6 +39,26 @@ namespace o1602::render {
 
 /// Path of a sheet of a zoom level, e.g. "mgfx/tiere.bsh".
 [[nodiscard]] std::string sheet_path(assets::FigureSheet sheet, Zoom zoom);
+
+/// Season-independent part of a zoom level's graphics (figure sheets, tinted flags and units,
+/// dithered sheets, window lights, fire glow, static atlas layout, cached terrain sheet and base
+/// hit mask), shared across season transitions so only seasonal terrain pages are rebuilt.
+struct StaticWorldGraphics {
+    assets::SpriteSheet terrain_sheet;
+    SpriteAtlas atlas;  ///< static layout (rects, page headers without pixels, palettes, sheet bases)
+    std::array<std::optional<std::uint32_t>, assets::kFigureSheetCount> base{};
+    std::array<bool, assets::kFigureSheetCount> derived{};
+    std::vector<std::optional<std::uint32_t>> banner_flags;
+    std::vector<bool> package_flags;
+    UnitTint unit_tint;
+    UnitTint package_unit_tint;
+    UnitTint template_tint;
+    Dither dither;
+    WindowLightTable base_window_lights;  ///< for terrain [0, terrain_count) before south/previous aliases
+    std::optional<std::uint32_t> fire_glow;
+    std::shared_ptr<const SpriteHitMask> hit_mask;  ///< visible pixels for [0, atlas.sprite_count())
+    std::uint32_t terrain_count = 0;                ///< terrain + package sprites at [0, terrain_count)
+};
 
 struct GraphicsOptions {
     /// Some editions of the original have no animals, carriers or soldiers at the smallest zoom
@@ -104,6 +126,11 @@ struct GraphicsOptions {
     RestFrames painted_light_sprites{};
     /// The buildings they belong to (lit_buildings).
     std::vector<LitBuilding> lit_buildings{};
+    /// Reuse the season-independent pages and hit mask from an earlier build of the same zoom
+    /// level and display/mod settings. When set, pages [0, atlas.static_page_count()) of the
+    /// returned atlas carry layout metadata only (empty pixels) for a GPU renderer that keeps
+    /// those textures alive; only pages [static_page_count(), pages().size()) carry pixels.
+    std::shared_ptr<const StaticWorldGraphics> reuse_static{};
 };
 
 struct WorldGraphics {
@@ -144,6 +171,10 @@ struct WorldGraphics {
     DockedMouthTable docked_mouths;
     /// The flowers of spring, also while they wither into summer (fade_season), else empty.
     FlowerTable flowers;
+    /// Season-independent base shared across season rebuilds (passed back via GraphicsOptions::reuse_static).
+    std::shared_ptr<const StaticWorldGraphics> static_base;
+    /// Hit-mask aliases for seasonal terrain copies (used by prepare_world_graphics).
+    std::vector<SpriteHitMask::Alias> seasonal_hit_aliases;
 
     [[nodiscard]] std::optional<std::uint32_t> sheet_base(assets::FigureSheet sheet) const noexcept {
         return base[static_cast<std::size_t>(sheet)];
@@ -167,8 +198,9 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
 /// on another thread while the game goes on (GraphicsPreloader).
 struct PreparedGraphics {
     WorldGraphics graphics;
-    SpriteHitMask hit_mask;  ///< visible pixels of all sprites, for picking buildings and units
-    std::uint32_t ms = 0;    ///< time it took
+    SpriteHitMask hit_mask;      ///< visible pixels of all sprites, for picking buildings and units
+    std::uint32_t ms = 0;        ///< time it took
+    bool reused_static = false;  ///< true when static pages [0, static_page_count()) were reused without pixels
 };
 
 /// load_world_graphics plus the figures' hit mask.

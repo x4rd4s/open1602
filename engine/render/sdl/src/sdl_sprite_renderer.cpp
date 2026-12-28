@@ -33,8 +33,59 @@ void SdlSpriteRenderer::release() {
             *t = nullptr;
         }
     }
+    m_checker_width = 0;
+    m_checker_height = 0;
     m_checker_failed = false;
+    m_first_page = 0;
+    m_first_palette = 0;
     m_atlas = nullptr;
+}
+
+void SdlSpriteRenderer::reset_checker_if_needed(const SpriteAtlas& atlas) noexcept {
+    if (m_checker == nullptr) {
+        return;
+    }
+    if (atlas.max_sprite_width() > m_checker_width || atlas.max_sprite_height() > m_checker_height) {
+        for (SDL_Texture** t : {&m_checker_pattern, &m_checker}) {
+            if (*t != nullptr) {
+                SDL_DestroyTexture(*t);
+                *t = nullptr;
+            }
+        }
+        m_checker_width = 0;
+        m_checker_height = 0;
+        m_checker_failed = false;
+    }
+}
+
+void SdlSpriteRenderer::drop_seasonal(std::size_t static_pages, std::size_t static_palettes) noexcept {
+    // Destroy seasonal textures before seasonal palettes that may be bound to them.
+    if (static_pages < m_pages.size()) {
+        for (std::size_t i = static_pages; i < m_pages.size(); ++i) {
+            SDL_DestroyTexture(m_pages[i]);
+        }
+        m_pages.resize(static_pages);
+    }
+    if (static_palettes < m_palettes.size()) {
+        for (std::size_t i = static_palettes; i < m_palettes.size(); ++i) {
+            SDL_DestroyPalette(m_palettes[i]);
+        }
+        m_palettes.resize(static_palettes);
+    }
+    m_atlas = nullptr;
+}
+
+void SdlSpriteRenderer::adopt_seasonal(SdlSpriteRenderer& incoming, const SpriteAtlas& atlas) noexcept {
+    drop_seasonal(incoming.m_first_page, incoming.m_first_palette);
+    m_pages.insert(m_pages.end(), incoming.m_pages.begin(), incoming.m_pages.end());
+    incoming.m_pages.clear();
+    m_palettes.insert(m_palettes.end(), incoming.m_palettes.begin(), incoming.m_palettes.end());
+    incoming.m_palettes.clear();
+    incoming.m_first_page = 0;
+    incoming.m_first_palette = 0;
+    incoming.m_atlas = nullptr;
+    reset_checker_if_needed(atlas);
+    m_atlas = &atlas;
 }
 
 annokit::core::Status SdlSpriteRenderer::upload(const SpriteAtlas& atlas) {
@@ -53,11 +104,12 @@ annokit::core::Status SdlSpriteRenderer::upload_step(const SpriteAtlas& atlas, b
     if (done) {
         return annokit::core::Ok{};  // all there already
     }
-    if (m_pages.empty() && m_palettes.size() < atlas.palettes().size()) {
+    if (m_palettes.size() < atlas.palettes().size()) {
 #if !SDL_VERSION_ATLEAST(3, 4, 0)
         return annokit::core::make_error(annokit::core::ErrorCode::Unsupported, "indexed textures need SDL 3.4");
 #else
-        for (const std::vector<assets::Rgba>& palette : atlas.palettes()) {
+        for (std::size_t p = m_palettes.size(); p < atlas.palettes().size(); ++p) {
+            const std::vector<assets::Rgba>& palette = atlas.palettes()[p];
             std::array<SDL_Color, 256> colours{};
             for (std::size_t i = 0; i < palette.size() && i < colours.size(); ++i) {
                 colours[i] = SDL_Color{palette[i].r, palette[i].g, palette[i].b, palette[i].a};
@@ -103,22 +155,96 @@ annokit::core::Status SdlSpriteRenderer::upload_step(const SpriteAtlas& atlas, b
         }
     }
     done = true;
-    m_hatch =
-        SDL_CreateTexture(m_renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, kHatchWidth, kHatchHeight);
-    if (m_hatch != nullptr) {
-        // Texel (x, y) is lit where hatch_pixel(x, y) holds.
-        std::vector<std::uint8_t> pixels(std::size_t{kHatchWidth} * kHatchHeight * 4, 0);
-        for (int y = 0; y < kHatchHeight; ++y) {
-            for (int x = 0; x < kHatchWidth; ++x) {
-                if (hatch_pixel(x, y)) {
-                    std::fill_n(pixels.begin() + (y * kHatchWidth + x) * 4, 4, std::uint8_t{255});
+    if (m_hatch == nullptr) {
+        m_hatch =
+            SDL_CreateTexture(m_renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, kHatchWidth, kHatchHeight);
+        if (m_hatch != nullptr) {
+            // Texel (x, y) is lit where hatch_pixel(x, y) holds.
+            std::vector<std::uint8_t> pixels(std::size_t{kHatchWidth} * kHatchHeight * 4, 0);
+            for (int y = 0; y < kHatchHeight; ++y) {
+                for (int x = 0; x < kHatchWidth; ++x) {
+                    if (hatch_pixel(x, y)) {
+                        std::fill_n(pixels.begin() + (y * kHatchWidth + x) * 4, 4, std::uint8_t{255});
+                    }
                 }
             }
+            SDL_UpdateTexture(m_hatch, nullptr, pixels.data(), kHatchWidth * 4);
+            SDL_SetTextureBlendMode(m_hatch, SDL_BLENDMODE_BLEND);
+            SDL_SetTextureScaleMode(m_hatch, SDL_SCALEMODE_NEAREST);
         }
-        SDL_UpdateTexture(m_hatch, nullptr, pixels.data(), kHatchWidth * 4);
-        SDL_SetTextureBlendMode(m_hatch, SDL_BLENDMODE_BLEND);
-        SDL_SetTextureScaleMode(m_hatch, SDL_SCALEMODE_NEAREST);
     }
+    reset_checker_if_needed(atlas);
+    m_atlas = &atlas;
+    return annokit::core::Ok{};
+}
+
+annokit::core::Status SdlSpriteRenderer::upload_seasonal_step(const SpriteAtlas& atlas,
+                                                              [[maybe_unused]] const SdlSpriteRenderer& base,
+                                                              bool& done) {
+    done = m_atlas != nullptr;
+    if (done) {
+        return annokit::core::Ok{};
+    }
+    if (m_pages.empty() && m_palettes.empty()) {
+        m_first_page = atlas.static_page_count();
+        m_first_palette = atlas.static_palette_count();
+    }
+    if (m_first_palette + m_palettes.size() < atlas.palettes().size()) {
+#if !SDL_VERSION_ATLEAST(3, 4, 0)
+        return annokit::core::make_error(annokit::core::ErrorCode::Unsupported, "indexed textures need SDL 3.4");
+#else
+        for (std::size_t p = m_first_palette + m_palettes.size(); p < atlas.palettes().size(); ++p) {
+            const std::vector<assets::Rgba>& palette = atlas.palettes()[p];
+            std::array<SDL_Color, 256> colours{};
+            for (std::size_t i = 0; i < palette.size() && i < colours.size(); ++i) {
+                colours[i] = SDL_Color{palette[i].r, palette[i].g, palette[i].b, palette[i].a};
+            }
+            m_palettes.push_back(SDL_CreatePalette(static_cast<int>(colours.size())));
+            if (m_palettes.back() == nullptr ||
+                !SDL_SetPaletteColors(m_palettes.back(), colours.data(), 0, static_cast<int>(colours.size()))) {
+                release();
+                return annokit::core::make_error(annokit::core::ErrorCode::PlatformError,
+                                                 std::string("SDL_CreatePalette: ") + SDL_GetError());
+            }
+        }
+#endif
+    }
+    const std::size_t page_index = m_first_page + m_pages.size();
+    if (page_index < atlas.pages().size()) {
+        const AtlasPage& page = atlas.pages()[page_index];
+        SDL_Texture* texture =
+            SDL_CreateTexture(m_renderer, page.indexed ? SDL_PIXELFORMAT_INDEX8 : SDL_PIXELFORMAT_RGBA32,
+                              SDL_TEXTUREACCESS_STATIC, static_cast<int>(page.width), static_cast<int>(page.height));
+        if (texture == nullptr) {
+            release();
+            return annokit::core::make_error(annokit::core::ErrorCode::PlatformError,
+                                             std::string("SDL_CreateTexture: ") + SDL_GetError());
+        }
+        m_pages.push_back(texture);
+#if SDL_VERSION_ATLEAST(3, 4, 0)
+        if (page.indexed) {
+            SDL_Palette* pal = page.palette < m_first_palette ? base.m_palettes[page.palette]
+                                                              : m_palettes[page.palette - m_first_palette];
+            if (!SDL_SetTexturePalette(texture, pal)) {
+                release();
+                return annokit::core::make_error(annokit::core::ErrorCode::PlatformError,
+                                                 std::string("SDL_SetTexturePalette: ") + SDL_GetError());
+            }
+        }
+#endif
+        if (!SDL_UpdateTexture(texture, nullptr, page.pixels.data(),
+                               static_cast<int>(page.width * page.pixel_bytes()))) {
+            release();
+            return annokit::core::make_error(annokit::core::ErrorCode::PlatformError,
+                                             std::string("SDL_UpdateTexture: ") + SDL_GetError());
+        }
+        SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
+        if (m_first_page + m_pages.size() < atlas.pages().size()) {
+            return annokit::core::Ok{};
+        }
+    }
+    done = true;
     m_atlas = &atlas;
     return annokit::core::Ok{};
 }
@@ -151,6 +277,8 @@ bool SdlSpriteRenderer::draw_checker(const DrawCommand& c, std::int32_t height, 
         SDL_SetTextureScaleMode(m_checker_pattern, SDL_SCALEMODE_NEAREST);
         SDL_SetTextureScaleMode(m_checker, SDL_SCALEMODE_NEAREST);
         SDL_SetTextureBlendMode(m_checker, SDL_BLENDMODE_BLEND);
+        m_checker_width = w;
+        m_checker_height = h;
     }
     // The checker keeps the pattern only where the sprite is: dst = dst * source alpha.
     const SDL_BlendMode mask =

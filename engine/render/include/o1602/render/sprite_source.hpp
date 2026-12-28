@@ -5,6 +5,7 @@
 // (the SGFX of some editions lacks animals, carriers and soldiers). Mods will add sources for their own images.
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <vector>
 
@@ -24,6 +25,9 @@ public:
     /// Sprites with the same number are coloured alike (e.g. the units tinted for one banner): an
     /// atlas with indexed pages gives each group palettes of its own.
     [[nodiscard]] virtual std::uint32_t colour_group(std::uint32_t /*i*/) const { return 0; }
+    /// Optional work ahead of decoding all sprites (e.g. multi-tile winter pictures, so worker
+    /// threads do not wait for each other). Stops early once `cancel` is set.
+    virtual void prepare(const std::atomic<bool>* /*cancel*/ = nullptr) const {}
 };
 
 /// The sprites of a BSH sheet, coloured with a palette.

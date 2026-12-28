@@ -623,7 +623,17 @@ annokit::core::Result<std::unique_ptr<MapViewer>> MapViewer::create(const assets
         viewer->m_camera.center_on(render::TilePos{static_cast<std::uint32_t>(std::max(0.0, s.x())),
                                                    static_cast<std::uint32_t>(std::max(0.0, s.y()))});
     }
-    viewer->start_preloading();
+    if (viewer->in_menu()) {
+        // In the main menu, preload the season of lastgame.o1602 (if any) so "Continue" does not
+        // have to discard and rebuild the terrain sprites.
+        if (const auto hinted = viewer->peek_save_season(slot_file(save_folder(), kLastGameSlot))) {
+            viewer->start_preloading_for(hinted->first, hinted->second, true);
+        } else {
+            viewer->start_preloading();
+        }
+    } else {
+        viewer->start_preloading();
+    }
     // The menu draws no world: its sprites are made while the player chooses, and a quit from the
     // menu does not wait for them. A game that starts without the menu needs them now.
     if (!viewer->in_menu()) {
@@ -681,31 +691,36 @@ MapViewer::~MapViewer() {
     m_map_picture.reset();
     m_video.reset();
     m_hud.reset();
+    // Destroy staging incoming renderers first (they may borrow static palettes from m_graphics).
+    for (auto& g : m_incoming) {
+        g.reset();
+    }
     for (auto& g : m_graphics) {
         g.reset();
     }
-    for (auto& g : m_incoming) {
-        g.reset();
+    for (auto& r : m_static_renderers) {
+        r.reset();
+    }
+    for (auto& s : m_static_graphics) {
+        s.reset();
     }
     m_sound.reset();
 }
 
-void MapViewer::start_preloading() {
+render::GraphicsOptions MapViewer::make_graphics_options(render::Season season, bool fade) const {
     render::GraphicsOptions options;
     options.page_size = m_window->max_texture_size() >= 4096 ? 4096U : 2048U;
     options.indexed_pages = m_app_settings.display.indexed_textures && indexed_textures(m_window->sdl_renderer());
     options.derive_missing_sheets = m_options.derive_small_figures;
     options.dither = m_app_settings.display.classic_graphics;
-    m_preload_season = wanted_season();
-    m_preload_fade = season_shown_progress(m_preload_season) < 1.0F;
-    options.season = m_preload_season;
-    options.fade_season = m_preload_fade;
+    options.season = season;
+    options.fade_season = fade;
     options.dock_sprites = render::dock_sprites(m_buildings);
     options.mouth_sprites = render::mouth_sprites(m_buildings);
     if (m_app_settings.data_fixes && !m_options.original_data) {
         options.river_sprites = render::river_sprites(m_buildings);
     }
-    if (m_preload_season != render::Season::Summer || m_preload_fade) {
+    if (season != render::Season::Summer || fade) {
         options.sea_sprites = render::sea_sprites(m_buildings);
         options.nature_sprites = render::nature_sprites(m_buildings);
         options.ground_sprites = render::ground_sprites(m_buildings);
@@ -725,18 +740,60 @@ void MapViewer::start_preloading() {
         options.painted_light_sprites = render::painted_light_sprites(m_buildings);
         options.lit_buildings = render::lit_buildings(m_buildings);
     }
+    return options;
+}
+
+void MapViewer::start_preloading() {
+    const render::Season season = wanted_season();
+    start_preloading_for(season, season_shown_progress(season) < 1.0F, false);
+}
+
+void MapViewer::start_preloading_for(render::Season season, bool fade, bool hinted) {
+    m_preload_season = season;
+    m_preload_fade = fade;
+    m_preload_hinted = hinted;
+    render::GraphicsOptions options = make_graphics_options(season, fade);
+    // Reuse season-independent static pages for any zoom level whose static GPU textures are still
+    // live (either in m_graphics or parked in m_static_renderers).
+    const auto static_for = [&](std::size_t z) -> std::shared_ptr<const render::StaticWorldGraphics> {
+        const auto& base = m_static_graphics[z];
+        if (!base) {
+            return nullptr;
+        }
+        const std::size_t sp = base->atlas.static_page_count();
+        const std::size_t spal = base->atlas.static_palette_count();
+        const render::SdlSpriteRenderer* r =
+            m_graphics[z] ? m_graphics[z]->renderer.get() : m_static_renderers[z].get();
+        if (r != nullptr && r->page_count() >= sp && r->palette_count() >= spal) {
+            return base;
+        }
+        return nullptr;
+    };
+    std::array<std::shared_ptr<const render::StaticWorldGraphics>, 3> reuse_static{static_for(0), static_for(1),
+                                                                                   static_for(2)};
     // The thread works on its own copies: nothing it reads changes under it.
     m_preloader = std::make_unique<render::GraphicsPreloader>(
-        [game = m_game, palette = m_palette, banners = m_banners, figures = m_figures, options](
+        [game = m_game, palette = m_palette, banners = m_banners, figures = m_figures, options, reuse_static](
             render::Zoom zoom, const std::atomic<bool>& cancel) {
             render::GraphicsOptions own = options;
             own.cancel = &cancel;
+            own.reuse_static = reuse_static[static_cast<std::size_t>(zoom)];
             return render::prepare_world_graphics(game, palette, zoom, render::kWorldFigureSheets, own, &banners,
                                                   &figures);
         },
         true);
-    // All zoom levels, the one shown first: switching to another one then waits for nothing.
-    m_preloader->request(render::preload_order(m_camera.view().zoom));
+    // Queue zoom levels that do not already match `(season, fade)`, the one shown first.
+    std::vector<render::Zoom> needed;
+    for (const render::Zoom z : render::preload_order(m_camera.view().zoom)) {
+        const auto& shown = m_graphics[static_cast<std::size_t>(z)];
+        if (shown && shown->graphics.season == season && shown->graphics.season_fade.previous.empty() == !fade) {
+            continue;
+        }
+        needed.push_back(z);
+    }
+    if (!needed.empty()) {
+        m_preloader->request(needed);
+    }
 }
 
 annokit::core::Status MapViewer::ensure_graphics(render::Zoom zoom) {
@@ -814,6 +871,22 @@ float MapViewer::season_shown_progress(render::Season season) const {
     return m_app_settings.display.seasons && render::season_at(now) == season ? render::season_progress(now) : 1.0F;
 }
 
+std::optional<std::pair<render::Season, bool>> MapViewer::peek_save_season(const std::filesystem::path& path) const {
+    if (!m_app_settings.display.seasons || m_season_cheat || forced_season()) {
+        return std::nullopt;
+    }
+    const auto head = annokit::core::read_file_head(path, sim::kSaveInfoHead);
+    if (!head || !sim::is_open1602_save(head->bytes)) {
+        return std::nullopt;
+    }
+    const auto info = sim::save_info(head->bytes, head->size);
+    if (!info || !info->meta) {
+        return std::nullopt;
+    }
+    const std::uint64_t time_ms = info->meta->time_ms;
+    return std::pair{render::season_at(time_ms), render::season_progress(time_ms) < 1.0F};
+}
+
 namespace {
 
 /// The next page goes to the GPU, and its pixels go.
@@ -829,8 +902,11 @@ void MapViewer::adopt_preloaded_graphics() {
     // The map picture is drawn with the graphics as they are: a new season's wait until it is done, only levels not
     // there yet are taken over meanwhile.
     const bool may_swap = !m_map_picture;
+    if (!in_menu() && !m_pending_load) {
+        m_preload_hinted = false;
+    }
     if (const render::Season season = wanted_season();
-        may_swap && m_preloader &&
+        may_swap && m_preloader && !m_preload_hinted &&
         (season != m_preload_season || (season_shown_progress(season) < 1.0F) != m_preload_fade)) {
         // A new season (or the switch), or one that has wholly come: its colours are made in the background; the map
         // keeps the last ones until they are there, then they take their place (install_graphics).
@@ -842,22 +918,51 @@ void MapViewer::adopt_preloaded_graphics() {
             continue;
         }
         bool done = false;
-        if (auto status = upload_page(*incoming, done); !status) {
+        annokit::core::Status status = annokit::core::Ok{};
+        if (incoming->seasonal_only && m_graphics[z] && m_graphics[z]->renderer) {
+            status = incoming->level.renderer->upload_seasonal_step(incoming->level.graphics.atlas,
+                                                                    *m_graphics[z]->renderer, done);
+            incoming->level.graphics.atlas.drop_pixels(incoming->level.renderer->uploaded_pages());
+        } else {
+            status = upload_page(incoming->level, done);
+        }
+        if (!status) {
             std::fprintf(stderr, "error: %s\n", status.error().message.c_str());
             incoming.reset();  // the level keeps the colours it has
             continue;
         }
         if (done) {
-            std::fprintf(stderr, "%s: the season's colours in place (%zu page(s))\n",
-                         zoom_name(static_cast<render::Zoom>(z)), incoming->graphics.atlas.pages().size());
-            m_graphics[z] = std::exchange(incoming, std::nullopt);
-            m_graphics[z]->renderer->follow(m_graphics[z]->graphics.atlas);
+            if (incoming->seasonal_only && m_graphics[z] && m_graphics[z]->renderer) {
+                const std::size_t seasonal_pages =
+                    incoming->level.graphics.atlas.pages().size() - incoming->level.graphics.atlas.static_page_count();
+                std::fprintf(stderr, "%s: the season's colours in place (%zu seasonal page(s))\n",
+                             zoom_name(static_cast<render::Zoom>(z)), seasonal_pages);
+                auto renderer = std::move(m_graphics[z]->renderer);
+                renderer->adopt_seasonal(*incoming->level.renderer, incoming->level.graphics.atlas);
+                m_graphics[z]->graphics = std::move(incoming->level.graphics);
+                m_graphics[z]->hit_mask = std::move(incoming->level.hit_mask);
+                m_graphics[z]->renderer = std::move(renderer);
+                m_graphics[z]->renderer->follow(m_graphics[z]->graphics.atlas);
+                incoming.reset();
+            } else {
+                std::fprintf(stderr, "%s: the season's colours in place (%zu page(s))\n",
+                             zoom_name(static_cast<render::Zoom>(z)), incoming->level.graphics.atlas.pages().size());
+                if (incoming->level.graphics.static_base) {
+                    m_static_graphics[z] = incoming->level.graphics.static_base;
+                }
+                m_graphics[z].emplace(std::move(incoming->level));
+                incoming.reset();
+                m_graphics[z]->renderer->follow(m_graphics[z]->graphics.atlas);
+            }
         }
         break;  // one page or one swap a frame, whatever the zoom level
     }
-    // A season's level on its way comes first: two at once would take twice the memory.
+    // A season's level on its way comes first: two at once would take twice the memory. Also leave
+    // a speculative savegame preload inside m_preloader while a player-choice dialog is open over
+    // the old game, so it neither recolours the old map nor has to be rebuilt once chosen.
     const auto uploading = [this] {
-        return std::any_of(m_incoming.begin(), m_incoming.end(),
+        return (m_preload_hinted && !in_menu()) ||
+               std::any_of(m_incoming.begin(), m_incoming.end(),
                            [](const auto& incoming) { return incoming.has_value(); });
     };
     while (auto ready = uploading() ? std::nullopt : m_preloader->take_ready()) {
@@ -876,11 +981,21 @@ void MapViewer::adopt_preloaded_graphics() {
             continue;
         }
         if (shown) {
+            const std::size_t sp = prepared->graphics.atlas.static_page_count();
+            const std::size_t spal = prepared->graphics.atlas.static_palette_count();
+            const bool can_seasonal = prepared->reused_static && shown->renderer &&
+                                      shown->renderer->page_count() >= sp && shown->renderer->palette_count() >= spal;
+            if (prepared->reused_static && !can_seasonal) {
+                continue;  // static textures changed; ignore stale seasonal-only build
+            }
             // Another season's colours: uploaded a page a frame while the map still shows the last
             // ones, then they take their place (a whole level at once would stand the game still).
             auto& incoming = m_incoming[static_cast<std::size_t>(zoom)];
-            incoming.emplace(ZoomGraphics{std::move(prepared->graphics), nullptr, std::move(prepared->hit_mask)});
-            incoming->renderer = std::make_unique<render::SdlSpriteRenderer>(m_window->sdl_renderer());
+            incoming.emplace(
+                IncomingGraphics{ZoomGraphics{std::move(prepared->graphics),
+                                              std::make_unique<render::SdlSpriteRenderer>(m_window->sdl_renderer()),
+                                              std::move(prepared->hit_mask)},
+                                 can_seasonal});
             continue;
         }
         if (m_sound) {
@@ -893,24 +1008,54 @@ void MapViewer::adopt_preloaded_graphics() {
 }
 
 annokit::core::Status MapViewer::install_graphics(render::Zoom zoom, render::PreparedGraphics prepared) {
-    auto& slot = m_graphics[static_cast<std::size_t>(zoom)];
+    const auto z = static_cast<std::size_t>(zoom);
+    auto& slot = m_graphics[z];
     const std::uint32_t made_ms = prepared.ms;
     const std::uint64_t start = annokit::platform::real_ticks_ms();
-    slot.emplace(ZoomGraphics{std::move(prepared.graphics), nullptr, std::move(prepared.hit_mask)});
-    slot->renderer = std::make_unique<render::SdlSpriteRenderer>(m_window->sdl_renderer());
+    const std::size_t sp = prepared.graphics.atlas.static_page_count();
+    const std::size_t spal = prepared.graphics.atlas.static_palette_count();
+    std::unique_ptr<render::SdlSpriteRenderer> renderer;
+    const bool reused_static = prepared.reused_static;
+    if (reused_static) {
+        if (m_static_renderers[z] && m_static_renderers[z]->page_count() == sp &&
+            m_static_renderers[z]->palette_count() == spal) {
+            renderer = std::move(m_static_renderers[z]);
+        } else {
+            // Static GPU textures are gone: fall back cleanly to a full rebuild.
+            m_static_renderers[z].reset();
+            m_static_graphics[z].reset();
+            const render::GraphicsOptions full_opts =
+                make_graphics_options(prepared.graphics.season, !prepared.graphics.season_fade.previous.empty());
+            auto rebuilt = render::prepare_world_graphics(m_game, m_palette, zoom, render::kWorldFigureSheets,
+                                                          full_opts, &m_banners, &m_figures);
+            if (!rebuilt) {
+                return rebuilt.error();
+            }
+            return install_graphics(zoom, std::move(rebuilt).value());
+        }
+    } else {
+        m_static_renderers[z].reset();
+        renderer = std::make_unique<render::SdlSpriteRenderer>(m_window->sdl_renderer());
+    }
+    slot.emplace(ZoomGraphics{std::move(prepared.graphics), std::move(renderer), std::move(prepared.hit_mask)});
     for (bool done = false; !done;) {
         if (auto status = upload_page(*slot, done); !status) {
             slot.reset();
+            m_static_graphics[z].reset();
             return status;
         }
     }
+    if (slot->graphics.static_base) {
+        m_static_graphics[z] = slot->graphics.static_base;
+    }
     const auto& pages = slot->graphics.atlas.pages();
     const auto indexed = std::count_if(pages.begin(), pages.end(), [](const auto& page) { return page.indexed; });
+    const std::size_t uploaded = reused_static ? pages.size() - sp : pages.size();
     std::fprintf(stderr,
-                 "%s: %zu sprites in %zu page(s) of %u px, %td of them indexed, figure masks %zu KB, made in %u ms, "
-                 "upload %llu ms\n",
-                 zoom_name(zoom), slot->graphics.atlas.sprite_count(), pages.size(), slot->graphics.atlas.page_size(),
-                 indexed, slot->hit_mask.bytes() / 1024, made_ms,
+                 "%s: %zu sprites in %zu page(s) (%zu uploaded, %td indexed) of %u px, figure masks %zu KB, made in "
+                 "%u ms, upload %llu ms\n",
+                 zoom_name(zoom), slot->graphics.atlas.sprite_count(), pages.size(), uploaded, indexed,
+                 slot->graphics.atlas.page_size(), slot->hit_mask.bytes() / 1024, made_ms,
                  static_cast<unsigned long long>(annokit::platform::real_ticks_ms() - start));
     return annokit::core::Ok{};
 }
@@ -1061,6 +1206,19 @@ int MapViewer::run() {
             m_input->sync_text_input();
             if (m_hud && m_hud->menu_active()) {
                 apply_menu();  // no game runs behind the menu, but for a multiplayer game
+                if (!m_hud->menu_active()) {
+                    // Menu just closed for a game: ensure the current zoom's graphics before
+                    // render() so the first frame never flashes black.
+                    if (!m_session) {
+                        m_graphics_reloading = false;
+                    }
+                    if (!m_graphics_reloading) {
+                        if (auto status = ensure_graphics(m_camera.view().zoom); !status) {
+                            std::fprintf(stderr, "error: %s\n", status.error().message.c_str());
+                            return 1;
+                        }
+                    }
+                }
                 // Open1602: nor behind a spectator's score sheets, which follow the game (V3).
                 if (m_session || live_rating()) {
                     update(delta);
@@ -1088,6 +1246,14 @@ int MapViewer::run() {
                     update_template_window();
                     m_hud->set_moving_in_build_menu(m_state->simulation.rules().moving != sim::Moving::Off);
                     apply_options();
+                }
+                // An in-game load or season toggle via apply_options() may have dropped seasonal
+                // pages; restore the active zoom before render() so no black frame flashes.
+                if (!m_graphics_reloading && !m_graphics[static_cast<std::size_t>(m_camera.view().zoom)]) {
+                    if (auto status = ensure_graphics(m_camera.view().zoom); !status) {
+                        std::fprintf(stderr, "error: %s\n", status.error().message.c_str());
+                        return 1;
+                    }
                 }
                 update(delta);
                 if (!m_editor) {
@@ -3067,9 +3233,9 @@ void MapViewer::apply_display(const DisplaySettings& display) {
     if (m_sound) {
         m_sound->set_offscreen_orders(display.offscreen_orders);
     }
-    if (display.classic_graphics != before.classic_graphics || display.day_night != before.day_night) {
-        // The dithered sheets and the lit windows are only in the atlas while they are used.
-        start_preloading();
+    if (display.classic_graphics != before.classic_graphics || display.day_night != before.day_night ||
+        display.indexed_textures != before.indexed_textures) {
+        // The dithered sheets, lit windows and texture format are baked into the static pages.
         reload_graphics();
     } else if (display.seasons != before.seasons) {
         drop_other_seasons();
@@ -3148,11 +3314,17 @@ void MapViewer::recreate_renderer() {
     std::fprintf(stderr, "the render device was lost: the renderer is made again\n");
     // Every texture goes before the old renderer does; the world's sprites with their renderers.
     give_up_map_picture();
+    for (auto& g : m_incoming) {
+        g.reset();
+    }
     for (auto& g : m_graphics) {
         g.reset();
     }
-    for (auto& g : m_incoming) {
-        g.reset();
+    for (auto& r : m_static_renderers) {
+        r.reset();
+    }
+    for (auto& s : m_static_graphics) {
+        s.reset();
     }
     if (m_hud) {
         m_hud->release_textures();
@@ -3180,29 +3352,87 @@ void MapViewer::recreate_renderer() {
 }
 
 void MapViewer::reload_graphics() {
-    // The world's sprites keep no pixels after the upload (drop_pixels): they are loaded again in
-    // the background, the one shown first; until it is there the map stays black (FB-11).
+    // The world's sprites keep no pixels after the upload (drop_pixels): drop all GPU textures and
+    // static caches and start a fresh full background preload, the shown level first (FB-11).
     give_up_map_picture();
-    for (auto& g : m_graphics) {
-        g.reset();
-    }
     for (auto& g : m_incoming) {
         g.reset();
     }
-    m_preloader->request(render::preload_order(m_camera.view().zoom));
+    for (auto& g : m_graphics) {
+        g.reset();
+    }
+    for (auto& r : m_static_renderers) {
+        r.reset();
+    }
+    for (auto& s : m_static_graphics) {
+        s.reset();
+    }
+    start_preloading();
     m_graphics_reloading = true;
 }
 
 void MapViewer::drop_other_seasons() {
+    m_preload_hinted = false;
     const render::Season season = wanted_season();
     const bool fade = season_shown_progress(season) < 1.0F;
-    const auto other = [&](const std::optional<ZoomGraphics>& level) {
-        return level && (level->graphics.season != season || level->graphics.season_fade.previous.empty() == fade);
+    // A fade=1 atlas renders pixel-identically once progress >= 1.0F (season_fade_commands is a
+    // no-op and flower_step matches), so only a mismatched season or missing fade pages require
+    // dropping a slot immediately.
+    const auto mismatched = [&](const std::optional<ZoomGraphics>& level) {
+        return level && (level->graphics.season != season || (fade && level->graphics.season_fade.previous.empty()));
     };
-    if (std::any_of(m_graphics.begin(), m_graphics.end(), other) ||
-        std::any_of(m_incoming.begin(), m_incoming.end(), other)) {
-        start_preloading();
-        reload_graphics();
+    const auto mismatched_incoming = [&](const std::optional<IncomingGraphics>& inc) {
+        return inc &&
+               (inc->level.graphics.season != season || (fade && inc->level.graphics.season_fade.previous.empty()));
+    };
+    bool dropped_any = false;
+    for (std::size_t z = 0; z < m_incoming.size(); ++z) {
+        if (mismatched_incoming(m_incoming[z])) {
+            m_incoming[z].reset();
+            dropped_any = true;
+        }
+    }
+    for (std::size_t z = 0; z < m_graphics.size(); ++z) {
+        if (!mismatched(m_graphics[z])) {
+            continue;
+        }
+        if (m_map_picture) {
+            give_up_map_picture();
+        }
+        // Destroy any staging incoming renderer for this slot before touching m_graphics[z].
+        m_incoming[z].reset();
+        // Keep the static GPU pages alive in m_static_renderers[z] so the new season only rebuilds
+        // and uploads seasonal terrain pages.
+        auto& level = *m_graphics[z];
+        const std::size_t sp = level.graphics.atlas.static_page_count();
+        const std::size_t spal = level.graphics.atlas.static_palette_count();
+        if (level.renderer && level.graphics.static_base && level.renderer->page_count() >= sp &&
+            level.renderer->palette_count() >= spal) {
+            level.renderer->drop_seasonal(sp, spal);
+            m_static_renderers[z] = std::move(level.renderer);
+            m_static_graphics[z] = level.graphics.static_base;
+        }
+        m_graphics[z].reset();
+        dropped_any = true;
+    }
+    // Restart the preloader if it is targeting a different season or missing fade pages (also when
+    // m_graphics is empty). If load_game() already preloaded the right season while reading the
+    // save, keep that preloader alive and only ensure missing zoom levels are queued.
+    const bool preloader_mismatch = !m_preloader || m_preload_season != season || (fade && !m_preload_fade);
+    if (preloader_mismatch) {
+        start_preloading_for(season, fade, false);
+    } else if (dropped_any) {
+        std::vector<render::Zoom> missing;
+        for (const render::Zoom z : render::preload_order(m_camera.view().zoom)) {
+            if (!m_graphics[static_cast<std::size_t>(z)]) {
+                missing.push_back(z);
+            }
+        }
+        if (!missing.empty()) {
+            m_preloader->request(missing);
+        }
+    }
+    if (dropped_any) {
         m_graphics_reloading = m_session != nullptr;  // alone the game waits; others must not wait for this computer
     }
 }
@@ -4145,9 +4375,28 @@ annokit::core::Status MapViewer::load_game(const std::filesystem::path& path, co
     if (m_sound) {
         m_sound->prefill();  // the frames stand still while the game loads
     }
+    // Peek the save's season from its header (< 0.2 ms) so background graphics preparation overlaps
+    // reading and decompressing the savegame, without disturbing m_graphics until adopt_state().
+    bool hinted_for_load = false;
+    if (!new_start) {
+        if (const auto target = peek_save_season(path)) {
+            const bool need_restart =
+                !m_preloader || m_preload_season != target->first || (target->second && !m_preload_fade);
+            const auto cur_zoom = static_cast<std::size_t>(m_camera.view().zoom);
+            const bool cur_ready = m_graphics[cur_zoom] && m_graphics[cur_zoom]->graphics.season == target->first &&
+                                   (!target->second || !m_graphics[cur_zoom]->graphics.season_fade.previous.empty());
+            if (need_restart && !cur_ready) {
+                start_preloading_for(target->first, target->second, true);
+                hinted_for_load = true;
+            }
+        }
+    }
     std::size_t warnings = 0;
     auto loaded = read_world(path, &warnings, new_start ? std::optional<std::uint64_t>(start_seed()) : std::nullopt);
     if (!loaded) {
+        if (hinted_for_load) {
+            m_preload_hinted = false;
+        }
         return loaded.error();
     }
     sim::World* world = &loaded->world;
@@ -4179,6 +4428,9 @@ annokit::core::Status MapViewer::load_game(const std::filesystem::path& path, co
         return annokit::core::Ok{};
     }
     if (auto replaced = replace_world(std::move(loaded->world), path, rules, std::move(loaded->mods)); !replaced) {
+        if (hinted_for_load) {
+            m_preload_hinted = false;
+        }
         return replaced;
     }
     report_load_problems(warnings);
@@ -4358,7 +4610,6 @@ void MapViewer::show_mods(const ModRules& before, bool again) {
         if (m_hud) {
             m_hud->forget_package_icons();  // a farm's button shows its field as the map does
         }
-        start_preloading();
         reload_graphics();
     }
 }

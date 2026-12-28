@@ -795,3 +795,10 @@ TEST_CASE("windows: a building with few windows lights a larger share of them, t
     CHECK(few_lit > many_lit + 20);
     CHECK(few_lit < many_lit + 60);
 }
+
+TEST_CASE("windows: constructor honours cancellation") {
+    const House house;
+    const std::atomic<bool> cancel{true};
+    const render::WindowLightSource lights(house, {{1, 1}}, {}, render::WindowRules{}, nullptr, 1, {}, {}, &cancel);
+    CHECK(lights.count() == 0);
+}

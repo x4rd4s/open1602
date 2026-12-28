@@ -9,6 +9,8 @@
 // (season_fade.hpp).
 #pragma once
 
+#include <array>
+#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
@@ -144,18 +146,32 @@ public:
     SeasonSource(const SpriteSource& source, Season season, std::vector<bool> nature,
                  const std::vector<bool>& ground = {}, std::vector<bool> forest = {}, std::uint32_t zoom = 0,
                  std::vector<bool> bare = {}, std::vector<bool> walls = {}, std::vector<std::uint8_t> tones = {},
-                 std::vector<BuildingPicture> pictures = {});
+                 std::vector<BuildingPicture> pictures = {}, std::span<const assets::Rgba> palette = {});
     [[nodiscard]] std::uint32_t count() const override { return m_source.count(); }
     void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override {
         m_source.size(i, width, height);
     }
+    void prepare(const std::atomic<bool>* cancel = nullptr) const override;
     bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override;
+
+    struct ColourEntry {
+        std::uint32_t key = 0xFFFFFFFFU;
+        assets::Rgba seasonal{};
+        assets::Rgba cold{};
+        assets::Rgba snowy{};
+        float meadow_w = 0.0F;
+        float green_w = 0.0F;
+        float value = 0.0F;
+        std::uint8_t flags = 0;  ///< 1 grass, 2 dark grass, 4 sandy, 8 red tiles
+    };
 
 private:
     void colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba) const;
     /// The sprites of picture `p` with their grass and snow, in its order (empty: not decoded).
     [[nodiscard]] std::vector<std::vector<std::uint8_t>> snow_picture(std::size_t p) const;
     void colour_forest(std::uint32_t i, std::vector<std::uint8_t>& rgba) const;
+    [[nodiscard]] const ColourEntry* find_colour(std::uint32_t key) const noexcept;
+    [[nodiscard]] std::uint8_t grass_kind(std::uint32_t key) const noexcept;
     static std::uint32_t rgb_key(assets::Rgba c) noexcept;
 
     const SpriteSource& m_source;
@@ -166,12 +182,16 @@ private:
     std::vector<bool> m_ground;
     std::vector<bool> m_bare;
     std::vector<bool> m_walls;
-    std::vector<std::uint8_t> m_tones;        ///< autumn_tree_tones
-    std::vector<std::uint32_t> m_grass;       ///< the ground's grass colours (rgb_key), sorted
-    std::vector<std::uint32_t> m_dark_grass;  ///< its dark greens (rgb_key), sorted
-    std::vector<BuildingPicture> m_pictures;  ///< those that take snow
-    std::vector<std::int32_t> m_picture_of;   ///< per sprite: its picture, -1 none
-    // The sprites of a picture are made together: the others wait in m_made for their turn.
+    std::vector<std::uint8_t> m_tones;                ///< autumn_tree_tones
+    std::vector<std::uint32_t> m_grass;               ///< the ground's grass colours (rgb_key), sorted
+    std::vector<std::uint32_t> m_dark_grass;          ///< its dark greens (rgb_key), sorted
+    std::array<std::uint32_t, 1024> m_grass_table{};  ///< open hash: key << 2 | kind (1 grass, 2 dark), 0xFFFFFFFF free
+    std::vector<ColourEntry> m_colours;               ///< 1024-slot open hash for palette colours (empty if no palette)
+    std::vector<BuildingPicture> m_pictures;          ///< those that take snow
+    std::vector<std::int32_t> m_picture_of;           ///< per sprite: its picture, -1 none
+    // Pre-made multi-tile pictures (prepare()) so atlas workers do not wait on each other.
+    mutable std::vector<std::vector<std::uint8_t>> m_premade;
+    // On-demand fallback when pixels() is called without prepare().
     mutable std::mutex m_mutex;
     mutable std::condition_variable m_picture_done;
     mutable std::vector<std::uint8_t> m_making;  ///< per picture: being made by a thread
@@ -202,6 +222,7 @@ public:
         return static_cast<std::uint32_t>(m_docks.size()) * kDockVariants;
     }
     void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override;
+    void prepare(const std::atomic<bool>* cancel = nullptr) const override;
     bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override;
     /// The table with the pictures counted from this source's first at `base`.
     [[nodiscard]] DockSnowTable table(std::uint32_t base) const;
@@ -210,6 +231,9 @@ private:
     const SpriteSource& m_winter;
     std::uint32_t m_zoom;
     std::vector<std::uint32_t> m_docks;
+    mutable std::mutex m_cache_mutex;
+    mutable std::vector<std::vector<std::uint8_t>> m_cached;  ///< decoded base winter dock sprite per m_docks entry
+    mutable std::vector<std::uint8_t> m_cache_state;          ///< 0 uncached, 1 ok, 2 failed
 };
 
 /// The docks of the map's commands drawn in the picture of their place (DockSnowTable).
@@ -221,7 +245,7 @@ void dock_snow_commands(std::span<DrawCommand> map, const DockSnowTable& table);
 class SouthWinterSource final : public SpriteSource {
 public:
     /// `summer`: the terrain in summer's colours; `nature` as for SeasonSource.
-    SouthWinterSource(const SpriteSource& summer, std::vector<bool> nature);
+    SouthWinterSource(const SpriteSource& summer, std::vector<bool> nature, std::span<const assets::Rgba> palette = {});
     [[nodiscard]] std::uint32_t count() const override { return m_summer.count(); }
     void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override {
         m_summer.size(i, width, height);
@@ -229,15 +253,21 @@ public:
     bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override;
 
 private:
+    struct ColdEntry {
+        std::uint32_t key = 0xFFFFFFFFU;
+        assets::Rgba cold{};
+    };
     const SpriteSource& m_summer;
     std::vector<bool> m_nature;
+    std::vector<ColdEntry> m_cold;  ///< 1024-slot open hash for palette colours
 };
 
 /// The sprites of `source` that differ from those of `other`, of the `candidates` (one flag per
 /// sprite); the others are empty.
 class ChangedSource final : public SpriteSource {
 public:
-    ChangedSource(const SpriteSource& source, const SpriteSource& other, const std::vector<bool>& candidates);
+    ChangedSource(const SpriteSource& source, const SpriteSource& other, const std::vector<bool>& candidates,
+                  const std::atomic<bool>* cancel = nullptr);
     [[nodiscard]] std::uint32_t count() const override { return m_source.count(); }
     void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override;
     bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override { return m_source.pixels(i, rgba); }

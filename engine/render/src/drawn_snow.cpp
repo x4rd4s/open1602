@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "o1602/render/drawn_snow.hpp"
 
+#include <cmath>
 #include <tuple>
 
 #include "o1602/assets/game_data.hpp"
@@ -721,6 +722,28 @@ Spot drift_at(float x, float y) noexcept {
     return {2.0F * spread(waves(7.0F, 11)) - 1.0F, spread(waves(8.0F, 21))};
 }
 
+/// Squared distance from (x, y) to the segment a .. b.
+float segment_dist_sq(Spot a, Spot b, float x, float y) noexcept {
+    const float dx = b.x - a.x;
+    const float dy = b.y - a.y;
+    const float len_sq = dx * dx + dy * dy;
+    float t = len_sq > 0.0F ? ((x - a.x) * dx + (y - a.y) * dy) / len_sq : 0.0F;
+    t = std::clamp(t, 0.0F, 1.0F);
+    const float px = a.x + t * dx - x;
+    const float py = a.y + t * dy - y;
+    return px * px + py * py;
+}
+
+/// True if every point within `radius` of (x, y) lies on the same side of every edge of `outline`.
+bool far_from_edges(std::span<const Spot> outline, float x, float y, float radius_sq) noexcept {
+    for (std::size_t i = 0, j = outline.size() - 1; i < outline.size(); j = i++) {
+        if (segment_dist_sq(outline[i], outline[j], x, y) <= radius_sq) {
+            return false;
+        }
+    }
+    return true;
+}
+
 }  // namespace
 
 std::span<const SnowShape> drawn_snow(std::uint32_t building, std::uint32_t rotation) noexcept {
@@ -729,10 +752,16 @@ std::span<const SnowShape> drawn_snow(std::uint32_t building, std::uint32_t rota
 }
 
 std::vector<float> snow_cover(std::span<const SnowShape> shapes, SnowShape::Kind kind, std::int32_t left,
-                              std::int32_t top, std::uint32_t width, std::uint32_t height, std::uint32_t zoom) {
+                              std::int32_t top, std::uint32_t width, std::uint32_t height, std::uint32_t zoom,
+                              std::span<const std::uint8_t> rgba) {
     constexpr std::uint32_t kSamples = 4;  // per pixel in each direction
     const auto pixel = static_cast<float>(1U << std::min(zoom, 2U));
-    std::vector<float> cover(std::size_t{width} * height, 0.0F);
+    const std::size_t n = std::size_t{width} * height;
+    const bool has_alpha = rgba.size() >= n * 4;
+    // Distance from a pixel's centre to its farthest sample (0.375 * pixel in x and y, plus margin).
+    const float half_diag = 0.55F * pixel;
+    const float half_diag_sq = half_diag * half_diag;
+    std::vector<float> cover(n, 0.0F);
     // The points of a pixel. A tile's lowest row is one pixel short in every zoom level, so the
     // smaller pictures stand a little higher.
     const auto point_x = [&](float x) { return (x + static_cast<float>(left)) * pixel; };
@@ -750,32 +779,61 @@ std::vector<float> snow_cover(std::span<const SnowShape> shapes, SnowShape::Kind
             to = {std::max(to.x, p.x), std::max(to.y, p.y)};
         }
         const Spot melt = melted(shape, to.y - from.y);
+        const bool melts = melt.x != 0.0F || melt.y != 0.0F;
+        // Max shift from the pixel centre for a melting shape (1.4 * |melt| + half_diag).
+        const float max_melt = melts ? (std::hypot(1.4F * melt.x, 1.4F * melt.y) + half_diag) : half_diag;
+        const float max_melt_sq = max_melt * max_melt;
         for (std::uint32_t y = 0; y < height; ++y) {
             if (point_y(static_cast<float>(y) + 1.0F) < from.y || point_y(static_cast<float>(y)) > to.y) {
                 continue;
             }
+            const std::size_t row = std::size_t{y} * width;
             for (std::uint32_t x = 0; x < width; ++x) {
+                if (has_alpha && rgba[(row + x) * 4 + 3] == 0) {
+                    continue;
+                }
                 if (point_x(static_cast<float>(x) + 1.0F) < from.x || point_x(static_cast<float>(x)) > to.x) {
                     continue;
                 }
-                const Spot drift =
-                    drift_at(point_x(static_cast<float>(x) + 0.5F), point_y(static_cast<float>(y) + 0.5F));
-                std::uint32_t hits = 0;
-                for (std::uint32_t s = 0; s < kSamples * kSamples; ++s) {
-                    const auto at = [](std::uint32_t i, std::uint32_t k) {
-                        return static_cast<float>(i) + (static_cast<float>(k) + 0.5F) / static_cast<float>(kSamples);
-                    };
-                    const float px = point_x(at(x, s % kSamples));
-                    const float py = point_y(at(y, s / kSamples));
-                    // Each sample melts a little further than the last one: a soft edge.
-                    const float far = 0.6F + 0.8F * static_cast<float>(s * 7 % 16) / 15.0F;
-                    hits += inside(outline, px, py) &&
-                                    inside(outline, px + drift.x * melt.x * far, py + drift.y * melt.y * far)
-                                ? 1U
-                                : 0U;
+                const float cx = point_x(static_cast<float>(x) + 0.5F);
+                const float cy = point_y(static_cast<float>(y) + 0.5F);
+                const bool center_in = inside(outline, cx, cy);
+                float here = 0.0F;
+                if (!center_in && far_from_edges(outline, cx, cy, half_diag_sq)) {
+                    continue;  // all 16 samples lie strictly outside `outline`
                 }
-                const float here = static_cast<float>(hits) / static_cast<float>(kSamples * kSamples);
-                float& c = cover[std::size_t{y} * width + x];
+                if (center_in && far_from_edges(outline, cx, cy, max_melt_sq)) {
+                    here = 1.0F;  // all 16 samples (and melted offsets) lie strictly inside `outline`
+                } else if (!melts) {
+                    std::uint32_t hits = 0;
+                    for (std::uint32_t s = 0; s < kSamples * kSamples; ++s) {
+                        const auto at = [](std::uint32_t i, std::uint32_t k) {
+                            return static_cast<float>(i) +
+                                   (static_cast<float>(k) + 0.5F) / static_cast<float>(kSamples);
+                        };
+                        hits += inside(outline, point_x(at(x, s % kSamples)), point_y(at(y, s / kSamples))) ? 1U : 0U;
+                    }
+                    here = static_cast<float>(hits) / static_cast<float>(kSamples * kSamples);
+                } else {
+                    const Spot drift = drift_at(cx, cy);
+                    std::uint32_t hits = 0;
+                    for (std::uint32_t s = 0; s < kSamples * kSamples; ++s) {
+                        const auto at = [](std::uint32_t i, std::uint32_t k) {
+                            return static_cast<float>(i) +
+                                   (static_cast<float>(k) + 0.5F) / static_cast<float>(kSamples);
+                        };
+                        const float px = point_x(at(x, s % kSamples));
+                        const float py = point_y(at(y, s / kSamples));
+                        // Each sample melts a little further than the last one: a soft edge.
+                        const float far = 0.6F + 0.8F * static_cast<float>(s * 7 % 16) / 15.0F;
+                        hits += inside(outline, px, py) &&
+                                        inside(outline, px + drift.x * melt.x * far, py + drift.y * melt.y * far)
+                                    ? 1U
+                                    : 0U;
+                    }
+                    here = static_cast<float>(hits) / static_cast<float>(kSamples * kSamples);
+                }
+                float& c = cover[row + x];
                 if (bare) {
                     c = here >= 0.5F ? -1.0F : c;
                 } else if (here > 0.0F) {
