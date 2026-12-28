@@ -352,8 +352,9 @@ private:
                                                        : "farm.no_room");
         }
         const std::string number = std::to_string(m_work->count);
-        text += m_work->trees ? ui::tr(m_work->count == 1 ? "farm.tree" : "farm.trees", {number})
-                              : ui::tr(m_work->count == 1 ? "farm.field" : "farm.fields", {number});
+        text += m_work->fells   ? ui::tr(m_work->count == 1 ? "farm.tile" : "farm.tiles", {number})
+                : m_work->trees ? ui::tr(m_work->count == 1 ? "farm.tree" : "farm.trees", {number})
+                                : ui::tr(m_work->count == 1 ? "farm.field" : "farm.fields", {number});
         return m_work->fells ? text : text + ", " + ui::tr("build.cost", {std::to_string(m_work->cost)});
     }
 

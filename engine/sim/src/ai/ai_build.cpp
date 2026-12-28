@@ -514,7 +514,7 @@ void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int
 
 std::int32_t Engine::clear_pasture(AiPlayer& p, std::int32_t x, std::int32_t y, const std::vector<WoodReach>& woods,
                                    std::int32_t& fell, std::int32_t& felled) {
-    // What the key "Plant all farm fields" at the pasture does (pasture_clearing): every tree of
+    // What the key "Plant all farm fields" at the pasture does (pasture_clearing) to trees: every one of
     // its catchment, young ones too, nearest first, demolished as a click of the player's would,
     // so the ground comes back as after any felling. Trees in reach of the city's own woodcutters
     // stay, as fill_fields leaves them, but for the `fell` the pasture lacks.
@@ -522,8 +522,9 @@ std::int32_t Engine::clear_pasture(AiPlayer& p, std::int32_t x, std::int32_t y, 
     const std::vector<TilePos> trees = pasture_clearing(m_world, m_buildings, p.player, p.island, TilePos{x, y});
     std::int32_t cleared = 0;
     for (const TilePos& at : trees) {
-        if (tile(p.island, at.x, at.y).city != p.city) {
-            continue;
+        const Tile tl = tile(p.island, at.x, at.y);
+        if (tl.city != p.city || tl.kind == kind::kRuin) {
+            continue;  // fill_fields lays grass over the ruins
         }
         if (in_wood_reach(woods, at.x, at.y)) {
             if (fell <= 0) {

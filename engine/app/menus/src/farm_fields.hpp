@@ -15,7 +15,7 @@
 namespace o1602::app {
 
 /// The orders for the building at (x, y) of `island`: a farm's, plantation's or forester's field on
-/// the open ground it reaches, a pasture's trees taken down. Empty for any other building, one that
+/// the open ground it reaches, a pasture's trees and ruins taken down. Empty for any other building, one that
 /// is not `player`'s and where nothing is left to do.
 [[nodiscard]] std::vector<sim::Command> farm_orders(const sim::World& world, const assets::BuildingTable& buildings,
                                                     sim::PlayerId player, std::uint16_t island, std::int32_t x,
@@ -25,8 +25,8 @@ namespace o1602::app {
 struct FarmWork {
     std::uint32_t sprite = 0;    ///< the ripe field, a tree for a forester or a pasture (STADTFLD or a package's)
     bool trees = false;          ///< trees instead of fields
-    bool fells = false;          ///< a pasture: the trees are taken down, not planted
-    std::size_t count = 0;       ///< fields or trees, as far as the gold goes
+    bool fells = false;          ///< a pasture: trees and ruins are taken down, nothing is planted
+    std::size_t count = 0;       ///< fields or trees, as far as the gold goes; tiles for a pasture
     std::int64_t cost = 0;       ///< what they cost
     bool short_of_gold = false;  ///< there is room, but no gold for a single one
 };
