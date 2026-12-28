@@ -353,6 +353,14 @@ TEST_CASE("game content: only paths inside a package are written") {
     CHECK(!assets::safe_package_path("gfx\\x"));
     CHECK(!assets::safe_package_path("C:x"));
     CHECK(!assets::safe_package_path("a\nb"));
+    // What Windows cannot name: devices, whatever the extension, and dots or blanks at the end.
+    for (const char* path :
+         {"con", "gfx/NUL.png", "aux/tower.png", "Com1.toml", "lpt9", "prn .txt", "gfx./x", "x.", "x "}) {
+        CHECK(!assets::safe_package_path(path));
+    }
+    for (const char* path : {"console.txt", "com10.txt", "comb.txt", "gfx/a b.png", ".hidden"}) {
+        CHECK(assets::safe_package_path(path));
+    }
     CHECK(!assets::safe_package_path(std::string(assets::kMaxPackagePathLength + 1, 'a')));
 }
 
@@ -384,6 +392,14 @@ TEST_CASE("game content: a received package is kept in the cache only with the p
     CHECK(!assets::store_package(cache.root, beacon, outside).ok());
     CHECK(!std::filesystem::exists(cache.root / "escape.txt"));
     CHECK(!assets::store_package(cache.root, {"..", "", beacon.hash}, *files).ok());
+    CHECK(!assets::store_package(cache.root, {"con", "", beacon.hash}, *files).ok());
+    // Two files that are one where capital letters do not count.
+    std::vector<assets::PackageFile> twice = *files;
+    twice.push_back(twice[0]);
+    twice.back().path = "GFX/Tower.txt";
+    const auto refused = assets::store_package(cache.root, beacon, twice);
+    REQUIRE(!refused.ok());
+    CHECK(refused.error().message == "beacon: two files named gfx/tower.txt");
 
     std::vector<std::string> warnings;
     auto cached = assets::cached_packages(cache.root, warnings);

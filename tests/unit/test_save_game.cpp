@@ -288,6 +288,12 @@ TEST_CASE("save game: the content packages a game uses come back in their order 
     REQUIRE(loaded.ok());
     REQUIRE(loaded->packages().has_value());
     CHECK(*loaded->packages() == packages);
+    // Named also by a game whose packages this computer lacks; nothing by one without a list or a
+    // damaged one.
+    CHECK(sim::saved_packages(*bytes) == packages);
+    CHECK(!sim::saved_packages(*without).has_value());
+    bytes->back() ^= 0xFF;
+    CHECK(!sim::saved_packages(*bytes).has_value());
 }
 
 TEST_CASE("save game: fight counters beyond 65 535 come back whole, smaller ones keep SCOR 1 (LC-9)") {

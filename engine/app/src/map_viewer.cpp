@@ -242,6 +242,44 @@ ModRules logged_mod_rules(std::span<const assets::ModPackage> packages, assets::
     return rules;
 }
 
+/// The game's tables, read anew, with what `packages` add.
+annokit::core::Result<ModContent> load_mod_content(const assets::GameDirectory& game, bool data_fixes,
+                                                   std::span<const assets::ModPackage> packages) {
+    auto buildings = assets::BuildingTable::load(game);
+    if (!buildings) {
+        return buildings.error();
+    }
+    auto figures = assets::FigureTable::load(game);
+    if (!figures) {
+        return figures.error();
+    }
+    if (data_fixes) {
+        std::vector<std::string_view> fixed = assets::fixes::fix_buildings(*buildings);
+        for (const std::string_view id : assets::fixes::fix_figures(*figures)) {
+            fixed.push_back(id);
+        }
+        for (const std::string_view id : fixed) {
+            std::fprintf(stderr, "data fix %.*s\n", static_cast<int>(id.size()), id.data());
+        }
+    }
+    ModRules rules = logged_mod_rules(packages, *buildings, *figures);
+    return ModContent{assets::content_of(packages), std::move(buildings).value(), std::move(figures).value(),
+                      std::move(rules)};
+}
+
+/// `world` gets what `mods` give a game that does not bring its own.
+void give_content(sim::World& world, const ModContent& mods) {
+    world.set_factions(mods.rules.factions);
+    world.replace_factions(mods.rules.faction_replacements);
+    world.set_balance(mods.rules.balance);
+    world.set_packages(mods.packages);
+    world.set_own_buildings(mods.rules.own);
+    world.set_own_figures(mods.rules.own_figures);
+    world.set_goods(mods.rules.goods);
+    world.set_resident_classes(mods.rules.classes);
+    world.set_infra_levels(mods.rules.levels);
+}
+
 std::vector<sim::PackageLandscape> logged_landscapes(std::span<const assets::ModPackage> packages) {
     std::vector<std::string> problems;
     std::vector<sim::PackageLandscape> presets = load_package_landscapes(packages, problems);
@@ -261,14 +299,6 @@ std::vector<sim::PackageIsland> logged_islands(std::span<const assets::ModPackag
 
 annokit::core::Result<std::unique_ptr<MapViewer>> MapViewer::create(const assets::GameDirectory& game,
                                                                     const ViewerOptions& options) {
-    auto buildings = assets::BuildingTable::load(game);
-    if (!buildings) {
-        return buildings.error();
-    }
-    auto figures = assets::FigureTable::load(game);
-    if (!figures) {
-        return figures.error();
-    }
     // settings.cfg as it was left: how the window opens (the rest is read with load_options()) and
     // whether the original's data is corrected, before anything draws from the tables.
     AppSettings remembered;
@@ -283,15 +313,6 @@ annokit::core::Result<std::unique_ptr<MapViewer>> MapViewer::create(const assets
         player_id = new_player_id();
         remember_player_id(player_id);
     }
-    if (data_fixes) {
-        std::vector<std::string_view> fixed = assets::fixes::fix_buildings(*buildings);
-        for (const std::string_view id : assets::fixes::fix_figures(*figures)) {
-            fixed.push_back(id);
-        }
-        for (const std::string_view id : fixed) {
-            std::fprintf(stderr, "data fix %.*s\n", static_cast<int>(id.size()), id.data());
-        }
-    }
     std::vector<std::string> warnings;
     std::vector<std::string> world_notes;  // of a world made now: in the log, no load problem
     std::vector<assets::ModPackage> packages;
@@ -305,35 +326,25 @@ annokit::core::Result<std::unique_ptr<MapViewer>> MapViewer::create(const assets
             std::fprintf(stderr, "mods: package %s\n", assets::package_label(p.content()).c_str());
         }
     }
-    ModRules rules = logged_mod_rules(packages, *buildings, *figures);
+    auto mods = load_mod_content(game, data_fixes, packages);
+    if (!mods) {
+        return mods.error();
+    }
     annokit::core::Result<sim::World> world = annokit::core::make_error(annokit::core::ErrorCode::NotFound, "no game");
     const bool joining = options.multiplayer && options.multiplayer->role == ViewerOptions::Multiplayer::Role::Join;
     if (options.menu || joining) {
         world = sim::World(500, 350);  // the sea behind the menu until a game is chosen or comes from the host
-        world->set_packages(assets::content_of(packages));
-        world->set_own_buildings(rules.own);
-        world->set_own_figures(rules.own_figures);
-        world->set_goods(rules.goods);
-        world->set_resident_classes(rules.classes);
-        world->set_infra_levels(rules.levels);
+        give_content(*world, *mods);
     } else if (options.new_game) {
         auto texts = assets::TextTable::load(game);
         if (!texts) {
             return texts.error();
         }
         sim::NewGameOptions start = *options.new_game;
-        start.world.climates = rules.balance.climates;
-        world = sim::start_new_game(game, *buildings, *texts, start, &world_notes);
+        start.world.climates = mods->rules.balance.climates;
+        world = sim::start_new_game(game, mods->buildings, *texts, start, &world_notes);
         if (world) {
-            world->set_factions(rules.factions);
-            world->replace_factions(rules.faction_replacements);
-            world->set_balance(rules.balance);
-            world->set_packages(assets::content_of(packages));
-            world->set_own_buildings(rules.own);
-            world->set_own_figures(rules.own_figures);
-            world->set_goods(rules.goods);
-            world->set_resident_classes(rules.classes);
-            world->set_infra_levels(rules.levels);
+            give_content(*world, *mods);
         }
     } else {
         auto bytes = annokit::core::read_file(options.scenario);
@@ -341,27 +352,25 @@ annokit::core::Result<std::unique_ptr<MapViewer>> MapViewer::create(const assets
             return bytes.error();
         }
         if (sim::is_open1602_save(*bytes)) {
-            world = sim::read_game(*bytes, *buildings, &warnings, &*figures);
+            world = sim::read_game(*bytes, mods->buildings, &warnings, &mods->figures);
+            if (world) {
+                if (const std::string problem = own_content_problem(*world, mods->rules); !problem.empty()) {
+                    return annokit::core::make_error(annokit::core::ErrorCode::NotFound, "savegame: " + problem);
+                }
+            }
             if (world) {
                 // A scenario that makes its islands or crops when the game starts (ADR 0013).
-                world = sim::start_scenario(std::move(world).value(), game, *buildings, options.world, &world_notes);
+                world =
+                    sim::start_scenario(std::move(world).value(), game, mods->buildings, options.world, &world_notes);
             }
         } else {
             auto file = assets::ChunkFile::from_bytes(std::move(bytes).value());
             if (!file) {
                 return file.error();
             }
-            world = sim::load_world(*file, *buildings, game, &warnings, options.world);
+            world = sim::load_world(*file, mods->buildings, game, &warnings, options.world);
             if (world) {
-                world->set_factions(rules.factions);  // the original's files have none of their own
-                world->replace_factions(rules.faction_replacements);
-                world->set_balance(rules.balance);
-                world->set_packages(assets::content_of(packages));
-                world->set_own_buildings(rules.own);
-                world->set_own_figures(rules.own_figures);
-                world->set_goods(rules.goods);
-                world->set_resident_classes(rules.classes);
-                world->set_infra_levels(rules.levels);
+                give_content(*world, *mods);  // the original's files have none of their own
             }
         }
     }
@@ -393,28 +402,14 @@ annokit::core::Result<std::unique_ptr<MapViewer>> MapViewer::create(const assets
         return palette.error();
     }
 
-    std::unique_ptr<MapViewer> viewer(new MapViewer(game, std::move(buildings).value(), std::move(world).value(),
-                                                    std::move(palette).value(), std::move(figures).value(), options));
-    viewer->m_factions = std::move(rules.factions);
-    viewer->m_faction_replacements = std::move(rules.faction_replacements);
-    viewer->m_balance = rules.balance;
-    viewer->m_own_buildings = std::move(rules.own);
-    viewer->m_own_figures = std::move(rules.own_figures);
-    viewer->m_own_units = std::move(rules.own_units);
-    viewer->m_own_ships = std::move(rules.own_ships);
-    viewer->m_goods = std::move(rules.goods);
-    viewer->m_classes = std::move(rules.classes);
-    viewer->m_levels = std::move(rules.levels);
-    viewer->m_package_images = std::move(rules.images);
-    viewer->m_sprite_redirects = std::move(rules.redirects);
-    viewer->m_package_flags = std::move(rules.flags);
-    viewer->m_figure_looks = std::move(rules.looks);
-    assets::apply_figure_looks(viewer->m_figures, viewer->m_original_figures, viewer->m_figure_looks);
+    std::unique_ptr<MapViewer> viewer(
+        new MapViewer(game, std::move(mods).value(), std::move(world).value(), std::move(palette).value(), options));
+    assets::apply_figure_looks(viewer->m_figures, viewer->m_mods.figures, viewer->m_mods.rules.looks);
     viewer->m_packages = std::move(packages);
     viewer->load_package_scenarios();
     set_package_island_presets(logged_landscapes(viewer->m_packages));
     viewer->m_options.world.package_islands = logged_islands(viewer->m_packages);
-    viewer->m_options.world.climates = viewer->m_balance.climates;
+    viewer->m_options.world.climates = viewer->m_mods.rules.balance.climates;
     {
         std::vector<std::string> problems;
         viewer->m_cached_packages = assets::cached_packages(data_folder() / "mods-cache", problems);
@@ -471,8 +466,8 @@ annokit::core::Result<std::unique_ptr<MapViewer>> MapViewer::create(const assets
     // The messages and build menu of the game's packages, before the panels take the menu.
     viewer->use_game_packages();
     viewer->m_sound->set_messages(&viewer->m_messages);
-    viewer->m_sound->set_package_music(std::move(rules.music));
-    viewer->m_sound->set_package_sounds(rules.sounds);
+    viewer->m_sound->set_package_music(viewer->m_mods.rules.music);
+    viewer->m_sound->set_package_sounds(viewer->m_mods.rules.sounds);
     viewer->m_sound->set_offscreen_orders(display.offscreen_orders);
     // Nothing is heard where the local player does not see now: no hints from the dark or the fog.
     viewer->m_sound->set_audible([self = viewer.get()](double tile_x, double tile_y) {
@@ -514,12 +509,12 @@ annokit::core::Result<std::unique_ptr<MapViewer>> MapViewer::create(const assets
             viewer->m_hud->set_banners(&viewer->m_banners);
             viewer->m_hud->set_wrecks(&viewer->m_combat);
             viewer->m_hud->set_messages(&viewer->m_messages);
-            viewer->m_hud->set_own_units(viewer->m_own_units);
-            viewer->m_hud->set_own_ships(viewer->m_own_ships);
+            viewer->m_hud->set_own_units(viewer->m_mods.rules.own_units);
+            viewer->m_hud->set_own_ships(viewer->m_mods.rules.own_ships);
             viewer->m_hud->set_pictures([self = viewer.get()](std::int32_t gfx) {
                 render::IconPixels tile =
-                    render::terrain_picture(self->m_game, self->m_palette, self->m_package_images,
-                                            self->m_sprite_redirects, static_cast<std::uint32_t>(gfx / 2));
+                    render::terrain_picture(self->m_game, self->m_palette, self->m_mods.rules.images,
+                                            self->m_mods.rules.redirects, static_cast<std::uint32_t>(gfx / 2));
                 return tile.error.empty() ? render::field_button(tile, gfx % 2 != 0) : tile;
             });
             viewer->m_hud->set_available([self = viewer.get()](std::uint32_t id) {
@@ -650,14 +645,13 @@ annokit::core::Result<std::unique_ptr<MapViewer>> MapViewer::create(const assets
     return viewer;
 }
 
-MapViewer::MapViewer(assets::GameDirectory game, assets::BuildingTable buildings, sim::World world,
-                     assets::Palette palette, assets::FigureTable figures, ViewerOptions options)
+MapViewer::MapViewer(assets::GameDirectory game, ModContent mods, sim::World world, assets::Palette palette,
+                     ViewerOptions options)
     : m_game(std::move(game)),
-      m_buildings(std::move(buildings)),
-      m_original_buildings(m_buildings),
+      m_mods(std::move(mods)),
+      m_buildings(m_mods.buildings),
       m_palette(std::move(palette)),
-      m_figures(std::move(figures)),
-      m_original_figures(m_figures),
+      m_figures(m_mods.figures),
       m_options(std::move(options)),
       m_state(make_state(std::move(world), m_options.rules)),
       m_events(
@@ -721,10 +715,10 @@ void MapViewer::start_preloading() {
         options.wall_sprites = render::wall_sprites(m_buildings);
         options.building_pictures = render::building_pictures(m_buildings);
     }
-    options.package_images = m_package_images;
-    options.sprite_redirects = m_sprite_redirects;
-    options.package_flags = m_package_flags;
-    options.template_sprites = assets::tint_template_sprites(m_own_units, m_figures, m_own_ships);
+    options.package_images = m_mods.rules.images;
+    options.sprite_redirects = m_mods.rules.redirects;
+    options.package_flags = m_mods.rules.flags;
+    options.template_sprites = assets::tint_template_sprites(m_mods.rules.own_units, m_figures, m_mods.rules.own_ships);
     if (m_app_settings.display.day_night) {
         options.lit_sprites = render::lit_sprites(m_buildings);
         options.dark_glass_sprites = render::dark_glass_sprites(m_buildings);
@@ -4112,10 +4106,11 @@ annokit::core::Status MapViewer::load_game(const std::filesystem::path& path, co
         m_sound->prefill();  // the frames stand still while the game loads
     }
     std::size_t warnings = 0;
-    auto world = read_world(path, &warnings, new_start ? std::optional<std::uint64_t>(start_seed()) : std::nullopt);
-    if (!world) {
-        return world.error();
+    auto loaded = read_world(path, &warnings, new_start ? std::optional<std::uint64_t>(start_seed()) : std::nullopt);
+    if (!loaded) {
+        return loaded.error();
     }
+    sim::World* world = &loaded->world;
     give_chosen_banner(*world, banner);
     m_pending_load.reset();
     if (std::vector<sim::PlayerId> players = player_choice(*world); !players.empty()) {
@@ -4130,7 +4125,7 @@ annokit::core::Status MapViewer::load_game(const std::filesystem::path& path, co
             }
             options.push_back(Hud::ChoiceOption{std::move(text), p.banner});
         }
-        m_pending_load = PendingLoad{std::move(world).value(),
+        m_pending_load = PendingLoad{std::move(loaded).value(),
                                      path,
                                      rules != nullptr ? std::optional<sim::Rules>(*rules) : std::nullopt,
                                      warnings,
@@ -4143,7 +4138,7 @@ annokit::core::Status MapViewer::load_game(const std::filesystem::path& path, co
         }
         return annokit::core::Ok{};
     }
-    if (auto replaced = replace_world(std::move(world).value(), path, rules); !replaced) {
+    if (auto replaced = replace_world(std::move(loaded->world), path, rules, std::move(loaded->mods)); !replaced) {
         return replaced;
     }
     report_load_problems(warnings);
@@ -4169,8 +4164,9 @@ void MapViewer::finish_pending_load(std::size_t option) {
     m_pending_load.reset();
     const sim::PlayerId chosen = load.players[std::min(option, load.players.size() - 1)];
     // From now on the game knows this person as the chosen player.
-    sim::take_player(load.world, chosen, net::player_verifier(m_app_settings.player_id));
-    if (auto replaced = replace_world(std::move(load.world), load.path, load.rules ? &*load.rules : nullptr);
+    sim::take_player(load.game.world, chosen, net::player_verifier(m_app_settings.player_id));
+    if (auto replaced = replace_world(std::move(load.game.world), load.path, load.rules ? &*load.rules : nullptr,
+                                      std::move(load.game.mods));
         !replaced) {
         m_events.notify(ui::tr("notice.load_failed", {ui::error_text(replaced.error(), "load")}), "notice.load_failed",
                         annokit::platform::ticks_ms());
@@ -4207,10 +4203,11 @@ annokit::core::Status MapViewer::start_package_scenario(const std::string& id, c
                                          "no other game while a multiplayer game runs");
     }
     std::size_t warning_count = 0;
-    auto world = read_world(scenario->file, &warning_count, start_seed());
-    if (!world) {
-        return world.error();
+    auto loaded = read_world(scenario->file, &warning_count, start_seed());
+    if (!loaded) {
+        return loaded.error();
     }
+    sim::World* world = &loaded->world;
     std::vector<std::string> warnings = make_package_scenario(*world, *scenario);
     if (const assets::PackageCampaign* c = assets::find_campaign(m_package_campaigns, campaign)) {
         sim::World::CampaignPart state{c->id, part, {}};
@@ -4245,7 +4242,8 @@ annokit::core::Status MapViewer::start_package_scenario(const std::string& id, c
     for (const std::string& w : warnings) {
         std::fprintf(stderr, "warning: %s\n", w.c_str());
     }
-    if (auto replaced = replace_world(std::move(world).value(), scenario->file, rules); !replaced) {
+    if (auto replaced = replace_world(std::move(loaded->world), scenario->file, rules, std::move(loaded->mods));
+        !replaced) {
         return replaced;
     }
     report_load_problems(warning_count + warnings.size());
@@ -4273,16 +4271,56 @@ std::vector<std::string> MapViewer::make_package_scenario(sim::World& world,
     return warnings;
 }
 
-void MapViewer::give_mod_content(sim::World& world) const {
-    world.set_factions(m_factions);
-    world.replace_factions(m_faction_replacements);
-    world.set_balance(m_balance);
-    world.set_packages(assets::content_of(m_packages));
-    world.set_own_buildings(m_own_buildings);
-    world.set_own_figures(m_own_figures);
-    world.set_goods(m_goods);
-    world.set_resident_classes(m_classes);
-    world.set_infra_levels(m_levels);
+annokit::core::Result<MapViewer::SharedMods> MapViewer::mods_for(std::span<const assets::ContentPackage> wanted) const {
+    if (std::ranges::equal(wanted, m_mods.packages)) {
+        return SharedMods{};
+    }
+    std::vector<std::string> problems;
+    const std::vector<assets::ModPackage> packages = assets::packages_for(known_packages(), wanted, problems);
+    log_mod_problems(problems);
+    if (assets::content_of(packages) == m_mods.packages) {
+        return SharedMods{};
+    }
+    auto content = load_mod_content(m_game, m_app_settings.data_fixes && !m_options.original_data, packages);
+    if (!content) {
+        return content.error();
+    }
+    return std::make_shared<ModContent>(std::move(content).value());
+}
+
+annokit::core::Result<MapViewer::SharedMods> MapViewer::installed_mods() const {
+    return mods_for(assets::content_of(m_packages));
+}
+
+void MapViewer::give_mod_content(sim::World& world, const SharedMods& mods) const {
+    give_content(world, mods ? *mods : m_mods);
+}
+
+void MapViewer::swap_mods(ModContent& other) {
+    std::swap(m_mods, other);
+    m_buildings = m_mods.buildings;
+    m_figures = m_mods.figures;
+    assets::apply_figure_looks(m_figures, m_mods.figures, m_mods.rules.looks);
+}
+
+void MapViewer::show_mods(const ModRules& before, bool again) {
+    if (m_hud) {
+        m_hud->set_own_units(m_mods.rules.own_units);
+        m_hud->set_own_ships(m_mods.rules.own_ships);
+    }
+    if (m_sound) {
+        m_sound->set_package_music(m_mods.rules.music);
+        m_sound->set_package_sounds(m_mods.rules.sounds);
+    }
+    if (again || before.images != m_mods.rules.images || before.redirects != m_mods.rules.redirects ||
+        before.flags != m_mods.rules.flags) {
+        // Other pictures: the zoom levels are made again with them.
+        if (m_hud) {
+            m_hud->forget_package_icons();  // a farm's button shows its field as the map does
+        }
+        start_preloading();
+        reload_graphics();
+    }
 }
 
 void MapViewer::use_game_packages(bool again) {
@@ -4315,7 +4353,7 @@ void MapViewer::use_game_packages(bool again) {
         m_video->set_package_videos(m_messages.package_videos());
     }
     ui::set_build_menu(
-        ui::load_build_menu_mods(ui::original_build_menu(), used, m_buildings, problems, m_own_buildings));
+        ui::load_build_menu_mods(ui::original_build_menu(), used, m_buildings, problems, m_mods.rules.own));
     try {
         std::vector<script::PackageScript> scripts = script::read_package_scripts(used, problems);
         // A package's scenario runs its own script after the packages'.
@@ -4426,62 +4464,31 @@ void MapViewer::reload_mods(bool again) {
             menu->set_package_scenarios(m_package_scenarios, m_package_campaigns);
         }
     }
-    // The packages' own buildings go into tables without any (the game's and the next game's), so
-    // that turning a package on or off gives the same Ids again (docs/modding/own-buildings.md).
-    if (auto base = assets::BuildingTable::load(m_game)) {
-        if (m_app_settings.data_fixes && !m_options.original_data) {
-            assets::fixes::fix_buildings(*base);
+    // The packages' own buildings and figures go into tables without any, so that turning a package
+    // on or off gives the same Ids again (docs/modding/own-buildings.md).
+    auto content = load_mod_content(m_game, m_app_settings.data_fixes && !m_options.original_data, m_packages);
+    if (!content) {
+        std::fprintf(stderr, "mods: %s\n", content.error().message.c_str());
+        return;
+    }
+    m_options.world.climates = content->rules.balance.climates;
+    if (const std::string problem = own_content_problem(m_state->world, content->rules); !problem.empty()) {
+        std::fprintf(stderr, "mods: the game shown needs its packages: %s\n", problem.c_str());
+        if (again) {
+            return;  // the running game goes on with what it has; the next one takes the new packages
         }
-        m_original_buildings = std::move(base).value();
-    }
-    // The same for the figures (docs/modding/own-figures.md).
-    if (auto base = assets::FigureTable::load(m_game)) {
-        if (m_app_settings.data_fixes && !m_options.original_data) {
-            assets::fixes::fix_figures(*base);
+        // Packages are turned on and off in the main menu, where no game is running: the sea takes
+        // the place of a game left there that the packages no longer fit.
+        auto mods = std::make_shared<ModContent>(std::move(content).value());
+        sim::World sea = sea_world(sim::World::kOriginalWidth, sim::World::kOriginalHeight, mods);
+        if (const auto replaced = replace_world(std::move(sea), {}, nullptr, std::move(mods)); !replaced) {
+            std::fprintf(stderr, "mods: %s\n", replaced.error().message.c_str());
         }
-        m_original_figures = std::move(base).value();
+        return;
     }
-    ModRules rules = logged_mod_rules(m_packages, m_original_buildings, m_original_figures);
-    m_factions = std::move(rules.factions);
-    m_faction_replacements = std::move(rules.faction_replacements);
-    m_balance = rules.balance;
-    m_options.world.climates = m_balance.climates;
-    m_own_buildings = std::move(rules.own);
-    m_own_figures = std::move(rules.own_figures);
-    m_own_units = std::move(rules.own_units);
-    m_own_ships = std::move(rules.own_ships);
-    if (m_hud) {
-        m_hud->set_own_units(m_own_units);
-        m_hud->set_own_ships(m_own_ships);
-    }
-    m_goods = std::move(rules.goods);
-    m_classes = std::move(rules.classes);
-    m_levels = std::move(rules.levels);
-    m_sound->set_package_music(std::move(rules.music));
-    m_sound->set_package_sounds(rules.sounds);
-    // The game's table takes the figures the packages give now, as the buildings below.
-    m_figure_looks = std::move(rules.looks);
-    m_figures = m_original_figures;
-    sim::apply_figure_values(m_figures, m_original_figures, m_state->world.balance());
-    assets::apply_figure_looks(m_figures, m_original_figures, m_figure_looks);
-    if (again || rules.images != m_package_images || rules.redirects != m_sprite_redirects ||
-        rules.flags != m_package_flags) {
-        // Other pictures: the zoom levels are made again with them.
-        m_package_images = std::move(rules.images);
-        m_sprite_redirects = std::move(rules.redirects);
-        m_package_flags = std::move(rules.flags);
-        if (m_hud) {
-            m_hud->forget_package_icons();  // a farm's button shows its field as the map does
-        }
-        start_preloading();
-        reload_graphics();
-    }
-    // Packages are turned on and off in the main menu, where no game is running: the game's table
-    // takes the buildings the packages give now, with the values of the world behind the menu.
-    m_buildings = m_original_buildings;
-    sim::apply_building_values(m_buildings, m_original_buildings, m_state->world.balance());
-    sim::apply_resident_classes(m_buildings, m_original_buildings, m_state->world.resident_classes());
-    sim::apply_infra_levels(m_buildings, m_original_buildings, m_state->world.infra_levels());
+    swap_mods(*content);
+    apply_world_values(m_state->world);
+    show_mods(content->rules, again);
 }
 
 void MapViewer::reload_packages() {
@@ -4599,8 +4606,55 @@ std::uint64_t MapViewer::start_seed() const {
     return (std::uint64_t{device()} << 32U) | device();
 }
 
-annokit::core::Result<sim::World> MapViewer::read_world(const std::filesystem::path& path, std::size_t* warning_count,
-                                                        std::optional<std::uint64_t> new_start_seed) const {
+annokit::core::Result<MapViewer::LoadedGame> MapViewer::read_saved(std::span<const std::uint8_t> bytes,
+                                                                   std::vector<std::string>& warnings,
+                                                                   GamePackages packages) const {
+    const std::vector<assets::ContentPackage> installed = assets::content_of(m_packages);
+    SharedMods mods;
+    std::string problem;
+    annokit::core::Result<sim::World> world = annokit::core::make_error(annokit::core::ErrorCode::NotFound, "no game");
+    const auto read = [&] {
+        const ModContent& with = mods ? *mods : m_mods;
+        warnings.clear();
+        world = sim::read_game(bytes, with.buildings, &warnings, &with.figures);
+        problem = world ? own_content_problem(*world, with.rules) : std::string();
+    };
+    if (packages == GamePackages::Installed) {
+        auto own = mods_for(installed);
+        if (!own) {
+            return own.error();
+        }
+        mods = std::move(own).value();
+    }
+    read();
+    // The tables of the packages the game names, in its order: where the ones at hand do not fit
+    // it, and always for a game that every computer must play alike.
+    std::optional<std::vector<assets::ContentPackage>> named = world ? world->packages() : sim::saved_packages(bytes);
+    if (!named && packages == GamePackages::OfGame) {
+        named = installed;
+    }
+    if (named && *named != (mods ? mods->packages : m_mods.packages) &&
+        (!world || !problem.empty() || packages == GamePackages::OfGame)) {
+        auto of_game = mods_for(*named);
+        if (!of_game) {
+            return of_game.error();
+        }
+        mods = std::move(of_game).value();
+        read();
+    }
+    if (!world) {
+        return world.error();
+    }
+    if (!problem.empty()) {
+        return annokit::core::make_error(annokit::core::ErrorCode::NotFound, "savegame: " + problem);
+    }
+    return LoadedGame{std::move(world).value(), std::move(mods)};
+}
+
+annokit::core::Result<MapViewer::LoadedGame> MapViewer::read_world(const std::filesystem::path& path,
+                                                                   std::size_t* warning_count,
+                                                                   std::optional<std::uint64_t> new_start_seed,
+                                                                   GamePackages packages) const {
     auto bytes = annokit::core::read_file(path);
     if (!bytes) {
         return bytes.error();
@@ -4613,27 +4667,39 @@ annokit::core::Result<sim::World> MapViewer::read_world(const std::filesystem::p
     std::vector<std::string> warnings;
     std::vector<std::string> world_notes;
     annokit::core::Result<sim::World> world = annokit::core::make_error(annokit::core::ErrorCode::NotFound, "no game");
+    SharedMods mods;
     if (sim::is_open1602_save(*bytes)) {
-        world = sim::read_game(*bytes, m_buildings, &warnings, &m_figures);
-        if (world && new_start_seed) {
+        auto loaded = read_saved(*bytes, warnings, packages);
+        if (!loaded) {
+            return loaded.error();
+        }
+        mods = std::move(loaded->mods);
+        if (new_start_seed) {
             // The file carries the generators and the settings as they stood when it was written: a
             // new start draws its own, as one of the original's files does (load_world), and takes
             // the rules chosen for it.
-            sim::begin_new_start(*world, start.seed);
+            sim::begin_new_start(loaded->world, start.seed);
         }
-        if (world) {
-            // A scenario that makes its islands or crops when the game starts (ADR 0013).
-            world = sim::start_scenario(std::move(world).value(), m_game, m_buildings, start, &world_notes);
-        }
+        // A scenario that makes its islands or crops when the game starts (ADR 0013).
+        world = sim::start_scenario(std::move(loaded->world), m_game, mods ? mods->buildings : m_buildings, start,
+                                    &world_notes);
     } else {
         auto file = assets::ChunkFile::from_bytes(std::move(bytes).value());
         if (!file) {
             return file.error();
         }
-        world = sim::load_world(*file, m_buildings, m_game, &warnings, start);
-        if (world) {
-            give_mod_content(*world);  // the original's files have none of their own
+        auto own = installed_mods();
+        if (!own) {
+            return own.error();
         }
+        mods = std::move(own).value();
+        world = sim::load_world(*file, mods ? mods->buildings : m_buildings, m_game, &warnings, start);
+        if (world) {
+            give_mod_content(*world, mods);  // the original's files have none of their own
+        }
+    }
+    if (!world) {
+        return world.error();
     }
     for (const auto& w : warnings) {
         std::fprintf(stderr, "warning: %s\n", w.c_str());
@@ -4642,7 +4708,7 @@ annokit::core::Result<sim::World> MapViewer::read_world(const std::filesystem::p
     if (warning_count != nullptr) {
         *warning_count = warnings.size();
     }
-    return world;
+    return LoadedGame{std::move(world).value(), std::move(mods)};
 }
 
 std::unique_ptr<GameState> MapViewer::make_state(sim::World world, const sim::Rules& rules, bool view_only) {
@@ -4655,10 +4721,7 @@ std::unique_ptr<GameState> MapViewer::make_state(sim::World world, const sim::Ru
         sim::add_figure_values(balance, sim::rule_figure_values(rules));
         world.set_balance(balance);
     }
-    sim::apply_building_values(m_buildings, m_original_buildings, world.balance());
-    sim::apply_resident_classes(m_buildings, m_original_buildings, world.resident_classes());
-    sim::apply_infra_levels(m_buildings, m_original_buildings, world.infra_levels());
-    sim::apply_figure_values(m_figures, m_original_figures, world.balance());
+    apply_world_values(world);
     if (view_only) {
         return std::make_unique<GameState>(std::move(world), m_buildings, m_figures, rules,
                                            sim::Simulation::ViewOnly{});
@@ -4669,20 +4732,23 @@ std::unique_ptr<GameState> MapViewer::make_state(sim::World world, const sim::Ru
 }
 
 annokit::core::Status MapViewer::replace_world(sim::World world, const std::filesystem::path& source,
-                                               const sim::Rules* rules) {
+                                               const sim::Rules* rules, SharedMods mods) {
     // The new game is built whole before anything of the old one goes: if memory runs out on the
     // way, the old game goes on.
     std::unique_ptr<GameState> next;
-    // The old game's building values come back if the new one does not start.
+    // The old game's tables and building values come back if the new one does not start.
     const auto keep_old = [&] {
+        if (mods) {
+            swap_mods(*mods);
+        }
         if (m_state) {
-            sim::apply_building_values(m_buildings, m_original_buildings, m_state->world.balance());
-            sim::apply_resident_classes(m_buildings, m_original_buildings, m_state->world.resident_classes());
-            sim::apply_infra_levels(m_buildings, m_original_buildings, m_state->world.infra_levels());
-            sim::apply_figure_values(m_figures, m_original_figures, m_state->world.balance());
+            apply_world_values(m_state->world);
         }
     };
     try {
+        if (mods) {
+            swap_mods(*mods);
+        }
         if (!m_session) {
             // Alone: the human player this person played before (also of a multiplayer game);
             // the computer plays the other people's.
@@ -4697,11 +4763,12 @@ annokit::core::Status MapViewer::replace_world(sim::World world, const std::file
         return annokit::core::make_error(annokit::core::ErrorCode::PlatformError,
                                          std::string("the game could not start: ") + e.what());
     }
-    adopt_state(std::move(next), source);
+    adopt_state(std::move(next), source, mods.get());
     return annokit::core::Ok{};
 }
 
-void MapViewer::adopt_state(std::unique_ptr<GameState> next, const std::filesystem::path& source) {
+void MapViewer::adopt_state(std::unique_ptr<GameState> next, const std::filesystem::path& source,
+                            const ModContent* mods_before) {
     // Another game than the test game: the editor still waits (the menu's "Editor" leads back to
     // it), the key of the test game no longer leads there.
     if (m_test_play) {
@@ -4728,6 +4795,9 @@ void MapViewer::adopt_state(std::unique_ptr<GameState> next, const std::filesyst
     // the one shown behind the lobby, whose people the computer plays in the new game.
     m_session_roles.clear();
     m_state = std::move(next);
+    if (mods_before != nullptr) {
+        show_mods(mods_before->rules, false);
+    }
     m_campaign_part = source.empty() || m_state->view_only ? std::nullopt : campaign_part_of(source);
     if (!m_campaign_part && !source.empty() && !m_state->view_only) {
         // A savegame: the part whose file the game id came from.
@@ -4854,11 +4924,15 @@ annokit::core::Status MapViewer::start_endless(std::uint8_t level, sim::BannerId
                              static_cast<std::uint32_t>(t->tm_min), device());
     }
     std::vector<std::string> notes;
-    auto world = sim::start_new_game(m_game, m_buildings, *texts, o, &notes);
+    auto mods = installed_mods();
+    if (!mods) {
+        return mods.error();
+    }
+    auto world = sim::start_new_game(m_game, *mods ? (*mods)->buildings : m_buildings, *texts, o, &notes);
     if (!world) {
         return world.error();
     }
-    give_mod_content(*world);
+    give_mod_content(*world, *mods);
     log_world_notes(notes);
     if (further) {
         // A computer with that colour takes the human's, and the name of its new colour.
@@ -4869,7 +4943,7 @@ annokit::core::Status MapViewer::start_endless(std::uint8_t level, sim::BannerId
         }
     }
     name_more_players(*world);
-    return replace_world(std::move(world).value(), {}, &setup.rules);
+    return replace_world(std::move(world).value(), {}, &setup.rules, std::move(mods).value());
 }
 
 void MapViewer::apply_menu() {
@@ -5026,7 +5100,7 @@ void MapViewer::apply_menu() {
                     editor_end_test_play();  // the editor that waits for its test game
                     return;
                 }
-                started = enter_editor(sea_world(sim::World::kOriginalWidth, sim::World::kOriginalHeight), {});
+                started = editor_sea(sim::World::kOriginalWidth, sim::World::kOriginalHeight);
                 if (!started) {
                     break;
                 }

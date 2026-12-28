@@ -73,9 +73,10 @@ void MapViewer::editor_players_model(EditorModel& m) const {
         // "example:league"): the table has little room. A saved game's factions have no names: the
         // installed packages' have.
         const sim::Faction& faction = world.faction(p);
-        const auto installed = std::find_if(m_factions.begin(), m_factions.end(),
+        const auto installed = std::find_if(m_mods.rules.factions.begin(), m_mods.rules.factions.end(),
                                             [&](const sim::Faction& f) { return f.id == faction.id; });
-        const auto& names = !faction.names.empty() || installed == m_factions.end() ? faction.names : installed->names;
+        const auto& names =
+            !faction.names.empty() || installed == m_mods.rules.factions.end() ? faction.names : installed->names;
         e.faction_name =
             p.faction == sim::faction::kSettlers
                 ? ui::tr("editor.players.settlers")

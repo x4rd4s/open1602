@@ -268,35 +268,47 @@ std::string MapViewer::editor_building_name(const assets::BuildingType& b, const
     return building_name(b, buildings, texts);
 }
 
-sim::World MapViewer::sea_world(std::uint32_t width, std::uint32_t height) const {
+sim::World MapViewer::sea_world(std::uint32_t width, std::uint32_t height, const SharedMods& mods) const {
     sim::World world(width, height);
-    give_mod_content(world);
+    give_mod_content(world, mods);
     // A plan of its own, so that placeholders and random elements work on a new map too.
     world.set_planned_islands(sim::blank_plan(m_game));
     return world;
 }
 
+annokit::core::Status MapViewer::editor_sea(std::uint32_t width, std::uint32_t height) {
+    auto mods = installed_mods();
+    if (!mods) {
+        return mods.error();
+    }
+    sim::World sea = sea_world(width, height, *mods);
+    return enter_editor(std::move(sea), {}, std::nullopt, std::move(mods).value());
+}
+
 annokit::core::Status MapViewer::enter_editor(sim::World world, const std::filesystem::path& file,
-                                              std::optional<std::size_t> slot) {
+                                              std::optional<std::size_t> slot, const SharedMods& mods) {
     if (m_session) {
         return annokit::core::make_error(annokit::core::ErrorCode::Unsupported,
                                          "no editor while a multiplayer game runs");
     }
     // Towers whose building is gone (older maps, the original's scenarios) would hold their island.
-    (void)editor::forget_fallen_towers(world, m_buildings);
+    (void)editor::forget_fallen_towers(world, mods ? mods->buildings : m_buildings);
     // A map saved without the free trader (open sea, before he came with its first player) gets
     // him, as every new game has him.
     (void)editor::add_missing_trader(world);
     std::unique_ptr<GameState> next;
     try {
+        if (mods) {
+            swap_mods(*mods);
+        }
         next = make_state(std::move(world), m_options.rules, true);
     } catch (const std::bad_alloc&) {
+        // The old world's tables and building values back, as replace_world does.
+        if (mods) {
+            swap_mods(*mods);
+        }
         if (m_state) {
-            // The old world's building values back, as replace_world does.
-            sim::apply_building_values(m_buildings, m_original_buildings, m_state->world.balance());
-            sim::apply_resident_classes(m_buildings, m_original_buildings, m_state->world.resident_classes());
-            sim::apply_infra_levels(m_buildings, m_original_buildings, m_state->world.infra_levels());
-            sim::apply_figure_values(m_figures, m_original_figures, m_state->world.balance());
+            apply_world_values(m_state->world);
         }
         return annokit::core::make_error(annokit::core::ErrorCode::PlatformError, "not enough memory for the map");
     }
@@ -307,7 +319,7 @@ annokit::core::Status MapViewer::enter_editor(sim::World world, const std::files
     m_editor_recovery_written = false;
     m_editor_recovery_ms = 0;
     m_editor_pending.reset();
-    adopt_state(std::move(next), file);
+    adopt_state(std::move(next), file, mods.get());
     // What the editor saves is a scenario: one with a description from the start, so that saving
     // a map that had none (a new one, a savegame) is not a step of its own to undo. A savegame
     // opened as such stays one.
@@ -364,7 +376,7 @@ void MapViewer::start_editor() {
                          opened.error().message.c_str());
         }
     }
-    if (auto status = enter_editor(sea_world(sim::World::kOriginalWidth, sim::World::kOriginalHeight), {}); !status) {
+    if (auto status = editor_sea(sim::World::kOriginalWidth, sim::World::kOriginalHeight); !status) {
         std::fprintf(stderr, "error: editor: %s\n", status.error().message.c_str());
     }
 }
@@ -375,12 +387,27 @@ annokit::core::Status MapViewer::editor_open(const std::filesystem::path& file, 
         return bytes.error();
     }
     std::vector<std::string> warnings;
-    auto world = editor::Document::read(*bytes, m_buildings, &m_game, &warnings, &m_figures);
-    if (!world) {
-        return world.error();
-    }
-    if (!sim::is_open1602_save(*bytes)) {
-        give_mod_content(*world);  // the original's files have none of their own
+    annokit::core::Result<sim::World> world = annokit::core::make_error(annokit::core::ErrorCode::NotFound, "no map");
+    SharedMods mods;
+    if (sim::is_open1602_save(*bytes)) {
+        auto loaded = read_saved(*bytes, warnings, GamePackages::Installed);
+        if (!loaded) {
+            return loaded.error();
+        }
+        world = std::move(loaded->world);
+        mods = std::move(loaded->mods);
+    } else {
+        auto own = installed_mods();
+        if (!own) {
+            return own.error();
+        }
+        mods = std::move(own).value();
+        const ModContent& with = mods ? *mods : m_mods;
+        world = editor::Document::read(*bytes, with.buildings, &m_game, &warnings, &with.figures);
+        if (!world) {
+            return world.error();
+        }
+        give_mod_content(*world, mods);  // the original's files have none of their own
     }
     // A map saved into its package names the package as it was before the map was written into
     // it: the package it is in is the one installed.
@@ -398,7 +425,7 @@ annokit::core::Status MapViewer::editor_open(const std::filesystem::path& file, 
     for (const std::string& w : warnings) {
         std::fprintf(stderr, "warning: %s\n", w.c_str());
     }
-    auto entered = enter_editor(std::move(world).value(), file, slot);
+    auto entered = enter_editor(std::move(world).value(), file, slot, std::move(mods));
     if (entered && !warnings.empty()) {
         editor_notice(ui::tr("notice.load_problems", {std::to_string(warnings.size())}), false,
                       std::to_string(warnings.size()) + " warnings while opening");
@@ -408,7 +435,7 @@ annokit::core::Status MapViewer::editor_open(const std::filesystem::path& file, 
 
 annokit::core::Status MapViewer::editor_new(const EditorNewMap& map) {
     if (map.islands == EditorNewMap::Islands::None) {
-        return enter_editor(sea_world(map.width(), map.height()), {});
+        return editor_sea(map.width(), map.height());
     }
     auto texts = assets::TextTable::load(m_game);
     if (!texts) {
@@ -430,17 +457,21 @@ annokit::core::Status MapViewer::editor_new(const EditorNewMap& map) {
     apply_landscape_choice(custom, map.landscape);
     o.custom = sim::fit_landscape(custom);
     std::vector<std::string> notes;
-    auto world = sim::start_new_game(m_game, m_buildings, *texts, o, &notes);
+    auto mods = installed_mods();
+    if (!mods) {
+        return mods.error();
+    }
+    auto world = sim::start_new_game(m_game, *mods ? (*mods)->buildings : m_buildings, *texts, o, &notes);
     if (!world) {
         return world.error();
     }
-    give_mod_content(*world);
+    give_mod_content(*world, *mods);
     name_more_players(*world);
     if (!world->planned_islands()) {
         world->set_planned_islands(sim::blank_plan(m_game));
     }
     log_world_notes(notes);
-    return enter_editor(std::move(world).value(), {});
+    return enter_editor(std::move(world).value(), {}, std::nullopt, std::move(mods).value());
 }
 
 void MapViewer::editor_notice(std::string text, bool error, std::string_view log) {
@@ -669,10 +700,10 @@ void MapViewer::editor_recover() {
 }
 
 void MapViewer::apply_world_values(const sim::World& world) {
-    sim::apply_building_values(m_buildings, m_original_buildings, world.balance());
-    sim::apply_resident_classes(m_buildings, m_original_buildings, world.resident_classes());
-    sim::apply_infra_levels(m_buildings, m_original_buildings, world.infra_levels());
-    sim::apply_figure_values(m_figures, m_original_figures, world.balance());
+    sim::apply_building_values(m_buildings, m_mods.buildings, world.balance());
+    sim::apply_resident_classes(m_buildings, m_mods.buildings, world.resident_classes());
+    sim::apply_infra_levels(m_buildings, m_mods.buildings, world.infra_levels());
+    sim::apply_figure_values(m_figures, m_mods.figures, world.balance());
 }
 
 void MapViewer::editor_test_play(std::optional<sim::PlayerId> as) {
@@ -729,7 +760,7 @@ void MapViewer::editor_test_play(std::optional<sim::PlayerId> as) {
     const auto& info = m_state->world.scenario_info();
     const sim::Rules rules = info && info->rules ? *info->rules : m_options.rules;
     // The editor aside: its world stays where its document edits it.
-    TestPlay parked{std::move(m_state), std::move(*m_editor), m_camera, m_options.scenario};
+    TestPlay parked{std::move(m_state), std::move(*m_editor), m_camera, m_options.scenario, m_mods.packages};
     m_editor.reset();
     m_editor_pending.reset();
     if (auto started = replace_world(std::move(world).value(), {}, &rules); !started) {
@@ -759,8 +790,18 @@ void MapViewer::editor_end_test_play() {
     TestPlay parked = std::move(*m_test_play);
     m_test_play.reset();
     finish_autosave();
+    // A game played since the test game may have had other packages than the editor's world.
+    SharedMods mods;
+    if (auto of_editor = mods_for(parked.packages)) {
+        mods = std::move(of_editor).value();
+    } else {
+        std::fprintf(stderr, "editor: %s\n", of_editor.error().message.c_str());
+    }
+    if (mods) {
+        swap_mods(*mods);
+    }
     apply_world_values(parked.state->world);
-    adopt_state(std::move(parked.state), parked.source);
+    adopt_state(std::move(parked.state), parked.source, mods.get());
     m_editor.emplace(std::move(parked.editor));
     m_input->set_editor(true);
     // The editor's Ctrl+F finds: a frame rate switched on in the test game would stay for good.

@@ -84,6 +84,9 @@ struct SaveInfo {
 [[nodiscard]] annokit::core::Result<SaveInfo> save_info(std::span<const std::uint8_t> bytes);
 /// The same from the head of a file of `file_size` bytes (kSaveInfoHead bytes are enough).
 [[nodiscard]] annokit::core::Result<SaveInfo> save_info(std::span<const std::uint8_t> head, std::uint64_t file_size);
+/// The content packages the game of a savegame uses (World::packages()), whether or not this
+/// computer's tables fit it; nothing for a game that names none or a damaged file.
+[[nodiscard]] std::optional<std::vector<assets::ContentPackage>> saved_packages(std::span<const std::uint8_t> bytes);
 /// How much of a savegame save_info needs: the header and the packed head of the sections.
 inline constexpr std::size_t kSaveInfoHead = 64 * 1024;
 /// The description of a scenario (SCNI) whole, with its briefings, from the start of its file

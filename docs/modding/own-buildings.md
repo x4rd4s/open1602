@@ -98,8 +98,9 @@ therefore give the same buildings the same Ids on every computer, which is what 
 needs, and what a savegame needs to name the buildings on the islands.
 
 A game keeps the string ids with the numbers it gave them (section `OWNB` of
-[o1602-save.md](../formats/o1602-save.md)). A savegame loads only when the computer's packages give
-those buildings the same numbers again, so a game with such buildings needs its packages
+[o1602-save.md](../formats/o1602-save.md)). A savegame loads only when packages of the computer
+give those buildings the same numbers again: the installed ones, else exactly those the game names in
+their order. So a game with such buildings needs its packages
 ([packages.md](packages.md#which-packages-a-game-uses)); without them it is refused instead of
 showing other buildings. Savegames of the original (`.gam`) have none of them.
 

@@ -98,8 +98,8 @@ annokit::core::Status MapViewer::start_multiplayer() {
 
 sim::Simulation* MapViewer::load_from_host(std::span<const std::uint8_t> save) {
     std::vector<std::string> warnings;
-    auto world = sim::read_game(save, m_buildings, &warnings, &m_figures);
-    return start_host_game(std::move(world), warnings);
+    auto game = read_saved(save, warnings, GamePackages::OfGame);
+    return start_host_game(std::move(game), warnings);
 }
 
 net::ClientSession::Finish MapViewer::prepare_host_game(std::vector<std::uint8_t> save) {
@@ -107,17 +107,22 @@ net::ClientSession::Finish MapViewer::prepare_host_game(std::vector<std::uint8_t
     // the program goes on and keeps the connection. It only reads the game's tables, which change
     // only when a game starts on the game thread (make_state), not before this one is finished.
     auto warnings = std::make_shared<std::vector<std::string>>();
-    auto world = std::make_shared<annokit::core::Result<sim::World>>(
-        sim::read_game(save, m_buildings, warnings.get(), &m_figures));
+    auto game = std::make_shared<annokit::core::Result<LoadedGame>>(read_saved(save, *warnings, GamePackages::OfGame));
     save = {};  // the bytes are no longer needed: freed here, not on the game thread
     // The rest on the game thread, where the game starts.
-    return [this, world, warnings] { return start_host_game(std::move(*world), *warnings); };
+    return [this, game, warnings] { return start_host_game(std::move(*game), *warnings); };
 }
 
-sim::Simulation* MapViewer::start_host_game(annokit::core::Result<sim::World> world,
+sim::Simulation* MapViewer::start_host_game(annokit::core::Result<LoadedGame> game,
                                             const std::vector<std::string>& warnings) {
-    if (!world) {
-        std::fprintf(stderr, "multiplayer: the host's game cannot be loaded: %s\n", world.error().message.c_str());
+    if (!game) {
+        std::fprintf(stderr, "multiplayer: the host's game cannot be loaded: %s\n", game.error().message.c_str());
+        return nullptr;
+    }
+    // With other packages than the host's this game would soon differ from it.
+    if (const auto& named = game->world.packages();
+        named && *named != (game->mods ? game->mods->packages : m_mods.packages)) {
+        std::fprintf(stderr, "multiplayer: a package of the host's game is not here\n");
         return nullptr;
     }
     for (const auto& w : warnings) {
@@ -125,7 +130,7 @@ sim::Simulation* MapViewer::start_host_game(annokit::core::Result<sim::World> wo
     }
     // After the host changed it is the same game: the view stays where it was.
     const render::Camera view = m_camera;
-    if (const auto replaced = replace_world(std::move(world).value()); !replaced) {
+    if (const auto replaced = replace_world(std::move(game->world), {}, nullptr, std::move(game->mods)); !replaced) {
         std::fprintf(stderr, "multiplayer: %s\n", replaced.error().message.c_str());
         return nullptr;
     }
@@ -631,7 +636,7 @@ void MapViewer::end_session() {
     m_command_sink.set_session(nullptr);
     m_lan_beacon.reset();
     m_hosted.reset();
-    m_hosted_world.reset();
+    m_hosted_game.reset();
     m_lan_search_ms = 0;
     if (m_hud) {
         m_hud->multiplayer_model().session = nullptr;
@@ -659,7 +664,7 @@ annokit::core::Status MapViewer::host_lobby(const HostSetup& setup) {
     net::Lobby lobby;
     lobby.title = setup.title;
     lobby.game = setup.file_name;
-    std::optional<sim::World> world;
+    std::optional<LoadedGame> game;
     if (setup.kind == HostSetup::Kind::Endless) {
         // A slot per player, the world is made at the start.
         lobby.seats = endless_seats(setup.players);
@@ -670,7 +675,8 @@ annokit::core::Status MapViewer::host_lobby(const HostSetup& setup) {
         // A scenario starts anew with numbers of its own; a savegame goes on with its own.
         auto loaded = read_world(
             path, nullptr,
-            setup.kind == HostSetup::Kind::Scenario ? std::optional<std::uint64_t>(start_seed()) : std::nullopt);
+            setup.kind == HostSetup::Kind::Scenario ? std::optional<std::uint64_t>(start_seed()) : std::nullopt,
+            GamePackages::OfGame);
         if (!loaded) {
             return loaded.error();
         }
@@ -682,12 +688,12 @@ annokit::core::Status MapViewer::host_lobby(const HostSetup& setup) {
                 return annokit::core::make_error(annokit::core::ErrorCode::NotFound,
                                                  "no scenario " + setup.package_scenario);
             }
-            for (const std::string& w : make_package_scenario(*loaded, *scenario)) {
+            for (const std::string& w : make_package_scenario(loaded->world, *scenario)) {
                 std::fprintf(stderr, "warning: %s\n", w.c_str());
             }
         }
         // The slots of the humans and computers of the game; human ones are open for whoever comes.
-        const std::vector<sim::Player>& players = loaded->players();
+        const std::vector<sim::Player>& players = loaded->world.players();
         std::size_t count = 0;
         const auto playable = [&](std::size_t s) {
             const sim::Player& p = players[s];
@@ -716,12 +722,15 @@ annokit::core::Status MapViewer::host_lobby(const HostSetup& setup) {
         if (setup.kind == HostSetup::Kind::Scenario) {
             lobby.banners = player_banners();
         }
-        world = std::move(loaded).value();
+        game = std::move(loaded).value();
+        // What this computer really plays it with (another version of a package may be installed):
+        // the others need the same.
+        game->world.set_packages(game->mods ? game->mods->packages : m_mods.packages);
     }
     // The settings for everyone to see; a savegame keeps those it was started with.
     if (setup.kind == HostSetup::Kind::Savegame) {
         EndlessSetup saved;
-        saved.rules = world->saved_rules().value_or(m_options.rules);
+        saved.rules = game->world.saved_rules().value_or(m_options.rules);
         lobby.setup = lobby_setup(saved, SetupScope::Savegame);
     } else {
         lobby.setup = lobby_setup(setup.game_settings(), setup.scope(), setup.level);
@@ -764,11 +773,12 @@ annokit::core::Status MapViewer::host_lobby(const HostSetup& setup) {
     m_session = std::make_unique<net::HostSession>(std::move(transport).value(), std::move(lobby), seat, name,
                                                    content_fingerprint(), config);
     // A computer needs the packages of the game to join: a savegame's own, else those installed here.
-    host_session()->set_packages(world && world->packages() ? *world->packages() : assets::content_of(m_packages));
+    host_session()->set_packages(game && game->world.packages() ? *game->world.packages()
+                                                                : assets::content_of(m_packages));
     host_session()->share_packages(shared_packages());
     m_command_sink.set_session(m_session.get());
     m_hosted = setup;
-    m_hosted_world = std::move(world);
+    m_hosted_game = std::move(game);
     if (setup.lan) {
         if (auto beacon = net::LanBeacon::open()) {
             m_lan_beacon = std::move(beacon).value();
@@ -794,6 +804,7 @@ annokit::core::Status MapViewer::start_hosted_game() {
     const net::Lobby lobby = host->lobby();
     const sim::PlayerId own = host->local_seat();
     std::optional<sim::World> world;
+    SharedMods mods;
     // The settings the host chose (ADR 0008); they reach the others with the game.
     const EndlessSetup settings = setup.game_settings();
     const sim::Rules* rules = setup.kind == HostSetup::Kind::Savegame ? nullptr : &settings.rules;
@@ -829,17 +840,23 @@ annokit::core::Status MapViewer::start_hosted_game() {
                                          static_cast<std::uint32_t>(t->tm_min), device());
         }
         std::vector<std::string> notes;
-        auto made = sim::start_new_game(m_game, m_buildings, *texts, o, &notes);
+        auto installed = installed_mods();
+        if (!installed) {
+            return installed.error();
+        }
+        mods = std::move(installed).value();
+        auto made = sim::start_new_game(m_game, mods ? mods->buildings : m_buildings, *texts, o, &notes);
         if (!made) {
             return made.error();
         }
-        give_mod_content(*made);
+        give_mod_content(*made, mods);
         log_world_notes(notes);
         world = std::move(made).value();
         name_more_players(*world);
-    } else if (m_hosted_world) {
-        world = std::move(*m_hosted_world);
-        m_hosted_world.reset();
+    } else if (m_hosted_game) {
+        world = std::move(m_hosted_game->world);
+        mods = std::move(m_hosted_game->mods);
+        m_hosted_game.reset();
     } else {
         return annokit::core::make_error(annokit::core::ErrorCode::NotFound, "the game of the lobby is gone");
     }
@@ -889,7 +906,7 @@ annokit::core::Status MapViewer::start_hosted_game() {
                 break;  // made closed above
         }
     }
-    if (auto replaced = replace_world(std::move(*world), {}, rules); !replaced) {
+    if (auto replaced = replace_world(std::move(*world), {}, rules, std::move(mods)); !replaced) {
         return replaced;
     }
     host->start(m_state->simulation, m_buildings);

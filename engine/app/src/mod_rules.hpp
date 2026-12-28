@@ -26,6 +26,7 @@
 #include "o1602/sim/balance.hpp"
 #include "o1602/sim/faction.hpp"
 #include "o1602/sim/package_landscapes.hpp"
+#include "o1602/sim/world.hpp"
 
 namespace o1602::app {
 
@@ -63,6 +64,20 @@ struct ModRules {
     /// The sounds of the packages with their sound numbers (sounds.toml).
     std::vector<assets::PackageSound> sounds;
 };
+
+/// The game's tables with what one list of packages adds to them. The Ids and numbers of the
+/// packages' own buildings and figures follow from the list and its order: a game is read and
+/// played with the tables of the packages it names.
+struct ModContent {
+    std::vector<assets::ContentPackage> packages;  ///< the list, in its order
+    assets::BuildingTable buildings;               ///< as loaded (with the data fixes) and the packages' own
+    assets::FigureTable figures;
+    ModRules rules;
+};
+
+/// Why a game cannot be played with `rules`: a building or figure of a package it uses is not there
+/// or has another number, so that the game's tiles would name something else. Empty if it can.
+[[nodiscard]] std::string own_content_problem(const sim::World& world, const ModRules& rules);
 
 /// The icons of `packages` (icons.toml), numbered in their load order, after Open1602's own.
 [[nodiscard]] std::vector<assets::PackageIcon> load_package_icons(std::span<const assets::ModPackage> packages,

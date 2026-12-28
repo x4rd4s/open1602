@@ -443,6 +443,20 @@ annokit::core::Status for_each_section(std::span<const std::uint8_t> data, std::
     return annokit::core::Ok{};
 }
 
+std::vector<assets::ContentPackage> read_packages(Reader& in) {
+    std::vector<assets::ContentPackage> packages;
+    in.list(packages, 16, [&](assets::ContentPackage& p) {
+        in.string(p.id);
+        in.string(p.version);
+        in.u64(p.hash);
+        if (p.id.empty() || p.id.size() > assets::kMaxPackageIdLength ||
+            p.version.size() > assets::kMaxPackageVersionLength) {
+            in.fail();
+        }
+    });
+    return packages;
+}
+
 /// SCNI: stars, flags (bit 0 the original's limits, bit 1 the banner chosen, bit 2 the start places
 /// at random), the names, author, version and the briefings
 /// (names and briefings each a list of language and text, UTF-8). Stars and names come first, so
@@ -1277,6 +1291,21 @@ std::optional<SaveMeta> read_meta(std::span<const std::uint8_t> sections) {
     return meta;
 }
 
+std::optional<std::vector<assets::ContentPackage>> packages_of(std::span<const std::uint8_t> sections) {
+    std::optional<std::vector<assets::ContentPackage>> packages;
+    const auto status = for_each_section(sections, nullptr, [&](std::uint32_t id, std::uint16_t, Body body) {
+        if (id != kPackages) {
+            return true;
+        }
+        annokit::core::ByteReader sr(body);
+        StateIn state(sr);
+        Reader in(state);
+        packages = read_packages(in);
+        return state.ok();
+    });
+    return status ? std::move(packages) : std::nullopt;
+}
+
 annokit::core::Result<World> world_from_sections(std::span<const std::uint8_t> sections,
                                                  const assets::BuildingTable& buildings,
                                                  std::vector<std::string>* warnings) {
@@ -1883,17 +1912,7 @@ annokit::core::Status apply_sections(World& world, const assets::BuildingTable& 
                 break;
             }
             case kPackages: {
-                std::vector<assets::ContentPackage> packages;
-                in.list(packages, 16, [&](assets::ContentPackage& p) {
-                    in.string(p.id);
-                    in.string(p.version);
-                    in.u64(p.hash);
-                    if (p.id.empty() || p.id.size() > assets::kMaxPackageIdLength ||
-                        p.version.size() > assets::kMaxPackageVersionLength) {
-                        in.fail();
-                    }
-                });
-                d.packages = std::move(packages);
+                d.packages = read_packages(in);
                 break;
             }
             case kPlayerState:

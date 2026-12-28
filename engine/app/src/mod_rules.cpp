@@ -224,4 +224,20 @@ ModRules load_mod_rules(std::span<const assets::ModPackage> packages, assets::Bu
     return rules;
 }
 
+std::string own_content_problem(const sim::World& world, const ModRules& rules) {
+    const auto missing = [](const auto& of_game, const auto& here) -> std::string {
+        for (const auto& own : of_game) {
+            const auto it = std::find_if(here.begin(), here.end(), [&](const auto& o) { return o.id == own.id; });
+            if (it == here.end() || it->number != own.number) {
+                return own.id + " (number " + std::to_string(own.number) + ")" +
+                       (it == here.end() ? " is not there; its package is missing"
+                                         : " has the number " + std::to_string(it->number) + " with these packages");
+            }
+        }
+        return {};
+    };
+    std::string problem = missing(world.own_buildings(), rules.own);
+    return problem.empty() ? missing(world.own_figures(), rules.own_figures) : problem;
+}
+
 }  // namespace o1602::app

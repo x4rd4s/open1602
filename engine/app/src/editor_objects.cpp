@@ -509,10 +509,10 @@ void MapViewer::editor_object_model(EditorModel& m) const {
             const std::uint16_t figure = figures[index];
             const char* key = tool == Tool::Ship ? "editor.objects.ship." : "editor.objects.unit.";
             if (const assets::OwnShip* own =
-                    tool == Tool::Ship ? assets::find_own_ship(m_own_ships, figure) : nullptr) {
+                    tool == Tool::Ship ? assets::find_own_ship(m_mods.rules.own_ships, figure) : nullptr) {
                 m.object_name = own->name(ui::current_language());
             } else if (const assets::OwnUnit* unit =
-                           tool == Tool::Unit ? assets::find_own_unit(m_own_units, figure) : nullptr) {
+                           tool == Tool::Unit ? assets::find_own_unit(m_mods.rules.own_units, figure) : nullptr) {
                 m.object_name = unit->name(ui::current_language());
             } else if (figure == assets::figure::kPirate) {
                 m.object_name = ui::tr("editor.objects.ship.pirate");
@@ -737,7 +737,7 @@ void MapViewer::editor_ship_model(EditorModel& m) const {
 }
 
 std::string MapViewer::editor_unit_name(std::uint16_t figure) const {
-    if (const assets::OwnUnit* unit = assets::find_own_unit(m_own_units, figure)) {
+    if (const assets::OwnUnit* unit = assets::find_own_unit(m_mods.rules.own_units, figure)) {
         return unit->name(ui::current_language());
     }
     const assets::FigureType* type = m_figures.get(figure);

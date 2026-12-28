@@ -73,6 +73,25 @@ TEST_CASE("the example package has every file a package can have") {
     }
 }
 
+TEST_CASE("a game's own buildings and figures must have the numbers of the packages") {
+    app::ModRules rules;
+    rules.own = {{"a:tower", 23500}, {"b:mill", 23499}};
+    rules.own_figures = {{"a:cog", 900}};
+    sim::World world(20, 20);
+    CHECK(app::own_content_problem(world, rules).empty());
+    world.set_own_buildings({{"b:mill", 23499}});  // another package installed beside it does no harm
+    world.set_own_figures({{"a:cog", 900}});
+    CHECK(app::own_content_problem(world, rules).empty());
+    // The packages in another order: the number names the other package's building.
+    world.set_own_buildings({{"b:mill", 23500}});
+    CHECK(app::own_content_problem(world, rules) == "b:mill (number 23500) has the number 23499 with these packages");
+    world.set_own_buildings({{"c:hut", 23498}});
+    CHECK(app::own_content_problem(world, rules) == "c:hut (number 23498) is not there; its package is missing");
+    world.set_own_buildings({});
+    world.set_own_figures({{"a:cog", 901}});
+    CHECK(app::own_content_problem(world, rules) == "a:cog (number 901) has the number 900 with these packages");
+}
+
 TEST_CASE("the example package loads without a warning, as far as it needs no original data") {
     std::vector<std::string> problems;
     const std::vector<assets::ModPackage> packages = assets::load_mod_packages(kMods, problems);

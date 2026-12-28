@@ -182,8 +182,12 @@ std::optional<ScenarioInfo> scenario_info_of(std::span<const std::uint8_t> bytes
     return meta ? std::move(meta->scenario) : std::nullopt;
 }
 
-annokit::core::Result<World> read_game(std::span<const std::uint8_t> bytes, const assets::BuildingTable& buildings,
-                                       std::vector<std::string>* warnings, const assets::FigureTable* figures) {
+namespace {
+
+/// The sections of a savegame, checked against its header: in `unpacked`, or in `bytes` itself if
+/// they are not compressed.
+annokit::core::Result<std::span<const std::uint8_t>> sections_of(std::span<const std::uint8_t> bytes,
+                                                                 annokit::core::Bytes& unpacked) {
     auto h = read_header(bytes, bytes.size());
     if (!h) {
         return h.error();
@@ -194,7 +198,6 @@ annokit::core::Result<World> read_game(std::span<const std::uint8_t> bytes, cons
     if (h->size > (meta ? max_size_for(*meta) : kMaxSizeWithoutMeta)) {
         return make_error(ErrorCode::InvalidFormat, "savegame: larger than its world can be (damaged)");
     }
-    annokit::core::Bytes unpacked;
     std::span<const std::uint8_t> sections = stored;
     if ((h->flags & kCompressed) != 0) {
         auto data = annokit::core::zlib_inflate(stored, static_cast<std::size_t>(h->size));
@@ -209,6 +212,25 @@ annokit::core::Result<World> read_game(std::span<const std::uint8_t> bytes, cons
     if (annokit::core::crc32(sections) != h->crc) {
         return make_error(ErrorCode::InvalidFormat, "savegame: damaged (checksum)");
     }
+    return sections;
+}
+
+}  // namespace
+
+std::optional<std::vector<assets::ContentPackage>> saved_packages(std::span<const std::uint8_t> bytes) {
+    annokit::core::Bytes unpacked;
+    const auto sections = sections_of(bytes, unpacked);
+    return sections ? save::packages_of(*sections) : std::nullopt;
+}
+
+annokit::core::Result<World> read_game(std::span<const std::uint8_t> bytes, const assets::BuildingTable& buildings,
+                                       std::vector<std::string>* warnings, const assets::FigureTable* figures) {
+    annokit::core::Bytes unpacked;
+    const auto packed = sections_of(bytes, unpacked);
+    if (!packed) {
+        return packed.error();
+    }
+    const std::span<const std::uint8_t> sections = *packed;
     auto world = save::world_from_sections(sections, buildings, warnings);
     if (!world) {
         return world.error();

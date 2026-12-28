@@ -78,9 +78,26 @@ std::vector<std::pair<std::string, std::filesystem::path>> files_of(const std::f
     return files;
 }
 
+char lower(char c) noexcept {
+    return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+}
+
+/// Whether Windows opens a device for a file or folder of this name, whatever its extension.
+bool reserved_name(std::string_view name) noexcept {
+    std::string stem(name.substr(0, std::min(name.find('.'), name.size())));
+    while (!stem.empty() && stem.back() == ' ') {
+        stem.pop_back();
+    }
+    std::transform(stem.begin(), stem.end(), stem.begin(), lower);
+    if (stem.size() == 4 && (stem.starts_with("com") || stem.starts_with("lpt"))) {
+        return stem[3] >= '0' && stem[3] <= '9';
+    }
+    return stem == "con" || stem == "prn" || stem == "aux" || stem == "nul";
+}
+
 /// Whether `id` can be a package's id and so the start of a folder's name.
 bool valid_package_id(std::string_view id) noexcept {
-    if (id.empty() || id.size() > kMaxPackageIdLength || id == "." || id == "..") {
+    if (id.empty() || id.size() > kMaxPackageIdLength || id.back() == '.' || id.back() == ' ' || reserved_name(id)) {
         return false;
     }
     return std::none_of(id.begin(), id.end(), [](char c) {
@@ -93,9 +110,21 @@ bool valid_package_id(std::string_view id) noexcept {
 /// Whether `path` names a package that is a zip archive.
 bool is_archive(const std::filesystem::path& path) {
     std::string extension = annokit::core::path_to_utf8(path.extension());
-    std::transform(extension.begin(), extension.end(), extension.begin(),
-                   [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
+    std::transform(extension.begin(), extension.end(), extension.begin(), lower);
     return extension == kPackageArchiveExtension && !path.stem().empty();
+}
+
+/// A path two of `files` have where a system does not tell capital letters from small ones, or
+/// nothing: one of them would replace the other there.
+std::string same_name(std::span<const PackageFile> files) {
+    std::vector<std::string> names;
+    names.reserve(files.size());
+    for (const PackageFile& f : files) {
+        std::transform(f.path.begin(), f.path.end(), std::back_inserter(names.emplace_back()), lower);
+    }
+    std::sort(names.begin(), names.end());
+    const auto twice = std::adjacent_find(names.begin(), names.end());
+    return twice != names.end() ? *twice : std::string();
 }
 
 /// What package_hash gives for these files, ordered by their paths.
@@ -749,7 +778,9 @@ bool safe_package_path(std::string_view path) noexcept {
     while (start <= path.size()) {
         const std::size_t end = std::min(path.find('/', start), path.size());
         const std::string_view part = path.substr(start, end - start);
-        if (part.empty() || part == "." || part == "..") {
+        // Every system names the file alike: Windows drops blanks and dots at the end and keeps some
+        // names for devices.
+        if (part.empty() || part.back() == '.' || part.back() == ' ' || reserved_name(part)) {
             return false;
         }
         start = end + 1;
@@ -797,8 +828,12 @@ annokit::core::Result<ModPackage> store_package(const std::filesystem::path& cac
     for (const PackageFile& f : files) {
         if (!safe_package_path(f.path)) {
             return annokit::core::make_error(annokit::core::ErrorCode::InvalidFormat,
-                                             package.id + ": a file outside the package");
+                                             package.id + ": the file name \"" + f.path + "\" is not allowed");
         }
+    }
+    if (const std::string twice = same_name(files); !twice.empty()) {
+        return annokit::core::make_error(annokit::core::ErrorCode::InvalidFormat,
+                                         package.id + ": two files named " + twice);
     }
     const std::filesystem::path folder = cached_package_folder(cache, package);
     std::filesystem::path incoming = folder;
