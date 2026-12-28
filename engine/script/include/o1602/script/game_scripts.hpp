@@ -101,12 +101,16 @@ private:
     void dispatch(Package& package, const sim::TickEvents& events);
     /// The events of cities, disasters, ships, fights and diplomacy.
     void dispatch_more(Package& package, const sim::TickEvents& events);
+    template <typename Event>
+    [[nodiscard]] static std::span<const Event> heard(const Package& package, std::string_view function,
+                                                      std::span<const Event> events);
     /// Calls `function` if the script defines it; failures count towards kMaxScriptErrors.
     void call(Package& package, std::string_view function, std::span<const annokit::script::Value> args = {});
     void fail(Package& package, const std::string& message);
     void add_api(Package& package);
 
     const sim::World* m_world;
+    annokit::script::Limits m_limits;  ///< `instructions` for the top level, then for all calls of a tick
     /// The running game while after_tick() calls the scripts: what may change it. Null otherwise
     /// (the top levels run when the game is set up), so changing it then is an error.
     sim::Simulation* m_simulation = nullptr;

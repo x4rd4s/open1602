@@ -205,24 +205,25 @@ What differs from plain Lua:
 - **Random numbers from the game.** `math.random()`, `math.random(m)`, `math.random(m, n)` and
   `math.random(0)` work as in Lua 5.4, but draw from the game's generator, so they are the same on
   every computer.
-- **The order of `pairs`** over keys that are strings, numbers or booleans is the same on every
-  computer for the same steps (the string hash seed is fixed). Over keys that are tables or functions
-  it may differ; keep such things in an array and walk it with `ipairs`.
-- **Prefer integers.** Integer arithmetic is exact everywhere. Floating point is too for `+`, `-`,
-  `*`, `/` and `math.sqrt`, but `^`, `math.exp`, `math.log`, `math.sin` and the other functions of
-  the C library may differ in the last bit between systems. Do not let a decision of the game hang
-  on such a bit.
+- **The order of `pairs` and `next`** is fixed: `false`, `true`, numbers by value, strings by their
+  bytes. It does not depend on how the table was filled, so a computer that joins a game goes through
+  a table as the others do. Tables and functions as keys have no such order: `pairs` and `next` fail
+  over a table with one; keep such things in an array and walk it with `ipairs`.
+- **The same mathematics everywhere.** `^`, `math.exp`, `math.log`, `math.sin` and the like are the
+  game's own and give the same digits on every system. They may differ from other programs' in the
+  last one, so do not compare their results with `==`.
 
 ## Limits
 
 | What | Limit | When it is reached |
 |---|---|---|
 | memory of each package's script | 32 MiB | the script stops with "the script needs more than ... bytes of memory" |
-| instructions per call from the game (the top level, each `on_...`) | 10 million | the script stops with "the script ran too long"; a `pcall` in the script cannot catch it for good |
+| instructions of the top level, and of all `on_...` calls of a tick together | 10 million | the script stops with "the script ran too long"; a `pcall` in the script cannot catch it for good. The script hears no more events of that tick |
 | arguments of a call from the game | 200 | the call fails |
 
 A failed script reports its name, its line and the cause, for example `quests:2: no ships`. The game
 goes on; the script's globals keep what they held before the error.
 
-The instruction limit counts the script's own instructions; time spent inside a single library
+The instruction limit counts the script's own instructions, 1000 for each call and one for each key
+`pairs` and `next` look at; time spent inside a single library
 function, such as a pattern search of `string.find` on a long text, is not counted.

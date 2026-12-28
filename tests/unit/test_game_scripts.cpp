@@ -229,6 +229,28 @@ TEST_CASE("script: players, messages and errors") {
     CHECK(errors.size() == script::kMaxScriptErrors + 1);
 }
 
+TEST_CASE("script: the calls of one tick share the limit of instructions") {
+    Game game;
+    script::GameScripts scripts(
+        one("busy",
+            "state = {places = 0}\n"
+            "function on_drought() for i = 1, 30000 do end state.places = state.places + 1 end\n"),
+        game.world, annokit::script::Limits{.instructions = 100'000});
+    const std::vector<sim::IslandEvent> droughts(10, sim::IslandEvent{.kind = sim::IslandEvent::Kind::DroughtStarted});
+    sim::TickEvents events;
+    events.islands = droughts;
+    scripts.after_tick(game.simulation, events);
+    // Three fit; the fourth runs out, and the rest of the tick is left out rather than ten failures.
+    const auto notes = scripts.take_notes();
+    REQUIRE(notes.size() == 1);
+    CHECK(notes[0].text.find("ran too long") != std::string::npos);
+    CHECK(scripts.save_states()[0].errors == 1);
+    // The next tick has its own.
+    events.islands = events.islands.first(1);
+    scripts.after_tick(game.simulation, events);
+    CHECK(scripts.take_notes().empty());
+}
+
 TEST_CASE("script: a scenario's markers by their names") {
     Game game;
     game.world.set_markers({
