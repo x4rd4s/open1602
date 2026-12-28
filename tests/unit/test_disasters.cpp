@@ -2,11 +2,13 @@
 // Fires and plagues, doctors and firemen.
 
 #include <algorithm>
+#include <string>
 
 #include "../test_framework.hpp"
 #include "golden.hpp"
 
 #include "o1602/assets/cod_parser.hpp"
+#include "o1602/assets/game_data.hpp"
 #include "o1602/sim/disasters.hpp"
 #include "o1602/sim/houses.hpp"
 #include "o1602/sim/logistics.hpp"
@@ -26,41 +28,50 @@ constexpr std::uint32_t kPioneerHouse = 20605;
 constexpr std::uint32_t kBrickPioneerHouse = 20606;
 constexpr std::uint32_t kCitizenHouse = 20640;
 constexpr std::uint32_t kBakery = 20503;
-constexpr std::uint32_t kKlinik = 20817;
-constexpr std::uint32_t kBrunnen = 20811;
+constexpr std::uint32_t kKlinik = 20901;
+constexpr std::uint32_t kBrunnen = 20902;
 
-assets::BuildingTable make_buildings() {
+/// The original's fire brigade and doctor by their Ids, with the levels that unlock them. Only where a
+/// test asks for them: the savegame, and with it the golden hash, lists every building of the table.
+constexpr const char* kHelpBuildings =
+    "  @Nummer: 10\n  Id: 20811\n  Kind: 14\n  Gfx: 58\n  Size: 2, 2\n"
+    "  Objekt: HAUS_PRODTYP\n    Kind: 26\n    Bauinfra: 3\n  EndObj\n"
+    "  @Nummer: 11\n  Id: 20817\n  Kind: 14\n  Gfx: 62\n  Size: 2, 2\n"
+    "  Objekt: HAUS_PRODTYP\n    Kind: 22\n    Bauinfra: 5\n  EndObj\n";
+
+assets::BuildingTable make_buildings(const std::string& more = {}) {
     const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}, {"BGRUPPE", 5}, {"BGRUPPE_WARE", 6}};
     const auto doc = assets::cod::parse(
-        "Nahrung: 1.3\n"
-        "Objekt: BGRUPPE\n"
-        "  Nummer: 0\n  Prozent: 0\n  Maxwohn: 2\n  Steuer: 1.4\n"
-        "  Nummer: 1\n  Prozent: 47\n  Maxwohn: 6\n  Steuer: 1.6\n"
-        "  Nummer: 2\n  Prozent: 60\n  Maxwohn: 15\n  Steuer: 1.8\n"
-        "EndObj\n"
-        "Objekt: HAUS\n"
-        "  @Nummer: 0\n  Id: 20101\n  Kind: 11\n  Gfx: 0\n  Size: 1, 1\n  Wegspeed: 145, 120, 170, 100\n"
-        "  @Nummer: 1\n  Id: 20401\n  Kind: 1\n  Gfx: 1\n  Size: 1, 1\n  Wegspeed: 100, 100, 100, 100\n"
-        "  @Nummer: 2\n  Id: 20201\n  Kind: 10\n  Gfx: 2\n  Size: 1, 1\n  Wegspeed: 145, 120, 170, 100\n"
-        "  @Nummer: 3\n  Id: 20605\n  Kind: 14\n  Gfx: 10\n  Size: 2, 2\n  Ruinenr: 0\n"
-        "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 0\n    Radius: 6\n  EndObj\n"
-        "  Objekt: HAUS_BAUKOST\n    Holz: 3\n  EndObj\n"
-        "  @Nummer: 4\n  Id: 20640\n  Kind: 14\n  Gfx: 14\n  Size: 2, 2\n  Ruinenr: 0\n"
-        "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 2\n    Radius: 6\n  EndObj\n"
-        "  Objekt: HAUS_BAUKOST\n    Ziegel: 6\n  EndObj\n"
-        "  @Nummer: 5\n  Id: 20503\n  Kind: 14\n  Gfx: 20\n  Size: 2, 2\n  Wegspeed: 120, 120, 120, 100\n"
-        "  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Maxlager: 4\n    Ware: 10\n    Rohstoff: 5\n    Rohmenge: 1\n"
-        "    Prodmenge: 1\n    Interval: 20\n    Figurnr: 80\n    Radius: 8\n  EndObj\n"
-        "  Objekt: HAUS_BAUKOST\n    Holz: 3\n  EndObj\n"
-        "  @Nummer: 6\n  Id: 20817\n  Kind: 14\n  Gfx: 30\n  Size: 2, 2\n  Wegspeed: 120, 120, 120, 100\n"
-        "  Objekt: HAUS_PRODTYP\n    Kind: 22\n    Bauinfra: 5\n    Radius: 16\n    Figurnr: 84\n  EndObj\n"
-        "  @Nummer: 7\n  Id: 20811\n  Kind: 14\n  Gfx: 34\n  Size: 2, 2\n  Wegspeed: 120, 120, 120, 100\n"
-        "  Objekt: HAUS_PRODTYP\n    Kind: 26\n    Bauinfra: 3\n    Radius: 15\n    Figurnr: 85\n  EndObj\n"
-        "  @Nummer: 8\n  Id: 22601\n  Kind: 12\n  Gfx: 50\n  Size: 1, 1\n"
-        "  @Nummer: 9\n  Id: 20606\n  Kind: 14\n  Gfx: 54\n  Size: 2, 2\n  Ruinenr: 0\n"
-        "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 0\n    Radius: 6\n  EndObj\n"
-        "  Objekt: HAUS_BAUKOST\n    Ziegel: 6\n  EndObj\n"
-        "EndObj\n",
+        std::string(
+            "Nahrung: 1.3\n"
+            "Objekt: BGRUPPE\n"
+            "  Nummer: 0\n  Prozent: 0\n  Maxwohn: 2\n  Steuer: 1.4\n"
+            "  Nummer: 1\n  Prozent: 47\n  Maxwohn: 6\n  Steuer: 1.6\n"
+            "  Nummer: 2\n  Prozent: 60\n  Maxwohn: 15\n  Steuer: 1.8\n"
+            "EndObj\n"
+            "Objekt: HAUS\n"
+            "  @Nummer: 0\n  Id: 20101\n  Kind: 11\n  Gfx: 0\n  Size: 1, 1\n  Wegspeed: 145, 120, 170, 100\n"
+            "  @Nummer: 1\n  Id: 20401\n  Kind: 1\n  Gfx: 1\n  Size: 1, 1\n  Wegspeed: 100, 100, 100, 100\n"
+            "  @Nummer: 2\n  Id: 20201\n  Kind: 10\n  Gfx: 2\n  Size: 1, 1\n  Wegspeed: 145, 120, 170, 100\n"
+            "  @Nummer: 3\n  Id: 20605\n  Kind: 14\n  Gfx: 10\n  Size: 2, 2\n  Ruinenr: 0\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 0\n    Radius: 6\n  EndObj\n"
+            "  Objekt: HAUS_BAUKOST\n    Holz: 3\n  EndObj\n"
+            "  @Nummer: 4\n  Id: 20640\n  Kind: 14\n  Gfx: 14\n  Size: 2, 2\n  Ruinenr: 0\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 2\n    Radius: 6\n  EndObj\n"
+            "  Objekt: HAUS_BAUKOST\n    Ziegel: 6\n  EndObj\n"
+            "  @Nummer: 5\n  Id: 20503\n  Kind: 14\n  Gfx: 20\n  Size: 2, 2\n  Wegspeed: 120, 120, 120, 100\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Maxlager: 4\n    Ware: 10\n    Rohstoff: 5\n    Rohmenge: 1\n"
+            "    Prodmenge: 1\n    Interval: 20\n    Figurnr: 80\n    Radius: 8\n  EndObj\n"
+            "  Objekt: HAUS_BAUKOST\n    Holz: 3\n  EndObj\n"
+            "  @Nummer: 6\n  Id: 20901\n  Kind: 14\n  Gfx: 30\n  Size: 2, 2\n  Wegspeed: 120, 120, 120, 100\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 22\n    Radius: 16\n    Figurnr: 84\n  EndObj\n"
+            "  @Nummer: 7\n  Id: 20902\n  Kind: 14\n  Gfx: 34\n  Size: 2, 2\n  Wegspeed: 120, 120, 120, 100\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 26\n    Radius: 15\n    Figurnr: 85\n  EndObj\n"
+            "  @Nummer: 8\n  Id: 22601\n  Kind: 12\n  Gfx: 50\n  Size: 1, 1\n"
+            "  @Nummer: 9\n  Id: 20606\n  Kind: 14\n  Gfx: 54\n  Size: 2, 2\n  Ruinenr: 0\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 0\n    Radius: 6\n  EndObj\n"
+            "  Objekt: HAUS_BAUKOST\n    Ziegel: 6\n  EndObj\n") +
+            more + "EndObj\n",
         types);
     auto table = assets::BuildingTable::from_cod(doc);
     REQUIRE(table.ok());
@@ -89,13 +100,13 @@ assets::FigureTable make_figures() {
 
 /// A 40 x 30 island of open ground with a road along row 10; city 0 of a human player.
 struct Town {
-    assets::BuildingTable buildings = make_buildings();
+    assets::BuildingTable buildings;
     assets::FigureTable figures = make_figures();
     sim::World world;
     sim::IslandMap map{40, 30};
     std::vector<sim::DisasterEvent> events;
 
-    Town() {
+    explicit Town(const std::string& more_buildings = {}) : buildings(make_buildings(more_buildings)) {
         for (std::int32_t y = 0; y < 30; ++y) {
             for (std::int32_t x = 0; x < 40; ++x) {
                 REQUIRE(map.place(*buildings.by_id(y == 10 ? kRoad : kGround), x, y, 0, 0, 0, 0).ok());
@@ -234,15 +245,15 @@ TEST_CASE("disasters: burning and plague-struck buildings cannot be demolished w
     for (const bool rule : {false, true}) {
         for (const bool brigade : {false, true}) {
             for (const bool doctor : {false, true}) {
-                Town t;
+                Town t(kHelpBuildings);
                 t.finish({});
                 for (const std::int32_t x : {5, 10, 15}) {
                     REQUIRE(t.world.island(0).map.build(*t.buildings.by_id(kPioneerHouse), x, 5, 0, 0, 0, 0).ok());
                     t.add_house(static_cast<std::uint16_t>(x), 5, 0, 2);
                 }
                 t.world.player(0)->infra_mask = 0;
-                t.world.player(0)->set_unlocked(t.buildings.by_id(kBrunnen)->infra, brigade);
-                t.world.player(0)->set_unlocked(t.buildings.by_id(kKlinik)->infra, doctor);
+                t.world.player(0)->set_unlocked(t.buildings.by_id(assets::id::kBrunnen)->infra, brigade);
+                t.world.player(0)->set_unlocked(t.buildings.by_id(assets::id::kKlinik)->infra, doctor);
                 sim::Rules rules;
                 rules.stricken_stay = rule;
                 sim::Simulation simulation(t.world, t.buildings, t.figures, rules);
