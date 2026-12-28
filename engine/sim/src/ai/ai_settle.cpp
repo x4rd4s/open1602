@@ -986,7 +986,11 @@ void Engine::task_settle_site(AiPlayer& p) {
         ship = ships.front();
         s.ship = ship->id;
     }
-    free_colony_cargo(p, *ship, !p.pirates);
+    // Open1602: only the goods of its first city are a gift, as nothing else gives a computer its
+    // start; a colony gets what its ship took aboard at home.
+    if (gifts() || p.pirates || own_city_count(p.player) == 0) {
+        free_colony_cargo(p, *ship, !p.pirates);
+    }
     ShipOrder order;
     order.player = p.player;
     order.ship = ship->id;
@@ -1558,6 +1562,10 @@ void Engine::end_settlement(AiPlayer& p) {
     s.sailing = false;
     s.regions.clear();
     s.island = -1;
+    // Founded or given up, the plan is done with: its gold and its ship are free again.
+    s.plan_crop = 0;
+    s.plan_ms = 0;
+    s.plan_ship = 0;
 }
 
 void Engine::unload_at(City& c, Ship& ship, bool keep_basics, bool destroy) {
@@ -2419,11 +2427,13 @@ bool Engine::want_colony(AiPlayer& p, std::uint8_t mode, bool force, bool food) 
         }
         return true;
     }
-    const std::uint8_t plan = p.settle.plan_crop;
     // Open1602: the aggressor's ship loads what it was called for, whichever city's order asks now.
-    return prepare_colony_ship(
-        p, planned && plan != 0 ? (plan == kAnyCrop ? std::uint8_t{0} : plan) : choose_colony_crop(p),
-        !classic() && aggressor(p) ? p.settle.load_food : food);
+    return prepare_colony_ship(p, planned_crop(p), !classic() && aggressor(p) ? p.settle.load_food : food);
+}
+
+std::uint8_t Engine::planned_crop(AiPlayer& p) {
+    const std::uint8_t plan = rivals() && !p.pirates ? p.settle.plan_crop : std::uint8_t{0};
+    return plan == 0 ? choose_colony_crop(p) : plan == kAnyCrop ? std::uint8_t{0} : plan;
 }
 
 bool Engine::colony_loading(AiPlayer& p) {
@@ -2633,7 +2643,7 @@ void Engine::continue_colony_load(AiPlayer& p) {
         }
         s.load_food = false;
     }
-    if (!load_colony_ship(p, *home, *ship, s.load_food, choose_colony_crop(p))) {
+    if (!load_colony_ship(p, *home, *ship, s.load_food, planned_crop(p))) {
         const auto& m = m_buildings.materials();
         log(p, "colony ship %u: loading, aboard wood %u tools %u bricks %u food %u, holds %zu", ship->id,
             ship->load(m.wood) / kTon, ship->load(m.tools) / kTon, ship->load(m.bricks) / kTon,
@@ -2658,6 +2668,7 @@ void Engine::task_abandon(AiPlayer& p) {
     // gives up: the city stays (GB-3; the original repeats the pass every step until the re-init).
     std::uint32_t done = 0;
     bool others = false;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> kontors;  // Rules::more_kontors: several
     for (std::uint32_t y = 0; y < map.height() && done < 25; ++y) {
         for (std::uint32_t x = 0; x < map.width() && done < 25; ++x) {
             const Tile t = tile(island, static_cast<std::int32_t>(x), static_cast<std::int32_t>(y));
@@ -2668,6 +2679,9 @@ void Engine::task_abandon(AiPlayer& p) {
                 continue;
             }
             if (t.prod == prod::kKontor) {
+                if (c->warehouse_x != x || c->warehouse_y != y) {
+                    kontors.emplace_back(x, y);
+                }
                 continue;  // last
             }
             others = true;
@@ -2685,7 +2699,11 @@ void Engine::task_abandon(AiPlayer& p) {
     if (others) {
         return;
     }
-    // Only the Kontor is left: the stock goes on an idle ship lying there, then the Kontor goes.
+    // Only the Kontors are left: the stock goes on an idle ship lying there, then they go, the first
+    // one last. A further one left standing would keep the city, which nobody looks after any more.
+    for (const auto& [x, y] : kontors) {
+        demolish_tile(p, static_cast<std::int32_t>(x), static_cast<std::int32_t>(y));
+    }
     if (c->warehouse_x && c->warehouse_y) {
         demolish_tile(p, *c->warehouse_x, *c->warehouse_y);
     }

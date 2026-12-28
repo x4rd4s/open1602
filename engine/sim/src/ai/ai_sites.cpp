@@ -986,8 +986,12 @@ bool Engine::search_farm(AiPlayer& p, bool woodcutter) {
     const std::int32_t margin = improved ? town_style_of(p).field_margin : 0;
     const auto finished = [&] {
         if ((woodcutter || hungry) && s.best == 0 && s.phase == 0 && !classic()) {
+            const std::int32_t move_x = s.move_x;  // a farm that is to move still is (relocate_farm)
+            const std::int32_t move_y = s.move_y;
             start_search(p, *b, s.slot, false);
             p.search.phase = 1;
+            p.search.move_x = move_x;
+            p.search.move_y = move_y;
             return false;
         }
         return true;

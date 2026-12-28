@@ -177,3 +177,6 @@ kHelpedTrust | engine/sim/src/ai/ai_strategy.cpp | derived from: 20 minutes of p
 20 | engine/sim/src/ai/ai_strategy.cpp | derived from: kHelpedTrust
 kIgnoredTrust | engine/sim/src/ai/ai_strategy.cpp | derived from: less than kHelpedTrust, and two ignored calls take an ally of the hardest level from the trust it wants (50) below the half that ends the alliance
 15 | engine/sim/src/ai/ai_strategy.cpp | derived from: kIgnoredTrust
+kMost | engine/sim/src/ai/ai_military.cpp | derived from: 2^64 over the 32 times a sum of storm_party stays below it, halved: no overflow
+58 | engine/sim/src/ai/ai_military.cpp | derived from: kMost
+24 | engine/sim/src/ai/ai_strategy.cpp | derived from: where a surprise attack's parameter holds its target's player (kMissionStage)

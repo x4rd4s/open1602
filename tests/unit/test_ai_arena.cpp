@@ -873,6 +873,7 @@ TEST_CASE("ai arena: an improved computer's alliance offer stands through a dip 
         }
     };
     hold(5);
+    d.relation(kFirst, kSecond).trust = sim::kTrustMax;
     REQUIRE(d.set_alliance(a.world, kFirst, kSecond, sim::Treaty::Offered, a.world.time_ms()));
     for (int step = 0; step < 18; ++step) {
         hold(5);
@@ -909,6 +910,23 @@ TEST_CASE("ai arena: an improved computer's alliance offer stands through a dip 
     };
     CHECK(!offered_within(55));
     CHECK(offered_within(15));
+}
+
+TEST_CASE("ai arena: an improved computer takes its alliance offer back from one it no longer trusts") {
+    enum class Lost { kNothing, kTrust, kWord };
+    for (const Lost lost : {Lost::kNothing, Lost::kTrust, Lost::kWord}) {
+        Arena a;
+        a.world.player(kSecond)->role = sim::PlayerRole::Human;
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::Diplomacy& d = a.world.diplomacy();
+        run(s, 60'000);
+        REQUIRE(d.set_alliance(a.world, kFirst, kSecond, sim::Treaty::Offered, a.world.time_ms()));
+        d.relation(kFirst, kSecond).trade_mood = 20'000;
+        d.relation(kFirst, kSecond).trust = lost == Lost::kTrust ? 0 : sim::kTrustMax;
+        d.set_word_broken_ms(kSecond, lost == Lost::kWord ? a.world.time_ms() : 0);
+        run(s, 2 * 60'000);
+        CHECK((d.relation(kFirst, kSecond).alliance == sim::Treaty::Offered) == (lost == Lost::kNothing));
+    }
 }
 
 TEST_CASE("ai arena: an improved computer remembers an ally's ask for help through a save, the original's none") {

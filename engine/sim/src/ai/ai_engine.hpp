@@ -657,6 +657,15 @@ public:
     bool want_colony_for(AiPlayer& p, std::uint8_t mode, bool food) { return want_colony(p, mode, false, food); }
     void continue_colony_load_for(AiPlayer& p) { continue_colony_load(p); }
     void logistics_for(AiPlayer& p) { logistics(p); }
+    void settle_site_for(AiPlayer& p) { task_settle_site(p); }
+    void end_settlement_for(AiPlayer& p) { end_settlement(p); }
+    void abandon_for(AiPlayer& p) { task_abandon(p); }
+    void plan_strategy_for(AiPlayer& p) { plan_strategy(p); }
+    void end_war_for(AiPlayer& p) { end_war(p, "test"); }
+    void shipyard_for(AiPlayer& p) { task_shipyard(p); }
+    [[nodiscard]] std::uint32_t good_per_farm_for(const AiPlayer& p, const City& c, std::uint8_t field) const {
+        return good_per_farm(p, c, field);
+    }
     /// stop_ship for tests.
     void stop_ship_for(AiPlayer& p, Ship& s) { stop_ship(p, s); }
     /// send_to_city for tests.
@@ -846,6 +855,11 @@ public:
     [[nodiscard]] static bool flag_keeps(bool improved, bool held, bool pirate_near) noexcept;
     /// The pause after a search that found no island before the next colony ship is loaded.
     [[nodiscard]] static std::uint64_t search_pause(bool improved) noexcept;
+    /// The soldiers storm_needs asks for: of a party of n with `health` in all, against towers of
+    /// `threat` (1/32 HP a second) that take `work` unit-ms, after `walk` ms under their fire.
+    /// SIZE_MAX if no party is large enough.
+    [[nodiscard]] static std::size_t storm_party(std::uint64_t health, std::uint64_t n, std::uint64_t work,
+                                                 std::uint64_t threat, std::uint64_t walk) noexcept;
     /// Whether a party of `party` storms towers that take `needs` (storm_needs) with a quarter to spare.
     [[nodiscard]] static bool raid_strong(std::size_t party, std::size_t needs) noexcept;
     /// Improved computers: whether a pirate ship `distance` tiles off keeps a held ship waiting:
@@ -1193,6 +1207,8 @@ private:
     /// `room`: enough free land.
     [[nodiscard]] PlayerId blocker(const AiPlayer& p, std::uint16_t island, bool room) const;
     [[nodiscard]] std::uint8_t choose_colony_crop(AiPlayer& p);
+    /// The crop of the colony plan, or for none (the original's computers) choose_colony_crop.
+    [[nodiscard]] std::uint8_t planned_crop(AiPlayer& p);
     /// Improved computers: whether city `c`'s farm for `crop` found no site after repeated tries.
     [[nodiscard]] bool crop_blocked(const AiPlayer& p, const City& c, std::uint8_t crop) const;
     /// Improved computers: an island it knows grows the crop fully and has no city yet, so a
@@ -1390,6 +1406,9 @@ private:
     /// Whether anybody of class `k` or above lives in `c`.
     [[nodiscard]] static bool lives_from(const City& c, std::size_t k) noexcept;
     static constexpr std::uint32_t kAscentStockMinutes = 5;
+    /// What a farm of `field` in city c gives of the good its people ask for, 1/32 t a minute: its
+    /// harvest, or what the workshop makes of it. 0 if either cannot be built.
+    [[nodiscard]] std::uint32_t good_per_farm(const AiPlayer& p, const City& c, std::uint8_t field) const;
     /// Open1602: what one producer of `b` makes in a city, 1/32 t a minute (made_per_minute).
     [[nodiscard]] std::uint32_t made_per_minute(const City& c, const assets::BuildingType& b) const;
     /// Whether producer `pr` has run a minute of its statistics window.
@@ -2077,7 +2096,7 @@ private:
     /// Declares war on `target` with a war plan (its checks and its end).
     void start_war(AiPlayer& p, PlayerId target);
     /// Alliances: offers, answers and ends them; asks allies for help and helps them.
-    void alliances(AiPlayer& p, std::uint64_t every_ms, bool broke);
+    void alliances(AiPlayer& p, std::uint64_t last_look_ms, bool broke);
     /// Deep in debt: gives up the city that loses most (not the home city).
     void restructure(AiPlayer& p);
     /// For the log: the events a remembers of b.

@@ -1766,25 +1766,12 @@ void Engine::missions(AiPlayer& p) {
                     }
                     break;
                 }
-                // Open1602 (3b): a ship still sailing up to a tower, not yet within its Shotradius of
-                // it, spends no try: the tries count the shots, not the voyage.
+                // A ship still sailing does not come here (ship_moving), so the tries count the shots.
                 const Target at = Target::building(t->island, static_cast<std::uint32_t>(wall->first),
                                                    static_cast<std::uint32_t>(wall->second));
-                bool closing = false;
-                if (rivals() && std::ranges::any_of(m_world.towers(), [&](const Tower& tw) {
-                        return tw.island == t->island && tw.x == wall->first && tw.y == wall->second;
-                    })) {
-                    const auto f = m_sim.combat().fighter(at);
-                    const assets::FigureType* ft = ship_type(*s);
-                    closing = f && ft != nullptr &&
-                              f->cells.distance(2 * static_cast<std::int32_t>(s->x) + 1,
-                                                2 * static_cast<std::int32_t>(s->y) + 1) >
-                                  static_cast<std::int32_t>(ft->combat.range8 / 4) &&
-                              (s->motion.phase == ShipMotion::Phase::Run || s->motion.phase == ShipMotion::Phase::Turn);
-                }
                 const std::uint8_t tries = n.counter;
                 ship_send(p, *s, at, kMissionBreach, n.param);
-                n.counter = closing ? tries : static_cast<std::uint8_t>(tries - 1);
+                n.counter = static_cast<std::uint8_t>(tries - 1);
                 break;
             }
             case kMissionFetch:
@@ -2364,33 +2351,37 @@ std::size_t Engine::storm_needs(const AiPlayer& p, const City& c, const std::vec
         }
         return 1;
     }
-    // Times n E: f(k) = A (k (k + 1) / 2 - m (m + 1) / 2) - B (k - m) >= C, with A = health 1000
-    // (n h 1000), B = n T E, C = n work E, and m = B / A the units that fall on the walk; the least
-    // k from the root of the quadratic, set exact in whole numbers.
-    const auto a = static_cast<std::int64_t>(health * 1000U);
-    const auto cc = static_cast<std::int64_t>(work * n * threat);
-    const auto least = [&](std::int64_t b) {
-        const std::int64_t m = b / a;
-        const auto f = [&](std::int64_t k) { return a * (k * (k + 1) / 2 - m * (m + 1) / 2) - b * (k - m); };
-        const double qa = static_cast<double>(a) / 2.0;
-        const double qb = static_cast<double>(a) / 2.0 - static_cast<double>(b);
-        const double qc = static_cast<double>(b) * static_cast<double>(m) -
-                          static_cast<double>(a) * static_cast<double>(m) * static_cast<double>(m + 1) / 2.0 -
-                          static_cast<double>(cc);
-        auto k = std::max<std::int64_t>(
-            m + 1, static_cast<std::int64_t>((-qb + std::sqrt(std::max(0.0, qb * qb - 4.0 * qa * qc))) / (2.0 * qa)));
-        while (f(k) < cc) {
-            ++k;
-        }
-        while (k > m + 1 && f(k - 1) >= cc) {
-            --k;
-        }
-        return static_cast<std::size_t>(std::max<std::int64_t>(k, 1));
-    };
     if (plain != nullptr) {
-        *plain = least(0);
+        *plain = storm_party(health, n, work, threat, 0);
     }
-    return least(static_cast<std::int64_t>(n * walk * threat));
+    return storm_party(health, n, work, threat, walk);
+}
+
+std::size_t Engine::storm_party(std::uint64_t health, std::uint64_t n, std::uint64_t work, std::uint64_t threat,
+                                std::uint64_t walk) noexcept {
+    // Times n E: f(k) = A (k (k + 1) / 2 - m (m + 1) / 2) - B (k - m) >= C, with A = health 1000
+    // (n h 1000), B = n T E, C = n work E, and m = B / A the units that fall on the walk. With
+    // k = m + j that is A j (j + 1) / 2 - (B mod A) j, which grows with j: the least j by halving.
+    constexpr std::uint64_t kMost = std::uint64_t{1} << 58U;  // f(j) stays below 32 times it
+    const std::uint64_t per = std::max<std::uint64_t>({work, walk, 1});
+    if (health == 0 || n == 0 || health > kMost / 1000U || per > kMost / n || threat > kMost / (per * n)) {
+        return SIZE_MAX;  // no party is large enough
+    }
+    const std::uint64_t a = health * 1000U;
+    const std::uint64_t b = n * walk * threat;
+    const std::uint64_t c = n * work * threat;
+    const std::uint64_t rest = b % a;
+    const auto enough = [&](std::uint64_t j) { return a * (j * (j + 1) / 2) - rest * j >= c; };
+    std::uint64_t high = 1;
+    while (!enough(high)) {
+        high *= 2;
+    }
+    std::uint64_t low = high / 2;  // not enough, or 0
+    while (high - low > 1) {
+        const std::uint64_t mid = low + (high - low) / 2;
+        (enough(mid) ? high : low) = mid;
+    }
+    return static_cast<std::size_t>(b / a + high);
 }
 
 std::vector<std::pair<std::int32_t, std::int32_t>> Engine::walk_path(const AiPlayer& p, std::uint16_t island,

@@ -50,10 +50,11 @@ CLASSES = ("eigen", "gesehen", "Regel", "Buchung")
 # The world's objects: cities, islands, units, ships, buildings, players' state.
 OBJECTS = ("cities", "city", "islands", "island", "soldiers", "soldier", "ships", "ship", "houses", "house",
            "productions", "production", "island_productions", "towers", "missions", "pending_hits", "disasters",
-           "player", "players")
+           "player", "players",
+           "diplomacy")  # its own treaties; those between others only through the view
 # Public rules and the map's frame.
 RULES = ("balance", "game_settings", "goods", "behaviour", "acts_as", "cost_buildings", "width", "height",
-         "faction", "island_index", "first_of", "diplomacy")
+         "faction", "island_index", "first_of")
 READ = re.compile(r"\bm_world\.(\w+)\s*\(")
 MARK = re.compile(rf"//.*\bai-view:\s*({'|'.join(CLASSES)}):\s*\S")
 

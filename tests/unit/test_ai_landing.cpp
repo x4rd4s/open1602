@@ -3448,3 +3448,84 @@ TEST_CASE("ai: an improved computer buys the wood and tools for a razed Kontor a
     run(s, 60'000);
     CHECK(!razed());
 }
+
+TEST_CASE("ai war plan: a war that ends calls back every ship on its way against the enemy") {
+    // Ships shelling a wall, gathering and landing by surprise went on, and broke the peace.
+    Coast a;
+    a.build(kKontor, 28, 14, kComputer, 0);
+    a.build(kKontor, 0, 14, kHuman, 1);
+    const std::uint32_t city = 1U << 8U | 1U;
+    const std::uint32_t surprise = std::uint32_t{kHuman} << 24U | city;
+    const std::uint32_t other = 7U << 24U | city;
+    const std::pair<std::uint8_t, std::uint32_t> missions[] = {{5, city},
+                                                               {sim::ai::kMissionLanding, kHuman},
+                                                               {8, kHuman},
+                                                               {sim::ai::kMissionBreach, city},
+                                                               {sim::ai::kMissionStage, surprise},
+                                                               {sim::ai::kMissionSurprise, surprise},
+                                                               {sim::ai::kMissionStage, other},
+                                                               {1, city}};
+    sim::ai::State state;
+    sim::ai::AiPlayer p;
+    p.player = kComputer;
+    p.strategy.war_target = kHuman;
+    std::uint32_t y = 12;
+    for (const auto& [mission, param] : missions) {
+        sim::Ship ship = sim::make_ship("Ship", 45, y++, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        a.world.add_ship(ship);
+        sim::ai::ShipNote& n = p.ships.emplace_back();
+        n.id = a.world.ships().back().id;
+        n.mission = mission;
+        n.param = param;
+    }
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    sim::ai::Engine engine(s, state);
+    engine.end_war_for(p);
+    for (std::size_t k = 0; k < p.ships.size(); ++k) {
+        CHECK((p.ships[k].mission != 0) == (k >= 6));  // against another player, or no attack at all
+    }
+}
+
+TEST_CASE("ai alliances: an improved computer notices a war declared in the very step of its last look") {
+    // Only wars younger than the time between two looks counted, so one declared right after the
+    // look, or while a look was late, never had it ask its ally for help.
+    for (const auto& [declared, late, asks] :
+         {std::tuple{0, 0, true}, {1'000, 0, true}, {1'000, 60'000, true}, {-1'000, 0, false}}) {
+        Coast a;
+        std::vector<sim::Player> players = a.world.players();
+        players.emplace_back();
+        players.emplace_back();
+        constexpr sim::PlayerId kAlly = 2;
+        constexpr sim::PlayerId kEnemy = 3;
+        a.world.set_players(players);
+        a.build(kKontor, 28, 14, kComputer, 0);
+        sim::Diplomacy& d = a.world.diplomacy();
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.cities = 1;
+        p.home_valid = true;
+        constexpr std::uint64_t kLook = 3'600'000;
+        a.world.set_time_ms(kLook);
+        REQUIRE(d.set_alliance(a.world, kComputer, kAlly, sim::Treaty::Offered, kLook));
+        REQUIRE(d.set_alliance(a.world, kAlly, kComputer, sim::Treaty::Signed, kLook));
+        d.relation(kComputer, kAlly).trust = sim::kTrustMax;
+        engine.plan_strategy_for(p);
+        REQUIRE(d.allied(kComputer, kAlly));
+        REQUIRE(p.strategy.next_ms > kLook);
+        REQUIRE(p.strategy.asks_made.empty());
+        REQUIRE(d.set_peace(a.world, kEnemy, kComputer, sim::Treaty::None,
+                            kLook + static_cast<std::uint64_t>(std::int64_t{declared})));
+        a.world.set_time_ms(p.strategy.next_ms + static_cast<std::uint64_t>(late));
+        engine.plan_strategy_for(p);
+        CHECK(!p.strategy.asks_made.empty() == asks);
+        // Once is enough.
+        p.strategy.asks_made.clear();
+        a.world.set_time_ms(p.strategy.next_ms);
+        engine.plan_strategy_for(p);
+        CHECK(p.strategy.asks_made.empty());
+    }
+}

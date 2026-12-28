@@ -55,6 +55,12 @@ public:
     /// draws an undiscovered island's ground), so it is not gated.
     [[nodiscard]] std::uint32_t island_size(std::uint16_t island) const;
 
+    // Allies: what they tell each other. Nothing about a player who is no ally.
+    /// Whether an ally is at war with `enemy`.
+    [[nodiscard]] bool ally_fights(PlayerId ally, PlayerId enemy) const;
+    /// Whether an alliance, or its truce, keeps an ally from declaring war on `other`.
+    [[nodiscard]] bool ally_bound(PlayerId ally, PlayerId other) const;
+
     // Other players, as seen.
     /// The cities of `owner` the viewer knows of (on islands it discovered, Engine::city_known).
     [[nodiscard]] std::vector<const City*> seen_cities(PlayerId owner) const;

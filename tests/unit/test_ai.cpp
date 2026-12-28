@@ -6211,3 +6211,194 @@ TEST_CASE("ai: trees bear on every desert tile, corn only on some (issue 949)") 
     CHECK(corn < 50 * 12);
     CHECK(trees == 50 * 12);
 }
+
+TEST_CASE("ai settle: only an improved computer's first city is founded with goods it was given") {
+    // Every colony ship had wood, tools and food put aboard from nowhere, also after its own load.
+    for (const auto& [classic, colony] : {std::pair{false, false}, {false, true}, {true, true}}) {
+        Game g;
+        if (colony) {
+            sim::City home;
+            home.owner = kComputer;
+            g.world.add_city(home);
+        }
+        sim::Rules rules;
+        rules.bugs.classic_ai = classic;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.settle.active = true;
+        p.settle.island = 1;
+        p.settle.ship = g.world.ships().front().id;
+        p.settle.regions = {{0, 0, 49, 49, 2000}};
+        engine.settle_site_for(p);
+        REQUIRE(p.settle.sailing);
+        const bool given = g.world.ships().front().load(g.buildings.materials().wood) != 0;
+        CHECK(given == (classic || !colony));
+    }
+}
+
+TEST_CASE("ai settle: a settlement that ends lets its colony plan go") {
+    Game g;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p;
+    p.player = kComputer;
+    p.settle.plan_crop = 44;
+    p.settle.plan_ms = 1;
+    p.settle.plan_ship = g.world.ships().front().id;
+    engine.end_settlement_for(p);
+    CHECK(p.settle.plan_crop == 0);  // its gold is free again
+    CHECK(p.settle.plan_ms == 0);
+    CHECK(p.settle.plan_ship == 0);
+}
+
+TEST_CASE("ai: a city given up leaves none of its Kontors behind (Rules::more_kontors)") {
+    Game g;
+    g.world.set_more_kontors(true);
+    sim::City c;
+    c.island = 1;
+    c.owner = kComputer;
+    c.warehouse_x = 44;
+    c.warehouse_y = 10;
+    g.world.add_city(c);
+    sim::IslandMap& map = g.world.island(1).map;
+    for (const std::int32_t y : {5, 10, 30}) {  // one before and one behind the first in the order of the map
+        REQUIRE(map.place(*g.buildings.by_id(kKontor), 44, y, 0, 0, kComputer, 0).ok());
+        sim::Production pr;
+        pr.island = 1;
+        pr.x = 44;
+        pr.y = static_cast<std::uint16_t>(y);
+        g.world.set_production(pr);
+    }
+    sim::Rules rules;
+    rules.more_kontors = true;
+    sim::Simulation s(g.world, g.buildings, g.figures, rules);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p;
+    p.player = kComputer;
+    p.has_city = true;
+    p.island = 1;
+    p.cities = 1;
+    sim::ai::CityPlan plan;
+    plan.island = 1;
+    p.plans.push_back(plan);
+    for (int step = 0; step < 5 && p.has_city; ++step) {
+        engine.abandon_for(p);
+    }
+    CHECK(!p.has_city);
+    for (const std::uint32_t y : {5U, 10U, 30U}) {
+        CHECK(g.buildings.by_sprite(map.top(44, y).sprite) != g.buildings.by_id(kKontor));
+    }
+}
+
+TEST_CASE("ai: the small shipyard stays when the site found for the big one is taken by then") {
+    for (const bool taken : {false, true}) {
+        Game g;
+        g.buildings = make_buildings(
+            "  @Nummer: 13\n  Id: 22115\n  Kind: 36\n  Gfx: 40\n  Size: 3, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 14\n  EndObj\n"
+            "  @Nummer: 14\n  Id: 22111\n  Kind: 36\n  Gfx: 50\n  Size: 4, 3\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 14\n  EndObj\n");
+        sim::City c;
+        c.island = 1;
+        c.owner = kComputer;
+        g.world.add_city(c);
+        sim::IslandMap& map = g.world.island(1).map;
+        for (std::int32_t y = 5; y < 30; ++y) {  // the city's land, with a beach
+
+            for (std::int32_t x = 5; x < 30; ++x) {
+                REQUIRE(map.place(*g.buildings.by_id(x == 12 ? kBeach : kGround), x, y, 0, 0, kComputer, 0).ok());
+            }
+        }
+        REQUIRE(map.place(*g.buildings.by_id(22115), 20, 20, 0, 0, kComputer, 0).ok());
+        if (taken) {
+            REQUIRE(map.place(*g.buildings.by_id(22115), 10, 10, 0, 0, kHuman, 1).ok());
+        }
+        sim::Rules rules;
+        rules.demolish_refund = sim::Refund::Full;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.has_city = true;
+        p.island = 1;
+        p.yard_valid = true;
+        p.yard_island = 1;
+        p.yard_x = p.yard_y = 20;
+        sim::ai::CityPlan plan;
+        plan.island = 1;
+        p.plans.push_back(plan);
+        p.search.building = 22111;
+        p.search.best = 1;
+        p.search.best_x0 = p.search.best_y0 = 10;
+        p.search.phase = 9;
+        engine.shipyard_for(p);
+        const auto old = sim::building_at(g.world, g.buildings, 1, {20, 20});
+        const bool stands = old && old->type != nullptr && old->type->id == 22115;
+        CHECK(stands == taken);
+        CHECK(p.yard_x == (taken ? 20 : 10));
+    }
+}
+
+TEST_CASE("ai: a tobacco farm counts as the tobacco goods its workshop makes of the harvest") {
+    // The good of tobacco, sugar and cotton is made by no farm, so the improved computers counted
+    // none and never planted ahead of their people.
+    Game g;
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 20702\n  Kind: 14\n  Gfx: 40\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 2\n    Ware: 6\n    Rohstoff: 46\n    Rohmenge: 1\n"
+        "    Prodmenge: 1\n    Maxlager: 4\n    Interval: 20\n    Radius: 4\n  EndObj\n"
+        "  @Nummer: 14\n  Id: 20703\n  Kind: 14\n  Gfx: 50\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 15\n    Rohstoff: 6\n    Rohmenge: 2\n"
+        "    Prodmenge: 1\n    Interval: 20\n  EndObj\n");
+    sim::City c;
+    c.island = 1;
+    c.owner = kComputer;
+    g.world.add_city(c);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    const sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p;
+    p.player = kComputer;
+    const std::uint32_t half = engine.good_per_farm_for(p, g.world.cities().front(), assets::ware::kTobaccoField);
+    const sim::ai::Sheet sheet(g.buildings);
+    CHECK(half == sheet.producer(20702)->output / 4);  // half the full rate while none stands, two for one
+    CHECK(engine.good_per_farm_for(p, g.world.cities().front(), assets::ware::kSugarField) == 0);  // no farm for it
+}
+
+TEST_CASE("ai: the soldiers a storm needs are found in whole numbers and never overflow") {
+    using sim::ai::Engine;
+    // The least k with a (k (k + 1) / 2 - m (m + 1) / 2) - b (k - m) >= c, counted up one by one.
+    const auto counted = [](std::uint64_t health, std::uint64_t n, std::uint64_t work, std::uint64_t threat,
+                            std::uint64_t walk) {
+        const auto a = static_cast<std::int64_t>(health * 1000);
+        const auto b = static_cast<std::int64_t>(n * walk * threat);
+        const auto c = static_cast<std::int64_t>(n * work * threat);
+        const std::int64_t m = b / a;
+        std::int64_t k = m + 1;
+        while (a * (k * (k + 1) / 2 - m * (m + 1) / 2) - b * (k - m) < c) {
+            ++k;
+        }
+        return static_cast<std::size_t>(k);
+    };
+    for (const std::uint64_t n : {1U, 7U, 40U}) {
+        for (const std::uint64_t work : {0U, 5'000U, 300'000U}) {
+            for (const std::uint64_t threat : {1U, 90U, 4'000U}) {
+                for (const std::uint64_t walk : {0U, 900U, 20'000U}) {
+                    CHECK(Engine::storm_party(n * 640, n, work, threat, walk) ==
+                          counted(n * 640, n, work, threat, walk));
+                }
+            }
+        }
+    }
+    constexpr std::uint64_t kHuge = std::uint64_t{1} << 40U;
+    CHECK(Engine::storm_party(640, 100, kHuge, kHuge, 0) == SIZE_MAX);
+    CHECK(Engine::storm_party(640, 100, 1, kHuge, kHuge) == SIZE_MAX);
+    CHECK(Engine::storm_party(kHuge * kHuge / 2 + 640, 1, 1, 1, 1) != 0);
+    CHECK(Engine::storm_party(0, 1, 1, 1, 1) == SIZE_MAX);
+}

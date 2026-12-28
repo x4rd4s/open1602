@@ -2085,6 +2085,24 @@ std::uint64_t Engine::made_rate(const Production& pr, std::uint64_t full) noexce
     return has_window(pr) ? std::uint64_t{pr.produced} * 60 / pr.elapsed : full / 2;
 }
 
+std::uint32_t Engine::good_per_farm(const AiPlayer& p, const City& c, std::uint8_t field) const {
+    const Chain chain = colony_chain(p, field);
+    if (chain.parts.empty() || chain.parts.front().first == nullptr) {
+        return 0;
+    }
+    std::uint64_t made = made_per_minute(c, *chain.parts.front().first);
+    if (chain.parts.size() > 1) {
+        // Tobacco, sugar and cotton: as much as the workshop makes of the harvest.
+        const assets::BuildingType* shop = chain.parts[1].first;
+        const Sheet::Producer* rates = shop != nullptr ? m_sheet.producer(*shop) : nullptr;
+        if (rates == nullptr || rates->raw_use == 0) {
+            return 0;
+        }
+        made = made * rates->output / rates->raw_use;
+    }
+    return static_cast<std::uint32_t>(std::max<std::uint64_t>(made, 1));
+}
+
 std::uint32_t Engine::made_per_minute(const City& c, const assets::BuildingType& b) const {
     // What the producers of `b` in the city made in their statistics windows, on average; for none
     // that has run a minute yet, half the full rate.
@@ -3846,8 +3864,7 @@ bool Engine::luxury(AiPlayer& p, std::uint32_t n, bool exclusive) {
         // What its cities will lack once their houses rise (goods_ahead): the goods are made before.
         const std::uint32_t lacking = rivals() ? goods_ahead(p.player, crop.good) : 0;
         if (lacking != 0) {
-            const assets::BuildingType* b = producer(crop.good, crop.field);
-            const std::uint32_t per = b != nullptr ? std::max<std::uint32_t>(made_per_minute(*c, *b), 1) : 0;
+            const std::uint32_t per = good_per_farm(p, *c, crop.field);
             if (per != 0) {
                 want = std::max(want, std::min(r->slots[crop.slot].count + (lacking + per - 1) / per, n + 2));
             }
