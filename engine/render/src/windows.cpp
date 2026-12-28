@@ -57,9 +57,6 @@ bool lit_glass(const Pixel& p) noexcept {
 /// Glass: near black, a little lighter if bluish (the smaller pictures blend it), or sunlit blue.
 /// Lighter greys are no glass: shaded walls, slate roofs and stone have them too.
 bool glass(const Pixel& p, const WindowRules& rules) noexcept {
-    if (rules.framed_glass) {
-        return p.opaque && (p.v < rules.min_frame_value || p.s > rules.max_frame_saturation);
-    }
     return p.opaque &&
            (p.v <= rules.max_dark_value || (p.v <= rules.max_dark_blue_value && in_hue(p, 140.0F, 260.0F)) ||
             (rules.blue_glass && lit_glass(p)));
@@ -144,7 +141,7 @@ void find_panes(const std::vector<Pixel>& px, std::uint32_t width, std::uint32_t
             std::max(w, h) > rules.max_side ||
             (pane.size() > rules.large_area &&
              static_cast<float>(h) > rules.max_large_height * static_cast<float>(w)) ||
-            h < rules.min_height || (h < w && !rules.framed_glass) ||
+            h < std::max(rules.min_height, w) ||
             static_cast<float>(pane.size()) < rules.min_fill * static_cast<float>(w * h)) {
             continue;
         }
@@ -421,8 +418,7 @@ std::uint16_t add_work_glow(std::vector<std::uint16_t>& ids, std::uint16_t& pane
 
 WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& lit, const Ranges& dark_glass,
                                      const WindowRules& rules, const SpriteSource* large, std::uint32_t scale,
-                                     const RestFrames& painted, std::span<const LitBuilding> buildings,
-                                     const Ranges& framed_glass) {
+                                     const RestFrames& painted, std::span<const LitBuilding> buildings) {
     if (large == nullptr || scale < 2 || scale > 4) {  // the zoom levels are 2 and 4 times smaller
         large = &terrain;
         scale = 1;
@@ -433,10 +429,6 @@ WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& 
         return std::any_of(ranges.begin(), ranges.end(), [&](const auto& r) {
             return sprite >= r.first && std::uint64_t{sprite} < std::uint64_t{r.first} + r.second;
         });
-    };
-    const WindowRules framed_rules = framed_glass_rules(rules);
-    const auto rules_of = [&](std::uint32_t sprite) -> const WindowRules& {
-        return in(framed_glass, sprite) ? framed_rules : in(dark_glass, sprite) ? dark_rules : rules;
     };
     std::vector<std::uint8_t> rgba;
     std::vector<std::uint8_t> large_rgba;
@@ -461,7 +453,7 @@ WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& 
         if (added) {
             large->size(rest, r.width, r.height);
             if (r.width != 0 && r.height != 0 && large->pixels(rest, r.rgba)) {
-                r.ids = find_windows(r.rgba, r.width, r.height, rules_of(rest), r.panes);
+                r.ids = find_windows(r.rgba, r.width, r.height, in(dark_glass, rest) ? dark_rules : rules, r.panes);
             }
             r.lit.assign(std::size_t{r.panes} + 1, false);
         }
@@ -515,7 +507,7 @@ WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& 
                     glow = add_work_glow(ids, panes, lw, rest->second.rgba, found_in);
                 }
             } else {
-                ids = find_windows(found_in, lw, lh, rules_of(sprite), panes);
+                ids = find_windows(found_in, lw, lh, in(dark_glass, sprite) ? dark_rules : rules, panes);
             }
             if (panes == 0) {
                 continue;
@@ -834,12 +826,6 @@ std::vector<std::pair<std::uint32_t, std::uint32_t>> dark_glass_sprites(const as
     });
 }
 
-std::vector<std::pair<std::uint32_t, std::uint32_t>> framed_glass_sprites(const assets::BuildingTable& buildings) {
-    return building_sprite_ranges(buildings, [](const assets::BuildingType& b) {
-        return lit_at_night(b) && b.prod_kind == assets::prod::kTheater;
-    });
-}
-
 std::vector<LitBuilding> lit_buildings(const assets::BuildingTable& buildings) {
     std::vector<LitBuilding> out;
     for (const assets::BuildingType& b : buildings.types()) {
@@ -870,16 +856,6 @@ RestFrames painted_light_sprites(const assets::BuildingTable& buildings) {
 WindowRules dark_glass_rules(WindowRules rules) noexcept {
     rules.blue_glass = false;
     rules.max_gap_area = rules.max_area;
-    return rules;
-}
-
-WindowRules framed_glass_rules(WindowRules rules) noexcept {
-    rules.framed_glass = true;
-    rules.blue_glass = false;
-    rules.max_black_value = 0.2F;
-    rules.max_gap_area = 0;
-    rules.min_side = 4;  // not the strips of wall between a frame and a pillar
-    rules.max_area = 64;
     return rules;
 }
 

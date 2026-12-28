@@ -56,8 +56,6 @@ int cmd_window_sheet(const Args& args) {
     render::WindowRules rules;
     const render::WindowRules dark_rules = render::dark_glass_rules(rules);
     const auto dark_glass = render::dark_glass_sprites(*buildings);
-    const render::WindowRules framed_rules = render::framed_glass_rules(rules);
-    const auto framed_glass = render::framed_glass_sprites(*buildings);
     const fs::path out_dir(args.positional[0]);
     std::error_code ec;
     fs::create_directories(out_dir, ec);
@@ -99,13 +97,10 @@ int cmd_window_sheet(const Args& args) {
                 continue;
             }
             std::uint16_t panes = 0;
-            const auto in = [&](const auto& ranges) {
-                return std::any_of(ranges.begin(), ranges.end(), [&](const auto& r) {
-                    return sprite >= r.first && std::uint64_t{sprite} < std::uint64_t{r.first} + r.second;
-                });
-            };
-            const auto& used = in(framed_glass) ? framed_rules : in(dark_glass) ? dark_rules : rules;
-            const auto ids = render::find_windows(rgba, w, h, used, panes);
+            const bool dark = std::any_of(dark_glass.begin(), dark_glass.end(), [&](const auto& r) {
+                return sprite >= r.first && std::uint64_t{sprite} < std::uint64_t{r.first} + r.second;
+            });
+            const auto ids = render::find_windows(rgba, w, h, dark ? dark_rules : rules, panes);
             windows += panes;
             for (std::uint32_t y = 0; y < h; ++y) {
                 for (std::uint32_t x = 0; x < w; ++x) {
