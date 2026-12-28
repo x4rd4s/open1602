@@ -3454,7 +3454,7 @@ void MapViewer::apply_script_output() {
         if (note.error) {
             // A scenario's own script is no mod's; its errors name it already ("scenario:7: ...").
             const bool own = note.package == script::kScenarioScript;
-            const std::string text = annokit::core::utf8_to_cp1252(own ? note.text : note.package + ": " + note.text);
+            const std::string text = ui::from_utf8(own ? note.text : note.package + ": " + note.text);
             m_events.notify(ui::tr(own ? "error.scenario_script" : "error.script", {text}),
                             "error.script " + note.package, annokit::platform::ticks_ms());
         }
@@ -3465,7 +3465,7 @@ void MapViewer::apply_script_output() {
         }
         std::vector<std::pair<std::string, std::string>> values;
         for (const auto& [name, value] : message.args) {
-            values.emplace_back(name, annokit::core::utf8_to_cp1252(value));
+            values.emplace_back(name, ui::from_utf8(value));
         }
         MessageArgs args;
         for (const auto& [name, value] : values) {
@@ -3475,7 +3475,7 @@ void MapViewer::apply_script_output() {
                       message.about != sim::kNoPlayer ? std::optional<sim::PlayerId>(message.about) : std::nullopt)) {
             std::fprintf(stderr, "script: no message \"%s\" (messages.toml)\n", message.id.c_str());
             // On the screen too: a script's maker finds the typing error where it shows.
-            m_events.notify(ui::tr("error.script_message", {annokit::core::utf8_to_cp1252(message.id)}),
+            m_events.notify(ui::tr("error.script_message", {ui::from_utf8(message.id)}),
                             "error.script_message " + message.id, annokit::platform::ticks_ms());
         }
     }
@@ -3516,7 +3516,7 @@ std::string MapViewer::debug_title(double fps) {
             const auto& island = m_state->world.islands()[cell.island];
             const sim::MapCell& top = island.map.top(cell.local_x, cell.local_y);
             if (const sim::City* city = m_state->world.city(cell.island, top.city)) {
-                title += ", " + annokit::core::cp1252_to_utf8(city->name);
+                title += ", " + ui::to_utf8(city->name);
             }
             if (const sim::Player* p = m_state->world.player(top.owner)) {
                 title += ", " + player_label(*p, top.owner, m_banners, m_state->world);
@@ -3547,7 +3547,7 @@ std::string MapViewer::debug_title(double fps) {
                                          ? m_state->world.ship(units.units().front().id)
                                          : nullptr;
     if (const sim::Ship* ship = selected_ship) {
-        title += " | ship " + annokit::core::cp1252_to_utf8(ship->name);
+        title += " | ship " + ui::to_utf8(ship->name);
         if (const sim::Player* p = m_state->world.player(ship->owner)) {
             title += " (" + player_label(*p, ship->owner, m_banners, m_state->world) + ")";
         }
@@ -3592,7 +3592,7 @@ std::string MapViewer::game_title() const {
     // The game's own name, the same on every computer of a multiplayer game; else its file.
     // The History Edition writes a placeholder ("[[48]]" for "Endlosspiel").
     if (const std::string name = sim::game_identity(m_state->world).name; !name.empty()) {
-        return annokit::core::cp1252_to_utf8(m_game.expand(name));
+        return ui::to_utf8(m_game.expand(name));
     }
     return annokit::core::path_to_utf8(m_options.scenario.stem());
 }
@@ -3611,8 +3611,8 @@ void MapViewer::update_title(double fps) {
     if (m_editor && !m_debug_title) {
         // The editor's world does not run: its map's name and whether it has unsaved changes.
         m_title_real_ms = 0;
-        const std::string name = m_editor->source_name.empty() ? ui::tr("editor.untitled")
-                                                               : annokit::core::cp1252_to_utf8(m_editor->source_name);
+        const std::string name =
+            m_editor->source_name.empty() ? ui::tr("editor.untitled") : ui::to_utf8(m_editor->source_name);
         m_window->set_title(ui::tr("title.editor", {name}) + (m_editor->document.modified() ? " *" : ""));
         return;
     }
@@ -3857,10 +3857,10 @@ void MapViewer::load_options() {
     if (m_sound) {
         m_app_settings.audio = m_sound->settings();
     }
-    const std::filesystem::path settings = data_folder() / "settings.cfg";
-    if (auto bytes = annokit::core::read_file(settings)) {
-        m_app_settings = parse_settings(std::string_view(reinterpret_cast<const char*>(bytes->data()), bytes->size()),
-                                        m_app_settings);
+    std::string file;
+    if (auto bytes = annokit::core::read_file(data_folder() / "settings.cfg")) {
+        file.assign(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+        m_app_settings = parse_settings(file, m_app_settings);
         // What the command line switched off stays off for this run only: GameSound applies it,
         // the settings keep the player's choice (a --no-sound run once saved sound as off).
         if (m_sound) {
@@ -3869,6 +3869,9 @@ void MapViewer::load_options() {
         }
     }
     apply_language();
+    if (!file.empty()) {
+        m_app_settings.player_name = parse_settings(file, {}).player_name;  // in the language's code page
+    }
     m_ambient.set_config(ambient_config());
     if (auto bytes = annokit::core::read_file(save_folder() / "slots.cfg")) {
         m_slots = parse_slots(std::string_view(reinterpret_cast<const char*>(bytes->data()), bytes->size()));
@@ -3914,7 +3917,9 @@ void MapViewer::apply_language() {
         const auto texts = assets::TextTable::load(m_game);
         code = ui::installation_language(m_game, texts ? &texts.value() : nullptr);
     }
+    const std::string name = ui::to_utf8(m_app_settings.player_name);
     ui::set_language(code, data_folder() / "locale", m_locale_packages);
+    m_app_settings.player_name = ui::from_utf8(name);  // the other language may have another code page
     m_language_applied = true;
     std::fprintf(stderr, "language: %s\n", ui::current_language().c_str());
 }
@@ -4177,7 +4182,7 @@ void MapViewer::finish_pending_load(std::size_t option) {
                  annokit::core::path_to_utf8(load.path).c_str());
     if (m_load_problems == 0) {
         const std::string file = annokit::core::path_to_utf8(load.path.filename());
-        m_events.notify(ui::tr("notice.game_loaded", {utf8_to_cp1252(file)}), "notice.game_loaded " + file,
+        m_events.notify(ui::tr("notice.game_loaded", {ui::from_utf8(file)}), "notice.game_loaded " + file,
                         annokit::platform::ticks_ms());
     }
 }
@@ -4411,9 +4416,9 @@ ModsModel MapViewer::mods_model() const {
         ModsModel::Entry e;
         e.id = p.id;
         e.folder = p.folder;
-        e.name = annokit::core::utf8_to_cp1252(p.name.empty() ? p.id : p.name);
-        e.version = annokit::core::utf8_to_cp1252(p.version);
-        e.description = annokit::core::utf8_to_cp1252(p.description);
+        e.name = ui::from_utf8(p.name.empty() ? p.id : p.name);
+        e.version = ui::from_utf8(p.version);
+        e.description = ui::from_utf8(p.description);
         e.wanted = std::find(off.begin(), off.end(), p.id) == off.end();
         const auto problem = std::find_if(problems.begin(), problems.end(),
                                           [&](const assets::PackageProblem& m) { return m.package == p.id; });
@@ -4438,9 +4443,9 @@ ModsModel MapViewer::mods_model() const {
         ModsModel::Entry e;
         e.id = p.id;
         e.folder = p.folder;
-        e.name = annokit::core::utf8_to_cp1252(p.name.empty() ? p.id : p.name);
-        e.version = annokit::core::utf8_to_cp1252(p.version);
-        e.description = annokit::core::utf8_to_cp1252(p.description);
+        e.name = ui::from_utf8(p.name.empty() ? p.id : p.name);
+        e.version = ui::from_utf8(p.version);
+        e.description = ui::from_utf8(p.description);
         e.state = State::Received;
         std::error_code ec;
         e.adoptable = !std::filesystem::exists(mods / annokit::core::path_from_utf8(p.id), ec) &&
@@ -4514,7 +4519,7 @@ std::string MapViewer::toggle_mod(const std::string& id) {
             const auto p = std::find_if(installed.begin(), installed.end(),
                                         [&](const assets::ModPackage& m) { return m.id == other; });
             const std::string& name = p != installed.end() && !p->name.empty() ? p->name : other;
-            list += (list.empty() ? "" : ", ") + annokit::core::utf8_to_cp1252(name);
+            list += (list.empty() ? "" : ", ") + ui::from_utf8(name);
         }
         return list;
     };
@@ -4553,7 +4558,7 @@ std::string MapViewer::open_mods_folder() {
     if (ec || !SDL_OpenURL(url.c_str())) {
         const std::string why = ec ? ec.message() : SDL_GetError();
         std::fprintf(stderr, "mods: cannot open %s: %s\n", url.c_str(), why.c_str());
-        return ui::tr("mods.open_folder_failed", {annokit::core::utf8_to_cp1252(annokit::core::path_to_utf8(folder))});
+        return ui::tr("mods.open_folder_failed", {ui::from_utf8(annokit::core::path_to_utf8(folder))});
     }
     return {};
 }
@@ -4564,7 +4569,7 @@ std::string MapViewer::adopt_mod(const std::filesystem::path& folder) {
     if (cached == m_cached_packages.end()) {
         return {};
     }
-    const std::string name = annokit::core::utf8_to_cp1252(cached->name.empty() ? cached->id : cached->name);
+    const std::string name = ui::from_utf8(cached->name.empty() ? cached->id : cached->name);
     const auto adopted = assets::adopt_package(data_folder() / "mods", *cached);
     if (!adopted) {
         std::fprintf(stderr, "mods: %s\n", adopted.error().message.c_str());
@@ -5178,7 +5183,7 @@ void MapViewer::present() {
         if (request->notify) {
             const std::string file = annokit::core::path_to_utf8(request->path.filename());
             if (status) {
-                m_events.notify(ui::tr("notice.screenshot_saved", {utf8_to_cp1252(file)}),
+                m_events.notify(ui::tr("notice.screenshot_saved", {ui::from_utf8(file)}),
                                 "notice.screenshot_saved " + file, annokit::platform::ticks_ms());
             } else {
                 m_events.notify(ui::tr("notice.screenshot_failed", {ui::error_text(status.error(), "screenshot")}),
@@ -5203,7 +5208,7 @@ void MapViewer::quick_save() {
     const auto status = save_game(path);
     const std::string file = annokit::core::path_to_utf8(path.filename());
     if (status) {
-        m_events.notify(ui::tr("notice.game_saved", {utf8_to_cp1252(file)}), "notice.game_saved " + file,
+        m_events.notify(ui::tr("notice.game_saved", {ui::from_utf8(file)}), "notice.game_saved " + file,
                         annokit::platform::ticks_ms());
     } else {
         m_events.notify(ui::tr("notice.save_failed", {ui::error_text(status.error(), "save")}), "notice.save_failed",
@@ -5220,7 +5225,7 @@ void MapViewer::quick_load() {
     } else if (m_load_problems == 0 && !m_pending_load) {  // else the note says what went wrong while loading
         // (or the game waits for its player: finish_pending_load says so)
         const std::string file = annokit::core::path_to_utf8(path.filename());
-        m_events.notify(ui::tr("notice.game_loaded", {utf8_to_cp1252(file)}), "notice.game_loaded " + file,
+        m_events.notify(ui::tr("notice.game_loaded", {ui::from_utf8(file)}), "notice.game_loaded " + file,
                         annokit::platform::ticks_ms());
     }
 }
@@ -5326,7 +5331,7 @@ void MapViewer::finish_map_picture(bool wait) {
                                            std::string("the picture could not be written: ") + e.what());
     }
     if (status) {
-        notify(ui::tr("notice.screenshot_saved", {utf8_to_cp1252(job.file)}), "notice.screenshot_saved " + job.file);
+        notify(ui::tr("notice.screenshot_saved", {ui::from_utf8(job.file)}), "notice.screenshot_saved " + job.file);
     } else {
         map_picture_failed(status.error());
     }

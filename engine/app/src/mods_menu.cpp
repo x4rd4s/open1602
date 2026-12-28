@@ -84,7 +84,7 @@ std::string ModsMenu::short_problem_text(const assets::PackageProblem& problem) 
         case Kind::WrongVersion:
         case Kind::DependencyOff:
         case Kind::DependencyBroken:
-            return ui::tr("mods.state_needs", {annokit::core::utf8_to_cp1252(problem.dependency)});
+            return ui::tr("mods.state_needs", {ui::from_utf8(problem.dependency)});
     }
     return {};
 }
@@ -92,7 +92,7 @@ std::string ModsMenu::short_problem_text(const assets::PackageProblem& problem) 
 std::string ModsMenu::problem_text(const assets::PackageProblem& problem) {
     using Kind = assets::PackageProblem::Kind;
     const std::string needs =
-        annokit::core::utf8_to_cp1252(problem.dependency + (problem.versions.empty() ? "" : " " + problem.versions));
+        ui::from_utf8(problem.dependency + (problem.versions.empty() ? "" : " " + problem.versions));
     switch (problem.kind) {
         case Kind::TurnedOff:
             return {};
@@ -101,9 +101,8 @@ std::string ModsMenu::problem_text(const assets::PackageProblem& problem) {
         case Kind::Missing:
             return ui::tr("mods.problem_missing", {needs});
         case Kind::WrongVersion:
-            return problem.found.empty()
-                       ? ui::tr("mods.problem_no_version", {needs})
-                       : ui::tr("mods.problem_version", {needs, annokit::core::utf8_to_cp1252(problem.found)});
+            return problem.found.empty() ? ui::tr("mods.problem_no_version", {needs})
+                                         : ui::tr("mods.problem_version", {needs, ui::from_utf8(problem.found)});
         case Kind::DependencyOff:
             return ui::tr("mods.problem_off", {needs});
         case Kind::DependencyBroken:

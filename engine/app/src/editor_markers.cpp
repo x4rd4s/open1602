@@ -81,7 +81,7 @@ void MapViewer::editor_markers_model(EditorModel& m) const {
                                       ? ui::tr("editor.markers.point", {number(marker.x), number(marker.y)})
                                       : ui::tr("editor.markers.area", {number(marker.x), number(marker.y),
                                                                        number(marker.width), number(marker.height)});
-        m.markers.push_back(EditorMarkerRow{annokit::core::utf8_to_cp1252(marker.name), place,
+        m.markers.push_back(EditorMarkerRow{ui::from_utf8(marker.name), place,
                                             marker.shape == sim::ScenarioMarker::Shape::Point,
                                             sim::ship_start_marker(marker)});
     }
@@ -94,13 +94,13 @@ void MapViewer::editor_markers_model(EditorModel& m) const {
                                     : static_cast<std::size_t>(std::count(source.begin(), source.end(), '\n')) +
                                           (source.back() == '\n' ? 0 : 1);
     if (!m_editor->script_file.empty()) {
-        m.script_file = annokit::core::utf8_to_cp1252(annokit::core::path_to_utf8(m_editor->script_file.filename()));
+        m.script_file = ui::from_utf8(annokit::core::path_to_utf8(m_editor->script_file.filename()));
         std::error_code ec;
         m.script_reload = std::filesystem::is_regular_file(m_editor->script_file, ec);
     }
     // Only while the dialog is open: the text is read through each frame then.
     if (m_hud && m_hud->editor_panel() != nullptr && m_hud->editor_panel()->page() == EditorPanel::Page::Script) {
-        m.script_problem = annokit::core::utf8_to_cp1252(script_problem(source));
+        m.script_problem = ui::from_utf8(script_problem(source));
     }
 }
 
@@ -141,7 +141,7 @@ void MapViewer::editor_markers_request(const EditorRequest& request) {
             }
             break;
         case Kind::MarkerRename: {
-            const std::string name = annokit::core::cp1252_to_utf8(request.name);
+            const std::string name = ui::to_utf8(request.name);
             if (request.index >= markers.size() || markers[request.index].name == name) {
                 break;
             }
@@ -164,7 +164,7 @@ void MapViewer::editor_markers_request(const EditorRequest& request) {
             if (request.index >= markers.size()) {
                 break;
             }
-            const std::string name = annokit::core::utf8_to_cp1252(markers[request.index].name);
+            const std::string name = ui::from_utf8(markers[request.index].name);
             std::vector<sim::ScenarioMarker> after = markers;
             after.erase(after.begin() + static_cast<std::ptrdiff_t>(request.index));
             m_editor->document.perform(std::make_unique<editor::MarkersEdit>(markers, std::move(after)));
@@ -180,7 +180,7 @@ void MapViewer::editor_markers_request(const EditorRequest& request) {
             }
             std::vector<sim::ScenarioMarker> after = markers;
             after[request.index].name = free_marker_name(markers, sim::kShipStartMarker);
-            const std::string name = annokit::core::utf8_to_cp1252(after[request.index].name);
+            const std::string name = ui::from_utf8(after[request.index].name);
             m_editor->document.perform(std::make_unique<editor::MarkersEdit>(markers, std::move(after)));
             editor_notice(ui::tr("editor.markers.ship_start_made", {name}), false, "marker made a ship start");
             break;
@@ -206,7 +206,7 @@ void MapViewer::editor_markers_request(const EditorRequest& request) {
             for (const std::filesystem::path& p : found) {
                 m_editor_files.push_back(p);
                 m_editor_file_rows.push_back(
-                    EditorFile{annokit::core::utf8_to_cp1252(annokit::core::path_to_utf8(p.filename())), group});
+                    EditorFile{ui::from_utf8(annokit::core::path_to_utf8(p.filename())), group});
             }
             break;
         }
@@ -274,7 +274,7 @@ void MapViewer::editor_find_script_file() {
 }
 
 bool MapViewer::editor_load_script(const std::filesystem::path& file) {
-    const std::string shown = annokit::core::utf8_to_cp1252(annokit::core::path_to_utf8(file.filename()));
+    const std::string shown = ui::from_utf8(annokit::core::path_to_utf8(file.filename()));
     auto bytes = annokit::core::read_file(file);
     if (!bytes) {
         editor_notice(ui::tr("editor.script.failed", {shown}), true, bytes.error().message);
@@ -301,7 +301,7 @@ bool MapViewer::editor_load_script(const std::filesystem::path& file) {
     if (problem.empty()) {
         editor_notice(ui::tr("editor.script.loaded", {shown}), false, "script loaded");
     } else {
-        editor_notice(ui::tr("editor.script.problem", {annokit::core::utf8_to_cp1252(problem)}), true,
+        editor_notice(ui::tr("editor.script.problem", {ui::from_utf8(problem)}), true,
                       "script loaded with an error: " + problem);
     }
     return true;

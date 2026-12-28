@@ -65,7 +65,7 @@ std::string clean_template_name(std::string_view name) {
 
 std::string write_template(const BuildTemplate& t) {
     std::string out(kHeader);
-    out += "name = " + annokit::core::cp1252_to_utf8(t.name) + "\n";
+    out += "name = " + ui::to_utf8(t.name) + "\n";
     out += "size = " + std::to_string(t.layout.width) + " " + std::to_string(t.layout.height) + "\n";
     for (const BuildTool::Layout::Item& item : t.layout.items) {
         out += "item = " + std::to_string(item.building) + " " + std::to_string(item.x) + " " + std::to_string(item.y) +
@@ -90,8 +90,7 @@ std::optional<BuildTemplate> read_template(std::string_view text) {
         const std::string_view key = trim(line.substr(0, eq));
         const std::string_view value = trim(line.substr(eq + 1));
         if (key == "name") {
-            t.name = clean_template_name(annokit::core::is_utf8(value) ? annokit::core::utf8_to_cp1252(value)
-                                                                       : std::string(value));
+            t.name = clean_template_name(annokit::core::is_utf8(value) ? ui::from_utf8(value) : std::string(value));
         } else if (key == "size") {
             const auto v = numbers(value);
             if (v && v->size() == 2 && (*v)[0] > 0 && (*v)[1] > 0 && (*v)[0] <= kMaxSide && (*v)[1] <= kMaxSide) {

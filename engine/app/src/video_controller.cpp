@@ -166,6 +166,7 @@ VideoController::Input VideoController::route(const SDL_Event& event, const Hud*
             case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
             case SDL_EVENT_RENDER_DEVICE_RESET:
             case SDL_EVENT_RENDER_DEVICE_LOST:
+            case SDL_EVENT_WINDOW_FOCUS_LOST:  // buttons held since before the video are let go
                 return Input::Game;
             case SDL_EVENT_KEY_DOWN:
                 if (event.key.key == SDLK_PAUSE || (event.key.key == SDLK_ESCAPE && m_pause.on())) {
@@ -184,7 +185,8 @@ VideoController::Input VideoController::route(const SDL_Event& event, const Hud*
                 }
                 return Input::Taken;
             case SDL_EVENT_MOUSE_BUTTON_UP:
-                return event.button.button == SDL_BUTTON_LEFT ? Input::LeftReleased : Input::Taken;
+                // One pressed on the map before the video began: the map must not stay dragged.
+                return event.button.button == SDL_BUTTON_LEFT ? Input::LeftReleased : Input::Game;
             default:
                 return Input::Taken;  // clicks on the game are swallowed while a video plays
         }

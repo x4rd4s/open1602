@@ -595,6 +595,7 @@ TEST_CASE("ui: key bindings: the settings file changes only the actions it names
     keys.bind(ui::KeyContext::Units, {'f'}, ui::KeyAction::AttackMove);
     keys.bind(ui::KeyContext::Units, {'h'}, ui::KeyAction::Stop);
     keys.bind(ui::KeyContext::General, {'1', true}, ui::KeyAction::GroupStore, 0);
+    keys.bind(ui::KeyContext::General, {'2', true}, ui::KeyAction::EditorBookmarkSet, 1);
     keys.bind(ui::KeyContext::General, {0x40000000}, ui::KeyAction::Help);
     keys.bind(ui::KeyContext::General, {7, false, false, false, true}, ui::KeyAction::ScrollRight);
     const std::string text = keys.write_text(name);
@@ -604,6 +605,7 @@ TEST_CASE("ui: key bindings: the settings file changes only the actions it names
     // Written and read back: the same table.
     ui::KeyBindings copy;
     CHECK(copy.read_text(text, from_name).empty());
+    CHECK(copy.keys(ui::KeyAction::EditorBookmarkSet, 1) == keys.keys(ui::KeyAction::EditorBookmarkSet, 1));
     CHECK(copy.all().size() == keys.all().size());
     CHECK(copy.find(ui::KeyContext::Units, {'f'})->action == ui::KeyAction::AttackMove);
     // Saved by an editor that puts a byte order mark first: the same.

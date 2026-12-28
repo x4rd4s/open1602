@@ -243,7 +243,7 @@ void MapViewer::editor_scenario_model(EditorModel& m) const {
     m.scenario_texts.resize(kEditorScenarioRows);
     const auto text = [&](Row row, const char* label, const std::string& utf8) {
         const auto i = static_cast<std::size_t>(row);
-        std::string shown = annokit::core::utf8_to_cp1252(utf8);
+        std::string shown = ui::from_utf8(utf8);
         m.scenario_texts[i] = shown;
         std::replace(shown.begin(), shown.end(), '\n', ' ');
         m.scenario_rows[i] = EditorRule{ui::tr(label), shown.empty() ? ui::tr("editor.scenario.empty") : shown, true};
@@ -317,7 +317,7 @@ void MapViewer::editor_scenario_request(const EditorRequest& request) {
             return;
         }
     } else {
-        std::string text = annokit::core::cp1252_to_utf8(request.name);
+        std::string text = ui::to_utf8(request.name);
         switch (row) {
             case Row::NameDe:
                 set_text(info.names, "de", std::move(text));

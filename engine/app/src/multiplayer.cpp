@@ -316,8 +316,7 @@ void MapViewer::apply_session_events() {
                 session_line(MpText::SpeedRefused);
                 break;
             case net::SessionEvent::Kind::PackageKept:
-                session_line(MpText::PackageKept,
-                             annokit::core::utf8_to_cp1252(assets::package_label(e.packages.at(0))));
+                session_line(MpText::PackageKept, ui::from_utf8(assets::package_label(e.packages.at(0))));
                 break;
         }
     }
@@ -400,7 +399,7 @@ void MapViewer::save_after_host_left() {
     for (sim::Player* p : others) {
         p->role = sim::PlayerRole::Human;
     }
-    const std::string file = utf8_to_cp1252(annokit::core::path_to_utf8(path.filename()));
+    const std::string file = ui::from_utf8(annokit::core::path_to_utf8(path.filename()));
     // error_text() logs what went wrong in English.
     const std::string text = status ? mp_text(MpText::HostLeftSaved, file)
                                     : ui::tr("notice.save_failed", {ui::error_text(status.error(), "save")});

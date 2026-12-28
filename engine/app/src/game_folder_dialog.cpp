@@ -214,7 +214,8 @@ std::optional<assets::GameDirectory> ask_for_game_folder(const GameFolderSearch&
             return answer->done;
         };
         while (!closed()) {
-            (void)SDL_WaitEventTimeout(nullptr, 20);
+            SDL_Event ignored;  // taken from the queue: one left there would end every wait at once
+            (void)SDL_WaitEventTimeout(&ignored, 20);
         }
         const FolderPick& pick = *answer;
         if (pick.failed) {

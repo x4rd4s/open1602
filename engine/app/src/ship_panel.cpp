@@ -355,6 +355,8 @@ public:
             m_route_page = 0;
             m_stop_page.reset();
             m_cart_chain = false;
+            m_pick_stop.reset();  // the click on the map was for the other ship's route
+            m_pick_copy = false;
         }
         const sim::Ship* ship = c.ship(s.ship);
         if (ship == nullptr) {

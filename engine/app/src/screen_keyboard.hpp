@@ -38,6 +38,8 @@ public:
 
     explicit ScreenKeyboard(ui::FormStyle style = {}) : m_form(style) {}
 
+    /// A button held now may be let go elsewhere: forgotten without a click.
+    void cancel_press() noexcept { m_form.cancel_press(); }
     void set_style(const ui::FormStyle& style) { m_form.set_style(style); }
     void set_scale(double scale) { m_form.set_scale(scale); }
     [[nodiscard]] double scale() const noexcept { return m_form.scale(); }

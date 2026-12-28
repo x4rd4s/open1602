@@ -197,6 +197,11 @@ public:
     void open(std::string notice = {});
     void show_connecting(std::string address);
     void show_lobby();
+    /// A button held now may be let go elsewhere: forgotten without a click.
+    void cancel_press() noexcept {
+        m_form.cancel_press();
+        m_settings.cancel_press();
+    }
     void set_scale(double scale) {
         m_scale = scale > 0.0 ? scale : 1.0;
         m_form.set_scale(scale);

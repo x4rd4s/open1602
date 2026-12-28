@@ -86,6 +86,10 @@ void set_language(std::string_view code, const std::filesystem::path& user_folde
 /// The code given to set_language() ("en" before).
 [[nodiscard]] const std::string& current_language();
 
+/// Text to show or typed by the player, from UTF-8 and back: in the current language's text_encoding().
+[[nodiscard]] std::string from_utf8(std::string_view utf8);
+[[nodiscard]] std::string to_utf8(std::string_view text);
+
 /// The text of `key` in the current language, in its text_encoding().
 [[nodiscard]] const std::string& tr(std::string_view key);
 /// The same with {1}, {2}, ... replaced by the arguments (in that encoding as well); the translation

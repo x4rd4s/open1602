@@ -128,6 +128,4 @@ void read_slot_meta(SaveSlots& slots, const std::filesystem::path& folder,
 /// Game time as hours and minutes.
 [[nodiscard]] std::string save_time(std::uint64_t ms);
 
-using annokit::core::utf8_to_cp1252;
-
 }  // namespace o1602::app

@@ -12,6 +12,7 @@
 
 #include "o1602/assets/game_content.hpp"
 #include "o1602/assets/original_names.hpp"
+#include "o1602/ui/localization.hpp"
 #include "o1602/ui/package_icons.hpp"
 #include "o1602/ui/panel.hpp"
 
@@ -235,7 +236,7 @@ std::string apply_table(BuildMenuDefinition& menu, const annokit::core::DataTabl
             if (e.value.string() == nullptr) {
                 return field + "is a string";
             }
-            name = annokit::core::utf8_to_cp1252(*e.value.string());
+            name = from_utf8(*e.value.string());
         } else if (e.key == "remove") {
             if (e.value.boolean() == nullptr) {
                 return field + "is true or false";

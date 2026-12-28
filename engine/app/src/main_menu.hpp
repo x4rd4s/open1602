@@ -182,6 +182,13 @@ public:
     [[nodiscard]] bool usable() const noexcept { return m_base.has_value() && m_host.has_value(); }
     [[nodiscard]] Screen screen() const noexcept { return m_screen; }
     void open();  ///< the main menu again
+    /// A button held now may be let go elsewhere: forgotten without a click.
+    void cancel_press() noexcept {
+        m_base_form.cancel_press();
+        m_settings.cancel_press();
+        m_mods.cancel_press();
+        m_updates.cancel_press();
+    }
     void set_scale(double scale);
     /// Savegame names for the list "Spiel laden" and the player's name for the next game.
     void set_slots(const SaveSlots& slots) { m_slots = slots; }

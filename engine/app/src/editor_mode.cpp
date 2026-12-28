@@ -76,7 +76,7 @@ bool own_file(const std::filesystem::path& path) {
 
 /// The name a document shows for its file (Windows-1252): the file's name without its ending.
 std::string shown_name(const std::filesystem::path& path) {
-    return annokit::core::utf8_to_cp1252(annokit::core::path_to_utf8(path.stem()));
+    return ui::from_utf8(annokit::core::path_to_utf8(path.stem()));
 }
 
 /// The files with one of `endings` (lower case) in `folder`, sorted by name.
@@ -841,11 +841,10 @@ void MapViewer::list_editor_files() {
         if (!package.archive.empty()) {
             continue;
         }
-        const std::string group = ui::tr("editor.open.package", {annokit::core::utf8_to_cp1252(package.id)});
+        const std::string group = ui::tr("editor.open.package", {ui::from_utf8(package.id)});
         for (const std::filesystem::path& p : files_in(package.folder / "maps", {kScenarioEnding, ".szs", ".szm"})) {
             m_editor_files.push_back(p);
-            m_editor_file_rows.push_back(
-                EditorFile{annokit::core::utf8_to_cp1252(annokit::core::path_to_utf8(p.filename())), group});
+            m_editor_file_rows.push_back(EditorFile{ui::from_utf8(annokit::core::path_to_utf8(p.filename())), group});
         }
     }
     if (const auto folder = m_game.resolve("Szenes")) {
@@ -853,7 +852,7 @@ void MapViewer::list_editor_files() {
         for (const std::filesystem::path& p : files_in(*folder, {".szs", ".szm"})) {
             m_editor_files.push_back(p);
             m_editor_file_rows.push_back(
-                EditorFile{annokit::core::utf8_to_cp1252(annokit::core::path_to_utf8(p.filename())), original});
+                EditorFile{ui::from_utf8(annokit::core::path_to_utf8(p.filename())), original});
         }
     }
 }
@@ -1123,8 +1122,8 @@ void MapViewer::editor_request(const EditorRequest& request, bool confirmed) {
         case Kind::SaveAs: {
             const std::string name = EditorPanel::clean_name(request.name);
             if (!name.empty() &&
-                editor_save(own_scenario_folder() / annokit::core::path_from_utf8(annokit::core::cp1252_to_utf8(name) +
-                                                                                  std::string(kScenarioEnding)))) {
+                editor_save(own_scenario_folder() /
+                            annokit::core::path_from_utf8(ui::to_utf8(name) + std::string(kScenarioEnding)))) {
                 m_editor->package.clear();  // an own scenario now: Save writes it there
                 m_editor->package_scenario.clear();
             }
@@ -1321,9 +1320,9 @@ void MapViewer::editor_request(const EditorRequest& request, bool confirmed) {
                 editor_notice(ui::tr("editor.export_image.failed", {ui::error_text(written.error(), "editor")}), true,
                               written.error().message);
             } else {
-                editor_notice(ui::tr("editor.export_image.done",
-                                     {annokit::core::utf8_to_cp1252(annokit::core::path_to_utf8(path.filename()))}),
-                              false, "map picture " + annokit::core::path_to_utf8(path));
+                editor_notice(
+                    ui::tr("editor.export_image.done", {ui::from_utf8(annokit::core::path_to_utf8(path.filename()))}),
+                    false, "map picture " + annokit::core::path_to_utf8(path));
             }
             break;
         }
@@ -1972,21 +1971,19 @@ std::vector<EditorCheckLine> MapViewer::editor_check() const {
     lines.push_back(Line{ui::tr("editor.check.saving"), Line::Kind::Heading});
     const std::size_t first = lines.size();
     if (auto valid = sim::validate(world); !valid) {
-        lines.push_back(Line{ui::tr("editor.check.world", {annokit::core::utf8_to_cp1252(valid.error().message)}),
-                             Line::Kind::Error});
+        lines.push_back(Line{ui::tr("editor.check.world", {ui::from_utf8(valid.error().message)}), Line::Kind::Error});
     }
     for (const std::string& p : doc.check_scenario()) {
-        lines.push_back(Line{ui::tr("editor.check.scenario", {annokit::core::utf8_to_cp1252(p)}), Line::Kind::Error,
-                             Line::Target::Scenario});
+        lines.push_back(
+            Line{ui::tr("editor.check.scenario", {ui::from_utf8(p)}), Line::Kind::Error, Line::Target::Scenario});
     }
     // Packages the scenario needs that are not installed: what they bring is missing in the game.
     if (const auto& needed = world.packages()) {
         for (const assets::ContentPackage& p : *needed) {
             if (std::none_of(m_packages.begin(), m_packages.end(),
                              [&](const assets::ModPackage& q) { return q.id == p.id; })) {
-                lines.push_back(Line{
-                    ui::tr("editor.check.package_missing", {annokit::core::utf8_to_cp1252(assets::package_label(p))}),
-                    Line::Kind::Warning, Line::Target::Scenario});
+                lines.push_back(Line{ui::tr("editor.check.package_missing", {ui::from_utf8(assets::package_label(p))}),
+                                     Line::Kind::Warning, Line::Target::Scenario});
             }
         }
     }
@@ -2190,7 +2187,7 @@ void MapViewer::draw_editor_marks() {
         for (std::size_t i = 0; i < markers.size(); ++i) {
             const sim::ScenarioMarker& mk = markers[i];
             outline(mk.x, mk.y, mk.width, mk.height, m_editor->marker == i ? chosen : ink);
-            text_at(mk.x + mk.width / 2.0, mk.y + mk.height / 2.0, annokit::core::utf8_to_cp1252(mk.name));
+            text_at(mk.x + mk.width / 2.0, mk.y + mk.height / 2.0, ui::from_utf8(mk.name));
         }
         if (m_editor->marker_from && m_editor->marker_to) {
             const auto [ax, ay] = *m_editor->marker_from;

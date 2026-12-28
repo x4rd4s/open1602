@@ -10,6 +10,8 @@
 #include "app_settings.hpp"
 #include "high_score_file.hpp"
 
+#include "o1602/ui/localization.hpp"
+
 using namespace o1602;
 
 TEST_CASE("app settings: names are written as UTF-8 and read back") {
@@ -23,6 +25,22 @@ TEST_CASE("app settings: names are written as UTF-8 and read back") {
     CHECK(back.player_name == "J\xfcrgen");
     CHECK(back.remembered_hosts.size() == 1);
     CHECK(back.remembered_hosts[0] == "example.org:2601");
+}
+
+TEST_CASE("app settings: a Polish name is kept in a Polish game") {
+    ui::set_language("pl");
+    app::AppSettings s;
+    s.player_name = ui::from_utf8(
+        "Wo\xc5\xbany \xc5\x81\xc4\x85"
+        "cz");  // as typed
+    CHECK(s.player_name ==
+          "Wo\x9fny \xa3\xb9"
+          "cz");  // Windows-1250
+    const std::string text = app::write_settings(s);
+    CHECK(text.find("player_name = Wo\xc5\xbany \xc5\x81\xc4\x85"
+                    "cz\n") != std::string::npos);
+    CHECK(app::parse_settings(text, app::AppSettings{}).player_name == s.player_name);
+    ui::set_language("en");
 }
 
 TEST_CASE("app settings: the player ID is kept as it was drawn") {

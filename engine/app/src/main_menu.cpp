@@ -220,7 +220,7 @@ std::vector<MenuScenario> scenario_list(const std::filesystem::path& folder, con
         }
         // The names in the list in the fonts' Windows-1252, whatever the file system uses.
         const std::u8string u8 = entry.path().stem().u8string();
-        std::string stem = utf8_to_cp1252(std::string_view(reinterpret_cast<const char*>(u8.data()), u8.size()));
+        std::string stem = ui::from_utf8(std::string_view(reinterpret_cast<const char*>(u8.data()), u8.size()));
         std::size_t digits = stem.size();
         while (digits > 0 && std::isdigit(static_cast<unsigned char>(stem[digits - 1])) != 0) {
             --digits;
@@ -445,7 +445,7 @@ void group_own_parts(std::vector<MenuScenario>& own) {
             entry.files.emplace_back(part.digit, file);
             std::string label;
             if (const auto info = own_scenario_info(file)) {
-                label = utf8_to_cp1252(sim::scenario_text(info->names, language));
+                label = ui::from_utf8(sim::scenario_text(info->names, language));
                 if (part.entry == parts.front().entry) {
                     entry.header.ranking = ranking_of_stars(info->stars);
                 }
@@ -489,7 +489,7 @@ std::vector<MenuScenario> own_scenario_list(const std::filesystem::path& folder,
         }
         const std::u8string u8 = entry.path().stem().u8string();
         MenuScenario s;
-        s.name = utf8_to_cp1252(std::string_view(reinterpret_cast<const char*>(u8.data()), u8.size()));
+        s.name = ui::from_utf8(std::string_view(reinterpret_cast<const char*>(u8.data()), u8.size()));
         if (s.name.empty()) {
             continue;
         }
@@ -537,9 +537,9 @@ std::vector<MenuScenario> own_scenario_list(const std::filesystem::path& folder,
         s.header.ranking = ranking_of_stars(scenario.stars);
         const std::string_view language = ui::current_language();
         if (const std::string_view name = sim::scenario_text(scenario.names, language); !name.empty()) {
-            s.name = utf8_to_cp1252(name);
+            s.name = ui::from_utf8(name);
         }
-        s.briefing = utf8_to_cp1252(sim::scenario_text(scenario.briefings, language));
+        s.briefing = ui::from_utf8(sim::scenario_text(scenario.briefings, language));
     }
     std::stable_sort(out.begin(), out.end(),
                      [](const MenuScenario& a, const MenuScenario& b) { return lower(a.name) < lower(b.name); });
@@ -810,7 +810,7 @@ void MainMenu::load_scenarios() {
         for (const std::string& name : skipped) {
             std::fprintf(stderr,
                          "warning: own scenario \"%s\" left out: the list has a scenario of that name already\n",
-                         annokit::core::cp1252_to_utf8(name).c_str());
+                         ui::to_utf8(name).c_str());
         }
         m_own_skipped = std::move(skipped);
     }
@@ -887,7 +887,7 @@ void MainMenu::load_details() {
     if (m_briefing.empty() && lower(annokit::core::path_to_utf8(chosen_file().extension())) == ".o1602") {
         if (const auto head = annokit::core::read_file_head(chosen_file(), sim::kScenarioHead)) {
             if (const auto info = sim::scenario_info_of(head->bytes, head->size)) {
-                m_briefing = utf8_to_cp1252(sim::scenario_text(info->briefings, ui::current_language()));
+                m_briefing = ui::from_utf8(sim::scenario_text(info->briefings, ui::current_language()));
             }
         }
     }

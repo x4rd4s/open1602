@@ -20,6 +20,6 @@ namespace o1602::app {
 [[nodiscard]] std::filesystem::path high_score_file(const sim::GameIdentity& game,
                                                     const std::vector<std::string>& campaign_labels, bool multiplayer);
 /// A name of Windows-1252 as a file name (UTF-8), without characters a file system refuses.
-[[nodiscard]] std::filesystem::path file_name_of(std::string_view cp1252);
+[[nodiscard]] std::filesystem::path file_name_of(std::string_view name);
 
 }  // namespace o1602::app

@@ -777,7 +777,7 @@ void MapInput::scroll_with_keys(std::uint32_t delta_ms) {
             if (b && b->action != action) {
                 continue;
             }
-            if (sc != SDL_SCANCODE_UNKNOWN && state[sc] && (mod & SDL_KMOD_CTRL) == 0) {
+            if (sc != SDL_SCANCODE_UNKNOWN && state[sc] && (mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT)) == 0) {
                 return true;
             }
         }
@@ -1482,7 +1482,7 @@ void MapInput::handle_event(const SDL_Event& event) {
                     case SDLK_X:
                         if (ctrl) {
                             if (const std::string chosen = m_hud->selected_text(); !chosen.empty()) {
-                                (void)SDL_SetClipboardText(annokit::core::cp1252_to_utf8(chosen).c_str());
+                                (void)SDL_SetClipboardText(ui::to_utf8(chosen).c_str());
                                 if (event.key.key == SDLK_X) {
                                     m_hud->type_key(ui::kKeyDelete);
                                 }
@@ -1493,7 +1493,7 @@ void MapInput::handle_event(const SDL_Event& event) {
                         if (ctrl) {
                             if (char* pasted = SDL_GetClipboardText(); pasted != nullptr) {
                                 // Line breaks of what was copied go as spaces; the fields are lines.
-                                std::string text = utf8_to_cp1252(pasted);
+                                std::string text = ui::from_utf8(pasted);
                                 SDL_free(pasted);
                                 std::replace(text.begin(), text.end(), '\r', ' ');
                                 std::replace(text.begin(), text.end(), '\n', ' ');
@@ -1515,13 +1515,24 @@ void MapInput::handle_event(const SDL_Event& event) {
             break;
         case SDL_EVENT_TEXT_INPUT:
             if (m_hud && m_hud->typing() && event.text.text != nullptr) {
-                m_hud->type_text(utf8_to_cp1252(event.text.text));
+                m_hud->type_text(ui::from_utf8(event.text.text));
             }
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
             // A button held now is let go in another window: its release never comes here, so a
-            // drag of the build tool is dropped (nothing is built).
+            // drag of the build tool or a selection rectangle is dropped (nothing is built), a stroke
+            // of the editor ends where it is, and the map no longer follows the mouse.
+            if (m_editor && m_left_down) {
+                (void)m_host.editor_stroke(std::nullopt, Host::Stroke::End, false);
+            }
+            if (std::exchange(m_right_stroke, false)) {
+                (void)m_host.editor_stroke(std::nullopt, Host::Stroke::End, true);
+            }
             m_left_down = false;
+            m_press.reset();
+            (void)m_drag.release();
+            m_right_hold = false;
+            m_quick_build_held = false;
             if (m_tool.dragging() && !m_tool.anchored()) {  // a road's start after its click stays
                 m_tool.release();
             }
@@ -1855,6 +1866,9 @@ void MapInput::handle_event(const SDL_Event& event) {
                     m_wheel_rest = rest - static_cast<float>(notches);
                     break;
                 }
+            }
+            if (m_hud && (m_hud->modal() || m_hud->menu_active() || m_hud->quick_build_open())) {
+                break;  // the window over the map: the map behind it stays
             }
             if (y != 0.0F) {
                 // Touchpads send parts of a notch: the free zoom follows them finely.

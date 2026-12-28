@@ -14,6 +14,7 @@
 #include "annokit/core/text.hpp"
 
 #include "o1602/assets/game_content.hpp"
+#include "o1602/ui/localization.hpp"
 #include "o1602/ui/package_icons.hpp"
 
 namespace o1602::app {
@@ -226,7 +227,7 @@ void MessageTable::apply(const annokit::core::DataTable& table, MessageDefinitio
             if (s == nullptr) {
                 warnings.push_back(at + "'" + e.key + "' must be a string");
             } else {
-                m.texts.insert_or_assign(code, annokit::core::utf8_to_cp1252(*s));
+                m.texts.insert_or_assign(code, ui::from_utf8(*s));
             }
         } else if (e.key == "icon") {
             const auto it =

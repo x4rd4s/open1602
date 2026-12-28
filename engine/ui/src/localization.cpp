@@ -421,6 +421,14 @@ std::string tr(std::string_view key, std::initializer_list<std::string_view> arg
     return out;
 }
 
+std::string from_utf8(std::string_view utf8) {
+    return from_utf8(utf8, text_encoding(current_language()));
+}
+
+std::string to_utf8(std::string_view text) {
+    return to_utf8(text, text_encoding(current_language()));
+}
+
 std::string error_text(const annokit::core::Error& error, std::string_view context) {
     std::fprintf(stderr, "%.*s: %s\n", static_cast<int>(context.size()), context.data(), error.message.c_str());
     switch (error.code) {
@@ -432,11 +440,11 @@ std::string error_text(const annokit::core::Error& error, std::string_view conte
         case annokit::core::ErrorCode::OutOfRange:
             return tr("error.damaged");
         case annokit::core::ErrorCode::LimitExceeded:
-            return tr("error.limit", {error.message});
+            return tr("error.limit", {from_utf8(error.message)});
         case annokit::core::ErrorCode::Unsupported:
             return tr("error.unsupported");
         case annokit::core::ErrorCode::ScriptError:
-            return tr("error.script", {error.message});
+            return tr("error.script", {from_utf8(error.message)});
         case annokit::core::ErrorCode::PlatformError:
         case annokit::core::ErrorCode::Cancelled:
             break;

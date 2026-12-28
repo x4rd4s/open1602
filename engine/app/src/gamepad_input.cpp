@@ -145,6 +145,10 @@ bool GamepadInput::handle(const SDL_Event& event, MapInput& input, SDL_Window* w
         return true;
     }
     switch (event.type) {
+        case SDL_EVENT_WINDOW_FOCUS_LOST:
+            // SDL tells of no button let go while another window has the focus.
+            apply(m_mapper.release_all(), input, window);
+            return false;
         case SDL_EVENT_MOUSE_MOTION:
             // The controller's own moves come back as the mouse's, some a little later.
             if (event.motion.which != kPadDeviceId && now_ms() > m_warped_ms + kWarpEchoMs) {
@@ -176,9 +180,7 @@ bool GamepadInput::handle(const SDL_Event& event, MapInput& input, SDL_Window* w
                 m_pads.erase(gone);
                 std::fprintf(stderr, "gamepad disconnected\n");
             }
-            if (m_pads.empty()) {
-                apply(m_mapper.release_all(), input, window);  // no button stays held
-            }
+            apply(m_mapper.release_all(), input, window);  // no button stays held, whose ever it was
             return true;
         }
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:

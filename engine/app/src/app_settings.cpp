@@ -61,16 +61,18 @@ void flags(std::string_view v, std::array<bool, audio::kMessageKinds>& out) {
     }
 }
 
-// The files are UTF-8; the names in them are kept in Windows-1252 like all typed text (the game's
-// fonts). A value that is not UTF-8 comes from an older version, which wrote the bytes as they
-// were: it is taken as Windows-1252. Control characters and the five bytes Windows-1252 leaves
+// The files are UTF-8; the names in them are kept in the language's code page like all typed text
+// (ui::text_encoding). A value that is not UTF-8 comes from an older version, which wrote the bytes
+// as they were: it is taken as they are. Control characters and the five bytes the code page leaves
 // undefined are dropped, and the ends trimmed, so that a name reads back as it is written. The
 // writer applies the same to a name typed in the game, so that write -> read is the identity (FB-36).
 std::string clean_name(std::string_view text) {
+    const bool central = ui::text_encoding(ui::current_language()) == ui::Encoding::Windows1250;
     std::string out;
     for (const char ch : text) {
         const auto c = static_cast<unsigned char>(ch);
-        const bool undefined = c == 0x81 || c == 0x8D || c == 0x8F || c == 0x90 || c == 0x9D;
+        const bool undefined = central ? c == 0x81 || c == 0x83 || c == 0x88 || c == 0x90 || c == 0x98
+                                       : c == 0x81 || c == 0x8D || c == 0x8F || c == 0x90 || c == 0x9D;
         if (c >= 0x20 && c != 0x7F && !undefined) {
             out += ch;
         }
@@ -79,11 +81,11 @@ std::string clean_name(std::string_view text) {
 }
 
 std::string from_file(std::string_view value) {
-    return clean_name(annokit::core::is_utf8(value) ? annokit::core::utf8_to_cp1252(value) : std::string(value));
+    return clean_name(annokit::core::is_utf8(value) ? ui::from_utf8(value) : std::string(value));
 }
 
 std::string to_file(std::string_view name) {
-    return annokit::core::cp1252_to_utf8(clean_name(name));
+    return ui::to_utf8(clean_name(name));
 }
 
 std::string flags_text(const std::array<bool, audio::kMessageKinds>& a) {

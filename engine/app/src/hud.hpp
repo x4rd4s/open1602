@@ -456,12 +456,10 @@ public:
     /// The game lost the focus: a button held now may be let go elsewhere, so the windows
     /// over the map forget it (else it would keep the other button from clicking).
     void release_mouse() noexcept {
-        if (m_goods) {
-            m_goods->cancel_press();
-        }
-        if (m_relations) {
-            m_relations->cancel_press();
-        }
+        const auto cancel = [](const auto&... windows) { ((windows ? windows->cancel_press() : void()), ...); };
+        cancel(m_goods, m_relations, m_display, m_keys, m_chat, m_blueprint, m_templates, m_editor, m_keyboard, m_menu,
+               m_multiplayer);
+        m_question_form.cancel_press();
     }
     /// Escape in the window "Warenbilanz": a good's page back to the table, else the window closes.
     void goods_back() noexcept {
