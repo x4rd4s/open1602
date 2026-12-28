@@ -75,7 +75,7 @@ The Open1602 savegame has its own section for the settings (`RULE` in the chunk
 is satisfied because the default of every free choice is the original. The exception is the bugs
 of the original (`bugs`, below; the computer players since 2026-10-22): they are a choice for those
 who want the game as they know it, but stay fixed by default, also in savegames of the original. The endless game has a
-start dialog after name and banner (`engine/app/src/game_settings_menu.cpp`, since 2026-10-20): the
+start dialog after name and banner (`engine/app/menus/src/game_settings_menu.cpp`, since 2026-10-20): the
 settings in groups (economy, limits, nature, world, opponents; the disasters on a page of their own), as in later Anno titles, each a button that
 cycles its values, with presets for the original's rules and Open1602's defaults; the last choice is
 kept in `settings.cfg` (`endless.*`, `endless.world = auto` for the automatic size). The command line (`--refund`, `--droughts`, `--volcanoes`, `--plagues`, `--fires`, `--pirates`, `--pirate-nests`, `--reveal`, `--reveal-resources`, `--map-visibility`, `--ore-veins`, `--bread`, `--computers`, `--ai`)
@@ -120,7 +120,7 @@ simulation sets from its rules.
 
 A new bug of this kind is a bool in `OriginalBugs` (and in `OriginalBugs::kAll`), the place in
 `engine/sim` that reads it, a `SetupItem` after `BugTowersNearEnemies` with an entry in `kBugEntries`
-(`engine/app/src/endless_setup.cpp`), its group on the page, its label and values in
+(`engine/app/menus/src/endless_setup.cpp`), its group on the page, its label and values in
 `data/locale/*.lang` (`setup.bug.<name>`, `.fixed`, `.original`) and a `RULE` key in `kBugKeys`.
 
 ### Victory conditions

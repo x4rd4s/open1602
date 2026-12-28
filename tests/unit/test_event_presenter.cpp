@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// What the local player is told of the game's events (engine/app/src/event_presenter.hpp).
+// What the local player is told of the game's events (engine/app/menus/src/event_presenter.hpp).
 
 #include <filesystem>
 #include <string>

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The keyboard on the screen (engine/app/src/screen_keyboard.hpp).
+// The keyboard on the screen (engine/app/menus/src/screen_keyboard.hpp).
 
 #include <array>
 #include <cstdint>

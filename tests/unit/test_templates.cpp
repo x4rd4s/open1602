@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Templates (Open1602): their files, the folder that keeps them and their window
-// (engine/app/src/templates.hpp, template_window.hpp).
+// (engine/app/menus/src/templates.hpp, template_window.hpp).
 
 #include <filesystem>
 #include <string>

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The minimap's steady refresh (engine/app/src/minimap_sweep.hpp): a share of tiles per frame, so a
+// The minimap's steady refresh (engine/app/menus/src/minimap_sweep.hpp): a share of tiles per frame, so a
 // huge island is spread over several frames and small ones share one.
 
 #include <cstdint>

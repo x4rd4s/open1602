@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Renaming ships and cities (engine/app/src/name_edit.hpp): what the windows show while a name is
+// Renaming ships and cities (engine/app/menus/src/name_edit.hpp): what the windows show while a name is
 // typed, which name becomes a command, that every computer carries it out alike, and that the
 // savegame keeps it.
 

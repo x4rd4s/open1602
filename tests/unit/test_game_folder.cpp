@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Which installation the game plays with (engine/app/src/game_folder.hpp) and the line of the
+// Which installation the game plays with (engine/app/menus/src/game_folder.hpp) and the line of the
 // folder chosen in settings.cfg.
 
 #include <filesystem>

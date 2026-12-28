@@ -15,7 +15,7 @@ Status: accepted · 2026-10-16
    editor (on sim, assets)  Scenario documents: editing steps with undo and redo, checks
    menus (on audio, ui,     The game's parts that need no platform: menus, settings files, build
           net, render)      tool, command sink, event presenter, video queue, map gestures
-                            (sources in engine/app/src, tested without SDL)
+                            (sources in engine/app/menus, tested without SDL)
    annokit::platform        Window, renderer, audio output on SDL3 (annokit)
    render_sdl (on render,   Draws sprites and panels with SDL3
           ui, platform)

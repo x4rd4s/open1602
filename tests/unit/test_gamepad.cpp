@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// What a gamepad's buttons and sticks do in the game (engine/app/src/gamepad.hpp).
+// What a gamepad's buttons and sticks do in the game (engine/app/menus/src/gamepad.hpp).
 
 #include <cmath>
 #include <string>

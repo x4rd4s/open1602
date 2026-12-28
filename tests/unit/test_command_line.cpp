@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The command line of open1602 (engine/app/src/command_line.hpp, BT-2).
+// The command line of open1602 (engine/app/menus/src/command_line.hpp, BT-2).
 
 #include <algorithm>
 #include <array>

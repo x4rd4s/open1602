@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The fertility view of fields (engine/app/src/fertility_view.hpp).
+// The fertility view of fields (engine/app/menus/src/fertility_view.hpp).
 
 #include <vector>
 

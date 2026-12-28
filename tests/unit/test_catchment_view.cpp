@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The circles a clicked building lights (engine/app/src/catchment_view.hpp): its own, and clicked
+// The circles a clicked building lights (engine/app/menus/src/catchment_view.hpp): its own, and clicked
 // again those of all the player's buildings of its type on the island.
 
 #include <vector>

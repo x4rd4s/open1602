@@ -92,7 +92,7 @@ drawn.
 A family of pictures is described by `render::BannerArt`: its first sprite, the distance between the
 variants, how many there are and which one is recoloured, plus sprites of a banner's own (the
 pirates' skull among the military message icons). The windows set a gadget's picture with
-`set_banner_graphic` (`engine/app/src/banner_graphic.hpp`); the interface renderer recolours and
+`set_banner_graphic` (`engine/app/menus/src/banner_graphic.hpp`); the interface renderer recolours and
 caches it per colour.
 
 ## Coats of arms of a package

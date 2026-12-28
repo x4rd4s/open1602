@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The window of the keys (engine/app/src/keys_menu.hpp) and the key settings file it keeps.
+// The window of the keys (engine/app/menus/src/keys_menu.hpp) and the key settings file it keeps.
 
 #include <algorithm>
 #include <array>

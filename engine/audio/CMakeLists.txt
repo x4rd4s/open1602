@@ -13,7 +13,7 @@ add_library(o1602::audio ALIAS o1602_audio)
 
 target_include_directories(o1602_audio PUBLIC include)
 find_package(Threads REQUIRED)  # sounds are decoded beside the game (sound_loader.cpp)
-target_link_libraries(o1602_audio PUBLIC o1602::sim o1602::assets annokit::audio annokit::core PRIVATE Threads::Threads)
+target_link_libraries(o1602_audio PUBLIC o1602::assets annokit::audio annokit::core PRIVATE Threads::Threads)
 o1602_set_warnings(o1602_audio)
 # Open1602's own sounds (data/sounds, compiled in): the thunder's recording.
 file(GLOB o1602_sounds CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/data/sounds/*.ogg")

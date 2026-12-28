@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A fresh selection against a repeated click (engine/app/src/selection.hpp): a window opens on its
+// A fresh selection against a repeated click (engine/app/menus/src/selection.hpp): a window opens on its
 // first page, the same Kontor or market place clicked again shows its stock.
 
 #include <cstdint>

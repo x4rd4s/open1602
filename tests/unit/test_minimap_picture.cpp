@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The minimap's picture (engine/app/src/minimap_picture.hpp): which colour a pixel shows, and that
+// The minimap's picture (engine/app/menus/src/minimap_picture.hpp): which colour a pixel shows, and that
 // shrinking only the changed rows gives the same as shrinking all of them.
 
 #include <cstdint>

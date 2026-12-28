@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The questions before orders that cannot be taken back (engine/app/src/order_questions.hpp).
+// The questions before orders that cannot be taken back (engine/app/menus/src/order_questions.hpp).
 
 #include <string>
 

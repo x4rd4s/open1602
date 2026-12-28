@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The updates from the GitHub releases (engine/app/src/updater.hpp): where a copy was unpacked, the
+// The updates from the GitHub releases (engine/app/menus/src/updater.hpp): where a copy was unpacked, the
 // check of the signed update information and the install of a package, all against a fake HTTPS
 // client and a key of the tests.
 

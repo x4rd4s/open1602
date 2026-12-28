@@ -119,7 +119,7 @@ unfilled), sound and video.
 
 ## In the code
 
-`app::MessageTable` (`engine/app/src/message_table.hpp`) holds the messages: the original's first,
+`app::MessageTable` (`engine/app/menus/src/message_table.hpp`) holds the messages: the original's first,
 at their numbers, then the packages'. At runtime a message is its index (`app::MessageId`); the
 string ids are only used when loading and by the scripts that will post messages
 (`MapViewer::announce(id, args)`). The status bar (`Hud`) takes icon and text from the table, the

@@ -6,7 +6,7 @@
 #include <string>
 #include <string_view>
 
-#include "../../engine/app/src/app_settings.hpp"
+#include "../../engine/app/menus/src/app_settings.hpp"
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
     using namespace o1602::app;

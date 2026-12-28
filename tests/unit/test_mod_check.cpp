@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The checks of o1602-tool check-mod that need more than one file (engine/app/src/mod_check.hpp).
+// The checks of o1602-tool check-mod that need more than one file (engine/app/menus/src/mod_check.hpp).
 
 #include <string>
 #include <vector>

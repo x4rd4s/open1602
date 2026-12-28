@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The way of the local player's commands into the game (engine/app/src/command_sink.hpp).
+// The way of the local player's commands into the game (engine/app/menus/src/command_sink.hpp).
 
 #include <string>
 #include <vector>

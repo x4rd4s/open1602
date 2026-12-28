@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The build tool: the building list, and the orders a click or a drag gives (engine/app/src/build_tool.hpp).
+// The build tool: the building list, and the orders a click or a drag gives (engine/app/menus/src/build_tool.hpp).
 
 #include <algorithm>
 #include <set>

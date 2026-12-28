@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The status line over the island tile under the mouse (engine/app/src/tile_status.hpp).
+// The status line over the island tile under the mouse (engine/app/menus/src/tile_status.hpp).
 
 #include <string>
 #include <utility>

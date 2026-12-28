@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The names the game shows for players, cities and ships (engine/app/src/names.hpp, MD-10).
+// The names the game shows for players, cities and ships (engine/app/menus/src/names.hpp, MD-10).
 
 #include <string>
 #include <vector>

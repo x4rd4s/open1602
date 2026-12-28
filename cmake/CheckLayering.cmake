@@ -16,17 +16,18 @@ endif()
 
 # <directory below engine/> = <modules whose headers it may include>, matching the links in
 # engine/*/CMakeLists.txt. engine/app (the game) may include everything; the parts of it in
-# o1602::menus are checked below.
+# engine/app/menus are built without the platform, so that tests and tools have them.
 set(rules
     "assets=annokit/core assets"
     "sim=annokit/core assets sim"
     "net=annokit/core assets sim net annokit/net"
     "render=annokit/core assets sim render"
-    "audio=annokit/core assets sim audio annokit/audio"
+    "audio=annokit/core assets audio annokit/audio"
     "ui=annokit/core assets sim ui"
     "script=annokit/core assets sim script annokit/script"
     "editor=annokit/core assets sim editor"
     "render/sdl=annokit/core assets sim render ui annokit/platform SDL3"
+    "app/menus=annokit/core assets sim net annokit/net render audio annokit/audio ui annokit/update"
 )
 
 set(violations "")
@@ -46,6 +47,11 @@ foreach(rule IN LISTS rules)
     foreach(file IN LISTS files)
         math(EXPR checked "${checked} + 1")
         file(STRINGS "${file}" includes REGEX "^[ \t]*#[ \t]*include[ \t]*[<\"](o1602/[a-z_]+/|annokit/[a-z_]+/|SDL3/)")
+        file(STRINGS "${file}" upward REGEX "^[ \t]*#[ \t]*include[ \t]*\"\\.\\./")
+        foreach(line IN LISTS upward)
+            file(RELATIVE_PATH rel "${ENGINE_DIR}/.." "${file}")
+            list(APPEND violations "${rel}: ${line} (a path upward goes past this check)")
+        endforeach()
         foreach(line IN LISTS includes)
             string(REGEX MATCH "o1602/([a-z_]+)/|(annokit/[a-z_]+)/|SDL3/" _ "${line}")
             if(CMAKE_MATCH_1)
@@ -59,37 +65,6 @@ foreach(rule IN LISTS rules)
                 file(RELATIVE_PATH rel "${ENGINE_DIR}/.." "${file}")
                 string(STRIP "${line}" line)
                 list(APPEND violations "${rel}: ${line} (engine/${dir} may include: ${allowed_text})")
-            endif()
-        endforeach()
-    endforeach()
-endforeach()
-
-# o1602::menus: the sources engine/app/menus/CMakeLists.txt lists (and the headers beside them)
-# are built without the platform, so that tests and tools have them (LC-17): no platform,
-# render_sdl, video or SDL.
-set(menus_allowed annokit/core assets audio annokit/audio net annokit/net render sim ui annokit/update)
-string(REPLACE ";" ", " menus_allowed_text "${menus_allowed}")
-file(READ "${ENGINE_DIR}/app/menus/CMakeLists.txt" menus_list)
-string(REGEX MATCHALL "\\.\\./src/[a-z_]+\\.cpp" menus_sources "${menus_list}")
-if(NOT menus_sources)
-    list(APPEND violations "engine/app/menus: no sources found (rule out of date?)")
-endif()
-foreach(source IN LISTS menus_sources)
-    string(REPLACE "../src/" "${ENGINE_DIR}/app/src/" file "${source}")
-    string(REGEX REPLACE "\\.cpp$" ".hpp" header "${file}")
-    foreach(f IN ITEMS "${file}" "${header}")
-        if(NOT EXISTS "${f}")
-            continue()
-        endif()
-        math(EXPR checked "${checked} + 1")
-        file(STRINGS "${f}" includes REGEX "^[ \t]*#[ \t]*include[ \t]*[<\"](o1602/[a-z_]+/|annokit/[a-z_]+/|SDL3/)")
-        foreach(line IN LISTS includes)
-            string(REGEX MATCH "o1602/([a-z_]+)/|(annokit/[a-z_]+)/|SDL3/" _ "${line}")
-            set(module "${CMAKE_MATCH_1}${CMAKE_MATCH_2}")
-            if(NOT module OR NOT module IN_LIST menus_allowed)
-                file(RELATIVE_PATH rel "${ENGINE_DIR}/.." "${f}")
-                string(STRIP "${line}" line)
-                list(APPEND violations "${rel}: ${line} (o1602::menus may include: ${menus_allowed_text})")
             endif()
         endforeach()
     endforeach()

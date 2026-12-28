@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Open1602's own settings files (engine/app/src/app_settings.hpp): settings.cfg and slots.cfg are
+// Open1602's own settings files (engine/app/menus/src/app_settings.hpp): settings.cfg and slots.cfg are
 // UTF-8, the names in the game Windows-1252.
 
 #include <filesystem>

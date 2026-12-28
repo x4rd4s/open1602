@@ -8,5 +8,5 @@ add_library(o1602_script
 add_library(o1602::script ALIAS o1602_script)
 
 target_include_directories(o1602_script PUBLIC include)
-target_link_libraries(o1602_script PUBLIC o1602::sim o1602::assets annokit::script annokit::core)
+target_link_libraries(o1602_script PUBLIC o1602::sim o1602::assets annokit::script PRIVATE annokit::core)
 o1602_set_warnings(o1602_script)

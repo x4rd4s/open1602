@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // What the mouse and the keys mean on the map before anything is ordered
-// (engine/app/src/map_gestures.hpp).
+// (engine/app/menus/src/map_gestures.hpp).
 
 #include <vector>
 

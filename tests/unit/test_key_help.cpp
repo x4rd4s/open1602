@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The key overview (F1) in pages, as the History Edition shows its shortcuts
-// (engine/app/src/key_help.hpp).
+// (engine/app/menus/src/key_help.hpp).
 
 #include <cstdint>
 #include <initializer_list>
