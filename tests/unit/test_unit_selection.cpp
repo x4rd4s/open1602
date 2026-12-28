@@ -20,7 +20,7 @@ assets::FigureTable make_figures() {
         "Objekt: FIGUR\n"
         "  Nummer: 1\n  Kind: 1\n  Gfx: 0\n  Maxenergy: 20\n"
         "  Nummer: 9\n  Kind: 3\n  Gfx: 0\n  Maxenergy: 15\n"
-        "  Nummer: 21\n  Gfx: 0\n  Maxenergy: 40\n"
+        "  Nummer: 21\n  Gfx: 0\n  Maxenergy: 40\n  Maxware: 3\n"
         "EndObj\n"
         "Objekt: FORMATION\n"
         "  Nummer: 0\n  Offs: 0, 0, 0\n  Offs: 1, -1, 0\n  Offs: 2, 1, 0\n"
@@ -203,7 +203,7 @@ TEST_CASE("unit selection: soldiers a ship has no hold for board the own ships b
     const UnitRef foreign = f.ship(21, 20, 1);
     const UnitRef cart = f.cart(20, 21);
     for (const UnitRef& r : {far, beside, clicked, foreign, cart}) {
-        holds(r, 3);
+        holds(r, 8);  // a ship of an older save: more entries than its three holds
     }
     f.world.ship(clicked.id)->cargo[0] = sim::CargoSlot{1, 32};  // goods: two holds left
     std::vector<ui::UnitCandidate> all;
@@ -218,7 +218,8 @@ TEST_CASE("unit selection: soldiers a ship has no hold for board the own ships b
     REQUIRE(sel.size() == 6);
     const auto board = [&](const UnitRef& ship) {
         std::map<std::uint32_t, std::size_t> n;
-        for (const sim::Command& c : sel.target_orders(f.world, 0, sim::Target::other_ship(ship.id), false, false)) {
+        for (const sim::Command& c :
+             sel.target_orders(f.world, f.figures, 0, sim::Target::other_ship(ship.id), false, false)) {
             const auto& o = std::get<sim::SoldierOrder>(c);
             n[o.target.ship] += o.soldiers.size();
         }
@@ -242,8 +243,8 @@ TEST_CASE("unit selection: all soldiers aboard the selected ships land with one 
     f.world.ship(empty.id)->cargo = {sim::CargoSlot{}};
     ui::UnitSelection sel;
     sel.box(f.world, {{a, 1}, {b, 1}, {empty, 1}}, 0, false);
-    CHECK(sel.berths(f.world).soldiers == 3);
-    CHECK(sel.berths(f.world).all == 5);  // the hold of goods takes no soldier
+    CHECK(sel.berths(f.world, f.figures).soldiers == 3);
+    CHECK(sel.berths(f.world, f.figures).all == 5);  // the hold of goods takes no soldier
     const auto orders = sel.land_orders(f.world, 0);
     REQUIRE(orders.size() == 2);
     CHECK(std::get<sim::UnloadOrder>(orders[0]).ship == a.id);

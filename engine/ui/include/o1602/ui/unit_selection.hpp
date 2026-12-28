@@ -119,8 +119,9 @@ public:
     /// go to the own ships lying near it, the nearest first (Open1602).
     [[nodiscard]] std::vector<sim::Command> move_orders(const sim::World& world, sim::PlayerId local, double x,
                                                         double y, bool queue, bool attack_move = false) const;
-    [[nodiscard]] std::vector<sim::Command> target_orders(const sim::World& world, sim::PlayerId local,
-                                                          const sim::Target& target, bool queue, bool attack) const;
+    [[nodiscard]] std::vector<sim::Command> target_orders(const sim::World& world, const assets::FigureTable& figures,
+                                                          sim::PlayerId local, const sim::Target& target, bool queue,
+                                                          bool attack) const;
     [[nodiscard]] std::vector<sim::Command> stop_orders(const sim::World& world, sim::PlayerId local) const;
     /// Stop and stay, fighting only what comes in range (ADR 0010).
     [[nodiscard]] std::vector<sim::Command> hold_orders(const sim::World& world, sim::PlayerId local) const;
@@ -131,7 +132,7 @@ public:
         std::size_t soldiers = 0;
         std::size_t all = 0;
     };
-    [[nodiscard]] Berths berths(const sim::World& world) const;
+    [[nodiscard]] Berths berths(const sim::World& world, const assets::FigureTable& figures) const;
 
 private:
     struct Member {

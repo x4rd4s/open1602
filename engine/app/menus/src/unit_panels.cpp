@@ -36,7 +36,7 @@ struct TroopButton {
     std::array<std::int32_t, 2> count_pos;
     std::array<std::int32_t, 2> count_size;
 };
-constexpr TroopButton kShipTroops{51101, 51102, {97, 490}, {158, 518}, {70, 20}};
+constexpr TroopButton kShipTroops{51101, 51102, {97, 490}, {146, 518}, {70, 20}};
 constexpr TroopButton kFleetTroops{50041, 50042, {180, 676}, {168, 735}, {80, 20}};
 
 /// SKSHIP.GAD or MKSHIP.GAD with that button, the picture of the swordsmen's button of MKSOLDAT.
@@ -58,8 +58,7 @@ assets::GadgetLayout with_troop_button(assets::GadgetLayout layout, const TroopB
     assets::Gadget count;
     count.id = b.count;
     count.kind = assets::GadgetKind::TextCentre;
-    count.block = font->block;
-    count.colour = font->colour;
+    count.block = font->block;  // in white, as the count of the cannons
     count.no_select = true;
     count.pos = b.count_pos;
     count.size = b.count_size;
@@ -70,11 +69,10 @@ assets::GadgetLayout with_troop_button(assets::GadgetLayout layout, const TroopB
 }
 
 void refresh_troops(ui::Panel& panel, const TroopButton& b, bool own, const PanelContext& c) {
-    const ui::UnitSelection::Berths berths = c.units->berths(c.world());
+    const ui::UnitSelection::Berths berths = c.units->berths(c.world(), c.figures);
     panel.set_visible(b.icon, own && berths.all != 0);
     panel.set_visible(b.count, own && berths.all != 0);
     panel.set_faded(b.icon, berths.soldiers == 0);
-    panel.set_no_select(b.icon, berths.soldiers == 0);
     panel.set_text(b.count, std::to_string(berths.soldiers) + "/" + std::to_string(berths.all));
 }
 
@@ -85,7 +83,7 @@ void land_troops(const PanelContext& c, std::vector<sim::Command>& out) {
 }
 
 std::string troops_help(const PanelContext& c) {
-    const ui::UnitSelection::Berths berths = c.units->berths(c.world());
+    const ui::UnitSelection::Berths berths = c.units->berths(c.world(), c.figures);
     return ui::tr("units.land_soldiers", {std::to_string(berths.soldiers), std::to_string(berths.all)});
 }
 
@@ -471,7 +469,6 @@ public:
             g.id = kKindCount + k;
             g.kind = assets::GadgetKind::TextCentre;
             g.block = font.block;
-            g.colour = font.colour;
             g.no_select = true;
             constexpr std::int32_t kLine = 20;
             g.pos = {button->pos[0], button->pos[1] + button->size[1] - kLine};
@@ -549,7 +546,7 @@ public:
     }
 
 private:
-    static constexpr std::int32_t kHeading = 1;        ///< m_base + 1: the heading's text
+    static constexpr std::int32_t kHeading = 2;        ///< m_base + 2: the heading's text
     static constexpr std::int32_t kKindCount = 52041;  ///< + k: the number of kind k + 1 (Open1602)
     bool m_ships = true;
     std::int32_t m_base = 50000;

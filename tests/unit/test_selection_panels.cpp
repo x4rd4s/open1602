@@ -1485,6 +1485,7 @@ TEST_CASE("selection panels: the windows of one ship and of a fleet land all sol
 
     p = window({full, half, empty});
     CHECK(shows(p, "3/12"));
+    CHECK(shows(p, ui::tr("units.group.ships", {"3"})));
     p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 50041}, none, c, out);
     REQUIRE(out.size() == 2);  // none for the ship without soldiers
     CHECK(std::get<sim::UnloadOrder>(out[0]).ship == full);

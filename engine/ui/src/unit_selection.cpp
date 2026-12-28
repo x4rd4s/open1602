@@ -4,12 +4,12 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <span>
 #include <unordered_set>
 #include <utility>
 
 #include "o1602/sim/combat.hpp"
 #include "o1602/sim/command_io.hpp"
+#include "o1602/sim/ships.hpp"
 
 namespace o1602::ui {
 
@@ -97,7 +97,7 @@ struct Berth {
 
 /// The ship clicked on and the own ships lying near it, the nearest first, with their free holds
 /// less the soldiers already on their way aboard who are not in `going`.
-std::vector<Berth> berths_near(const sim::World& world, const sim::Ship& clicked,
+std::vector<Berth> berths_near(const sim::World& world, const assets::FigureTable& figures, const sim::Ship& clicked,
                                const std::unordered_set<std::uint32_t>& going) {
     std::vector<std::pair<std::int32_t, Berth>> found;
     for (const sim::Ship& s : world.ships()) {
@@ -109,8 +109,8 @@ std::vector<Berth> berths_near(const sim::World& world, const sim::Ship& clicked
             continue;
         }
         std::size_t free = 0;
-        for (const sim::CargoSlot& c : s.cargo) {
-            free += c.ware == 0 ? 1U : 0U;
+        for (std::size_t h = 0; h < sim::usable_holds(s, figures); ++h) {
+            free += s.cargo[h].ware == 0 ? 1U : 0U;
         }
         for (const sim::Soldier& u : world.soldiers()) {
             if (free != 0 && u.target == sim::Target::other_ship(s.id) && !u.away() && !going.contains(u.id)) {
@@ -690,8 +690,9 @@ std::vector<sim::Command> UnitSelection::move_orders(const sim::World& world, si
     return out;
 }
 
-std::vector<sim::Command> UnitSelection::target_orders(const sim::World& world, sim::PlayerId local,
-                                                       const sim::Target& target, bool queue, bool attack) const {
+std::vector<sim::Command> UnitSelection::target_orders(const sim::World& world, const assets::FigureTable& figures,
+                                                       sim::PlayerId local, const sim::Target& target, bool queue,
+                                                       bool attack) const {
     std::vector<sim::Command> out;
     sim::SoldierOrder soldiers;
     soldiers.player = local;
@@ -724,7 +725,7 @@ std::vector<sim::Command> UnitSelection::target_orders(const sim::World& world, 
         const std::vector<std::uint32_t> all = std::exchange(soldiers.soldiers, {});
         std::size_t next = 0;
         std::vector<sim::SoldierOrder> others;
-        for (const Berth& b : berths_near(world, *ship, {all.begin(), all.end()})) {
+        for (const Berth& b : berths_near(world, figures, *ship, {all.begin(), all.end()})) {
             const std::size_t n = std::min(b.free, all.size() - next);
             const auto first = all.begin() + static_cast<std::ptrdiff_t>(next);
             next += n;
@@ -763,15 +764,15 @@ std::vector<sim::Command> UnitSelection::land_orders(const sim::World& world, si
     return out;
 }
 
-UnitSelection::Berths UnitSelection::berths(const sim::World& world) const {
+UnitSelection::Berths UnitSelection::berths(const sim::World& world, const assets::FigureTable& figures) const {
     Berths b;
     for (const UnitRef& r : m_units) {
         const sim::Ship* s = r.kind == UnitRef::Kind::Ship && valid(world, r) ? world.ship(r.id) : nullptr;
-        for (const sim::CargoSlot& c :
-             s != nullptr ? std::span<const sim::CargoSlot>(s->cargo) : std::span<const sim::CargoSlot>()) {
-            const bool soldier = sim::is_soldier_ware(c.ware);
+        for (std::size_t h = 0; s != nullptr && h < sim::usable_holds(*s, figures); ++h) {
+            const std::uint8_t ware = s->cargo[h].ware;
+            const bool soldier = sim::is_soldier_ware(ware);
             b.soldiers += soldier ? 1U : 0U;
-            b.all += soldier || c.ware == 0 ? 1U : 0U;
+            b.all += soldier || ware == 0 ? 1U : 0U;
         }
     }
     return b;

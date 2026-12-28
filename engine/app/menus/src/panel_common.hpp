@@ -104,7 +104,9 @@ inline std::string hold_help(const sim::Ship& ship, std::size_t hold, const Pane
         return c.text("WARE", 0);
     }
     if (sim::is_soldier_ware(slot.ware)) {
-        std::string unit = c.text("WARE", slot.ware);
+        const assets::FigureType* soldier = c.figures.get(sim::hold_unit(slot));
+        std::string unit =
+            soldier != nullptr && soldier->kind >= 0 ? c.text("FIGKIND", static_cast<std::size_t>(soldier->kind)) : "";
         return ship.owner == c.local ? ui::tr("ship.soldier_hold", {unit}) : unit;
     }
     std::string goods = ui::format_text(c.text("GAME", 50),
