@@ -54,7 +54,7 @@ std::vector<sim::Command> farm_orders(const sim::World& world, const assets::Bui
     if (farm == nullptr) {
         return orders;
     }
-    // A pasture has no field to plant: the trees of its catchment go, each as a click of the
+    // A pasture has no field to plant: the trees and ruins of its catchment go, each as a click of the
     // player's demolishing it would.
     if (farm->raw_ware == sim::ware::kGrass) {
         for (const sim::TilePos& at : sim::pasture_clearing(world, buildings, player, island, {x, y})) {

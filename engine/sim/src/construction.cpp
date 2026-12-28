@@ -3598,19 +3598,19 @@ void for_catchment(const IslandMap& map, const assets::BuildingType& farm, const
 
 std::vector<TilePos> pasture_clearing(const World& world, const assets::BuildingTable& buildings, PlayerId player,
                                       std::uint16_t island, TilePos origin) {
-    std::vector<TilePos> trees;
+    std::vector<TilePos> cleared;
     if (island >= world.islands().size()) {
-        return trees;
+        return cleared;
     }
     const IslandMap& map = world.islands()[island].map;
     if (!map.contains(origin.x, origin.y)) {
-        return trees;
+        return cleared;
     }
     const MapCell& cell = map.top(static_cast<std::uint32_t>(origin.x), static_cast<std::uint32_t>(origin.y));
     const assets::BuildingType* farm = cell.empty() ? nullptr : buildings.by_sprite(cell.sprite);
     if (farm == nullptr || cell.owner != player || farm->radius == 0 || farm->raw_ware != ware::kGrass ||
         farm->prod_kind == prod::kRipe || farm->prod_kind == prod::kGrowing) {
-        return trees;
+        return cleared;
     }
     struct Spot {
         std::int32_t d = 0;
@@ -3618,22 +3618,23 @@ std::vector<TilePos> pasture_clearing(const World& world, const assets::Building
     };
     std::vector<Spot> spots;
     for_catchment(map, *farm, cell, origin, [&](std::int32_t x, std::int32_t y, std::int32_t d) {
-        // Trees of the player's own land, young ones too; the demolition takes them down as a
-        // click of the player's would.
+        // Trees (young ones too) and ruins of the player's own land; the demolition takes them down
+        // as a click of the player's would. A destroyed Kontor or market is no kRuin and stays.
         const MapCell& c = map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
         const assets::BuildingType* b = c.empty() ? nullptr : buildings.by_sprite(c.sprite);
         const City* city = c.city != MapCell::kNoCity ? world.city(island, c.city) : nullptr;
-        if (b != nullptr && b->kind == kind::kForest && crop_ware(buildings, *b) == ware::kTree && city != nullptr &&
-            city->owner == player) {
+        if (b != nullptr &&
+            (b->kind == kind::kRuin || (b->kind == kind::kForest && crop_ware(buildings, *b) == ware::kTree)) &&
+            city != nullptr && city->owner == player) {
             spots.push_back(Spot{d, TilePos{x, y}});
         }
     });
     std::stable_sort(spots.begin(), spots.end(), [](const Spot& a, const Spot& b) { return a.d < b.d; });
-    trees.reserve(spots.size());
+    cleared.reserve(spots.size());
     for (const Spot& s : spots) {
-        trees.push_back(s.at);
+        cleared.push_back(s.at);
     }
-    return trees;
+    return cleared;
 }
 
 std::optional<BuildOrder> plant_fields_order(const World& world, const assets::BuildingTable& buildings,
@@ -3653,7 +3654,7 @@ std::optional<BuildOrder> plant_fields_order(const World& world, const assets::B
         farm->raw_ware < ware::kFirstField || farm->raw_ware > ware::kTree || farm->raw_ware == ware::kGrass ||
         farm->prod_kind == prod::kRipe || farm->prod_kind == prod::kGrowing ||
         crop_ware(buildings, *crop) != farm->raw_ware) {
-        return std::nullopt;  // a pasture's key clears its trees instead (pasture_clearing)
+        return std::nullopt;  // a pasture's key clears its land instead (pasture_clearing)
     }
     const bool clears_forest = farm->raw_ware != ware::kTree;
     // Trees grow on every tile, as when they are planted by hand (plan_build).
@@ -3676,12 +3677,14 @@ std::optional<BuildOrder> plant_fields_order(const World& world, const assets::B
     };
     std::vector<Spot> spots;
     for_catchment(map, *farm, cell, origin, [&](std::int32_t x, std::int32_t y, std::int32_t d) {
-        // Open ground, withered fields, and forest cleared for a crop; a woodcutter keeps the trees
-        // that stand. Roads, meadows, the fields of other farms and buildings stay as they are.
+        // Open ground, ruins, withered fields, and forest cleared for a crop; a woodcutter keeps the
+        // trees that stand. Roads, meadows, the fields of other farms, buildings and a destroyed
+        // Kontor or market (no kRuin) stay as they are.
         const MapCell& c = map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
         const assets::BuildingType* b = c.empty() ? nullptr : buildings.by_sprite(c.sprite);
         const bool forest = b != nullptr && b->kind == kind::kForest && crop_ware(buildings, *b) == ware::kTree;
-        if (b == nullptr || (b->kind != kind::kGround && (!forest || !clears_forest) && !dead_field(*b, x, y))) {
+        if (b == nullptr || (b->kind != kind::kGround && b->kind != kind::kRuin && (!forest || !clears_forest) &&
+                             !dead_field(*b, x, y))) {
             return;
         }
         spots.push_back(Spot{d, x, y});

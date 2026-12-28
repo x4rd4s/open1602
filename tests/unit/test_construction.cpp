@@ -60,6 +60,8 @@ constexpr std::uint32_t kRiver = 21401;
 constexpr std::uint32_t kWaterMill = 20509;
 constexpr std::uint32_t kPasture = 20597;
 constexpr std::uint32_t kMeadow = 22722;
+constexpr std::uint32_t kRubble = 22601;
+constexpr std::uint32_t kMarketRuin = 20823;
 
 /// With `kontor_ruin` Kontor I falls to a ruin of its size (slot 8, a destroyed Kontor), as in the
 /// original's data; without it the ground comes back.
@@ -172,11 +174,15 @@ assets::BuildingTable make_buildings(bool kontor_ruin = false) {
         // A pasture whose animals graze the grass (ware 52) within 3 tiles.
         "  @Nummer: 42\n  Id: 20597\n  Kind: 14\n  Gfx: 167\n  Size: 2, 2\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 4\n    Ware: 9\n    Rohstoff: 52\n    Radius: 3\n  EndObj\n"
-        "  Objekt: HAUS_BAUKOST\n    Money: 20\n  EndObj\n";
+        "  Objekt: HAUS_BAUKOST\n    Money: 20\n  EndObj\n"
+        // Rubble, and a destroyed market: a building, not a ruin.
+        "  @Nummer: 43\n  Id: 22601\n  Kind: 12\n  Gfx: 180\n  Size: 1, 1\n  Destroyflg: 1\n"
+        "  @Nummer: 44\n  Id: 20823\n  Kind: 14\n  Gfx: 181\n  Size: 1, 1\n  Destroyflg: 1\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 5\n  EndObj\n";
     if (kontor_ruin) {
         text.insert(text.find("  KreuzBase: 8\n", text.find("  Id: 22001\n")), "  Ruinenr: 8\n");
         text +=
-            "  @Nummer: 43\n  Id: 22121\n  Kind: 35\n  Gfx: 200\n  Size: 2, 3\n  Destroyflg: 1\n"
+            "  @Nummer: 45\n  Id: 22121\n  Kind: 35\n  Gfx: 200\n  Size: 2, 3\n  Destroyflg: 1\n"
             "  Objekt: HAUS_PRODTYP\n    Kind: 8\n    Radius: 6\n  EndObj\n";
     }
     text += "EndObj\n";
@@ -1694,6 +1700,35 @@ TEST_CASE("construction: \"plant all farm fields\" at a pasture demolishes its t
     CHECK(key.at(12, 12)->id == kMeadow);
     // Outside the catchment the wood stands.
     CHECK(key.at(20, 5)->id == kTree);
+}
+
+TEST_CASE("construction: \"plant all farm fields\" plants over ruins and clears them off a pasture (issue #1220)") {
+    struct Case {
+        std::uint32_t farm;
+        std::uint32_t field;  // 0: a pasture
+    };
+    for (const Case c : {Case{kPlantation, kField}, Case{kForester, kSapling}, Case{kPasture, 0}}) {
+        Island island;
+        island.found();
+        REQUIRE(island.build({{c.farm, 9, 12, 0, 0}}).placed == 1);
+        sim::IslandMap& map = island.world.island(0).map;
+        map.set_sprite(8, 11, static_cast<std::uint16_t>(island.buildings.by_id(kRubble)->gfx));
+        map.set_sprite(11, 14, static_cast<std::uint16_t>(island.buildings.by_id(kMarketRuin)->gfx));
+        if (c.field == 0) {
+            const std::vector<sim::TilePos> cleared =
+                sim::pasture_clearing(island.world, island.buildings, 0, 0, {9, 12});
+            REQUIRE(cleared.size() == 1);
+            CHECK(island.demolish(cleared[0], cleared[0]) == 1);
+            CHECK(island.at(8, 11)->id == kGround);
+        } else {
+            auto order = sim::plant_fields_order(island.world, island.buildings, 0, 0, {9, 12}, c.field);
+            REQUIRE(order);
+            CHECK(sim::execute_build(island.world, island.buildings, *order, island.names, nullptr).placed > 0);
+            CHECK(island.at(8, 11)->prod_kind == sim::prod::kGrowing);
+        }
+        // A destroyed market holds its land until it collapses: it stays.
+        CHECK(island.at(11, 14)->id == kMarketRuin);
+    }
 }
 
 TEST_CASE("construction: scripts build, demolish and destroy as the game would, and steer ships") {

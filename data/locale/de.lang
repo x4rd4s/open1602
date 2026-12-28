@@ -504,13 +504,15 @@ ship.soldier_hold = {1} (Klick: ausladen, Umschalt+Klick: alle Soldaten an Bord)
 # The button in a farm's window that plants its fields: what it does, then what is left to do
 farm.plant_fields = Alle Felder bepflanzen
 farm.plant_trees = Bäume pflanzen
-farm.fell = Bäume auf der Weide fällen
+farm.fell = Bäume und Ruinen auf der Weide abreißen
 farm.field = {1} Feld
 farm.fields = {1} Felder
 farm.tree = {1} Baum
 farm.trees = {1} Bäume
+farm.tile = {1} Feld
+farm.tiles = {1} Felder
 farm.no_room = kein Platz mehr frei
-farm.no_trees = keine Bäume mehr da
+farm.no_trees = nichts mehr abzureißen
 farm.no_gold = nicht genug Gold
 # The mounted cannons of an own ship ({1}: the game's text, as "2 Cannons")
 ship.cannons_mounted = {1} (Umschalt+Klick: alle in den Laderaum abrüsten)
