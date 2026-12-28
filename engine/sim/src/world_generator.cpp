@@ -18,6 +18,7 @@
 
 #include "o1602/assets/chunk_writer.hpp"
 #include "o1602/assets/island.hpp"
+#include "o1602/sim/climates.hpp"
 #include "o1602/sim/game_data.hpp"
 #include "o1602/sim/island_map.hpp"
 #include "o1602/sim/island_shapes.hpp"
@@ -72,9 +73,6 @@ using templates::template_path;
 // Fertility bit 0 is the first crop, the treasure the last ware with a bit.
 constexpr std::uint8_t kFirstCrop = ware::kCornField;
 constexpr std::uint8_t kLastCrop = ware::kTreasure;
-
-// Every generated island grows grain, grass, trees and fish.
-constexpr std::uint32_t kBaseFertility = 0x1181;
 
 // Amounts of a new deposit, 1/32 t; a treasure is money.
 constexpr std::uint16_t kBigIron = 0x1E00;     // 240 t

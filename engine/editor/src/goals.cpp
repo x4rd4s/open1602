@@ -30,8 +30,8 @@ constexpr std::array<std::int64_t, 16> kBalances = {0,   10,  25,  50,   100,  1
                                                     400, 500, 750, 1000, 1500, 2000, 3000, 5000};
 constexpr std::array<std::int64_t, 11> kOpponents = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
 constexpr std::array<std::int64_t, 12> kTons = {10, 20, 30, 50, 75, 100, 150, 200, 300, 500, 750, 1000};
-constexpr std::array<std::int64_t, 16> kCitySizes = {50,   100,  200,  300,  400,  500,  750,  1000,
-                                                     1500, 2000, 2500, 3000, 4000, 5000, 6000, 8000};
+constexpr std::array<std::int64_t, 17> kCitySizes = {50,   100,  200,  300,  400,  500,  750,  1000, 1500,
+                                                     2000, 2500, 3000, 4000, 5000, 6000, 8000, 10000};
 constexpr std::array<std::int64_t, 12> kClassCounts = {10, 25, 50, 100, 200, 300, 500, 750, 1000, 1500, 2000, 3000};
 
 /// The next value of `values` after `now` (forward) or before it, with 0 ("off") before the first

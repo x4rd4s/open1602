@@ -43,9 +43,10 @@ with, and those made for it, must open in the editor too.
      endless games): each island's number, place, size class and climate, the crops, ores and
      treasures to hand out, and the table the original draws from. The editor opens such a file
      without making the islands (`WorldStart::keep_plan`), so the plan stays what the scenario is
-     and can be changed. When a game of it starts, `roll_planned_islands` makes the islands from
-     the scenario the world came from (`ORIG`) with the plan as it is now, as the original makes
-     them, and keeps the scenario's description, markers and script.
+     and can be changed. When a game of it starts, `roll_planned_islands` makes the islands of
+     the plan as it is now, as the original makes them, and adds them to the world. The world itself
+     stays as the editor left it and never passes through the original's chunks, which hold neither
+     more than seven player slots nor the content of packages.
 5. **Editing steps with undo (`o1602::editor`).** A `Document` holds a `sim::World` and the history
    of the steps done to it. Each step is an `Operation` that applies itself to the world and can take
    itself back. It keeps what it changed, not a copy of the world, so a step on a map of 4000 x 4000

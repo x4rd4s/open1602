@@ -22,6 +22,7 @@
 #include "o1602/assets/cod.hpp"
 #include "o1602/assets/island.hpp"
 #include "o1602/assets/scenario.hpp"
+#include "o1602/sim/climates.hpp"
 #include "o1602/sim/island_shapes.hpp"
 #include "o1602/sim/new_game.hpp"
 #include "o1602/sim/package_islands.hpp"
@@ -1902,7 +1903,9 @@ TEST_CASE("world generator: a new map without a scenario of the original makes i
     const auto crops_of = [&](const sim::World& w, std::size_t i) {
         return sim::original_climate_crops(w.islands()[i].header.climate % 2U);
     };
-    const std::uint32_t rolled_crops = plain->islands()[0].header.fertility;
+    // Grain, grass, trees and fish grow on every island, as on the generator's.
+    CHECK((plain->islands()[0].header.fertility & sim::kBaseFertility) == sim::kBaseFertility);
+    const std::uint32_t rolled_crops = plain->islands()[0].header.fertility & ~sim::kBaseFertility;
     CHECK(std::popcount(rolled_crops) == 2);
     CHECK((rolled_crops & ~crops_of(*plain, 0)) == 0U);
     const std::uint32_t sugar = 1U << (assets::ware::kSugarField - assets::ware::kCornField);
@@ -1947,5 +1950,78 @@ TEST_CASE("world generator: a new map without a scenario of the original makes i
     });
     REQUIRE(first != made->islands().end());
     CHECK(!first->random_fertility);
-    CHECK(std::popcount(first->header.fertility) == 2);
+    CHECK(std::popcount(first->header.fertility & ~sim::kBaseFertility) == 2);
+}
+
+TEST_CASE("world generator: the placeholders of a map with twelve players are made and nothing else of it changes") {
+    // Native templates with a village's city, of the city number their tiles have.
+    const FakeGame fake{Contents{.classes = {{0, 1}}}};
+    std::vector<std::uint8_t> city(0xA8, 0);
+    city[1] = 7;
+    city[2] = 6;  // the natives
+    for (std::uint16_t n = 0; n < 3; ++n) {
+        auto village = village_file(0, 1, static_cast<std::uint16_t>(3 * n));
+        o1602::test::put_chunk(village, "STADT4", city);
+        fake.write(template_path(0, 1, static_cast<std::uint16_t>(3 * n), true), village);
+    }
+    sim::World edited(1000, 1000);
+    std::vector<sim::Player> players(sim::player_slot(11) + 1U);
+    for (sim::Player& p : players) {
+        p.status = sim::PlayerStatus::Absent;
+    }
+    for (std::size_t n = 0; n < 12; ++n) {
+        sim::Player& p = players[sim::player_slot(n)];
+        p.role = n == 0 ? sim::PlayerRole::Human : sim::PlayerRole::Computer;
+        p.status = sim::PlayerStatus::Playing;
+    }
+    edited.set_players(players);
+    edited.diplomacy().relation(0, 9).peace = sim::Treaty::None;
+    for (std::size_t n = 0; n < 12; ++n) {
+        sim::Ship ship;
+        ship.owner = sim::player_slot(n);
+        ship.place(static_cast<std::uint32_t>(10 + 20 * n), 900);
+        edited.add_ship(ship);
+    }
+    sim::PlannedIslands planned;
+    planned.plan = standard_plan();
+    planned.plan.natives = {3, 0};
+    planned.plan.islands = {island(3, 0, 1, 100, 100), island(4, 0, 1, 700, 600), island(5, 0, 1, 400, 300)};
+    for (std::size_t i = 0; i < 3; ++i) {
+        planned.plan.islands[i].template_number = static_cast<std::uint16_t>(3 * i);  // those have a native version
+    }
+    edited.set_planned_islands(planned);
+
+    sim::WorldStart start;
+    start.seed = 5;
+    std::vector<std::string> warnings;
+    auto rolled = sim::start_scenario(edited, fake.game, buildings(), start, &warnings);
+    REQUIRE(rolled.ok());
+    CHECK(warnings.empty());
+    CHECK(sim::validate(*rolled).ok());
+    CHECK(rolled->width() == 1000);
+    CHECK(rolled->islands().size() == 3);
+    CHECK(rolled->players().size() == players.size());
+    CHECK(rolled->ships().size() == 12);
+    CHECK(rolled->ships().back().owner == sim::player_slot(11));
+    CHECK(rolled->diplomacy().relation(0, 9).peace == sim::Treaty::None);
+    // The map had no natives: they came with their villages, at peace with the players.
+    REQUIRE(!rolled->cities().empty());
+    for (const sim::City& c : rolled->cities()) {
+        CHECK(rolled->acts_as(c.owner, sim::FactionBehaviour::Natives));
+        CHECK(c.island < rolled->islands().size());
+    }
+    CHECK(rolled->diplomacy().relation(sim::player_slot(11), 6).peace == sim::Treaty::Signed);
+
+    // The same seed makes the same islands, also after the scenario was saved and read again.
+    auto bytes = sim::write_game(edited, buildings());
+    REQUIRE(bytes.ok());
+    auto loaded = sim::read_game(*bytes, buildings());
+    REQUIRE(loaded.ok());
+    auto again = sim::start_scenario(std::move(loaded).value(), fake.game, buildings(), start);
+    REQUIRE(again.ok());
+    REQUIRE(again->islands().size() == 3);
+    for (std::size_t i = 0; i < 3; ++i) {
+        CHECK(again->islands()[i].header.raw == rolled->islands()[i].header.raw);
+    }
+    CHECK(again->cities().size() == rolled->cities().size());
 }

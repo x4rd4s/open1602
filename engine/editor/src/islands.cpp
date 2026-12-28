@@ -8,6 +8,7 @@
 #include "o1602/assets/island.hpp"
 #include "o1602/editor/document.hpp"
 #include "o1602/editor/terrain.hpp"
+#include "o1602/sim/climates.hpp"
 #include "o1602/sim/island_shapes.hpp"
 #include "o1602/sim/island_templates.hpp"
 #include "o1602/sim/save_game.hpp"
@@ -20,10 +21,6 @@ namespace {
 
 using annokit::core::ErrorCode;
 using annokit::core::make_error;
-
-/// Every new island grows grain, grass, trees and fish, as the world generator's (bits from the
-/// first crop on).
-constexpr std::uint32_t kNewFertility = 0x1181;
 
 /// The first island of an island file of the original (a template, an .scp file).
 annokit::core::Result<assets::Island> first_island(const assets::ChunkFile& file, const std::string& name) {
@@ -298,7 +295,7 @@ annokit::core::Result<sim::WorldIsland> finish_island(assets::Island made, const
     made.header.pos_y = 0;
     made.header.deposits.clear();
     made.header.craters.clear();
-    made.header.fertility = kNewFertility;
+    made.header.fertility = sim::kBaseFertility;
     made.header.explored = 0;
     made.header.discovered = 0;
     made.header.drought_strength = 0;
@@ -539,7 +536,7 @@ annokit::core::Result<std::unique_ptr<Operation>> add_sea_island(const sim::Worl
     header.width = static_cast<std::uint16_t>(width);
     header.height = static_cast<std::uint16_t>(height);
     header.climate = static_cast<std::uint8_t>(climate & 1U);
-    header.fertility = kNewFertility;
+    header.fertility = sim::kBaseFertility;
     header.stored_complete = true;
     return add_island(world, sim::WorldIsland{header, std::move(map), 0, 0}, x, y, buildings);
 }

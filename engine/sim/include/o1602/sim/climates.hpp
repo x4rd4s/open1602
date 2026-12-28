@@ -64,6 +64,10 @@ struct Climate {
     friend bool operator==(const Climate&, const Climate&) = default;
 };
 
+/// What every island grows, whatever its climate: grain, grass, trees and fish (bits from the first
+/// crop on, assets::IslandHeader::fertility).
+inline constexpr std::uint32_t kBaseFertility = 0x1181;
+
 /// The crops of the original's climate `like` as fertility bits: tobacco, sugar cane and wine in
 /// the north, spices, cotton and cocoa in the south (the crops that grow half without the bit).
 [[nodiscard]] std::uint32_t original_climate_crops(std::uint8_t like) noexcept;

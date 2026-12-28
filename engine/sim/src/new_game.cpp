@@ -19,8 +19,8 @@
 #include "o1602/sim/construction.hpp"
 #include "o1602/sim/game_data.hpp"
 #include "o1602/sim/savegame_extension.hpp"
-#include "o1602/sim/savegame_writer.hpp"
 #include "o1602/sim/start_places.hpp"
+#include "o1602/sim/validate.hpp"
 
 namespace o1602::sim {
 
@@ -518,6 +518,43 @@ annokit::core::Result<assets::ChunkFile> own_world_scenario(const assets::ChunkF
     return assets::ChunkFile::from_bytes(out.take());
 }
 
+namespace {
+
+/// The islands of `made` that `world` has room for, added to it with all that stands and grows on
+/// them. Both worlds have the natives in the same slot.
+void take_islands(World& world, const World& made, const assets::BuildingTable& buildings,
+                  std::vector<std::string>* warnings) {
+    std::vector<std::uint16_t> index(made.islands().size(), World::kSea);  // of each island in `world`
+    for (std::size_t i = 0; i < made.islands().size(); ++i) {
+        const auto next = static_cast<std::uint16_t>(world.islands().size());
+        if (auto status = world.add_island(made.islands()[i], &buildings); status) {
+            index[i] = next;
+        } else if (warnings != nullptr) {
+            warnings->push_back(status.error().message);
+        }
+    }
+    const auto take = [&](const auto& list, const auto& add) {
+        for (auto entry : list) {
+            if (entry.island < index.size() && index[entry.island] != World::kSea) {
+                entry.island = index[entry.island];
+                add(std::move(entry));
+            }
+        }
+    };
+    take(made.cities(), [&](City c) { world.add_city(std::move(c)); });
+    take(made.houses(), [&](const House& h) { world.add_house(h); });
+    take(made.productions(), [&](const Production& p) {
+        if (p.used) {
+            world.set_production(p);
+        }
+    });
+    take(made.cost_buildings(), [&](const CostBuilding& b) { world.add_cost_building(b); });
+    take(made.growth().entries, [&](const GrowthEntry& e) { world.growth().entries.push_back(e); });
+    take(made.animals(), [&](const Animal& a) { world.add_animal(a); });
+}
+
+}  // namespace
+
 annokit::core::Result<World> roll_planned_islands(const World& world, const assets::GameDirectory& game,
                                                   const assets::BuildingTable& buildings, const WorldStart& start,
                                                   std::vector<std::string>* warnings) {
@@ -528,21 +565,20 @@ annokit::core::Result<World> roll_planned_islands(const World& world, const asse
     if (const auto problems = check_planned_islands(*planned, world.width(), world.height()); !problems.empty()) {
         return annokit::core::make_error(annokit::core::ErrorCode::InvalidFormat, "world plan: " + problems.front());
     }
-    // The world as the editor left it, in the original's chunks (its islands, cities, players and
-    // ships), with the plan as it is now: the generator then makes only the islands no island of the
-    // world has the number of, and the loader the world around them. A world the original's
-    // chunks cannot hold starts from the scenario of the original it came from instead, with the
-    // plan as it is now.
-    std::vector<std::uint8_t> table;
-    if (planned->table) {
-        for (const std::uint16_t v : *planned->table) {
-            table.push_back(static_cast<std::uint8_t>(v));
-            table.push_back(static_cast<std::uint8_t>(v >> 8U));
-        }
+    World rolled = world;
+    rolled.set_planned_islands(std::nullopt);
+    rolled.reseed(start.seed + kDefaultSimulationSeed);
+    assets::ScenarioPlan plan = planned->plan;
+    std::erase_if(plan.islands,
+                  [&](const assets::ScenarioPlan::Island& e) { return world.island_index(e.number).has_value(); });
+    if (plan.islands.empty()) {
+        return rolled;
     }
-    // A new map of the editor has no scenario of the original: its plan is written into an empty
-    // SZENE.
-    std::span<const std::uint8_t> szene;
+
+    // The generator makes the islands in a scenario of the original with nothing but the plan, and
+    // the world takes them from there. The world itself never goes through the original's chunks,
+    // which hold neither more than seven players nor the content of packages.
+    std::span<const std::uint8_t> szene;  // none behind a new map of the editor
     if (world.source() != nullptr) {
         for (const assets::Chunk& c : world.source()->chunks()) {
             if (c.name == "SZENE") {
@@ -551,48 +587,19 @@ annokit::core::Result<World> roll_planned_islands(const World& world, const asse
         }
     }
     assets::ChunkWriter out;
-    bool planned_added = false;
-    const auto add_plan = [&] {
-        out.add("SZENE", assets::write_scenario_plan(szene, planned->plan));
-        if (!table.empty()) {
-            out.add("RANDTAB", table);
+    out.add("SZENE", assets::write_scenario_plan(szene, plan));
+    if (planned->table) {
+        std::vector<std::uint8_t> table;
+        for (const std::uint16_t v : *planned->table) {
+            table.push_back(static_cast<std::uint8_t>(v));
+            table.push_back(static_cast<std::uint8_t>(v >> 8U));
         }
-        planned_added = true;
-    };
-    auto saved = write_savegame(world, buildings);
-    auto saved_file = saved ? assets::ChunkFile::from_bytes(std::move(saved).value())
-                            : annokit::core::Result<assets::ChunkFile>(saved.error());
-    if (saved_file) {
-        // The plan before WIFF, where the original's chunks end; Open1602's own after it. Its chunk
-        // of what the original cannot hold names the chunks before as they were, which the islands
-        // made change: it stays out (what is beyond the original's limits does not start).
-        for (const assets::Chunk& c : saved_file->chunks()) {
-            if (c.name == "SZENE" || c.name == "RANDTAB" || c.name == kExtensionChunk) {
-                continue;
-            }
-            if (c.name == "WIFF" && !planned_added) {
-                add_plan();
-            }
-            out.add(c.name, saved_file->payload(c));
-        }
-    } else {
-        if (world.source() == nullptr) {
-            return annokit::core::make_error(
-                annokit::core::ErrorCode::Unsupported,
-                "the islands of the plan need a world the original's files can hold: " + saved_file.error().message);
-        }
-        if (warnings != nullptr) {
-            warnings->push_back("the world starts from the original's scenario: " + saved_file.error().message);
-        }
-        const assets::ChunkFile& source = *world.source();
-        for (const assets::Chunk& c : source.chunks()) {
-            if (c.name != "SZENE" && c.name != "RANDTAB") {
-                out.add(c.name, source.payload(c));
-            }
-        }
+        out.add("RANDTAB", table);
     }
-    if (!planned_added) {
-        add_plan();
+    // The villages name the natives' slot, so the slots must be there; nobody plays them.
+    out.add("PLAYER4", std::vector<std::uint8_t>(kPlayerSize * assets::kOriginalPlayerSlots, 0));
+    if (world.width() != World::kOriginalWidth || world.height() != World::kOriginalHeight) {
+        out.add(kMapChunk, encode_map_size(world.width(), world.height()));
     }
     auto file = assets::ChunkFile::from_bytes(out.take());
     if (!file) {
@@ -603,32 +610,22 @@ annokit::core::Result<World> roll_planned_islands(const World& world, const asse
     if (!planned->table) {
         roll.draws = WorldStart::Draws::Seeded;
     }
-    auto rolled = load_world(*file, buildings, game, warnings, roll);
-    if (!rolled) {
-        return rolled.error();
+    const auto made = load_world(*file, buildings, game, warnings, roll);
+    if (!made) {
+        return made.error();
     }
-    // What the editor added, which the original's chunks do not hold.
-    rolled->set_scenario_info(world.scenario_info());
-    rolled->set_markers(world.markers());
-    rolled->set_scenario_script(world.scenario_script());
-    for (std::size_t slot = 0; slot < world.players().size(); ++slot) {
-        // The computers' first islands, by number: the islands of the world keep theirs.
-        if (Player* after = rolled->player(static_cast<PlayerId>(slot)); after != nullptr) {
-            after->first_island = world.players()[slot].first_island;
-            after->first_island_number = world.players()[slot].first_island_number;
-        }
+    // A map of the editor without the natives gets them with their first village.
+    if (!made->cities().empty() &&
+        !rolled.acts_as(neutral_slot(FactionBehaviour::Natives), FactionBehaviour::Natives) &&
+        !add_neutral_party(rolled, FactionBehaviour::Natives)) {
+        return annokit::core::make_error(annokit::core::ErrorCode::InvalidFormat,
+                                         "no player slot for the natives of the planned villages");
     }
-    for (const WorldIsland& before : world.islands()) {
-        if (!before.random_fertility) {
-            continue;
-        }
-        for (std::size_t i = 0; i < rolled->islands().size(); ++i) {
-            if (rolled->islands()[i].header.number == before.header.number) {
-                rolled->island(i).random_fertility = true;
-            }
-        }
+    take_islands(rolled, *made, buildings, warnings);
+    if (auto status = validate(rolled); !status) {
+        return status.error();
     }
-    if (const auto problems = check_markers(rolled->markers(), rolled->width(), rolled->height()); !problems.empty()) {
+    if (const auto problems = check_markers(rolled.markers(), rolled.width(), rolled.height()); !problems.empty()) {
         return annokit::core::make_error(annokit::core::ErrorCode::InvalidFormat, "scenario: " + problems.front());
     }
     return rolled;
@@ -675,7 +672,7 @@ void roll_random_fertility(World& world, std::uint64_t seed) {
             }
             chosen |= candidates[random.below(static_cast<std::uint32_t>(candidates.size()))];
         }
-        island.header.fertility = chosen;
+        island.header.fertility = kBaseFertility | chosen;
     }
 }
 

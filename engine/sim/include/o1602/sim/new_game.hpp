@@ -110,11 +110,10 @@ std::optional<PlayerId> take_banner(World& world, PlayerId who, BannerId banner)
                                                                           const WorldPlan& plan, std::uint8_t players);
 
 /// Makes the islands of a world that kept its plan (World::planned_islands, WorldStart::keep_plan),
-/// as the original makes them when the scenario starts: the scenario the world came from
-/// (World::source) with the plan as it is now, drawn as `start` says (from the plan's table, or
-/// with Open1602's generator if it has none). The world's description, markers and script are
-/// carried over. Fails for a world without a plan, and for one the original's chunks cannot hold
-/// that has no scenario of the original it came from.
+/// as the original makes them when the scenario starts: the plan as it is now, drawn as `start`
+/// says (from the plan's table, or with Open1602's generator if it has none). They come after the
+/// islands the world has, and all else of the world stays; one without the natives gets them if a
+/// village is made. Fails for a world without a plan.
 [[nodiscard]] annokit::core::Result<World> roll_planned_islands(const World& world, const assets::GameDirectory& game,
                                                                 const assets::BuildingTable& buildings,
                                                                 const WorldStart& start,
@@ -126,8 +125,8 @@ std::optional<PlayerId> take_banner(World& world, PlayerId who, BannerId banner)
 [[nodiscard]] PlannedIslands blank_plan(const assets::GameDirectory& game);
 
 /// Rolls the crops of every island marked "fertility at random" (WorldIsland::random_fertility):
-/// two crops of the island's climate, from `seed`, never sugar cane and wine together, and clears
-/// the mark. An island whose climate grows fewer gets all it grows.
+/// what every island grows (kBaseFertility) and two crops of the island's climate, from `seed`,
+/// never sugar cane and wine together, and clears the mark. An island whose climate grows fewer gets all it grows.
 void roll_random_fertility(World& world, std::uint64_t seed);
 
 /// A saved world (a scenario from the list, the editor's test game) starts as a new game: its

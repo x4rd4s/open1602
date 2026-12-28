@@ -1039,6 +1039,15 @@ bool trim_trade_settings(City& city, const assets::BuildingType& kontor);
 /// kMaxNativeGoodwill. Run when a game starts or is loaded.
 void fit_goodwill(World& world);
 
+/// The slot the original gives a neutral party: the trader 4, the pirates 5, the natives 6.
+[[nodiscard]] PlayerId neutral_slot(FactionBehaviour party) noexcept;
+
+/// `party` (trader, pirates or natives) added in its slot, the slots before it holding places, of
+/// the world's faction of that behaviour, with the banner a new game gives it, standing towards
+/// everyone as in a new game. The relations of the others stay. False, and nothing changed, where
+/// the slot is taken or the world has no faction of that behaviour.
+bool add_neutral_party(World& world, FactionBehaviour party);
+
 /// The player at this computer until there is a lobby: the first human player that is not an absent
 /// slot (only absent ones: the first of them), kNoPlayer if none.
 [[nodiscard]] PlayerId first_human_player(const World& world) noexcept;
