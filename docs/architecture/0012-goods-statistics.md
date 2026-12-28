@@ -43,7 +43,8 @@ before a good the people need runs out.
 3. **Deterministic and saved.** Integers and game time only ([ADR 0004](0004-deterministic-simulation.md)).
    - The ledgers are saved in the optional section `GLDG` ([o1602-save.md](../formats/o1602-save.md)),
      only for cities that have statistics.
-   - They are part of the state hash, so a multiplayer game compares them like everything else. A
+   - Of them the state hash holds what was booked in the running quarter of an hour. The closed
+     samples follow from it, and writing them all took longer than the rest of a late game. A
      computer that joins or resyncs gets them with the savegame
      ([ADR 0011](0011-multiplayer-lockstep.md)).
    - The players' gameplay does not depend on them; the early warning only puts a message on the
@@ -130,7 +131,8 @@ before a good the people need runs out.
    The history of the last two comes from `sim::CityHistory` (`City::history`): every game minute,
    for the cities of human players only, the city window's figures and the inhabitants of each
    class become a sample, kept like the goods by minute for an hour and by quarter for 12 hours.
-   It is saved with the ledger in `GLDG` and is part of the state hash like it.
+   It is saved with the ledger in `GLDG`. The state hash holds the number of its minutes; the figures
+   come from the cities, which the hash compares.
 
 9. **A full warehouse is no shortage.** A producer whose own store is full waits until a cart
    takes its goods away, and the cart waits for room in the warehouse. With the warehouse full the

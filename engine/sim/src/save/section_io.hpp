@@ -469,6 +469,9 @@ void write_give_up_counts(Writer& out, const World& w);
 /// The version of GLDG: kLedgerWithheld if a ledger booked GoodsFlow::Withheld, else 1.
 [[nodiscard]] std::uint16_t ledgers_version(const World& w);
 void write_ledgers(Writer& out, const World& w, std::uint16_t version);
+/// The goods statistics for the game's fingerprint: what was booked in the running quarter of an hour.
+/// The closed samples, several MB in a late game, are made of it alone and were compared then.
+void write_ledgers_fingerprint(Writer& out, const World& w);
 [[nodiscard]] std::vector<Decoded::CityLedger> read_ledgers(Reader& in, std::uint16_t version);
 void write_productions(Writer& out, const World& w);
 [[nodiscard]] Decoded::ProductionPart read_productions(Reader& in);

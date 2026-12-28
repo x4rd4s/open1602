@@ -233,6 +233,28 @@ TEST_CASE("save game: the fingerprint of the running game sees every tile, and o
     CHECK(other.state_hash() == built);
 }
 
+TEST_CASE("save game: the fingerprint sees a good booked differently, without the closed samples") {
+    const auto buildings = make_buildings();
+    const assets::FigureTable figures;
+    sim::World world = make_world(buildings);
+    sim::Simulation simulation(world, buildings, figures);
+    sim::City* city = world.city(0, 0);
+    REQUIRE(city != nullptr);
+    sim::GoodsLedger& ledger = city->ledger;
+    ledger.add(3, sim::GoodsFlow::Produced, 32);
+    const std::uint64_t booked = simulation.state_hash();
+    ledger.add(3, sim::GoodsFlow::Produced, 32);
+    CHECK(simulation.state_hash() != booked);
+    // Still seen after the minute closed.
+    sim::GoodsLedger other = ledger;
+    other.add(3, sim::GoodsFlow::Produced, 1);
+    ledger.close_minute({});
+    const std::uint64_t closed = simulation.state_hash();
+    other.close_minute({});
+    ledger = other;
+    CHECK(simulation.state_hash() != closed);
+}
+
 TEST_CASE("save game: the players' stored groups come back, outside the game's fingerprint (UGRP)") {
     const auto buildings = make_buildings();
     const assets::FigureTable figures;

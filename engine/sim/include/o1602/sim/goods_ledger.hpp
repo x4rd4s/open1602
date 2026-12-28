@@ -3,8 +3,8 @@
 // The goods statistics of a city (Open1602's own, docs/architecture/0012-goods-statistics.md):
 // every movement of a good is booked where it happens, in 1/32 t (assets::kStockUnitsPerTon), and
 // every game minute the running counts become a sample. The window "Warenbilanz" and the early
-// warning of a shortage read it; nothing in the game depends on it. Integers and game time only
-// (ADR 0004), and a fixed size per good, so that long games cost no more memory.
+// warning of a shortage read it, and the improved computer players plan by it. Integers and game
+// time only (ADR 0004), and a fixed size per good, so that long games cost no more memory.
 #pragma once
 
 #include <array>

@@ -273,6 +273,25 @@ std::uint16_t ledgers_version(const World& w) {
     return any ? kLedgerWithheld : 1;
 }
 
+void write_ledgers_fingerprint(Writer& out, const World& w) {
+    for (const City& c : w.cities()) {
+        out.u32(c.ledger.minutes_closed());
+        out.u32(c.history.minutes_closed());
+        for (std::size_t i = 0; i < c.ledger.wares().size(); ++i) {
+            const GoodsLedger::Ware& ware = c.ledger.wares()[i];
+            if (!ware.used) {
+                continue;  // a loaded game has no entry for it
+            }
+            out.u8(static_cast<std::uint8_t>(i));
+            out.boolean(ware.warned);
+            for (std::size_t f = 0; f < kGoodsFlows; ++f) {
+                out.u32(ware.current[f]);
+                out.u32(ware.quarter[f]);
+            }
+        }
+    }
+}
+
 void write_ledgers(Writer& out, const World& w, std::uint16_t version) {
     std::vector<const City*> kept;
     for (const City& c : w.cities()) {
