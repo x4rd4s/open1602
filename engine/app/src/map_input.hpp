@@ -483,6 +483,7 @@ private:
     [[nodiscard]] std::uint32_t speed_base();
     float m_wheel_rest = 0.0F;  ///< wheel notches begun (touchpads) the goods window did not scroll yet
     bool m_text_input = false;  ///< the platform's text input is on (a name is typed)
+    ui::Rect m_typing_area;     ///< the field the platform was told of
 };
 
 }  // namespace o1602::app

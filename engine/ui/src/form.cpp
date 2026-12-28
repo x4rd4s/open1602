@@ -359,6 +359,9 @@ void Form::add_targets(std::int32_t x, std::int32_t y) const {
                 part = knob(w, w.position);  // pressed there it does not jump
             }
             const Rect r = on_screen(part);
+            if (w.kind == Widget::Kind::Field && m_focus == w.id) {
+                set_typing_area(x, y, r);
+            }
             if (w.tab) {
                 add_pointer_tab(x, y, r, w.on);
             } else {

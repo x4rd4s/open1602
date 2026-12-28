@@ -195,7 +195,7 @@ TEST_CASE("sdl ui renderer: below the large scale text takes the smaller fonts a
     REQUIRE(medium[0] != nullptr);
     CHECK(medium[0]->height() == 5);
     CHECK(medium[0]->design_scale() == 0.78125);
-    CHECK(ui.fonts(0.9)[0] == medium[0]);
+    CHECK(ui.fonts(0.85)[0] == medium[0]);
     CHECK(ui.fonts(1.0)[0]->height() == 6);
     CHECK(ui.fonts(0.625)[0]->height() == 6);  // no small font: the large one
 

@@ -43,4 +43,10 @@ void add_pointer_tab(std::int32_t x, std::int32_t y, const Rect& rect, bool sele
 /// tabs the one shown.
 [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> first_pointer_target() noexcept;
 
+/// The text field typed in is `rect` of a window that sees the mouse at (x, y), as add_pointer_target().
+void set_typing_area(std::int32_t x, std::int32_t y, const Rect& rect) noexcept;
+/// Where on the screen the text field typed in was at the last mouse move that saw one: the
+/// system's input methods open their list of characters there. Empty without one yet.
+[[nodiscard]] Rect typing_area() noexcept;
+
 }  // namespace o1602::ui

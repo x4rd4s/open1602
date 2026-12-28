@@ -1888,6 +1888,18 @@ void MapInput::sync_text_input() {
     if (typing && m_text_input && std::exchange(m_pad_click, false)) {
         m_hud->show_keyboard(!SDL_HasScreenKeyboardSupport());
     }
+    if (typing) {
+        // An input method (Chinese, dead keys, emoji) composes beside the field, not in a corner.
+        if (const ui::Rect area = ui::typing_area(); area != m_typing_area) {
+            m_typing_area = area;
+            const float density = std::max(m_window.pixel_density(), 0.01F);
+            const auto units = [density](std::int32_t px) {
+                return static_cast<int>(std::lround(static_cast<float>(px) / density));
+            };
+            const SDL_Rect rect{units(area.x), units(area.y), units(area.w), units(area.h)};
+            SDL_SetTextInputArea(m_window.sdl_window(), &rect, 0);
+        }
+    }
     if (typing == m_text_input) {
         return;
     }

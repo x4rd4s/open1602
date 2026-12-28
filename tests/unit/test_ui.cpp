@@ -195,7 +195,8 @@ TEST_CASE("ui: regions of the screen and the original's rounding") {
     // Text takes the largest fonts that are not shrunk at its scale.
     CHECK(ui::text_art_size(2.0) == ui::ArtSize::Large);
     CHECK(ui::text_art_size(1.0) == ui::ArtSize::Large);
-    CHECK(ui::text_art_size(0.99) == ui::ArtSize::Medium);
+    CHECK(ui::text_art_size(720.0 / 768.0) == ui::ArtSize::Large);
+    CHECK(ui::text_art_size(0.85) == ui::ArtSize::Medium);
     CHECK(ui::text_art_size(600.0 / 768.0) == ui::ArtSize::Medium);
     CHECK(ui::text_art_size(0.7) == ui::ArtSize::Small);
     CHECK(ui::text_art_size(480.0 / 768.0) == ui::ArtSize::Small);

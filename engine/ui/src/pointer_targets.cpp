@@ -14,6 +14,7 @@ struct Targets {
     std::vector<Rect> rects;
     std::vector<PointerTab> tabs;
     Rect covered;
+    Rect typing;
 };
 
 Targets& targets() noexcept {
@@ -54,6 +55,14 @@ void add_pointer_target(std::int32_t x, std::int32_t y, const Rect& rect) {
 
 void cover_pointer_targets(const Rect& rect) noexcept {
     targets().covered = rect;
+}
+
+void set_typing_area(std::int32_t x, std::int32_t y, const Rect& rect) noexcept {
+    targets().typing = to_screen(targets(), x, y, rect);
+}
+
+Rect typing_area() noexcept {
+    return targets().typing;
 }
 
 const std::vector<Rect>& pointer_targets() noexcept {

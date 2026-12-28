@@ -88,7 +88,7 @@ SdlUiRenderer::SdlUiRenderer(SDL_Renderer* renderer, const assets::GameDirectory
             }
         }
     }
-    // The fonts of every size: text takes the size its scale shows unshrunk (ui::text_art_size()).
+    // The fonts of every size: text takes the size for its scale (ui::text_art_size()).
     for (std::size_t z = 0; z < m_fonts.size(); ++z) {
         const auto font_size = static_cast<ui::ArtSize>(z);
         for (std::int32_t f = 0; f < static_cast<std::int32_t>(ui::kFontSlots); ++f) {
@@ -444,11 +444,6 @@ SdlUiRenderer::Texture SdlUiRenderer::text(const std::string& s, std::int32_t sl
             t = make(canvas.to_rgba(m_palette), static_cast<std::int32_t>(canvas.width),
                      static_cast<std::int32_t>(canvas.height));
         }
-        if (t.texture != nullptr && f->design_scale() > ui::art_scale(size)) {
-            // A larger font standing in for a missing one is shrunk: blended, so that no stroke
-            // of a glyph drops out.
-            SDL_SetTextureScaleMode(t.texture, SDL_SCALEMODE_LINEAR);
-        }
     }
     m_texts.insert(s, key, shade, t, [](const Texture& old) { SDL_DestroyTexture(old.texture); });
     return t;
@@ -564,10 +559,18 @@ void SdlUiRenderer::image(int key, const std::vector<std::uint8_t>& rgba, std::i
 
 void SdlUiRenderer::draw(const std::vector<ui::DrawItem>& items, std::int32_t ox, std::int32_t oy, double scale) {
     const double stretch = scale / art_scale();
+    // Shrunk (a window 720 pixels high) the art is blended, so that no line of it drops out;
+    // enlarged it keeps its hard pixels.
+    const auto filter = [](const Texture& t, double by) {
+        if (t.texture != nullptr) {
+            SDL_SetTextureScaleMode(t.texture, by < 1.0 ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+        }
+    };
     const auto blit = [&](const Texture& t, double x, double y, bool half, std::uint8_t alpha = 255) {
         if (t.texture == nullptr) {
             return;
         }
+        filter(t, stretch);
         // Alphaflg: the original's 50 % checkerboard as real half transparency.
         SDL_SetTextureAlphaMod(t.texture, half ? static_cast<std::uint8_t>(alpha / 2) : alpha);
         const SDL_FRect dst{static_cast<float>(ox + x), static_cast<float>(oy + y),
@@ -605,6 +608,7 @@ void SdlUiRenderer::draw(const std::vector<ui::DrawItem>& items, std::int32_t ox
                                  : d.unshadowed ? kModeUnshadowed
                                                 : kModeSprite;
                 const Texture t = sprite(d.block, d.gfx, mode, 0, d.tint);
+                filter(t, stretch);
                 if (d.w > 0 && d.h > 0 && t.texture != nullptr && t.w > 0 && t.h > 0) {
                     // Fitted into the box, its proportions kept and centred (icons in Open1602's windows).
                     const double fit = std::min(static_cast<double>(d.w) / t.w, static_cast<double>(d.h) / t.h);
@@ -662,7 +666,7 @@ void SdlUiRenderer::draw(const std::vector<ui::DrawItem>& items, std::int32_t ox
                 break;
             }
             case ui::DrawItem::Kind::Text: {
-                // In the fonts of the size that are not shrunk at this scale (ui::text_art_size()).
+                // In the fonts of the size for this scale (ui::text_art_size()).
                 const ui::ArtSize size = ui::text_art_size(scale);
                 const ui::Font* f = font(d.block, size);
                 const Texture t = text(d.text, d.block, size, d.colour, d.ink);
@@ -670,6 +674,7 @@ void SdlUiRenderer::draw(const std::vector<ui::DrawItem>& items, std::int32_t ox
                     break;
                 }
                 const double by = scale / f->design_scale();
+                filter(t, by);
                 const double w = t.w * by;
                 const double x = d.align == ui::Align::Centre  ? d.x - std::trunc(w / 2)
                                  : d.align == ui::Align::Right ? d.x - w
