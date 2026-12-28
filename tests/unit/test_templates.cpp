@@ -291,6 +291,15 @@ TEST_CASE("template window: a template gets an icon of the build menu, or the ga
         CHECK(shows(w.draw(m, kNoFonts), "Icon for \"Viertel 2\""));
     };
     choose();
+    // The chosen icon leaves a wider rim of its button, which shows that it is the one.
+    std::vector<std::int32_t> widths;
+    for (const ui::Form::Widget& widget : w.form().widgets()) {
+        if (widget.kind == ui::Form::Widget::Kind::Icon) {
+            widths.push_back(widget.rect.w);
+        }
+    }
+    REQUIRE(widths.size() > 2);
+    CHECK(widths[0] < widths[2]);
     // The second icon of the first row: the second building of the menu's first category.
     const auto chosen = click(w, m, 16 + 58 + 20, 52 + 20);
     REQUIRE(chosen.has_value());

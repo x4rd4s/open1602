@@ -147,8 +147,12 @@ void TemplateWindow::layout_icons(const TemplateEntry& entry) {
         const auto column = static_cast<std::int32_t>((i - first) % kIconColumns);
         const auto row = static_cast<std::int32_t>((i - first) / kIconColumns);
         const Rect r{16 + column * kIconStepX, kTop + row * kIconStepY, kIconW + 4, kIconH + 4};
-        f.button(kIconBase + static_cast<Id>(i), r, {}, true, entry.icon == icons[i]->id);
-        f.icon(Rect{r.x + 2, r.y + 2, kIconW, kIconH}, icons[i]->sprite(m_gfx_bauhaus));
+        const Id id = kIconBase + static_cast<Id>(i);
+        const bool chosen = entry.icon == icons[i]->id;
+        f.button(id, r, {}, true, chosen);
+        // The chosen one and the one under the mouse smaller, so that the button's colour frames them.
+        const std::int32_t rim = chosen ? 7 : f.hovered() == id ? 5 : 2;
+        f.icon(Rect{r.x + rim, r.y + rim, r.w - 2 * rim, r.h - 2 * rim}, icons[i]->sprite(m_gfx_bauhaus));
     }
     const std::int32_t y = height({}) - 44;
     f.button(kAutomatic, Rect{16, y, 130, 34}, ui::tr("template.icon.automatic"), true, !entry.icon_chosen);
