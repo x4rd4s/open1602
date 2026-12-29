@@ -64,7 +64,7 @@ assets::BuildingTable make_buildings(const std::string& food = "", bool kontor_c
             "  @Nummer: +1\n  Id: 20809\n  Kind: 14\n  Gfx: 40\n  Size: 4, 3\n  Maxenergy: 20\n  NoShotFlg: 1\n"
             "  Ruinenr: 255\n"
             "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 16\n  EndObj\n"
-            "  @Nummer: +1\n  Id: 20605\n  Kind: 14\n  Gfx: 50\n  Size: 2, 2\n  Maxenergy: 20\n  NoShotFlg: 1\n"
+            "  @Nummer: +1\n  Id: 20605\n  Kind: 14\n  Gfx: 140\n  Size: 2, 2\n  Maxenergy: 20\n  NoShotFlg: 1\n"
             "  Ruinenr: 255\n"
             "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 0\n    Radius: 6\n  EndObj\n"
             "  @Nummer: +1\n  Id: 22501\n  Kind: 4\n  Gfx: 60\n  Size: 1, 1\n  Maxenergy: 6\n  NoShotFlg: 1\n"
@@ -3793,4 +3793,91 @@ TEST_CASE("ai alliances: an improved computer notices a war declared in the very
         engine.plan_strategy_for(p);
         CHECK(p.strategy.asks_made.empty());
     }
+}
+
+TEST_CASE("ai landing: an aggressor's raid goes on to the houses once no market or Kontor stands (issue 1235)") {
+    // The soldiers razed the markets and the Kontor and then stood among the houses.
+    const auto houses_attacked = [](sim::PlayerId war_target, bool tower) {
+        Coast a;
+        a.figures = make_figures(false, "3.0");
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kHouse, 12, 22, kHuman, 1);
+        a.build(kHouse, 18, 22, kHuman, 1);
+        REQUIRE(a.world.island(1).map.place(*a.buildings.by_id(kKontorDestroyed), 0, 14, 0, 0, kHuman, 1).ok());
+        a.world.city(1, 1)->warehouse_x = std::uint16_t{0};
+        a.world.city(1, 1)->warehouse_y = std::uint16_t{14};
+        if (tower) {
+            REQUIRE(a.world.island(1).map.place(*a.buildings.by_id(kTower), 25, 5, 0, 0, kHuman, 1).ok());
+        }
+        for (std::int32_t k = 0; k < 4; ++k) {
+            a.add(kComputer, 2 * (60 + 10) + k, 2 * (10 + 20), 1);
+        }
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        a.world.island(1).discover(kComputer);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.strategy.character = sim::ai::character::kAggressor;
+        p.strategy.raid = war_target != sim::kNoPlayer;
+        p.strategy.war_target = war_target;
+        (void)engine.attack_orders_for(p, 1, {kHuman});
+        return std::ranges::count_if(a.world.soldiers(), [&](const sim::Soldier& u) {
+            if (u.target.kind != sim::Target::Kind::Building) {
+                return false;
+            }
+            const auto* b = a.buildings.by_sprite(a.world.island(1).map.top(u.target.x, u.target.y).sprite);
+            return b != nullptr && b->id == kHouse;
+        });
+    };
+    CHECK(houses_attacked(kHuman, false) == 4);
+    CHECK(houses_attacked(kHuman, true) == 0);           // a tower still defends the city
+    CHECK(houses_attacked(sim::kNoPlayer, false) == 0);  // the raid is over
+}
+
+TEST_CASE("ai landing: an empty supply ship fetches stranded soldiers when no other ship is free (issue 1235)") {
+    // With every ship on supply runs the soldiers of a razed city stood there for good.
+    const auto fetches = [](bool goods, bool second) {
+        Coast a;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        for (std::int32_t k = 0; k < 4; ++k) {
+            a.add(kComputer, 2 * (60 + 4), 2 * (10 + 10 + 2 * k), 1);
+        }
+        for (std::uint32_t k = 0; k < (second ? 2U : 1U); ++k) {
+            sim::Ship ship = sim::make_ship("Ship", 45 - 3 * k, 15 + 5 * k, kShipFigure, kComputer, 2);
+            ship.cargo.resize(4);
+            if (goods) {
+                ship.cargo[0].ware = 1;
+                ship.cargo[0].amount = 32;
+            }
+            a.world.add_ship(ship);
+        }
+        a.world.island(1).discover(kComputer);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        for (const sim::Ship& o : a.world.ships()) {
+            sim::ai::ShipNote n;
+            n.id = o.id;
+            n.supply = p.ships.empty();  // the first, nearer to the soldiers
+            p.ships.push_back(n);
+        }
+        std::vector<std::uint32_t> soldiers;
+        for (const sim::Soldier& u : a.world.soldiers()) {
+            soldiers.push_back(u.id);
+        }
+        engine.fetch_stranded(p, 1, soldiers);
+        std::vector<bool> out;
+        for (const sim::ai::ShipNote& n : p.ships) {
+            out.push_back(n.mission == sim::ai::kMissionFetch);
+        }
+        return out;
+    };
+    CHECK(fetches(false, false) == std::vector<bool>{true});
+    CHECK(fetches(true, false) == std::vector<bool>{false});          // its goods go to the city first
+    CHECK(fetches(false, true) == (std::vector<bool>{false, true}));  // the free ship before it
 }

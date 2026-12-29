@@ -527,7 +527,8 @@ their soldiers and ships attack every enemy near them on their own. Improved com
   In a war, or arming for one, it orders the ships whose holds those soldiers lack: up to 0, 1, 2
   or 4 beyond its peacetime fleet by the difficulty, from its budget and never in debt. After the
   war they carry goods.
-  When a war leaves its soldiers on an island without a city of its own, a ship takes them home;
+  When a war leaves its soldiers on an island without a city of its own, a ship takes them home: a
+  free one, else a supply ship lying empty between two loads whose goods no city waits for;
   only without gold are they disbanded there, as the original's computers do. After an attack whose ship reached the beach but landed nobody the city is left be at once.
   An army beyond its budget shrinks as soon as the gold would be gone within half an hour, not only
   in debt, though never while a war of its own gets anywhere.
@@ -808,11 +809,12 @@ immediately, but must wait out the original window to use the exception again.
 At each mission check, and at strategy checks after landing, free cash must still
 cover the remaining losses rounded up to whole minutes and the emergency reserve.
 A raid needs no replacement colony.
-Its soldiers go for the markets first, never houses or towers, and for the Kontor only once no
-market of its city stands, so they do not sail off and leave a razed city's Kontor behind. A raid
+Its soldiers go for the markets first, never towers, and for the Kontor only once no
+market of its city stands, so they do not sail off and leave a razed city's Kontor behind. With
+both gone and no tower standing they go on to the houses while the raid lasts. A raid
 is still never sent against a rival's outpost without a market, which is left to a conquest; a raid
 whose target has lost its markets by the landing is called off. Even on a shared island the raid
-targets only markets and then the Kontor. Soldiers can still raze an
+targets only these. Soldiers can still raze an
 outpost there in defence against a rival that declared war. It offers peace at its first ten-minute review or
 earlier if its cash runs out. Peace still needs acceptance; the soldiers it landed stay
 until then and go on taking markets (and then the Kontor), even if the offer is ignored. A landing that also meets the

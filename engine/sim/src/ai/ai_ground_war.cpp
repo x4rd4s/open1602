@@ -240,7 +240,12 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
                 goals.emplace_back(*c.warehouse_x, *c.warehouse_y);
             }
         }
-        if (limited) {
+        // Open1602 (issue 1235): a raid that razed the markets and the Kontor stood among the houses
+        // until a ship came. While its war lasts it goes on to the houses, as a conquest does, unless
+        // a tower still defends the city.
+        const bool razes_on =
+            limited && goals.empty() && a.strategy.war_target == c.owner && defenceless(island, c.index);
+        if (limited && !razes_on) {
             if (reachable_goals(a, island, c, mine, goals)) {
                 hostile = &c;
                 break;
@@ -478,18 +483,22 @@ void Engine::fetch_stranded(AiPlayer& a, std::uint16_t island, const std::vector
     if (first == nullptr) {
         return;
     }
+    // Open1602 (issue 1235): else a supply ship lying empty between two loads, as an attack takes one
+    // (landing_ships): with every ship on supply runs the soldiers stood there for good.
     Ship* best = nullptr;
-    std::int32_t best_d = 0;
+    std::pair<bool, std::int32_t> best_d{};  // on a supply run, distance
     for (Ship* o : own_ships(a)) {
         const auto on = std::ranges::find(a.ships, o->id, &ShipNote::id);
-        if (on == a.ships.end() || on->mission != 0 || on->supply || o->id == a.settle.ship ||
+        if (on == a.ships.end() || on->mission != 0 || o->id == a.settle.ship ||
+            (on->supply && (std::ranges::any_of(o->cargo, [](const CargoSlot& h) { return h.ware != 0; }) ||
+                            supply_run_urgent(a, *o))) ||
             o->id == a.settle.plan_ship || o->held || o->repairing || o->sinking || !healthy(*o) ||
             soldiers_aboard(*o) != 0 || free_berths(*o) == 0 ||
             (rivals() && !sails_safe(a, *o, {first->cell_x() / 2, first->cell_y() / 2}))) {
             continue;
         }
-        const std::int32_t d = sea_distance(first->cell_x() / 2 - static_cast<std::int32_t>(o->x),
-                                            first->cell_y() / 2 - static_cast<std::int32_t>(o->y));
+        const std::pair d{on->supply, sea_distance(first->cell_x() / 2 - static_cast<std::int32_t>(o->x),
+                                                   first->cell_y() / 2 - static_cast<std::int32_t>(o->y))};
         if (best == nullptr || d < best_d) {
             best = o;
             best_d = d;
