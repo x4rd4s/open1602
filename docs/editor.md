@@ -56,7 +56,7 @@ the original. The menu bar's commands and the tools:
 | Change map size | Makes the map larger or smaller in steps of 50 tiles, or fits it to its content with some sea around. It grows or is cut at the right and the bottom, so everything keeps its place, and it cannot be cut below the islands, ships, land units and markers. |
 | Overlays | What the map shows over the world: the players' land in their colours, the numbers of the islands, the coordinates of the tile under the mouse. |
 | Music and sound | The game's music and effects in the editor: each switched on or off, its volume by the slider or by "-" and "+", and a test sound. The same settings as the game's music page, so a change holds in the game too. |
-| Check | The check list: what keeps the scenario from being saved (the world must hold together, its description and markers be right), and what the original cannot have (its map size, more islands, cities, ships, land units, towers or players with a start than it holds, more than 7 cities on an island, larger islands, more ore deposits, content of a package, a script, two land units in a hold). With two starts or more, the start areas: for each player, the islands up to 60 tiles around its start (its first warehouse, else its first ship), their land, the crops they are fertile for, their ore and gold, and how far the nearest rival starts; a warning where a start has much less land than the richest (below 70 percent), or lacks a crop, ore or gold that others have. The original's limits are a fault only for a scenario that is to keep to them. A click on a line leads to what it is about: the island on the map, or the dialog of the description, the goals (on the mission), the players or the map size. |
+| Check | The check list: what keeps the scenario from being saved (the world must hold together, its description and markers be right), and what the original cannot have (its map size, more islands, cities, ships, land units, towers or players with a start than it holds, more than 7 cities on an island, larger islands, more ore deposits, content of a package, a script, two land units in a hold, allies). With two starts or more, the start areas: for each player, the islands up to 60 tiles around its start (its first warehouse, else its first ship), their land, the crops they are fertile for, their ore and gold, and how far the nearest rival starts; a warning where a start has much less land than the richest (below 70 percent), or lacks a crop, ore or gold that others have. The original's limits are a fault only for a scenario that is to keep to them. A click on a line leads to what it is about: the island on the map, or the dialog of the description, the goals (on the mission), the players or the map size. |
 | Leave the editor | Back to the main menu. |
 
 New map, Open and Leave the editor ask before changes that are not saved are lost.
@@ -281,9 +281,11 @@ page **Place objects**.
 
 The tab **Diplomacy** shows how the players stand with each other when the game starts, as a
 table: the players down its left and, by their numbers, along its top. A click on a cell steps it
-from war to peace to peace with a trade treaty and back to war; the right button goes the other
-way. A change applies to both sides, and clears what
-the two remember of each other (tribute, trade, damage). A trade treaty needs peace; war ends it.
+from war to peace, to peace with a trade treaty, to an alliance with one and back to war; the right
+button goes the other way. A change applies to both sides, and clears what
+the two remember of each other (tribute, trade, damage). A trade treaty and an alliance need peace; war ends them.
+Allied computers start with some trust in each other and keep to the alliance or end it as in any game.
+A game with the original's computer players has no alliances, so it starts with peace in their place.
 Adding a player keeps the relations of the others; the new one starts at peace with everyone.
 
 The tab **Others** (in a narrow window the button "Other parties" on the page Players)

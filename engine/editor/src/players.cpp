@@ -469,7 +469,7 @@ bool add_missing_trader(sim::World& world) {
 
 Relations relations(const sim::World& world, sim::PlayerId a, sim::PlayerId b) {
     const sim::Relation& r = world.diplomacy().relation(a, b);
-    return Relations{r.peace == sim::Treaty::Signed, r.trade == sim::Treaty::Signed};
+    return Relations{r.peace == sim::Treaty::Signed, r.trade == sim::Treaty::Signed, r.alliance == sim::Treaty::Signed};
 }
 
 annokit::core::Result<std::unique_ptr<Operation>> set_relations(const sim::World& world, sim::PlayerId a,
@@ -482,14 +482,17 @@ annokit::core::Result<std::unique_ptr<Operation>> set_relations(const sim::World
     if (a == b) {
         return make_error(ErrorCode::InvalidFormat, "a player has no relations with himself");
     }
-    if (r.trade && !r.peace) {
-        return make_error(ErrorCode::InvalidFormat, "a trade treaty needs peace");
+    if ((r.trade || r.alliance) && !r.peace) {
+        return make_error(ErrorCode::InvalidFormat, "a trade treaty or an alliance needs peace");
     }
     sim::World after = world;
     for (const auto& [x, y] : {std::pair{a, b}, std::pair{b, a}}) {
         sim::Relation& rel = after.diplomacy().relation(x, y);
         rel.peace = r.peace ? sim::Treaty::Signed : sim::Treaty::None;
         rel.trade = r.trade ? sim::Treaty::Signed : sim::Treaty::None;
+        rel.alliance = r.alliance ? sim::Treaty::Signed : sim::Treaty::None;
+        rel.trust = r.alliance ? sim::kTrustOfOldAllies : 0U;
+        rel.alliance_ended_ms = 0;
         rel.tribute = 0;
         rel.trade_mood = 0;
         rel.damage = 0;

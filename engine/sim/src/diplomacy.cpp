@@ -222,6 +222,14 @@ bool Diplomacy::allied(PlayerId a, PlayerId b) const noexcept {
     return a != b && a < m_count && b < m_count && relation(a, b).alliance == Treaty::Signed;
 }
 
+void Diplomacy::drop_alliances() noexcept {
+    for (std::size_t a = 0; a < m_count; ++a) {
+        for (std::size_t b = 0; b < m_count; ++b) {
+            relation(static_cast<PlayerId>(a), static_cast<PlayerId>(b)).alliance = Treaty::None;
+        }
+    }
+}
+
 bool Diplomacy::truce(PlayerId a, PlayerId b, std::uint64_t now_ms) const noexcept {
     const auto lately = [&](std::uint64_t ended) { return ended != 0 && now_ms < ended + kTruceMs; };
     return lately(relation(a, b).alliance_ended_ms) || lately(relation(b, a).alliance_ended_ms);

@@ -1759,6 +1759,9 @@ TEST_CASE("editor panel: the page Relations sets how two players stand at the st
     REQUIRE(r.has_value());
     CHECK(r->index == 7);
     CHECK(r->player.relations[0].trade);
+    r = click_id(panel, m, ui::Form::Id{189});
+    REQUIRE(r.has_value());
+    CHECK(r->player.relations[0].alliance);
     // Around past itself to slot 1 again.
     CHECK(!click(panel, m, "Player 2").has_value());
     (void)panel.draw(m, kNoFonts);
@@ -2036,6 +2039,16 @@ TEST_CASE("editor panel: the players dialog shows every player in a row and the 
     m.player_slots[1].relations[0] = {true, true};
     (void)panel.draw(m, kNoFonts);
     CHECK(find(panel, "Trade").has_value());
+    r = click(panel, m, "Trade");
+    REQUIRE(r.has_value());
+    CHECK(r->player.relations[0].alliance);
+    CHECK(r->player.relations[0].trade);
+    m.player_slots[0].relations[1] = {true, true, true};
+    (void)panel.draw(m, kNoFonts);
+    r = click(panel, m, "Alliance");
+    REQUIRE(r.has_value());
+    CHECK(!r->player.relations[0].peace);
+    CHECK(!r->player.relations[0].alliance);
     CHECK(!click(panel, m, "Players").has_value());
     CHECK(panel.page() == EditorPanel::Page::Players);
     CHECK(!click(panel, m, "Close").has_value());

@@ -543,7 +543,7 @@ public:
     /// landings of improved computers, not while soldiers are aboard (TM).
     [[nodiscard]] bool attack_move_for(const Ship& s, std::uint8_t mission) const;
     /// Open1602 (BD): when no tile `soldiers` (of `p`, at city `c`) can walk to lies within boarding
-    /// range of ship `s`, the water nearest to the ship from which one does; nothing when one does now
+    /// range of ship `s`, the water nearest to the ship by its course from which one does; nothing when one does now
     /// or no such water is found.
     [[nodiscard]] std::optional<Target> boarding_water(const AiPlayer& p, const Ship& s, const City& c,
                                                        const std::vector<std::uint32_t>& soldiers) const;

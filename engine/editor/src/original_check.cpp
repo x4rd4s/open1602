@@ -110,6 +110,14 @@ std::vector<LimitProblem> original_limit_problems(const sim::World& world) {
             std::ranges::count_if(s.cargo, [](const sim::CargoSlot& c) { return sim::units_in(c) > 1; }));
     }
     at_most(problems, Kind::HoldPairs, pairs, 0);
+    const std::size_t players = world.players().size();
+    for (std::size_t i = 0; i < players * players; ++i) {
+        if (world.diplomacy().allied(static_cast<sim::PlayerId>(i / players),
+                                     static_cast<sim::PlayerId>(i % players))) {
+            problems.push_back(LimitProblem{Kind::Alliances});
+            break;
+        }
+    }
     return problems;
 }
 
@@ -164,6 +172,8 @@ std::string describe(const LimitProblem& p, const sim::World& world) {
             return n(p.count) + " holds with two land units, the original's take one";
         case Kind::Crops:
             return island + " grows crops otherwise than its climate";
+        case Kind::Alliances:
+            return "players allied at the start";
     }
     return {};
 }

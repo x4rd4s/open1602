@@ -37,6 +37,7 @@ struct LimitProblem {
         StartPlaces,      ///< start places drawn at random (sim::ScenarioInfo::shuffle_starts)
         HoldPairs,        ///< holds of ships with two land units (sim::CargoSlot::second; `count`)
         Crops,            ///< crops that grow otherwise than the climate has them (`island`)
+        Alliances,        ///< players allied at the start (sim::Relation::alliance)
     };
     Kind kind = Kind::MapSize;
     std::size_t count = 0;
@@ -51,7 +52,7 @@ struct LimitProblem {
 /// soldiers or towers, a larger island or more deposits or cities on one, more than four players with a
 /// start, anything of a content package, values of the balance changed, a script, a lasting peace
 /// with the pirates, a computer's first island chosen, start places at random, two land
-/// units in a hold, crops other than the climate's. Empty if it fits.
+/// units in a hold, crops other than the climate's, allies. Empty if it fits.
 [[nodiscard]] std::vector<LimitProblem> original_limit_problems(const sim::World& world);
 
 /// A problem as one line in English (`world` names the island).

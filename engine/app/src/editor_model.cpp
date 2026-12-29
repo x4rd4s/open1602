@@ -177,6 +177,8 @@ std::string limit_text(const editor::LimitProblem& p) {
             return ui::tr("editor.limit.hold_pairs", {std::to_string(p.count)});
         case Kind::Crops:
             return ui::tr("editor.limit.crops", {island});
+        case Kind::Alliances:
+            return ui::tr("editor.limit.alliances");
     }
     return {};
 }

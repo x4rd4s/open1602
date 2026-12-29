@@ -26,6 +26,7 @@
 #include "o1602/assets/building_table.hpp"
 #include "o1602/assets/cod.hpp"
 #include "o1602/assets/figure_table.hpp"
+#include "o1602/editor/players.hpp"
 #include "o1602/sim/ai.hpp"
 #include "o1602/sim/construction.hpp"
 #include "o1602/sim/faction.hpp"
@@ -779,6 +780,21 @@ TEST_CASE("ai arena: improved computers that like each other become allies, the 
             allied = a.world.diplomacy().allied(kFirst, kSecond);
         }
         CHECK(allied == !classic);
+    }
+}
+
+TEST_CASE("ai arena: an alliance a scenario starts with holds, but not with the original's computers") {
+    for (const bool classic : {false, true}) {
+        Arena a;
+        auto op = editor::set_relations(a.world, kFirst, kSecond, editor::Relations{true, true, true});
+        REQUIRE(op.ok());
+        (*op)->apply(a.world);
+        sim::Rules rules;
+        rules.bugs.classic_ai = classic;
+        sim::Simulation s(a.world, a.buildings, a.figures, rules);
+        CHECK(a.world.diplomacy().allied(kFirst, kSecond) == !classic);
+        run(s, 5 * 60'000);
+        CHECK(a.world.diplomacy().allied(kFirst, kSecond) == !classic);
     }
 }
 

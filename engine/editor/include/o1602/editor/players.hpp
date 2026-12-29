@@ -149,10 +149,12 @@ sim::PlayerId add_neutral_player(sim::World& world);
 [[nodiscard]] annokit::core::Result<std::unique_ptr<Operation>> set_neutral_peace(const sim::World& world,
                                                                                   bool peaceful);
 
-/// How two players stand at the start: at peace or at war, with a trade treaty or without.
+/// How two players stand at the start: at peace or at war, with a trade treaty or without, allied
+/// (Open1602; only in a game with improved computers) or not.
 struct Relations {
     bool peace = true;
     bool trade = false;
+    bool alliance = false;
     friend bool operator==(const Relations&, const Relations&) = default;
 };
 
@@ -160,8 +162,10 @@ struct Relations {
 [[nodiscard]] Relations relations(const sim::World& world, sim::PlayerId a, sim::PlayerId b);
 
 /// `a` and `b`, both humans or computers, standing as `r` towards each other when the game starts,
-/// both sides alike, offers and memories (tribute, trade, damage) cleared. Fails (NotFound) for no
-/// human or computer and (InvalidFormat) for a player with himself or a trade treaty at war.
+/// both sides alike, offers and memories (tribute, trade, damage) cleared; allies trust each other
+/// halfway (sim::kTrustOfOldAllies). Fails (NotFound) for no
+/// human or computer and (InvalidFormat) for a player with himself or a trade treaty or
+/// alliance at war.
 [[nodiscard]] annokit::core::Result<std::unique_ptr<Operation>> set_relations(const sim::World& world, sim::PlayerId a,
                                                                               sim::PlayerId b, Relations r);
 

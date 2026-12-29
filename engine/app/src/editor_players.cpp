@@ -86,7 +86,7 @@ void MapViewer::editor_players_model(EditorModel& m) const {
     for (EditorPlayer& e : m.player_slots) {
         for (const EditorPlayer& other : m.player_slots) {
             const editor::Relations r = editor::relations(world, e.slot, other.slot);
-            e.relations.push_back(EditorPlayer::Standing{r.peace, r.trade});
+            e.relations.push_back(EditorPlayer::Standing{r.peace, r.trade, r.alliance});
         }
     }
     for (const editor::Neutral party : editor::neutral_parties(world)) {
@@ -130,7 +130,7 @@ void MapViewer::editor_players_request(const EditorRequest& request) {
         }
         const EditorPlayer::Standing s = request.player.relations.front();
         auto op = editor::set_relations(world, request.player.slot, static_cast<sim::PlayerId>(request.index),
-                                        editor::Relations{s.peace, s.trade});
+                                        editor::Relations{s.peace, s.trade, s.alliance});
         if (!op) {
             editor_notice(ui::tr("editor.relations.refused"), true, op.error().message);
             return;

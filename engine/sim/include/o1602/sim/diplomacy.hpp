@@ -156,6 +156,9 @@ public:
     [[nodiscard]] bool hostile(PlayerId a, PlayerId b) const noexcept;
     /// Whether a and b are allies (Open1602).
     [[nodiscard]] bool allied(PlayerId a, PlayerId b) const noexcept;
+    /// Ends every alliance and offer of one without a trace: a game with the original's computers
+    /// (Rules::bugs.classic_ai) has none, whatever its scenario brings.
+    void drop_alliances() noexcept;
     /// Whether the peace after an alliance of a and b still holds (kTruceMs; Open1602).
     [[nodiscard]] bool truce(PlayerId a, PlayerId b, std::uint64_t now_ms) const noexcept;
     /// Whether a can declare no war on b now: they are allies or in truce (Open1602).
