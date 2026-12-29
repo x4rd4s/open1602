@@ -350,6 +350,7 @@ struct EditorPlayer {
     struct Standing {
         bool peace = true;
         bool trade = false;
+        bool alliance = false;
     };
     std::vector<Standing> relations;
     /// How it stands at the start towards each party of EditorModel::neutrals, in that order.

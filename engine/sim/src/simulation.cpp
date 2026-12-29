@@ -75,6 +75,9 @@ Simulation::Simulation(World& world, const assets::BuildingTable& buildings, con
                        Rules rules)
     : Simulation(world, buildings, figures, rules, Parts{}) {
     recount_disasters(world);
+    if (m_rules.bugs.classic_ai) {
+        world.diplomacy().drop_alliances();  // no player could end one there
+    }
     // As the original after loading: a city holds no more of a good than its warehouse takes. A city
     // without a warehouse (capacity 0) keeps what it has.
     for (const City& c : world.cities()) {

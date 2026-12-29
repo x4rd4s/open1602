@@ -202,9 +202,22 @@ TEST_CASE("editor players: relations at the start are set on both sides and kept
     CHECK(!editor::set_relations(world, 2, 5, {}).ok());
     CHECK(!editor::set_relations(world, 0, 2, editor::Relations{false, true}).ok());
 
+    // An alliance (Open1602) needs peace too; its players trust each other enough to keep it.
+    CHECK(!editor::set_relations(world, 0, 2, editor::Relations{false, false, true}).ok());
+    auto allied = editor::set_relations(world, 0, 2, editor::Relations{true, true, true});
+    REQUIRE(allied.ok());
+    (*allied)->apply(world);
+    CHECK(world.diplomacy().allied(0, 2));
+    CHECK(world.diplomacy().allied(2, 0));
+    CHECK(world.diplomacy().relation(2, 0).trust == sim::kTrustOfOldAllies);
+    const auto problems = editor::original_limit_problems(world);
+    CHECK(std::any_of(problems.begin(), problems.end(),
+                      [](const editor::LimitProblem& p) { return p.kind == editor::LimitProblem::Kind::Alliances; }));
+
     auto added = editor::add_player(world);
     REQUIRE(added.ok());
     (*added)->apply(world);
+    CHECK((editor::relations(world, 0, 2) == editor::Relations{true, true, true}));
     CHECK((editor::relations(world, 1, 0) == editor::Relations{false, false}));
     CHECK((editor::relations(world, 3, 2) == editor::Relations{true, true}));
     CHECK((editor::relations(world, 0, 7) == editor::Relations{true, false}));

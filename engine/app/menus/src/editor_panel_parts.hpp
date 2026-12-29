@@ -118,6 +118,7 @@ inline constexpr Id kRelationsPage = 161;
 inline constexpr Id kRelationPartner = 162;
 inline constexpr Id kRelationPeace = 163;
 inline constexpr Id kRelationTrade = 164;
+inline constexpr Id kRelationAlliance = 189;
 inline constexpr Id kRulesPage = 165;
 inline constexpr Id kRulesOwn = 166;       ///< the scenario's own settings, or the player's
 inline constexpr Id kRulesOriginal = 167;  ///< all as in the original

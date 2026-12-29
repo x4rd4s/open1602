@@ -541,6 +541,8 @@ void EditorPanel::layout_relations(const EditorModel& model) {
           ui::tr(s.peace ? "editor.relations.peace" : "editor.relations.war"), true);
     value(kRelationTrade, ui::tr("editor.relations.trade"),
           ui::tr(s.trade ? "editor.relations.trade_yes" : "editor.relations.trade_no"), s.peace);
+    value(kRelationAlliance, ui::tr("editor.relations.alliance"),
+          ui::tr(s.alliance ? "editor.relations.trade_yes" : "editor.relations.trade_no"), s.peace);
     y += kGap;
     note_and_back(model, y, "editor.relations.note", "editor.relations.note", kPlayersBack, "editor.relations.back");
 }
@@ -804,9 +806,10 @@ void EditorPanel::layout_relations_table(const EditorModel& model) {
                 continue;
             }
             const EditorPlayer::Standing s = b < p.relations.size() ? p.relations[b] : EditorPlayer::Standing{};
-            const char* text = !s.peace  ? "editor.relations.war"
-                               : s.trade ? "editor.relations.trade_short"
-                                         : "editor.relations.peace";
+            const char* text = !s.peace     ? "editor.relations.war"
+                               : s.alliance ? "editor.relations.alliance"
+                               : s.trade    ? "editor.relations.trade_short"
+                                            : "editor.relations.peace";
             f.cycle_button(kRelationTable + static_cast<Id>(row * kTableSide + c), r, ui::tr(text));
         }
         y += kRow;
@@ -904,7 +907,8 @@ std::optional<EditorRequest> EditorPanel::press_players(Id id, const EditorModel
             return std::nullopt;
         }
         case kRelationPeace:
-        case kRelationTrade: {
+        case kRelationTrade:
+        case kRelationAlliance: {
             const std::size_t n = model.player_slots.size();
             if (n < 2 || m_partner >= n) {
                 return std::nullopt;
@@ -914,7 +918,10 @@ std::optional<EditorRequest> EditorPanel::press_players(Id id, const EditorModel
                 m_partner < p.relations.size() ? p.relations[m_partner] : EditorPlayer::Standing{};
             if (id == kRelationPeace) {
                 s.peace = !s.peace;
-                s.trade = s.trade && s.peace;  // war ends trade
+                s.trade = s.trade && s.peace;  // war ends trade and an alliance
+                s.alliance = s.alliance && s.peace;
+            } else if (id == kRelationAlliance) {
+                s.alliance = !s.alliance && s.peace;
             } else {
                 s.trade = !s.trade && s.peace;
             }
@@ -1021,7 +1028,8 @@ std::optional<EditorRequest> EditorPanel::press_players(Id id, const EditorModel
                              static_cast<std::size_t>(id - kNeutralCell), forward);
     }
     if (id >= kRelationTable && id < kRelationTable + static_cast<Id>(kTableSide * kTableSide)) {
-        // A cell of the diplomacy table: war, peace, peace and trade, round (the right button back).
+        // A cell of the diplomacy table: war, peace, peace and trade, an alliance with
+        // trade, round (the right button back).
         const auto a = m_first + static_cast<std::size_t>(id - kRelationTable) / kTableSide;
         const auto b = m_first_column + static_cast<std::size_t>(id - kRelationTable) % kTableSide;
         const std::size_t n = model.player_slots.size();
@@ -1030,10 +1038,11 @@ std::optional<EditorRequest> EditorPanel::press_players(Id id, const EditorModel
         }
         const EditorPlayer& p = model.player_slots[a];
         EditorPlayer::Standing s = b < p.relations.size() ? p.relations[b] : EditorPlayer::Standing{};
-        const std::size_t now = !s.peace ? 0 : s.trade ? 2 : 1;
-        const std::size_t next = step(now, 3, forward);
+        const std::size_t now = !s.peace ? 0 : s.alliance ? 3 : s.trade ? 2 : 1;
+        const std::size_t next = step(now, 4, forward);
         s.peace = next > 0;
-        s.trade = next == 2;
+        s.trade = next >= 2;
+        s.alliance = next == 3;
         EditorRequest r{EditorRequest::Kind::SetRelations};
         r.player.slot = p.slot;
         r.player.relations = {s};
