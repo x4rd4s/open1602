@@ -173,6 +173,8 @@ std::string limit_text(const editor::LimitProblem& p) {
             return ui::tr("editor.limit.first_island");
         case Kind::StartPlaces:
             return ui::tr("editor.limit.start_places");
+        case Kind::HoldPairs:
+            return ui::tr("editor.limit.hold_pairs", {std::to_string(p.count)});
     }
     return {};
 }

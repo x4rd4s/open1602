@@ -17,6 +17,7 @@
 #include "o1602/assets/own_buildings.hpp"
 #include "o1602/editor/cities.hpp"
 #include "o1602/editor/objects.hpp"
+#include "o1602/editor/original_check.hpp"
 #include "o1602/editor/units.hpp"
 #include "o1602/script/game_scripts.hpp"
 #include "o1602/sim/balance.hpp"
@@ -2470,6 +2471,12 @@ TEST_CASE("construction: the editor counts the holds a ship has in the game by i
     CHECK(editor::game_holds(world, *figures, swapped, 23) == 8);
     CHECK(editor::game_holds(world, *figures, original, 27) == 8);
     CHECK(editor::game_holds(world, *figures, swapped, 27) == 6);
+    // Two units to a hold of a warship with the rule "Troops on warships", never of a merchant ship.
+    sim::Rules pairs = original;
+    pairs.warship_troops = true;
+    CHECK(editor::game_units_per_hold(world, *figures, original, 27) == 1);
+    CHECK(editor::game_units_per_hold(world, *figures, pairs, 27) == 2);
+    CHECK(editor::game_units_per_hold(world, *figures, pairs, 23) == 1);
     // A package's value for the map wins over the rule's.
     sim::Balance balance;
     balance.figures.push_back(sim::FigureValue{23, sim::FigureField::Holds, 5});
@@ -2675,6 +2682,31 @@ TEST_CASE("construction: the editor puts ships on the water and units on land, a
         (*boarded)->apply(island.world);
         CHECK(island.world.ship(id)->cargo[2].ware == soldiers);
         CHECK(island.world.ship(id)->cargo[2].amount == sim::kHoldCapacity);
+        // A second one of its type where a hold takes two; the first keeps its health.
+        CHECK(!editor::set_hold_units(island.world, id, 2, 2, 1).ok());
+        CHECK(!editor::set_hold_units(island.world, id, 2, 3, 2).ok());
+        CHECK(!editor::set_hold_units(island.world, id, 2, 0, 2).ok());
+        CHECK(!editor::set_hold_units(island.world, id, 1, 2, 2).ok());  // no unit there
+        CHECK(!editor::set_hold_units(island.world, id + 100, 2, 2, 2).ok());
+        island.world.ship(id)->cargo[2].amount = 700;
+        auto pair = editor::set_hold_units(island.world, id, 2, 2, 2);
+        REQUIRE(pair.ok());
+        (*pair)->apply(island.world);
+        CHECK(sim::units_in(island.world.ship(id)->cargo[2]) == 2);
+        CHECK(island.world.ship(id)->cargo[2].amount == 700);
+        CHECK(island.world.ship(id)->cargo[2].second == sim::kHoldCapacity);
+        const auto problems = editor::original_limit_problems(island.world);
+        CHECK(std::any_of(problems.begin(), problems.end(), [](const editor::LimitProblem& p) {
+            return p.kind == editor::LimitProblem::Kind::HoldPairs && p.count == 1;
+        }));
+        // One again, also where the rule is off by now.
+        auto single = editor::set_hold_units(island.world, id, 2, 1, 1);
+        REQUIRE(single.ok());
+        (*single)->apply(island.world);
+        CHECK(sim::units_in(island.world.ship(id)->cargo[2]) == 1);
+        (*single)->revert(island.world);
+        (*pair)->revert(island.world);
+        CHECK(sim::units_in(island.world.ship(id)->cargo[2]) == 1);
         (*boarded)->revert(island.world);
 
         CHECK(!editor::rename_ship(island.world, id, "").ok());

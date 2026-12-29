@@ -213,18 +213,21 @@ void EditorPanel::layout_ship_cargo(const EditorModel& model) {
     for (std::size_t i = 0; i < std::min(ship.holds.size(), kHoldRows) && y + kHoldH <= bottom; ++i) {
         const EditorGood& h = ship.holds[i];
         const auto id = static_cast<Id>(i);
-        // A land unit fills its hold: no tons to change.
+        // A land unit fills its hold: no tons to change, but a second one where the hold takes it.
         const bool unit = assets::is_soldier_ware(h.ware);
         f.cycle_button(kFirstHoldWare + id, Rect{m_x, y, ware_w - 2, kHoldH - 4},
                        h.ware != 0 ? h.name : ui::tr("editor.ship.empty"));
         if (!unit) {
             f.label(Rect{m_x + ware_w, y, kAmount, kHoldH - 4}, ui::tr("editor.city.tons", {count(h.amount / 32)}),
                     Align::Right);
+        } else if (ship.units_per_hold > 1 || h.units > 1) {
+            f.label(Rect{m_x + ware_w, y, kAmount, kHoldH - 4}, ui::tr("editor.ship.units", {count(h.units)}),
+                    Align::Right);
         }
         f.cycle_button(kFirstHoldLess + id, Rect{m_x + m_w - 2 * kStep - 2, y, kStep, kHoldH - 4}, "-",
-                       !unit && h.ware != 0 && h.amount > 0);
+                       unit ? h.units > 1 : h.ware != 0 && h.amount > 0);
         f.cycle_button(kFirstHoldMore + id, Rect{m_x + m_w - kStep, y, kStep, kHoldH - 4}, "+",
-                       !unit && h.ware != 0 && h.amount < ship.room);
+                       unit ? h.units < ship.units_per_hold : h.ware != 0 && h.amount < ship.room);
         y += kHoldH;
     }
     if (armed) {
@@ -753,7 +756,12 @@ std::optional<EditorRequest> EditorPanel::press_units(Id id, const EditorModel& 
             return load_hold(ship, i, next == 0 ? std::uint8_t{0} : goods[next - 1].ware);
         }
         if (assets::is_soldier_ware(h.ware)) {
-            return std::nullopt;  // a land unit fills its hold
+            if (more ? h.units >= ship.units_per_hold : h.units <= 1) {
+                return std::nullopt;
+            }
+            r.kind = EditorRequest::Kind::HoldUnits;
+            r.amount = more ? h.units + 1 : h.units - 1;
+            return r;
         }
         // Left 10 t, right 1 t; within the hold's room, as on the page "Stock".
         const std::uint32_t unit = forward ? 10 * 32 : 32;

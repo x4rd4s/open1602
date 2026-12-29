@@ -99,6 +99,12 @@ std::vector<LimitProblem> original_limit_problems(const sim::World& world) {
     if (const auto& info = world.scenario_info(); info && info->shuffle_starts) {
         problems.push_back(LimitProblem{Kind::StartPlaces});
     }
+    std::size_t pairs = 0;
+    for (const sim::Ship& s : world.ships()) {
+        pairs += static_cast<std::size_t>(
+            std::ranges::count_if(s.cargo, [](const sim::CargoSlot& c) { return sim::units_in(c) > 1; }));
+    }
+    at_most(problems, Kind::HoldPairs, pairs, 0);
     return problems;
 }
 
@@ -149,6 +155,8 @@ std::string describe(const LimitProblem& p, const sim::World& world) {
             return "a computer's first island chosen";
         case Kind::StartPlaces:
             return "start places at random";
+        case Kind::HoldPairs:
+            return n(p.count) + " holds with two land units, the original's take one";
     }
     return {};
 }

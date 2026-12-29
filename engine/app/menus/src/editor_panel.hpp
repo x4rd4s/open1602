@@ -233,6 +233,7 @@ struct EditorGood {
     std::string name;          ///< Windows-1252
     std::uint32_t amount = 0;  ///< 1/32 t
     std::int32_t icon = 0;     ///< its sprite in TOOLS (the page "Ware" of a ship's hold)
+    std::uint32_t units = 0;   ///< a ship's hold: the land units in it
 };
 
 /// What a city's Kontor does with a ware: nothing, sell or buy.
@@ -289,10 +290,11 @@ struct EditorShip {
     bool can_change_owner = false;  ///< not a cart's nor the free trader's ship
     /// What a hold takes in 1/32 t (sim::hold_capacity).
     std::uint32_t room = 0;
-    std::vector<EditorGood> holds;  ///< per hold: its ware (0 empty), name and amount
-    std::vector<EditorGood> wares;  ///< the trade goods a hold can take, in the order panels list them
+    std::uint32_t units_per_hold = 1;  ///< land units of one type a hold takes (editor::game_units_per_hold)
+    std::vector<EditorGood> holds;     ///< per hold: its ware (0 empty), name and amount
+    std::vector<EditorGood> wares;     ///< the trade goods a hold can take, in the order panels list them
     /// The land units a ship's hold can take (not a cart's), after the wares on the page "Cargo":
-    /// one fills a hold.
+    /// one fills a hold, or two of a type (`units_per_hold`).
     std::vector<EditorGood> units;
     std::uint32_t cannons = 0;      ///< mounted cannons
     std::uint32_t max_cannons = 0;  ///< what the ship type takes (0: none, a cart)
@@ -637,6 +639,7 @@ struct EditorRequest {
         CityTrade,
         CityTradeReset,  ///< the city's trade as its owner starts with it (a village's offer, else none)
         ShipCargo,       ///< the selected ship's hold `index` with `amount` (1/32 t) of `ware`
+        HoldUnits,       ///< the selected ship's hold `index` with `amount` land units of the type in it
         ShipName,        ///< the selected ship or cart named `name`
         ShipCannons,     ///< the selected ship with `amount` mounted cannons
         ShipSale,  ///< the selected ship offered for sale (`index` 1, at `amount`/128 of its price) or no longer (0)
@@ -723,7 +726,7 @@ struct EditorRequest {
     EditorTerrain terrain{};      ///< Terrain
     EditorObjects objects{};      ///< Objects
     EditorPlayer player{};        ///< SetPlayer
-    std::uint32_t amount = 0;     ///< CityGoods, ShipCargo; ShipSale: the price in 1/128
+    std::uint32_t amount = 0;     ///< CityGoods, ShipCargo, HoldUnits; ShipSale: the price in 1/128
     std::uint8_t ware = 0;        ///< ShipCargo
     /// CityTrade: what the Kontor does with the ware.
     struct Trade {

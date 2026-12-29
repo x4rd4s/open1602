@@ -1842,6 +1842,7 @@ editor.ship.route_no_way = The cart finds no way to that city. Is a road or brid
 editor.ship.cargo_title = Cargo of {1}
 editor.ship.room = Each hold takes up to {1} t. A click on its ware shows the others. Tons: click 10 t, right click 1 t.
 editor.ship.empty = Empty
+editor.ship.units = {1}x
 editor.ship.ware_title = Hold {1}: ware
 editor.ship.ware_back = Back to the cargo
 editor.ship.placing = Click: put the ship down, right click: cancel.
@@ -2481,6 +2482,7 @@ editor.limit.script = A script.
 editor.limit.pirate_peace = A lasting peace with the pirates.
 editor.limit.first_island = A computer's first island chosen by the scenario.
 editor.limit.start_places = Start places at random.
+editor.limit.hold_pairs = Holds with two land units: {1}. The original's take one.
 editor.check.start_places = Start places at random: the map has fewer than two places to draw from (the players' first ships starting without a Kontor, and point markers made ship start places).
 editor.nothing = Nothing to undo
 

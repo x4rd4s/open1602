@@ -1194,6 +1194,44 @@ TEST_CASE("editor panel: a building's city is renamed, its stock filled and its 
     CHECK(panel.page() == EditorPanel::Page::Selection);
 }
 
+TEST_CASE("editor panel: a hold of a warship takes a second land unit") {
+    ui::set_language("en");
+    EditorPanel panel;
+    panel.set_room(200, 560);
+    EditorModel m = document();
+    m.selection = "Ship";
+    const std::uint8_t infantry = assets::unit_ware(assets::figure::kUnitFamilies[0]);
+    app::EditorShip ship;
+    ship.name = "Elise";
+    ship.room = 50 * 32;
+    ship.units_per_hold = 2;
+    ship.holds = {app::EditorGood{infantry, "Infantry", 50U * 32U, 0, 1}};
+    ship.wares = {app::EditorGood{3, "Wood", 0}};
+    ship.units = {app::EditorGood{infantry, "Infantry", 0}};
+    m.ship = ship;
+    CHECK(panel.show_selection());
+    (void)panel.draw(m, kNoFonts);
+    CHECK(!click(panel, m, "Cargo").has_value());
+    (void)panel.draw(m, kNoFonts);
+    CHECK(says(panel, "1x"));
+    CHECK(!click(panel, m, "-").has_value());
+    auto r = click(panel, m, "+");
+    REQUIRE(r.has_value());
+    CHECK(r->kind == EditorRequest::Kind::HoldUnits);
+    CHECK(r->index == 0);
+    CHECK(r->amount == 2);
+    // Full, also where the rule is off by now: only one fewer.
+    m.ship->holds[0].units = 2;
+    m.ship->units_per_hold = 1;
+    (void)panel.draw(m, kNoFonts);
+    CHECK(says(panel, "2x"));
+    CHECK(!click(panel, m, "+").has_value());
+    r = click(panel, m, "-");
+    REQUIRE(r.has_value());
+    CHECK(r->kind == EditorRequest::Kind::HoldUnits);
+    CHECK(r->amount == 1);
+}
+
 TEST_CASE("editor panel: a ship's holds are loaded on the page Cargo") {
     ui::set_language("en");
     EditorPanel panel;

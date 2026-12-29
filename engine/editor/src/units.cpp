@@ -431,23 +431,37 @@ annokit::core::Result<std::unique_ptr<Operation>> place_unit(const sim::World& w
     return std::unique_ptr<Operation>(std::make_unique<WorldEdit>(std::move(after), "unit_place"));
 }
 
-std::size_t game_holds(const sim::World& world, const assets::FigureTable& figures, const sim::Rules& rules,
-                       std::uint16_t figure) {
-    const assets::FigureType* type = figures.get(figure);
-    std::size_t holds = type != nullptr ? type->ship.cargo_slots : 0U;
-    // The map's own value (a package's) wins over the rule's.
-    const auto sets = [figure](const sim::FigureValue& v) {
-        return v.number == figure && v.field == sim::FigureField::Holds;
-    };
+namespace {
+
+/// The value `field` of `figure` in a game started with `rules`: the map's own (a package's), else
+/// the rule's, else `own`, the figure's.
+std::size_t game_value(const sim::World& world, const sim::Rules& rules, std::uint16_t figure, sim::FigureField field,
+                       std::size_t own) {
+    const auto sets = [&](const sim::FigureValue& v) { return v.number == figure && v.field == field; };
     if (std::any_of(world.balance().figures.begin(), world.balance().figures.end(), sets)) {
-        return holds;
+        return own;
     }
     for (const sim::FigureValue& v : sim::rule_figure_values(rules)) {
         if (sets(v)) {
-            holds = v.value;
+            own = v.value;
         }
     }
-    return holds;
+    return own;
+}
+
+}  // namespace
+
+std::size_t game_holds(const sim::World& world, const assets::FigureTable& figures, const sim::Rules& rules,
+                       std::uint16_t figure) {
+    const assets::FigureType* type = figures.get(figure);
+    return game_value(world, rules, figure, sim::FigureField::Holds, type != nullptr ? type->ship.cargo_slots : 0U);
+}
+
+std::size_t game_units_per_hold(const sim::World& world, const assets::FigureTable& figures, const sim::Rules& rules,
+                                std::uint16_t figure) {
+    const assets::FigureType* type = figures.get(figure);
+    return game_value(world, rules, figure, sim::FigureField::UnitsPerHold,
+                      type != nullptr ? type->ship.units_per_hold : 1U);
 }
 
 annokit::core::Result<std::unique_ptr<Operation>> set_ship_cargo(const sim::World& world, std::uint32_t id,
@@ -484,6 +498,21 @@ annokit::core::Result<std::unique_ptr<Operation>> set_ship_cargo(const sim::Worl
         hold.ware = ware;
         hold.amount = amount;
     }
+    return std::unique_ptr<Operation>(std::make_unique<WorldEdit>(std::move(after), "ship_cargo"));
+}
+
+annokit::core::Result<std::unique_ptr<Operation>> set_hold_units(const sim::World& world, std::uint32_t id,
+                                                                 std::size_t slot, std::uint32_t units,
+                                                                 std::size_t per_hold) {
+    const sim::Ship* ship = world.ship(id);
+    if (ship == nullptr || slot >= ship->cargo.size() || sim::units_in(ship->cargo[slot]) == 0) {
+        return make_error(ErrorCode::NotFound, "no such ship or no unit in the hold");
+    }
+    if (units != 1 && (units != 2 || per_hold < 2)) {
+        return make_error(ErrorCode::OutOfRange, "a hold of the ship takes " + std::to_string(per_hold) + " units");
+    }
+    sim::World after = world;
+    after.ship(id)->cargo[slot].second = units == 2 ? sim::kHoldCapacity : 0U;
     return std::unique_ptr<Operation>(std::make_unique<WorldEdit>(std::move(after), "ship_cargo"));
 }
 

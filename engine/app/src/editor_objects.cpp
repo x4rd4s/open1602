@@ -694,14 +694,16 @@ void MapViewer::editor_ship_model(EditorModel& m) const {
                                  : sim::is_soldier_ware(slot.ware)
                                      ? editor_unit_name(static_cast<std::uint16_t>(sim::hold_unit(slot)))
                                      : ware_name(slot.ware);
-        ship.holds.push_back(EditorGood{slot.ware, name, slot.ware != 0 ? slot.amount : 0U});
+        ship.holds.push_back(EditorGood{slot.ware, name, slot.ware != 0 ? slot.amount : 0U, 0, sim::units_in(slot)});
     }
     for (const std::uint8_t ware : world.goods().trade_wares()) {
         ship.wares.push_back(EditorGood{ware, ware_name(ware), 0, ui::ware_sprite(first_icon, world.goods(), ware)});
     }
-    // A ship (not a cart) takes the original's four kinds of land units, a hold each; its cannons,
-    // and an offer for sale where its owner is a human or computer.
+    // A ship (not a cart) takes the original's four kinds of land units, one to a hold, or two by the
+    // rule "Troops on warships"; its cannons, and an offer for sale where its owner is a human or computer.
     if (!s->cart()) {
+        ship.units_per_hold =
+            static_cast<std::uint32_t>(editor::game_units_per_hold(world, m_figures, editor_game_rules(), s->figure));
         for (const std::uint32_t family : assets::figure::kUnitFamilies) {
             if (m_figures.get(family) != nullptr) {
                 const std::uint8_t ware = sim::unit_ware(family);
@@ -916,6 +918,15 @@ void MapViewer::editor_ship_request(const EditorRequest& request) {
     }
     if (request.kind == EditorRequest::Kind::ShipCannons) {
         if (editor_perform(editor::set_ship_cannons(world, m_figures, m_editor->pick.id, request.amount))) {
+            m_editor->notice.clear();
+        }
+        return;
+    }
+    if (request.kind == EditorRequest::Kind::HoldUnits) {
+        const sim::Ship* s = world.ship(m_editor->pick.id);
+        const std::size_t per_hold =
+            s != nullptr ? editor::game_units_per_hold(world, m_figures, editor_game_rules(), s->figure) : 1U;
+        if (editor_perform(editor::set_hold_units(world, m_editor->pick.id, request.index, request.amount, per_hold))) {
             m_editor->notice.clear();
         }
         return;

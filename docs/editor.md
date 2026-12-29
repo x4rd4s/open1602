@@ -56,7 +56,7 @@ the original. The menu bar's commands and the tools:
 | Change map size | Makes the map larger or smaller in steps of 50 tiles, or fits it to its content with some sea around. It grows or is cut at the right and the bottom, so everything keeps its place, and it cannot be cut below the islands, ships, land units and markers. |
 | Overlays | What the map shows over the world: the players' land in their colours, the numbers of the islands, the coordinates of the tile under the mouse. |
 | Music and sound | The game's music and effects in the editor: each switched on or off, its volume by the slider or by "-" and "+", and a test sound. The same settings as the game's music page, so a change holds in the game too. |
-| Check | The check list: what keeps the scenario from being saved (the world must hold together, its description and markers be right), and what the original cannot have (its map size, more islands, cities, ships, land units, towers or players with a start than it holds, more than 7 cities on an island, larger islands, more ore deposits, content of a package, a script). With two starts or more, the start areas: for each player, the islands up to 60 tiles around its start (its first warehouse, else its first ship), their land, the crops they are fertile for, their ore and gold, and how far the nearest rival starts; a warning where a start has much less land than the richest (below 70 percent), or lacks a crop, ore or gold that others have. The original's limits are a fault only for a scenario that is to keep to them. A click on a line leads to what it is about: the island on the map, or the dialog of the description, the goals (on the mission), the players or the map size. |
+| Check | The check list: what keeps the scenario from being saved (the world must hold together, its description and markers be right), and what the original cannot have (its map size, more islands, cities, ships, land units, towers or players with a start than it holds, more than 7 cities on an island, larger islands, more ore deposits, content of a package, a script, two land units in a hold). With two starts or more, the start areas: for each player, the islands up to 60 tiles around its start (its first warehouse, else its first ship), their land, the crops they are fertile for, their ore and gold, and how far the nearest rival starts; a warning where a start has much less land than the richest (below 70 percent), or lacks a crop, ore or gold that others have. The original's limits are a fault only for a scenario that is to keep to them. A click on a line leads to what it is about: the island on the map, or the dialog of the description, the goals (on the mission), the players or the map size. |
 | Leave the editor | Back to the main menu. |
 
 New map, Open and Leave the editor ask before changes that are not saved are lost.
@@ -223,7 +223,8 @@ merchant ship 8 instead of 6, the large warship 6 instead of 8), with the ware i
 shows the icons of all it can take, the right button takes the one before), and + and - for its tons, by
 10 t, with the right button by 1 t, up to the 50 t a hold takes. A ware chosen for an empty hold
 fills it. After the trade goods come the four land units of the castle (not on a trade cart): a
-unit fills a hold at full health and lands where its ship unloads it in the game. A ship that
+unit fills a hold at full health and lands where its ship unloads it in the game. Where the rule
+"Troops on warships" lets a hold take two units of a type, + and - add and take away the second. A ship that
 carries cannons has a row **Cannons** below the holds: + and - mount one more or one fewer, with
 the right button as many as the ship takes or none. Each change is one step of undo.
 

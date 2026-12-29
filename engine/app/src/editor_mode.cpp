@@ -359,6 +359,7 @@ void MapViewer::editor_request(const EditorRequest& request, bool confirmed) {
             editor_city_request(request);
             break;
         case Kind::ShipCargo:
+        case Kind::HoldUnits:
         case Kind::ShipName:
         case Kind::ShipCannons:
         case Kind::ShipSale:
