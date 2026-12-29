@@ -205,3 +205,6 @@ units_per_hold | data/balance/warship_troops.toml | derived from: not a computer
 2 | data/balance/warship_troops.toml | derived from: units_per_hold, two units of one type as asked for in issue 1210
 2 | engine/sim/include/o1602/sim/balance.hpp | derived from: the upper limit of units_per_hold, as CargoSlot keeps two units
 13 | engine/sim/include/o1602/sim/balance.hpp | derived from: the size of kFigureFields, one entry more
+kMissionTakeover | engine/sim/src/ai/ai_state.hpp | derived from: next free ship mission after kMissionSurprise, taking a razed city over (issue 1235)
+kTakeoverTries | engine/sim/src/ai/ai_ground_war.cpp | derived from: measured on a 16-player save (issue 1235): the successful takeovers took 178 to 397 s, the way there included; 30 looks of 10 s wait 5 minutes at the most for the goods
+30 | engine/sim/src/ai/ai_ground_war.cpp | derived from: kTakeoverTries

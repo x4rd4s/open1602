@@ -515,8 +515,7 @@ bool Engine::takes_over(AiPlayer& a, const City& c) {
     std::pair<bool, std::int32_t> best_d{};  // on a supply run, distance
     for (Ship* o : own_ships(a)) {
         const ShipNote* on = errand_note(a, *o, city_point(c));
-        // One hold for each of the goods.
-        if (on == nullptr || o->cargo.size() < 3 || !sails_safe(a, *o, {hx, hy})) {
+        if (on == nullptr || !sails_safe(a, *o, {hx, hy})) {
             continue;
         }
         const std::pair d{on->supply, sea_distance(hx - std::int32_t{o->x}, hy - std::int32_t{o->y})};
@@ -550,15 +549,17 @@ void Engine::takeover(AiPlayer& p, Ship& s, ShipNote& n) {
     const std::uint32_t param = n.param;
     City* c = param_city(param);
     City* home = home_city(p);
+    const auto& treaties = m_world.diplomacy();  // ai-view: Regel: shown to every player
     if (c == nullptr || c->owner == p.player || home == nullptr || population(*c) == 0 ||
-        !defenceless(c->island, c->index) || m_world.diplomacy().relation(p.player, c->owner).peace != Treaty::None) {
-        log(p, "ship %u: no city %u/%u to take over any more", s.id, param >> 8, param & 0xFF);
+        !defenceless(c->island, c->index) || treaties.relation(p.player, c->owner).peace != Treaty::None) {
+        log(p, "ship %u: its city is no longer to be taken over", s.id);
         mission_end(p, s, n);
         return;
     }
     const std::uint16_t island = c->island;
+    const std::uint8_t index = c->index;
     if (n.counter == 0) {
-        log(p, "ship %u could not take over city %u/%u", s.id, island, c->index);
+        log(p, "ship %u could not take over city %u/%u", s.id, island, index);
         p.left_islands.emplace_back(island, std::max<std::uint64_t>(now_ms(), 1));  // not again for a while
         mission_end(p, s, n);
         return;
@@ -570,8 +571,8 @@ void Engine::takeover(AiPlayer& p, Ship& s, ShipNote& n) {
     };
     const auto& m = m_buildings.materials();
     const BuildBill bill = takeover_goods();
-    const std::array<std::pair<std::uint8_t, std::uint32_t>, 3> goods{
-        {{m.wood, bill.wood}, {m.tools, bill.tools}, {m.bricks, bill.bricks}}};
+    const std::array goods{std::pair{m.wood, bill.wood}, std::pair{m.tools, bill.tools},
+                           std::pair{m.bricks, bill.bricks}};
     const auto loaded = [&] {
         return std::ranges::all_of(goods, [&](const auto& g) { return s.load(g.first) >= g.second; });
     };
@@ -615,7 +616,6 @@ void Engine::takeover(AiPlayer& p, Ship& s, ShipNote& n) {
     order.ship = s.id;
     order.items.push_back(BuildItem{id::kKontor1, x, y, 0, 0});
     const CommandResult result = execute(order);
-    const std::uint8_t index = static_cast<std::uint8_t>(param & 0xFF);
     c = city(island, index);
     if (c == nullptr || c->owner != p.player) {
         log(p, "ship %u: no Kontor on the ruin of city %u/%u: %s", s.id, island, index,
