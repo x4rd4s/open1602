@@ -520,7 +520,9 @@ bool Military::plan_to(Soldier& s, const Target& target, std::int32_t radius, bo
         route.speed_type = r.speed_type;
         route.walker = r.walker;
         route.goal_area = rect;
-        route.goal_reach = r.goal_reach;
+        // An own ship off the coast takes the soldier from up to kBoardRange. Looked for only within the
+        // way's goal no coarse way was found, and the soldier went back into the dead end for good.
+        route.goal_reach = !hostile_goal && boardable(s, target) ? kBoardRange : r.goal_reach;
         route.max_tiles = kRouteTiles;
         route.visited = &taken;
         if (const auto point = m_planner.waypoint(land, route)) {

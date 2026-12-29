@@ -1761,6 +1761,33 @@ TEST_CASE("military: a unit finds the way round to a target close by whose way l
     }
 }
 
+TEST_CASE("military: a unit gets out of a dead end on its way to a ship that lies off the coast (issue 1235)") {
+    // Forest on three sides, open to the east; the ship lies west of it, farther than a search looks.
+    // At a distance of 9 cells from the land only kBoardRange takes the unit on board.
+    for (const std::uint32_t ship_x : {6U, 5U}) {
+        Field f(false, false, false, 60);
+        sim::IslandMap& map = f.world.island(0).map;
+        for (std::int32_t x = 20; x < 56; ++x) {
+            for (const std::int32_t y : {5, 15}) {
+                REQUIRE(map.place(*f.buildings.by_id(kForest), x, y, 0, 0).ok());
+            }
+        }
+        for (std::int32_t y = 6; y < 15; ++y) {
+            REQUIRE(map.place(*f.buildings.by_id(kForest), 20, y, 0, 0).ok());
+        }
+        f.start();
+        sim::Ship ship = sim::make_ship("Boat", ship_x, 20, 21, 0);
+        ship.cargo.resize(4);
+        f.world.add_ship(ship);
+        const std::uint32_t id = f.add(kSword, 0, 2 * (10 + 30), 2 * (10 + 10)).id;
+        REQUIRE(f.military->order(sim::SoldierOrder{0, {id}, sim::Target::other_ship(f.world.ships().back().id)}));
+        for (std::int32_t i = 0; i < 60 && f.world.soldier(id) != nullptr; ++i) {
+            f.run(5'000);
+        }
+        CHECK(f.world.soldier(id) == nullptr);  // on board
+    }
+}
+
 TEST_CASE("military: idle units look again at times spread by their number (TB-1)") {
     Field f;
     f.start();
