@@ -449,6 +449,52 @@ TEST_CASE("disasters: the fire brigade puts out a fire right next to its own bui
     CHECK(logistics.stats().extinguished == 1);
 }
 
+TEST_CASE("disasters: a package's storehouse catches fire, is put out and burns down like a market") {
+    constexpr std::uint32_t kStorehouse = 23000;
+    Town town(
+        "  @Nummer: 10\n  Id: 23000\n  Kind: 14\n  Gfx: 58\n  Size: 2, 2\n  Ruinenr: 0\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 30\n    Maxlager: 60\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Holz: 3\n  EndObj\n");
+    town.place(kBrunnen, 14, 8);
+    town.place(kStorehouse, 12, 8);
+    town.place(kPioneerHouse, 20, 4);
+    town.place(kStorehouse, 22, 4);
+    town.finish({{14, 8}, {12, 8}, {22, 4}});
+    town.add_house(20, 4, 0, 2);
+
+    // The brigade puts it out.
+    sim::Logistics logistics(town.world, town.buildings, town.figures);
+    REQUIRE(sim::start_disaster(town.world, town.buildings, 0, {12, 8}, sim::Disaster::Kind::Fire, sim::kFireDuration,
+                                nullptr));
+    CHECK(town.production(12, 8).burning());
+    logistics.handle(
+        sim::ProductionEvent{sim::ProductionEvent::Kind::NeedsRawGoods, *town.world.production_index(0, 14, 8), 0, 0});
+    for (int t = 0; t < 20 * 60 && logistics.walkers().size() != 0; ++t) {
+        logistics.tick();
+    }
+    CHECK(town.at(12, 8) == nullptr);
+    CHECK(!town.production(12, 8).burning());
+
+    // The fire of a house leaps over to it.
+    for (int round = 0; round < 20 && town.at(22, 4) == nullptr; ++round) {
+        sim::start_disaster(town.world, town.buildings, 0, {20, 4}, sim::Disaster::Kind::Fire, sim::kFireDuration,
+                            nullptr);
+        for (int i = 0; i < 20 && town.at(22, 4) == nullptr; ++i) {
+            town.epoch();
+        }
+    }
+    REQUIRE(town.at(22, 4) != nullptr);
+    CHECK(town.production(22, 4).burning());
+
+    // Nobody puts it out: its room is gone with it.
+    CHECK(sim::city_capacities(town.world, town.buildings)[0] == 2 * 60 * 32);
+    for (int i = 0; i < sim::kFireDuration && town.at(22, 4) != nullptr; ++i) {
+        town.epoch();
+    }
+    CHECK(town.id(22, 4) == 22601);  // ruins
+    CHECK(sim::city_capacities(town.world, town.buildings)[0] == 60 * 32);
+}
+
 TEST_CASE("disasters: the fire brigade does not reach a building away from the roads") {
     Town town;
     town.place(kBrunnen, 14, 8);

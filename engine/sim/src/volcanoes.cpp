@@ -164,10 +164,10 @@ Ground ground_at(const World& world, const assets::BuildingTable& buildings, std
 }
 
 /// Whether lava sets the building on fire: HAUS_PRODTYP Kind 1..7 (workshops to
-/// markets), 13 (houses) and 14 (shipyards).
+/// markets), 13 (houses) and 14 (shipyards); and a package's storehouses (HAUPT).
 bool catches_fire(const assets::BuildingType& b) noexcept {
     return (b.prod_kind >= prod::kWorkshop && b.prod_kind <= prod::kMarket) || b.prod_kind == prod::kHouse ||
-           b.prod_kind == prod::kShipyard;
+           b.prod_kind == prod::kShipyard || b.prod_kind == prod::kHaupt;
 }
 
 /// Whether lava destroys the building: by its Kind.

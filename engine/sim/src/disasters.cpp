@@ -73,9 +73,9 @@ Production* production_at(World& world, std::uint16_t island, std::uint16_t x, s
     return index ? &world.productions()[*index] : nullptr;
 }
 
-/// HANDWERK .. MARKT have a production state.
+/// HANDWERK .. MARKT have a production state, as has a package's storehouse (HAUPT), which burns like a market.
 bool working_kind(std::int32_t p) noexcept {
-    return p >= prod::kWorkshop && p <= prod::kMarket;
+    return (p >= prod::kWorkshop && p <= prod::kMarket) || p == prod::kHaupt;
 }
 
 /// Wooden buildings (Holz >= Ziegel) and the others take fire differently.

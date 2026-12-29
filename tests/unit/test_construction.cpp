@@ -14,6 +14,7 @@
 #include "order_questions.hpp"
 
 #include "o1602/assets/cod_parser.hpp"
+#include "o1602/assets/own_buildings.hpp"
 #include "o1602/editor/cities.hpp"
 #include "o1602/editor/objects.hpp"
 #include "o1602/editor/units.hpp"
@@ -528,6 +529,35 @@ TEST_CASE("construction: buildings stay inside their city, do not overlap and ne
     CHECK(!island.world.production(0, 5, 10)->enabled);
     // A second Kontor in the city is refused.
     CHECK(island.build({{kKontor, 5, 16, 0, 0}}).items[0].refusal == sim::BuildRefusal::SecondKontor);
+}
+
+TEST_CASE("construction: a storehouse's next step is built on it only, never over its neighbours") {
+    for (const bool resized : {false, true}) {
+        Island island;
+        std::vector<assets::OwnBuilding> own;
+        std::vector<std::string> warnings;
+        assets::apply_own_buildings_file(
+            island.buildings, own, "stores",
+            "[small]\nlike = \"anno1602:20701\"\ngfx = 5000\nstorehouse = true\n"
+            "[big]\nlike = \"anno1602:20701\"\ngfx = 5100\nstorehouse = true\nupgrade_of = \"stores:small\"\n",
+            warnings);
+        if (resized) {  // a later package makes the step wider than what it replaces
+            assets::apply_own_buildings_file(island.buildings, own, "wide",
+                                             "[\"stores:big\"]\ngfx = 5200\nsize_x = 3\n", warnings);
+        }
+        REQUIRE(warnings.empty());
+        REQUIRE(own.size() == 2);
+        const std::uint32_t small = own[0].number;
+        const std::uint32_t big = own[1].number;
+        island.found();
+        CHECK(island.build({{big, 8, 13, 0, 0}}).items[0].refusal == sim::BuildRefusal::Terrain);
+        REQUIRE(island.build({{small, 8, 13, 0, 0}, {kHouse, 10, 13, 0, 0}}).placed == 2);
+        const sim::BuildPlan up = island.build({{big, 9, 14, 0, 0}});
+        CHECK(up.placed == (resized ? 0U : 1U));
+        CHECK(up.items[0].upgrade == !resized);
+        CHECK(island.at(8, 13)->id == (resized ? small : big));
+        CHECK(island.at(10, 13)->id == kHouse);
+    }
 }
 
 TEST_CASE("construction: the editor's free order pays nothing, unlocks everything and leaves treasures") {

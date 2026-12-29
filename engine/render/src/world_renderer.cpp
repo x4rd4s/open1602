@@ -687,6 +687,8 @@ void collect_island_building_figures(const sim::World& world, const assets::Buil
                     if (b.prod_kind == assets::prod::kMarket) {
                         add(BuildingFigureRole::MarketFire, kFigureBrandMarkt);
                     }
+                } else if (b.prod_kind == assets::prod::kHaupt) {
+                    add(BuildingFigureRole::MarketFire, kFigureBrandMarkt);
                 } else if (b.prod_kind == assets::prod::kHouse) {
                     add(BuildingFigureRole::Disaster, kFigureSensenmann);
                 } else if (b.prod_kind == assets::prod::kShipyard) {

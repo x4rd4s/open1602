@@ -18,7 +18,8 @@ constexpr std::uint32_t kGround = 20101;
 constexpr std::uint32_t kRoad = 20401;
 constexpr std::uint32_t kHouse = 20605;
 constexpr std::uint32_t kKontor = 20501;
-constexpr std::uint32_t kMountain = 21103;  // a mountain that is no volcano
+constexpr std::uint32_t kStorehouse = 23000;  // of a package (HAUPT)
+constexpr std::uint32_t kMountain = 21103;    // a mountain that is no volcano
 constexpr std::int32_t kIslandX = 100;
 constexpr std::int32_t kIslandY = 80;
 
@@ -37,6 +38,8 @@ assets::BuildingTable make_buildings() {
         "  @Nummer: 4\n  Id: 21103\n  Kind: 15\n  Gfx: 40\n  Size: 4, 4\n  Posoffs: 20\n"
         "  @Nummer: 5\n  Id: 20501\n  Kind: 35\n  Gfx: 60\n  Size: 3, 2\n  Posoffs: 20\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 8\n    Radius: 12\n  EndObj\n"
+        "  @Nummer: 6\n  Id: 23000\n  Kind: 14\n  Gfx: 70\n  Size: 2, 2\n  Posoffs: 20\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 30\n    Maxlager: 60\n  EndObj\n"
         "EndObj\n",
         types);
     auto table = assets::BuildingTable::from_cod(doc);
@@ -264,6 +267,7 @@ TEST_CASE("volcanoes: lava sets houses on fire and destroys roads and the Kontor
     v.place(kHouse, 4, 4, 0);
     v.place(kRoad, 4, 8, 0);
     v.place(kKontor, 10, 4, 0);
+    v.place(kStorehouse, 14, 4, 0);
     v.finish();
     sim::House h;
     h.x = 4;
@@ -292,6 +296,13 @@ TEST_CASE("volcanoes: lava sets houses on fire and destroys roads and the Kontor
     sim::advance_volcanoes(v.world, v.buildings, sim::kLavaSpeed, &v.events, &v.disasters, &v.construction);
     CHECK(sim::disaster_at(v.world, 0, 4, 4)->elapsed == 7);
     CHECK(v.count(sim::VolcanoEvent::Kind::Fire) == 1);
+
+    // A package's storehouse burns.
+    v.drop(15, 5);
+    sim::advance_volcanoes(v.world, v.buildings, sim::kLavaSpeed, &v.events, &v.disasters, &v.construction);
+    CHECK(v.id(14, 4) == kStorehouse);
+    CHECK(sim::disaster_at(v.world, 0, 14, 4) != nullptr);
+    CHECK(v.count(sim::VolcanoEvent::Kind::Fire) == 2);
 
     // The Kontor is destroyed at once.
     v.drop(11, 5);
