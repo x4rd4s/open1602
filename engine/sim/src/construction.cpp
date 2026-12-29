@@ -924,8 +924,9 @@ std::uint32_t island_fertility(std::span<const Climate> climates, const WorldIsl
         return 128;
     }
     // Without the bit, the crops of the climate still grow half: tobacco, sugar cane and wine in
-    // the north, spices, cotton and cocoa in the south, or a package climate's own.
-    return (climate_crops(climates, island) >> (ware - kFirst) & 1U) != 0 ? 64 : 0;
+    // the north, spices, cotton and cocoa in the south, or a package climate's own; the editor may
+    // have it the other way round.
+    return ((climate_crops(climates, island) ^ island.swapped_crops) >> (ware - kFirst) & 1U) != 0 ? 64 : 0;
 }
 
 bool tile_fertile(const World& world, const assets::BuildingTable& buildings, std::uint16_t island_index,

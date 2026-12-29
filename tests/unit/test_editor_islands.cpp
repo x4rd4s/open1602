@@ -452,15 +452,17 @@ TEST_CASE("editor islands: the crops an island grows are one step") {
     const auto buildings = make_buildings();
     editor::Document document(make_world(buildings));
     const std::uint32_t before = document.world().islands()[1].header.fertility;
-    auto op = editor::set_fertility(document.world(), 1, before | 1U << 1U);  // tobacco
+    auto op = editor::set_fertility(document.world(), 1, before | 1U << 1U, 1U << 5U);  // tobacco
     REQUIRE(op.ok());
     document.perform(std::move(op).value());
     CHECK(document.world().islands()[1].header.fertility == (before | 1U << 1U));
+    CHECK(document.world().islands()[1].swapped_crops == 1U << 5U);
     CHECK(document.history().next_undo() == "island_fertility");
-    CHECK(!editor::set_fertility(document.world(), 1, before | 1U << 1U).ok());  // nothing changes
-    CHECK(!editor::set_fertility(document.world(), 5, 0).ok());
+    CHECK(!editor::set_fertility(document.world(), 1, before | 1U << 1U, 1U << 5U).ok());  // nothing changes
+    CHECK(!editor::set_fertility(document.world(), 5, 0, 0).ok());
     CHECK(document.undo());
     CHECK(document.world().islands()[1].header.fertility == before);
+    CHECK(document.world().islands()[1].swapped_crops == 0);
 }
 
 TEST_CASE("editor islands: an island rolls its crops at the start, a step that can be undone") {
@@ -482,6 +484,7 @@ TEST_CASE("editor islands: an island saved alone comes back with its tiles, with
     const auto buildings = make_buildings();
     sim::World world = make_world(buildings);
     world.island(1).header.fertility = 0x7E;
+    world.island(1).swapped_crops = 0x20;
     world.island(1).header.discovered = 3;
     auto bytes = editor::save_island(world, 1, buildings);
     REQUIRE(bytes.ok());
@@ -491,6 +494,7 @@ TEST_CASE("editor islands: an island saved alone comes back with its tiles, with
     CHECK(island->map.height() == 10);
     CHECK(island->x == 0);
     CHECK(island->header.fertility == 0x7E);
+    CHECK(island->swapped_crops == 0x20);
     CHECK(island->header.discovered == 0);
     for (std::uint32_t y = 0; y < 10; ++y) {
         for (std::uint32_t x = 0; x < 12; ++x) {

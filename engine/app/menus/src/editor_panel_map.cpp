@@ -31,6 +31,15 @@ constexpr std::array<const char*, 5> kIslandSizeTexts = {"editor.islands.size.0"
                                                          "editor.islands.size.2", "editor.islands.size.3",
                                                          "editor.islands.size.4"};
 
+/// How the selected island grows the crop `i` of kCropWares: 0 fully, 1 half, 2 not at all.
+std::size_t crop_share(const EditorModel& model, std::size_t i) {
+    const std::uint32_t bit = 1U << (kCropWares[i] - assets::ware::kCornField);
+    if ((model.island_fertility & bit) != 0) {
+        return 0;
+    }
+    return ((model.island_crops ^ model.island_swapped_crops) & bit) != 0 ? 1 : 2;
+}
+
 /// The steps of the page "Map size", and the sea it leaves around what the map holds when fitted.
 /// The tools' names in the tool bar, the page's heading.
 constexpr std::array<const char*, EditorTerrain::kTools> kTerrainToolTitles = {
@@ -146,13 +155,10 @@ void EditorPanel::layout_fertility(const EditorModel& model) {
             model.island_random_fertility);
     y += kButtonH + kGap;
     for (std::size_t i = 0; i < kCropTexts.size(); ++i) {
-        std::string text = ui::tr(kCropTexts[i]);
-        const bool own = (model.island_fertility >> (kCropWares[i] - assets::ware::kCornField) & 1U) != 0;
-        if (!own && (model.island_crops >> (kCropWares[i] - assets::ware::kCornField) & 1U) != 0) {
-            text = ui::tr("editor.fertility.half", {text});
-        }
-        f.check(kFirstCrop + static_cast<Id>(i), Rect{m_x, y, m_w, kButtonH}, std::move(text), own,
-                !model.island_random_fertility);
+        static constexpr std::array<const char*, 3> kShares = {"100", "50", "0"};
+        f.cycle_button(kFirstCrop + static_cast<Id>(i), Rect{m_x, y, m_w, kButtonH},
+                       ui::tr("editor.fertility.crop", {ui::tr(kCropTexts[i]), kShares[crop_share(model, i)]}),
+                       !model.island_random_fertility);
         y += kButtonH + kGap;
     }
     constexpr std::int32_t kFertilityNote = 6 * 20;
@@ -704,7 +710,12 @@ std::optional<EditorRequest> EditorPanel::press_map(Id id, const EditorModel& mo
         const auto i = static_cast<std::size_t>(id - kFirstCrop);
         EditorRequest r{EditorRequest::Kind::SetFertility};
         r.index = *model.island;
-        r.fertility = model.island_fertility ^ (1U << (kCropWares[i] - assets::ware::kCornField));
+        const std::uint32_t bit = 1U << (kCropWares[i] - assets::ware::kCornField);
+        const std::size_t share = step(crop_share(model, i), 3, forward);
+        r.fertility = share == 0 ? model.island_fertility | bit : model.island_fertility & ~bit;
+        // Only what differs from the climate is marked: half where it grows nothing, and the reverse.
+        const bool swapped = share != 0 && (share == 1) != ((model.island_crops & bit) != 0);
+        r.swapped_crops = swapped ? model.island_swapped_crops | bit : model.island_swapped_crops & ~bit;
         return r;
     }
     known = false;

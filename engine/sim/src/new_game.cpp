@@ -673,6 +673,7 @@ void roll_random_fertility(World& world, std::uint64_t seed) {
             chosen |= candidates[random.below(static_cast<std::uint32_t>(candidates.size()))];
         }
         island.header.fertility = kBaseFertility | chosen;
+        island.swapped_crops = 0;
     }
 }
 

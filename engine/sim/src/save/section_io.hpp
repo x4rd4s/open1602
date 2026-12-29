@@ -96,6 +96,8 @@ struct Decoded {
     std::optional<std::vector<std::uint8_t>> editor_state;       ///< EDIT
     std::optional<PlannedIslands> planned_islands;               ///< PLAN
     std::optional<std::vector<std::uint16_t>> random_fertility;  ///< RFRT: island numbers
+    /// SWCR: WorldIsland::swapped_crops by island number.
+    std::vector<std::pair<std::uint16_t, std::uint32_t>> swapped_crops;
     /// CLMD: the land the editor gave cities (WorldIsland::claimed), per island number its tiles.
     struct ClaimedTile {
         std::uint16_t x = 0;

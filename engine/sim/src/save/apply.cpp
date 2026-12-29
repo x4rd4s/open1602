@@ -280,6 +280,13 @@ annokit::core::Status apply_decoded(World& world, Decoded& d) {
                                                 island.header.number) != d.random_fertility->end();
         }
     }
+    for (const auto& [number, crops] : d.swapped_crops) {
+        for (std::size_t i = 0; i < world.islands().size(); ++i) {
+            if (world.islands()[i].header.number == number) {
+                world.island(i).swapped_crops = crops;
+            }
+        }
+    }
     if (d.claimed) {
         for (const Decoded::ClaimedIsland& c : *d.claimed) {
             for (std::size_t i = 0; i < world.islands().size(); ++i) {

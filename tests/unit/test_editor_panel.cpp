@@ -596,16 +596,29 @@ TEST_CASE("editor panel: an island's crops are ticked, it is saved, and saved is
     CHECK(!click(panel, m, "Crops").has_value());
     REQUIRE(panel.page() == EditorPanel::Page::Fertility);
     (void)panel.draw(m, kNoFonts);
-    CHECK(says(panel, "Tobacco (half)"));  // a crop of the north
-    CHECK(says(panel, "Cotton"));
-    CHECK(!says(panel, "Cotton (half)"));
-    r = click(panel, m, "Spices");
+    CHECK(says(panel, "Tobacco: 50 %"));  // a crop of the north
+    CHECK(says(panel, "Cotton: 0 %"));
+    // Fully, half (swapped: no crop of the north), not at all, fully.
+    r = click(panel, m, "Spices: 100 %");
     REQUIRE(r.has_value());
     CHECK(r->kind == EditorRequest::Kind::SetFertility);
     CHECK(r->fertility == 0);
-    r = click(panel, m, "Wine (half)");
+    CHECK(r->swapped_crops == 1U << 2U);
+    m.island_fertility = r->fertility;
+    m.island_swapped_crops = r->swapped_crops;
+    r = click(panel, m, "Spices: 50 %");
     REQUIRE(r.has_value());
-    CHECK(r->fertility == (1U << 2U | 1U << 5U));
+    CHECK(r->fertility == 0);
+    CHECK(r->swapped_crops == 0);
+    r = click(panel, m, "Wine: 50 %");
+    REQUIRE(r.has_value());
+    CHECK(r->fertility == 0);
+    CHECK(r->swapped_crops == (1U << 2U | 1U << 5U));
+    m.island_swapped_crops = r->swapped_crops;
+    r = click(panel, m, "Wine: 0 %");
+    REQUIRE(r.has_value());
+    CHECK(r->fertility == 1U << 5U);
+    CHECK(r->swapped_crops == 1U << 2U);
     for (const ui::Form::Widget& w : panel.form().widgets()) {
         CHECK(w.rect.y + w.rect.h <= 760);
     }

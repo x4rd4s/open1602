@@ -492,6 +492,7 @@ struct EditorModel {
     /// The crops the selected island's climate grows half without its fertility for them, as
     /// fertility bits (sim::climate_crops).
     std::uint32_t island_crops = 0;
+    std::uint32_t island_swapped_crops = 0;  ///< sim::WorldIsland::swapped_crops
     /// The kinds of islands a new map may have (EditorNewMap::landscape), Windows-1252: the
     /// original's templates first.
     std::vector<std::string> landscapes;
@@ -720,14 +721,15 @@ struct EditorRequest {
     std::string name{};  ///< Windows-1252
     EditorNewMap map{};
     EditorNewIsland island{};
-    std::uint32_t width = 0;      ///< ResizeWorld
-    std::uint32_t height = 0;     ///< ResizeWorld
-    std::uint32_t fertility = 0;  ///< SetFertility
-    EditorTerrain terrain{};      ///< Terrain
-    EditorObjects objects{};      ///< Objects
-    EditorPlayer player{};        ///< SetPlayer
-    std::uint32_t amount = 0;     ///< CityGoods, ShipCargo, HoldUnits; ShipSale: the price in 1/128
-    std::uint8_t ware = 0;        ///< ShipCargo
+    std::uint32_t width = 0;          ///< ResizeWorld
+    std::uint32_t height = 0;         ///< ResizeWorld
+    std::uint32_t fertility = 0;      ///< SetFertility
+    std::uint32_t swapped_crops = 0;  ///< SetFertility: sim::WorldIsland::swapped_crops
+    EditorTerrain terrain{};          ///< Terrain
+    EditorObjects objects{};          ///< Objects
+    EditorPlayer player{};            ///< SetPlayer
+    std::uint32_t amount = 0;         ///< CityGoods, ShipCargo, HoldUnits; ShipSale: the price in 1/128
+    std::uint8_t ware = 0;            ///< ShipCargo
     /// CityTrade: what the Kontor does with the ware.
     struct Trade {
         EditorTradeMode mode = EditorTradeMode::None;

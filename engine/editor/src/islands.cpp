@@ -67,26 +67,31 @@ void WorldEdit::revert(sim::World& world) {
 
 void FertilityEdit::apply(sim::World& world) {
     if (m_island < world.islands().size()) {
-        world.island(m_island).header.fertility = m_after;
+        sim::WorldIsland& island = world.island(m_island);
+        island.header.fertility = m_after.full;
+        island.swapped_crops = m_after.swapped;
     }
 }
 
 void FertilityEdit::revert(sim::World& world) {
     if (m_island < world.islands().size()) {
-        world.island(m_island).header.fertility = m_before;
+        sim::WorldIsland& island = world.island(m_island);
+        island.header.fertility = m_before.full;
+        island.swapped_crops = m_before.swapped;
     }
 }
 
 annokit::core::Result<std::unique_ptr<Operation>> set_fertility(const sim::World& world, std::size_t index,
-                                                                std::uint32_t fertility) {
+                                                                std::uint32_t fertility, std::uint32_t swapped) {
     if (index >= world.islands().size()) {
         return make_error(ErrorCode::NotFound, "no island " + std::to_string(index + 1));
     }
-    const std::uint32_t before = world.islands()[index].header.fertility;
-    if (before == fertility) {
+    const FertilityEdit::Crops before{world.islands()[index].header.fertility, world.islands()[index].swapped_crops};
+    const FertilityEdit::Crops after{fertility, swapped};
+    if (before == after) {
         return make_error(ErrorCode::InvalidFormat, "the island grows these crops already");
     }
-    return std::unique_ptr<Operation>(std::make_unique<FertilityEdit>(index, before, fertility));
+    return std::unique_ptr<Operation>(std::make_unique<FertilityEdit>(index, before, after));
 }
 
 void RandomFertilityEdit::apply(sim::World& world) {

@@ -988,6 +988,21 @@ TEST_CASE("construction: with barren patches fertile every tile has the island's
     CHECK(barren(true, full, 0, 0x60) > 0);
 }
 
+TEST_CASE("construction: the editor's crops grow otherwise than the climate has them, but for full ones") {
+    const std::uint8_t tobacco = sim::ware::kTobaccoField;
+    const std::uint32_t bit = 1U << (tobacco - sim::ware::kCornField);
+    const auto fertility = [&](std::uint32_t full, std::uint8_t climate, std::uint32_t swapped) {
+        Island island(full, climate);
+        island.world.island(0).swapped_crops = swapped;
+        return sim::island_fertility(island.world, island.world.islands()[0], tobacco);
+    };
+    CHECK(fertility(0, 0, 0) == 64);  // a crop of the north
+    CHECK(fertility(0, 0, bit) == 0);
+    CHECK(fertility(0, 1, 0) == 0);
+    CHECK(fertility(0, 1, bit) == 64);
+    CHECK(fertility(bit, 0, bit) == 128);
+}
+
 TEST_CASE("construction: with barren patches fertile the editor places a field on every tile") {
     Island island;  // fertile for ware 46
     island.found();

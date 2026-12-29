@@ -175,6 +175,8 @@ std::string limit_text(const editor::LimitProblem& p) {
             return ui::tr("editor.limit.start_places");
         case Kind::HoldPairs:
             return ui::tr("editor.limit.hold_pairs", {std::to_string(p.count)});
+        case Kind::Crops:
+            return ui::tr("editor.limit.crops", {island});
     }
     return {};
 }
@@ -330,6 +332,7 @@ EditorModel MapViewer::editor_model() const {
         m.island_free = world.island_use(m_editor->pick.island) == sim::World::IslandUse::None;
         m.island_fertility = world.islands()[m_editor->pick.island].header.fertility;
         m.island_climate = world.islands()[m_editor->pick.island].header.climate;
+        m.island_swapped_crops = world.islands()[m_editor->pick.island].swapped_crops;
         m.island_random_fertility = world.islands()[m_editor->pick.island].random_fertility;
         m.island_crops = sim::climate_crops(world.balance().climates, world.islands()[m_editor->pick.island]);
     }

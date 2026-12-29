@@ -507,7 +507,8 @@ void MapViewer::editor_request(const EditorRequest& request, bool confirmed) {
             }
             break;
         case Kind::SetFertility: {
-            auto op = editor::set_fertility(m_editor->document.world(), request.index, request.fertility);
+            auto op = editor::set_fertility(m_editor->document.world(), request.index, request.fertility,
+                                            request.swapped_crops);
             if (op) {
                 m_editor->document.perform(std::move(op).value());
             }

@@ -91,6 +91,9 @@ struct WorldIsland {
     /// The editor's "fertility at random": a game of the scenario rolls the island's crops when it
     /// starts (roll_random_fertility, new_game.hpp), which clears the mark.
     bool random_fertility = false;
+    /// Crops (bits as IslandHeader::fertility) that the editor made grow otherwise than the climate
+    /// has them on an island without their fertility bit: its own not at all, the others half.
+    std::uint32_t swapped_crops = 0;
     /// Land the editor gave a city without a building that claims it (the page "Objects", tool
     /// "Territory"): the city number per tile (MapCell::kNoCity: none), width x height of the map,
     /// or empty when the island has none. It counts as covered as a market's circle does

@@ -169,6 +169,10 @@ constexpr std::uint32_t kPlannedIslands = tag("PLAN");
 /// The islands whose crops a game rolls when it starts (WorldIsland::random_fertility), by number,
 /// only written when there are any. Optional: without it the islands keep the crops they have.
 constexpr std::uint32_t kRandomFertility = tag("RFRT");
+/// The crops the editor made grow otherwise than an island's climate has them
+/// (WorldIsland::swapped_crops), by island number, only written when there are any. Required: crops
+/// would grow otherwise.
+constexpr std::uint32_t kSwappedCrops = tag("SWCR");
 /// The land the editor gave cities without a building that claims it (WorldIsland::claimed), by
 /// island number and tile, only written when there is any. Optional: without it the land falls back
 /// to what the cities' buildings claim once their territory is checked again.
@@ -267,6 +271,7 @@ constexpr std::array kKnownSections = {kRules,
                                        kEditorState,
                                        kPlannedIslands,
                                        kRandomFertility,
+                                       kSwappedCrops,
                                        kClaimedLand,
                                        kClimates,
                                        kComputerProducers,
@@ -1112,6 +1117,22 @@ void encode_sections(annokit::core::ByteWriter& out, const World& world, const a
             Need::Optional);
     }
     {
+        std::vector<std::pair<std::uint16_t, std::uint32_t>> swapped;
+        for (const WorldIsland& i : world.islands()) {
+            if (i.swapped_crops != 0) {
+                swapped.emplace_back(static_cast<std::uint16_t>(i.header.number), i.swapped_crops);
+            }
+        }
+        if (!swapped.empty()) {
+            section(out, kSwappedCrops, [&](Writer& o) {
+                o.list(swapped, 6, [&](const auto& i) {
+                    o.u16(i.first);
+                    o.u32(i.second);
+                });
+            });
+        }
+    }
+    {
         std::vector<Decoded::ClaimedIsland> claimed;
         for (const WorldIsland& i : world.islands()) {
             Decoded::ClaimedIsland entry{static_cast<std::uint16_t>(i.header.number), {}};
@@ -1878,6 +1899,15 @@ annokit::core::Status apply_sections(World& world, const assets::BuildingTable& 
                 std::vector<std::uint16_t> numbers;
                 in.list(numbers, 2, [&](std::uint16_t& n) { in.u16(n); });
                 d.random_fertility = std::move(numbers);
+                break;
+            }
+            case kSwappedCrops: {
+                std::vector<std::pair<std::uint16_t, std::uint32_t>> swapped;
+                in.list(swapped, 6, [&](auto& i) {
+                    in.u16(i.first);
+                    in.u32(i.second);
+                });
+                d.swapped_crops = std::move(swapped);
                 break;
             }
             case kUnitGroups: {

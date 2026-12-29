@@ -465,7 +465,8 @@ std::size_t take_peaceful_neutrals(World& world, const assets::BuildingTable& bu
 [[nodiscard]] std::uint32_t climate_crops(std::span<const Climate> climates, const WorldIsland& island) noexcept;
 
 /// How fertile an island is for a ware: crops and resources 45..58 from the
-/// fertility mask (128) or the climate's own crops (64); ore by its deposits (big 128, small 64).
+/// fertility mask (128) or the climate's own crops (64, WorldIsland::swapped_crops the other way
+/// round); ore by its deposits (big 128, small 64).
 [[nodiscard]] std::uint32_t island_fertility(std::span<const Climate> climates, const WorldIsland& island,
                                              std::uint8_t ware) noexcept;
 /// The same with the climates of `world`.

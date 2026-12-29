@@ -61,7 +61,13 @@ inline constexpr std::array<std::uint8_t, 6> kCropWares = {46, 47, 48, 49, 50, 5
 /// An island's fertility (the crops it grows) changed: keeps it before and after.
 class FertilityEdit final : public Operation {
 public:
-    FertilityEdit(std::size_t island, std::uint32_t before, std::uint32_t after) noexcept
+    /// IslandHeader::fertility and WorldIsland::swapped_crops.
+    struct Crops {
+        std::uint32_t full = 0;
+        std::uint32_t swapped = 0;
+        friend bool operator==(const Crops&, const Crops&) = default;
+    };
+    FertilityEdit(std::size_t island, Crops before, Crops after) noexcept
         : m_island(island), m_before(before), m_after(after) {}
     void apply(sim::World& world) override;
     void revert(sim::World& world) override;
@@ -70,15 +76,17 @@ public:
 
 private:
     std::size_t m_island;
-    std::uint32_t m_before;
-    std::uint32_t m_after;
+    Crops m_before;
+    Crops m_after;
 };
 
-/// The island `index` fertile for exactly the wares of `fertility` (bit ware - 45); an error if
-/// there is no such island or nothing changes.
+/// The island `index` fertile for exactly the wares of `fertility` (bit ware - 45), those of `swapped`
+/// the other way round than its climate has them (WorldIsland::swapped_crops); an error if there is
+/// no such island or nothing changes.
 [[nodiscard]] annokit::core::Result<std::unique_ptr<Operation>> set_fertility(const sim::World& world,
                                                                               std::size_t index,
-                                                                              std::uint32_t fertility);
+                                                                              std::uint32_t fertility,
+                                                                              std::uint32_t swapped);
 
 /// An island's "fertility at random" (sim::WorldIsland::random_fertility) turned on or off.
 class RandomFertilityEdit final : public Operation {

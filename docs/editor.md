@@ -74,7 +74,7 @@ A selected island has six more buttons:
 | Turn | Turns the island a quarter clockwise about its centre, with its deposits, volcano, deer and growing trees. |
 | Copy | A copy in hand, with a number of its own: a left click puts it down. Nobody knows the copy yet. |
 | Delete | Takes the island out; the islands after it get the numbers one lower. |
-| Crops | Which of the six crops (tobacco, spices, sugar cane, cotton, wine, cocoa) grow fully on the island. Unticked, the crops of its climate grow half (tobacco, sugar cane and wine in the north, spices, cotton and cocoa in the south, a package's climate those it names), the others not at all. Each tick is a step of undo. |
+| Crops | How well each of the six crops (tobacco, spices, sugar cane, cotton, wine, cocoa) grows on the island: 100, 50 or 0 percent, on with the left button and back with the right one. A new island grows the crops of its climate half (tobacco, sugar cane and wine in the north, spices, cotton and cocoa in the south, a package's climate those it names), the others not at all; the original knows no other 50 or 0 percent, which the check list tells. Each click is a step of undo. |
 | Save | Saves the island alone into the folder `islands` (Island 1, Island 2, ...), with its tiles, deposits and fertility, for Load island. |
 
 A selected placeholder has Move and Delete, **Place another**, which puts one of the same climate

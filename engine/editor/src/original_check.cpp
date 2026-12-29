@@ -45,6 +45,11 @@ std::vector<LimitProblem> original_limit_problems(const sim::World& world) {
             p.island = i;
             problems.push_back(p);
         }
+        if (island.swapped_crops != 0) {
+            LimitProblem p{Kind::Crops};
+            p.island = i;
+            problems.push_back(p);
+        }
     }
     // The cities of each island: the original numbers them in three bits. A gap left by a city that
     // is gone counts as well, since the numbers stay: the highest number tells, in whatever order
@@ -157,6 +162,8 @@ std::string describe(const LimitProblem& p, const sim::World& world) {
             return "start places at random";
         case Kind::HoldPairs:
             return n(p.count) + " holds with two land units, the original's take one";
+        case Kind::Crops:
+            return island + " grows crops otherwise than its climate";
     }
     return {};
 }
