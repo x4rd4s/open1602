@@ -1296,29 +1296,6 @@ bool Fleet::start_next_run(Ship& ship) {
     return true;
 }
 
-std::optional<std::pair<std::int32_t, std::int32_t>> Fleet::nearest_by_course(
-    const Ship& ship, std::vector<std::pair<std::int32_t, std::int32_t>> waters) const {
-    SeaPlan r;
-    r.start_x = r.aim_x = ship.x;
-    r.start_y = r.aim_y = ship.y;
-    r.radius = kPlanRadius;
-    // A leg to the window edge never reaches a water beyond it.
-    std::erase_if(waters, [&](const std::pair<std::int32_t, std::int32_t>& t) {
-        return !m_sea.sailable(t.first, t.second) || std::abs(t.first - r.start_x) > r.radius ||
-               std::abs(t.second - r.start_y) > r.radius;
-    });
-    if (waters.empty()) {
-        return std::nullopt;
-    }
-    std::ranges::sort(waters);
-    r.goal = [&](std::int32_t x, std::int32_t y) { return std::ranges::binary_search(waters, std::pair{x, y}); };
-    const SeaCourse course = m_probe.plan(m_sea, r);
-    if (course.path.empty() || !course.reached_goal) {  // a ship already there is not sent
-        return std::nullopt;
-    }
-    return std::pair{course.end_x, course.end_y};
-}
-
 Fleet::Planned Fleet::plan(Ship& ship, std::int32_t radius) {
     ShipMotion& m = ship.motion;
     m.path.clear();

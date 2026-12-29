@@ -9,6 +9,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <unordered_set>
 
 #include "ai_engine.hpp"
@@ -1479,19 +1480,9 @@ std::optional<Target> Engine::boarding_water(const AiPlayer& p, const Ship& s, s
         return Military::boards_from(ship, cx, cy) || Military::boards_from(ship, cx + 1, cy) ||
                Military::boards_from(ship, cx, cy + 1) || Military::boards_from(ship, cx + 1, cy + 1);
     };
-    std::vector<std::pair<std::int32_t, std::int32_t>> shores;  // tiles
-    constexpr std::array<std::pair<std::int32_t, std::int32_t>, 4> kSteps = {{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
-    // Open1602 (feedback 18, K3): a wall or gate counts as shore too. A computer walls its whole
-    // coast, and soldiers gathered behind it found no beach to board from: the ship stayed at the
-    // Kontor and they walked to and fro. Water not within boarding range is passed over below.
-    const auto shore = [&](std::int32_t x, std::int32_t y) {
-        return std::ranges::any_of(kSteps, [&](const std::pair<std::int32_t, std::int32_t>& d) {
-            const Tile n = tile(island, x + d.first, y + d.second);
-            return n.valid() && (n.kind == kind::kBeach || n.kind == kind::kBeachOuter || n.kind == kind::kBeachInner ||
-                                 n.kind == kind::kBeachVariant || n.kind == kind::kBeachMouth ||
-                                 n.kind == kind::kWall || n.kind == kind::kWallBeach || n.kind == kind::kGate);
-        });
-    };
+    const SeaMap& sea = m_sim.fleet().sea();
+    const std::uint32_t own = sea.water_of_ship(s.x, s.y);
+    std::vector<std::pair<std::int32_t, std::int32_t>> land;  // distance to the ship, tile
     for (std::int32_t y = 0; y < h; ++y) {
         for (std::int32_t x = 0; x < w; ++x) {
             if (reach[at(x, y)] == 0) {
@@ -1500,28 +1491,42 @@ std::optional<Target> Engine::boarding_water(const AiPlayer& p, const Ship& s, s
             if (boards(s, x, y)) {
                 return std::nullopt;  // the soldiers can walk into boarding range
             }
-            if (shore(x, y)) {
-                shores.emplace_back(x, y);
-            }
+            const std::int32_t d = sea_distance(static_cast<std::int32_t>(isl.x) + x - static_cast<std::int32_t>(s.x),
+                                                static_cast<std::int32_t>(isl.y) + y - static_cast<std::int32_t>(s.y));
+            land.emplace_back(d, static_cast<std::int32_t>(at(x, y)));
         }
     }
-    std::vector<std::pair<std::int32_t, std::int32_t>> waters;
-    Ship there = s;
-    for (const auto& [x, y] : shores) {
-        const Target t = water_near(island, x, y);
-        there.x = static_cast<std::uint16_t>(t.x);
-        there.y = static_cast<std::uint16_t>(t.y);
-        if (boards(there, x, y)) {
-            waters.emplace_back(static_cast<std::int32_t>(t.x), static_cast<std::int32_t>(t.y));
-        }
-    }
-    // Water the ship can sail to: soldiers cut off from the coast may only reach a river or a lake.
-    // One search for all of them (issue 1236): one each took over 100 ms, again and again.
-    const auto water = m_sim.fleet().nearest_by_course(s, std::move(waters));
-    if (!water) {
+    if (own == SeaMap::kNoRegion) {
         return std::nullopt;
     }
-    return Target::position(static_cast<std::uint32_t>(water->first), static_cast<std::uint32_t>(water->second));
+    std::ranges::sort(land);
+    // Whatever lies between the tile and the water: beach, wall or the Kontor. Only water the ship can
+    // sail to, however far away it is (issue 1235): a ship over 80 tiles off found none and never came.
+    constexpr std::int32_t kRange = 4;  // tiles, no less than the boarding range
+    Ship there = s;
+    for (const auto& [d, i] : land) {
+        const std::int32_t x = i % w;
+        const std::int32_t y = i / w;
+        std::optional<std::tuple<std::int32_t, std::int32_t, std::int32_t>> best;  // squared distance, tile
+        for (std::int32_t dy = -kRange; dy <= kRange; ++dy) {
+            for (std::int32_t dx = -kRange; dx <= kRange; ++dx) {
+                const std::tuple water{dx * dx + dy * dy, static_cast<std::int32_t>(isl.x) + x + dx,
+                                       static_cast<std::int32_t>(isl.y) + y + dy};
+                if ((!best || water < *best) && sea.water_at(std::get<1>(water), std::get<2>(water)) == own) {
+                    best = water;
+                }
+            }
+        }
+        if (!best) {
+            continue;
+        }
+        there.x = static_cast<std::uint16_t>(std::get<1>(*best));
+        there.y = static_cast<std::uint16_t>(std::get<2>(*best));
+        if (boards(there, x, y)) {
+            return Target::position(there.x, there.y);
+        }
+    }
+    return std::nullopt;
 }
 
 void Engine::log_landing(const AiPlayer& p, const Ship& s, std::uint32_t first_id, PlayerId owner) {

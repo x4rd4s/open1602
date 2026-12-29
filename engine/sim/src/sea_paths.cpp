@@ -192,7 +192,7 @@ void SeaMap::label_blocks(std::uint32_t bx0, std::uint32_t by0, std::uint32_t bx
     }
 }
 
-void SeaMap::join_regions() {
+void SeaMap::join_regions() const {
     if (m_region_water.size() == regions()) {
         return;
     }
@@ -233,18 +233,24 @@ void SeaMap::join_regions() {
     }
 }
 
-std::optional<std::pair<std::int32_t, std::int32_t>> SeaMap::nearest_reachable(std::int32_t from_x, std::int32_t from_y,
-                                                                               std::int32_t x, std::int32_t y) {
+std::uint32_t SeaMap::water_at(std::int32_t x, std::int32_t y) const {
     join_regions();
-    const auto water = [&](std::int32_t tx, std::int32_t ty) {
-        const std::uint32_t r = region(tx, ty);
-        return r == kNoRegion ? kNoRegion : m_region_water[r];
-    };
-    std::uint32_t own = water(from_x, from_y);
+    const std::uint32_t r = region(x, y);
+    return r == kNoRegion ? kNoRegion : m_region_water[r];
+}
+
+std::uint32_t SeaMap::water_of_ship(std::int32_t x, std::int32_t y) const {
+    std::uint32_t own = water_at(x, y);
     // The ship's own tile can lie on land (piers): it leaves over a tile beside it.
     for (std::uint8_t dir = 0; dir < 8 && own == kNoRegion; dir += 2) {
-        own = water(from_x + step_x(dir), from_y + step_y(dir));
+        own = water_at(x + step_x(dir), y + step_y(dir));
     }
+    return own;
+}
+
+std::optional<std::pair<std::int32_t, std::int32_t>> SeaMap::nearest_reachable(std::int32_t from_x, std::int32_t from_y,
+                                                                               std::int32_t x, std::int32_t y) const {
+    const std::uint32_t own = water_of_ship(from_x, from_y);
     if (own == kNoRegion) {
         return std::nullopt;
     }
@@ -252,7 +258,7 @@ std::optional<std::pair<std::int32_t, std::int32_t>> SeaMap::nearest_reachable(s
     std::optional<std::pair<std::int32_t, std::int32_t>> best;
     std::pair<std::int64_t, std::int64_t> best_d{};
     const auto look = [&](std::int32_t tx, std::int32_t ty) {
-        if (water(tx, ty) != own) {
+        if (water_at(tx, ty) != own) {
             return;
         }
         const auto square = [](std::int64_t dx, std::int64_t dy) { return dx * dx + dy * dy; };

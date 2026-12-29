@@ -97,6 +97,7 @@ kBalanceWithShipVision | engine/sim/include/o1602/sim/balance.hpp | derived from
 11 | engine/sim/include/o1602/sim/balance.hpp | derived from: the default small warship sight range of the map visibility, one above the large merchant ship's 10, and kBalanceWithShipVision, the next BALA version after kBalanceWithVision = 10
 89 | engine/sim/include/o1602/sim/balance.hpp | derived from: the size of kBalanceFields, 86 before plus the three ship sight ranges
 kAround | engine/sim/src/ai/ai_landing.cpp | derived from: a tile and its four neighbours (kSteps plus the tile itself), for landing_beach's test of the sand beside the land
+kRange | engine/sim/src/ai/ai_landing.cpp | derived from: Military::boards_from, whose 7 cells (two to a tile) are at most 4 tiles, for the waters boarding_water looks at around a tile
 2 | engine/sim/src/ai/ai_view.cpp | derived from: two half-tile cells per tile (Soldier::cell_x, Fighter::cells), the units towers_over_way converts the same way (danger_over_road)
 4 | engine/sim/src/ai/ai_view.cpp | derived from: a Shotradius in 1/8 tile over half-tile cells, Fighter::range8 / 4 as towers_over_way compares it (danger_over_road)
 kCartHold | engine/sim/src/ai/ai_logistics.cpp | derived from: cart bench (g11 and c3, no hold): an enemy came back near a city's cart roads 50 to 530 s after they cleared, 8 of 12 times within 150 s and the rest after 430 s: 15 logistics passes of 10 s

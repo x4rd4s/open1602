@@ -81,13 +81,18 @@ public:
         const std::uint32_t block = (uy / kBlock) * m_blocks_x + ux / kBlock;
         return m_region_first[block] + m_region[std::size_t{uy} * m_width + ux] - 1U;
     }
+    /// The water a tile belongs to, the same for all tiles a ship can sail between however far apart;
+    /// kNoRegion for land. A number is good until the water changes (revision()).
+    [[nodiscard]] std::uint32_t water_at(std::int32_t x, std::int32_t y) const;
+    /// The water a ship at (x, y) sails, also where its own tile lies on land (piers).
+    [[nodiscard]] std::uint32_t water_of_ship(std::int32_t x, std::int32_t y) const;
     /// The water tile a ship at (from_x, from_y) can sail to that lies nearest to (x, y): the tile
     /// itself if it can sail there, of equally near ones the nearest to the ship. Other ships do
     /// not count. Nothing when the ship has no water at all.
     [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> nearest_reachable(std::int32_t from_x,
                                                                                          std::int32_t from_y,
                                                                                          std::int32_t x,
-                                                                                         std::int32_t y);
+                                                                                         std::int32_t y) const;
 
 private:
     /// Whether a tile changed.
@@ -96,7 +101,7 @@ private:
     /// Labels the regions of the blocks bx0..bx1, by0..by1 (inclusive) and renumbers all regions.
     void label_blocks(std::uint32_t bx0, std::uint32_t by0, std::uint32_t bx1, std::uint32_t by1);
     /// Works out m_region_water when the water has changed since.
-    void join_regions();
+    void join_regions() const;
 
     std::uint32_t m_width = 0;
     std::uint32_t m_height = 0;
@@ -109,7 +114,7 @@ private:
     std::vector<std::uint32_t> m_region_first;  ///< per block: index of its first region
     std::vector<std::uint32_t> m_region_block;  ///< per region: its block
     /// Per region: the water it belongs to, the same for all a ship can sail between; empty until asked for.
-    std::vector<std::uint32_t> m_region_water;
+    mutable std::vector<std::uint32_t> m_region_water;
     std::vector<std::uint16_t> m_label_stack;  ///< scratch of label_blocks()
 };
 

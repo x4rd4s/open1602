@@ -198,19 +198,6 @@ TEST_CASE("ships: rebuilding the grid forgets moved and removed ships even acros
     sim::FleetGridTest::check(fleet, 1);
 }
 
-TEST_CASE("ships: the course probe reaches the edge of its window but not water beyond it") {
-    Sea sea;
-    const sim::Ship& ship = sea.add(10, 10);
-    sim::Fleet fleet(sea.world, sea.buildings, sea.figures, sea.rules);
-    using Waters = std::vector<std::pair<std::int32_t, std::int32_t>>;
-    const auto nearest = [&](const Waters& waters) { return fleet.nearest_by_course(ship, waters); };
-    CHECK((nearest({{90, 10}}) == std::pair{90, 10}));
-    CHECK((!nearest({{91, 10}})));
-    CHECK(!nearest({}));
-    // Of several the one with the cheapest course, whatever their order.
-    CHECK((nearest({{91, 10}, {40, 10}, {20, 10}, {30, 10}}) == std::pair{20, 10}));
-}
-
 TEST_CASE("ships: a course over open sea runs in steps of one or two tiles") {
     Sea sea;
     sim::SeaMap map;

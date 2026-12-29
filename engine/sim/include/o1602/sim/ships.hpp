@@ -498,11 +498,6 @@ public:
     [[nodiscard]] const SeaMap& sea() const noexcept { return m_sea; }
     /// Speed of a ship in tiles per second times 1000 (for the display).
     [[nodiscard]] std::uint32_t speed_milli(const Ship& ship) const;
-    /// The one of the water tiles `waters` that `ship` reaches on the cheapest course, as an ordinary
-    /// plan with no other ships in the way; nothing when it reaches none within one plan (the computer
-    /// players ask before they send a ship to a nearby water). One search, however many waters.
-    [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> nearest_by_course(
-        const Ship& ship, std::vector<std::pair<std::int32_t, std::int32_t>> waters) const;
 
     [[nodiscard]] std::vector<ShipEvent> take_events() {
         std::vector<ShipEvent> e;
@@ -671,7 +666,6 @@ private:
     const Rules* m_rules;
     SeaMap m_sea;
     SeaPlanner m_planner;
-    mutable SeaPlanner m_probe;  ///< nearest_by_course()'s searches, apart from the ships' own
     PathFinder m_cart_paths;
     // Ships by squares of kSquareTiles tiles, built at the start of a tick (TB-4): index into
     // World::ships(). Ships move less than kSquareSlack tiles in a tick; ships added since are

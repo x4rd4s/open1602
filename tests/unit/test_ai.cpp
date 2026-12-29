@@ -121,11 +121,12 @@ assets::FigureTable make_figures(const std::string& extra = {}) {
 struct Game {
     assets::BuildingTable buildings = make_buildings();
     assets::FigureTable figures = make_figures();
-    sim::World world{90, 90};
+    sim::World world;
 
     /// With `lake` a lake of 5 x 15 tiles from column `lake_x` on, a beach left of it.
     explicit Game(bool computer_ship = true, std::int32_t computer_money = 10000, bool lake = false,
-                  std::int32_t lake_x = 26) {
+                  std::int32_t lake_x = 26, std::uint32_t world_width = 90)
+        : world(world_width, 90) {
         add_islet(2, 2);
         sim::IslandMap map(50, 50);
         for (std::int32_t y = 0; y < 50; ++y) {
@@ -4707,22 +4708,48 @@ TEST_CASE("ai: an improved computer's troop ship sails on to land its soldiers i
 }
 
 TEST_CASE("ai: a computer finds no way for its ship to water cut off from the sea") {
-    // A lake on the island is water a ship cannot sail to from the sea: the computers ask the
-    // fleet before they send a ship to water near the coast.
+    // A lake on the island is water a ship cannot sail to from the sea.
     Game g(true, 10000, true);
     sim::Simulation s(g.world, g.buildings, g.figures);
     const sim::Ship& ship = g.world.ships().front();
     const sim::WorldIsland& isl = g.world.islands().back();
-    const auto tile_of = [](const sim::Target& t) {
-        return std::pair{static_cast<std::int32_t>(t.x), static_cast<std::int32_t>(t.y)};
-    };
-    const auto lake = sim::Target::position(isl.x + 28, isl.y + 25);
-    REQUIRE(s.fleet().sea().sailable(static_cast<std::int32_t>(lake.x), static_cast<std::int32_t>(lake.y)));
-    CHECK((!s.fleet().nearest_by_course(ship, {tile_of(lake)})));
-    const auto sea = sim::Target::position(isl.x + 48, isl.y + 25);
-    REQUIRE(s.fleet().sea().sailable(static_cast<std::int32_t>(sea.x), static_cast<std::int32_t>(sea.y)));
-    CHECK((s.fleet().nearest_by_course(ship, {tile_of(sea)}) == tile_of(sea)));
-    CHECK((s.fleet().nearest_by_course(ship, {tile_of(lake), tile_of(sea)}) == tile_of(sea)));
+    const auto x = static_cast<std::int32_t>(isl.x);
+    const auto y = static_cast<std::int32_t>(isl.y);
+    const sim::SeaMap& sea = s.fleet().sea();
+    const std::uint32_t own = sea.water_of_ship(ship.x, ship.y);
+    REQUIRE(own != sim::SeaMap::kNoRegion);
+    REQUIRE(sea.sailable(x + 28, y + 25));
+    CHECK(sea.water_at(x + 28, y + 25) != own);
+    CHECK(sea.water_at(x + 48, y + 25) == own);
+    CHECK(sea.water_at(x + 20, y + 25) == sim::SeaMap::kNoRegion);
+}
+
+TEST_CASE("ai: a ship finds the water to fetch soldiers from however far away it is") {
+    // Issue 1235: a ship more than 80 tiles off found no water and never came. The soldiers stand on
+    // a strip behind trees, with the sea in boarding range but no beach beside them.
+    for (const std::uint16_t ship_x : {std::uint16_t{86}, std::uint16_t{280}}) {
+        Game g(true, 10000, false, 26, 300);
+        sim::IslandMap& map = g.world.island(static_cast<std::uint16_t>(g.world.islands().size() - 1)).map;
+        for (std::int32_t y = 0; y < 50; ++y) {
+            REQUIRE(map.place(*g.buildings.by_id(kTree), 45, y, 0, 0).ok());
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        const sim::WorldIsland& isl = g.world.islands().back();
+        sim::Soldier soldier;
+        soldier.place_cell(2 * (static_cast<std::int32_t>(isl.x) + 44), 2 * (static_cast<std::int32_t>(isl.y) + 25));
+        soldier.owner = kComputer;
+        soldier.island = static_cast<std::uint16_t>(g.world.islands().size() - 1);
+        g.world.add_soldier(soldier);
+        sim::Ship& ship = g.world.ships().front();
+        ship.x = ship_x;
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        const auto water = engine.boarding_water(p, ship, soldier.island, {g.world.soldiers().back().id});
+        REQUIRE(water.has_value());
+        CHECK(water->x == isl.x + 47);
+    }
 }
 
 TEST_CASE("ai: an improved computer keeps units in a castle whose way out is cut off from the Kontor") {
