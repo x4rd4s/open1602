@@ -1296,26 +1296,27 @@ bool Fleet::start_next_run(Ship& ship) {
     return true;
 }
 
-bool Fleet::finds_way(const Ship& ship, const Target& target) const {
-    const auto aim = target_point(ship, target);
-    if (!aim) {
-        return false;
-    }
+std::optional<std::pair<std::int32_t, std::int32_t>> Fleet::nearest_by_course(
+    const Ship& ship, std::vector<std::pair<std::int32_t, std::int32_t>> waters) const {
     SeaPlan r;
-    r.start_x = ship.x;
-    r.start_y = ship.y;
+    r.start_x = r.aim_x = ship.x;
+    r.start_y = r.aim_y = ship.y;
     r.radius = kPlanRadius;
-    r.aim_x = aim->first;
-    r.aim_y = aim->second;
-    // For open water only the exact tile counts. A leg to the window edge never reaches it.
-    if (target.kind == Target::Kind::Position && m_sea.sailable(r.aim_x, r.aim_y) &&
-        (std::abs(r.aim_x - r.start_x) > r.radius || std::abs(r.aim_y - r.start_y) > r.radius)) {
-        return false;
+    // A leg to the window edge never reaches a water beyond it.
+    std::erase_if(waters, [&](const std::pair<std::int32_t, std::int32_t>& t) {
+        return !m_sea.sailable(t.first, t.second) || std::abs(t.first - r.start_x) > r.radius ||
+               std::abs(t.second - r.start_y) > r.radius;
+    });
+    if (waters.empty()) {
+        return std::nullopt;
     }
-    r.guided = true;
-    r.goal = goal_of(*m_world, *m_buildings, m_sea, target);
+    std::ranges::sort(waters);
+    r.goal = [&](std::int32_t x, std::int32_t y) { return std::ranges::binary_search(waters, std::pair{x, y}); };
     const SeaCourse course = m_probe.plan(m_sea, r);
-    return !course.path.empty() && course.reached_goal;  // a ship already there is not sent
+    if (course.path.empty() || !course.reached_goal) {  // a ship already there is not sent
+        return std::nullopt;
+    }
+    return std::pair{course.end_x, course.end_y};
 }
 
 Fleet::Planned Fleet::plan(Ship& ship, std::int32_t radius) {

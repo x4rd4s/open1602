@@ -4713,12 +4713,16 @@ TEST_CASE("ai: a computer finds no way for its ship to water cut off from the se
     sim::Simulation s(g.world, g.buildings, g.figures);
     const sim::Ship& ship = g.world.ships().front();
     const sim::WorldIsland& isl = g.world.islands().back();
+    const auto tile_of = [](const sim::Target& t) {
+        return std::pair{static_cast<std::int32_t>(t.x), static_cast<std::int32_t>(t.y)};
+    };
     const auto lake = sim::Target::position(isl.x + 28, isl.y + 25);
     REQUIRE(s.fleet().sea().sailable(static_cast<std::int32_t>(lake.x), static_cast<std::int32_t>(lake.y)));
-    CHECK(!s.fleet().finds_way(ship, lake));
+    CHECK((!s.fleet().nearest_by_course(ship, {tile_of(lake)})));
     const auto sea = sim::Target::position(isl.x + 48, isl.y + 25);
     REQUIRE(s.fleet().sea().sailable(static_cast<std::int32_t>(sea.x), static_cast<std::int32_t>(sea.y)));
-    CHECK(s.fleet().finds_way(ship, sea));
+    CHECK((s.fleet().nearest_by_course(ship, {tile_of(sea)}) == tile_of(sea)));
+    CHECK((s.fleet().nearest_by_course(ship, {tile_of(lake), tile_of(sea)}) == tile_of(sea)));
 }
 
 TEST_CASE("ai: an improved computer keeps units in a castle whose way out is cut off from the Kontor") {
