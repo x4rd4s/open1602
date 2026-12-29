@@ -13,6 +13,7 @@
 #include <unordered_set>
 
 #include "o1602/assets/building_looks.hpp"
+#include "o1602/render/day_light.hpp"
 #include "o1602/render/seasons.hpp"
 #include "o1602/render/world_renderer.hpp"
 #include "o1602/sim/parallel.hpp"
@@ -318,6 +319,10 @@ std::vector<std::uint16_t> shrink_windows(const std::vector<std::uint16_t>& ids,
     return out;
 }
 
+/// The light of a lit pane on the map.
+constexpr std::array<std::uint8_t, 3> kPaneLight{255, 206, 122};
+/// Glass with less blue than this is dark: it adds next to nothing to the light.
+constexpr std::uint8_t kBlueGlass = 40;
 /// Pixels of the soft glow on the wall around a lit pane, in the largest pictures.
 constexpr std::uint32_t kHalo = 6;
 /// Opacity of the glow right beside a pane; it fades with the square of the distance.
@@ -583,6 +588,29 @@ WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& 
                         id != 0 ? static_cast<std::uint16_t>(std::min(id + 1, 0xFFFF)) : (rgba[p * 4 + 3] != 0 ? 1 : 0);
                 }
             }
+            // Only in blue glass: dark glass adds next to nothing, and painted lit panes are to shine.
+            const assets::Rgba night = day_light(kDayLengthMs * 78 / 100);
+            for (std::size_t c = 0; c < box.cells.size(); ++c) {
+                const std::size_t p = (box.y + c / box.width) * std::size_t{w} + box.x + c % box.width;
+                const std::uint8_t* glass = &rgba[p * 4];
+                if (box.cells[c] < 2 || box.cells[c] == box.glow || box.painted || glass[2] <= glass[0] ||
+                    glass[2] < kBlueGlass) {
+                    continue;
+                }
+                if (box.light.empty()) {
+                    box.light.resize(box.cells.size() * 3);
+                    for (std::size_t k = 0; k < box.light.size(); ++k) {
+                        box.light[k] = kPaneLight[k % 3];
+                    }
+                }
+                const std::array<std::uint32_t, 3> shown{glass[0] * std::uint32_t{night.r} / 255,
+                                                         glass[1] * std::uint32_t{night.g} / 255,
+                                                         glass[2] * std::uint32_t{night.b} / 255};
+                for (std::size_t k = 0; k < 3; ++k) {
+                    box.light[c * 3 + k] =
+                        static_cast<std::uint8_t>(kPaneLight[k] - std::min<std::uint32_t>(kPaneLight[k], shown[k]));
+                }
+            }
             found[idx].box = std::move(box);
         }
     };
@@ -659,9 +687,8 @@ bool WindowLightSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba)
                 row_lit[y] = 1;
                 any_lit = true;
                 std::uint8_t* out = &rgba[(row + x) * 4];
-                out[0] = 255;
-                out[1] = 206;
-                out[2] = 122;
+                const std::uint8_t* light = box.light.empty() ? kPaneLight.data() : &box.light[(row + x) * 3];
+                std::copy_n(light, 3, out);
                 out[3] = 255;
             }
         }

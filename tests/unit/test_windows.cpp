@@ -786,6 +786,24 @@ TEST_CASE("windows: the dark glass sprites take no blue for glass") {
     const auto table = lights.table(0);
     CHECK(table.size() == 1);
     CHECK(table.count(1) == 1);
+    // The light is added to the night's map: on the blue glass (34, 126, 176) it comes out as warm
+    // as on dark glass, not white.
+    bool any_lit = false;
+    std::vector<std::uint8_t> rgba;
+    for (std::uint32_t v = 0; v < render::kWindowVariants; ++v) {
+        REQUIRE(lights.pixels(v, rgba));
+        std::uint32_t w = 0;
+        std::uint32_t h = 0;
+        lights.size(v, w, h);
+        const std::uint8_t* p = pixel(rgba, w, 3, 3);
+        if (p[3] == 255) {
+            any_lit = true;
+            CHECK(p[0] + 34 * 115 / 255 == 255);
+            CHECK(p[1] + 126 * 130 / 255 == 206);
+            CHECK(p[2] == 0);  // the glass alone shows more blue than the light has
+        }
+    }
+    CHECK(any_lit);
 }
 
 TEST_CASE("windows: a building with few windows lights a larger share of them, the same and more") {
