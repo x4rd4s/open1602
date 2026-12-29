@@ -382,7 +382,8 @@ EditorModel MapViewer::editor_model() const {
             // so a piece is worth what the first piece of that picture is.
             if (b->kind == assets::kind::kGround) {
                 const assets::BuildingType* laid = m_buildings.by_sprite(b->gfx);
-                const std::uint32_t edge = (laid != nullptr ? laid : b)->edge_growth;
+                const std::uint32_t edge =
+                    m_state->world.fertile_fields() ? 128 : (laid != nullptr ? laid : b)->edge_growth;
                 m.terrain_name =
                     ui::tr("editor.terrain.fertility", {m.terrain_name, std::to_string((edge * 100U + 64U) / 128U)});
             }

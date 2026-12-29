@@ -124,7 +124,7 @@ void ground_marks(const sim::World& world, const assets::BuildingTable& building
                 continue;
             }
             out.push_back(render::TileMark{island, static_cast<std::uint16_t>(x), static_cast<std::uint16_t>(y),
-                                           ground_tint(g->edge_growth)});
+                                           ground_tint(world.fertile_fields() ? 128 : g->edge_growth)});
         }
     }
 }

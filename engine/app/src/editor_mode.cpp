@@ -957,6 +957,11 @@ void MapViewer::apply_editor() {
     editor_keep_recovery();
     editor_look_at_disk();
     m_editor_hover.reset();
+    // Fields go where the game would have them. Every frame: the page "Rules", undo and the dice
+    // preview change the settings or the whole world. A savegame keeps the settings it was started with.
+    const std::optional<sim::Rules>& saved = m_state->world.saved_rules();
+    const sim::Rules rules = m_editor->slot && saved ? *saved : editor_game_rules();
+    m_state->world.set_fertile_fields(rules.fertile_fields);
     m_hud->set_editor_model(editor_model());
     m_hud->set_editor_chrome(editor_chrome());
 }
