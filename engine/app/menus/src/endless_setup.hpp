@@ -80,6 +80,7 @@ enum class SetupItem : std::uint8_t {
     BalanceBread,     ///< Rules::revised_bread
     BalanceHunting,   ///< Rules::wider_hunting
     BalanceShips,     ///< Rules::large_ship_holds
+    BalanceTroops,    ///< Rules::warship_troops
     CitiesPerIsland,  ///< Rules::cities_per_island
     Kontors,          ///< Rules::more_kontors, off in both presets of the page (a choice, no change of Open1602's)
     TowerFire,        ///< Rules::fire_over_at_towers, as Kontors a choice, off in both presets

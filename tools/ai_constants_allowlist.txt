@@ -200,3 +200,7 @@ kWarShipHolds | engine/sim/src/ai/ai_types.hpp | derived from: the holds of the 
 8 | engine/sim/src/ai/ai_logistics.cpp | derived from: the 8 tiles around the home Kontor soldiers_near looks in (as in attack_ok)
 8 | engine/sim/src/ai/ai_missions.cpp | derived from: the 8 tiles around the home Kontor soldiers_near looks in (as in attack_ok)
 5 | engine/sim/src/ai/ai_military.cpp | derived from: ShipNote::mission 5, an attack's ship taking troops on board at home (missions(), case 5), during which guard() leaves the soldiers at the port
+units_per_hold | data/balance/warship_troops.toml | derived from: not a computer players' value, the units a warship's hold takes in the game setting "Troops on warships" (Rules::warship_troops, issue 1210), for every player
+2 | data/balance/warship_troops.toml | derived from: units_per_hold, two units of one type as asked for in issue 1210
+2 | engine/sim/include/o1602/sim/balance.hpp | derived from: the upper limit of units_per_hold, as CargoSlot keeps two units
+13 | engine/sim/include/o1602/sim/balance.hpp | derived from: the size of kFigureFields, one entry more

@@ -218,9 +218,9 @@ assets::GadgetLayout with_route_row(assets::GadgetLayout route, const std::optio
 class ShipPanel final : public SelectionPanel {
 public:
     explicit ShipPanel(ShipLayouts l)
-        : m_ship(with_owner_heading(std::move(l.ship), kHeading), 1.0),
-          m_transfer(std::move(l.transfer), 1.0),
-          m_trade(std::move(l.trade), 1.0),
+        : m_ship(with_hold_counts(with_owner_heading(std::move(l.ship), kHeading), kHoldIcon), 1.0),
+          m_transfer(with_hold_counts(std::move(l.transfer), 45051), 1.0),
+          m_trade(with_hold_counts(std::move(l.trade), 33051), 1.0),
           m_route(with_route_row(std::move(l.route), l.musik), 1.0),
           m_pirat(std::move(l.pirat), 1.0),
           m_piratord(with_pirate_arrows(std::move(l.piratord), m_transfer.layout()), 1.0),
@@ -917,14 +917,15 @@ private:
             const bool filled = hold && ship.cargo[h].ware != 0 && ship.cargo[h].amount != 0;
             p.set_visible(bar + k, filled);
             if (!hold) {
+                p.set_visible(icon + k + kHoldCount, false);
                 continue;
             }
             const sim::CargoSlot& slot = ship.cargo[h];
+            const std::int32_t fill = show_units(p, icon, k, slot, filled, sim::hold_capacity(ship));
             p.set_graphic(icon + k, filled ? ui::ware_sprite(m_gfx_ware, c.world().goods(), slot.ware) : m_gfx_empty,
                           0);
             if (filled) {
-                p.set_slider(bar + k, 1, static_cast<std::int32_t>(std::min(slot.amount, sim::hold_capacity(ship))),
-                             static_cast<std::int32_t>(sim::hold_capacity(ship)));
+                p.set_slider(bar + k, 1, fill, static_cast<std::int32_t>(sim::hold_capacity(ship)));
             }
         }
     }

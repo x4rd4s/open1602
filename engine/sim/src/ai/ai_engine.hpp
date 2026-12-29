@@ -1537,7 +1537,11 @@ private:
     [[nodiscard]] std::uint32_t soldiers_aboard(const Ship& s) const;
     /// Improved computers: a ship without a mission and with soldiers aboard takes them home.
     void troops_home(AiPlayer& p, ShipNote& n);
-    [[nodiscard]] std::uint32_t free_holds(const Ship& s) const;
+    /// The units that still fit aboard (sim::free_berths).
+    [[nodiscard]] std::uint32_t free_berths(const Ship& s) const;
+    /// sim::fit_aboard.
+    [[nodiscard]] std::vector<std::uint32_t> fitting(const Ship& s, std::vector<std::uint32_t> soldiers,
+                                                     std::size_t max) const;
     /// The castles standing in city `c` of its owner.
     [[nodiscard]] std::vector<const CostBuilding*> castles_in(const City& c) const;
     /// Whether city `c` holds the weapons of one unit of `family`.

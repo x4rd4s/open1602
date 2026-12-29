@@ -243,7 +243,7 @@ TEST_CASE("endless setup: the values reach the rules and the world") {
     CHECK(!s.rules.large_ship_holds);
     CHECK(s.rules.revised_bread);
     CHECK(s.rules.wider_hunting);
-    CHECK(app::balance_summary(s.rules) == ui::tr("setup.balance.some", {"3", "4"}));
+    CHECK(app::balance_summary(s.rules) == ui::tr("setup.balance.some", {"4", "5"}));
     CHECK(app::write_setup(s).find("endless.large_ship_holds = original\n") != std::string::npos);
     app::read_setup(read, app::write_setup(s));
     CHECK(!read.rules.large_ship_holds);
@@ -270,6 +270,12 @@ TEST_CASE("endless setup: the values reach the rules and the world") {
     CHECK(read.rules.cities_per_island == 12);
     app::choose(s, SetupItem::CitiesPerIsland, 0);
     CHECK(s.rules.cities_per_island == 7);
+    CHECK(value_of(s, SetupItem::BalanceTroops) == ui::tr("setup.balance.troops.pairs"));
+    app::choose(s, SetupItem::BalanceTroops, 0);
+    CHECK(!s.rules.warship_troops);
+    CHECK(app::write_setup(s).find("endless.warship_troops = original\n") != std::string::npos);
+    app::read_setup(read, app::write_setup(s));
+    CHECK(!read.rules.warship_troops);
     CHECK(app::balance_summary(s.rules) == ui::tr("setup.balance.original"));
     s.rules = app::open1602_balance(s.rules);
     CHECK(s.rules.revised_bread);
@@ -350,7 +356,7 @@ TEST_CASE("endless setup: the values reach the rules and the world") {
     CHECK(app::balance_summary(kontors) == ui::tr("setup.balance.all"));
     kontors = app::original_balance(s.rules);
     kontors.more_kontors = true;
-    CHECK(app::balance_summary(kontors) == ui::tr("setup.balance.some", {"1", "5"}));
+    CHECK(app::balance_summary(kontors) == ui::tr("setup.balance.some", {"1", "6"}));
     CHECK(!EndlessSetup::original().rules.more_kontors);
     CHECK(!EndlessSetup::defaults().rules.more_kontors);
     app::choose(s, SetupItem::Kontors, 0);
@@ -1543,7 +1549,7 @@ TEST_CASE("game setup: the page of the balance changes, each on its own") {
             CHECK(lowest < hint_y);
 
             CHECK(menu.back());
-            const std::string some = ui::tr("setup.balance.open", {ui::tr("setup.balance.some", {"2", "4"})});
+            const std::string some = ui::tr("setup.balance.open", {ui::tr("setup.balance.some", {"3", "5"})});
             CHECK(find_text(menu, some).has_value());
             (void)click(menu, some);
             REQUIRE(menu.balance_page());

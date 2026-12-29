@@ -70,7 +70,7 @@ void Engine::note_war_party(AiPlayer& p, const City& t, const Convoy& cv) {
     }
     std::size_t holds = 0;
     for (const Ship* s : landing_ships(p)) {
-        holds += free_holds(*s) + soldiers_aboard(*s);
+        holds += free_berths(*s) + soldiers_aboard(*s);
     }
     // And the ships it may order for the war (war_ships_wanted).
     holds += kWarShipHolds * static_cast<std::size_t>(war_ships_most());
@@ -151,15 +151,8 @@ bool Engine::attack_ok(AiPlayer& p, const City& t, std::size_t& convoy) {
                 std::optional<Ship> loaded;
                 if (!landing.empty()) {
                     loaded = *landing.front();
-                    std::size_t slot = 0;
-                    for (const Soldier* u : soldiers_near(p.player, *home, 8, free_holds(*landing.front()))) {
-                        while (slot < loaded->cargo.size() && loaded->cargo[slot].ware != 0) {
-                            ++slot;
-                        }
-                        if (slot < loaded->cargo.size()) {
-                            loaded->cargo[slot].ware = unit_ware(u->figure);
-                            loaded->cargo[slot].amount = 1;
-                        }
+                    for (const Soldier* u : soldiers_near(p.player, *home, 8, free_berths(*landing.front()))) {
+                        stow_unit(*loaded, u->figure, 1, *m_sim.m_figures);
                     }
                     for (Ship*& o : shellers) {
                         if (o == landing.front()) {
@@ -373,10 +366,10 @@ void Engine::start_attack(AiPlayer& p, const City& t, std::size_t convoy, Ship* 
     // Open1602: a ship alone sails on only with more than kFewSoldiers aboard (missions(), case 5),
     // so one that takes no more never attacks alone: it boarded three, called it off and was taken
     // again seconds later, 14 times in a row for one ship (probe p6). It goes in a convoy only.
-    if (!staging && rivals() && convoy <= 1 && free_holds(*ship) + soldiers_aboard(*ship) <= kFewSoldiers) {
+    if (!staging && rivals() && convoy <= 1 && free_berths(*ship) + soldiers_aboard(*ship) <= kFewSoldiers) {
         Ship* bigger = nullptr;
         for (Ship* o : landing_ships(p)) {
-            if (bigger == nullptr && free_holds(*o) + soldiers_aboard(*o) > kFewSoldiers) {
+            if (bigger == nullptr && free_berths(*o) + soldiers_aboard(*o) > kFewSoldiers) {
                 bigger = o;
             }
         }
@@ -434,7 +427,7 @@ void Engine::start_attack(AiPlayer& p, const City& t, std::size_t convoy, Ship* 
         const auto key = staging ? (std::uint32_t{t.owner} << 24) | city_param(t) : city_param(t);
         ship_send(p, *o, ref, staging ? kMissionStage : 5, key);
         note(p, o->id).counter = 80;
-        holds += free_holds(*o);
+        holds += free_berths(*o);
     }
     if (rivals() && home->warehouse_x && home->warehouse_y) {
         const WorldIsland& isl = island_of(home->island);

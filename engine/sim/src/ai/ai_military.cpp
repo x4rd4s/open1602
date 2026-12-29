@@ -90,7 +90,7 @@ const Engine::Census* Engine::census() const {
         }
         for (const CargoSlot& slot : s.cargo) {
             if (is_soldier_ware(slot.ware)) {
-                ++c.aboard[s.owner][family_index(m_sim.m_figures, unit_of_ware(slot.ware))];
+                c.aboard[s.owner][family_index(m_sim.m_figures, unit_of_ware(slot.ware))] += units_in(slot);
             }
         }
         if (!s.sinking) {
@@ -156,7 +156,7 @@ std::array<std::uint32_t, 4> Engine::army_counts(PlayerId owner) const {
         }
         for (const CargoSlot& c : s.cargo) {
             if (is_soldier_ware(c.ware)) {
-                ++n[family_index(m_sim.m_figures, unit_of_ware(c.ware))];
+                n[family_index(m_sim.m_figures, unit_of_ware(c.ware))] += units_in(c);
             }
         }
     }
@@ -559,17 +559,17 @@ std::vector<Soldier*> Engine::soldiers_near(PlayerId owner, const City& c, std::
 std::uint32_t Engine::soldiers_aboard(const Ship& s) const {
     std::uint32_t n = 0;
     for (const CargoSlot& c : s.cargo) {
-        n += is_soldier_ware(c.ware) ? 1U : 0U;
+        n += units_in(c);
     }
     return n;
 }
 
-std::uint32_t Engine::free_holds(const Ship& s) const {
-    std::uint32_t n = 0;
-    for (const CargoSlot& c : std::span<const CargoSlot>(s.cargo.data(), usable_holds(s, *m_sim.m_figures))) {
-        n += c.ware == 0 ? 1U : 0U;
-    }
-    return n;
+std::uint32_t Engine::free_berths(const Ship& s) const {
+    return static_cast<std::uint32_t>(sim::free_berths(s, *m_sim.m_figures));
+}
+
+std::vector<std::uint32_t> Engine::fitting(const Ship& s, std::vector<std::uint32_t> soldiers, std::size_t max) const {
+    return fit_aboard(m_world, s, std::move(soldiers), max, *m_sim.m_figures);
 }
 
 // ---------------------------------------------------------------------------------------------

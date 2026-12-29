@@ -437,9 +437,11 @@ TEST_CASE("ai landing: an improved computer has a warship shell the tower over t
     const std::vector<std::pair<std::int32_t, std::int32_t>> on_beach = {{2, 5}, {2, 22}};
     const auto play = [](bool warship, const char* tower_hit, std::uint32_t& towers_at_landing, bool& warship_whole,
                          const std::vector<std::pair<std::int32_t, std::int32_t>>& spots, std::int32_t party = 6,
-                         std::uint32_t* landed = nullptr, bool slow = false, std::uint32_t aboard = 0) {
+                         std::uint32_t* landed = nullptr, bool slow = false, std::uint32_t aboard = 0,
+                         std::uint8_t units_per_hold = 1) {
         Coast a;
         a.figures = make_figures(true, tower_hit, slow);
+        a.figures.get(kShipFigure)->ship.units_per_hold = units_per_hold;
         a.build(kKontor, 28, 14, kComputer, 0);
         a.build(kMarket, 18, 14, kComputer, 0);
         a.build(kKontor, 0, 14, kHuman, 1);
@@ -542,6 +544,9 @@ TEST_CASE("ai landing: an improved computer has a warship shell the tower over t
     // no party too small alone, and the convoy turns home.
     CHECK(!play(true, "3.0", towers, whole, {{10, 10}}, 12, &landed, true));
     CHECK(landed == 0);
+    // With two soldiers to a hold (Rules::warship_troops) the first ship takes all eight alone.
+    CHECK(play(true, "3.0", towers, whole, {{10, 10}}, 12, &landed, true, 0, 2));
+    CHECK(landed == 8);
     // Four soldiers still aboard the first ship and eight at home, too few alone: the convoy counts
     // both (trace trS: soldiers aboard were left out of the party).
     CHECK(play(true, "3.0", towers, whole, {{10, 10}}, 8, &landed, false, 4));

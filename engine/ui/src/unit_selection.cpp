@@ -89,17 +89,11 @@ void push_soldier_orders(std::vector<sim::Command>& out, sim::SoldierOrder all) 
 /// How far from the ship clicked on others take the soldiers it has no room for, in tiles.
 constexpr std::int32_t kNearShip = 10;
 
-/// `ships` with the free holds left for further soldiers, soldiers on their way aboard counted.
-struct Berth {
-    std::uint32_t ship = 0;
-    std::size_t free = 0;
-};
-
-/// The ship clicked on and the own ships lying near it, the nearest first, with their free holds
-/// less the soldiers already on their way aboard who are not in `going`.
-std::vector<Berth> berths_near(const sim::World& world, const assets::FigureTable& figures, const sim::Ship& clicked,
-                               const std::unordered_set<std::uint32_t>& going) {
-    std::vector<std::pair<std::int32_t, Berth>> found;
+/// The ship clicked on and the own ships lying near it, the nearest first, with the soldiers
+/// already on their way who are not in `going` aboard.
+std::vector<sim::Ship> berths_near(const sim::World& world, const assets::FigureTable& figures,
+                                   const sim::Ship& clicked, const std::unordered_set<std::uint32_t>& going) {
+    std::vector<std::pair<std::int32_t, sim::Ship>> found;
     for (const sim::Ship& s : world.ships()) {
         const std::int32_t d =
             std::max(std::abs(static_cast<std::int32_t>(s.x) - static_cast<std::int32_t>(clicked.x)),
@@ -108,21 +102,18 @@ std::vector<Berth> berths_near(const sim::World& world, const assets::FigureTabl
             (s.id != clicked.id && (d > kNearShip || !s.target.empty()))) {
             continue;
         }
-        std::size_t free = 0;
-        for (std::size_t h = 0; h < sim::usable_holds(s, figures); ++h) {
-            free += s.cargo[h].ware == 0 ? 1U : 0U;
-        }
+        sim::Ship loaded = s;
         for (const sim::Soldier& u : world.soldiers()) {
-            if (free != 0 && u.target == sim::Target::other_ship(s.id) && !u.away() && !going.contains(u.id)) {
-                --free;
+            if (u.target == sim::Target::other_ship(s.id) && !u.away() && !going.contains(u.id)) {
+                sim::stow_unit(loaded, u.figure, 1, figures);
             }
         }
-        found.emplace_back(s.id == clicked.id ? -1 : d, Berth{s.id, free});
+        found.emplace_back(s.id == clicked.id ? -1 : d, std::move(loaded));
     }
-    std::ranges::stable_sort(found, {}, &std::pair<std::int32_t, Berth>::first);
-    std::vector<Berth> out;
-    for (const auto& [d, b] : found) {
-        out.push_back(b);
+    std::ranges::stable_sort(found, {}, &std::pair<std::int32_t, sim::Ship>::first);
+    std::vector<sim::Ship> out;
+    for (auto& [d, b] : found) {
+        out.push_back(std::move(b));
     }
     return out;
 }
@@ -720,28 +711,26 @@ std::vector<sim::Command> UnitSelection::target_orders(const sim::World& world, 
     }
     const sim::Ship* ship = target.kind == sim::Target::Kind::Ship ? world.ship(target.ship) : nullptr;
     if (ship != nullptr && ship->owner == local && !ship->cart() && !soldiers.soldiers.empty()) {
-        // Open1602: a hold takes one unit; those the ship has no hold for board the ships beside it.
+        // Open1602: those the ship has no room for board the ships beside it.
         // Any left over go to the ship clicked on, as before.
-        const std::vector<std::uint32_t> all = std::exchange(soldiers.soldiers, {});
-        std::size_t next = 0;
+        std::vector<std::uint32_t> left = std::exchange(soldiers.soldiers, {});
         std::vector<sim::SoldierOrder> others;
-        for (const Berth& b : berths_near(world, figures, *ship, {all.begin(), all.end()})) {
-            const std::size_t n = std::min(b.free, all.size() - next);
-            const auto first = all.begin() + static_cast<std::ptrdiff_t>(next);
-            next += n;
-            if (n == 0) {
+        for (const sim::Ship& b : berths_near(world, figures, *ship, {left.begin(), left.end()})) {
+            std::vector<std::uint32_t> fit = sim::fit_aboard(world, b, left, left.size(), figures);
+            if (fit.empty()) {
                 continue;
             }
-            sim::SoldierOrder part = soldiers;
-            part.target = sim::Target::other_ship(b.ship);
-            part.soldiers.assign(first, first + static_cast<std::ptrdiff_t>(n));
-            if (b.ship == ship->id) {
-                soldiers.soldiers = std::move(part.soldiers);
+            std::erase_if(left, [&](std::uint32_t id) { return std::ranges::find(fit, id) != fit.end(); });
+            if (b.id == ship->id) {
+                soldiers.soldiers = std::move(fit);
             } else {
+                sim::SoldierOrder part = soldiers;
+                part.target = sim::Target::other_ship(b.id);
+                part.soldiers = std::move(fit);
                 others.push_back(std::move(part));
             }
         }
-        soldiers.soldiers.insert(soldiers.soldiers.end(), all.begin() + static_cast<std::ptrdiff_t>(next), all.end());
+        soldiers.soldiers.insert(soldiers.soldiers.end(), left.begin(), left.end());
         for (sim::SoldierOrder& o : others) {
             push_soldier_orders(out, std::move(o));
         }
@@ -769,10 +758,9 @@ UnitSelection::Berths UnitSelection::berths(const sim::World& world, const asset
     for (const UnitRef& r : m_units) {
         const sim::Ship* s = r.kind == UnitRef::Kind::Ship && valid(world, r) ? world.ship(r.id) : nullptr;
         for (std::size_t h = 0; s != nullptr && h < sim::usable_holds(*s, figures); ++h) {
-            const std::uint8_t ware = s->cargo[h].ware;
-            const bool soldier = sim::is_soldier_ware(ware);
-            b.soldiers += soldier ? 1U : 0U;
-            b.all += soldier || ware == 0 ? 1U : 0U;
+            const std::size_t units = sim::units_in(s->cargo[h]);
+            b.soldiers += units;
+            b.all += units != 0 || s->cargo[h].ware == 0 ? std::max(units, sim::units_per_hold(*s, figures)) : 0;
         }
     }
     return b;

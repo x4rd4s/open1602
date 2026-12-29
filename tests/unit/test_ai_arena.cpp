@@ -702,7 +702,7 @@ TEST_CASE("ai arena: an hour of two computers develops the same on every platfor
             // Improved computers build again the houses and markets they lost, and a market for houses left without
             // one. The fingerprint holds the goods statistics of the running quarter of an hour only.
             test::check_golden(aggressors ? "arena after an hour" : "arena after an hour, three characters",
-                               s.state_hash(), aggressors ? 0xf46e3fb8d49d5ceeULL : 0xbbb7afdd1a766280ULL);
+                               s.state_hash(), aggressors ? 0x65df9406007f53ccULL : 0x9098d59186fc23f8ULL);
         }
     }
 }
@@ -1111,7 +1111,7 @@ TEST_CASE("ai arena: the aggressor's setting changes nothing in a classic game, 
         hashes[aggressors ? 1 : 0] = s.state_hash();
     }
     CHECK(hashes[0] == hashes[1]);
-    test::check_golden("classic arena after a minute", hashes[1], 0x9e0ae3ebd1d61900ULL);
+    test::check_golden("classic arena after a minute", hashes[1], 0x4403c4f195955fcbULL);
     // A new game of improved computers deals the aggressor, also from the original's preset with
     // improved computers chosen; the original's computers never.
     sim::Rules preset = sim::Rules::original();

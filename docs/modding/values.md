@@ -136,6 +136,7 @@ figure is.
 | `material` | `Rohmenge` | 0–255 | tons of material a shipyard builds the ship from; of weapons a castle needs for the unit |
 | `holds` | `Maxware` | 1–8 | cargo holds of 50 t a ship has; ships already at sea keep theirs, or get more |
 | `load_slowdown` | – | 0–100 | how much a full load slows a ship, in percent of the original's: 100 (default) halves its speed when full, 0 leaves it as fast as empty |
+| `units_per_hold` | – | 1–2 | how many land units of one type a hold of the ship takes: 1 (default), or 2 as a warship with the game setting "Troops on warships" |
 
 ## In the game
 

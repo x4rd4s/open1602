@@ -1145,10 +1145,19 @@ private:
             }
             // Cargo: eight holds of the producer id, the amount (whole tons for the original) and the
             // average price paid.
+            // The original's hold has one unit: a second one takes an empty hold, if there is one.
+            std::vector<CargoSlot> cargo = s.cargo;
+            cargo.resize(std::max<std::size_t>(cargo.size(), 8));
+            for (const CargoSlot& pair : s.cargo) {
+                const auto empty = std::ranges::find(cargo, std::uint8_t{0}, &CargoSlot::ware);
+                if (pair.second != 0 && empty != cargo.end()) {
+                    *empty = CargoSlot{pair.ware, pair.second, 0, pair.unit};
+                }
+            }
             for (std::size_t c = 0; c < 8; ++c) {
                 const std::size_t o = 0x174 + 8 * c;
-                if (c < s.cargo.size() && s.cargo[c].ware != 0) {
-                    const std::uint8_t w = s.cargo[c].ware;
+                if (c < cargo.size() && cargo[c].ware != 0) {
+                    const std::uint8_t w = cargo[c].ware;
                     // A unit by its own code, in the colour variant of the owner's banner.
                     const std::uint16_t id =
                         is_soldier_ware(w) ? static_cast<std::uint16_t>(
@@ -1156,11 +1165,11 @@ private:
                                                  ware::kSoldierCargoCode)
                                            : producer_id(w);
                     if (get16(r, o) == 0 || m_buildings.by_id(get16(r, o) + kIdOffset) == nullptr ||
-                        m_buildings.by_id(get16(r, o) + kIdOffset)->ware != s.cargo[c].ware) {
+                        m_buildings.by_id(get16(r, o) + kIdOffset)->ware != cargo[c].ware) {
                         put16(r, o, id);
                     }
-                    put16(r, o + 2, (get16(r, o + 2) & 0xC000U) | std::min<std::uint32_t>(s.cargo[c].amount, 0x3FFF));
-                    put32(r, o + 4, (get32(r, o + 4) & ~0x3FFU) | (s.cargo[c].price & 0x3FFU));
+                    put16(r, o + 2, (get16(r, o + 2) & 0xC000U) | std::min<std::uint32_t>(cargo[c].amount, 0x3FFF));
+                    put32(r, o + 4, (get32(r, o + 4) & ~0x3FFU) | (cargo[c].price & 0x3FFU));
                 } else if (get16(r, o) != 0) {
                     // An emptied hold: no ware, no amount, no price (else the price of the record
                     // the game was loaded from would stay).

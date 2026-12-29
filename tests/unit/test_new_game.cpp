@@ -730,7 +730,7 @@ TEST_CASE("new game: an own world with six players: the plan's size and starts, 
     // military's state version 4 (the unit that goes first); up to 16 cities on an island by default (only the rules'
     // bytes); improved computers that see only what their ships saw; the aggressor among the characters dealt; the
     // planned islands north or south by the equator, with little overlap.
-    test::check_golden("six players after 60 s", a.state_hash(), 0xb4ec77338d4abdc1ULL);
+    test::check_golden("six players after 60 s", a.state_hash(), 0xb319d2c0e1bba895ULL);
 }
 
 TEST_CASE("new game: every start of a large own world has an island near it for each crop") {

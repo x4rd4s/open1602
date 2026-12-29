@@ -120,6 +120,8 @@ struct FigureType {
         /// Open1602: how much a full load slows the ship, in percent of the original's slowdown
         /// (figures.toml `load_slowdown`).
         std::uint8_t load_slowdown = 100;
+        /// Open1602: how many units of one type a hold takes, 1 or 2 (figures.toml `units_per_hold`).
+        std::uint8_t units_per_hold = 1;
     };
     ShipData ship;
     /// Fighting values of soldiers, towers and ships.

@@ -484,7 +484,7 @@ void Engine::fetch_stranded(AiPlayer& a, std::uint16_t island, const std::vector
         const auto on = std::ranges::find(a.ships, o->id, &ShipNote::id);
         if (on == a.ships.end() || on->mission != 0 || on->supply || o->id == a.settle.ship ||
             o->id == a.settle.plan_ship || o->held || o->repairing || o->sinking || !healthy(*o) ||
-            soldiers_aboard(*o) != 0 || free_holds(*o) == 0 ||
+            soldiers_aboard(*o) != 0 || free_berths(*o) == 0 ||
             (rivals() && !sails_safe(a, *o, {first->cell_x() / 2, first->cell_y() / 2}))) {
             continue;
         }
@@ -516,22 +516,20 @@ void Engine::fetch_aboard(AiPlayer& p, Ship& s, ShipNote& n) {
     order.player = p.player;
     order.target = Target::other_ship(s.id);
     bool walking = false;
-    std::uint32_t room = free_holds(s);
+    Ship full = s;                                 // with those on their way
     for (const Soldier& u : m_world.soldiers()) {  // ai-view: eigen: its own soldiers
         if (u.owner != p.player || u.island != island || u.away()) {
             continue;
         }
         if (u.target.kind == Target::Kind::Ship && u.target.ship == s.id) {
             walking = true;
-            room = room != 0 ? room - 1 : 0;
+            stow_unit(full, u.figure, 1, *m_sim.m_figures);
         } else if ((u.target.empty() || u.target.kind == Target::Kind::Position ||
                     u.target.kind == Target::Kind::Spot)) {
             order.soldiers.push_back(u.id);
         }
     }
-    if (order.soldiers.size() > room) {
-        order.soldiers.resize(room);
-    }
+    order.soldiers = fitting(full, std::move(order.soldiers), free_berths(full));
     if (!order.soldiers.empty() && n.counter != 0) {
         execute(order);
         --n.counter;

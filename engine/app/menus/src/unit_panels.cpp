@@ -104,7 +104,7 @@ const sim::Soldier* the_soldier(const PanelContext& c) {
 /// SKSHIP: cannons, health, stop, patrol, white flag, goods overboard, holds.
 class ShipUnitPanel final : public SimplePanel {
 public:
-    explicit ShipUnitPanel(assets::GadgetLayout layout) : SimplePanel(std::move(layout)) {
+    explicit ShipUnitPanel(assets::GadgetLayout layout) : SimplePanel(with_hold_counts(std::move(layout), kHoldIcon)) {
         m_gfx_ware = m_panel.layout().constant("GFXWARE").value_or(192);
         m_gfx_empty = m_panel.layout().constant("GFXWARELEER").value_or(188) + kEmptyHold;
     }
@@ -147,16 +147,16 @@ public:
             m_panel.set_visible(kHoldButton + k, hold);
             const bool filled = hold && ship->cargo[h].ware != 0 && ship->cargo[h].amount != 0;
             m_panel.set_visible(kHoldBar + k, filled);
+            const std::int32_t fill = h < ship->cargo.size() ? show_units(m_panel, kHoldIcon, k, ship->cargo[h], filled,
+                                                                          sim::hold_capacity(*ship))
+                                                             : 0;
             if (hold) {
                 m_panel.set_graphic(
                     kHoldIcon + k,
                     filled ? ui::ware_sprite(m_gfx_ware, c.world().goods(), ship->cargo[h].ware) : m_gfx_empty, 0);
             }
             if (filled) {
-                m_panel.set_slider(
-                    kHoldBar + k, 1,
-                    static_cast<std::int32_t>(std::min(ship->cargo[h].amount, sim::hold_capacity(*ship))),
-                    static_cast<std::int32_t>(sim::hold_capacity(*ship)));
+                m_panel.set_slider(kHoldBar + k, 1, fill, static_cast<std::int32_t>(sim::hold_capacity(*ship)));
             }
         }
     }

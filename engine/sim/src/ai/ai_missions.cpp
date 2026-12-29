@@ -189,9 +189,6 @@ std::size_t Engine::board(AiPlayer& p, Ship& s, const City& at, std::uint32_t ma
         near = reaching(p, s, at.island, near);
     }
     for (const std::uint32_t id : near) {
-        if (order.soldiers.size() >= max) {
-            break;
-        }
         // Open1602: not the soldiers on their way aboard another ship of the computer's that
         // takes troops on board (missions 1 and 5), as a convoy's ships board at once: each would call
         // them over to itself in turn, and none got on. A ship gone, sinking or on another
@@ -207,6 +204,7 @@ std::size_t Engine::board(AiPlayer& p, Ship& s, const City& at, std::uint32_t ma
         }
         order.soldiers.push_back(id);
     }
+    order.soldiers = fitting(s, std::move(order.soldiers), max);
     if (!order.soldiers.empty()) {
         execute(order);
     }
@@ -316,7 +314,7 @@ void Engine::missions(AiPlayer& p) {
             case 1: {
                 // Troops at home for a colony.
                 const City* home = home_city(p);
-                std::uint32_t room = free_holds(*s);
+                std::uint32_t room = free_berths(*s);
                 if (rivals() && home != nullptr) {
                     // Open1602: only the soldiers beyond home's own defence (home_keeps) go aboard,
                     // counted again at each boarding, as more enemies may have landed at home.
@@ -367,10 +365,10 @@ void Engine::missions(AiPlayer& p) {
                 // Troops for an attack.
                 const City* home = surprise ? staging_city(p) : rivals() ? port_of(p, *s) : home_city(p);
                 const std::uint32_t aboard = soldiers_aboard(*s);
-                if (home != nullptr && n.counter != 0 && free_holds(*s) != 0) {
+                if (home != nullptr && n.counter != 0 && free_berths(*s) != 0) {
                     // Open1602 (issue 1210): some of the soldiers stay at home (attack_keeps).
                     const std::uint32_t room =
-                        rivals() && !surprise ? attack_room(p, *s, *home, n.param) : free_holds(*s);
+                        rivals() && !surprise ? attack_room(p, *s, *home, n.param) : free_berths(*s);
                     if (rivals() && move_to_board(p, *s, n, *home)) {
                         break;
                     }
@@ -379,7 +377,8 @@ void Engine::missions(AiPlayer& p) {
                     std::size_t before = room != 0 ? soldiers_near(p.player, *home, 8, 16).size() : 0;
                     if (room != 0) {
                         const std::size_t called = board(p, *s, *home, room);
-                        before = rivals() && !surprise ? called : before;  // the others cannot reach it
+                        // The others cannot reach it, or fit into no half-filled hold.
+                        before = rivals() && (!surprise || units_per_hold(*s, *m_sim.m_figures) > 1) ? called : before;
                     }
                     --n.counter;
                     // Open1602: soldiers still on their way aboard are waited for too: off a ship

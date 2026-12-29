@@ -43,7 +43,7 @@ std::uint32_t Military::army_size(PlayerId player) const {
     for (const Ship& ship : m_world->ships()) {
         if (ship.owner == player) {
             for (const CargoSlot& c : ship.cargo) {
-                n += is_soldier_ware(c.ware) ? 1U : 0U;
+                n += units_in(c);
             }
         }
     }
@@ -462,34 +462,21 @@ void Military::castle_delivery(std::uint16_t island, std::uint16_t x, std::uint1
 }
 
 bool Military::board(Soldier& s, Ship& ship) {
-    // The first empty hold takes the unit, its health as the amount.
+    // The first hold with room takes the unit, its health as the amount.
     const assets::FigureType* type = type_of(s);
     if (type == nullptr || ship.owner != s.owner || ship.sinking || s.figure == figure::kSpearman) {
         return false;  // the natives' spearman has no hold of his own (Military::order)
     }
-    for (CargoSlot& c : std::span<CargoSlot>(ship.cargo.data(), usable_holds(ship, *m_figures))) {
-        if (c.ware != 0) {
-            continue;
-        }
-        const std::uint32_t max = std::max<std::uint32_t>(1, type->combat.max_health);
-        const std::uint32_t health = s.health != 0 ? s.health : max;
-        if (assets::FigureTable::unit_variant(s.figure)) {
-            c.ware = unit_ware(s.figure);
-        } else {
-            // A unit of a package: the hold shows the original's unit of its kind.
-            const auto kind = static_cast<std::size_t>(std::clamp(type->kind, 1, 4) - 1);
-            c.ware = unit_ware(figure::kUnitFamilies[kind]);
-            c.unit = s.figure;
-        }
-        c.amount = std::max<std::uint32_t>(1, health * kFullHold / max);
-        c.price = 0;
-        m_events.push_back(MilitaryEvent{MilitaryEvent::Kind::Boarded, Target::soldier(s.id),
-                                         Target::other_ship(ship.id), s.owner, s.owner, s.pos_x, s.pos_y});
-        s.owner = kNoPlayer;  // gone at the end of the tick
-        s.motion.phase = SoldierMotion::Phase::Wait;
-        return true;
+    const std::uint32_t max = std::max<std::uint32_t>(1, type->combat.max_health);
+    const std::uint32_t health = s.health != 0 ? s.health : max;
+    if (!stow_unit(ship, s.figure, std::max<std::uint32_t>(1, health * kFullHold / max), *m_figures)) {
+        return false;
     }
-    return false;
+    m_events.push_back(MilitaryEvent{MilitaryEvent::Kind::Boarded, Target::soldier(s.id), Target::other_ship(ship.id),
+                                     s.owner, s.owner, s.pos_x, s.pos_y});
+    s.owner = kNoPlayer;  // gone at the end of the tick
+    s.motion.phase = SoldierMotion::Phase::Wait;
+    return true;
 }
 
 std::optional<std::pair<std::int32_t, std::int32_t>> Military::landing_cell(const Ship& ship) const {
@@ -562,23 +549,25 @@ bool Military::unload(const UnloadOrder& o, std::vector<ConstructionEvent>* cons
                 m_combat->island_changed(island);
             }
         }
-        Soldier s;
-        s.place_cell(landing->first, landing->second);
-        // Units never stand on one cell (History Edition): every unit after the first walks on to
-        // the nearest free cell. The original sets them all down on one cell.
-        const auto [fx, fy] = free_cell(landing->first, landing->second, landing->first, landing->second,
-                                        occupied_cells(0, landing->first, landing->second));
-        if (fx != landing->first || fy != landing->second) {
-            s.target = Target::spot(static_cast<std::uint32_t>(fx), static_cast<std::uint32_t>(fy));
-        }
-        s.figure = figure;
-        s.owner = ship->owner;
-        s.island = island;
-        // Rounded up: the original truncates and loses up to 1/32 HP on every trip (S-089).
         const std::uint32_t max = type->combat.max_health;
-        s.health = std::min(max, (c.amount * max + kFullHold - 1) / kFullHold);
-        s.anim = 1;
-        m_world->add_soldier(s);
+        for (std::uint32_t k = 0; k < units_in(c); ++k) {
+            Soldier s;
+            s.place_cell(landing->first, landing->second);
+            // Units never stand on one cell (History Edition): every unit after the first walks on to
+            // the nearest free cell. The original sets them all down on one cell.
+            const auto [fx, fy] = free_cell(landing->first, landing->second, landing->first, landing->second,
+                                            occupied_cells(0, landing->first, landing->second));
+            if (fx != landing->first || fy != landing->second) {
+                s.target = Target::spot(static_cast<std::uint32_t>(fx), static_cast<std::uint32_t>(fy));
+            }
+            s.figure = figure;
+            s.owner = ship->owner;
+            s.island = island;
+            // Rounded up: the original truncates and loses up to 1/32 HP on every trip (S-089).
+            s.health = std::min(max, ((k == 0 ? c.amount : c.second) * max + kFullHold - 1) / kFullHold);
+            s.anim = 1;
+            m_world->add_soldier(s);
+        }
         c = CargoSlot{};
         any = true;
     }

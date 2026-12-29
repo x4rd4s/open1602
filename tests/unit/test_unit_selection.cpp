@@ -230,6 +230,19 @@ TEST_CASE("unit selection: soldiers a ship has no hold for board the own ships b
     // A ship under way takes none of them.
     f.world.ship(beside.id)->target = sim::Target::position(50, 50);
     CHECK((board(clicked) == std::map<std::uint32_t, std::size_t>{{clicked.id, 6}}));
+    // Holds for two: four in the two left, three beside the one on its way.
+    f.figures.get(21)->ship.units_per_hold = 2;
+    f.world.ship(beside.id)->target = {};
+    CHECK((board(clicked) == std::map<std::uint32_t, std::size_t>{{clicked.id, 4}, {beside.id, 2}}));
+    f.world.ship(clicked.id)->cargo[1] = sim::CargoSlot{1, 32};
+    CHECK((board(clicked) == std::map<std::uint32_t, std::size_t>{{clicked.id, 2}, {beside.id, 4}}));
+    // Two holds left for three of one type and one of another: one goes to the ship beside.
+    f.world.ship(clicked.id)->cargo[1] = {};
+    f.world.soldier(all[3].ref.id)->figure = 9;
+    all.resize(4);
+    sel.box(f.world, all, 0, false);
+    REQUIRE(sel.size() == 4);
+    CHECK((board(clicked) == std::map<std::uint32_t, std::size_t>{{clicked.id, 3}, {beside.id, 1}}));
 }
 
 TEST_CASE("unit selection: all soldiers aboard the selected ships land with one order a ship") {
@@ -245,6 +258,10 @@ TEST_CASE("unit selection: all soldiers aboard the selected ships land with one 
     sel.box(f.world, {{a, 1}, {b, 1}, {empty, 1}}, 0, false);
     CHECK(sel.berths(f.world, f.figures).soldiers == 3);
     CHECK(sel.berths(f.world, f.figures).all == 5);  // the hold of goods takes no soldier
+    f.figures.get(21)->ship.units_per_hold = 2;
+    f.world.ship(a.id)->cargo[0].second = 32;
+    CHECK(sel.berths(f.world, f.figures).soldiers == 4);
+    CHECK(sel.berths(f.world, f.figures).all == 10);
     const auto orders = sel.land_orders(f.world, 0);
     REQUIRE(orders.size() == 2);
     CHECK(std::get<sim::UnloadOrder>(orders[0]).ship == a.id);

@@ -664,6 +664,23 @@ TEST_CASE("save game: a route beyond the original's four stops and three wares k
     }
 }
 
+TEST_CASE("save game: the original's holds take the second unit of a pair in an empty one") {
+    const auto buildings = make_buildings();
+    sim::World world = make_world(buildings);
+    const auto ship = std::ranges::find(world.ships(), std::string("Seeadler"), &sim::Ship::name);
+    REQUIRE(ship != world.ships().end());
+    ship->cargo[2] = sim::CargoSlot{sim::unit_ware(1), 1600U};
+    ship->cargo[2].second = 800;
+    const sim::World original = load(original_chunks_only(world, buildings), buildings);
+    const auto seen = std::ranges::find(original.ships(), std::string("Seeadler"), &sim::Ship::name);
+    REQUIRE(seen != original.ships().end());
+    REQUIRE(seen->cargo.size() > 3);
+    CHECK(seen->cargo[2].amount == 1600U);
+    CHECK(seen->cargo[2].second == 0);
+    CHECK(seen->cargo[3].ware == sim::unit_ware(1));
+    CHECK(seen->cargo[3].amount == 800);
+}
+
 TEST_CASE("save game: seats that changed hands since the source file are written as they are now") {
     const auto buildings = make_buildings();
     // Loaded from a .GAM: the players' records come from the file.

@@ -75,6 +75,7 @@ enum RuleKey : std::uint16_t {
     kFireOverAtTowers = 65,      // 1: soldiers shoot at towers over buildings (Rules::fire_over_at_towers)
     kStrickenStay = 66,          // 1: burning and plague-struck buildings cannot be demolished (Rules::stricken_stay)
     kNoComputerWars = 67,        // 1: computers start no war on each other (Rules::computer_wars off)
+    kWarshipTroops = 68,         // 1: a warship's hold takes two units (Rules::warship_troops)
     // The victory conditions (VictoryConditions).
     kWinInhabitants = 11,
     kWinResidentClass = 12,
@@ -278,6 +279,9 @@ void write_rules(Writer& out, const Rules& r) {
     if (r.large_ship_holds) {
         values.emplace_back(kShipHolds, 1U);
     }
+    if (r.warship_troops) {
+        values.emplace_back(kWarshipTroops, 1U);
+    }
     // The aggressor only when it can be dealt: the games of the versions before it, which have no
     // key, dealt three characters (read_rules); the original's computers have no character, so a
     // classic game keeps its bytes whatever the setting says.
@@ -339,6 +343,7 @@ Rules read_rules(Reader& in) {
     r.revised_bread = false;
     r.wider_hunting = false;                              // the same for the hunter's hut
     r.large_ship_holds = false;                           // and for the large ships' holds
+    r.warship_troops = false;                             // and for the units in a warship's hold
     r.aggressors = false;                                 // and for the computers' characters
     r.cities_per_island = original::kMaxCitiesPerIsland;  // and for the cities of an island
     bool rare_eruptions = false;                          // applies to the game's way only, whichever key comes first
@@ -477,6 +482,9 @@ Rules read_rules(Reader& in) {
                 break;
             case kShipHolds:
                 r.large_ship_holds = v != 0;
+                break;
+            case kWarshipTroops:
+                r.warship_troops = v != 0;
                 break;
             case kAggressors:
                 r.aggressors = v != 0;

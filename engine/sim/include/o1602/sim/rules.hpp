@@ -398,6 +398,11 @@ struct Rules {
     /// more, as the small one does. On by default; the original's settings keep the original's holds.
     bool large_ship_holds = true;
 
+    /// Open1602 (issue 1210): a warship's hold takes two units of the same type
+    /// (data/balance/warship_troops.toml), a merchant ship's one as in the original. On by default;
+    /// the original's settings keep one.
+    bool warship_troops = true;
+
     /// Open1602: improved computers can be dealt the aggressor (docs/modding/computer-players.md)
     /// besides the trader, the conqueror and the settler. On in every new game of improved computers
     /// (started()); a game saved before the setting (without its key) deals the three it dealt, so
@@ -472,6 +477,7 @@ struct Rules {
         r.stricken_stay = false;
         r.wider_hunting = false;
         r.large_ship_holds = false;
+        r.warship_troops = false;
         r.aggressors = false;
         r.reveal = Reveal::Original;
         r.map_visibility = MapVisibility::All;

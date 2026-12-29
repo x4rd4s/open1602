@@ -1154,7 +1154,7 @@ void Engine::stage_attack(AiPlayer& p) {
     const auto ready = expedition_size(p, *home, false);
     Ship* ship = raid_transport(p, ready);
     const auto available = ready + (ship ? soldiers_aboard(*ship) : 0U);
-    const auto party = ship ? std::min(available, free_holds(*ship) + soldiers_aboard(*ship)) : 0U;
+    const auto party = ship ? std::min(available, free_berths(*ship) + soldiers_aboard(*ship)) : 0U;
     if (logging()) {
         log(p, "surprise transport %u aboard %u", ship ? ship->id : 0U, available - ready);
     }

@@ -457,6 +457,7 @@ std::size_t setup_choices(SetupItem item) noexcept {
         case SetupItem::BalanceBread:
         case SetupItem::BalanceHunting:
         case SetupItem::BalanceShips:
+        case SetupItem::BalanceTroops:
         case SetupItem::TradeCarts:
         case SetupItem::Kontors:
         case SetupItem::TowerFire:
@@ -549,6 +550,8 @@ std::size_t setup_choice(const EndlessSetup& setup, SetupItem item) noexcept {
             return r.wider_hunting ? 1 : 0;
         case SetupItem::BalanceShips:
             return r.large_ship_holds ? 1 : 0;
+        case SetupItem::BalanceTroops:
+            return r.warship_troops ? 1 : 0;
         case SetupItem::TradeCarts:
             return r.more_carts ? 1 : 0;
         case SetupItem::Kontors:
@@ -741,6 +744,9 @@ void choose(EndlessSetup& setup, SetupItem item, std::size_t choice) {
             break;
         case SetupItem::BalanceShips:
             r.large_ship_holds = choice == 1;
+            break;
+        case SetupItem::BalanceTroops:
+            r.warship_troops = choice == 1;
             break;
         case SetupItem::TradeCarts:
             r.more_carts = choice == 1;
@@ -1065,6 +1071,7 @@ sim::Rules original_balance(sim::Rules rules) noexcept {
     rules.revised_bread = original.revised_bread;
     rules.wider_hunting = original.wider_hunting;
     rules.large_ship_holds = original.large_ship_holds;
+    rules.warship_troops = original.warship_troops;
     rules.cities_per_island = original.cities_per_island;
     rules.more_kontors = original.more_kontors;
     rules.fire_over_at_towers = original.fire_over_at_towers;
@@ -1077,6 +1084,7 @@ sim::Rules open1602_balance(sim::Rules rules) noexcept {
     rules.revised_bread = open1602.revised_bread;
     rules.wider_hunting = open1602.wider_hunting;
     rules.large_ship_holds = open1602.large_ship_holds;
+    rules.warship_troops = open1602.warship_troops;
     rules.cities_per_island = open1602.cities_per_island;
     // Kontors per city, the fire at towers and stricken buildings stay as chosen: opt-ins, not Open1602's changes.
     return rules;
@@ -1092,6 +1100,7 @@ std::string balance_summary(const sim::Rules& rules) {
     const std::size_t n = (rules.revised_bread != original.revised_bread ? 1U : 0U) +
                           (rules.wider_hunting != original.wider_hunting ? 1U : 0U) +
                           (rules.large_ship_holds != original.large_ship_holds ? 1U : 0U) +
+                          (rules.warship_troops != original.warship_troops ? 1U : 0U) +
                           (rules.cities_per_island != original.cities_per_island ? 1U : 0U) + opt_ins;
     if (n == 0) {
         return ui::tr("setup.balance.original");
@@ -1199,6 +1208,7 @@ bool setup_item_offered(SetupScope scope, SetupItem item) noexcept {
         case SetupItem::BalanceBread:
         case SetupItem::BalanceHunting:
         case SetupItem::BalanceShips:
+        case SetupItem::BalanceTroops:
         case SetupItem::TradeCarts:
         case SetupItem::Kontors:
         case SetupItem::TowerFire:
@@ -1300,6 +1310,7 @@ std::string_view setup_label_key(SetupItem item) {
         "setup.balance.bread",
         "setup.balance.hunting",
         "setup.balance.ships",
+        "setup.balance.troops",
         "setup.cities_per_island",
         "setup.kontors",
         "setup.tower_fire",
@@ -1408,6 +1419,8 @@ std::string setup_value(SetupItem item, std::size_t choice) {
             return ui::tr(choice == 1 ? "setup.balance.hunting.wider" : "setup.balance.hunting.original");
         case SetupItem::BalanceShips:
             return ui::tr(choice == 1 ? "setup.balance.ships.merchant" : "setup.balance.ships.original");
+        case SetupItem::BalanceTroops:
+            return ui::tr(choice == 1 ? "setup.balance.troops.pairs" : "setup.balance.troops.original");
         case SetupItem::TradeCarts:
             return ui::tr(choice == 1 ? "setup.trade_carts.more" : "setup.trade_carts.one");
         case SetupItem::Kontors:
@@ -1822,6 +1835,10 @@ bool read_setup_line(EndlessSetup& setup, std::string_view key, std::string_view
         if (value == "merchant" || value == "original") {
             r.large_ship_holds = value == "merchant";
         }
+    } else if (key == "warship_troops") {
+        if (value == "pairs" || value == "original") {
+            r.warship_troops = value == "pairs";
+        }
     } else if (key == "balance") {  // the one setting of before for the bread chain and the hunter's hut
         if (value == "alternative" || value == "original") {
             r.revised_bread = value == "alternative";
@@ -1968,6 +1985,7 @@ std::string write_setup(const EndlessSetup& setup, std::string_view prefix) {
     line("bread", r.revised_bread ? "revised" : "original");
     line("hunting", r.wider_hunting ? "wider" : "original");
     line("large_ship_holds", r.large_ship_holds ? "merchant" : "original");
+    line("warship_troops", r.warship_troops ? "pairs" : "original");
     line("trade_carts", r.more_carts ? "more" : "one");
     line("kontors", r.more_kontors ? "more" : "one");
     line("tower_fire", r.fire_over_at_towers ? "over" : "original");

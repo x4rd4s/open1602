@@ -117,7 +117,7 @@ std::size_t Engine::attack_goes(std::size_t home, const std::vector<Ship*>& ship
 }
 
 std::uint32_t Engine::attack_room(AiPlayer& p, const Ship& s, const City& home, std::uint32_t param) {
-    const std::uint32_t holds = free_holds(s);
+    const std::uint32_t holds = free_berths(s);
     const City* t = param_city(param);
     if (t == nullptr) {
         return holds;
@@ -198,10 +198,10 @@ Engine::Convoy Engine::plan_garrison(AiPlayer& p, const City& t, const City& hom
     for (std::size_t k = 0; k < ships.size() && party.size() < most; ++k) {
         for (const CargoSlot& h : ships[k]->cargo) {
             if (is_soldier_ware(h.ware)) {
-                party.emplace_back(hold_unit(h), 0U);
+                party.insert(party.end(), units_in(h), {hold_unit(h), 0U});
             }
         }
-        for (std::uint32_t holds = free_holds(*ships[k]); holds != 0 && boarded < go; --holds, ++boarded) {
+        for (std::uint32_t holds = free_berths(*ships[k]); holds != 0 && boarded < go; --holds, ++boarded) {
             party.emplace_back(near[boarded]->figure, near[boarded]->health);
         }
         if (party.size() == ashore) {
@@ -246,7 +246,7 @@ void Engine::convoy_sails(AiPlayer& p, Ship& s, ShipNote& n, const City& t,
     for (const Ship* o : convoy) {
         for (const CargoSlot& h : o->cargo) {
             if (is_soldier_ware(h.ware)) {
-                party.emplace_back(hold_unit(h), 0U);
+                party.insert(party.end(), units_in(h), {hold_unit(h), 0U});
             }
         }
     }
@@ -472,7 +472,7 @@ Engine::Shelling Engine::plan_shelling(const AiPlayer& p, const City& t, const s
     if (troops != nullptr && targets.size() == towers.size()) {
         for (const CargoSlot& c : troops->cargo) {
             if (is_soldier_ware(c.ware) && figures != nullptr) {
-                gain += figures->disband_cost(hold_unit(c));
+                gain += units_in(c) * figures->disband_cost(hold_unit(c));
             }
         }
     }
@@ -510,7 +510,7 @@ Engine::Shelling Engine::plan_shelling(const AiPlayer& p, const City& t, const s
             if (fleet[i] == troops && figures != nullptr) {
                 for (const CargoSlot& c : troops->cargo) {
                     if (is_soldier_ware(c.ware)) {
-                        price += figures->disband_cost(hold_unit(c));
+                        price += units_in(c) * figures->disband_cost(hold_unit(c));
                     }
                 }
             }
@@ -618,7 +618,7 @@ void Engine::shell_towers(AiPlayer& p, Ship& s, ShipNote& n, const City& t, cons
     for (const Ship* o : convoy) {
         for (const CargoSlot& c : o->cargo) {
             if (is_soldier_ware(c.ware)) {
-                party.emplace_back(hold_unit(c), 0U);
+                party.insert(party.end(), units_in(c), {hold_unit(c), 0U});
             }
         }
     }
@@ -1246,7 +1246,7 @@ bool Engine::takes_landing(const AiPlayer& p, const Ship& s, const ShipNote& n) 
     // to the yard even on a mission, and start_attack took it straight back for the next attack:
     // every 10 s, so that it never got repaired nor sailed (x3 o4-404-p0, 453 attack orders).
     return s.id != p.settle.ship && !s.held && n.mission == 0 && !n.supply && s.cannons != 0 &&
-           free_holds(s) + soldiers_aboard(s) >= kLandingHolds && (classic() || healthy(s));
+           free_berths(s) + soldiers_aboard(s) >= kLandingHolds && (classic() || healthy(s));
 }
 
 bool Engine::storms_alone(const AiPlayer& p, const Ship& s, PlayerId owner) {
@@ -1261,7 +1261,7 @@ bool Engine::storms_alone(const AiPlayer& p, const Ship& s, PlayerId owner) {
         std::vector<std::pair<std::uint32_t, std::uint32_t>> party = party_ashore(p, c.island);
         for (const CargoSlot& h : s.cargo) {
             if (is_soldier_ware(h.ware)) {
-                party.emplace_back(hold_unit(h), 0U);
+                party.insert(party.end(), units_in(h), {hold_unit(h), 0U});
             }
         }
         return attack_needs(p, c, towers, party,
@@ -1295,8 +1295,9 @@ std::vector<Ship*> Engine::landing_ships(AiPlayer& p) {
     for (Ship* s : own_ships(p)) {
         const auto it = std::ranges::find(p.ships, s->id, &ShipNote::id);
         if (it == p.ships.end() || !it->supply || it->mission != 0 || s->id == p.settle.ship || s->held ||
-            s->cannons == 0 || !healthy(*s) || free_holds(*s) != usable_holds(*s, *m_sim.m_figures) ||
-            free_holds(*s) < kLandingHolds || supply_run_urgent(p, *s)) {
+            s->cannons == 0 || !healthy(*s) ||
+            std::ranges::any_of(s->cargo, [](const CargoSlot& c) { return c.ware != 0; }) ||
+            free_berths(*s) < kLandingHolds || supply_run_urgent(p, *s)) {
             continue;
         }
         const std::uint32_t score = ship_strength(health128(*s), s->cannons);
@@ -1327,10 +1328,10 @@ Engine::Convoy Engine::plan_convoy(const AiPlayer& p, const City& t, const City&
     const std::vector<Soldier*> near = muster(p, home);
     const std::size_t go = attack_goes(near.size(), ships);
     for (std::size_t k = 0; k < ships.size(); ++k) {
-        holds += free_holds(*ships[k]);
+        holds += free_berths(*ships[k]);
         for (const CargoSlot& h : ships[k]->cargo) {
             if (is_soldier_ware(h.ware)) {
-                aboard.emplace_back(hold_unit(h), 0U);
+                aboard.insert(aboard.end(), units_in(h), {hold_unit(h), 0U});
             }
         }
         std::vector<std::pair<std::uint32_t, std::uint32_t>> party = aboard;

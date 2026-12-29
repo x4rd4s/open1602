@@ -474,6 +474,83 @@ std::size_t usable_holds(const Ship& ship, const assets::FigureTable& figures) {
     return std::min(n, ship.cargo.size());
 }
 
+std::size_t units_per_hold(const Ship& ship, const assets::FigureTable& figures) {
+    const assets::FigureType* t = figures.get(ship.figure);
+    return t != nullptr && t->ship.units_per_hold > 1 ? 2 : 1;
+}
+
+std::size_t free_berths(const Ship& ship, const assets::FigureTable& figures) {
+    const std::size_t per = units_per_hold(ship, figures);
+    std::size_t n = 0;
+    for (const CargoSlot& c : std::span<const CargoSlot>(ship.cargo.data(), usable_holds(ship, figures))) {
+        n += c.ware == 0 ? per : units_in(c) == 1 ? per - 1 : 0;
+    }
+    return n;
+}
+
+bool stow_unit(Ship& ship, std::uint32_t figure, std::uint32_t health, const assets::FigureTable& figures) {
+    const assets::FigureType* type = figures.get(figure);
+    if (type == nullptr) {
+        return false;
+    }
+    CargoSlot unit;
+    unit.amount = health;
+    if (assets::FigureTable::unit_variant(figure)) {
+        unit.ware = unit_ware(figure);
+    } else {
+        // A unit of a package: the hold shows the original's unit of its kind.
+        const auto kind = static_cast<std::size_t>(std::clamp(type->kind, 1, 4) - 1);
+        unit.ware = unit_ware(figure::kUnitFamilies[kind]);
+        unit.unit = figure;
+    }
+    const std::span<CargoSlot> holds(ship.cargo.data(), usable_holds(ship, figures));
+    if (units_per_hold(ship, figures) > 1) {
+        const auto half = std::ranges::find_if(
+            holds, [&](const CargoSlot& c) { return units_in(c) == 1 && c.ware == unit.ware && c.unit == unit.unit; });
+        if (half != holds.end()) {
+            half->second = health;
+            return true;
+        }
+    }
+    const auto empty = std::ranges::find(holds, std::uint8_t{0}, &CargoSlot::ware);
+    if (empty == holds.end()) {
+        return false;
+    }
+    *empty = unit;
+    return true;
+}
+
+std::vector<std::uint32_t> fit_aboard(const World& world, Ship ship, std::vector<std::uint32_t> soldiers,
+                                      std::size_t max, const assets::FigureTable& figures) {
+    max = std::min(max, free_berths(ship, figures));
+    if (units_per_hold(ship, figures) < 2) {
+        soldiers.resize(std::min(soldiers.size(), max));
+        return soldiers;
+    }
+    // One a half-filled hold waits for, else one with a second of its type, else the first.
+    std::vector<std::uint32_t> out;
+    const auto figure = [&](std::uint32_t id) { return world.soldier(id)->figure; };
+    while (!soldiers.empty() && out.size() < max) {
+        auto pick = std::ranges::find_if(soldiers, [&](std::uint32_t id) {
+            return std::ranges::any_of(
+                ship.cargo, [&](const CargoSlot& c) { return units_in(c) == 1 && hold_unit(c) == figure(id); });
+        });
+        if (pick == soldiers.end()) {
+            pick = std::ranges::find_if(soldiers, [&](std::uint32_t id) {
+                return std::ranges::count_if(soldiers, [&](std::uint32_t o) { return figure(o) == figure(id); }) > 1;
+            });
+        }
+        if (pick == soldiers.end()) {
+            pick = soldiers.begin();
+        }
+        if (stow_unit(ship, figure(*pick), 1, figures)) {
+            out.push_back(*pick);
+        }
+        soldiers.erase(pick);
+    }
+    return out;
+}
+
 std::size_t fullest_hold(const Ship& ship, const assets::FigureTable& figures) {
     std::size_t best = 0;
     std::uint32_t most = 0;
@@ -667,7 +744,7 @@ std::uint32_t Fleet::run_us(const Ship& ship, std::uint8_t direction, std::uint8
     for (std::size_t i = 0; i < n; ++i) {
         const CargoSlot& c = ship.cargo[i];
         if (c.ware != 0) {
-            load += is_soldier_ware(c.ware) ? c.amount / 2 : c.amount;  // soldiers weigh half
+            load += is_soldier_ware(c.ware) ? (c.amount + c.second) / 2 : c.amount;  // soldiers weigh half
         }
     }
     const std::uint64_t capacity = std::max<std::uint64_t>(1, n * std::uint64_t{kHoldCapacity});
@@ -1107,7 +1184,7 @@ void Fleet::sink(Ship& ship, PlayerId attacker) {
     // The score's counters: the soldiers aboard go down with the ship.
     std::uint32_t soldiers = 0;
     for (const CargoSlot& c : ship.cargo) {
-        soldiers += is_soldier_ware(c.ware) ? 1U : 0U;
+        soldiers += units_in(c);
     }
     if (ship.cart()) {
         // A destroyed trade cart is no lost or sunk ship of the score.

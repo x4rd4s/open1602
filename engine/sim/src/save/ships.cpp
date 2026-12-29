@@ -32,19 +32,31 @@ void io_ship(A& a, S& s, std::uint16_t version) {
     a.u8_masked(s.direction, 7U);
     a.u32(s.health);
     a.u8(s.cannons);
-    a.list(s.cargo, version >= kPackageUnits ? 11 : 7, [&](auto& c) {
-        a.u8(c.ware);
-        a.u32(c.amount);
-        a.u16(c.price);
-        if (version >= kPackageUnits) {
-            a.u32(c.unit);
-            if constexpr (A::kReading) {
-                if (c.unit != 0 && (!assets::is_soldier_ware(c.ware) || c.unit >= assets::kMaxFigures)) {
-                    a.fail();
-                }
-            }
-        }
-    });
+    a.list(s.cargo,
+           version >= kUnitPairs      ? 15
+           : version >= kPackageUnits ? 11
+                                      : 7,
+           [&](auto& c) {
+               a.u8(c.ware);
+               a.u32(c.amount);
+               a.u16(c.price);
+               if (version >= kPackageUnits) {
+                   a.u32(c.unit);
+                   if constexpr (A::kReading) {
+                       if (c.unit != 0 && (!assets::is_soldier_ware(c.ware) || c.unit >= assets::kMaxFigures)) {
+                           a.fail();
+                       }
+                   }
+               }
+               if (version >= kUnitPairs) {
+                   a.u32(c.second);
+                   if constexpr (A::kReading) {
+                       if (c.second != 0 && !assets::is_soldier_ware(c.ware)) {
+                           a.fail();
+                       }
+                   }
+               }
+           });
     const std::size_t stops = version >= kLongRoutes ? TradeRoute::kStops : TradeRoute::kOriginalStops;
     const std::size_t entries = version >= kRouteWares ? RouteStop::kEntries : RouteStop::kOriginalEntries;
     for (std::size_t n = 0; n < stops; ++n) {
@@ -201,6 +213,12 @@ std::vector<Ship> read_ships(Reader& in) {
 }
 
 std::uint16_t fleet_version(const World& w) {
+    // Version 8 has all of version 7 and the second units in the holds.
+    if (std::ranges::any_of(w.ships(), [](const Ship& s) {
+            return std::ranges::any_of(s.cargo, [](const CargoSlot& c) { return c.second != 0; });
+        })) {
+        return kUnitPairs;
+    }
     // Version 7 has all of version 6 and the ships of packages the shipyards build.
     if (std::ranges::any_of(w.cost_buildings(), [](const CostBuilding& b) { return b.order_figure != 0; })) {
         return kPackageShips;

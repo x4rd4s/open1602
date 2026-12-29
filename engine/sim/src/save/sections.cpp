@@ -313,7 +313,7 @@ constexpr std::uint16_t max_version(std::uint32_t id) noexcept {
         return kFirstIsland;
     }
     if (id == kFleet) {
-        return kPackageShips;
+        return kUnitPairs;
     }
     if (id == kMap) {
         return kCompactMap;

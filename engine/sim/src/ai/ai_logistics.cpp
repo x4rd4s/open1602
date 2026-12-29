@@ -495,7 +495,7 @@ Ship* Engine::raid_transport(AiPlayer& p, std::uint32_t ready) {
             (!supply && !n.patrol && (s->route.active || (!scout && ship_moving(*s) && aboard == 0)))) {
             continue;
         }
-        const auto capacity = aboard + free_holds(*s);
+        const auto capacity = aboard + free_berths(*s);
         if (capacity < kRaidParty || ((scout || supply) && (ready < kRaidParty || aboard != 0))) {
             continue;
         }
@@ -1904,7 +1904,7 @@ std::int32_t Engine::war_ships_wanted(AiPlayer& p) {
     for (const Ship* s : own_ships(p)) {
         const auto note = std::ranges::find(p.ships, s->id, &ShipNote::id);
         if (s->id != p.settle.ship && (note == p.ships.end() || !note->supply)) {
-            holds += usable_holds(*s, *m_sim.m_figures);
+            holds += usable_holds(*s, *m_sim.m_figures) * units_per_hold(*s, *m_sim.m_figures);
         }
     }
     if (go <= holds) {

@@ -116,7 +116,9 @@ The other settings of that page work the same way: "Hunter's hut reach" (`Rules:
 `data/balance/wider_hunting.toml`: 12 tiles instead of 8) and "Holds of large ships"
 (`Rules::large_ship_holds`, `data/balance/large_ship_holds.toml`, the figures' fields `holds` and
 `load_slowdown`: the large merchant ship 8 holds and the large warship 6, the original's the other
-way round, and the large merchant ship's load no longer slows it down).
+way round, and the large merchant ship's load no longer slows it down), and "Troops on warships"
+(`Rules::warship_troops`, `data/balance/warship_troops.toml`, the figures' field `units_per_hold`: a warship's
+hold takes two units of the same type, any other ship's one as in the original).
 
 ## Where a mod's changes are
 

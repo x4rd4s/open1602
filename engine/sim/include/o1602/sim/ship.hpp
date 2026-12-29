@@ -26,11 +26,19 @@ struct CargoSlot {
     /// 0 for none. `ware` is then the soldier ware of the original's unit of its kind, which the
     /// holds' icons and counts go by.
     std::uint32_t unit = 0;
+    /// Open1602: the health of a second unit of the same type in the hold, as `amount` is the
+    /// first's; 0 for none (figures.toml `units_per_hold`).
+    std::uint32_t second = 0;
 };
 
 /// The red figure of the unit in a hold of soldiers (is_soldier_ware): a package's or the original's.
 [[nodiscard]] inline std::uint32_t hold_unit(const CargoSlot& c) noexcept {
     return c.unit != 0 ? c.unit : assets::unit_of_ware(c.ware);
+}
+
+/// The units in a hold: none, one or two.
+[[nodiscard]] inline std::uint32_t units_in(const CargoSlot& c) noexcept {
+    return !assets::is_soldier_ware(c.ware) ? 0U : c.second != 0 ? 2U : 1U;
 }
 
 /// One ware a route stop loads or unloads.

@@ -477,6 +477,30 @@ TEST_CASE("balance: the large merchant ship has 8 holds and the large warship 6 
     CHECK(!loaded->saved_rules()->large_ship_holds);
 }
 
+TEST_CASE("balance: a hold of a warship takes two units in Open1602, a merchant ship's one") {
+    CHECK(sim::Rules::open1602().warship_troops);
+    sim::Rules rules = sim::Rules::original();
+    CHECK(!rules.warship_troops);
+    rules.warship_troops = true;
+    const std::vector<sim::FigureValue> values = sim::rule_figure_values(rules);
+    REQUIRE(values.size() == 2);
+    CHECK((values[0] == sim::FigureValue{25, sim::FigureField::UnitsPerHold, 2}));  // small warship
+    CHECK((values[1] == sim::FigureValue{27, sim::FigureField::UnitsPerHold, 2}));  // large warship
+
+    const auto buildings = make_buildings();
+    for (const bool on : {true, false}) {
+        sim::World world(60, 40);
+        rules.warship_troops = on;
+        world.set_saved_rules(rules);
+        const auto bytes = sim::write_game(world, buildings);
+        REQUIRE(bytes.ok());
+        const auto loaded = sim::read_game(*bytes, buildings);
+        REQUIRE(loaded.ok());
+        REQUIRE(loaded->saved_rules().has_value());
+        CHECK(loaded->saved_rules()->warship_troops == on);
+    }
+}
+
 TEST_CASE("balance: a ship gets the holds of its type, its goods kept") {
     sim::Ship ship;
     ship.cargo.resize(6);

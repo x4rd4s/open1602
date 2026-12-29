@@ -96,6 +96,47 @@ inline std::string unmount_cannon_help(const sim::Ship& ship, const PanelContext
     return ship.owner == c.local && ship.cannons > 0 ? ui::tr("ship.cannons_unmount", {text}) : text;
 }
 
+/// Open1602: the "2" on the picture of a hold that carries two units (sim::units_in): its id is the
+/// picture's plus this, beyond every id of the original's windows.
+inline constexpr std::int32_t kHoldCount = 100000;
+
+/// A ship's window with those numbers on the eight hold pictures from `icon` on. A layout without a
+/// text to take the font from stays as it is.
+inline assets::GadgetLayout with_hold_counts(assets::GadgetLayout layout, std::int32_t icon) {
+    const auto font = std::ranges::find_if(layout.gadgets, [](const assets::Gadget& g) { return g.text(); });
+    if (font == layout.gadgets.end()) {
+        return layout;
+    }
+    const std::int32_t block = font->block;
+    for (std::int32_t k = 0; k < 8; ++k) {
+        const assets::Gadget* hold = layout.find(icon + k);
+        if (hold == nullptr) {
+            continue;
+        }
+        constexpr std::array<std::int32_t, 2> kSize{20, 20};
+        assets::Gadget count;
+        count.id = icon + k + kHoldCount;
+        count.kind = assets::GadgetKind::TextCentre;
+        count.block = block;
+        count.no_select = true;
+        count.pos = {hold->pos[0] + hold->size[0] - kSize[0], hold->pos[1] + hold->size[1] - kSize[1]};
+        count.size = kSize;
+        count.offset = {static_cast<std::int16_t>(kSize[0] / 2), static_cast<std::int16_t>(kSize[1] - 2)};
+        layout.gadgets.push_back(count);
+    }
+    return layout;
+}
+
+/// Shows it on hold `k`, for the units in `slot`; the bar's fill, their mean health or the goods' tons.
+inline std::int32_t show_units(ui::Panel& p, std::int32_t icon, std::int32_t k, const sim::CargoSlot& slot, bool shown,
+                               std::uint32_t capacity) {
+    const std::uint32_t units = sim::units_in(slot);
+    p.set_visible(icon + k + kHoldCount, shown && units > 1);
+    p.set_text(icon + k + kHoldCount, std::to_string(units));
+    const std::uint32_t amount = units > 1 ? (slot.amount + slot.second) / units : slot.amount;
+    return static_cast<std::int32_t>(std::min(amount, capacity));
+}
+
 /// The help line of a hold of a ship: its goods ("10t Kanonen"), or empty. With `mounting` (a click
 /// mounts them), cannons in an own ship with a free cannon place tell how (Open1602).
 inline std::string hold_help(const sim::Ship& ship, std::size_t hold, const PanelContext& c, bool mounting) {
@@ -107,6 +148,9 @@ inline std::string hold_help(const sim::Ship& ship, std::size_t hold, const Pane
         const assets::FigureType* soldier = c.figures.get(sim::hold_unit(slot));
         std::string unit =
             soldier != nullptr && soldier->kind >= 0 ? c.text("FIGKIND", static_cast<std::size_t>(soldier->kind)) : "";
+        if (sim::units_in(slot) > 1) {
+            unit = std::to_string(sim::units_in(slot)) + "x " + unit;
+        }
         return ship.owner == c.local ? ui::tr("ship.soldier_hold", {unit}) : unit;
     }
     std::string goods = ui::format_text(c.text("GAME", 50),

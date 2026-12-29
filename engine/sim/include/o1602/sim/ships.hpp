@@ -404,6 +404,17 @@ class Combat;
 /// the original's files keep its eight slots; the ones beyond the type's stay empty. Everything
 /// that puts goods or soldiers into a hold looks only at these.
 [[nodiscard]] std::size_t usable_holds(const Ship& ship, const assets::FigureTable& figures);
+/// The units of one type a hold of the ship takes: 1, or 2 (figures.toml `units_per_hold`).
+[[nodiscard]] std::size_t units_per_hold(const Ship& ship, const assets::FigureTable& figures);
+/// The units that still fit aboard, if they are of the types the half-filled holds want.
+[[nodiscard]] std::size_t free_berths(const Ship& ship, const assets::FigureTable& figures);
+/// Puts a unit of red figure `figure` with `health` (kFullHold: unhurt) aboard: beside one of its
+/// type in a half-filled hold, else into the first empty one. False if none takes it.
+bool stow_unit(Ship& ship, std::uint32_t figure, std::uint32_t health, const assets::FigureTable& figures);
+/// Of the soldiers with these ids, at most `max` who fit aboard `ship` together: the first ones, or
+/// with two units to a hold as many pairs of one type as there are.
+[[nodiscard]] std::vector<std::uint32_t> fit_aboard(const World& world, Ship ship, std::vector<std::uint32_t> soldiers,
+                                                    std::size_t max, const assets::FigureTable& figures);
 /// Gives a ship at least `holds` holds (a game played with more holds for its type than it was
 /// saved with, Rules::large_ship_holds) and moves goods of the holds beyond them into empty ones
 /// it uses; what does not fit stays where it is rather than being lost. Slots are never taken away.

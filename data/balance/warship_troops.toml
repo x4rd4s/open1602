@@ -1,0 +1,12 @@
+# The figure values of the rule "Troops on warships" (Rules::warship_troops,
+# docs/modding/balance.md). A package's figures.toml that changes the same values wins.
+#
+# A hold takes one unit in the original, so the large merchant ship is as good a troop ship as a
+# warship, or a better one. Here a warship's hold takes two units of the same type; the merchant
+# ships keep one, so that no cheap ship brings a whole army.
+
+["anno1602:small_warship"]
+units_per_hold = 2
+
+["anno1602:large_warship"]
+units_per_hold = 2

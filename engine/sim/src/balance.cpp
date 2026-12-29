@@ -444,6 +444,7 @@ void apply_figure_values(assets::FigureTable& table, const assets::FigureTable& 
         t.ship.build_amount = o.ship.build_amount;
         t.ship.cargo_slots = o.ship.cargo_slots;
         t.ship.load_slowdown = o.ship.load_slowdown;
+        t.ship.units_per_hold = o.ship.units_per_hold;
         t.combat.max_health = o.combat.max_health;
         t.combat.hit = o.combat.hit;
         t.combat.range8 = o.combat.range8;
@@ -500,6 +501,9 @@ void apply_figure_values(assets::FigureTable& table, const assets::FigureTable& 
             case FigureField::LoadSlowdown:
                 t->ship.load_slowdown = static_cast<std::uint8_t>(v.value);
                 break;
+            case FigureField::UnitsPerHold:
+                t->ship.units_per_hold = static_cast<std::uint8_t>(v.value);
+                break;
         }
     }
 }
@@ -526,6 +530,9 @@ Balance rule_balance(const Rules& rules) {
     }
     if (rules.large_ship_holds) {
         apply_figures_file(balance, "open1602", find("large_ship_holds"), warnings);
+    }
+    if (rules.warship_troops) {
+        apply_figures_file(balance, "open1602", find("warship_troops"), warnings);
     }
     return balance;
 }

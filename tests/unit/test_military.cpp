@@ -631,6 +631,57 @@ TEST_CASE("military: soldiers go on board a ship and land elsewhere") {
     CHECK(boat->cargo[0].ware == 0);
 }
 
+TEST_CASE("military: a hold for two units takes two of the same type, which land with their own health") {
+    Field f;
+    const auto family = f.figures.add_unit_family(std::vector<assets::FigureType>(4, *f.figures.get(kSword)));
+    REQUIRE(family.ok());
+    const auto pike = static_cast<std::uint16_t>(*family);
+    f.figures.get(21)->ship.units_per_hold = 2;
+    f.start();
+    sim::Ship ship = sim::make_ship("Boat", 8, 15, 21, 0);
+    ship.cargo.resize(2);
+    f.world.add_ship(ship);
+    const std::uint32_t ship_id = f.world.ships().back().id;
+    const sim::Ship& boat = f.world.ships().back();
+    CHECK(sim::free_berths(boat, f.figures) == 4);
+    const auto board = [&](std::uint16_t figure, std::uint32_t health) {
+        sim::Soldier& s = f.add(figure, 0, 2 * 14, 2 * 15);
+        s.health = health;
+        const std::uint32_t id = s.id;
+        REQUIRE(f.military->order(sim::SoldierOrder{0, {id}, sim::Target::other_ship(ship_id)}));
+        f.run(10'000);
+        return f.world.soldier(id) == nullptr;
+    };
+    CHECK(board(kSword, 640));
+    CHECK(sim::free_berths(boat, f.figures) == 3);
+    CHECK(board(pike, 640));  // another type: a hold of its own
+    CHECK(boat.cargo[1].unit == pike);
+    CHECK(board(kSword, 320));
+    CHECK(sim::units_in(boat.cargo[0]) == 2);
+    CHECK(boat.cargo[0].amount == 1600);
+    CHECK(boat.cargo[0].second == 800);
+    CHECK(sim::free_berths(boat, f.figures) == 1);
+    CHECK(!board(kSword, 640));  // the place left is beside the other type
+    CHECK(f.military->army_size(0) == 4);
+
+    // A savegame keeps the pair (FLEE version 8).
+    const auto bytes = sim::write_game(f.world, f.buildings);
+    REQUIRE(bytes.ok());
+    auto read = sim::read_game(*bytes, f.buildings, nullptr, &f.figures);
+    REQUIRE(read.ok());
+    REQUIRE(read->ship(ship_id) != nullptr);
+    CHECK(read->ship(ship_id)->cargo[0].second == 800);
+    CHECK(read->ship(ship_id)->cargo[1].second == 0);
+
+    REQUIRE(f.military->unload(sim::UnloadOrder{0, ship_id, 0}));  // the one hold
+    REQUIRE(f.world.soldiers().size() == 3);
+    CHECK(f.world.soldiers()[1].health == 640);
+    CHECK(f.world.soldiers()[2].health == 320);
+    CHECK(boat.cargo[0].ware == 0);
+    CHECK(boat.cargo[0].second == 0);
+    CHECK(sim::units_in(boat.cargo[1]) == 1);
+}
+
 TEST_CASE("military: units unloaded together do not stand on one cell") {
     Field f;
     f.start();
