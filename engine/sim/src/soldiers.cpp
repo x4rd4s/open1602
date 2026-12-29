@@ -507,12 +507,12 @@ bool Military::plan_to(Soldier& s, const Target& target, std::int32_t radius, bo
         r.goal = [rect, goal](std::int32_t x, std::int32_t y) { return rect.distance(x, y) <= goal; };
     }
     std::uint32_t taken = 0;
-    // A target beyond the window, after a plan found no way: the leg heads for the coarse way's last
-    // tile in the window, not for the window edge nearest the target, and so do the following legs
-    // (F17, Open1602: the original never finds a detour that leaves its window). Ways that work are
-    // planned as the original does, without the coarse way's cost.
+    // After a plan found no way: the leg heads for the coarse way's last tile in the window, not for
+    // the window edge nearest the target, and so do the following legs (F17, Open1602: the original
+    // never finds a detour that leaves its window). Ways that work are planned as the original does,
+    // without the coarse way's cost.
     bool via = false;
-    if (s.failures != 0 && std::max(std::abs(ax - r.start_x), std::abs(ay - r.start_y)) > radius) {
+    const auto by_coarse_way = [&] {
         LandRoute route;
         route.start_x = r.start_x;
         route.start_y = r.start_y;
@@ -533,6 +533,10 @@ bool Military::plan_to(Soldier& s, const Target& target, std::int32_t radius, bo
             r.goal_reach = 1;
             r.goal = [tile](std::int32_t x, std::int32_t y) { return tile.distance(x, y) <= 1; };
         }
+    };
+    const bool beyond = std::max(std::abs(ax - r.start_x), std::abs(ay - r.start_y)) > radius;
+    if (s.failures != 0 && beyond) {
+        by_coarse_way();
     }
     r.visited = &taken;
     const std::uint32_t before = taken;
@@ -544,6 +548,16 @@ bool Military::plan_to(Soldier& s, const Target& target, std::int32_t radius, bo
         // cells than lie among the units that block got out of the crowd: the land stopped it.
         r.blocked.clear();
         course = m_planner.plan(land, r);
+    }
+    if (course.path.empty() && !course.reached_goal && s.failures != 0 && !beyond && target == s.target) {
+        // The target of its order lies in the window, the way to it leaves it (issue 1235): soldiers
+        // stood for good across a bay from the city they were sent to.
+        by_coarse_way();
+        if (via) {
+            r.shift_x = 0;
+            r.shift_y = 0;
+            course = m_planner.plan(land, r);
+        }
     }
     if (course.path.empty() && !course.reached_goal && !hostile_goal && !via && boardable(s, target)) {
         // An own ship farther from the land than kFriendlyGoal (Open1602): the soldier boards it from

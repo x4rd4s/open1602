@@ -137,7 +137,7 @@ struct Field {
     std::vector<sim::MilitaryEvent> events;
     std::vector<sim::ConstructionEvent> construction;
 
-    explicit Field(bool tree = false, bool village = false, bool wall = false)
+    explicit Field(bool tree = false, bool village = false, bool wall = false, std::int32_t width = 30)
         : buildings(make_buildings(tree, village, wall)) {
         std::vector<sim::Player> players(3);
         players[0].role = sim::PlayerRole::Human;
@@ -145,9 +145,9 @@ struct Field {
         players[1].role = sim::PlayerRole::Computer;
         sim::make_neutral(players[2], sim::faction::kNatives);
         world.set_players(players);
-        sim::IslandMap map(30, 20);
+        sim::IslandMap map(static_cast<std::uint32_t>(width), 20);
         for (std::int32_t y = 0; y < 20; ++y) {
-            for (std::int32_t x = 0; x < 30; ++x) {
+            for (std::int32_t x = 0; x < width; ++x) {
                 REQUIRE(map.place(*buildings.by_id(kGround), x, y, 0, 0).ok());
             }
         }
@@ -1739,6 +1739,26 @@ TEST_CASE("military: a unit with a way to go walks on when the searches of the t
     }
     CHECK(used_up > 50);
     CHECK(stood == 0);
+}
+
+TEST_CASE("military: a unit finds the way round to a target close by whose way leaves its window (issue 1235)") {
+    // A forest between the unit and the target, 48 tiles long: the target lies in the window of a
+    // search, the way round the forest's end leaves it, also after the window has moved. The unit
+    // gave its order up after four searches.
+    for (const bool gap : {true, false}) {
+        Field f(false, false, false, 50);
+        sim::IslandMap& map = f.world.island(0).map;
+        for (std::int32_t x = 0; x < (gap ? 48 : 50); ++x) {
+            REQUIRE(map.place(*f.buildings.by_id(kForest), x, 10, 0, 0).ok());
+        }
+        f.start();
+        const std::uint32_t id = f.add(kSword, 0, 2 * 11, 2 * (10 + 8)).id;
+        REQUIRE(f.military->order(sim::SoldierOrder{0, {id}, sim::Target::spot(2 * 11, 2 * (10 + 12))}));
+        f.run(120'000);
+        const sim::Soldier& s = *f.world.soldier(id);
+        CHECK((s.cell_x() == 2 * 11 && s.cell_y() == 2 * (10 + 12)) == gap);
+        CHECK(s.target.empty());  // arrived, or given up without a way
+    }
 }
 
 TEST_CASE("military: idle units look again at times spread by their number (TB-1)") {

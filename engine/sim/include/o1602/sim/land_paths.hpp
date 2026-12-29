@@ -121,7 +121,7 @@ struct LandPlan {
     std::uint32_t* visited = nullptr;
 };
 
-/// A coarse way over whole tiles to a target beyond the window (F17, Open1602). The original plans
+/// A coarse way over whole tiles to a target whose way leaves the window (F17, Open1602). The original plans
 /// only inside its window and heads for the window edge nearest the target; a detour that leaves
 /// the window is never found, and after four failed plans the soldier gives the order up. The route
 /// is planned anew for every leg and only gives the leg its aim, so it keeps no state.
