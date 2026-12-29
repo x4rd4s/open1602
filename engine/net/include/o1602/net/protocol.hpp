@@ -40,7 +40,7 @@ namespace o1602::net {
 /// 42: release 0.9.7: improved computers buying what a razed Kontor needs and building it again,
 /// which a build of 41 would play otherwise.
 /// 43: a joining computer counts on a script's failures and draws the same numbers at its top level.
-/// 44: Hello::build.
+/// 44: release 0.9.8: Hello::build.
 inline constexpr std::uint16_t kProtocolVersion = 44;
 
 /// What the simulation of this program was built from (a hash of its sources, cmake/SimulationBuild.cmake):
