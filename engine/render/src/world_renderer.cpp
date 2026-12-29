@@ -620,7 +620,7 @@ bool lit_at_night(const assets::BuildingType& b) noexcept {
         return false;  // it has no real windows
     }
     return b.prod_kind == prod::kHouse || b.prod_kind == prod::kMarket || b.prod_kind == prod::kKontor ||
-           b.prod_kind == prod::kTower || b.prod_kind == prod::kSchloss ||
+           b.prod_kind == prod::kTower || b.prod_kind == prod::kSchloss || b.prod_kind == prod::kHaupt ||
            (b.prod_kind >= prod::kWirt && b.prod_kind <= prod::kHochschule) ||
            (b.prod_kind == prod::kWorkshop &&
             (b.ware == assets::ware::kTools || b.ware == assets::ware::kSwords || b.ware == assets::ware::kMuskets ||

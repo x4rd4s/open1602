@@ -56,6 +56,7 @@ remove = true
 | `row` | 1 to 6, at most one past the category's last row | the last row while it has room, else a new one |
 | `position` | 1 to one past the buildings of the row | after the last |
 | `icon` | sprite of `TOOLS` from `GFXBAUHAUS`, or an icon of a package `"<package>:<name>"` ([icons.toml](graphics.md#icons)) | needed for a building new to the menu, else its own |
+| `preview` | an icon of a package `"<package>:<name>"` ([icons.toml](graphics.md#icons)), at most 160 x 110 pixels | the large picture of the chosen building in the build panel; without it that of the building it copies |
 | `name` | text (UTF-8; what the game's fonts cannot show is left out) | needed for a building new to the menu, else its own |
 | `remove` | `true` takes the building out of the menu | `false` |
 

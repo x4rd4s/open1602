@@ -1076,9 +1076,9 @@ void plan_order(const World& world, const assets::BuildingTable& buildings, cons
                     : planner.rotate(*t, static_cast<std::uint8_t>(first.rotation & 3U), first.x, first.y);
         // A step up or down in place (as recognised below) covers the old building's footprint.
         TilePos at{first.x, first.y};
-        if (t->upgrade && !options.move) {
+        if ((t->upgrade || t->upgrade_from != assets::BuildingType::kNoRecord) && !options.move) {
             if (const auto old = building_at(world, buildings, order.island, {first.x, first.y});
-                old && old->type->kreuz_base == t->kreuz_base && old->type->id != t->id && old->type->kind == t->kind) {
+                old && t->upgrades(*old->type)) {
                 at = old->origin;
                 turned = old->rotation;
             }
@@ -1207,10 +1207,10 @@ void plan_order(const World& world, const assets::BuildingTable& buildings, cons
         // keeps its origin and rotation. Open1602 accepts only buildings of the same Kind (D-006:
         // the gold mine shares the weavers' family in haeuser.cod); like the original it allows
         // steps down (S-036).
-        if (type->upgrade && !options.move) {
+        const bool only_upgrade = type->upgrade_from != assets::BuildingType::kNoRecord && !options.move;
+        if (only_upgrade || (type->upgrade && !options.move)) {
             if (const auto old = building_at(world, buildings, order.island, {item.x, item.y});
-                old && old->type->kreuz_base == type->kreuz_base && old->type->id != type->id &&
-                old->type->kind == type->kind && old->city == planner.city && planner.city != MapCell::kNoCity) {
+                old && type->upgrades(*old->type) && old->city == planner.city && planner.city != MapCell::kNoCity) {
                 out.x = old->origin.x;
                 out.y = old->origin.y;
                 out.rotation = old->rotation;
@@ -1227,6 +1227,9 @@ void plan_order(const World& world, const assets::BuildingTable& buildings, cons
                 out.rotation = r;
                 // A Kontor's coast decides its city (none when founding).
                 refusal = planner.can_place(*type, planner.city, r, item.x, item.y);
+            }
+            if (refusal == BuildRefusal::None && only_upgrade) {
+                refusal = BuildRefusal::Terrain;  // stands only on the building it is an upgrade of
             }
             if (refusal == BuildRefusal::None) {
                 if (planner.city == MapCell::kNoCity) {
@@ -1731,6 +1734,9 @@ public:
                 }
             }
         }
+        if (p == prod::kHaupt) {
+            m_storage_cities.insert(old.city);
+        }
         if (is_public(p)) {
             services_of(old.city);
         }
@@ -1777,6 +1783,9 @@ public:
                     // city's first one: a further Kontor (Rules::more_kontors) shares its settings.
                     trim_trade_settings(*c, b);
                 }
+            }
+            if (p == prod::kHaupt) {
+                m_storage_cities.insert(city);
             }
             if (is_public(p)) {
                 services_of(city);

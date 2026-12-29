@@ -10,6 +10,7 @@
 
 #include "o1602/assets/cod_parser.hpp"
 #include "o1602/assets/own_buildings.hpp"
+#include "o1602/render/world_renderer.hpp"
 #include "o1602/sim/balance.hpp"
 #include "o1602/sim/save_game.hpp"
 #include "o1602/sim/world.hpp"
@@ -37,6 +38,33 @@ assets::BuildingTable make_buildings() {
 }
 
 }  // namespace
+
+TEST_CASE("own buildings: storehouses and the steps they are built up in") {
+    auto buildings = make_buildings();
+    std::vector<assets::OwnBuilding> own;
+    std::vector<std::string> warnings;
+    assets::apply_own_buildings_file(buildings, own, "stores",
+                                     "[small]\nlike = \"anno1602:bakery\"\ngfx = 500\nstorehouse = true\n"
+                                     "[big]\nlike = \"anno1602:bakery\"\ngfx = 510\nstorehouse = true\n"
+                                     "upgrade_of = \"stores:small\"\n"
+                                     "[wide]\nlike = \"anno1602:bakery\"\ngfx = 520\nsize_x = 3\nstorehouse = true\n"
+                                     "upgrade_of = \"stores:small\"\n"
+                                     "[lost]\nlike = \"anno1602:bakery\"\nupgrade_of = \"stores:nothing\"\n",
+                                     warnings);
+    CHECK(warnings.size() == 2);  // another footprint; a storehouse nobody declared
+    REQUIRE(own.size() == 2);
+    const assets::BuildingType* small = buildings.by_id(own[0].number);
+    const assets::BuildingType* big = buildings.by_id(own[1].number);
+    REQUIRE(small != nullptr);
+    REQUIRE(big != nullptr);
+    CHECK(small->prod_kind == assets::prod::kHaupt);
+    CHECK(small->worker_count == 0);  // no market carts
+    CHECK(small->max_stock == 10 * 32);
+    CHECK(big->upgrades(*small));
+    CHECK(!small->upgrades(*big));
+    CHECK(!big->upgrades(*buildings.by_id(20503)));
+    CHECK(render::lit_at_night(*small));
+}
 
 TEST_CASE("own buildings: a package adds a building that copies one of the original") {
     auto buildings = make_buildings();

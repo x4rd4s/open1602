@@ -572,7 +572,14 @@ void BuildPanel::refresh(const assets::BuildingTable& buildings, const Available
             m_bau.set_text(kFirstCost + k, std::to_string(values[static_cast<std::size_t>(k)]));
         }
         // The preview turns with the view and the building; centred in its box.
-        const auto gfx = static_cast<std::int32_t>(b->build_gfx + (b->rotate != 0 ? rotation & 3U : 0U));
+        auto gfx = static_cast<std::int32_t>(b->build_gfx + (b->rotate != 0 ? rotation & 3U : 0U));
+        if (category != nullptr) {
+            // A package's own picture shows one side only.
+            const ui::BuildButton* button = category->button_at(category->index_of(*id).value_or(0));
+            if (button != nullptr && button->id == *id) {
+                gfx = ui::package_icon_sprite(button->preview).value_or(gfx);
+            }
+        }
         const auto size = size_of ? size_of(kPreviewBlock, gfx) : std::nullopt;
         const std::int32_t ox = size ? (kPreviewW - size->first) / 2 : 0;
         const std::int32_t oy = size ? (kPreviewH - size->second) / 2 : 0;

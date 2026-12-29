@@ -25,7 +25,7 @@ constexpr std::uint16_t kMaxCarrierMinimum = 64;
 constexpr std::uint32_t kStorehouseRoom = 320;
 /// Producers a market cart collects from: HAUS_PRODTYP kinds 1..6.
 constexpr std::int32_t kLastProducerKind = 6;
-/// Buildings a carrier fetches from: kinds 1..8, producers, markets and warehouses.
+/// Buildings a carrier fetches from: kinds 1..8, producers, markets and warehouses, and HAUPT.
 constexpr std::int32_t kLastSourceKind = 8;
 /// HAUPT (0x1E): handled like a warehouse; no building of the original uses it.
 /// Statistics value of a market is at most this (u16 in the original).
@@ -94,7 +94,8 @@ void mark_city_goals(PathFinder& finder, const IslandMap& map, const assets::Bui
                 continue;
             }
             const assets::BuildingType* b = buildings.by_sprite(cell.sprite);
-            if (b != nullptr && b->prod_kind >= prod::kWorkshop && b->prod_kind <= last_kind) {
+            if (b != nullptr && ((b->prod_kind >= prod::kWorkshop && b->prod_kind <= last_kind) ||
+                                 (last_kind == kLastSourceKind && b->prod_kind == prod::kHaupt))) {
                 finder.set(t, PathFinder::Cell::Goal, b->walk_speed[std::min<std::uint8_t>(speed_type, 3)]);
             }
         }
@@ -2252,6 +2253,7 @@ std::unordered_map<std::uint32_t, std::uint32_t> city_capacities(const World& wo
     struct Storage {
         std::uint32_t base = 0;
         std::uint32_t count = 0;
+        std::uint32_t extra = 0;  // the storehouses of packages, each its own Maxlager
     };
     std::unordered_map<std::uint32_t, Storage> storage;
     for (const Production& p : world.productions()) {
@@ -2264,6 +2266,10 @@ std::unordered_map<std::uint32_t, std::uint32_t> city_capacities(const World& wo
             continue;
         }
         Storage& s = storage[std::uint32_t{p.island} << 8 | b->city];
+        if (b->type->prod_kind == prod::kHaupt) {
+            s.extra += b->type->max_stock;
+            continue;
+        }
         // Only standing markets and Kontors add room; a destroyed Kontor
         // still gives its own (small) base. With none standing, the base is one market's room
         // short, as in the original (a destroyed Kontor alone holds 10 t of each ware).
@@ -2276,8 +2282,8 @@ std::unordered_map<std::uint32_t, std::uint32_t> city_capacities(const World& wo
     }
     std::unordered_map<std::uint32_t, std::uint32_t> capacities;
     for (const auto& [key, s] : storage) {
-        capacities[key] = s.count > 0 ? s.base + (s.count - 1) * kStorehouseRoom
-                                      : (s.base > kStorehouseRoom ? s.base - kStorehouseRoom : 0);
+        capacities[key] = s.extra + (s.count > 0 ? s.base + (s.count - 1) * kStorehouseRoom
+                                                 : (s.base > kStorehouseRoom ? s.base - kStorehouseRoom : 0));
     }
     return capacities;
 }

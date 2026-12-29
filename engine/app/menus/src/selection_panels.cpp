@@ -2038,8 +2038,10 @@ SelectionPanel* SelectionPanels::panel_for(const Selection& s, const PanelContex
         city_at(s, c) != nullptr) {
         return get("SIEDLER");
     }
-    if ((b->prod_kind == sim::prod::kMarket || b->prod_kind == sim::prod::kKontor) && city_at(s, c) != nullptr) {
-        return get("STADT");  // market or Kontor
+    if ((b->prod_kind == sim::prod::kMarket || b->prod_kind == sim::prod::kKontor ||
+         b->prod_kind == sim::prod::kHaupt) &&
+        city_at(s, c) != nullptr) {
+        return get("STADT");  // market, Kontor or a package's storehouse
     }
     return nullptr;
 }

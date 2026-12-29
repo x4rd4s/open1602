@@ -95,7 +95,9 @@ void apply_own_buildings_file(BuildingTable& table, std::vector<OwnBuilding>& ow
         std::optional<std::uint32_t> figure;
         const PackageSound* build_sound = nullptr;
         const PackageImage* image = nullptr;
+        const BuildingType* upgrade_of = nullptr;
         bool service = false;
+        bool storehouse = false;
         bool ok = true;
         for (const annokit::core::DataEntry& e : t.entries) {
             const std::string field = line_of(where, e.value.line) + "'" + e.key + "' ";
@@ -188,6 +190,22 @@ void apply_own_buildings_file(BuildingTable& table, std::vector<OwnBuilding>& ow
                 } else {
                     service = *e.value.boolean();
                 }
+            } else if (e.key == "storehouse") {
+                if (e.value.boolean() == nullptr) {
+                    warnings.push_back(field + "is true or false");
+                    ok = false;
+                } else {
+                    storehouse = *e.value.boolean();
+                }
+            } else if (e.key == "upgrade_of") {
+                // The storehouse it replaces where it stands: one declared before it.
+                const OwnBuilding* o =
+                    e.value.string() != nullptr ? find_own_building(own, *e.value.string()) : nullptr;
+                upgrade_of = o != nullptr ? table.by_id(o->number) : nullptr;
+                if (upgrade_of == nullptr || upgrade_of->prod_kind != prod::kHaupt) {
+                    warnings.push_back(field + "names no storehouse declared before it (<package>:<name>)");
+                    ok = false;
+                }
             } else {
                 warnings.push_back(field + "is no field of a building of a package and is passed over");
             }
@@ -250,6 +268,25 @@ void apply_own_buildings_file(BuildingTable& table, std::vector<OwnBuilding>& ow
         if (const auto it = std::find(services.begin(), services.end(), id);
             service && it != services.end() && it - services.begin() < static_cast<std::ptrdiff_t>(kMaxOwnServices)) {
             b.own_service = public_building::own(static_cast<std::size_t>(it - services.begin()));
+        }
+        // A storehouse adds its Maxlager to the city's room and hands out the city's goods, without a
+        // market's carts, land and supply of the houses (HAUPT, which no building of the original is).
+        if (storehouse) {
+            b.prod_kind = prod::kHaupt;
+            b.ware = ware::kAll;
+            b.raw_ware = ware::kAll;
+            b.worker_count = 0;
+            b.attached_figures = {};
+            b.own_service = 0;
+            b.max_stock = 10 * 32;
+            b.upgrade = false;
+        }
+        if (upgrade_of != nullptr) {
+            if (!storehouse || b.size_x != upgrade_of->size_x || b.size_y != upgrade_of->size_y) {
+                warnings.push_back(at + id + ": 'upgrade_of' is for a storehouse as large as the one it replaces");
+                continue;
+            }
+            b.upgrade_from = upgrade_of->record;
         }
         // The image holds every sprite the building draws: its tiles, turned four ways, in every
         // frame of its animation (render::building_sprite).

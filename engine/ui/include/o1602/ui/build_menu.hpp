@@ -34,6 +34,8 @@ struct BuildButton {
     std::int32_t text = -1;  ///< its line of the category's Text.cod section; -1: `name`
     std::string name;        ///< Windows-1252: the name a package gave it, when `text` is -1
     std::string picture;     ///< a package's icon it shows instead of `icon` ("<package>:<name>"), or empty
+    /// A package's icon as the large picture of the chosen building ("<package>:<name>"), or empty.
+    std::string preview = {};
 
     /// The sprite of its icon: its package's icon if a package has it, else GFXBAUHAUS + `icon`.
     [[nodiscard]] std::int32_t sprite(std::int32_t gfx_bauhaus) const;

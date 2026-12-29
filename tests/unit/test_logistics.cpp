@@ -31,6 +31,7 @@ constexpr std::uint32_t kKontor = 22101;
 constexpr std::uint32_t kMarket = 20809;
 constexpr std::uint32_t kHouse = 20640;
 constexpr std::uint32_t kDestroyedKontor = 22121;
+constexpr std::uint32_t kStorehouse = 23000;  // of a package (HAUPT)
 
 constexpr std::uint8_t kFlour = 5;
 constexpr std::uint8_t kBread = 10;
@@ -71,6 +72,9 @@ assets::BuildingTable make_buildings() {
         "  Wegspeed: 120, 120, 120, 100\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 8\n    Ware: 1\n    Rohstoff: 1\n    Rohmenge: 1\n    Maxlager: 20\n"
         "    Figurnr: 82\n    Figuranz: 1\n    Radius: 12\n  EndObj\n"
+        "  @Nummer: +1\n  Id: 23000\n  Kind: 14\n  Gfx: 90\n  Size: 2, 2\n  Wegspeed: 120, 120, 120, 100\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 30\n    Ware: 1\n    Rohstoff: 1\n    Rohmenge: 1\n    Maxlager: 60\n"
+        "    Radius: 12\n  EndObj\n"
         "EndObj\n",
         types);
     auto table = assets::BuildingTable::from_cod(doc);
@@ -403,6 +407,28 @@ TEST_CASE("logistics: carriers fetch from the warehouse, carts bring goods there
     run_until_idle(logistics);
     CHECK(city.goods[kFlour] == 200 - 128 + 6 * 32);
     CHECK(logistics.stats().goods_collected == 64 + 6 * 32);
+}
+
+TEST_CASE("logistics: a package's storehouse adds its own room and hands out goods, without carts") {
+    Town town;
+    town.place(kKontor, 24, 3);
+    town.place(kStorehouse, 11, 6);
+    town.place(kBakery, 8, 6);
+    town.finish({{24, 3}, {11, 6}, {8, 6}});
+    sim::Logistics logistics(town.world, town.buildings, town.figures);
+    CHECK(town.city().capacity == 30 * 32 + 60 * 32);
+
+    logistics.handle(needs(town.index(11, 6), sim::kAllWares));
+    CHECK(logistics.walkers().size() == 0);  // no carts of its own
+
+    town.city().ensure_ware(kFlour);
+    town.city().goods[kFlour] = 200;
+    logistics.handle(needs(town.index(8, 6), kFlour));
+    REQUIRE(logistics.walkers().size() == 1);
+    CHECK(first_walker(logistics)->from_warehouse);
+    CHECK((first_walker(logistics)->source_origin == sim::TilePos{11, 6}));
+    run_until_idle(logistics);
+    CHECK(town.production(8, 6).raw == 128);
 }
 
 TEST_CASE("logistics: carts respect reservations and warehouse room (S-023, S-024)") {
