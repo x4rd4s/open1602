@@ -3881,3 +3881,63 @@ TEST_CASE("ai landing: an empty supply ship fetches stranded soldiers when no ot
     CHECK(fetches(true, false) == std::vector<bool>{false});          // its goods go to the city first
     CHECK(fetches(false, true) == (std::vector<bool>{false, true}));  // the free ship before it
 }
+
+TEST_CASE(
+    "ai landing: a razed city is taken over with a Kontor on its ruin instead of razing its houses (issue 1235)") {
+    Coast a;
+    a.buildings = make_buildings("", true);
+    const auto& m = a.buildings.materials();
+    a.build(kKontor, 28, 14, kComputer, 0);
+    for (std::int32_t k = 0; k < 6; ++k) {
+        a.build(kHouse, 5 + 3 * k, 20, kComputer, 0);
+        a.build(kHouse, 5 + 3 * k, 22, kHuman, 1);
+    }
+    REQUIRE(a.world.island(1).map.place(*a.buildings.by_id(kKontorDestroyed), 0, 14, 0, 0, kHuman, 1).ok());
+    a.world.city(1, 1)->warehouse_x = std::uint16_t{0};
+    a.world.city(1, 1)->warehouse_y = std::uint16_t{14};
+    for (std::int32_t k = 0; k < 4; ++k) {
+        a.add(kComputer, 2 * (60 + 10) + k, 2 * (10 + 20), 1);
+    }
+    sim::Ship ship = sim::make_ship("Ship", 45, 25, kShipFigure, kComputer, 2);
+    ship.cargo.resize(4);
+    a.world.add_ship(ship);
+    a.world.player(kComputer)->money = 200000;
+    for (const std::uint8_t ware : {m.wood, m.tools}) {
+        a.world.city(0, 0)->ensure_ware(ware);
+        a.world.city(0, 0)->goods[ware] = 30 * 32;
+    }
+    REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+    a.world.island(1).discover(kComputer);
+
+    // `gold`: whether the computer can pay for a city more; `peace`: signed while the ship is under
+    // way; `tools_at`: when the tools the home city lacks come in.
+    const auto taken_over = [&](bool gold, bool peace, std::uint32_t tools_at = 0) {
+        sim::World world = a.world;
+        if (!gold) {
+            world.player(kComputer)->money = 100;
+        }
+        if (tools_at != 0) {
+            world.city(0, 0)->goods[m.tools] = 0;
+        }
+        sim::Simulation s(world, a.buildings, a.figures);
+        run(s, 65'000);
+        if (tools_at != 0) {
+            run(s, tools_at - 65'000);
+            world.city(0, 0)->goods[m.tools] = 30 * 32;
+        }
+        if (peace) {
+            REQUIRE(world.diplomacy().set_peace(world, kHuman, kComputer, sim::Treaty::Signed, world.time_ms()));
+        }
+        run(s, 60'000);
+        const sim::City* c = world.city(1, 1);
+        const bool taken = c != nullptr && c->owner == kComputer;
+        const auto houses = std::ranges::count(world.houses(), std::uint16_t{1}, &sim::House::island);
+        const auto guards = std::ranges::count(world.soldiers(), std::uint16_t{1}, &sim::Soldier::island);
+        CHECK(!taken || (houses > 0 && guards == 4));
+        return taken;
+    };
+    CHECK(taken_over(true, false));
+    CHECK(taken_over(true, false, 100'000));  // the ship waits for them, the houses are spared
+    CHECK(!taken_over(false, false));
+    CHECK(!taken_over(true, true));
+}

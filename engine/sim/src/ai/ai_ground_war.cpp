@@ -199,6 +199,7 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
     // enough to storm the towers over their way; each new recruit went alone and fell to them. A
     // party that cannot walk home (landed, or across a river) fights on.
     bool waits = false;
+    bool holds = false;  // a razed city until a ship takes it over (takes_over)
     const bool may_wait = rivals() && home_island && !hostiles.empty() && walks_home(a, island, mine);
     for (const City* hc : hostiles) {
         const City& c = *hc;
@@ -245,6 +246,10 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
         // a tower still defends the city.
         const bool razes_on =
             limited && goals.empty() && a.strategy.war_target == c.owner && defenceless(island, c.index);
+        if (rivals() && goals.empty() && (!limited || razes_on) && takes_over(a, c)) {
+            holds = true;
+            continue;
+        }
         if (limited && !razes_on) {
             if (reachable_goals(a, island, c, mine, goals)) {
                 hostile = &c;
@@ -458,6 +463,8 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
                 ordered = true;
                 given.insert(given.end(), order.soldiers.begin(), order.soldiers.end());
             }
+        } else if (holds) {
+            // They stay to guard it.
         } else if (strand) {
             fetch_stranded(a, island, mine);
         } else if (waits) {
@@ -466,6 +473,169 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
     }
     stop_rest();
     return ordered;
+}
+
+const ShipNote* Engine::errand_note(const AiPlayer& a, const Ship& s, std::pair<std::int32_t, std::int32_t> at) const {
+    const auto on = std::ranges::find(a.ships, s.id, &ShipNote::id);
+    if (on == a.ships.end() || on->mission != 0 || s.id == a.settle.ship || s.id == a.settle.plan_ship ||
+        (on->supply &&
+         (std::ranges::any_of(s.cargo, [](const CargoSlot& h) { return h.ware != 0; }) || supply_run_urgent(a, s))) ||
+        s.held || s.repairing || s.sinking || !healthy(s) || soldiers_aboard(s) != 0 ||
+        (rivals() && !sails_safe(a, s, at))) {
+        return nullptr;
+    }
+    return &*on;
+}
+
+/// Tries of a takeover's ship, one every 10 s while it lies still: it loads at home for up to 5 min.
+constexpr std::uint8_t kTakeoverTries = 30;
+
+bool Engine::takes_over(AiPlayer& a, const City& c) {
+    // Open1602 (issue 1235): as a player does, an improved computer spares the houses of a city
+    // whose markets and Kontor it razed and takes it over with a Kontor of its own on the ruin, for
+    // which a ship brings the goods (takeover). Without the room, the gold or a ship for it the
+    // houses are razed too.
+    if (std::ranges::any_of(a.ships, [&](const ShipNote& n) {
+            return n.mission == kMissionTakeover && n.param == city_param(c) &&
+                   m_world.ship(n.id) != nullptr;  // ai-view: eigen: its own ship
+        })) {
+        return true;
+    }
+    const City* home = home_city(a);
+    if (home == nullptr || !c.warehouse_x || !c.warehouse_y || population(c) == 0 || !defenceless(c.island, c.index) ||
+        left_lately(a, c.island) || !war_settles(settle_room(a), war_colony_affordable(a))) {
+        return false;
+    }
+    const Tile ruin = tile(c.island, *c.warehouse_x, *c.warehouse_y);
+    if (!ruin.valid() || ruin.city != c.index || ruin.kind != kind::kHq || !ruin.type->destroyed) {
+        return false;
+    }
+    const auto [hx, hy] = city_point(*home);
+    Ship* best = nullptr;
+    std::pair<bool, std::int32_t> best_d{};  // on a supply run, distance
+    for (Ship* o : own_ships(a)) {
+        const ShipNote* on = errand_note(a, *o, city_point(c));
+        // One hold for each of the goods.
+        if (on == nullptr || o->cargo.size() < 3 || !sails_safe(a, *o, {hx, hy})) {
+            continue;
+        }
+        const std::pair d{on->supply, sea_distance(hx - std::int32_t{o->x}, hy - std::int32_t{o->y})};
+        if (best == nullptr || d < best_d) {
+            best = o;
+            best_d = d;
+        }
+    }
+    if (best == nullptr) {
+        return false;
+    }
+    log(a, "ship %u is to take over city %u/%u of player %u", best->id, c.island, c.index, c.owner);
+    ship_send(a, *best, Target::city_of(home->island, home->index), kMissionTakeover, city_param(c));
+    note(a, best->id).counter = kTakeoverTries;
+    return true;
+}
+
+BuildBill Engine::takeover_goods() const {
+    // The Kontor, and a market for the houses, whose markets fell.
+    BuildBill bill;
+    for (const std::uint32_t id : {id::kKontor1, id::kMarket}) {
+        if (const assets::BuildingType* b = by_id(id)) {
+            bill.add(b->build_cost);
+        }
+    }
+    return bill;
+}
+
+void Engine::takeover(AiPlayer& p, Ship& s, ShipNote& n) {
+    // At home it loads, off the razed city (takes_over) it builds the Kontor. The tries are the counter.
+    const std::uint32_t param = n.param;
+    City* c = param_city(param);
+    City* home = home_city(p);
+    if (c == nullptr || c->owner == p.player || home == nullptr || population(*c) == 0 ||
+        !defenceless(c->island, c->index) || m_world.diplomacy().relation(p.player, c->owner).peace != Treaty::None) {
+        log(p, "ship %u: no city %u/%u to take over any more", s.id, param >> 8, param & 0xFF);
+        mission_end(p, s, n);
+        return;
+    }
+    const std::uint16_t island = c->island;
+    if (n.counter == 0) {
+        log(p, "ship %u could not take over city %u/%u", s.id, island, c->index);
+        p.left_islands.emplace_back(island, std::max<std::uint64_t>(now_ms(), 1));  // not again for a while
+        mission_end(p, s, n);
+        return;
+    }
+    const auto tries = static_cast<std::uint8_t>(n.counter - 1);
+    const auto sail = [&](const Target& to) {
+        ship_send(p, s, to, kMissionTakeover, param);
+        n.counter = tries;
+    };
+    const auto& m = m_buildings.materials();
+    const BuildBill bill = takeover_goods();
+    const std::array<std::pair<std::uint8_t, std::uint32_t>, 3> goods{
+        {{m.wood, bill.wood}, {m.tools, bill.tools}, {m.bricks, bill.bricks}}};
+    const auto loaded = [&] {
+        return std::ranges::all_of(goods, [&](const auto& g) { return s.load(g.first) >= g.second; });
+    };
+    if (!loaded()) {
+        if (!ship_at_city(s, *home)) {
+            sail(Target::city_of(home->island, home->index));
+            return;
+        }
+        unload_at(*home, s, true, false);
+        for (const auto& [ware, amount] : goods) {
+            // What the home city has now: its stock comes and goes, and the ship gathers it.
+            const std::uint32_t now = std::min(amount - std::min(amount, s.load(ware)), home->stock(ware));
+            if (now == 0) {
+                continue;
+            }
+            CargoTransfer t;
+            t.player = p.player;
+            t.ship = s.id;
+            t.ware = ware;
+            t.to_ship = true;
+            t.amount = now;
+            t.kontor_island = home->island;
+            t.kontor_city = home->index;
+            execute(t);
+        }
+        if (!loaded()) {
+            n.counter = tries;
+            return;
+        }
+    }
+    const auto x = static_cast<std::int32_t>(*c->warehouse_x);
+    const auto y = static_cast<std::int32_t>(*c->warehouse_y);
+    const Target water = water_near(island, x, y);
+    if (s.x != water.x || s.y != water.y) {
+        sail(water);
+        return;
+    }
+    BuildOrder order;
+    order.player = p.player;
+    order.island = island;
+    order.ship = s.id;
+    order.items.push_back(BuildItem{id::kKontor1, x, y, 0, 0});
+    const CommandResult result = execute(order);
+    const std::uint8_t index = static_cast<std::uint8_t>(param & 0xFF);
+    c = city(island, index);
+    if (c == nullptr || c->owner != p.player) {
+        log(p, "ship %u: no Kontor on the ruin of city %u/%u: %s", s.id, island, index,
+            result.build ? refusal_name(result.build->items.front().refusal) : "?");
+        n.counter = tries;
+        return;
+    }
+    log(p, "takes over city %u/%u with %u inhabitants", island, index, population(*c));
+    // The computer's next round over its cities (root) goes on from here.
+    ++p.cities;
+    CityPlan& r = plan_of(p, island, index);
+    r = CityPlan{};
+    r.island = island;
+    r.city = index;
+    r.stage_ms = now_ms();
+    r.land = free_land(island, index, &r.land_percent);
+    unload_at(*c, s, false, false);
+    n.mission = 0;
+    n.param = 0;
+    n.counter = 0;
 }
 
 void Engine::fetch_stranded(AiPlayer& a, std::uint16_t island, const std::vector<std::uint32_t>& soldiers) {
@@ -488,13 +658,8 @@ void Engine::fetch_stranded(AiPlayer& a, std::uint16_t island, const std::vector
     Ship* best = nullptr;
     std::pair<bool, std::int32_t> best_d{};  // on a supply run, distance
     for (Ship* o : own_ships(a)) {
-        const auto on = std::ranges::find(a.ships, o->id, &ShipNote::id);
-        if (on == a.ships.end() || on->mission != 0 || o->id == a.settle.ship ||
-            (on->supply && (std::ranges::any_of(o->cargo, [](const CargoSlot& h) { return h.ware != 0; }) ||
-                            supply_run_urgent(a, *o))) ||
-            o->id == a.settle.plan_ship || o->held || o->repairing || o->sinking || !healthy(*o) ||
-            soldiers_aboard(*o) != 0 || free_berths(*o) == 0 ||
-            (rivals() && !sails_safe(a, *o, {first->cell_x() / 2, first->cell_y() / 2}))) {
+        const ShipNote* on = errand_note(a, *o, {first->cell_x() / 2, first->cell_y() / 2});
+        if (on == nullptr || free_berths(*o) == 0) {
             continue;
         }
         const std::pair d{on->supply, sea_distance(first->cell_x() / 2 - static_cast<std::int32_t>(o->x),

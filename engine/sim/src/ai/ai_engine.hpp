@@ -335,6 +335,8 @@ public:
     bool attack_orders_for(AiPlayer& a, std::uint16_t island, const std::vector<PlayerId>& enemies) {
         return attack_orders(a, island, enemies);
     }
+    /// The work on `p`'s ship missions, as every 10 s; for tests.
+    void missions_for(AiPlayer& p) { missions(p); }
     /// `p`'s attack tries on city `t` (attack_tries) and their end on a landing; for tests.
     [[nodiscard]] std::size_t attack_tries_for(AiPlayer& p, const City& t) { return attack_tries(p, t); }
     void forget_attack_tries_for(AiPlayer& p, PlayerId owner) { forget_attack_tries(p, owner); }
@@ -550,6 +552,17 @@ public:
     /// The same for soldiers on `island`, wherever they stand.
     [[nodiscard]] std::optional<Target> boarding_water(const AiPlayer& p, const Ship& s, std::uint16_t island,
                                                        const std::vector<std::uint32_t>& soldiers) const;
+    /// Whether `a` can send its ship `s` on an errand to `at`: free, or empty on a supply run that is
+    /// not urgent; its note, else null.
+    [[nodiscard]] const ShipNote* errand_note(const AiPlayer& a, const Ship& s,
+                                              std::pair<std::int32_t, std::int32_t> at) const;
+    /// Open1602 (issue 1235): whether `a` takes the razed city `c` over instead of razing its houses:
+    /// a ship is under way for it (kMissionTakeover), or one can be sent now.
+    bool takes_over(AiPlayer& a, const City& c);
+    /// What the ship of a takeover loads.
+    [[nodiscard]] BuildBill takeover_goods() const;
+    /// The ship of a takeover (takes_over) has stopped: it loads at home or builds the Kontor.
+    void takeover(AiPlayer& p, Ship& s, ShipNote& n);
     /// Open1602 (feedback 22): sends `a`'s free ship nearest to `soldiers`, stranded on `island`, to
     /// fetch them (kMissionFetch), unless one is on its way.
     void fetch_stranded(AiPlayer& a, std::uint16_t island, const std::vector<std::uint32_t>& soldiers);

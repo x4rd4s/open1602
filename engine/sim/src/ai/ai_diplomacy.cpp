@@ -127,8 +127,9 @@ void Engine::diplomacy(AiPlayer& p) {
                         }
                         const City* c = param_city(n.param);
                         const bool against =
-                            (n.mission == kMissionStage || n.mission == kMissionSurprise)
-                                ? n.param >> 24 == b
+                            (n.mission == kMissionStage || n.mission == kMissionSurprise) ? n.param >> 24 == b
+                            : n.mission == kMissionTakeover
+                                ? c != nullptr && c->owner == b
                                 : (n.mission >= 7 && (n.param & 0xFF) == b) ||
                                       (n.mission != 2 && n.mission < 7 && c != nullptr && c->owner == b);
                         if (Ship* s = m_world.ship(n.id); against && s != nullptr) {

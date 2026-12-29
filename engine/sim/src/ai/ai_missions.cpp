@@ -660,6 +660,9 @@ void Engine::missions(AiPlayer& p) {
             case kMissionFetch:
                 fetch_aboard(p, *s, n);
                 break;
+            case kMissionTakeover:
+                takeover(p, *s, n);
+                break;
             case 10: {
                 // An improved computer's scout at the island: it explores, then is free again.
                 ExploreOrder order;

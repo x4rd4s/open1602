@@ -482,6 +482,15 @@ their soldiers and ships attack every enemy near them on their own. Improved com
   tower is still defended and cannot be taken over: they go for its towers then, all of them for
   the nearest one, before its houses. A tower whose range covers their way to the market (or the
   Kontor) they take first, all of them, rather than walk on under its fire.
+- **Taking a razed city over.** With the markets, the Kontor and every tower gone, an improved
+  computer takes the city over as a player can, houses, land and stock, instead of razing the
+  houses. A free ship (or an empty one on a supply run that is not urgent) loads what a Kontor and a
+  market cost at the home city and builds the Kontor on the ruin; the soldiers wait there and stay
+  as its garrison. It needs people still living there, room for another city (`computer_cities`)
+  and the gold a new colony takes; else the houses are razed as before. The ship waits at home up to
+  five minutes for goods the city lacks. It is called back by peace, a rebuilt Kontor, or once nobody
+  lives there any more. After its last failed try the computer leaves the island alone for 45
+  minutes and razes the houses.
 - **Towers over the beach.** A landing goes to the beach farthest from the city's towers, soldiers
   and ships. An improved computer then looks at the hostile towers whose own range (their
   `Shotradius`) covers the landing cell or the straight way from it to the market or Kontor. Those
@@ -811,7 +820,8 @@ cover the remaining losses rounded up to whole minutes and the emergency reserve
 A raid needs no replacement colony.
 Its soldiers go for the markets first, never towers, and for the Kontor only once no
 market of its city stands, so they do not sail off and leave a razed city's Kontor behind. With
-both gone and no tower standing they go on to the houses while the raid lasts. A raid
+both gone and no tower standing they go on to the houses while the raid lasts, or the city is
+taken over (below). A raid
 is still never sent against a rival's outpost without a market, which is left to a conquest; a raid
 whose target has lost its markets by the landing is called off. Even on a shared island the raid
 targets only these. Soldiers can still raze an
