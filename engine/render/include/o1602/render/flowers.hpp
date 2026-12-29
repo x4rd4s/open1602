@@ -67,8 +67,9 @@ private:
 
 /// Whether flowers grow on the building: the green meadows, not dry land, stones or packages' ground.
 [[nodiscard]] bool flowers_grow_on(const assets::BuildingType& building) noexcept;
-/// Whether flowers grow around the building: forest and rivers.
-[[nodiscard]] bool flowers_grow_beside(const assets::BuildingType& building) noexcept;
+/// Whether flowers grow around the building: forest (not the fields, which are of its kind) and rivers.
+[[nodiscard]] bool flowers_grow_beside(const assets::BuildingTable& buildings,
+                                       const assets::BuildingType& building) noexcept;
 
 /// The step of the flowers on world tile (x, y), 0 (none) .. kFlowerSteps, `progress` of the way
 /// into `season`: in spring after the snow there is gone, in summer until they have withered.

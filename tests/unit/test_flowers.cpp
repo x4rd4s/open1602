@@ -28,11 +28,13 @@ namespace {
 
 constexpr std::uint32_t kMeadow = 22702;
 constexpr std::uint32_t kDry = 22707;
+constexpr std::uint32_t kField = 21302;
+constexpr std::uint32_t kSapling = 21303;
 constexpr std::uint32_t kTree = 21304;
 constexpr std::uint32_t kFirstFlower = 1000;
 constexpr std::int32_t kSide = 16;
 
-/// Open sea, a meadow, dry land and a forest.
+/// Open sea, a meadow, dry land, a ripe field and a forest, growing and grown.
 assets::BuildingTable make_table() {
     const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}, {"HAUS_PRODTYP", 2}};
     const auto doc = assets::cod::parse(
@@ -40,7 +42,12 @@ assets::BuildingTable make_table() {
         "  @Nummer: 0\n  Id: 21201\n  Gfx: 10\n  Size: 1, 1\n  Kind: 19\n"
         "  @Nummer: +1\n  Id: 22702\n  Gfx: 100\n  Size: 1, 1\n  Kind: 11\n"
         "  @Nummer: +1\n  Id: 22707\n  Gfx: 110\n  Size: 1, 1\n  Kind: 11\n"
+        "  @Nummer: +1\n  Id: 21302\n  Gfx: 130\n  Size: 1, 1\n  Kind: 10\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 9\n    Ware: 40\n  EndObj\n"
+        "  @Nummer: +1\n  Id: 21303\n  Gfx: 140\n  Size: 1, 1\n  Kind: 10\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 10\n    Ware: 0\n  EndObj\n"
         "  @Nummer: +1\n  Id: 21304\n  Gfx: 120\n  Size: 1, 1\n  Kind: 10\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 9\n    Ware: 53\n  EndObj\n"
         "EndObj\n",
         types);
     auto table = assets::BuildingTable::from_cod(doc);
@@ -48,13 +55,14 @@ assets::BuildingTable make_table() {
     return std::move(table).value();
 }
 
-/// An island of `ground` at (4, y), one tree on it at (8, 8) of its tiles.
-sim::World make_world(const assets::BuildingTable& table, std::uint32_t y, std::uint32_t ground) {
+/// An island of `ground` at (4, y), `planted` on it at (8, 8) of its tiles.
+sim::World make_world(const assets::BuildingTable& table, std::uint32_t y, std::uint32_t ground,
+                      std::uint32_t planted = kTree) {
     sim::World world{60, 80};
     sim::IslandMap map(kSide, kSide);
     for (std::int32_t ty = 0; ty < kSide; ++ty) {
         for (std::int32_t tx = 0; tx < kSide; ++tx) {
-            REQUIRE(map.place(*table.by_id(tx == 8 && ty == 8 ? kTree : ground), tx, ty, 0, 0).ok());
+            REQUIRE(map.place(*table.by_id(tx == 8 && ty == 8 ? planted : ground), tx, ty, 0, 0).ok());
         }
     }
     map.capture_ground();
@@ -64,7 +72,8 @@ sim::World make_world(const assets::BuildingTable& table, std::uint32_t y, std::
 
 /// The flowers' pictures drawn for the whole world, sorted.
 std::vector<std::uint32_t> drawn(const sim::World& world, const assets::BuildingTable& table,
-                                 const FlowerTable* flowers, float progress = 1.0F, std::uint8_t rotation = 0) {
+                                 const FlowerTable* flowers, float progress = 1.0F, std::uint8_t rotation = 0,
+                                 const render::SpriteTints* placing = nullptr) {
     const render::AnimationClock clock(table);
     render::WorldView view;
     view.zoom = render::Zoom::Large;
@@ -77,6 +86,7 @@ std::vector<std::uint32_t> drawn(const sim::World& world, const assets::Building
     layers.extent = render::SpriteExtent{64, 32};
     layers.flowers = flowers;
     layers.season_progress = progress;
+    layers.sprite_checker = placing;
     std::vector<render::DrawCommand> commands;
     render::build_world_draw_list(world, table, clock, view, all, layers, commands);
     std::vector<std::uint32_t> out;
@@ -202,4 +212,17 @@ TEST_CASE("flowers: none on dry land nor on the southern islands, which know no 
     CHECK(drawn(make_world(table, 4, kDry), table, &flowers).empty());
     CHECK(!drawn(make_world(table, 20, kMeadow), table, &flowers).empty());
     CHECK(drawn(make_world(table, 52, kMeadow), table, &flowers).empty());
+}
+
+TEST_CASE("flowers: beside trees young and old, not beside fields nor trees only being placed") {
+    const auto table = make_table();
+    const FlowerSource source(render::Zoom::Large, false);
+    const FlowerTable flowers = source.table(kFirstFlower, Season::Spring);
+    const sim::World trees = make_world(table, 4, kMeadow, kTree);
+    CHECK(!drawn(trees, table, &flowers).empty());
+    CHECK(!drawn(make_world(table, 4, kMeadow, kSapling), table, &flowers).empty());
+    CHECK(drawn(make_world(table, 4, kMeadow, kField), table, &flowers).empty());
+    render::SpriteTints placing;
+    placing.tiles = {{12, 12}};
+    CHECK(drawn(trees, table, &flowers, 1.0F, 0, &placing).empty());
 }

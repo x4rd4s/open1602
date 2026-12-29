@@ -1200,9 +1200,13 @@ struct TileDrawer {
     /// The cell world tile (wx, wy) shows (shown_cell). A preview's tiles show the live map in the fog
     /// too: the building being placed stands there now, not what was last seen.
     [[nodiscard]] const sim::MapCell* shown(std::uint32_t wx, std::uint32_t wy, const sim::World::Cell& wc) const {
-        const bool preview = (preview_checker != nullptr && preview_checker->contains(wx, wy)) ||
-                             (preview_tints != nullptr && preview_tints->contains(wx, wy));
-        return shown_cell(world, local_player, wc, preview ? nullptr : veil);
+        return shown_cell(world, local_player, wc, preview(wx, wy) ? nullptr : veil);
+    }
+
+    /// Whether world tile (wx, wy) shows a building being placed or a blueprint, not one that stands.
+    [[nodiscard]] bool preview(std::uint32_t wx, std::uint32_t wy) const {
+        return (preview_checker != nullptr && preview_checker->contains(wx, wy)) ||
+               (preview_tints != nullptr && preview_tints->contains(wx, wy));
     }
 
     /// What world tile (wx, wy) draws in the flat pass or the Highflg pass of its row; (sx,
@@ -1642,7 +1646,7 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
     std::vector<DrawCommand>& flowers = scratch.flowers;
     flowers.clear();
     std::vector<std::int32_t>& high = scratch.high;
-    // Whether view tile (vx, vy) is forest or a river, looked at once a frame like the veil.
+    // Whether view tile (vx, vy) is forest or a river (not one only previewed), looked at once a frame like the veil.
     const auto forest_or_river = [&](std::int32_t vx, std::int32_t vy) {
         if (vx < grid_x0 || vx >= grid_x0 + grid_w || vx >= view_w || vy < grid_y0 || vy >= view_h) {
             return false;
@@ -1659,7 +1663,7 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
             rw.to_world(static_cast<std::uint32_t>(vx), static_cast<std::uint32_t>(vy), x, y);
             const sim::MapCell* c = drawer.shown(x, y, world.cell(x, y));
             const assets::BuildingType* b = c != nullptr && !c->empty() ? buildings.by_sprite(c->sprite) : nullptr;
-            kept = b != nullptr && flowers_grow_beside(*b) ? 1 : 0;
+            kept = b != nullptr && flowers_grow_beside(buildings, *b) && !drawer.preview(x, y) ? 1 : 0;
         }
         return kept != 0;
     };

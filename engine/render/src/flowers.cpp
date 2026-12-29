@@ -8,6 +8,7 @@
 
 #include "o1602/assets/game_data.hpp"
 #include "o1602/render/season_fade.hpp"
+#include "o1602/sim/growth.hpp"
 
 namespace o1602::render {
 
@@ -224,9 +225,9 @@ bool flowers_grow_on(const assets::BuildingType& building) noexcept {
     return building.kind == assets::kind::kGround && assets::id::is_green_meadow(building.id);
 }
 
-bool flowers_grow_beside(const assets::BuildingType& building) noexcept {
-    return building.kind == assets::kind::kForest || building.kind == assets::kind::kRiver ||
-           building.kind == assets::kind::kRiverCorner;
+bool flowers_grow_beside(const assets::BuildingTable& buildings, const assets::BuildingType& building) noexcept {
+    return (building.kind == assets::kind::kForest && sim::crop_ware(buildings, building) == assets::ware::kTree) ||
+           building.kind == assets::kind::kRiver || building.kind == assets::kind::kRiverCorner;
 }
 
 std::uint32_t flower_step(Season season, float progress, std::uint32_t x, std::uint32_t y) noexcept {
