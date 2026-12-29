@@ -507,11 +507,21 @@ annokit::core::Result<WorldGraphics> load_world_graphics_impl(
     // No snow on roofs: the docks (theirs is in pictures of their own) and the roads.
     auto bare = options.road_sprites;
     bare.insert(bare.end(), options.dock_sprites.begin(), options.dock_sprites.end());
+    // Nor on the packages' images with a winter picture of their own.
+    std::vector<SeasonSource::WinterPicture> winter_pictures;
+    for (const assets::PackageImage& image : options.package_images) {
+        if (image.winter != 0) {
+            winter_pictures.push_back({image.first, image.count, image.winter});
+            bare.emplace_back(image.first, image.count);
+        }
+    }
     const auto add_season = [&](Season season) -> const SpriteSource* {
-        seasonal_owned.push_back(std::make_unique<SeasonSource>(
+        auto source = std::make_unique<SeasonSource>(
             *summer, season, flags(options.nature_sprites), flags(options.ground_sprites),
             flags(options.forest_sprites), static_cast<std::uint32_t>(zoom), flags(bare), flags(options.wall_sprites),
-            options.autumn_tones, options.building_pictures, std::span<const assets::Rgba>(palette.colours())));
+            options.autumn_tones, options.building_pictures, std::span<const assets::Rgba>(palette.colours()));
+        source->set_winter_pictures(winter_pictures);
+        seasonal_owned.push_back(std::move(source));
         return seasonal_owned.back().get();
     };
     const SpriteSource* leading = summer;

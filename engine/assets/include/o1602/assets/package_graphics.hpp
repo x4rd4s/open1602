@@ -48,6 +48,9 @@ struct PackageImage {
     /// The PNG file per zoom level; empty for the smaller levels made from the larger one at half
     /// size. Its sprites there are half (a quarter) as wide and high, rounded up.
     std::array<std::filesystem::path, kPackageZoomLevels> files;
+    /// Sprite number of the first sprite of its winter picture (`winter`), 0: none, the game lays the
+    /// snow on its roofs itself.
+    std::uint32_t winter = 0;
 
     friend bool operator==(const PackageImage&, const PackageImage&) = default;
 };

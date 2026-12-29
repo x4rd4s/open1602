@@ -139,6 +139,20 @@ TEST_CASE("seasons: a source in the colours of a season, sizes and count as they
     CHECK(rgba[1] == kRoof.g);
 }
 
+TEST_CASE("seasons: a winter picture of its own is drawn as it is, in winter only") {
+    const Pixels source;
+    std::vector<std::uint8_t> rgba;
+    render::SeasonSource winter(source, render::Season::Winter, {true, false});
+    winter.set_winter_pictures({{0, 1, 1}});
+    REQUIRE(winter.pixels(0, rgba));
+    CHECK(rgba[0] == kRoof.r);
+    CHECK(rgba[1] == kRoof.g);
+    render::SeasonSource autumn(source, render::Season::Autumn, {true, false});
+    autumn.set_winter_pictures({{0, 1, 1}});
+    REQUIRE(autumn.pixels(0, rgba));
+    CHECK(rgba[0] != kRoof.r);  // the grass
+}
+
 TEST_CASE("seasons: sand and dark shading under snow stay apart from the snow on the grass") {
     const assets::Rgba sand{200, 170, 100, 255};
     CHECK(same(render::season_colour(sand, render::Season::Winter), sand));

@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <unordered_map>
 #include <utility>
@@ -154,7 +155,7 @@ public:
                  std::vector<BuildingPicture> pictures = {}, std::span<const assets::Rgba> palette = {});
     [[nodiscard]] std::uint32_t count() const override { return m_source.count(); }
     void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override {
-        m_source.size(i, width, height);
+        m_source.size(winter_picture(i).value_or(i), width, height);
     }
     void prepare(const std::atomic<bool>* cancel = nullptr) const override;
     bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override;
@@ -171,7 +172,24 @@ public:
         std::uint8_t flags = 0;  ///< 1 grass, 2 dark grass, 4 sandy, 8 red tiles
     };
 
+    /// Sprites with a winter picture of their own (a package's), shown as it is in winter: `count`
+    /// from `first` on are drawn as those from `winter` on.
+    struct WinterPicture {
+        std::uint32_t first = 0;
+        std::uint32_t count = 0;
+        std::uint32_t winter = 0;
+    };
+    void set_winter_pictures(std::vector<WinterPicture> pictures) { m_winter_pictures = std::move(pictures); }
+
 private:
+    [[nodiscard]] std::optional<std::uint32_t> winter_picture(std::uint32_t i) const noexcept {
+        for (const WinterPicture& w : m_winter_pictures) {
+            if (m_season == Season::Winter && i >= w.first && i - w.first < w.count) {
+                return w.winter + (i - w.first);
+            }
+        }
+        return std::nullopt;
+    }
     void colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba) const;
     /// The sprites of picture `p` with their grass and snow, in its order (empty: not decoded).
     [[nodiscard]] std::vector<std::vector<std::uint8_t>> snow_picture(std::size_t p) const;
@@ -194,7 +212,8 @@ private:
     std::array<std::uint32_t, 1024> m_grass_table{};  ///< open hash: key << 2 | kind (1 grass, 2 dark), 0xFFFFFFFF free
     std::vector<ColourEntry> m_colours;               ///< 1024-slot open hash for palette colours (empty if no palette)
     std::vector<BuildingPicture> m_pictures;          ///< those that take snow
-    std::vector<std::int32_t> m_picture_of;           ///< per sprite: its picture, -1 none
+    std::vector<WinterPicture> m_winter_pictures;
+    std::vector<std::int32_t> m_picture_of;  ///< per sprite: its picture, -1 none
     // Pre-made multi-tile pictures (prepare()) so atlas workers do not wait on each other.
     mutable std::vector<std::vector<std::uint8_t>> m_premade;
     // On-demand fallback when pixels() is called without prepare().

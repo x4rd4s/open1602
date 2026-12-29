@@ -224,6 +224,24 @@ TEST_CASE("graphics: graphics.toml numbers the images of the packages") {
     CHECK(images[2].count == 2);
 }
 
+TEST_CASE("graphics: an image names its winter picture, declared before it and as long") {
+    need_zlib();
+    const auto png = annokit::core::encode_png_rgba(4 * 64, 2 * 32, grid(4, 2, 64, 32));  // 8 sprites
+    const auto folder = package_folder("o1602-test-winter", {{"a.png", png}});
+    std::vector<assets::PackageImage> images;
+    std::vector<std::string> warnings;
+    const std::string rest = "image = \"a.png\"\nwidth = 64\nheight = 32\n";
+    assets::apply_graphics_file(images, "p", folder,
+                                "[snowy]\n" + rest + "[house]\nwinter = \"p:snowy\"\n" + rest + "[few]\ncount = 3\n" +
+                                    rest + "[short]\nwinter = \"p:few\"\n" + rest + "[lost]\nwinter = \"p:later\"\n" +
+                                    rest,
+                                warnings);
+    CHECK(warnings.size() == 2);  // too few sprites; no such image
+    REQUIRE(images.size() == 3);
+    CHECK(images[0].winter == 0);
+    CHECK(images[1].winter == images[0].first);
+}
+
 TEST_CASE("graphics: a table that is wrong is passed over with a warning") {
     need_zlib();
     const auto large = annokit::core::encode_png_rgba(4 * 64, 32, grid(4, 1, 64, 32));

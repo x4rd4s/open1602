@@ -1242,6 +1242,9 @@ void SeasonSource::prepare(const std::atomic<bool>* cancel) const {
 }
 
 bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const {
+    if (const auto winter = winter_picture(i)) {
+        return m_source.pixels(*winter, rgba);
+    }
     if (i < m_premade.size() && !m_premade[i].empty()) {
         rgba = m_premade[i];  // a copy: other sources (docks, river mouths) read the same picture
         return true;

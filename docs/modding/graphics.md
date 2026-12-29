@@ -38,6 +38,7 @@ count = 16                             # optional: the first 16 sprites of the g
 | `image` | a path in the package, folders split by `/` | the PNG of the largest zoom level (`GFX`) |
 | `image_medium`, `image_small` | a path in the package | the PNG of the medium (`MGFX`) and the smallest zoom level (`SGFX`) |
 | `width`, `height` | 1 to 1024 | the size of one sprite at the largest zoom level |
+| `winter` | an image declared before it, `<package>:<name>`, with at least as many sprites | drawn instead of it in winter, sprite by sprite; without it the game lays snow on the roofs it finds by their colours |
 | `count` | 1 to the sprites of the grid | how many sprites the image has; all whole cells of the grid if not given |
 
 An image is a grid of sprites of `width` x `height` pixels, read row by row from the top left; what
