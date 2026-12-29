@@ -114,7 +114,7 @@ TEST_CASE("fertility view: open ground and fields of the player and of nobody, g
 }
 
 TEST_CASE("fertility view: nothing on an island the player has neither explored nor settled on") {
-    const assets::BuildingTable buildings = make_buildings();
+    assets::BuildingTable buildings = make_buildings();
     sim::World world{100, 100};
     std::vector<sim::Player> players(2);
     world.set_players(players);
@@ -148,4 +148,14 @@ TEST_CASE("fertility view: nothing on an island the player has neither explored 
     app::fertility_marks(world, buildings, 0, 0, kTobacco, marks, false, render::TileBox{30.0, 0.0, 40.0, 50.0});
     app::ground_marks(world, buildings, 0, marks, render::TileBox{30.0, 0.0, 40.0, 50.0});
     CHECK(marks.empty());
+    // The editor's ground view: poor ground is not green, unless the game's settings make it fertile.
+    buildings.by_id(kGround)->edge_growth = 32;
+    app::ground_marks(world, buildings, 0, marks);
+    REQUIRE(marks.size() == 16);
+    CHECK(marks[0].colour.r == app::ground_tint(32).r);
+    marks.clear();
+    world.set_fertile_fields(true);
+    app::ground_marks(world, buildings, 0, marks);
+    REQUIRE(marks.size() == 16);
+    CHECK(marks[0].colour.r == app::ground_tint(128).r);
 }

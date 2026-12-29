@@ -452,8 +452,7 @@ void MapViewer::editor_test_play(std::optional<sim::PlayerId> as) {
     // A test game is a game: what it does is not the editor's, but should it end the program, the
     // changes are kept.
     editor_keep_recovery(true);
-    const auto& info = m_state->world.scenario_info();
-    const sim::Rules rules = info && info->rules ? *info->rules : m_options.rules;
+    const sim::Rules rules = editor_game_rules();
     // The editor aside: its world stays where its document edits it.
     TestPlay parked{std::move(m_state), std::move(*m_editor), m_camera, m_options.scenario, m_mods.packages};
     m_editor.reset();

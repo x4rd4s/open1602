@@ -38,8 +38,8 @@ void fertility_marks(const sim::World& world, const assets::BuildingTable& build
 
 /// The editor's view of the ground: what share of the island's fertility the ground of each land
 /// tile of `island` leaves a field (its Randwachs; under forest, fields and buildings the ground
-/// below them), from green (all) over yellow to red (a quarter). Beach, rock, rivers and water
-/// stay unmarked. Only the tiles in `drawn`.
+/// below them), from green (all) over yellow to red (a quarter); all green with
+/// Rules::fertile_fields. Beach, rock, rivers and water stay unmarked. Only the tiles in `drawn`.
 void ground_marks(const sim::World& world, const assets::BuildingTable& buildings, std::uint16_t island,
                   std::vector<render::TileMark>& out, const render::TileBox& drawn = {});
 

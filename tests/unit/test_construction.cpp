@@ -987,6 +987,24 @@ TEST_CASE("construction: with barren patches fertile every tile has the island's
     CHECK(barren(true, full, 0, 0x60) > 0);
 }
 
+TEST_CASE("construction: with barren patches fertile the editor places a field on every tile") {
+    Island island;  // fertile for ware 46
+    island.found();
+    island.buildings.by_id(kGround)->edge_growth = 70 * 128 / 100;
+    sim::BuildOrder order;
+    order.player = 0;
+    order.island = 0;
+    for (std::int32_t x = 6; x < 14; ++x) {
+        order.items.push_back({kField, x, 13, 0, 0});
+    }
+    const auto placed = [&](bool even) {
+        island.world.set_fertile_fields(even);
+        return editor::place_buildings(island.world, island.buildings, order, island.names).plan.placed;
+    };
+    CHECK(placed(false) < order.items.size());
+    CHECK(placed(true) == order.items.size());
+}
+
 TEST_CASE("construction: the rule for fertile fields is kept in the savegame") {
     const assets::BuildingTable buildings = make_buildings();
     for (const bool all : {false, true}) {

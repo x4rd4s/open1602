@@ -404,6 +404,10 @@ original** sets every one as in the original, **Open1602** as Open1602 has them.
 to its next value with the left button and back with the right one; one that does not matter with
 the others as they are is greyed out. The settings stand in two columns, each beside its name. Each change is one step of undo.
 
+The editor places fields by these settings too: with **Barren patches** on "Fertile" every tile takes a
+field its island grows fully, and the ground view (Ctrl+B) shows all ground green. Without rules of the
+map's own, the player's count.
+
 When a player starts the scenario, the start dialog begins from its own rules; the player can still
 change them, and they are not kept as the player's own for the next scenario.
 
@@ -508,7 +512,7 @@ there and selects it.
 ## Test play
 
 **Test play** (menu File, F5) starts a game of the map as it is now, as the scenario list would
-start it from its file: with the scenario's rules, its random elements rolled, the missions held
+start it from its file: with the scenario's rules (else the player's), its random elements rolled, the missions held
 as set. Nothing has to be saved first. In the test game F5 (the quick save's key) leads back to
 the editor as it was: the same map, its undo and the same view. The main menu's **Editor** leads
 back too, also after another game was loaded meanwhile. The test game is not saved automatically, and ending it in the game's menu leads back to the editor without keeping it as `lastgame`. Test play needs a human player.
