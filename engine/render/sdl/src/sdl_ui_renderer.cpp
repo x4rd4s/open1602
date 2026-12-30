@@ -15,6 +15,7 @@
 #include "o1602/render/shape_tint.hpp"
 #include "o1602/render/variant_tint.hpp"
 #include "o1602/ui/package_icons.hpp"
+#include "o1602/ui/pointer_targets.hpp"
 
 namespace o1602::render {
 
@@ -758,6 +759,10 @@ void SdlUiRenderer::draw(const std::vector<ui::DrawItem>& items, std::int32_t ox
                 break;
             }
             case ui::DrawItem::Kind::Text: {
+                if (d.typed) {
+                    const auto h = static_cast<std::int32_t>(std::lround(18 * scale));  // a line's cell
+                    ui::note_typed_text(ui::Rect{ox + d.x, oy + d.y - h, 10 * h, h});
+                }
                 // In the fonts of the size for this scale (ui::text_art_size()).
                 const ui::ArtSize size = ui::text_art_size(scale);
                 const ui::Font* f = font(d.block, size);

@@ -1,7 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The game executable: open1602 (open1602.exe on Windows, Open1602.app on macOS).
-
-add_executable(open1602
+# On Android the program is a library that SDL's activity loads (android/README.md).
+if(ANDROID)
+    add_library(open1602 SHARED)
+    set_target_properties(open1602 PROPERTIES OUTPUT_NAME main)
+else()
+    add_executable(open1602)
+endif()
+target_sources(open1602 PRIVATE
     src/main.cpp
     src/diagnostics.cpp
     src/editor_files.cpp
@@ -22,6 +28,7 @@ add_executable(open1602
     src/multiplayer.cpp
     src/map_viewer.cpp
     src/map_input.cpp
+    src/touch_input.cpp
     src/map_picture.cpp
     src/video_controller.cpp
     src/video_player.cpp
@@ -76,7 +83,9 @@ if(APPLE)
         MACOSX_BUNDLE_COPYRIGHT "GPL-3.0-or-later")
 endif()
 
-install(TARGETS open1602 RUNTIME DESTINATION bin BUNDLE DESTINATION .)
+if(NOT ANDROID)  # Gradle packs the library into the APK
+    install(TARGETS open1602 RUNTIME DESTINATION bin BUNDLE DESTINATION .)
+endif()
 # Linux desktops find the game in their menus through the desktop entry and the hicolor icon theme.
 if(UNIX AND NOT APPLE)
     set(app_id org.open1602.Open1602)

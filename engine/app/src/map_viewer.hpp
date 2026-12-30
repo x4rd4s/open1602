@@ -24,6 +24,7 @@
 #include "catchment_view.hpp"
 #include "command_sink.hpp"
 #include "event_presenter.hpp"
+#include "frame_pacer.hpp"
 #include "game_folder_dialog.hpp"
 #include "game_sound.hpp"
 #include "game_state.hpp"
@@ -37,6 +38,7 @@
 #include "names.hpp"
 #include "stock_notes.hpp"
 #include "templates.hpp"
+#include "touch_input.hpp"
 #include "updater.hpp"
 #include "video_controller.hpp"
 #include "viewer_options.hpp"
@@ -270,12 +272,29 @@ private:
     void leave_game();
     /// Names a slot whose file was just written: slots.cfg, the panel and the menu.
     void remember_slot(std::size_t slot, std::string name, std::uint8_t humans);
+    /// m_slots changed: slots.cfg, the panel and the menu.
+    void slots_changed();
+    /// Phones: asks for the system's dialogs to export and import savegames when the settings want
+    /// them, and takes in what they brought (SaveTransfer.java puts it into the folder "incoming").
+    void transfer_saves();
+    /// Phones: waits after a frame while the battery is spared (DisplaySettings::battery_saver).
+    void spare_battery();
     /// Human players in the game now (the savegame list shows them).
     [[nodiscard]] std::uint8_t human_players() const;
     /// Keeps the game as lastgame when DisplaySettings::autosave_minutes of game time have passed
     /// (only while a game is played, not in the menus or while a multiplayer game stands). The game
     /// is captured in the frame; packing and writing the file run on a thread of their own.
     void autosave_if_due();
+    /// Keeps the running game as lastgame before the system may end the program without a word
+    /// (Android, in the background).
+    void keep_for_background();
+    /// SDL's event watch that calls it. SDL runs it on the game's own thread, from inside the calls
+    /// that wait for the system.
+    static bool SDLCALL on_background(void* viewer, SDL_Event* event);
+    /// SDL_PollEvent(), during which the game may be kept.
+    [[nodiscard]] bool poll_event(SDL_Event& event);
+    /// run() without the watch.
+    [[nodiscard]] int run_frames();
     /// Captures the game now and has a thread pack and write it to `path`; `done` hears how that
     /// went (finish_save()). An error if it did not even start: `done` is not called then.
     annokit::core::Status start_save(const std::filesystem::path& path,
@@ -1006,6 +1025,10 @@ private:
         std::function<void(const annokit::core::Status&)> done;  ///< called in a frame once it is written
     };
     std::optional<SaveJob> m_save_job;
+    std::uint64_t m_incoming_checked = 0;  ///< transfer_saves(): when it looked last (ms)
+    FramePacer m_frame_pacer;
+    bool m_battery_low = false;
+    std::uint64_t m_battery_checked = 0;  ///< spare_battery(): when it asked last (ms), 0: never
     bool m_debug_title = annokit::core::environment_variable("O1602_DEBUG_TITLE").has_value();
     ViewerOptions m_options;
     std::unique_ptr<GameState> m_state;  ///< the running game (after m_buildings, m_figures, m_options)
@@ -1316,6 +1339,9 @@ private:
     /// Mouse and keys on the map, the selection (after the window, the sound and the panel).
     std::unique_ptr<MapInput> m_input;
     GamepadInput m_gamepad;                      ///< controllers as mouse and keys (gamepad.hpp)
+    bool m_between_steps = false;                ///< the game is whole: on_background() may keep it
+    TouchInput m_touch;                          ///< fingers as the mouse (touch_gestures.hpp)
+    bool m_plan_possible = false;                ///< something of the build preview can be built (this frame)
     std::vector<render::TileMark> m_tile_marks;  ///< red ground under what cannot be built, a dragged field
     render::SpriteTints m_sprite_tints;          ///< the blueprints and the blueprint preview, this frame
     render::SpriteTints m_sprite_checker;        ///< buildings being placed or moved, this frame

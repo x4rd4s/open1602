@@ -70,6 +70,13 @@ option(O1602_BUILD_TESTS  "Build unit tests"                         ON)
 option(O1602_BUILD_TOOLS  "Build command line tools (o1602-tool)"    ON)
 option(O1602_BUILD_GAME   "Build the game executable (needs SDL3)"   OFF)
 option(O1602_WARNINGS_AS_ERRORS "Treat compiler warnings as errors"  OFF)
+# Fingers on a touchscreen as controls of their own (ADR 0010 "Touchscreen"): Android's. Elsewhere a
+# touchscreen is SDL's mouse unless this is on, for trying them out on a computer.
+set(_o1602_touch OFF)
+if(ANDROID)
+    set(_o1602_touch ON)
+endif()
+option(O1602_TOUCH "Touch controls: gestures, buttons on the map, a larger panel" ${_o1602_touch})
 option(O1602_BUILD_FUZZERS "Build the fuzzers of tests/fuzz (Clang)" OFF)
 option(O1602_PRECOMPILE_HEADERS "Precompile the standard headers most sources include" OFF)
 if(O1602_BUILD_FUZZERS)

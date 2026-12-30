@@ -1,0 +1,7 @@
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <path d="M10 18H86V78H10Z" fill="#4a3420" stroke="#1c110a" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M58 18H86V78H58Z" fill="#e2bd5c" stroke="#1c110a" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M20 48H44M34 36L46 48L34 60" fill="none" stroke="#1c110a" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M20 48H44M34 36L46 48L34 60" fill="none" stroke="#f6e7c3" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

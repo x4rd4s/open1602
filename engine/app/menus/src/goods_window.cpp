@@ -142,13 +142,13 @@ std::int32_t GoodsWindow::ware_icon(const sim::World& world, std::uint8_t ware) 
     return ui::ware_sprite(m_ware_icon, world.goods(), ware);
 }
 
-void GoodsWindow::wheel(std::int32_t notches) noexcept {
+void GoodsWindow::wheel(std::int32_t notches, std::size_t rows) noexcept {
     m_shown.reset();
     if (m_detail) {
         return;
     }
     const std::size_t last = m_row_count > m_visible_rows ? m_row_count - m_visible_rows : 0;
-    const auto step = static_cast<std::size_t>(std::abs(notches)) * 3;
+    const auto step = static_cast<std::size_t>(std::abs(notches)) * rows;
     m_scroll = notches > 0 ? (m_scroll > step ? m_scroll - step : 0) : std::min(last, m_scroll + step);
 }
 
@@ -250,7 +250,7 @@ void GoodsWindow::layout_head(const sim::World& world, sim::PlayerId player, Pai
         }
     }
     const Rect selector{kSelectorX, kSelectorY, kSelectorW, kSelectorH};
-    m_form.cycle_button(kIsland, selector, island, !m_islands.empty());
+    m_form.cycle_button(kIsland, selector, island, !m_islands.empty(), false);
     above.arrow(selector.x + 9, selector.y + selector.h / 2, true, 7, s.dark);
     above.arrow(selector.x + selector.w - 9, selector.y + selector.h / 2, false, 7, s.dark);
     above.text(Rect{kWidth - 110, 38, 90, 16}, ui::tr("stats.period"), Align::Centre, st.dim, kFontSmall);
@@ -664,7 +664,7 @@ void GoodsWindow::layout_player(const sim::World& world, Painter& above) {
     const sim::Player* p = world.player(m_watched);
     const std::string name = p != nullptr ? player_name(*p) : std::string();
     m_form.cycle_button(kPlayer, title, ui::tr("stats.title_player", {std::string(ui::tr("stats.title")), name}),
-                        m_players.size() > 1);
+                        m_players.size() > 1, false);
     if (p != nullptr) {
         m_form.swatch(Rect{title.x + 22, title.y + 8, 14, title.h - 16},
                       p->banner < m_banner_colours.size() ? m_banner_colours[p->banner] : m_other_banner_colour);

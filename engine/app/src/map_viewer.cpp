@@ -477,7 +477,31 @@ void MapViewer::quit() {
     m_running = false;
 }
 
+bool MapViewer::on_background(void* viewer, SDL_Event* event) {
+    auto& self = *static_cast<MapViewer*>(viewer);
+    if (event->type == SDL_EVENT_WILL_ENTER_BACKGROUND && self.m_between_steps) {
+        self.keep_for_background();
+    }
+    return true;
+}
+
+bool MapViewer::poll_event(SDL_Event& event) {
+    m_between_steps = true;
+    const bool any = SDL_PollEvent(&event);
+    m_between_steps = false;
+    return any;
+}
+
 int MapViewer::run() {
+    // A watch, not the event queue: Android stops the program inside SDL, while it polls or presents,
+    // before the queue is read again.
+    SDL_AddEventWatch(on_background, this);
+    const int code = run_frames();
+    SDL_RemoveEventWatch(on_background, this);
+    return code;
+}
+
+int MapViewer::run_frames() {
     std::uint64_t last = annokit::platform::ticks_ms();
     const std::uint64_t run_start = annokit::platform::real_ticks_ms();
     std::uint64_t fps_start = last;
@@ -556,8 +580,9 @@ int MapViewer::run() {
         if (termination_requested()) {
             m_running = false;  // SIGTERM and the like: ended as by the close button, settings kept
         }
-        while (SDL_PollEvent(&event)) {
-            if (m_gamepad.handle(event, *m_input, m_window->sdl_window())) {
+        while (poll_event(event)) {
+            if (m_touch.handle(event, *m_input, m_window->sdl_window()) ||
+                m_gamepad.handle(event, *m_input, m_window->sdl_window())) {
                 continue;  // its clicks and keys come back as events of the mouse and the keys
             }
             switch (m_video->route(event, m_hud.get())) {
@@ -579,7 +604,18 @@ int MapViewer::run() {
         const auto delta = static_cast<std::uint32_t>(std::min<std::uint64_t>(now - last, 1000));
         last = now;
         m_gamepad.frame(delta, *m_input, m_window->sdl_window());
-        m_input->set_click_roads(click_roads_on(m_app_settings.display, m_gamepad.controller()));
+        m_touch.frame(*m_input, m_window->sdl_window());
+        ui::set_steppers(m_touch.used() && !m_editor);
+        if (m_app_settings.display.touch_guide && m_touch.used() && m_hud && !m_editor && !m_hud->menu_active() &&
+            !m_hud->modal() && !m_hud->typing()) {
+            m_app_settings.display.touch_guide = false;
+            save_settings();
+            m_hud->open_touch_guide(display_model());
+        }
+        if (m_hud && m_hud->take_layout_change()) {
+            lay_out();
+        }
+        m_input->set_click_roads(click_roads_on(m_app_settings.display, m_gamepad.controller() || m_touch.used()));
         m_tool.set_unpaid_blueprints(m_app_settings.display.unpaid_blueprints);
         m_input->set_original_mouse(m_options.original_mouse || m_app_settings.display.original_mouse);
         m_input->set_quick_build_hold(m_app_settings.display.quick_build);
@@ -645,6 +681,9 @@ int MapViewer::run() {
                 } else if (m_hud) {
                     // What the windows of the panel ordered (scuttling and disbanding ask first).
                     m_input->submit_orders(m_hud->take_commands(), false);
+                    for (const TouchBar::Action a : m_hud->take_touch_bar_clicks()) {
+                        m_input->touch_action(a);
+                    }
                     update_blueprint_window();
                     update_template_window();
                     m_hud->set_moving_in_build_menu(m_state->simulation.rules().moving != sim::Moving::Off);
@@ -667,6 +706,8 @@ int MapViewer::run() {
         }
         m_sound->frame(m_state->world.time_ms(), delta);
 
+        transfer_saves();
+        spare_battery();
         ++frames;
         ++fps_frames;
         if (now - fps_start >= 500) {
@@ -745,6 +786,9 @@ void MapViewer::handle_event(const SDL_Event& original) {
             // taken for a crash. Signals are reported by termination_requested().
             std::fprintf(stderr, "quit: the window was closed\n");
             m_running = false;
+            break;
+        case SDL_EVENT_WINDOW_SAFE_AREA_CHANGED:  // a phone turned round: its camera is on the other side
+            lay_out();
             break;
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: {
             std::int32_t w = 0;
@@ -852,6 +896,7 @@ void MapViewer::animate_zoom(std::uint32_t delta_ms) {
 void MapViewer::update(std::uint32_t delta_ms) {
     animate_zoom(delta_ms);
     m_input->scroll_with_keys(delta_ms);
+    m_input->scroll_with_finger(delta_ms);
     if (m_app_settings.display.edge_scroll) {
         m_input->scroll_at_edges(delta_ms, m_app_settings.display.edge_speed);
     }
@@ -1061,6 +1106,15 @@ void MapViewer::lay_out() {
     m_window->output_size(w, h);
     if (w <= 0 || h <= 0) {
         return;  // minimised: no scale fits into nothing
+    }
+    // What the camera's cutout leaves, in window coordinates.
+    int window_w = 0;
+    SDL_Rect safe{};
+    if (SDL_GetWindowSize(m_window->sdl_window(), &window_w, nullptr) && window_w > 0 &&
+        SDL_GetWindowSafeArea(m_window->sdl_window(), &safe)) {
+        const double pixels = static_cast<double>(w) / window_w;
+        m_hud->set_insets(static_cast<std::int32_t>(safe.x * pixels),
+                          static_cast<std::int32_t>((window_w - safe.x - safe.w) * pixels));
     }
     const ui::Rect view =
         m_hud->layout(w, h, ui_scale_for(m_app_settings.display.ui_scale, w, h, m_window->display_scale()));
@@ -1325,11 +1379,8 @@ std::string MapViewer::session_title() const {
 }
 
 std::filesystem::path MapViewer::data_folder() {
-    std::filesystem::path folder;
-    if (char* pref = SDL_GetPrefPath(nullptr, "Open1602")) {
-        folder = annokit::core::path_from_utf8(pref);
-        SDL_free(pref);
-    } else {
+    std::filesystem::path folder = user_folder();
+    if (folder.empty()) {
         // Never the working folder: started from the installation, the game would write into it.
         std::error_code ec;
         folder = std::filesystem::temp_directory_path(ec) / "Open1602";
@@ -1366,7 +1417,9 @@ void MapViewer::present() {
         finish_screenshot(wait);
     }
     finish_screenshot(false);
+    m_between_steps = true;
     m_window->present();
+    m_between_steps = false;
     if (m_hud) {
         m_hud->next_frame();
     }

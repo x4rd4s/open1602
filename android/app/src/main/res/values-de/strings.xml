@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="setup_intro">Open1602 braucht die Dateien deines eigenen Anno 1602, zum Beispiel der Königsedition von GOG oder der History Edition.\n\nKopiere den Ordner des installierten Spiels (mit haeuser.cod und GFX darin) auf dieses Gerät und wähle ihn hier aus. Open1602 legt eine eigene Kopie an; deine kannst du danach löschen.</string>
+    <string name="setup_choose">Ordner wählen</string>
+    <string name="setup_play">Spielen</string>
+    <string name="setup_replace">Die Spieldateien sind installiert. Ein neu gewählter Ordner ersetzt sie; Spielstände und Einstellungen bleiben.</string>
+    <string name="setup_scanning">Der Ordner wird geprüft…</string>
+    <string name="setup_copying">Kopieren: %1$d von %2$d MB</string>
+    <string name="setup_error_not_game">In diesem Ordner ist kein Anno 1602: %1$s fehlt. Wähle den Ordner, in dem haeuser.cod liegt.</string>
+    <string name="setup_error_space">Zu wenig freier Speicher: %1$d MB werden gebraucht.</string>
+    <string name="setup_error_copy">Das Kopieren ist fehlgeschlagen: %1$s</string>
+    <string name="setup_error_storage">Der Speicher der App ist nicht erreichbar.</string>
+    <string name="setup_error_picker">Auf diesem Gerät fehlt eine App zur Ordnerauswahl. Kopiere die Dateien stattdessen über USB nach Android/data/org.open1602.Open1602/files/game.</string>
+    <string name="saves_title">Spielstände</string>
+    <string name="saves_export">Alle in eine Datei sichern</string>
+    <string name="saves_import">Aus einer Datei einlesen</string>
+    <string name="saves_none">Es gibt noch keine Spielstände.</string>
+    <string name="saves_exported">Spielstände gesichert.</string>
+    <string name="saves_error_none">Diese Datei enthält keine Spielstände von Open1602.</string>
+    <string name="saves_error">Das hat nicht geklappt: %1$s</string>
+    <string name="saves_error_picker">Auf diesem Gerät fehlt eine App zur Dateiauswahl. Kopiere die Spielstände stattdessen über USB aus Android/data/org.open1602.Open1602/files/user/saves.</string>
+    <string name="shortcut_files">Spieldateien</string>
+</resources>

@@ -30,6 +30,7 @@ The game executable `open1602` (`Open1602.app` on macOS) and the wiring of all m
   ADR 0010 "Gamepad"); `GamepadInput` feeds it SDL's gamepad events, warps the pointer and pushes
   the clicks and keys as SDL events, or hands a button to the window of the keys while it waits
   for one. `screen_keyboard.*`: Open1602's keyboard on the screen for typing with a controller.
+- `touch_gestures.*`, `touch_input.*`: fingers as the mouse on a touchscreen (ADR 0010 "Touchscreen").
 - `event_presenter.*`: `EventPresenter` turns the simulation's events into the original's
   messages, videos and high score updates (the viewer plays them), keeps the end screen that
   follows a decided game, the notes of the status line and the chat's length. In `o1602::menus`.

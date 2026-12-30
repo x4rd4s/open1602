@@ -11,6 +11,7 @@
 
 #include "o1602/assets/gad.hpp"
 #include "o1602/assets/text_table.hpp"
+#include "o1602/ui/form.hpp"
 #include "o1602/ui/localization.hpp"
 #include "o1602/ui/text_caret.hpp"
 
@@ -570,4 +571,44 @@ TEST_CASE("options panel: a held volume slider is heard at once and saved once w
     // A click elsewhere afterwards saves nothing more for the slider.
     events = o.panel.mouse(0, 0, false, model);
     CHECK(saved(events) == 0);
+}
+
+TEST_CASE("options panel: a finger's first tap on a savegame selects it, the next one renames it") {
+    Options o;
+    OptionsModel model;
+    model.slot_names = {"lastgame", "Mine", "Other", ""};
+    model.slot_humans = {1, 1, 1, 0};
+    model.reserved_slots = 1;
+    const auto open = [&] {
+        o.panel.opened();
+        o.panel.open_savegames();
+        o.panel.refresh(model);
+    };
+    ui::set_steppers(true);
+    open();
+    o.click(48062, model);
+    CHECK(!o.panel.editing());
+    auto events = o.click(48012, model);  // "Laden"
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].kind == OptionsEvent::Kind::Load);
+    CHECK(events[0].value == 1);
+    open();
+    o.click(48062, model);
+    CHECK(!o.panel.editing());       // selected before the page was opened again: a first tap
+    events = o.click(48011, model);  // "Sichern" keeps the name
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].text == "Mine");
+    open();
+    o.click(48062, model);
+    o.click(48063, model);
+    CHECK(!o.panel.editing());  // another one
+    o.click(48063, model);
+    CHECK(o.panel.editing());
+    open();
+    o.click(48064, model);
+    CHECK(o.panel.editing());  // a free slot needs a name
+    ui::set_steppers(false);
+    open();
+    o.click(48062, model);
+    CHECK(o.panel.editing());  // the mouse: as in the original
 }

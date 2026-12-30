@@ -26,8 +26,11 @@ constexpr Id kKeysButton = 101;
 constexpr Id kSaveButton = 102;
 constexpr Id kLoadButton = 103;
 constexpr Id kQuitButton = 104;
+constexpr Id kGuideButton = 105;
+constexpr Id kGuideClose = 106;
 constexpr Id kTab = 110;  // + Page
 static_assert(kItem + DisplayMenu::kItems <= kClose);
+static_assert(kGuideClose < kTab);  // the buttons before the tabs
 
 constexpr std::int32_t kSide = 24;  ///< the window's margin
 constexpr std::int32_t kTabY = 58;
@@ -77,6 +80,7 @@ constexpr std::array<Page, DisplayMenu::kItems> kPageOf = {
     Page::Sound,     // EffectVolume
     Page::Game,      // GameFolder
     Page::Game,      // Language
+    Page::Screen,    // BatterySaver
 };
 
 constexpr bool fits_the_group() {
@@ -108,7 +112,8 @@ constexpr std::array<std::string_view, DisplayMenu::kItems> kLabels = {
     "display.precipitation", "display.autosave",
     "display.music",         "display.music_volume",
     "display.effects",       "display.effect_volume",
-    "display.game_folder",   "display.language"};
+    "display.game_folder",   "display.language",
+    "display.battery_saver"};
 
 /// UTF-8 as the texts of the current language are drawn.
 std::string shown(std::string_view utf8) {
@@ -126,8 +131,13 @@ std::string folder_name(std::string_view utf8) {
 
 /// The hint below the rows of a tab.
 std::string hint(const DisplayModel& model, DisplayMenu::Page page) {
-    std::string text = ui::tr(kPageHints[static_cast<std::size_t>(page)]);
-    if (page == DisplayMenu::Page::Game && (model.folder_fixed || !model.installation_changeable)) {
+    std::string text =
+        ui::tr(page == DisplayMenu::Page::Screen && ui::steppers() ? "display.hint.screen.touch"
+                                                                   : kPageHints[static_cast<std::size_t>(page)]);
+    if (page == DisplayMenu::Page::Game && model.handheld) {
+        text += '\n';
+        text += ui::tr("display.hint.savegames");
+    } else if (page == DisplayMenu::Page::Game && (model.folder_fixed || !model.installation_changeable)) {
         text += '\n';
         text += ui::tr(model.folder_fixed ? "display.hint.folder_fixed" : "display.hint.folder_in_menu");
     }
@@ -224,6 +234,9 @@ std::string DisplayMenu::value_text(const DisplayModel& model, Item item) {
             return ui::tr("display.size_value",
                           {std::to_string(model.window.width), std::to_string(model.window.height)});
         case Item::UiScale:
+            if (s.ui_scale == kFingerScale) {
+                return ui::tr("display.ui_fingers");
+            }
             if (s.ui_scale <= 0) {
                 return ui::tr("display.ui_auto");
             }
@@ -234,6 +247,9 @@ std::string DisplayMenu::value_text(const DisplayModel& model, Item item) {
             return ui::tr(s.smooth_zoom ? "display.zoom_smooth" : "display.zoom_pixels");
         case Item::Vsync:
             return on_off(s.vsync);
+        case Item::BatterySaver:
+            return s.battery_saver == BatterySaver::Low ? ui::tr("display.battery_low")
+                                                        : on_off(s.battery_saver == BatterySaver::On);
         case Item::UnitOrders:
             return ui::tr(s.original_mouse ? "display.unit_orders.left" : "display.unit_orders.right");
         case Item::EdgeScroll:
@@ -285,6 +301,9 @@ std::string DisplayMenu::value_text(const DisplayModel& model, Item item) {
         case Item::EffectVolume:
             return ui::tr("display.percent", {std::to_string(volume_percent(model.audio.effect_volume))});
         case Item::GameFolder:
+            if (model.handheld) {
+                return ui::tr("display.savegames.value");
+            }
             return folder_name(model.game_folder);
         case Item::Language:
             return language_name(model.language);
@@ -320,6 +339,10 @@ bool DisplayMenu::choose(DisplayModel& model, Item item, bool forward) {
                 return false;  // the original's levels are always drawn at whole scales
             }
             s.smooth_zoom = !s.smooth_zoom;
+            return true;
+        case Item::BatterySaver:
+            s.battery_saver =
+                static_cast<BatterySaver>((static_cast<unsigned>(s.battery_saver) + (forward ? 1U : 2U)) % 3U);
             return true;
         case Item::Vsync:
             s.vsync = !s.vsync;
@@ -441,6 +464,13 @@ DisplayMenu::Result DisplayMenu::mouse(std::int32_t x, std::int32_t y, bool down
     if (*id == kClose) {
         return Result::Close;
     }
+    if (*id == kGuideButton) {
+        show_guide(false);
+        return Result::None;
+    }
+    if (*id == kGuideClose) {
+        return close_guide() ? Result::None : Result::Close;
+    }
     if (*id == kKeysButton) {
         return Result::Keys;
     }
@@ -478,7 +508,7 @@ DisplayMenu::Result DisplayMenu::mouse(std::int32_t x, std::int32_t y, bool down
             return item == Item::EffectVolume ? Result::EffectVolume : Result::Audio;
         }
         if (item == Item::GameFolder) {
-            return Result::GameFolder;
+            return model.handheld ? Result::Savegames : Result::GameFolder;
         }
         if (item == Item::Language) {
             return Result::Language;
@@ -491,10 +521,31 @@ DisplayMenu::Result DisplayMenu::mouse(std::int32_t x, std::int32_t y, bool down
     return Result::None;
 }
 
+void DisplayMenu::layout_guide(std::int32_t height) {
+    ui::Form& f = m_form;
+    f.panel(Rect{0, 0, kWidth, height});
+    f.label(Rect{kSide, 14, kWidth - 2 * kSide, 40}, ui::tr("touch.guide.title"), Align::Left, Tone::Heading);
+    constexpr std::array<std::string_view, 7> kRows = {"tap", "double", "drag", "two", "hold", "select", "build"};
+    constexpr std::int32_t kTop = 62;
+    constexpr std::int32_t kNameW = 190;
+    const std::int32_t row = (height - 62 - kTop) / static_cast<std::int32_t>(kRows.size());
+    for (std::size_t i = 0; i < kRows.size(); ++i) {
+        const std::int32_t y = kTop + static_cast<std::int32_t>(i) * row;
+        const std::string key = "touch.guide." + std::string(kRows[i]);
+        f.label(Rect{kSide, y, kNameW, 24}, ui::tr(key), Align::Left, Tone::Heading);
+        f.paragraph(Rect{kSide + kNameW, y, kWidth - 2 * kSide - kNameW, 48}, ui::tr(key + ".text"));
+    }
+    f.button(kGuideClose, Rect{kWidth - kSide - 180, height - 54, 180, 40}, ui::tr("touch.guide.close"));
+}
+
 void DisplayMenu::layout(const DisplayModel& model, const ui::Font* font) {
     ui::Form& f = m_form;
     f.clear();
     const std::int32_t height = DisplayMenu::height(model);
+    if (guide_shown()) {
+        layout_guide(height);
+        return;
+    }
     f.panel(Rect{0, 0, kWidth, height});
     f.label(Rect{kSide, 14, kWidth - 2 * kSide, 40}, ui::tr("display.title"), Align::Left, Tone::Heading);
     // The tabs, the one shown selected; below them its rows in a group's frame.
@@ -507,19 +558,22 @@ void DisplayMenu::layout(const DisplayModel& model, const ui::Font* font) {
     f.panel(Rect{kSide, kGroupY, kWidth - 2 * kSide, kGroupH});
     for (std::size_t i = 0; i < kItems; ++i) {
         const auto item = static_cast<Item>(i);
-        if (page_of(item) != m_page) {
+        if (page_of(item) != m_page || (item == Item::BatterySaver && !model.handheld)) {
             continue;
         }
         const std::int32_t y = kRowY + row_of(item) * kRowH;
-        const bool used = !(item == Item::WindowSize && model.settings.fullscreen) &&
-                          !(item == Item::ZoomDrawing && !model.settings.free_zoom) &&
-                          !(item == Item::EdgeSpeed && !model.settings.edge_scroll) &&
-                          !(item == Item::ShowDate && !model.settings.seasons) &&
-                          !(item == Item::MusicVolume && !model.audio.music) &&
-                          !(item == Item::EffectVolume && !model.audio.effects) &&
-                          !(item == Item::GameFolder && (model.folder_fixed || !model.installation_changeable)) &&
-                          !(item == Item::Language && (model.languages.size() < 2 || !model.installation_changeable));
-        f.label(Rect{kLabelX, y, kLabelW, kRowH - 4}, ui::tr(kLabels[i]), Align::Left, used ? Tone::Normal : Tone::Dim);
+        const bool used =
+            !(item == Item::WindowSize && model.settings.fullscreen) &&
+            !(item == Item::ZoomDrawing && !model.settings.free_zoom) &&
+            !(item == Item::EdgeSpeed && !model.settings.edge_scroll) &&
+            !(item == Item::ShowDate && !model.settings.seasons) &&
+            !(item == Item::MusicVolume && !model.audio.music) &&
+            !(item == Item::EffectVolume && !model.audio.effects) &&
+            !(item == Item::GameFolder && !model.handheld && (model.folder_fixed || !model.installation_changeable)) &&
+            !(item == Item::Language && (model.languages.size() < 2 || !model.installation_changeable));
+        f.label(Rect{kLabelX, y, kLabelW, kRowH - 4},
+                ui::tr(item == Item::GameFolder && model.handheld ? "display.savegames" : kLabels[i]), Align::Left,
+                used ? Tone::Normal : Tone::Dim);
         const Id id = kItem + static_cast<Id>(i);
         const Rect value{kValueX, y, kValueW, kRowH - 6};
         if (is_slider(item)) {
@@ -546,7 +600,7 @@ void DisplayMenu::layout(const DisplayModel& model, const ui::Font* font) {
         f.cycle_button(id, value, value_text(model, item), used);
     }
     const std::int32_t below = kGroupY + kGroupH + 8;
-    if (m_page == Page::Game) {
+    if (m_page == Page::Game && !model.handheld) {
         // The installation's path in the last of the hint's three lines, which the hint leaves free.
         constexpr std::int32_t kLine = 22;
         constexpr std::int32_t kLineW = kWidth - 2 * kSide;
@@ -566,7 +620,12 @@ void DisplayMenu::layout(const DisplayModel& model, const ui::Font* font) {
                  !model.multiplayer);
         f.button(kQuitButton, Rect{kSide + 2 * (kButtonW + kGap), y, kButtonW, 40}, ui::tr("display.quit_game"));
     }
-    f.button(kKeysButton, Rect{kSide, height - 54, 260, 40}, ui::tr("display.keys"));
+    if (ui::steppers()) {
+        f.button(kKeysButton, Rect{kSide, height - 54, 210, 40}, ui::tr("display.keys"));
+        f.button(kGuideButton, Rect{kSide + 222, height - 54, 200, 40}, ui::tr("display.touch_guide"));
+    } else {
+        f.button(kKeysButton, Rect{kSide, height - 54, 260, 40}, ui::tr("display.keys"));
+    }
     f.button(kClose, Rect{kWidth - kSide - 180, height - 54, 180, 40},
              ui::tr(model.in_game ? "display.back_to_game" : "display.close"));
 }

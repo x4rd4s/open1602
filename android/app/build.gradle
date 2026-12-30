@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import java.security.MessageDigest
+
+plugins {
+    id 'com.android.application'
+}
+
+// SDL's own Android package: the library for every ABI, its headers and the Java activity. It is in
+// no Maven repository, so it is fetched once from SDL's release and checked against its hash.
+def sdlVersion = '3.4.22'
+def sdlSha256 = '803fe14168ce74c638b16a1188d845e893cc52f934795af4cd934861907c3907'
+def sdlAar = file("libs/SDL3-${sdlVersion}.aar")
+if (!sdlAar.exists()) {
+    def name = "SDL3-devel-${sdlVersion}-android.zip"
+    logger.lifecycle("Fetching ${name}")
+    def bytes = new URI("https://github.com/libsdl-org/SDL/releases/download/release-${sdlVersion}/${name}")
+            .toURL().openStream().withCloseable { it.readAllBytes() }
+    def hash = MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString()
+    if (hash != sdlSha256) {
+        throw new GradleException("${name}: SHA-256 ${hash} instead of ${sdlSha256}")
+    }
+    new java.util.zip.ZipInputStream(new ByteArrayInputStream(bytes)).withCloseable { zip ->
+        for (def entry = zip.nextEntry; entry != null; entry = zip.nextEntry) {
+            if (entry.name.endsWith("SDL3-${sdlVersion}.aar")) {
+                sdlAar.parentFile.mkdirs()
+                sdlAar.bytes = zip.readAllBytes()
+                break
+            }
+        }
+    }
+}
+
+// The version is the engine's (CMakeLists.txt): 1.2.3 is the code 10203.
+def engineVersion = (file('../../CMakeLists.txt').text =~ /(?s)project\(Open1602\s+VERSION (\d+)\.(\d+)\.(\d+)/)[0]
+
+android {
+    namespace = 'org.open1602.android'
+    compileSdk = 35
+    ndkVersion = '28.2.13676358'
+
+    defaultConfig {
+        applicationId = 'org.open1602.Open1602'
+        minSdk = 28  // posix_spawn (annokit::update)
+        // Below 37: from there on Android asks for a permission of its own before the game may look
+        // for others in the local network.
+        targetSdk = 35
+        versionCode = engineVersion[1].toInteger() * 10000 + engineVersion[2].toInteger() * 100 + engineVersion[3].toInteger()
+        versionName = "${engineVersion[1]}.${engineVersion[2]}.${engineVersion[3]}"
+        ndk {
+            // 64-bit only, as everywhere (docs/architecture); x86_64 is for the emulator and Chromebooks.
+            abiFilters 'arm64-v8a', 'x86_64'
+        }
+        externalNativeBuild {
+            cmake {
+                targets 'open1602'
+                arguments '-DANDROID_STL=c++_static', '-DO1602_BUILD_GAME=ON', '-DO1602_BUILD_TESTS=OFF',
+                        '-DO1602_BUILD_TOOLS=OFF'
+                // -Pannokit=<clone>: a local annokit instead of the pinned commit.
+                if (project.hasProperty('annokit')) {
+                    arguments "-DFETCHCONTENT_SOURCE_DIR_ANNOKIT=${project.property('annokit')}"
+                }
+            }
+        }
+    }
+
+    buildFeatures {
+        prefab = true  // finds SDL3 in its package for find_package()
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file('../../CMakeLists.txt')
+            version = '3.25.0+'
+        }
+    }
+
+    // A release is signed with the key these variables name, else left unsigned.
+    def keystore = System.getenv('O1602_KEYSTORE')
+    if (keystore) {
+        signingConfigs {
+            release {
+                storeFile = file(keystore)
+                storePassword = System.getenv('O1602_KEYSTORE_PASSWORD')
+                keyAlias = System.getenv('O1602_KEY_ALIAS')
+                keyPassword = System.getenv('O1602_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            externalNativeBuild {
+                cmake {
+                    // The simulation is several times slower without optimisation.
+                    arguments '-DCMAKE_BUILD_TYPE=RelWithDebInfo'
+                }
+            }
+        }
+        release {
+            minifyEnabled = false
+            if (keystore) {
+                signingConfig = signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError = true
+    }
+}
+
+dependencies {
+    implementation files(sdlAar)
+}

@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "map_input.hpp"
+#include "touch_input.hpp"
 
 #include "o1602/ui/pointer_targets.hpp"
 
@@ -157,7 +158,9 @@ bool GamepadInput::handle(const SDL_Event& event, MapInput& input, SDL_Window* w
             return false;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
             m_points = event.button.which == kPadDeviceId;
-            input.set_pad_points(m_points);
+            // A finger is as inexact as the controller's pointer, and has no right button at hand either.
+            // Only the controller's way through a window needs the button it is at marked.
+            input.set_pad_points(m_points || from_finger(event.button.which), from_finger(event.button.which));
             return false;
         case SDL_EVENT_GAMEPAD_ADDED:
             if (std::any_of(m_pads.begin(), m_pads.end(),

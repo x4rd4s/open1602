@@ -280,14 +280,20 @@ void Panel::add_targets(std::int32_t x, std::int32_t y) const {
         const assets::Gadget& g = m_layout.gadgets[i];
         const State& s = m_state[i];
         // Hidden ones answer the mouse as well: a list's rows show their frame only when selected.
-        if (g.kind != GadgetKind::Unused && g.id != kPopupBackdrop && !g.no_select && !s.no_select && !s.disabled &&
-            !s.hover_only) {
+        if (g.kind != GadgetKind::Unused && g.id != kPopupBackdrop && !g.no_select && !s.no_select && !s.hover_only) {
             const double scale = m_scale > 0.0 ? m_scale : 1.0;
             const std::int32_t left = to_pixels(g.pos[0], scale);
             const std::int32_t top = to_pixels(g.pos[1], scale);
-            add_pointer_target(x, y,
-                               Rect{left, top, to_pixels(g.pos[0] + g.size[0], scale) - left,
-                                    to_pixels(g.pos[1] + g.size[1], scale) - top});
+            const Rect part{left, top, to_pixels(g.pos[0] + g.size[0], scale) - left,
+                            to_pixels(g.pos[1] + g.size[1], scale) - top};
+            if (s.disabled) {
+                add_pointer_block(x, y, part);
+            } else {
+                add_pointer_target(x, y, part);
+                if (g.slider) {
+                    add_pointer_drag(x, y, part);
+                }
+            }
         }
     }
 }
@@ -405,7 +411,9 @@ void Panel::draw_mark(std::vector<DrawItem>& out, DrawItem item, const TextMark&
         out.push_back(ground);
     }
     item.text = shown;
+    item.typed = true;
     out.push_back(item);
+    item.typed = false;
     if (!selected && caret < text.size()) {
         // Inside the text the underscore lies under the letter after the caret.
         item.text = "_";

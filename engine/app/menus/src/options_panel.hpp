@@ -76,6 +76,7 @@ public:
     void open_savegames(bool then_quit = false) noexcept {
         m_page = Page::Disk;
         m_then_quit = then_quit;
+        m_tapped = false;
     }
     /// Escape: from a page back to the first; false on the first page.
     bool back();
@@ -89,7 +90,9 @@ public:
     /// False on a page without a list.
     bool wheel(std::int32_t notches, const OptionsModel& model);
 
-    /// A savegame's name is being typed (clicking a slot starts it, mode 3).
+    /// A savegame's name is being typed (clicking a slot starts it, mode 3). While fingers are used
+    /// (ui::steppers) the first tap on a savegame only selects it and the next one starts that: a
+    /// phone's keyboard covers "Load".
     [[nodiscard]] bool editing() const noexcept { return m_editing; }
     /// Typed text (Windows-1252), at the caret; the keys of ui::TextCaret::edit() move it, Enter
     /// (13) on a free slot saves the new game at once; Escape (27) drops the name typed.
@@ -133,6 +136,7 @@ private:
     std::int32_t m_slots_up = 0;
     bool m_then_quit = false;  ///< the next Save leaves the game (open_savegames)
     bool m_editing = false;
+    bool m_tapped = false;           ///< the selected slot was chosen since the page opened
     bool m_new_slot = false;         ///< the name is typed into a free slot (Enter saves)
     std::string m_name;              ///< the name being typed
     ui::TextCaret m_caret;           ///< in m_name

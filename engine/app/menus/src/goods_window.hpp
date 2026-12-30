@@ -124,8 +124,8 @@ public:
     }
     /// The next or previous island (all of them, then each in turn), as the arrows beside its name.
     void step_island(bool forward) noexcept;
-    /// The mouse wheel over the window: notches, up positive.
-    void wheel(std::int32_t notches) noexcept;
+    /// The mouse wheel over the window: notches, up positive, each of `rows` rows.
+    void wheel(std::int32_t notches, std::size_t rows) noexcept;
 
     /// Everything to draw for `player`'s cities, relative to the window's top left, over the
     /// parchment. It lays the window out; mouse() answers what was drawn last. For a spectator

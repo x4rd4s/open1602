@@ -36,6 +36,16 @@ bool MapDrag::held(std::uint32_t delta_ms, std::uint32_t hold_ms) noexcept {
     return true;
 }
 
+double finger_pull(double at, double low, double high, double margin) noexcept {
+    if (margin <= 0.0 || high - low < 3.0 * margin) {
+        return 0.0;  // no room for a middle that stands still
+    }
+    if (at < low + margin) {
+        return -std::min(1.0, (low + margin - at) / margin);
+    }
+    return at > high - margin ? std::min(1.0, (at - high + margin) / margin) : 0.0;
+}
+
 EdgeScroll edge_scroll_at(double x, double y, std::int32_t width, std::int32_t height, double margin) noexcept {
     EdgeScroll e;
     if (width <= 0 || height <= 0) {

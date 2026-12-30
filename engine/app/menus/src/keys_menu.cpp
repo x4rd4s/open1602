@@ -309,7 +309,7 @@ void KeysMenu::layout(const KeysModel& model) {
                                      : (m_wait->add ? "keys.settings.press_add" : "keys.settings.press");
             f.button(id, key, ui::tr(text), true, true);
         } else {
-            f.cycle_button(id, key, m_pad ? pad_text(model, row) : keys_text(model, row));
+            f.cycle_button(id, key, m_pad ? pad_text(model, row) : keys_text(model, row), true, false);
         }
     }
     const std::int32_t below = kRowY + static_cast<std::int32_t>(kColumnRows) * kRowH + 4;

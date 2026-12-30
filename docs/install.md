@@ -98,6 +98,7 @@ game is built, and stops with the packages to install when SDL 3 or zlib is miss
 The presets are in [CMakePresets.json](../CMakePresets.json): `release` for playing, `debug`, `asan`
 (AddressSanitizer + UBSan) and `tsan` (ThreadSanitizer) for development, `ci` (warnings as errors) as in CI,
 `coverage` (GCC, line and branch coverage with gcovr as in CI), `vcpkg` for Windows.
+`-DO1602_TOUCH=ON` builds the touch controls of the [Android app](../android/README.md) into the game.
 `-DO1602_PRECOMPILE_HEADERS=ON` saves about a quarter of the work of a build from scratch.
 
 ### Linux

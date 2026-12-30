@@ -120,6 +120,17 @@ inline constexpr std::string_view kLastGameName = "lastgame";
 /// Names kLastGameSlot after its file, or frees it when there is none. An older slots.cfg may hold
 /// a savegame of its own there (spiel00.o1602): it gives way and its file stays where it is.
 void find_last_game(SaveSlots& slots, const std::filesystem::path& folder);
+/// What import_saves() did with the savegames it found.
+struct ImportedSaves {
+    std::size_t added = 0;
+    std::size_t known = 0;    ///< the same savegame is there already
+    std::size_t refused = 0;  ///< no savegame, or of a newer Open1602, or no room
+};
+/// Moves the savegames (*.o1602) of the folder `from` into free slots of `folder` and names them in
+/// `slots`, after the slots.cfg that came with them or else after their file. Nothing is overwritten:
+/// lastgame stays one only where there is none, otherwise it becomes an ordinary savegame.
+[[nodiscard]] ImportedSaves import_saves(SaveSlots& slots, const std::filesystem::path& folder,
+                                         const std::filesystem::path& from);
 /// The META sections of the savegames of the named slots (only the head of each file is unpacked);
 /// with `only`, of that slot alone.
 void read_slot_meta(SaveSlots& slots, const std::filesystem::path& folder,

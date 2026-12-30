@@ -26,27 +26,57 @@ enum class EventSpeed : std::uint8_t {
 inline constexpr std::array<std::int32_t, 7> kAutosaveMinutes = {0, 5, 10, 15, 20, 30, 60};
 inline constexpr std::int32_t kAutosaveDefault = 10;
 
+/// Android: the screen is the window, there is no mouse, and memory is scarcer than on a computer.
+#if defined(__ANDROID__)
+inline constexpr bool kHandheld = true;
+#else
+inline constexpr bool kHandheld = false;
+#endif
+/// The controls for fingers are built in (the CMake option O1602_TOUCH).
+#if O1602_TOUCH
+inline constexpr bool kTouch = true;
+#else
+inline constexpr bool kTouch = false;
+#endif
+static_assert(kTouch || !kHandheld, "a phone needs the controls for fingers (O1602_TOUCH)");
+/// The same to ask in the code: no compiler warns of a condition that is always true.
+[[nodiscard]] bool handheld() noexcept;
+[[nodiscard]] bool touch_controls() noexcept;
+
+/// DisplaySettings::ui_scale for fingers.
+inline constexpr std::int32_t kFingerScale = -1;
+/// What of the side panel is on the screen then, design units: all of it below the minimap.
+inline constexpr double kFingerPanelH = 585.0;
+
+/// DisplaySettings::battery_saver; Low: while the battery is low and not charging.
+enum class BatterySaver : std::uint8_t { Off, Low, On };
+inline constexpr std::uint32_t kBatterySaverFps = 30;
+inline constexpr int kBatteryLowPercent = 20;
+
 struct DisplaySettings {
-    bool fullscreen = false;  ///< the whole screen at the desktop's resolution (no mode change)
+    bool fullscreen = kHandheld;  ///< the whole screen at the desktop's resolution (no mode change)
     /// The window's size in window coordinates when it was last left; 0: the default (1280 x 800).
     std::int32_t window_width = 0;
     std::int32_t window_height = 0;
     /// The interface's size in percent of the desktop's scale (100: the original's pixels on a
-    /// normal screen, twice that on a HiDPI one); 0: as large as fits (the original's behaviour).
-    std::int32_t ui_scale = 0;
+    /// normal screen, twice that on a HiDPI one); 0: as large as fits (the original's behaviour);
+    /// kFingerScale: for fingers, the side panel larger than the screen is high (it scrolls).
+    std::int32_t ui_scale = kHandheld ? kFingerScale : 0;
     /// Free zoom (any magnification, the wheel zooms finely); off: the original's three levels.
     bool free_zoom = true;
     /// A magnification between whole scales is drawn sharp and smooth (render::SdlMapCanvas);
     /// off: straight with uneven pixels (cheapest).
     bool smooth_zoom = true;
     bool vsync = true;  ///< frames wait for the screen
+    /// Phones only: kBatterySaverFps frames a second.
+    BatterySaver battery_saver = BatterySaver::Low;
     /// The sprites in the game's palette as textures of one byte per pixel, where the renderer has
     /// them: a quarter of the video memory, for a computer with little of it.
-    bool indexed_textures = false;
+    bool indexed_textures = kHandheld;
     /// The map scrolls while the mouse rests at the edge of the screen, as in the original. Only
     /// where the mouse cannot leave the window: in full screen (which then keeps the mouse) or
     /// with grab_mouse.
-    bool edge_scroll = true;
+    bool edge_scroll = !kHandheld;
     /// How fast edge scrolling is, in percent of the arrow keys' speed (kEdgeSpeedMin to
     /// kEdgeSpeedMax in steps of kEdgeSpeedStep).
     std::int32_t edge_speed = 100;
@@ -56,6 +86,8 @@ struct DisplaySettings {
     /// The goods trend at the Kontor: under each good of its stock what comes in more than goes
     /// out per minute, green, or the other way round, red (docs/architecture/0012-goods-statistics.md).
     bool goods_trend = true;
+    /// The short introduction to the fingers' gestures is still to be shown, in the first game on a phone.
+    bool touch_guide = kHandheld;
     /// The status bar tells when two other players go to war or make peace (the original tells
     /// only the player concerned).
     bool rival_wars = true;
@@ -117,7 +149,11 @@ inline constexpr std::int32_t kEdgeSpeedMax = 300;
 inline constexpr std::int32_t kEdgeSpeedStep = 25;
 
 /// The interface sizes offered, in percent (0: automatic).
+#if O1602_TOUCH
+inline constexpr std::array<std::int32_t, 10> kUiScales = {0, 75, 100, 125, 150, 175, 200, 250, 300, kFingerScale};
+#else
 inline constexpr std::array<std::int32_t, 9> kUiScales = {0, 75, 100, 125, 150, 175, 200, 250, 300};
+#endif
 
 struct WindowSize {
     std::int32_t width = 0;

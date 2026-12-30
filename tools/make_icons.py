@@ -12,6 +12,7 @@ Sources are data/icons/open1602.svg (48 px and up) and data/icons/open1602-small
     open1602.ico            Windows: 16, 24, 32, 48, 64 and 256 px, linked into open1602.exe
     open1602.icns           macOS: 16 to 1024 px (@1x and @2x)
     window/open1602-<N>.bmp 64 and 128 px, compiled into the game for SDL_SetWindowIcon
+    ui/touch_<name>.png     96 px, the buttons for fingers, each from touch/<name>.svg
 
 The SVGs use filters (lighting, noise), so the renderer must support them: rsvg-convert
 (librsvg), resvg and Inkscape do. Only the Python standard library is needed besides.
@@ -37,6 +38,7 @@ ICNS_TYPES = [
     (b"ic11", 32), (b"ic12", 64), (b"ic13", 256), (b"ic14", 512), (b"ic10", 1024),
 ]
 WINDOW_SIZES = [64, 128]
+TOUCH_SIZE = 96  # two to three times the button's picture, so that it stays sharp on a phone
 
 
 def renderer_command(renderer, svg, size, out):
@@ -56,8 +58,8 @@ def find_renderer(wanted):
     sys.exit("no SVG renderer found: install librsvg (rsvg-convert), resvg or Inkscape")
 
 
-def render(renderer, size, out):
-    svg = os.path.join(ICON_DIR, "open1602-small.svg" if size <= SMALL_MAX else "open1602.svg")
+def render(renderer, size, out, svg=None):
+    svg = svg or os.path.join(ICON_DIR, "open1602-small.svg" if size <= SMALL_MAX else "open1602.svg")
     subprocess.run(renderer_command(renderer, svg, size, out), check=True)
     with open(out, "rb") as f:
         return f.read()
@@ -153,6 +155,12 @@ def main():
     sizes = sorted(set(PNG_SIZES + ICO_SIZES + [s for _, s in ICNS_TYPES] + WINDOW_SIZES))
     with tempfile.TemporaryDirectory() as tmp:
         png = {s: render(renderer, s, os.path.join(tmp, f"{s}.png")) for s in sizes}
+        touch_dir = os.path.join(ICON_DIR, "touch")
+        touch = {
+            os.path.splitext(name)[0]: render(
+                renderer, TOUCH_SIZE, os.path.join(tmp, name + ".png"), os.path.join(touch_dir, name))
+            for name in sorted(os.listdir(touch_dir)) if name.endswith(".svg")
+        }
 
     for s in PNG_SIZES:
         write(os.path.join(ICON_DIR, "png", f"open1602-{s}.png"), png[s])
@@ -160,6 +168,8 @@ def main():
     write(os.path.join(ICON_DIR, "open1602.icns"), icns([(k, png[s]) for k, s in ICNS_TYPES]))
     for s in WINDOW_SIZES:
         write(os.path.join(ICON_DIR, "window", f"open1602-{s}.bmp"), bmp_rgba(*decode_png_rgba(png[s])))
+    for name, data in touch.items():
+        write(os.path.join(ICON_DIR, "ui", f"touch_{name}.png"), data)
 
 
 if __name__ == "__main__":

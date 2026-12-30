@@ -43,6 +43,7 @@
 #include "selection_panels.hpp"
 #include "side_panels.hpp"
 #include "template_window.hpp"
+#include "touch_bar.hpp"
 #include "tutorial.hpp"
 
 #include "o1602/assets/game_directory.hpp"
@@ -216,6 +217,10 @@ public:
     /// anew gets a new serial, so that its window starts on its first page.
     void set_selection(const Selection& selection) {
         m_selection = stamped_selection(m_selection, selection, m_selection_serial);
+        // What has its window on the panel; a ship has its orders on the map as well.
+        if (selection.kind != Selection::Kind::None && selection.kind != Selection::Kind::Ship) {
+            show_side_panel(true);
+        }
     }
     /// The build menu opens next with this building picked in its category (a farm's field after
     /// looking at the farm). False if the menu has no such building.
@@ -254,6 +259,28 @@ public:
     [[nodiscard]] std::vector<BlueprintWindow::Result> take_blueprint_clicks() {
         return std::exchange(m_blueprint_clicks, {});
     }
+    /// The parts of the screen a camera cutout covers, in pixels from its left and right edge: the
+    /// panel, the figures at the top and the buttons for fingers keep off them. Before layout().
+    void set_insets(std::int32_t left, std::int32_t right) noexcept {
+        m_inset_left = std::max(0, left);
+        m_inset_right = std::max(0, right);
+    }
+    /// The side panel put away or shown again, for more of the map; the build menu, the settings, the
+    /// lists and a building that is selected bring it back.
+    void show_side_panel(bool on);
+    [[nodiscard]] bool side_panel_shown() const noexcept { return !m_panel_hidden; }
+    /// The map's part of the screen changed by itself: layout() is due.
+    [[nodiscard]] bool take_layout_change() noexcept { return std::exchange(m_layout_changed, false); }
+    /// A finger on (x, y) scrolls the side panel by `pixels` (positive: down to its top), where it is
+    /// taller than the screen; false if it is not on it or the panel ends there already.
+    bool scroll_side_panel(std::int32_t x, std::int32_t y, double pixels);
+    /// Whether a finger moving on (x, y), somewhere on the interface, drags what is there instead of
+    /// scrolling. The mouse was there before (the windows know what lies under it).
+    [[nodiscard]] bool drags_at(std::int32_t x, std::int32_t y) const;
+    /// The buttons on the map for fingers (touch_bar.hpp) at `scale`: the viewer fills the model every
+    /// frame and takes what was tapped. They hide behind the windows and the menus.
+    void set_touch_bar(const TouchBarModel& model, double scale);
+    [[nodiscard]] std::vector<TouchBar::Action> take_touch_bar_clicks() { return std::exchange(m_touch_clicks, {}); }
     /// The window of the templates (template_window.hpp), beside the side panel: their list (the
     /// tools' pop-up) or the question for a new template's name (Ctrl+S with a piece in hand). The
     /// viewer fills the model while it is open and takes what was asked.
@@ -477,9 +504,9 @@ public:
     /// and never the map. False if nothing took it.
     bool panel_wheel(std::int32_t x, std::int32_t y, std::int32_t notches);
     /// The mouse wheel over the map while the window "Warenbilanz" is open: its table scrolls.
-    void goods_wheel(std::int32_t notches) noexcept {
+    void goods_wheel(std::int32_t notches, std::size_t rows) noexcept {
         if (m_goods_open) {
-            m_goods->wheel(notches);
+            m_goods->wheel(notches, rows);
         }
     }
     /// The window "Einstellungen" (display_menu.hpp) showing `model`: over the map, or over the main menu
@@ -496,12 +523,21 @@ public:
         m_display_changed = false;
     }
     void close_display() noexcept { m_display_open = false; }
+    /// That window with the introduction to the fingers' gestures alone.
+    void open_touch_guide(DisplayModel model) {
+        open_display(std::move(model));
+        if (m_display_open) {
+            m_display->show_guide(true);
+        }
+    }
     /// Tab or Shift+Tab while the window "Einstellungen" is open: its next or previous tab.
     void turn_display_page(std::int32_t delta) noexcept {
         if (m_display_open && m_display && !m_keys_open) {
             m_display->turn_page(delta);
         }
     }
+    /// Whether its row "Savegames" of a phone was clicked since the last call.
+    [[nodiscard]] bool take_savegames_request() noexcept { return std::exchange(m_savegames_requested, false); }
     /// Whether the window "Einstellungen" asked for the window of the keys since the last call.
     [[nodiscard]] bool take_keys_request() noexcept { return std::exchange(m_keys_requested, false); }
     /// The window of the keys (keys_menu.hpp) in place of the window "Einstellungen", showing `model`
@@ -899,6 +935,7 @@ private:
     std::unique_ptr<DisplayMenu> m_display;
     DisplayModel m_display_model;
     bool m_display_open = false;
+    bool m_savegames_requested = false;
     bool m_display_changed = false;
     std::optional<DisplayMenu::Item> m_installation_request;
     /// Top left of the window "Einstellungen" on the screen (centred on the map).
@@ -930,6 +967,21 @@ private:
     BlueprintModel m_blueprint_model;
     std::vector<BlueprintWindow::Result> m_blueprint_clicks;
     [[nodiscard]] ui::Rect blueprint_rect() const;
+    std::int32_t m_inset_left = 0;
+    std::int32_t m_inset_right = 0;
+    bool m_panel_hidden = false;
+    bool m_layout_changed = false;
+    /// How far the panel is scrolled up, pixels; nothing: to below the minimap.
+    std::optional<double> m_panel_scroll;
+    [[nodiscard]] double most_panel_scroll() const noexcept;
+    /// Puts the panel's top where it is scrolled to.
+    void place_side_panel();
+    /// The scale of a window `w` x `h` design units large: the interface's, as far as it fits the map.
+    [[nodiscard]] double window_scale(std::int32_t w, std::int32_t h) const noexcept;
+    std::unique_ptr<TouchBar> m_touch_bar;
+    TouchBarModel m_touch_model;
+    std::vector<TouchBar::Action> m_touch_clicks;
+    [[nodiscard]] ui::Rect touch_bar_area() const;
     std::unique_ptr<TemplateWindow> m_templates;
     TemplatesModel m_templates_model;
     std::unique_ptr<EditorPanel> m_editor;

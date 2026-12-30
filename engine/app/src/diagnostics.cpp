@@ -5,6 +5,7 @@
 #include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_messagebox.h>
 #include <SDL3/SDL_stdinc.h>
+#include <SDL3/SDL_system.h>
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
@@ -69,12 +70,10 @@ void write_header() {
 /// it). The log of the run before is kept as open1602.previous.log: after a crash the game is
 /// usually started again at once, which would otherwise overwrite the one log that tells about it.
 void log_to_file() {
-    char* folder = SDL_GetPrefPath(nullptr, "Open1602");
-    if (folder == nullptr) {
+    const std::filesystem::path dir = user_folder();
+    if (dir.empty()) {
         return;
     }
-    const std::filesystem::path dir = annokit::core::path_from_utf8(folder);
-    SDL_free(folder);
     const std::filesystem::path log = dir / "open1602.log";
     std::error_code ec;
     if (std::filesystem::exists(log, ec)) {
@@ -227,6 +226,27 @@ bool stderr_leads_nowhere() {
 #endif
 
 }  // namespace
+
+std::filesystem::path user_folder() {
+#if defined(__ANDROID__)
+    // The app's folder on the shared storage, which a computer reaches over USB: savegames, mods and
+    // the log can be copied. SDL_GetPrefPath() would be hidden from the player.
+    if (const char* shared = SDL_GetAndroidExternalStoragePath()) {
+        const std::filesystem::path folder = annokit::core::path_from_utf8(shared) / "user";
+        std::error_code ec;
+        std::filesystem::create_directories(folder, ec);
+        if (!ec) {
+            return folder / "";
+        }
+    }
+#endif
+    std::filesystem::path folder;
+    if (char* pref = SDL_GetPrefPath(nullptr, "Open1602")) {
+        folder = annokit::core::path_from_utf8(pref);
+        SDL_free(pref);
+    }
+    return folder;
+}
 
 void setup_diagnostics() {
 #if defined(_WIN32)
