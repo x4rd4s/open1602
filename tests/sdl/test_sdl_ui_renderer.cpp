@@ -3,6 +3,7 @@
 // with a synthetic game folder: one sheet (TOOLS.BSH) and one font (ZEI20V.ZEI) of the large art.
 
 #include <array>
+#include <cstdlib>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -445,4 +446,50 @@ TEST_CASE("sdl ui renderer: pictures the game makes while it runs draw like spri
     s.canvas.read();
     CHECK(box(s.canvas, 2, 2, 5, 7, assets::Rgba{0, 200, 0, 255}));
     CHECK(asked == (std::vector<std::int32_t>{7, 8}));  // made once each
+}
+
+TEST_CASE("sdl ui renderer: a screen's picture goes on, darker, into the bars beside it") {
+    GameFolder folder;
+    folder.write("TOOLGFX/TOOLS.BSH", test::sheet_bytes({{1024, 768}, {9, 2}}, 60));
+    const assets::Palette palette = test::make_palette();
+    test::Canvas canvas{64, 24};
+    render::SdlUiRenderer ui{canvas.renderer(), folder.game(), palette, ui::ArtSize::Large};
+    const ui::Rect full{0, 0, 64, 24};
+    constexpr double kScale = 1.0 / 32;  // the screen is 32 x 24, bars of 16 beside it
+    canvas.clear(kBackground);
+    std::vector<ui::DrawItem> small{item(ui::DrawItem::Kind::Sprite, 0, 0)};
+    small[0].gfx = 1;
+    ui.draw_backdrop(small, full, kScale);
+    canvas.read();
+    CHECK(canvas.at(2, 12) == kBackground);  // no picture yet
+    const std::vector<ui::DrawItem> screen{item(ui::DrawItem::Kind::Sprite, 0, 0)};
+    ui.draw_backdrop(screen, full, kScale);
+    canvas.read();
+    const assets::Rgba own = palette[60];
+    // As bright as the picture beside it (columns 15 and 48), darker and darker outwards, the same on both sides.
+    CHECK(test::near(canvas.at(15, 12), own, 12));
+    CHECK(test::near(canvas.at(48, 12), own, 12));
+    const auto brightness = [&](int x) {
+        const assets::Rgba c = canvas.at(x, 12);
+        return c.r + c.g + c.b;
+    };
+    for (const int x : {12, 8, 4, 0}) {
+        CHECK(brightness(x) < brightness(x + 3));
+        CHECK(std::abs(brightness(x) - brightness(63 - x)) <= 6);
+    }
+    CHECK(brightness(0) > 0);
+    // A window without a picture keeps the last one; released textures are made again.
+    canvas.clear(kBackground);
+    ui.draw_backdrop({}, full, kScale);
+    canvas.read();
+    CHECK(!(canvas.at(2, 12) == kBackground));
+    ui.release_textures();
+    canvas.clear(kBackground);
+    ui.draw_backdrop({}, full, kScale);
+    canvas.read();
+    CHECK(canvas.at(2, 12) == kBackground);
+    // A screen without bars needs none.
+    ui.draw_backdrop(screen, ui::Rect{0, 0, 32, 24}, kScale);
+    canvas.read();
+    CHECK(canvas.at(2, 12) == kBackground);
 }

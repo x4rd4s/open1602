@@ -14,6 +14,7 @@
 // at the host's choice. What is played (SetupScope) decides which items it shows.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -32,6 +33,7 @@
 
 #include "o1602/sim/new_game.hpp"
 #include "o1602/ui/form.hpp"
+#include "o1602/ui/panel.hpp"
 
 namespace o1602::app {
 
@@ -67,6 +69,13 @@ public:
         m_font = style.font;
     }
     void set_scale(double scale) { m_form.set_scale(scale); }
+    /// How much wider than the 1024 x 768 design the screen is, in design units: the dialog takes
+    /// up to kMaxExtra of it, half on either side of the design, and its values get the room.
+    void set_extra_width(std::int32_t extra) noexcept {
+        m_extra = std::clamp(extra, 0, kMaxExtra) / 4 * 4;
+        m_form.set_bounds({0, 0, ui::kDesignWidth + m_extra, ui::kDesignHeight});
+    }
+    static constexpr std::int32_t kMaxExtra = 480;
     void open(const EndlessSetup& setup, SetupScope scope = SetupScope::Endless, Mode mode = Mode::Start) {
         m_setup = setup;
         m_scope = scope;
@@ -133,6 +142,8 @@ private:
         std::string key;
     };
     void layout();
+    /// How far the dialog begins left of the design, pixels.
+    [[nodiscard]] std::int32_t overhang() const noexcept;
     /// The explanation of what the mouse rests on, laid out over everything (after layout()).
     void layout_tooltip();
     void layout_preview(std::int32_t x, std::int32_t y);
@@ -149,6 +160,7 @@ private:
     [[nodiscard]] std::uint64_t new_seed() const;
 
     ui::Form m_form;
+    std::int32_t m_extra = 0;                ///< set_extra_width()
     std::int32_t m_font = 0;                 ///< the form's font slot
     const ui::Font* m_label_font = nullptr;  ///< of the last draw: the labels' column fits the longest
     EndlessSetup m_setup;

@@ -173,6 +173,11 @@ void SdlUiRenderer::release_textures() {
         SDL_DestroyTexture(m_checker.texture);
     }
     m_checker = Texture{};
+    for (SDL_Texture*& t : m_backdrop) {
+        SDL_DestroyTexture(t);
+        t = nullptr;
+    }
+    m_backdrop_drawn = false;
 }
 
 const ui::Font* SdlUiRenderer::font(std::int32_t slot, ui::ArtSize size) const noexcept {
@@ -526,6 +531,93 @@ void SdlUiRenderer::draw_lengthened(std::int32_t block, std::int32_t gfx, const 
         SDL_RenderTexture(m_renderer, t.texture, &src_edge, &dst);
     }
     SDL_SetRenderClipRect(m_renderer, nullptr);
+}
+
+void SdlUiRenderer::draw_backdrop(const std::vector<ui::DrawItem>& items, const ui::Rect& full, double scale) {
+    const double screen_w = ui::kDesignWidth * scale;
+    const double screen_h = ui::kDesignHeight * scale;
+    if (scale <= 0.0 || (full.w - screen_w < 2.0 && full.h - screen_h < 2.0)) {
+        return;
+    }
+    // 256 x 192 down to 64 x 48; back up again through the same textures, which smooths it.
+    const auto width = [](std::size_t level) { return 256 >> level; };
+    const auto height = [](std::size_t level) { return 192 >> level; };
+    for (std::size_t i = 0; i < m_backdrop.size(); ++i) {
+        if (m_backdrop[i] == nullptr) {
+            m_backdrop[i] =
+                SDL_CreateTexture(m_renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, width(i), height(i));
+            if (m_backdrop[i] == nullptr) {
+                return;
+            }
+            SDL_SetTextureScaleMode(m_backdrop[i], SDL_SCALEMODE_LINEAR);
+            SDL_SetTextureBlendMode(m_backdrop[i], SDL_BLENDMODE_NONE);
+        }
+    }
+    std::vector<ui::DrawItem> sprites;
+    bool picture = false;
+    for (const ui::DrawItem& d : items) {
+        if (d.kind == ui::DrawItem::Kind::Sprite) {
+            sprites.push_back(d);
+            const auto size = sprite_size(d.block, d.gfx);
+            picture = picture || (size && size->first >= ui::kDesignWidth / 2 * art_scale() &&
+                                  size->second >= ui::kDesignHeight / 2 * art_scale());
+        }
+    }
+    SDL_Texture* const target = SDL_GetRenderTarget(m_renderer);
+    if (picture && SDL_SetRenderTarget(m_renderer, m_backdrop[0])) {
+        SDL_SetRenderDrawColor(m_renderer, 0, 0, 0, 255);
+        SDL_RenderClear(m_renderer);
+        const auto shrink = static_cast<float>(width(0) / screen_w);
+        SDL_SetRenderScale(m_renderer, shrink, shrink);
+        draw(sprites, 0, 0, scale);
+        SDL_SetRenderScale(m_renderer, 1.0F, 1.0F);
+        const auto copy = [&](std::size_t from, std::size_t to) {
+            SDL_SetRenderTarget(m_renderer, m_backdrop[to]);
+            SDL_RenderTexture(m_renderer, m_backdrop[from], nullptr, nullptr);
+        };
+        for (std::size_t i = 1; i < m_backdrop.size(); ++i) {
+            copy(i - 1, i);
+        }
+        for (std::size_t i = m_backdrop.size() - 1; i > 0; --i) {
+            copy(i, i - 1);
+        }
+        m_backdrop_drawn = true;
+    }
+    SDL_SetRenderTarget(m_renderer, target);
+    if (!m_backdrop_drawn) {
+        return;
+    }
+    // At its place, where a window without a picture shows it, and mirrored outwards beside, above and
+    // below it. The bars are as bright as the picture where they touch it and darken outwards.
+    constexpr float kDark = 90.0F / 255.0F;
+    const float edge = picture ? 1.0F : kDark;
+    const double left = std::max(0.0, std::trunc((full.w - screen_w) / 2));
+    const double top = std::max(0.0, std::trunc((full.h - screen_h) / 2));
+    const double right = left + screen_w;
+    const double bottom = top + screen_h;
+    const auto part = [&](double x0, double y0, double x1, double y1) {
+        if (x1 <= x0 || y1 <= y0) {
+            return;
+        }
+        const auto corner = [&](double x, double y) {
+            const float light = x < left || x > right || y < top || y > bottom ? kDark : edge;
+            const auto mirrored = [](double t) {
+                return static_cast<float>(std::clamp(t < 0 ? -t : t > 1 ? 2 - t : t, 0.0, 1.0));
+            };
+            return SDL_Vertex{{static_cast<float>(full.x + x), static_cast<float>(full.y + y)},
+                              {light, light, light, 1.0F},
+                              {mirrored((x - left) / screen_w), mirrored((y - top) / screen_h)}};
+        };
+        const std::array<SDL_Vertex, 4> corners{corner(x0, y0), corner(x1, y0), corner(x1, y1), corner(x0, y1)};
+        constexpr std::array<int, 6> kTriangles{0, 1, 2, 0, 2, 3};
+        SDL_RenderGeometry(m_renderer, m_backdrop[0], corners.data(), static_cast<int>(corners.size()),
+                           kTriangles.data(), static_cast<int>(kTriangles.size()));
+    };
+    part(left, top, right, bottom);
+    part(0.0, top, left, bottom);
+    part(right, top, full.w, bottom);
+    part(left, 0.0, right, top);
+    part(left, bottom, right, full.h);
 }
 
 void SdlUiRenderer::fill(const ui::Rect& rect, std::uint8_t colour) {

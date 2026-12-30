@@ -217,6 +217,8 @@ public:
         m_form.set_scale(scale);
         m_settings.set_scale(scale);
     }
+    /// GameSettingsMenu::set_extra_width().
+    void set_extra_width(std::int32_t extra) noexcept { m_settings.set_extra_width(extra); }
     /// What makes the preview of the islands of a new endless game, and its colours
     /// (GameSettingsMenu).
     void set_preview_maker(GameSettingsMenu::PreviewMaker maker) { m_settings.set_preview_maker(std::move(maker)); }

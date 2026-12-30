@@ -298,8 +298,9 @@ void GameSettingsMenu::picture(const sim::WorldPreview& p) {
 
 void GameSettingsMenu::layout_preview(std::int32_t x, std::int32_t y) {
     ui::Form& f = m_form;
-    f.panel(Rect{x, y, kGroupW, kPreviewFrameH});
-    const Rect area{x + 12, y + 12, kPreviewW, kPreviewH};
+    const std::int32_t group_w = kGroupW + m_extra / 2;
+    f.panel(Rect{x, y, group_w, kPreviewFrameH});
+    const Rect area{x + 12, y + 12, group_w - 24, kPreviewH};
     update_preview();
     if (m_preview && m_picture_w > 0) {
         const std::int32_t left = area.x + (area.w - m_picture_w) / 2;
@@ -322,16 +323,17 @@ void GameSettingsMenu::layout_preview(std::int32_t x, std::int32_t y) {
                         {std::to_string(m_preview->islands), std::to_string((m_preview->land * 100 + area_tiles / 2) /
                                                                             std::max<std::uint64_t>(area_tiles, 1))});
     }
-    f.label(Rect{x + 12, text_y, kPreviewW, 26}, status, Align::Left,
+    f.label(Rect{x + 12, text_y, group_w - 24, 26}, status, Align::Left,
             m_preview_error.empty() ? Tone::Normal : Tone::Warning);
     const std::int32_t button_y = text_y + 34;
     // A multiplayer game's world number as its "world number" field shows it.
     char seed[24];
     std::snprintf(seed, sizeof(seed), m_scope == SetupScope::MultiplayerEndless ? "%llu" : "%llX",
                   static_cast<unsigned long long>(m_setup.world_seed));
-    f.label(Rect{x + 12, button_y, kPreviewW - 200, 44}, ui::tr("setup.preview.seed", {seed}), Align::Left, Tone::Dim);
-    m_tips.push_back(Tip{Rect{x + kGroupW - 12 - 190, button_y, 190, 44}, "setup.preview.reroll"});
-    f.button(kReroll, Rect{x + kGroupW - 12 - 190, button_y, 190, 44}, ui::tr("setup.preview.reroll"),
+    f.label(Rect{x + 12, button_y, group_w - 24 - 200, 44}, ui::tr("setup.preview.seed", {seed}), Align::Left,
+            Tone::Dim);
+    m_tips.push_back(Tip{Rect{x + group_w - 12 - 190, button_y, 190, 44}, "setup.preview.reroll"});
+    f.button(kReroll, Rect{x + group_w - 12 - 190, button_y, 190, 44}, ui::tr("setup.preview.reroll"),
              m_mode != Mode::View && m_reroll);
 }
 
@@ -357,7 +359,15 @@ std::vector<ui::DrawItem> GameSettingsMenu::draw(const std::array<const ui::Font
                        : nullptr;
     layout();
     layout_tooltip();
-    return m_form.draw(fonts);
+    std::vector<ui::DrawItem> items = m_form.draw(fonts);
+    for (ui::DrawItem& d : items) {
+        d.x -= overhang();
+    }
+    return items;
+}
+
+std::int32_t GameSettingsMenu::overhang() const noexcept {
+    return ui::to_pixels(m_extra / 2, m_form.scale());
 }
 
 void GameSettingsMenu::layout_tooltip() {
@@ -386,6 +396,7 @@ void GameSettingsMenu::layout_tooltip() {
 
 GameSettingsMenu::Result GameSettingsMenu::mouse(std::int32_t x, std::int32_t y, bool down, ui::MouseButton button) {
     layout();
+    x += overhang();
     const double scale = m_form.scale() > 0.0 ? m_form.scale() : 1.0;
     m_mouse.emplace(static_cast<std::int32_t>(x / scale), static_cast<std::int32_t>(y / scale));
     if (down) {
@@ -472,8 +483,12 @@ void GameSettingsMenu::layout() {
     ui::Form& f = m_form;
     f.clear();
     m_tips.clear();
+    // On a wide screen both columns are wider, which the values get.
+    const std::int32_t group_w = kGroupW + m_extra / 2;
+    const std::int32_t row_w = kRowW + m_extra / 2;
+    const auto column = [&](std::int32_t x) { return x == kRight ? kRight + m_extra / 2 : x; };
     const auto tip = [&](Rect area, std::string_view key) { m_tips.push_back(Tip{area, std::string(key)}); };
-    f.panel(kScreen);
+    f.panel(Rect{kScreen.x, kScreen.y, kScreen.w + m_extra, kScreen.h});
     const bool victory = m_page == Page::Victory;
     const bool bugs = m_page == Page::Bugs;
     const bool islands = m_page == Page::Islands;
@@ -546,20 +561,20 @@ void GameSettingsMenu::layout() {
     }
     if (islands) {
         // The preview first: the right column's groups follow below it.
-        layout_preview(kRight, kTop);
+        layout_preview(column(kRight), kTop);
         right_y = kTop + kPreviewFrameH + kGap;
     }
     const std::int32_t label_w = std::clamp(static_cast<std::int32_t>(std::ceil(longest)) + 2 * kTextPadding,
-                                            kMinLabelW, kRowW - 4 - kMinValueW);
-    const std::int32_t value_w = kRowW - 4 - label_w;
+                                            kMinLabelW, row_w - 4 - kMinValueW);
+    const std::int32_t value_w = row_w - 4 - label_w;
     // A group's frame and heading; the top of its first row.
     // Without a heading (the ways to the other pages) the frame holds just the rows.
     const auto group = [&](std::string_view heading, std::int32_t rows, std::int32_t x) {
         std::int32_t& y0 = x < kScreen.x + kScreen.w / 2 ? left_y : right_y;
         const std::int32_t head = heading.empty() ? 8 : 44;
-        f.panel(Rect{x, y0, kGroupW, head + rows * kRowH});
+        f.panel(Rect{x, y0, group_w, head + rows * kRowH});
         if (!heading.empty()) {
-            f.label(Rect{x + 12, y0 + 6, kRowW, 32}, ui::tr(heading), Align::Left, Tone::Heading);
+            f.label(Rect{x + 12, y0 + 6, row_w, 32}, ui::tr(heading), Align::Left, Tone::Heading);
         }
         const std::int32_t first = y0 + head - 4;
         y0 += head + rows * kRowH + kGap;
@@ -579,32 +594,32 @@ void GameSettingsMenu::layout() {
         const bool nature = g.first == SetupItem::FertileFields && disasters_row;
         const bool economy = g.first == SetupItem::Refund && balance_row;
         const std::int32_t extra = world || nature || economy ? 1 : 0;
-        const std::int32_t top = group(g.heading, static_cast<std::int32_t>(items.size()) + extra, g.x);
+        const std::int32_t top = group(g.heading, static_cast<std::int32_t>(items.size()) + extra, column(g.x));
         const std::int32_t extra_y = top + static_cast<std::int32_t>(items.size()) * kRowH;
         if (world) {
-            tip(Rect{g.x + 12, extra_y, kRowW, kRowH - 4}, "setup.island_page");
-            const Rect value = row(g.x, extra_y, ui::tr("setup.island_page"), m_setup.own_world);
+            tip(Rect{column(g.x) + 12, extra_y, row_w, kRowH - 4}, "setup.island_page");
+            const Rect value = row(column(g.x), extra_y, ui::tr("setup.island_page"), m_setup.own_world);
             f.button(kIslands, value, ui::tr("setup.island_page.open", {islands_summary(m_setup)}));
         } else if (nature) {
-            tip(Rect{g.x + 12, extra_y, kRowW, kRowH - 4}, "setup.disasters");
-            const Rect value = row(g.x, extra_y, ui::tr("setup.disasters"), true);
+            tip(Rect{column(g.x) + 12, extra_y, row_w, kRowH - 4}, "setup.disasters");
+            const Rect value = row(column(g.x), extra_y, ui::tr("setup.disasters"), true);
             f.button(kDisasters, value, ui::tr("setup.disasters.open", {disasters_summary(m_setup.rules)}));
         } else if (economy) {
-            tip(Rect{g.x + 12, extra_y, kRowW, kRowH - 4}, "setup.balance");
-            const Rect value = row(g.x, extra_y, ui::tr("setup.balance"), true);
+            tip(Rect{column(g.x) + 12, extra_y, row_w, kRowH - 4}, "setup.balance");
+            const Rect value = row(column(g.x), extra_y, ui::tr("setup.balance"), true);
             f.button(kBalance, value, ui::tr("setup.balance.open", {balance_summary(m_setup.rules)}));
         }
         for (std::size_t i = 0; i < items.size(); ++i) {
             const SetupItem item = items[i];
             const bool used = setup_item_used(m_setup, item);
             const std::int32_t y = top + static_cast<std::int32_t>(i) * kRowH;
-            tip(Rect{g.x + 12, y, kRowW, kRowH - 4}, setup_label_key(item));
+            tip(Rect{column(g.x) + 12, y, row_w, kRowH - 4}, setup_label_key(item));
             if (editable && setup_item_slider(item)) {
                 // A slider, with its value beside it; while it is dragged the value it would take
                 // (as the display settings' sliders).
                 const bool open = setup_item_open(m_setup, m_scope, item);
                 const Id id = kItem + static_cast<Id>(item);
-                const Rect value = row(g.x, y, setup_label(item), used);
+                const Rect value = row(column(g.x), y, setup_label(item), used);
                 std::string shown = setup_value(m_setup, item);
                 if (const auto at = f.sliding(id)) {
                     shown = setup_value(item, slider_choice(item, *at));
@@ -616,12 +631,13 @@ void GameSettingsMenu::layout() {
                 f.label(Rect{value.x + value.w - kSliderValueW, value.y, kSliderValueW, value.h}, shown, Align::Right,
                         used ? Tone::Normal : Tone::Dim);
             } else if (editable) {
-                f.cycle_button(kItem + static_cast<Id>(item), row(g.x, y, setup_label(item), used),
+                f.cycle_button(kItem + static_cast<Id>(item), row(column(g.x), y, setup_label(item), used),
                                setup_value(m_setup, item), setup_item_open(m_setup, m_scope, item));
             } else {
                 // Only shown: the value may take the room the label leaves, not just a button's.
                 const Tone tone = used ? Tone::Normal : Tone::Dim;
-                f.entry(Rect{g.x + 12, y, kRowW, kRowH - 4}, setup_label(item), setup_value(m_setup, item), tone, tone);
+                f.entry(Rect{column(g.x) + 12, y, row_w, kRowH - 4}, setup_label(item), setup_value(m_setup, item),
+                        tone, tone);
             }
         }
     }
@@ -630,21 +646,21 @@ void GameSettingsMenu::layout() {
         // bugs, each with what is chosen (to look at too, for a game that is only shown).
         std::int32_t top = group({}, victory_row ? 2 : 1, kLeft);
         if (victory_row) {
-            tip(Rect{kLeft + 12, top, kRowW, kRowH - 4}, "setup.victory");
+            tip(Rect{kLeft + 12, top, row_w, kRowH - 4}, "setup.victory");
             const Rect value = row(kLeft, top, ui::tr("setup.victory"), m_setup.rules.victory.active());
             f.button(kVictory, value, ui::tr("setup.victory.open", {victory_summary(m_setup.rules.victory)}));
             top += kRowH;
         }
-        tip(Rect{kLeft + 12, top, kRowW, kRowH - 4}, "setup.bugs");
+        tip(Rect{kLeft + 12, top, row_w, kRowH - 4}, "setup.bugs");
         const Rect value = row(kLeft, top, ui::tr("setup.bugs"), page_bugs(m_setup.rules.bugs).count() != 0);
         f.button(kBugs, value, ui::tr("setup.bugs.open", {bugs_summary(m_setup.rules.bugs)}));
     }
     // The hint below the lower column; three lines of it fit above the buttons.
     const std::int32_t hint_y = std::max({kHintY, left_y, right_y});
     if (!m_error.empty()) {
-        f.paragraph(Rect{40, hint_y, 944, kBottomY - 4 - hint_y}, m_error, Tone::Warning);
+        f.paragraph(Rect{40, hint_y, 944 + m_extra, kBottomY - 4 - hint_y}, m_error, Tone::Warning);
     } else {
-        f.paragraph(Rect{40, hint_y, 944, kBottomY - 4 - hint_y},
+        f.paragraph(Rect{40, hint_y, 944 + m_extra, kBottomY - 4 - hint_y},
                     ui::tr(victory     ? (editable ? "setup.hint.victory" : "setup.hint.victory.view")
                            : bugs      ? (editable ? "setup.hint.bugs" : "setup.hint.bugs.view")
                            : islands   ? (!m_setup.own_world ? "setup.hint.islands.original"
@@ -662,37 +678,37 @@ void GameSettingsMenu::layout() {
     if (islands) {
         // The kinds of world are the page's first item.
     } else if (victory) {
-        tip(Rect{520, kBottomY, 240, 44}, "setup.victory.off");
-        f.button(kVictoryOff, Rect{520, kBottomY, 240, 44}, ui::tr("setup.victory.off"), true,
+        tip(Rect{520 + m_extra * 2 / 3, kBottomY, 240, 44}, "setup.victory.off");
+        f.button(kVictoryOff, Rect{520 + m_extra * 2 / 3, kBottomY, 240, 44}, ui::tr("setup.victory.off"), true,
                  !m_setup.rules.victory.active());
     } else if (disasters) {
-        tip(Rect{520, kBottomY, 240, 44}, "setup.disasters.all_original");
-        f.button(kDisastersOriginal, Rect{520, kBottomY, 240, 44}, ui::tr("setup.disasters.all_original"), true,
-                 original_disasters(m_setup.rules) == m_setup.rules);
+        tip(Rect{520 + m_extra * 2 / 3, kBottomY, 240, 44}, "setup.disasters.all_original");
+        f.button(kDisastersOriginal, Rect{520 + m_extra * 2 / 3, kBottomY, 240, 44},
+                 ui::tr("setup.disasters.all_original"), true, original_disasters(m_setup.rules) == m_setup.rules);
     } else if (balance) {
-        tip(Rect{260, kBottomY, 240, 44}, "setup.balance.all_original");
-        f.button(kBalanceOriginal, Rect{260, kBottomY, 240, 44}, ui::tr("setup.balance.all_original"), true,
-                 original_balance(m_setup.rules) == m_setup.rules);
-        tip(Rect{520, kBottomY, 240, 44}, "setup.balance.all_on");
-        f.button(kBalanceAll, Rect{520, kBottomY, 240, 44}, ui::tr("setup.balance.all_on"), true,
+        tip(Rect{260 + m_extra / 3, kBottomY, 240, 44}, "setup.balance.all_original");
+        f.button(kBalanceOriginal, Rect{260 + m_extra / 3, kBottomY, 240, 44}, ui::tr("setup.balance.all_original"),
+                 true, original_balance(m_setup.rules) == m_setup.rules);
+        tip(Rect{520 + m_extra * 2 / 3, kBottomY, 240, 44}, "setup.balance.all_on");
+        f.button(kBalanceAll, Rect{520 + m_extra * 2 / 3, kBottomY, 240, 44}, ui::tr("setup.balance.all_on"), true,
                  open1602_balance(m_setup.rules) == m_setup.rules);
     } else if (bugs) {
-        tip(Rect{260, kBottomY, 240, 44}, "setup.bugs.all_original");
-        f.button(kBugsOriginal, Rect{260, kBottomY, 240, 44}, ui::tr("setup.bugs.all_original"), true,
+        tip(Rect{260 + m_extra / 3, kBottomY, 240, 44}, "setup.bugs.all_original");
+        f.button(kBugsOriginal, Rect{260 + m_extra / 3, kBottomY, 240, 44}, ui::tr("setup.bugs.all_original"), true,
                  page_bugs(m_setup.rules.bugs) == page_bugs(sim::OriginalBugs::all()));
-        tip(Rect{520, kBottomY, 240, 44}, "setup.bugs.all_fixed");
-        f.button(kBugsFixed, Rect{520, kBottomY, 240, 44}, ui::tr("setup.bugs.all_fixed"), true,
+        tip(Rect{520 + m_extra * 2 / 3, kBottomY, 240, 44}, "setup.bugs.all_fixed");
+        f.button(kBugsFixed, Rect{520 + m_extra * 2 / 3, kBottomY, 240, 44}, ui::tr("setup.bugs.all_fixed"), true,
                  page_bugs(m_setup.rules.bugs) == sim::OriginalBugs{});
     } else {
-        tip(Rect{260, kBottomY, 240, 44}, "setup.original");
-        f.button(kOriginal, Rect{260, kBottomY, 240, 44}, ui::tr("setup.original"), true,
+        tip(Rect{260 + m_extra / 3, kBottomY, 240, 44}, "setup.original");
+        f.button(kOriginal, Rect{260 + m_extra / 3, kBottomY, 240, 44}, ui::tr("setup.original"), true,
                  same_setup(m_setup, keep_decided(EndlessSetup::original(m_scope)), m_scope));
-        tip(Rect{520, kBottomY, 240, 44}, "setup.defaults");
-        f.button(kDefaults, Rect{520, kBottomY, 240, 44}, ui::tr("setup.defaults"), true,
+        tip(Rect{520 + m_extra * 2 / 3, kBottomY, 240, 44}, "setup.defaults");
+        f.button(kDefaults, Rect{520 + m_extra * 2 / 3, kBottomY, 240, 44}, ui::tr("setup.defaults"), true,
                  same_setup(m_setup, defaults(), m_scope));
     }
-    f.button(kStart, Rect{804, kBottomY, 180, 44}, ui::tr(m_mode == Mode::Apply ? "setup.apply" : "setup.start"), true,
-             true);
+    f.button(kStart, Rect{804 + m_extra, kBottomY, 180, 44},
+             ui::tr(m_mode == Mode::Apply ? "setup.apply" : "setup.start"), true, true);
 }
 
 }  // namespace o1602::app
