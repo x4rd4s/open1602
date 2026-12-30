@@ -300,7 +300,7 @@ void GameSettingsMenu::layout_preview(std::int32_t x, std::int32_t y) {
     ui::Form& f = m_form;
     const std::int32_t group_w = kGroupW + m_extra / 2;
     f.panel(Rect{x, y, group_w, kPreviewFrameH});
-    const Rect area{x + 12, y + 12, kPreviewW, kPreviewH};
+    const Rect area{x + 12, y + 12, group_w - 24, kPreviewH};
     update_preview();
     if (m_preview && m_picture_w > 0) {
         const std::int32_t left = area.x + (area.w - m_picture_w) / 2;
