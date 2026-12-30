@@ -818,3 +818,123 @@ TEST_CASE("build tool: a template goes into the copy tool's hand, without buildi
     CHECK(!tool.hold_layout(layout));
     CHECK(tool.copy_selecting());
 }
+
+TEST_CASE("build tool: what a finger leaves is held until it is confirmed or dropped") {
+    const Map m;
+    app::BuildTool tool(m.buildings);
+    tool.set_mode(app::BuildTool::Mode::Build);
+    REQUIRE(tool.select(kKontor2));
+    CHECK(!tool.hold({0, 3, 4}));  // nothing pressed
+    CHECK(tool.carries());
+    tool.press({0, 3, 4});
+    CHECK(!tool.held());
+    REQUIRE(tool.hold({0, 5, 6}));
+    REQUIRE(tool.held().has_value());
+    CHECK(tool.held()->x == 5);
+    // Its footprint (2 x 3) and a tile around it take the finger.
+    CHECK(tool.held_at(0, 6, 8, 0));
+    CHECK(!tool.held_at(0, 7, 8, 0));
+    CHECK(tool.held_at(0, 7, 8, 1));
+    CHECK(!tool.held_at(1, 5, 6, 1));
+    CHECK(!tool.held_line(0));
+    tool.grab_held();
+    tool.move_held({0, 8, 6});
+    tool.rotate(1);
+    const auto order = tool.build_order(m.world, 0, *tool.held());
+    REQUIRE(order.has_value());
+    REQUIRE(order->items.size() == 1);
+    CHECK(order->items[0].x == 8);
+    CHECK(order->items[0].rotation == 1);
+    tool.release();
+    CHECK(!tool.held());
+    // Another building, tool or press drops it as well.
+    tool.press({0, 3, 4});
+    REQUIRE(tool.hold({0, 3, 4}));
+    REQUIRE(tool.select(kFarm));
+    CHECK(!tool.held());
+    tool.press({0, 3, 4});
+    REQUIRE(tool.hold({0, 3, 4}));
+    tool.press({0, 9, 9});
+    CHECK(!tool.held());
+    REQUIRE(tool.hold({0, 9, 9}));
+    tool.set_mode(app::BuildTool::Mode::Off);
+    CHECK(!tool.held());
+}
+
+TEST_CASE("build tool: a held road moves its end, a held house goes as a whole until it is a row") {
+    const Map m;
+    app::BuildTool tool(m.buildings);
+    tool.set_mode(app::BuildTool::Mode::Build);
+    REQUIRE(tool.select(kRoad));
+    CHECK(!tool.carries());
+    tool.press({0, 2, 2});
+    REQUIRE(tool.hold({0, 2, 2}));
+    CHECK(tool.held_line(0));
+    CHECK(!tool.held_line(1));
+    tool.grab_held();
+    tool.move_held({0, 6, 2});
+    CHECK(tool.build_order(m.world, 0, *tool.held())->items.size() == 5);
+    REQUIRE(tool.select(kDwelling));  // 2 x 2
+    tool.press({0, 2, 2});
+    REQUIRE(tool.hold({0, 2, 2}));
+    tool.grab_held();
+    tool.move_held({0, 8, 8});
+    auto order = tool.build_order(m.world, 0, *tool.held());
+    REQUIRE(order->items.size() == 1);
+    CHECK(order->items[0].x == 8);
+    CHECK(order->items[0].y == 8);
+    tool.press({0, 2, 2});
+    REQUIRE(tool.hold({0, 4, 2}));  // dragged out: two side by side
+    CHECK(tool.build_order(m.world, 0, *tool.held())->items.size() == 2);
+    tool.grab_held();
+    tool.move_held({0, 6, 2});
+    CHECK(tool.build_order(m.world, 0, *tool.held())->items.size() == 3);
+}
+
+TEST_CASE("build tool: demolishing is held, picking something up is not") {
+    const Map m;
+    app::BuildTool tool(m.buildings);
+    tool.set_mode(app::BuildTool::Mode::Demolish);
+    tool.press({0, 1, 1});
+    REQUIRE(tool.hold({0, 4, 3}));
+    const auto order = tool.demolish_order(0, *tool.held());
+    REQUIRE(order.has_value());
+    CHECK(order->from.x == 1);
+    CHECK(order->to.x == 4);
+    for (const auto mode : {app::BuildTool::Mode::Pipette, app::BuildTool::Mode::Copy, app::BuildTool::Mode::Move}) {
+        tool.set_mode(mode);
+        tool.press({0, 1, 1});
+        CHECK(!tool.hold({0, 1, 1}));
+        CHECK(!tool.held());
+    }
+}
+
+TEST_CASE("build tool: after a single building the next one goes on beside it") {
+    const Map m;
+    app::BuildTool tool(m.buildings);
+    tool.set_mode(app::BuildTool::Mode::Build);
+    REQUIRE(tool.select(kFarm));  // 2 x 2
+    using Spot = app::BuildTool::Spot;
+    const auto first = [&](const Spot& placed, const std::optional<Spot>& before) {
+        const auto spots = tool.next_spots(placed, before);
+        REQUIRE(spots.size() == 4);
+        return std::pair{spots[0].x, spots[0].y};
+    };
+    CHECK((first({0, 6, 6}, std::nullopt) == std::pair{8, 6}));
+    CHECK((first({0, 6, 6}, Spot{0, 6, 8}) == std::pair{6, 4}));  // on in the row's direction
+    CHECK((first({0, 6, 6}, Spot{0, 8, 6}) == std::pair{4, 6}));
+    CHECK((first({0, 6, 6}, Spot{0, 1, 1}) == std::pair{8, 6}));  // no row
+    CHECK((first({0, 6, 6}, Spot{1, 6, 8}) == std::pair{8, 6}));  // another island
+    // A house put alone has a next one, a row of them dragged out has not.
+    REQUIRE(tool.select(kDwelling));
+    tool.press({0, 3, 3});
+    CHECK(tool.next_spots({0, 3, 3}, std::nullopt).size() == 4);
+    CHECK(tool.next_spots({0, 9, 3}, std::nullopt).empty());
+    tool.release();
+    for (const std::uint32_t id : {kRoad, kField, kKontor}) {
+        REQUIRE(tool.select(id));
+        CHECK(tool.next_spots({0, 3, 3}, std::nullopt).empty());
+    }
+    tool.set_mode(app::BuildTool::Mode::Demolish);
+    CHECK(tool.next_spots({0, 3, 3}, std::nullopt).empty());
+}

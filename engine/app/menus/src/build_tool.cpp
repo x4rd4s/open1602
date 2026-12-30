@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cstdlib>
 
+#include "nearest_path.hpp"
+
 #include "o1602/sim/command_io.hpp"
 #include "o1602/sim/game_data.hpp"
 #include "o1602/sim/growth.hpp"
@@ -241,12 +243,14 @@ bool BuildTool::select_kontor(std::uint32_t ship) noexcept {
 void BuildTool::press(const Spot& spot) {
     m_drag_start = spot;
     m_anchored = false;
+    m_held.reset();
     m_stroke.assign(1, sim::TilePos{spot.x, spot.y});
     m_stroke_end = m_stroke.front();
 }
 
 void BuildTool::release() noexcept {
     m_drag_start.reset();
+    m_held.reset();
     m_stroke.clear();
     ++m_variant_seed;
 }
@@ -281,6 +285,116 @@ bool BuildTool::anchor(const Spot& spot) noexcept {
     }
     m_anchored = true;
     return true;
+}
+
+bool BuildTool::hold(const Spot& spot) noexcept {
+    if (!m_drag_start || !(places() || m_mode == Mode::Demolish || (m_mode == Mode::Move && m_move))) {
+        return false;
+    }
+    m_held = spot;
+    m_anchored = false;
+    m_carry = false;
+    return true;
+}
+
+void BuildTool::grab_held() noexcept {
+    const assets::BuildingType* b = selected();
+    m_carry = held() && m_mode == Mode::Build && b != nullptr && multi_kind(*b) && m_stroke.size() <= 1 &&
+              m_drag_start->island == m_held->island && m_drag_start->x == m_held->x && m_drag_start->y == m_held->y;
+}
+
+void BuildTool::move_held(const Spot& spot) {
+    if (!held()) {
+        return;
+    }
+    if (m_carry) {
+        m_drag_start = spot;
+        m_stroke.assign(1, sim::TilePos{spot.x, spot.y});
+        m_stroke_end = m_stroke.front();
+    } else {
+        drag_to(spot);
+    }
+    m_held = spot;
+}
+
+bool BuildTool::held_at(std::uint16_t island, std::int32_t x, std::int32_t y, std::int32_t margin) const noexcept {
+    const auto end = held();
+    if (!end || end->island != island) {
+        return false;
+    }
+    std::int32_t left = end->x;
+    std::int32_t top = end->y;
+    std::uint32_t w = 1;
+    std::uint32_t h = 1;
+    if (m_mode == Mode::Copy && m_layout) {
+        left -= (m_layout->width - 1) / 2;  // it hangs at the mouse by its middle
+        top -= (m_layout->height - 1) / 2;
+        w = static_cast<std::uint32_t>(std::max(1, m_layout->width));
+        h = static_cast<std::uint32_t>(std::max(1, m_layout->height));
+    } else if (m_mode == Mode::Move && m_move && m_move->type != nullptr) {
+        sim::rotated_size(*m_move->type, m_rotation, w, h);
+        left -= (static_cast<std::int32_t>(w) - 1) / 2;
+        top -= (static_cast<std::int32_t>(h) - 1) / 2;
+    } else if (const assets::BuildingType* b = selected(); m_mode == Mode::Build && b != nullptr) {
+        sim::rotated_size(*b, m_rotation, w, h);
+    }
+    return x >= left - margin && y >= top - margin && x < left + static_cast<std::int32_t>(w) + margin &&
+           y < top + static_cast<std::int32_t>(h) + margin;
+}
+
+bool BuildTool::held_line(std::uint16_t island) const noexcept {
+    const assets::BuildingType* b = selected();
+    return held() && m_mode == Mode::Build && b != nullptr && line_kind(*b) && m_drag_start->island == island;
+}
+
+bool BuildTool::nearest_line() const noexcept {
+    const assets::BuildingType* b = selected();
+    return m_nearest && m_drag_start && m_mode == Mode::Build && b != nullptr && line_kind(*b).has_value();
+}
+
+std::vector<BuildTool::Spot> BuildTool::next_spots(const Spot& placed, const std::optional<Spot>& before) const {
+    const assets::BuildingType* b = selected();
+    if (m_mode != Mode::Build || b == nullptr || line_kind(*b) || area_kind(*b) || b->kind == sim::kind::kHq) {
+        return {};
+    }
+    if (multi_drag() && (m_stroke.size() > 1 || m_drag_start->x != placed.x || m_drag_start->y != placed.y)) {
+        return {};  // a whole row or block was dragged out
+    }
+    std::uint32_t w = 1;
+    std::uint32_t h = 1;
+    sim::rotated_size(*b, m_rotation, w, h);
+    const auto dx = static_cast<std::int32_t>(w);
+    const auto dy = static_cast<std::int32_t>(h);
+    std::vector<Spot> spots{{placed.island, placed.x + dx, placed.y},
+                            {placed.island, placed.x, placed.y + dy},
+                            {placed.island, placed.x - dx, placed.y},
+                            {placed.island, placed.x, placed.y - dy}};
+    if (before && before->island == placed.island) {
+        const auto ahead = std::ranges::find_if(spots, [&](const Spot& s) {
+            return s.x - placed.x == placed.x - before->x && s.y - placed.y == placed.y - before->y;
+        });
+        if (ahead != spots.end()) {
+            std::rotate(spots.begin(), ahead, ahead + 1);
+        }
+    }
+    return spots;
+}
+
+bool BuildTool::carries() const noexcept {
+    const assets::BuildingType* b = selected();
+    switch (m_mode) {
+        case Mode::Copy:
+            return m_layout.has_value();
+        case Mode::Move:
+            return m_move.has_value();
+        case Mode::Build:
+            return b != nullptr && !line_kind(*b) && !multi_kind(*b) && !area_kind(*b);
+        case Mode::Off:
+        case Mode::Demolish:
+        case Mode::Pipette:
+            break;
+    }
+    return false;
 }
 
 bool BuildTool::multi_drag() const noexcept {
@@ -378,8 +492,8 @@ std::optional<sim::BuildOrder> BuildTool::build_order(const sim::World& world, s
         }
     } else if (const auto line = line_kind(*b); m_drag_start && line) {
         // The original's path search from the drag start to the cursor.
-        const std::vector<sim::DragStep> path =
-            sim::drag_path(world, *m_buildings, spot.island, *line, {start.x, start.y}, {spot.x, spot.y}, m_rotation);
+        const std::vector<sim::DragStep> path = (m_nearest ? nearest_drag_path : sim::drag_path)(
+            world, *m_buildings, spot.island, *line, {start.x, start.y}, {spot.x, spot.y}, m_rotation);
         // Open1602: a dragged road gets bridges over rivers. A click has no direction to lay one in.
         const assets::BuildingType* bridge = *line == sim::DragLine::Road && path.size() > 1
                                                  ? bridge_for(*m_buildings, *b, world.player(player))

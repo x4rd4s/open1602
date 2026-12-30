@@ -39,7 +39,8 @@ jobs:
         # links one runtime.
         include:
           - { name: Linux GCC,     os: ubuntu-24.04, cc: gcc,   cxx: g++,     preset: ci }
-          - { name: Linux Clang,   os: ubuntu-24.04, cc: clang, cxx: clang++, preset: ci }
+          # With the touch controls, which the others build without (O1602_TOUCH).
+          - { name: Linux Clang,   os: ubuntu-24.04, cc: clang, cxx: clang++, preset: ci, options: -DO1602_TOUCH=ON }
           - { name: Linux ASan,    os: ubuntu-24.04, cc: clang, cxx: clang++, preset: asan }
           - { name: Linux TSan,    os: ubuntu-24.04, cc: clang, cxx: clang++, preset: tsan }
           # 64-bit ARM: char is unsigned there, and the golden hashes must match the x86-64 jobs'.
@@ -100,7 +101,7 @@ jobs:
         shell: bash
         run: >
           cmake --preset ${{ matrix.preset }} -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
-          -DCMAKE_PREFIX_PATH="${{ runner.temp }}/zlib" ${{ runner.os == 'Windows' && '-DZLIB_USE_STATIC_LIBS=ON -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded' || '' }}
+          ${{ matrix.options }} -DCMAKE_PREFIX_PATH="${{ runner.temp }}/zlib" ${{ runner.os == 'Windows' && '-DZLIB_USE_STATIC_LIBS=ON -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded' || '' }}
 
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }} -- -k 0  # report every failing file at once
@@ -231,6 +232,59 @@ jobs:
         timeout-minutes: 5
         run: >
           .github/workflows/start-game.sh build/${{ matrix.preset }}/bin/${{ runner.os == 'macOS' && 'Open1602.app/Contents/MacOS/Open1602' || 'open1602' }}
+
+  # The app for Android (android/README.md), with the SDK and the JDK of the runner's image.
+  android:
+    name: Android
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Install dependencies
+        timeout-minutes: 35
+        run: .github/scripts/apt-install.sh ninja-build
+
+      - name: Install the NDK and the platform
+        timeout-minutes: 15
+        # The versions android/app/build.gradle names.
+        run: |
+          ndk=$(sed -n "s/^ *ndkVersion = '\(.*\)'/\1/p" android/app/build.gradle)
+          platform=$(sed -n 's/^ *compileSdk = //p' android/app/build.gradle)
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "ndk;$ndk" "platforms;android-$platform" "build-tools;$platform.0.0" > /dev/null || true
+          test -d "$ANDROID_HOME/ndk/$ndk"
+
+      - name: Set up ccache
+        run: .github/scripts/setup-ccache.sh
+
+      # Kept by the runs on main, read by those of the pull requests.
+      - name: Restore the compiler's cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-${{ github.job }}-${{ github.sha }}
+          restore-keys: ccache-${{ github.job }}-
+
+      - name: Build the app
+        run: |
+          cmake=$(readlink -f "$(command -v cmake)")
+          echo "cmake.dir=${cmake%/bin/cmake}" > android/local.properties
+          cd android
+          JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew --no-daemon assembleDebug lintDebug
+
+      - name: Keep the compiler's cache
+        if: github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-${{ github.job }}-${{ github.sha }}
+
+      - name: Upload the app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: open1602-android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
 
   # The macOS jobs: the same steps as above, only on the daily and manual runs (see the top).
   build-macos:

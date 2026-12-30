@@ -47,6 +47,10 @@ What is done in detail and what is still open: [docs/status.md](docs/status.md).
    game yourself, it is in `bin/` of the source folder. The game opens in the main menu. **F1** shows
    the keys.
 
+### Android
+
+Open1602 also builds as an Android app with touch controls: [android/README.md](android/README.md).
+
 ### Playing online
 
 The step-by-step guide for beginners shows two ways, port forwarding on the router and Tailscale:

@@ -15,6 +15,7 @@
 #include "farm_fields.hpp"
 #include "key_help.hpp"
 #include "order_questions.hpp"
+#include "touch_input.hpp"
 
 #include "annokit/core/file.hpp"
 #include "annokit/core/text.hpp"
@@ -35,9 +36,18 @@ namespace {
 constexpr double kScrollSpeed = 900.0;  // pixels per second
 /// How close to the screen's edge the mouse scrolls the map, in window coordinates.
 constexpr double kEdgeMargin = 2.0;
+/// For a finger that drags something, at a display scale of 1: how close to the map's edge it scrolls,
+/// and how fast at the edge itself (pixels per second).
+constexpr double kFingerEdge = 40.0;
+constexpr double kFingerEdgeSpeed = 350.0;
 /// How far a unit's pictures may reach from its position, in tile widths (ships with sails and
 /// soldiers on high ground stay well inside). Units further from a picked rectangle are skipped.
 constexpr double kPickMarginTiles = 4.0;
+/// For fingers, at a display scale of 1: how far above one what it carries is shown, how far beside a
+/// button a press still counts for it, and how near to what is held one takes hold of it.
+constexpr double kFingerLift = 48.0;
+constexpr double kSnapReach = 12.0;
+constexpr double kGrabReach = 40.0;
 
 /// What an action does, for the key overview: keys.action.<its name in keys.cfg>.
 const std::string& action_label(ui::KeyAction a) {
@@ -820,14 +830,15 @@ bool MapInput::over_map(double x, double y) const {
     return !m_hud || (m_hud->game_view().contains(px, py) && !m_hud->covers(px, py));
 }
 
-void MapInput::set_pad_points(bool on) noexcept {
+void MapInput::set_pad_points(bool on, bool finger) noexcept {
     m_pad_points = on;
+    m_finger_points = on && finger;
     if (m_hud) {
-        if (!on) {
-            m_hud->leave_exchange();  // the mouse uses the page as ever
+        if (!on || finger) {
+            m_hud->leave_exchange();  // the mouse and fingers use the page as ever
         }
         const PadPlace place = pad_place();
-        m_hud->set_pad_steps(on && (place == PadPlace::Window || place == PadPlace::Popup));
+        m_hud->set_pad_steps(on && !finger && (place == PadPlace::Window || place == PadPlace::Popup));
     }
 }
 
@@ -916,16 +927,24 @@ std::optional<std::pair<double, double>> MapInput::pad_tile_step(PadDirection di
     return to;
 }
 
+bool MapInput::draws_on_map() const noexcept {
+    return m_editor || m_tool.active();
+}
+
 void MapInput::pad_zoom(double notches) {
+    std::int32_t w = 0;
+    std::int32_t h = 0;
+    m_window.output_size(w, h);
+    zoom_at(notches, w / 2.0, h / 2.0);
+}
+
+void MapInput::zoom_at(double notches, double x, double y) {
     if (notches == 0.0 || window_takes_input() || (m_hud && m_hud->typing())) {
         m_pad_zoom_rest = 0.0;
         return;
     }
-    std::int32_t w = 0;
-    std::int32_t h = 0;
-    m_window.output_size(w, h);
     if (m_free_zoom) {
-        m_host.zoom_by(notches, w / 2.0, h / 2.0);
+        m_host.zoom_by(notches, x, y);
         return;
     }
     if (notches * m_pad_zoom_rest < 0.0) {
@@ -933,7 +952,7 @@ void MapInput::pad_zoom(double notches) {
     }
     m_pad_zoom_rest += notches;
     if (std::abs(m_pad_zoom_rest) > kPadZoomStep - 1e-6) {
-        m_host.zoom_by(std::copysign(kKeyZoomSteps, m_pad_zoom_rest), w / 2.0, h / 2.0);
+        m_host.zoom_by(std::copysign(kKeyZoomSteps, m_pad_zoom_rest), x, y);
         m_pad_zoom_rest = 0.0;
     }
 }
@@ -968,7 +987,7 @@ void MapInput::scroll_with_pad(double x, double y, std::uint32_t delta_ms) {
             return;
         }
         if (m_hud->goods_open()) {
-            m_hud->goods_wheel(notches);
+            m_hud->goods_wheel(notches, 3);
         } else {
             (void)m_hud->panel_wheel(mx, my, notches);
         }
@@ -1004,6 +1023,61 @@ void MapInput::scroll_at_edges(std::uint32_t delta_ms, std::int32_t speed_percen
         const bool fast = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
         const double distance = kScrollSpeed * speed_percent / 100.0 * (fast ? 3.0 : 1.0) * delta_ms / 1000.0;
         m_camera.scroll(e.dx * distance, e.dy * distance);
+    }
+}
+
+void MapInput::scroll_with_finger(std::uint32_t delta_ms) {
+    const bool drags = m_tool.held() ? m_grab.has_value() : m_tool.dragging() || m_press.rubber_band();
+    if (!m_finger || !m_left_down || !drags || !m_hud || m_editor || edge_scroll_paused()) {
+        return;
+    }
+    const double x = static_cast<double>(m_finger->first);
+    const double y = static_cast<double>(m_finger->second);
+    if (!over_map(x, y)) {
+        return;
+    }
+    const double scale = static_cast<double>(m_window.display_scale());
+    const ui::Rect v = m_hud->game_view();
+    const double pull_x = finger_pull(x, v.x, v.x + v.w, kFingerEdge * scale);
+    const double pull_y = finger_pull(y, v.y, v.y + v.h, kFingerEdge * scale);
+    if (pull_x == 0.0 && pull_y == 0.0) {
+        m_finger_inside = true;
+        return;
+    }
+    if (!m_finger_inside) {
+        return;  // put down at the edge: what is there is meant, not what lies beyond
+    }
+    const double distance = kFingerEdgeSpeed * scale * delta_ms / 1000.0;
+    const auto [ax, ay] = screen_of(0.0, 0.0);
+    m_camera.scroll(pull_x * distance, pull_y * distance);
+    const auto [bx, by] = screen_of(0.0, 0.0);
+    m_press.shift(bx - ax, by - ay);
+    // Another place of the map is under the finger now, as if it had moved.
+    SDL_Event e{};
+    e.type = SDL_EVENT_MOUSE_MOTION;
+    e.motion.which = SDL_TOUCH_MOUSEID;
+    e.motion.state = SDL_BUTTON_LMASK;
+    e.motion.x = m_finger->first;
+    e.motion.y = m_finger->second;
+    dispatch(e);
+}
+
+void MapInput::propose_next(const BuildTool::Spot& placed, const std::vector<BuildTool::Spot>& spots) {
+    m_row = placed;
+    for (const BuildTool::Spot& spot : spots) {
+        const sim::WorldIsland& island = world().islands()[spot.island];
+        const auto [x, y] =
+            screen_of(static_cast<double>(island.x) + spot.x + 0.5, static_cast<double>(island.y) + spot.y + 0.5);
+        const auto order = over_map(x, y) ? m_tool.build_order(world(), local(), spot) : std::nullopt;
+        if (!order) {
+            continue;
+        }
+        const sim::BuildPlan plan = sim::plan_build(world(), m_buildings, *order);
+        if (!plan.items.empty() && std::ranges::all_of(plan.items, [](const sim::PlannedBuild& i) { return i.ok(); })) {
+            m_tool.press(spot);
+            m_proposed = m_tool.hold(spot);
+            return;
+        }
     }
 }
 
@@ -1442,7 +1516,260 @@ void MapInput::run_action(const ui::KeyBinding& b) {
     }
 }
 
-void MapInput::handle_event(const SDL_Event& event) {
+void MapInput::handle_event(const SDL_Event& original) {
+    SDL_Event event = original;
+    const bool motion = event.type == SDL_EVENT_MOUSE_MOTION;
+    const bool button = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP;
+    const bool left = button && event.button.button == SDL_BUTTON_LEFT;
+    if (!motion && !left) {
+        dispatch(event);
+        return;
+    }
+    if (!from_finger(motion ? event.motion.which : event.button.which)) {
+        m_finger_up = false;
+        dispatch(event);
+        return;
+    }
+    if (left && event.button.down) {
+        m_finger_up = false;
+        m_snap_x = 0.0F;
+        m_snap_y = 0.0F;
+        const auto x = static_cast<std::int32_t>(event.button.x);
+        const auto y = static_cast<std::int32_t>(event.button.y);
+        // The buttons are small for a finger: a press that just misses one counts for the nearest. The
+        // minimap beside them is no button, but every place on it is meant.
+        if (m_hud && !m_hud->quick_build_open() &&
+            (window_takes_input() || (m_hud->covers(x, y) && !m_hud->minimap_tile(x, y)))) {
+            const auto reach = static_cast<std::int32_t>(kSnapReach * static_cast<double>(m_window.display_scale()));
+            const auto [to_x, to_y] = ui::snap_to_pointer_target(x, y, reach);
+            m_snap_x = static_cast<float>(to_x - x);
+            m_snap_y = static_cast<float>(to_y - y);
+        }
+    }
+    if (left) {
+        event.button.x += m_snap_x;
+        event.button.y += m_snap_y;
+    } else if (m_left_down) {
+        event.motion.x += m_snap_x;
+        event.motion.y += m_snap_y;
+    }
+    if (left && event.button.down) {
+        m_finger = std::pair{event.button.x, event.button.y};
+        m_finger_inside = false;
+    } else if (left) {
+        m_finger.reset();
+    } else if (m_finger) {
+        m_finger = std::pair{event.motion.x, event.motion.y};
+    }
+    dispatch(event);
+    if (left ? !event.button.down : !m_left_down) {
+        m_finger_up = true;
+    }
+}
+
+TouchTarget MapInput::touch_target(double x, double y) {
+    if (!window_takes_input() && over_map(x, y)) {
+        return draws_on_map() ? TouchTarget::Draw : TouchTarget::Map;
+    }
+    if (!m_hud) {
+        return TouchTarget::Window;
+    }
+    // The windows tell what lies there once the pointer is there.
+    const auto px = static_cast<std::int32_t>(x);
+    const auto py = static_cast<std::int32_t>(y);
+    if (!m_left_down && !m_hud->quick_build_open()) {
+        ui::begin_pointer_targets(px, py);
+        if (const auto a = m_hud->mouse(px, py, false)) {
+            m_host.apply_hud(*a);
+        }
+    }
+    return m_hud->drags_at(px, py) ? TouchTarget::Window : TouchTarget::Scroll;
+}
+
+void MapInput::glide(double dx, double dy) {
+    if (!window_takes_input()) {
+        m_camera.scroll(-dx, -dy);
+    }
+}
+
+bool MapInput::grab_held() {
+    const auto held = m_tool.held();
+    const auto finger = tool_tile_at_mouse();
+    if (!held || !finger) {
+        return false;
+    }
+    const sim::WorldIsland& island = world().islands()[held->island];
+    const auto world_tile = [&](const BuildTool::Spot& spot) {
+        return render::TilePos{island.x + static_cast<std::uint32_t>(spot.x),
+                               island.y + static_cast<std::uint32_t>(spot.y)};
+    };
+    const render::TilePos at = world_tile(*held);
+    const auto [sx, sy] = screen_of(at.x + 0.5, at.y + 0.5);
+    const double reach = kGrabReach * static_cast<double>(m_window.display_scale());
+    const auto fx = static_cast<std::int32_t>(finger->x) - static_cast<std::int32_t>(island.x);
+    const auto fy = static_cast<std::int32_t>(finger->y) - static_cast<std::int32_t>(island.y);
+    if (m_tool.held_at(held->island, fx, fy, 1) || std::hypot(sx - m_mouse_x, sy - m_mouse_y) <= reach) {
+        m_tool.grab_held();
+        m_grab = Grab{*finger, at};
+        return true;
+    }
+    // A road goes on to where the player taps next, as with two clicks of the mouse.
+    if (const auto spot = pointed_spot(); spot && m_tool.held_line(spot->island)) {
+        m_tool.grab_held();
+        m_tool.move_held(*spot);
+        m_grab = Grab{*finger, world_tile(*spot)};
+        return true;
+    }
+    return false;
+}
+
+void MapInput::finish_tool(const BuildTool::Spot& spot) {
+    if (m_tool.copy_selecting()) {
+        // The copy tool's drag ends: the piece goes into the hand (nothing if it
+        // holds nothing of the player's own).
+        (void)m_tool.take_layout(world(), local(), spot);
+    } else if (m_tool.mode() == BuildTool::Mode::Pipette) {
+        pick_building(spot);
+    } else if (m_tool.move_selecting()) {
+        // The move tool picks up the building clicked (nothing if it may not move).
+        (void)m_tool.take_move(world(), m_buildings, local(), spot);
+    } else if (m_tool.mode() == BuildTool::Mode::Move) {
+        // The building in hand goes where the mouse is; the tool waits for the next.
+        if (auto order = m_tool.move_order(local(), spot)) {
+            m_commands.submit(std::move(*order));
+            m_tool.drop_move();
+        }
+    } else if (m_tool.blueprint() && m_tool.places()) {
+        // Blueprint mode: the buildings become blueprints, paid for when built.
+        if (auto order = m_tool.blueprint_order(world(), local(), spot)) {
+            m_commands.submit(std::move(*order));
+        }
+    } else if (auto order = m_tool.build_order(world(), local(), spot)) {
+        // A Kontor founded from a ship is the only one there: the tool is put away
+        // once it can be built (the ship's window gave it).
+        const bool founded = order->ship && std::ranges::all_of(sim::plan_build(world(), m_buildings, *order).items,
+                                                                [](const sim::PlannedBuild& i) { return i.ok(); });
+        m_commands.submit(std::move(*order));
+        if (founded) {
+            m_tool.set_mode(BuildTool::Mode::Off);
+            if (m_hud && m_hud->founding_ship()) {
+                set_mode(Hud::kModeInfo);  // back to the ship's window
+            }
+        }
+    } else if (auto demolish = m_tool.demolish_order(local(), spot)) {
+        submit({*demolish}, false, m_confirm);  // asks before land is lost (S-035)
+    }
+}
+
+bool MapInput::queues() const noexcept {
+    return m_queue || (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
+}
+
+TouchBarModel MapInput::touch_bar(bool can_confirm) const {
+    using Context = TouchBarModel::Context;
+    using Mode = BuildTool::Mode;
+    TouchBarModel m;
+    m.paused = simulation().paused();
+    m.speed = simulation().speed();
+    const Mode mode = m_tool.mode();
+    m.can_rotate = m_tool.places() || (mode == Mode::Move && m_tool.move_hand());
+    m.demolishing = mode == Mode::Demolish;
+    m.picking = mode == Mode::Pipette;
+    if (m_tool.held()) {
+        m.context = Context::Held;
+        m.confirm = mode == Mode::Demolish ? TouchBarModel::Confirm::Demolish
+                    : mode == Mode::Move   ? TouchBarModel::Confirm::Move
+                                           : TouchBarModel::Confirm::Build;
+        m.can_confirm = can_confirm;
+        return m;
+    }
+    switch (key_context()) {
+        case ui::KeyContext::Building:
+            m.context = Context::Tools;
+            break;
+        case ui::KeyContext::Units:
+            m.context = Context::Units;
+            m.attack = m_pick == Pick::Attack;
+            m.patrol = m_pick == Pick::Patrol;
+            m.queue = m_queue;
+            break;
+        default:
+            break;
+    }
+    return m;
+}
+
+void MapInput::touch_action(TouchBar::Action action) {
+    using Action = TouchBar::Action;
+    using ui::KeyAction;
+    const auto run = [&](KeyAction a) { run_action(ui::KeyBinding{key_context(), {}, a, 0}); };
+    switch (action) {
+        case Action::Pause:
+            run(KeyAction::Pause);
+            break;
+        case Action::Slower:
+            run(KeyAction::SpeedDown);
+            break;
+        case Action::Faster:
+            run(KeyAction::SpeedUp);
+            break;
+        case Action::Menu:
+            m_host.open_game_menu();
+            break;
+        case Action::Panel:
+            if (m_hud) {
+                m_hud->show_side_panel(!m_hud->side_panel_shown());
+            }
+            break;
+        case Action::Confirm:
+            if (const auto spot = m_tool.held()) {
+                m_grab.reset();
+                m_proposed = false;
+                const std::vector<BuildTool::Spot> next = m_tool.next_spots(*spot, m_row);
+                finish_tool(*spot);
+                m_tool.release();
+                propose_next(*spot, next);
+            }
+            break;
+        case Action::Rotate:
+            run(KeyAction::RotateBuilding);
+            break;
+        case Action::Cancel:
+            if (!cancel_build_step()) {
+                (void)cancel_action();
+            }
+            break;
+        case Action::Pick:
+            m_tool.set_mode(m_tool.mode() == BuildTool::Mode::Pipette ? BuildTool::Mode::Off
+                                                                      : BuildTool::Mode::Pipette);
+            if (m_hud && m_tool.mode() == BuildTool::Mode::Pipette) {
+                m_hud->show_tool_in_build_menu(BuildPanel::Tool::Pipette);
+            }
+            break;
+        case Action::Demolish:
+            run(KeyAction::DemolishTool);
+            break;
+        case Action::Attack:
+        case Action::Patrol: {
+            const Pick pick = action == Action::Attack ? Pick::Attack : Pick::Patrol;
+            m_pick = m_pick == pick ? Pick::None : pick;
+            break;
+        }
+        case Action::Stop:
+            m_pick = Pick::None;
+            run(KeyAction::Stop);
+            break;
+        case Action::Queue:
+            m_queue = !m_queue;
+            break;
+        case Action::Deselect:
+            m_pick = Pick::None;
+            (void)cancel_action();
+            break;
+    }
+}
+
+void MapInput::dispatch(const SDL_Event& event) {
     switch (event.type) {
         case SDL_EVENT_KEY_DOWN:
             if (event.key.which != kPadDeviceId) {
@@ -1540,11 +1867,13 @@ void MapInput::handle_event(const SDL_Event& event) {
                 (void)m_host.editor_stroke(std::nullopt, Host::Stroke::End, true);
             }
             m_left_down = false;
+            m_grab.reset();
             m_press.reset();
             (void)m_drag.release();
             m_right_hold = false;
             m_quick_build_held = false;
-            if (m_tool.dragging() && !m_tool.anchored()) {  // a road's start after its click stays
+            // A road's start after its click stays, and what waits to be confirmed.
+            if (m_tool.dragging() && !m_tool.anchored() && !m_tool.held()) {
                 m_tool.release();
             }
             if (m_hud) {
@@ -1556,6 +1885,10 @@ void MapInput::handle_event(const SDL_Event& event) {
                                       static_cast<std::int32_t>(event.motion.y));
             m_mouse_x = static_cast<double>(event.motion.x);
             m_mouse_y = static_cast<double>(event.motion.y);
+            if (from_finger(event.motion.which) && m_left_down && m_tool.dragging() && !m_tool.held() &&
+                m_tool.carries()) {
+                m_mouse_y -= kFingerLift * static_cast<double>(m_window.display_scale());  // not under the finger
+            }
             if (m_hud && m_hud->quick_build_open()) {
                 if (!m_quick_build_pad) {
                     m_hud->quick_build_aim_at(static_cast<std::int32_t>(event.motion.x),
@@ -1574,7 +1907,22 @@ void MapInput::handle_event(const SDL_Event& event) {
                     m_press.move(static_cast<double>(event.motion.x), static_cast<double>(event.motion.y));
                 }
                 // A pier drag follows the way of the mouse over the map, not over the panel.
-                if (m_left_down && m_tool.dragging()) {
+                if (m_left_down && m_tool.held()) {
+                    const auto tile = m_grab && over_map(m_mouse_x, m_mouse_y) ? tool_tile_at_mouse() : std::nullopt;
+                    if (tile) {
+                        // By as many tiles as the finger went: it need not hide what it carries.
+                        const std::int64_t x = std::int64_t{m_grab->held.x} + tile->x - m_grab->finger.x;
+                        const std::int64_t y = std::int64_t{m_grab->held.y} + tile->y - m_grab->finger.y;
+                        if (const auto spot = x >= 0 && y >= 0 ? spot_of({static_cast<std::uint32_t>(x),
+                                                                          static_cast<std::uint32_t>(y)})
+                                                               : std::nullopt) {
+                            m_tool.move_held(*spot);
+                        }
+                    }
+                } else if (m_left_down && m_tool.dragging()) {
+                    if (m_line_end && m_tool.nearest_line()) {
+                        m_line_end = spot_at_mouse();
+                    }
                     m_tool.drag_to(m_hud && m_hud->covers(static_cast<std::int32_t>(event.motion.x),
                                                           static_cast<std::int32_t>(event.motion.y))
                                        ? std::nullopt
@@ -1660,7 +2008,7 @@ void MapInput::handle_event(const SDL_Event& event) {
                         break;
                     }
                     if (t && (!m_units.empty() || m_hud->mode() != Hud::kModeBuild)) {
-                        order_to_tile(t->first, t->second, (SDL_GetModState() & SDL_KMOD_SHIFT) != 0);
+                        order_to_tile(t->first, t->second, queues());
                     } else {
                         (void)back_to_status();
                     }
@@ -1700,7 +2048,17 @@ void MapInput::handle_event(const SDL_Event& event) {
                     }
                 }
             } else if (event.button.button == SDL_BUTTON_LEFT && m_tool.active()) {
+                m_proposed = false;  // the player takes it, or puts another
+                if (m_tool.held() && from_finger(event.button.which) && grab_held()) {
+                    break;
+                }
+                if (m_tool.held()) {
+                    m_tool.release();
+                }
                 if (const auto spot = spot_at_mouse(); spot && !m_tool.anchored()) {
+                    const bool finger = from_finger(event.button.which);
+                    m_tool.set_nearest(finger);
+                    m_line_end = finger ? spot : std::nullopt;
                     m_tool.press(*spot);
                 }
             } else if (event.button.button == SDL_BUTTON_LEFT) {
@@ -1738,7 +2096,8 @@ void MapInput::handle_event(const SDL_Event& event) {
                 }
                 if (m_press.at()) {
                     map_left_up(static_cast<double>(event.button.x), static_cast<double>(event.button.y),
-                                static_cast<std::uint16_t>(SDL_GetModState()), event.button.clicks);
+                                static_cast<std::uint16_t>(SDL_GetModState() | (queues() ? SDL_KMOD_LSHIFT : 0)),
+                                event.button.clicks);
                     m_press.reset();
                 }
             }
@@ -1785,11 +2144,12 @@ void MapInput::handle_event(const SDL_Event& event) {
                         while (cancel_build_step()) {
                         }
                     } else if (!m_units.empty() || !back_to_status()) {
-                        map_order(static_cast<double>(event.button.x), static_cast<double>(event.button.y),
-                                  (SDL_GetModState() & SDL_KMOD_SHIFT) != 0, (SDL_GetModState() & SDL_KMOD_CTRL) != 0,
-                                  pad);
+                        map_order(static_cast<double>(event.button.x), static_cast<double>(event.button.y), queues(),
+                                  (SDL_GetModState() & SDL_KMOD_CTRL) != 0, pad);
                     }
                 }
+            } else if (event.button.button == SDL_BUTTON_LEFT && m_tool.held()) {
+                m_grab.reset();  // it stays where the finger left it
             } else if (event.button.button == SDL_BUTTON_LEFT && m_tool.dragging()) {
                 if (m_tool.anchored() && m_hud &&
                     m_hud->covers(static_cast<std::int32_t>(event.button.x),
@@ -1798,46 +2158,14 @@ void MapInput::handle_event(const SDL_Event& event) {
                 }
                 const auto spot = spot_at_mouse();
                 m_tool.set_pave_area((SDL_GetModState() & SDL_KMOD_SHIFT) != 0);
+                if (spot && from_finger(event.button.which) && m_tool.hold(*spot)) {
+                    break;  // a finger is easily put wrong: the button confirms what it left there
+                }
                 if (spot && m_click_roads && m_tool.anchor(*spot)) {
                     break;  // the first click of a road or wall: its start stays, the next click builds
                 }
-                if (spot && m_tool.copy_selecting()) {
-                    // The copy tool's drag ends: the piece goes into the hand (nothing if it
-                    // holds nothing of the player's own).
-                    (void)m_tool.take_layout(world(), local(), *spot);
-                } else if (spot && m_tool.mode() == BuildTool::Mode::Pipette) {
-                    pick_building(*spot);
-                } else if (spot && m_tool.move_selecting()) {
-                    // The move tool picks up the building clicked (nothing if it may not move).
-                    (void)m_tool.take_move(world(), m_buildings, local(), *spot);
-                } else if (spot && m_tool.mode() == BuildTool::Mode::Move) {
-                    // The building in hand goes where the mouse is; the tool waits for the next.
-                    if (auto order = m_tool.move_order(local(), *spot)) {
-                        m_commands.submit(std::move(*order));
-                        m_tool.drop_move();
-                    }
-                } else if (spot && m_tool.blueprint() && m_tool.places()) {
-                    // Blueprint mode: the buildings become blueprints, paid for when built.
-                    if (auto order = m_tool.blueprint_order(world(), local(), *spot)) {
-                        m_commands.submit(std::move(*order));
-                    }
-                } else if (spot) {
-                    if (auto order = m_tool.build_order(world(), local(), *spot)) {
-                        // A Kontor founded from a ship is the only one there: the tool is put away
-                        // once it can be built (the ship's window gave it).
-                        const bool founded =
-                            order->ship && std::ranges::all_of(sim::plan_build(world(), m_buildings, *order).items,
-                                                               [](const sim::PlannedBuild& i) { return i.ok(); });
-                        m_commands.submit(std::move(*order));
-                        if (founded) {
-                            m_tool.set_mode(BuildTool::Mode::Off);
-                            if (m_hud && m_hud->founding_ship()) {
-                                set_mode(Hud::kModeInfo);  // back to the ship's window
-                            }
-                        }
-                    } else if (auto demolish = m_tool.demolish_order(local(), *spot)) {
-                        submit({*demolish}, false, m_confirm);  // asks before land is lost (S-035)
-                    }
+                if (spot) {
+                    finish_tool(*spot);
                 }
                 m_tool.release();
             }
@@ -1849,7 +2177,8 @@ void MapInput::handle_event(const SDL_Event& event) {
                 m_wheel_rest += y;
                 const auto notches = static_cast<std::int32_t>(m_wheel_rest);
                 m_wheel_rest -= static_cast<float>(notches);
-                m_hud->goods_wheel(notches);
+                // A list keeps to the finger; the wheel goes further.
+                m_hud->goods_wheel(notches, from_finger(event.wheel.which) ? 1 : 3);
                 break;
             }
             if (m_hud && m_hud->relations_open()) {
@@ -1868,8 +2197,17 @@ void MapInput::handle_event(const SDL_Event& event) {
                 }
                 break;
             }
+            const bool finger = from_finger(event.wheel.which);
             if (m_hud && m_hud->covers(static_cast<std::int32_t>(event.wheel.mouse_x),
                                        static_cast<std::int32_t>(event.wheel.mouse_y))) {
+                // The panel larger than the screen first, then the list on it.
+                if (finger &&
+                    m_hud->scroll_side_panel(static_cast<std::int32_t>(event.wheel.mouse_x),
+                                             static_cast<std::int32_t>(event.wheel.mouse_y),
+                                             static_cast<double>(y) * kTouchTolerance * TouchGestures::kWheelStep *
+                                                 static_cast<double>(m_window.display_scale()))) {
+                    break;
+                }
                 // Over the side panel a list scrolls (FB-6), whole notches as the table above.
                 const float rest = m_wheel_rest + y;
                 const auto notches = static_cast<std::int32_t>(rest);
@@ -1877,6 +2215,9 @@ void MapInput::handle_event(const SDL_Event& event) {
                                        static_cast<std::int32_t>(event.wheel.mouse_y), notches)) {
                     m_wheel_rest = rest - static_cast<float>(notches);
                     break;
+                }
+                if (finger) {
+                    break;  // a finger that slips on a window does not zoom the map behind it
                 }
             }
             if (m_hud && (m_hud->modal() || m_hud->menu_active() || m_hud->quick_build_open())) {
@@ -1894,13 +2235,35 @@ void MapInput::handle_event(const SDL_Event& event) {
     }
 }
 
+void MapInput::place_screen_keyboard() {
+    const std::optional<ui::Rect> at = ui::typed_text();
+    const bool moved = at && (!m_keyboard_at || std::abs(at->y - m_keyboard_at->y) > at->h / 2);
+    const bool late = m_keyboard_wait == 1;
+    m_keyboard_wait = std::max(0, m_keyboard_wait - 1);
+    if (!moved && !late) {
+        return;
+    }
+    m_keyboard_wait = 0;
+    m_keyboard_at = at;
+    if (at) {
+        const double pixels = std::max(static_cast<double>(SDL_GetWindowPixelDensity(m_window.sdl_window())), 0.1);
+        const auto units = [pixels](std::int32_t p) { return static_cast<int>(p / pixels); };
+        // With some room below it.
+        const SDL_Rect area{units(at->x), units(at->y), std::max(1, units(at->w)), std::max(1, units(2 * at->h))};
+        SDL_SetTextInputArea(m_window.sdl_window(), &area, 0);
+    }
+    SDL_StartTextInput(m_window.sdl_window());
+}
+
 void MapInput::sync_text_input() {
     // SDL sends no text (SDL_EVENT_TEXT_INPUT) without it.
     const bool typing = m_hud && m_hud->typing();
+    // A phone's keyboard waits for the place of the text (place_screen_keyboard()).
+    const bool waits = touch_controls() && SDL_HasScreenKeyboardSupport();
     if (typing && m_text_input && std::exchange(m_pad_click, false)) {
         m_hud->show_keyboard(!SDL_HasScreenKeyboardSupport());
     }
-    if (typing) {
+    if (typing && !waits) {
         // An input method (Chinese, dead keys, emoji) composes beside the field, not in a corner.
         if (const ui::Rect area = ui::typing_area(); area != m_typing_area) {
             m_typing_area = area;
@@ -1913,6 +2276,9 @@ void MapInput::sync_text_input() {
         }
     }
     if (typing == m_text_input) {
+        if (typing && waits) {
+            place_screen_keyboard();
+        }
         return;
     }
     m_pad_click = false;
@@ -1922,8 +2288,16 @@ void MapInput::sync_text_input() {
         if (m_hud) {
             m_hud->show_keyboard(m_pad_used && !SDL_HasScreenKeyboardSupport());
         }
+        if (waits) {
+            constexpr std::int32_t kMostFrames = 10;
+            ui::forget_typed_text();
+            m_keyboard_at.reset();
+            m_keyboard_wait = kMostFrames;
+            return;
+        }
         SDL_StartTextInput(m_window.sdl_window());
     } else {
+        m_keyboard_wait = 0;
         SDL_StopTextInput(m_window.sdl_window());
     }
 }
@@ -1932,6 +2306,9 @@ void MapInput::follow_selection() {
     // A window changed the selection (filters, formations): the windows follow.
     if (m_units.take_changed()) {
         selection_changed(false);
+    }
+    if (m_units.empty()) {
+        m_queue = false;  // the next selection begins with orders of its own
     }
     // Units that died, sank or changed hands leave the selection.
     if (m_units.prune(world())) {
@@ -2055,6 +2432,20 @@ std::optional<ui::UnitRef> MapInput::unit_at_mouse() const {
 }
 
 std::optional<BuildTool::Spot> MapInput::spot_at_mouse() const {
+    if (const auto held = m_tool.held()) {
+        return held;
+    }
+    if (m_finger_up && m_tool.active()) {
+        return std::nullopt;  // no finger points anywhere
+    }
+    const std::optional<BuildTool::Spot> spot = pointed_spot();
+    if (m_line_end && m_tool.nearest_line() && (!spot || spot->island != m_line_end->island)) {
+        return m_line_end;  // a road stops at the shore
+    }
+    return spot;
+}
+
+std::optional<BuildTool::Spot> MapInput::pointed_spot() const {
     if (m_tool.mode() == BuildTool::Mode::Demolish) {
         // As in the original, the demolish tool takes what its picture under the cursor shows (a
         // roof, a tree's crown), where a click there would remove something; else the ground. One a
@@ -2073,14 +2464,22 @@ std::optional<BuildTool::Spot> MapInput::spot_at_mouse() const {
             return BuildTool::Spot{hit->island, hit->local_x, hit->local_y};
         }
     }
-    const auto tile = m_tool.mode() == BuildTool::Mode::Build ? build_tile_at_mouse() : tile_at_mouse();
-    if (!tile) {
+    const auto tile = tool_tile_at_mouse();
+    return tile ? spot_of(*tile) : std::nullopt;
+}
+
+std::optional<render::TilePos> MapInput::tool_tile_at_mouse() const {
+    return m_tool.mode() == BuildTool::Mode::Build ? build_tile_at_mouse() : tile_at_mouse();
+}
+
+std::optional<BuildTool::Spot> MapInput::spot_of(render::TilePos tile) const {
+    if (tile.x >= world().width() || tile.y >= world().height()) {
         return std::nullopt;
     }
-    const auto& cell = world().cell(tile->x, tile->y);
+    const auto& cell = world().cell(tile.x, tile.y);
     // Land the player has not explored (Rules::map_visibility) is black, like the sea beside it: no
     // tool may tell the two apart, or what stands there.
-    if (cell.island == sim::World::kSea || !simulation().vision().explored(world(), local(), tile->x, tile->y)) {
+    if (cell.island == sim::World::kSea || !simulation().vision().explored(world(), local(), tile.x, tile.y)) {
         return std::nullopt;
     }
     return BuildTool::Spot{cell.island, cell.local_x, cell.local_y};
@@ -2185,6 +2584,14 @@ void MapInput::pick_building(const BuildTool::Spot& spot) {
 }
 
 bool MapInput::cancel_build_step() {
+    if (m_tool.held()) {
+        m_grab.reset();
+        m_tool.release();  // what waits to be confirmed goes first, the tool stays
+        if (!std::exchange(m_proposed, false)) {
+            return true;
+        }
+        // The player did not put it there: the row is finished, the tool goes as well.
+    }
     if (m_hud && m_hud->close_build_popup()) {
         return true;
     }
@@ -2592,7 +2999,7 @@ void MapInput::map_left_up(double x, double y, std::uint16_t mod, int clicks) {
         selection_changed(false);
         return;
     }
-    if (commanding && m_pad_points && !ctrl && pad_visit_kontor(x, y, shift)) {
+    if (commanding && m_pad_points && !m_finger_points && !ctrl && pad_visit_kontor(x, y, shift)) {
         return;
     }
     // Ctrl + left click is a command on the object in both mappings, as in the original
@@ -2865,6 +3272,9 @@ bool MapInput::cancel_action() {
     if (m_pick != Pick::None) {
         m_pick = Pick::None;
         return true;
+    }
+    if (m_tool.held()) {
+        return cancel_build_step();
     }
     if (m_hud && m_hud->back()) {
         return true;  // a window went back a page or stopped picking

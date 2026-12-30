@@ -156,15 +156,15 @@ std::string_view title_key(SetupScope scope) {
 std::string_view hint_key(SetupScope scope) {
     switch (scope) {
         case SetupScope::MultiplayerEndless:
-            return "setup.hint.multiplayer";
+            return ui::steppers() ? "setup.hint.multiplayer.touch" : "setup.hint.multiplayer";
         case SetupScope::Scenario:
-            return "setup.hint.scenario";
+            return ui::steppers() ? "setup.hint.scenario.touch" : "setup.hint.scenario";
         case SetupScope::Savegame:
             return "setup.hint.savegame";
         case SetupScope::Endless:
             break;
     }
-    return "setup.hint";
+    return ui::steppers() ? "setup.hint.touch" : "setup.hint";
 }
 
 }  // namespace

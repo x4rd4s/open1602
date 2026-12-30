@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Open1602</string>
+    <string name="setup_intro">Open1602 needs the files of your own copy of Anno 1602, for example the GOG \"Königsedition\" or the History Edition.\n\nCopy the installed game\'s folder (with haeuser.cod and GFX in it) onto this device and choose it here. Open1602 makes its own copy; you can delete yours afterwards.</string>
+    <string name="setup_choose">Choose folder</string>
+    <string name="setup_play">Play</string>
+    <string name="setup_replace">Game files are installed. Choosing a folder replaces them; savegames and settings stay.</string>
+    <string name="setup_scanning">Looking at the folder…</string>
+    <string name="setup_copying">Copying: %1$d of %2$d MB</string>
+    <string name="setup_error_not_game">This folder holds no Anno 1602: %1$s is missing. Choose the folder that contains haeuser.cod.</string>
+    <string name="setup_error_space">Not enough free space: %1$d MB are needed.</string>
+    <string name="setup_error_copy">Copying failed: %1$s</string>
+    <string name="setup_error_storage">The app\'s storage cannot be reached.</string>
+    <string name="setup_error_picker">This device has no app to choose a folder with. Copy the files over USB into Android/data/org.open1602.Open1602/files/game instead.</string>
+    <string name="saves_title">Savegames</string>
+    <string name="saves_export">Export all to a file</string>
+    <string name="saves_import">Import from a file</string>
+    <string name="saves_none">There are no savegames yet.</string>
+    <string name="saves_exported">Savegames exported.</string>
+    <string name="saves_error_none">This file holds no Open1602 savegames.</string>
+    <string name="saves_error">That did not work: %1$s</string>
+    <string name="saves_error_picker">This device has no app to choose files with. Copy the savegames over USB from Android/data/org.open1602.Open1602/files/user/saves instead.</string>
+    <string name="shortcut_files">Game files</string>
+</resources>

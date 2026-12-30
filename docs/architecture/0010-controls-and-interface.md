@@ -446,6 +446,80 @@ Later Anno games open their buildings from a menu at the mouse; Open1602 has one
 It changes only what is in hand, never the game: no command, nothing in a savegame or a
 multiplayer game.
 
+## Touchscreen (2026-12-26)
+
+Fingers play the game on Android ([android/README.md](../../android/README.md) has the table) by
+becoming the mouse, as controllers do: `app::TouchGestures` (`touch_gestures.hpp`, no platform, with
+tests) says what they mean, `app::TouchInput` (`touch_input.hpp`) pushes SDL's mouse events. They are
+built in with the CMake option `O1602_TOUCH`: always for Android, else only when it is switched on.
+Without it a touchscreen is SDL's mouse, and nothing of this section shows.
+
+- A drag on the map moves it, since that is what fingers do most; the selection rectangle takes a
+  short hold first. With a building tool in hand, and in the editor, the drag draws instead, and two
+  fingers move the map.
+- Held still and let go is the right button. It counts only when let go, because until then it can still
+  become the selection rectangle.
+- A tap is as inexact as a controller's pointer and has no second button at hand, so it follows the
+  controller's rules (`MapInput::set_pad_points`): units are picked with some tolerance, and with units
+  selected a tap where nothing can be selected orders them there.
+- On a window or the panel one finger scrolls (two do as well), except on what is dragged itself: a
+  slider (`ui::pointer_drag_at`), the minimap, and everything in the editor. A press therefore shows
+  only after 180 ms or when the finger is lifted; otherwise every scroll would begin with a click.
+- The map and what scrolls glide on after a flick, with the finger's speed of its last 80 ms, and stop
+  at the next touch. The camera moves on without going through the mouse, which stays where it was.
+- "Interface size: for fingers" (`kFingerScale`, the default on a phone) makes the panel's buttons as
+  large as the display's density asks, so far that all of the panel below the minimap still fits. The
+  panel is then higher than the screen: it starts below the minimap and is dragged to it. Windows over
+  the map take the same scale as far as they fit it. A button on the map puts the panel away; building,
+  the settings and a selected building bring it back.
+- In a tutorial the whole panel is on the screen instead, as its arrows point at all parts of it.
+- The phone's keyboard covers most of the screen. The text being typed is marked where it is drawn
+  (`ui::DrawItem::typed`), and the keyboard opens once its place is known (`ui::typed_text`,
+  `SDL_SetTextInputArea`), so that Android moves the picture up to it.
+- Buttons that go through values show an arrow at each end while fingers are used
+  (`ui::set_steppers`), as the previous value otherwise takes a right click.
+- The map goes on under a camera cutout; the panel, the figures at the top and the buttons on the map
+  keep off it (`Hud::set_insets`). SDL's safe area on Android also leaves out the edges of the back
+  gesture; `GameActivity` reports only the cutout, since that would cost a strip on both sides.
+- A finger hides what it places and is easily put wrong, and building costs money at once. So with a
+  finger the tools that build, demolish or move only leave their preview on the map
+  (`BuildTool::hold()`); the tick on the map gives the order. A finger takes the preview along from
+  anywhere near it, by as many tiles as the finger goes; one building dragged out for the first time is
+  shown a little above the finger. A mouse or a controller builds at once, as before.
+- Roads are built with a drag or two taps and that button.
+- After the tick on a single building the next one waits beside it (`BuildTool::next_spots`), on in the
+  row's direction, where it can be built and is on the screen: a row is one tap per house. The player did
+  not put that one there, so the cross then ends building at once instead of only dropping it. Kontors,
+  roads, fields and rows dragged out in one go have no next one.
+- A finger that drags a building, a road or the selection rectangle scrolls the map within 40
+  density-independent pixels of its edge, faster towards the edge (`finger_pull`). It must have been away
+  from the edges first, as something may well be put down there. This does not depend on the setting for
+  the mouse at the screen's edge, which a finger never rests at.
+- A road or wall that a finger drags where it cannot go (past the city's border, onto a building, into the
+  sea) ends on the nearest tile it reaches (`app::nearest_drag_path`, outside `engine/sim`, whose files decide who can play together); with the mouse it shows
+  nothing there, as in the original.
+- Holding and two fingers are hard to find by trying, so the first game with fingers on a phone opens a
+  short introduction (`DisplayMenu::show_guide`, remembered as `display.touch_guide`). The button "Touch"
+  in the settings shows it again.
+- What a mouse has keys for stands on the map as buttons (`app::TouchBar`, `touch_bar.hpp`), as large as
+  a fingertip whatever the interface's scale: always pause, speed and menu, and those of the
+  situation. They are pictures (`data/icons/touch`), since words would cover the map and differ in
+  length by language; a button shows its name while a finger is on it. They show while a finger was used last. "Queue" is a Shift that stays down until it is
+  tapped again or nothing is selected.
+- The original's buttons are smaller than a fingertip. A press beside one counts for the nearest within
+  12 density-independent pixels (`ui::snap_to_pointer_target`), but never one on a button that cannot
+  be pressed, on a slider's track or on the minimap.
+- A held finger shows a ring and gives the phone's long-press buzz, so that the player knows when to let
+  go or to draw the rectangle.
+- In the list of savegames a finger's first tap on a savegame selects it and the next one renames it; with
+  the mouse the first click does both, as in the original. The phone's keyboard would otherwise cover "Load".
+- A phone's settings have two rows of their own. "Save battery" draws 30 frames a second
+  (`app::FramePacer`), by default while the battery is at 20 % or less and not charging. "Savegames" takes
+  the place of the installation's folder, which is fixed there: Android's own dialogs write all savegames
+  into a ZIP file or read one (`SaveTransfer.java`), since Android deletes them with the app. An import is
+  only unpacked in Java; `app::import_saves` checks the savegames and gives them free slots, so that
+  nothing is overwritten and a savegame that is there already does not come twice.
+
 ## Screens that are not 4:3 (2026-12-26)
 
 The original's menus are pictures of 1024 x 768. They stay whole and undistorted; the bars beside (or

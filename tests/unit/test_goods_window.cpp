@@ -179,7 +179,7 @@ TEST_CASE("goods window: what is shown follows the game a few times a second, an
     CHECK(draws_text(shown(1000 + GoodsWindow::kRefreshMs - 1), tons(10)));
     CHECK(draws_text(shown(1000 + GoodsWindow::kRefreshMs), tons(12)));
     city(world, 0, 0).goods[kWood] = 13 * kTon;
-    w.wheel(1);
+    w.wheel(1, 3);
     CHECK(draws_text(shown(1000 + GoodsWindow::kRefreshMs), tons(13)));
 }
 

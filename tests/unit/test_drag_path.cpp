@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "../test_framework.hpp"
+#include "nearest_path.hpp"
 
 #include "o1602/assets/cod_parser.hpp"
 #include "o1602/sim/drag_path.hpp"
@@ -167,4 +168,57 @@ TEST_CASE("drag path: a road crosses a river only straight, where a bridge can s
     const Path over = bend.drag({0, 1}, {3, 0});
     REQUIRE(over.size() == 5);
     CHECK((over[2] == sim::DragStep{1, 0, 0}));
+}
+
+TEST_CASE("drag path: for a finger it ends as near to an unreachable cursor as it gets") {
+    const Land pocket(".....#...\n.....#...\n.....#...\n");
+    const auto drag = [&](sim::TilePos from, sim::TilePos to) {
+        return app::nearest_drag_path(pocket.world, pocket.buildings, 0, sim::DragLine::Road, from, to, 2);
+    };
+    CHECK((drag({1, 1}, {7, 1}) == Path{{1, 1, 0}, {2, 1, 0}, {3, 1, 0}, {4, 1, 0}}));
+    CHECK((drag({3, 1}, {5, 1}) == Path{{3, 1, 0}, {4, 1, 0}}));   // the obstacle itself
+    CHECK((drag({4, 1}, {7, 1}) == Path{{4, 1, 2}}));              // no nearer than its start
+    CHECK((drag({1, 1}, {3, 1}) == pocket.drag({1, 1}, {3, 1})));  // reached: the same path
+    const Land line(std::string(300, '.') + "\n");
+    CHECK((app::nearest_drag_path(line.world, line.buildings, 0, sim::DragLine::Road, {0, 0}, {299, 0}, 0) ==
+           line.drag({0, 0}, {257, 0})));
+}
+
+TEST_CASE("drag path: for a finger it reaches what the simulation's path reaches") {
+    // From every tile to every other: the end is the nearest of all tiles drag_path() has a path to.
+    std::vector<Land> lands;
+    lands.emplace_back(".r...#..\n.crrr#..\n.....#..\n##.#....\n");
+    lands.emplace_back("..r..s..\n..r.#g##\n..crrr..\n#g##....\n........\n");
+    lands.emplace_back("rrrr\nrrrr\n....\n#.#r\n");
+    lands.emplace_back(kOpen8);
+    for (std::uint32_t y = 0; y < 8; ++y) {
+        for (std::uint32_t x = 0; x < 4; ++x) {
+            lands.back().world.island(0).map.set_city(x, y, 0, 0);
+        }
+    }
+    for (const Land& land : lands) {
+        const auto& map = land.world.islands()[0].map;
+        const auto w = static_cast<std::int32_t>(map.width());
+        const auto h = static_cast<std::int32_t>(map.height());
+        for (const sim::DragLine line : {sim::DragLine::Road, sim::DragLine::Wall}) {
+            for (std::int32_t a = 0; a < w * h; ++a) {
+                const sim::TilePos from{a % w, a / w};
+                for (std::int32_t b = 0; b < w * h; ++b) {
+                    const sim::TilePos to{b % w, b / w};
+                    const auto distance = [to](sim::TilePos p) {
+                        return (p.x - to.x) * (p.x - to.x) + (p.y - to.y) * (p.y - to.y);
+                    };
+                    sim::TilePos best = from;
+                    for (std::int32_t c = 0; c < w * h; ++c) {
+                        const sim::TilePos p{c % w, c / w};
+                        if (distance(p) < distance(best) && land.drag(from, p, 0, line).size() > 1) {
+                            best = p;
+                        }
+                    }
+                    CHECK((app::nearest_drag_path(land.world, land.buildings, 0, line, from, to, 1) ==
+                           land.drag(from, best, 1, line)));
+                }
+            }
+        }
+    }
 }

@@ -218,3 +218,55 @@ TEST_CASE("app settings: the language folder is kept when the game writes the fi
     CHECK(s.language_folder == "/games/Anno 1602 PL");
     CHECK(app::parse_settings(app::write_settings(s), {}).language_folder == s.language_folder);
 }
+
+TEST_CASE("app settings: imported savegames take free slots and replace nothing") {
+    namespace fs = std::filesystem;
+    const fs::path root = test::temp_path("o1602-test-import");
+    fs::remove_all(root);
+    const fs::path saves = root / "saves";
+    const fs::path from = root / "incoming";
+    fs::create_directories(saves);
+    fs::create_directories(from);
+    const auto save = [](const fs::path& file, std::uint32_t size) {
+        const auto bytes = sim::write_game(sim::World{size, size}, assets::BuildingTable{});
+        REQUIRE(bytes.ok());
+        REQUIRE(annokit::core::write_file_atomic(file, *bytes).ok());
+    };
+    app::SaveSlots slots;
+    save(app::slot_file(saves, 0), 10);
+    save(app::slot_file(saves, 1), 11);
+    save(app::slot_file(saves, 3), 13);  // a file no list names: it is not overwritten either
+    slots.set(0, "lastgame", 1);
+    slots.set(1, "Mine", 1);
+
+    save(app::slot_file(from, 0), 20);
+    save(app::slot_file(from, 1), 21);
+    save(app::slot_file(from, 2), 11);  // the same as "Mine"
+    save(from / "From a friend.o1602", 22);
+    std::ofstream(from / "broken.o1602") << "x";
+    std::ofstream(from / "slots.cfg") << "0 1 lastgame\n1 3 M\xc3\xbchle\n2 1 Copy\n";
+    const app::ImportedSaves result = app::import_saves(slots, saves, from);
+    CHECK(result.added == 3);
+    CHECK(result.known == 1);
+    CHECK(result.refused == 1);
+    CHECK(slots.names[0] == "lastgame");
+    CHECK(slots.names[1] == "Mine");
+    CHECK(slots.names[2] == "From a friend");
+    CHECK(slots.names[3].empty());
+    CHECK(slots.names[4] == "lastgame 2");
+    CHECK(slots.names[5] == "M\xfchle");
+    CHECK(slots.humans[5] == 3);
+    app::read_slot_meta(slots, saves);
+    REQUIRE(slots.meta[0].has_value());
+    CHECK(slots.meta[0]->width == 10);
+    REQUIRE(slots.meta[5].has_value());
+    CHECK(slots.meta[5]->width == 21);
+
+    // On a new installation the last game stays the last game.
+    fs::remove_all(saves);
+    app::SaveSlots fresh;
+    save(app::slot_file(from, 0), 20);
+    CHECK(app::import_saves(fresh, saves, from).added == 2);
+    CHECK(fresh.names[0] == "lastgame");
+    fs::remove_all(root);
+}

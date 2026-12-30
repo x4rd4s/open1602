@@ -10,9 +10,14 @@
 // uncaught exception) writes what happened, and where, before the program ends.
 #pragma once
 
+#include <filesystem>
 #include <string_view>
 
 namespace o1602::app {
+
+/// The user's data folder (settings, savegames, mods, the log), made if need be; empty if there is
+/// none. Android: `user` in the app's folder on the shared storage, which a computer sees over USB.
+[[nodiscard]] std::filesystem::path user_folder();
 
 /// Call first in main(), before anything is written to stderr.
 void setup_diagnostics();

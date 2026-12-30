@@ -27,6 +27,7 @@
 #include "game_state.hpp"
 #include "hud.hpp"
 #include "map_gestures.hpp"
+#include "touch_gestures.hpp"
 #include "zoom_graphics.hpp"
 
 #include "annokit/platform/window.hpp"
@@ -206,7 +207,7 @@ public:
     [[nodiscard]] bool over_map(double x, double y) const;
     /// Every frame: the controller moved the pointer last, not a mouse. Then clicks are less exact
     /// (click_unit_at), what a click would pick shows, and A also orders.
-    void set_pad_points(bool on) noexcept;
+    void set_pad_points(bool on, bool finger = false) noexcept;
     /// What A would pick on the map now, for the map to show: a unit, or a building's tile (its origin).
     struct PadHover {
         std::optional<ui::UnitRef> unit;
@@ -221,6 +222,20 @@ public:
     /// Every frame: the controller zooms by notches of the mouse wheel (negative: in; 0: no zoom
     /// button is held). The original's zoom levels change once per step of a zoom key.
     void pad_zoom(double notches);
+    /// The same around (x, y) on the screen (two fingers on a touchscreen).
+    void zoom_at(double notches, double x, double y);
+    /// The left button dragged over the map draws or picks a place there (a building tool, the
+    /// editor), so a finger must not move the map instead.
+    [[nodiscard]] bool draws_on_map() const noexcept;
+    /// What a finger put on (x, y), output pixels, does.
+    [[nodiscard]] TouchTarget touch_target(double x, double y);
+    /// The map moves on by (dx, dy) output pixels after a finger let it go.
+    void glide(double dx, double dy);
+    /// What the buttons for fingers show now (touch_bar.hpp), `shown` left to the caller;
+    /// `can_confirm`: something of what is held can be done there.
+    [[nodiscard]] TouchBarModel touch_bar(bool can_confirm) const;
+    /// One of them was tapped.
+    void touch_action(TouchBar::Action action);
     /// A zoom button in a window: the next or previous island of the window "Warenbilanz", the next
     /// larger or smaller amount of the exchange of goods.
     void pad_turn(bool forward);
@@ -246,6 +261,9 @@ public:
             m_hud->keys_pad(button, shift);
         }
     }
+    /// Every frame: a finger that drags something near the edge of the map (a building, a road, the
+    /// selection rectangle) scrolls it, the faster the closer to the edge.
+    void scroll_with_finger(std::uint32_t delta_ms);
     /// Every frame with edge scrolling on: the map scrolls at `speed_percent` of the keys' speed
     /// while the mouse rests at the screen's edge, where it cannot leave the window
     /// (Window::mouse_confined), and no window or menu takes the mouse.
@@ -258,6 +276,9 @@ public:
     /// Every frame, in the menu as in the game: the platform's text input runs exactly while a
     /// name is typed.
     void sync_text_input();
+    /// Opens the phone's keyboard once the text being typed has shown where it is, so that Android can
+    /// move it above the keyboard; again when another one is typed.
+    void place_screen_keyboard();
     /// Every frame of the game: a window changed the selection (filters, formations), or units
     /// died, sank or changed hands: the windows follow.
     void follow_selection();
@@ -417,6 +438,19 @@ private:
     /// An order of the selection to a world position (the minimap).
     void order_to_tile(double tx, double ty, bool queue);
     /// Escape or the right button (original mouse): out of a pick, back a page, deselect.
+    /// An event in place: a finger's press beside a button already counts for it.
+    void dispatch(const SDL_Event& event);
+    /// spot_at_mouse() without what is held: the tile at the pointer.
+    [[nodiscard]] std::optional<BuildTool::Spot> pointed_spot() const;
+    /// The spot of a world tile, nullopt over the sea and where the player has not explored the map.
+    [[nodiscard]] std::optional<BuildTool::Spot> spot_of(render::TilePos tile) const;
+    [[nodiscard]] std::optional<render::TilePos> tool_tile_at_mouse() const;
+    /// A finger pressed on the map with something held: true if it takes that along (m_grab), false
+    /// if it begins anew there.
+    bool grab_held();
+    /// Gives the order for what the tool shows at `spot` (the button let go, or confirmed).
+    void finish_tool(const BuildTool::Spot& spot);
+    [[nodiscard]] bool queues() const noexcept;
     /// Escape: the last thing begun is undone; false if there was nothing to undo.
     bool cancel_action();
     /// The orders as submit_orders() gives them, `ask` first if they cannot be taken back.
@@ -455,10 +489,11 @@ private:
     std::vector<PadBinding> m_pad = default_pad_bindings();
     std::uint32_t m_pad_revision = 0;
     PadStyle m_pad_style = PadStyle::Xbox;
-    bool m_pad_points = false;  ///< set_pad_points
-    bool m_pad_used = false;    ///< a controller's button came after the keyboard's last key
-    PadWheel m_pad_wheel;       ///< the right stick over a menu or a window
-    bool m_pad_click = false;   ///< the controller clicked while its keyboard on the screen was hidden
+    bool m_pad_points = false;     ///< set_pad_points
+    bool m_finger_points = false;  ///< of them a finger, not the controller
+    bool m_pad_used = false;       ///< a controller's button came after the keyboard's last key
+    PadWheel m_pad_wheel;          ///< the right stick over a menu or a window
+    bool m_pad_click = false;      ///< the controller clicked while its keyboard on the screen was hidden
     void save_pad_settings() const;
     ui::UnitSelection m_units;  ///< the selected ships or land units
     CheatConsole m_cheats;
@@ -481,9 +516,28 @@ private:
     std::uint64_t m_asked_speed_ms = 0;
     /// The speed a press of + or - goes on from: the one asked for a moment ago, else the game's.
     [[nodiscard]] std::uint32_t speed_base();
-    float m_wheel_rest = 0.0F;  ///< wheel notches begun (touchpads) the goods window did not scroll yet
-    bool m_text_input = false;  ///< the platform's text input is on (a name is typed)
-    ui::Rect m_typing_area;     ///< the field the platform was told of
+    float m_wheel_rest = 0.0F;              ///< wheel notches begun (touchpads) the goods window did not scroll yet
+    std::int32_t m_keyboard_wait = 0;       ///< frames until the phone's keyboard opens anyway; 0: not waiting
+    std::optional<ui::Rect> m_keyboard_at;  ///< the text it was opened for
+    bool m_text_input = false;              ///< the platform's text input is on (a name is typed)
+    /// The finger that carries what is held: where it took it, and where that was then.
+    struct Grab {
+        render::TilePos finger;
+        render::TilePos held;
+    };
+    std::optional<Grab> m_grab;
+    /// The tick built a single building: the next one waits beside it, where it can be built.
+    void propose_next(const BuildTool::Spot& placed, const std::vector<BuildTool::Spot>& spots);
+    std::optional<BuildTool::Spot> m_line_end;  ///< where the finger that drags a road was on its island last
+    std::optional<BuildTool::Spot> m_row;       ///< the building the tick built last
+    bool m_proposed = false;                    ///< the held one was put there by propose_next(), not by the player
+    std::optional<std::pair<float, float>> m_finger;  ///< where the finger pressing the left button is
+    bool m_finger_inside = false;                     ///< it was away from the edges since it was put down
+    float m_snap_x = 0.0F;  ///< from the finger to the button its press counts for, until let go
+    float m_snap_y = 0.0F;
+    bool m_finger_up = false;  ///< the pointer is a finger that is not on the map now: nothing hangs at it
+    bool m_queue = false;      ///< orders are added to those before, as with Shift (the button for fingers)
+    ui::Rect m_typing_area;    ///< the field the platform was told of
 };
 
 }  // namespace o1602::app

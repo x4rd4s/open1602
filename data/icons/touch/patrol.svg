@@ -1,0 +1,10 @@
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <path d="M18.1 40.0A31 31 0 0 1 71.7 28.1" fill="none" stroke="#1c110a" stroke-width="19" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M18.1 40.0A31 31 0 0 1 71.7 28.1" fill="none" stroke="#e2bd5c" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M85.9 44.9L84.8 17.1L58.7 39.0Z" fill="#e2bd5c" stroke="#1c110a" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M77.9 56.0A31 31 0 0 1 24.3 67.9" fill="none" stroke="#1c110a" stroke-width="19" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M77.9 56.0A31 31 0 0 1 24.3 67.9" fill="none" stroke="#e2bd5c" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M10.1 51.1L11.2 78.9L37.3 57.0Z" fill="#e2bd5c" stroke="#1c110a" stroke-width="5" stroke-linejoin="round"/>
+  <circle cx="48" cy="48" r="9" fill="#d8402c" stroke="#1c110a" stroke-width="5"/>
+</svg>

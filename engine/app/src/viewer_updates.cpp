@@ -50,6 +50,9 @@ void MapViewer::restart_program(const char* why, std::string_view without) {
 }
 
 void MapViewer::start_updater() {
+#if defined(__ANDROID__)
+    return;  // an app is replaced by the system's installer, not by itself
+#endif
     // Only an interactive start with the main menu: no network in scripted runs and tests.
     if (!m_options.menu || m_options.max_frames > 0 || !m_options.input.empty()) {
         return;

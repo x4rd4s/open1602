@@ -92,15 +92,28 @@ WindowSize previous_window_size(const std::vector<WindowSize>& sizes, WindowSize
     return sizes.back();
 }
 
+bool handheld() noexcept {
+    return kHandheld;
+}
+
+bool touch_controls() noexcept {
+    return kTouch;
+}
+
 double ui_scale_for(std::int32_t ui_scale, std::int32_t width, std::int32_t height, float display_scale) noexcept {
     const double fit = std::min(static_cast<double>(std::max(width, 1)) / ui::kDesignWidth,
                                 static_cast<double>(std::max(height, 1)) / ui::kDesignHeight);
+    const double shown =
+        std::isfinite(display_scale) && display_scale > 0.0F ? static_cast<double>(display_scale) : 1.0;
+    if (ui_scale == kFingerScale) {
+        // The panel's buttons as large as a fingertip, as far as its part below the minimap still
+        // fits (kFingerPanelH) and the map keeps the original's share of the width.
+        return std::max(fit, std::min({shown, height / kFingerPanelH, static_cast<double>(width) / ui::kDesignWidth}));
+    }
     if (ui_scale <= 0) {
         return fit;
     }
-    const double desktop =
-        std::isfinite(display_scale) && display_scale > 0.0F ? static_cast<double>(display_scale) : 1.0;
-    return std::min(fit, ui_scale / 100.0 * desktop);
+    return std::min(fit, ui_scale / 100.0 * shown);
 }
 
 std::int32_t edge_speed_at(double position) noexcept {
@@ -190,10 +203,10 @@ bool read_display_line(DisplaySettings& s, std::string_view key, std::string_vie
     }
     if (key == "ui_scale") {
         std::int32_t n = 0;
-        if (!read_number(value, 0, 400, n)) {
+        if (!read_number(value, kUiScales.back() == kFingerScale ? kFingerScale : 0, 400, n)) {
             return false;
         }
-        s.ui_scale = n < 50 ? 0 : n;  // anything smaller than half is automatic
+        s.ui_scale = n != kFingerScale && n < 50 ? 0 : n;  // anything smaller than half is automatic
         return true;
     }
     if (key == "free_zoom") {
@@ -204,6 +217,21 @@ bool read_display_line(DisplaySettings& s, std::string_view key, std::string_vie
     }
     if (key == "vsync") {
         return read_flag(value, s.vsync);
+    }
+    if (key == "battery_saver") {
+        if (value == "low") {
+            s.battery_saver = BatterySaver::Low;
+            return true;
+        }
+        bool on = false;
+        if (!read_flag(value, on)) {
+            return false;
+        }
+        s.battery_saver = on ? BatterySaver::On : BatterySaver::Off;
+        return true;
+    }
+    if (key == "touch_guide") {
+        return read_flag(value, s.touch_guide);
     }
     if (key == "indexed_textures") {
         return read_flag(value, s.indexed_textures);
@@ -313,6 +341,12 @@ std::string write_display(const DisplaySettings& s) {
     out += std::string("display.free_zoom = ") + on_off(s.free_zoom) + "\n";
     out += std::string("display.smooth_zoom = ") + on_off(s.smooth_zoom) + "\n";
     out += std::string("display.vsync = ") + on_off(s.vsync) + "\n";
+    if (s.battery_saver != BatterySaver::Low) {
+        out += std::string("display.battery_saver = ") + on_off(s.battery_saver == BatterySaver::On) + "\n";
+    }
+    if (s.touch_guide != kHandheld) {
+        out += std::string("display.touch_guide = ") + on_off(s.touch_guide) + "\n";
+    }
     out += "# Sprites in the game's palette as 8-bit textures: a quarter of the video memory\n";
     out += std::string("display.indexed_textures = ") + on_off(s.indexed_textures) + "\n";
     out += "# The map scrolls with the mouse at the screen's edge (full screen, or with grab_mouse)\n";

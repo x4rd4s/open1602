@@ -91,6 +91,7 @@ struct DrawItem {
     /// their banner's colour; the shadow stays the text colour's); -1: the text colour's.
     std::int32_t ink = -1;
     Align align = Align::Left;
+    bool typed = false;       ///< Text: being typed (typed_text())
     bool half = false;        ///< drawn as a 50 % checkerboard (Alphaflg)
     bool faded = false;       ///< sprite, mask or fill on the screen's even pixels only
     bool unshadowed = false;  ///< sprite: without the shadows baked into its art (render/baked_shadow.hpp)

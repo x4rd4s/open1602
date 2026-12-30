@@ -5,6 +5,7 @@
 #include <array>
 #include <utility>
 
+#include "o1602/ui/form.hpp"
 #include "o1602/ui/list_scroll.hpp"
 #include "o1602/ui/localization.hpp"
 #include "o1602/ui/package_icons.hpp"
@@ -331,6 +332,7 @@ ui::Panel& OptionsPanel::panel() {
 void OptionsPanel::opened() noexcept {
     m_page = Page::Root;
     m_then_quit = false;
+    m_tapped = false;
     stop_editing();
     m_renamed = false;
     m_speech_open = 0;
@@ -344,6 +346,7 @@ bool OptionsPanel::back() {
     stop_editing();
     m_renamed = false;
     m_then_quit = false;
+    m_tapped = false;
     m_page = Page::Root;
     return true;
 }
@@ -615,9 +618,13 @@ std::vector<OptionsEvent> OptionsPanel::mouse(std::int32_t x, std::int32_t y, bo
                     }
                     stop_editing();
                     m_renamed = false;
+                    const bool again = std::exchange(m_tapped, true) && m_slot == slot;
                     m_slot = slot;
                     if (slot < model.reserved_slots) {
                         break;  // lastgame: chosen to load, not named
+                    }
+                    if (ui::steppers() && !again && !model.slot_names[slot].empty()) {
+                        break;  // a finger's first tap: to load it or save over it
                     }
                     m_name = model.slot_names[m_slot];
                     m_new_slot = m_name.empty();

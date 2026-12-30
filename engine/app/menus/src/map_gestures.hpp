@@ -26,6 +26,13 @@ public:
     }
     /// The mouse moved to (x, y) with the left button down.
     void move(double x, double y);
+    /// The map moved by (dx, dy) on the screen under the button: the place pressed goes along.
+    void shift(double dx, double dy) {
+        if (m_at) {
+            m_at->first += dx;
+            m_at->second += dy;
+        }
+    }
     void reset() {
         m_at.reset();
         m_rubber_band = false;
@@ -90,6 +97,10 @@ struct EdgeScroll {
 };
 [[nodiscard]] EdgeScroll edge_scroll_at(double x, double y, std::int32_t width, std::int32_t height,
                                         double margin) noexcept;
+
+/// How strongly the map scrolls for a finger at `at` between the edges `low` and `high` of one axis:
+/// 0 further than `margin` from both, else growing to -1 at the low and 1 at the high edge.
+[[nodiscard]] double finger_pull(double at, double low, double high, double margin) noexcept;
 
 /// A group key pressed twice within kTwiceMs goes to the group.
 class GroupKey {
