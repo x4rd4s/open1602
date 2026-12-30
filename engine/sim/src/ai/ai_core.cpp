@@ -1221,6 +1221,14 @@ void Engine::init_player(AiPlayer& p) {
     }
 }
 
+bool Engine::far_apart(const City& a, const City& b) const {
+    return a.island == b.island && island_of(a.island).giant() && a.warehouse_x && a.warehouse_y && b.warehouse_x &&
+           b.warehouse_y &&
+           std::max(std::abs(static_cast<std::int32_t>(*a.warehouse_x) - static_cast<std::int32_t>(*b.warehouse_x)),
+                    std::abs(static_cast<std::int32_t>(*a.warehouse_y) - static_cast<std::int32_t>(*b.warehouse_y))) >=
+               WorldIsland::kGiantSpacing;
+}
+
 void Engine::city_founded(std::uint16_t island, std::uint8_t index) {
     // On event 0x0E: a computer with a city on the island, at peace
     // with the founder, whose home city lies on another island and whose city here has fewer than
@@ -1246,7 +1254,8 @@ void Engine::city_founded(std::uint16_t island, std::uint8_t index) {
             continue;
         }
         for (const City& c : m_world.cities()) {
-            if (c.owner == p.player && c.island == island && population(c) < 10) {
+            // Open1602: on a giant island only a city founded close by.
+            if (c.owner == p.player && c.island == island && population(c) < 10 && !far_apart(c, *founded)) {
                 m_world.diplomacy().add_event(p.player, founder, DiplomacyEventType::Settled, now_ms());
                 log(p, "%u founded a city next to ours on island %u", founder, island);
                 break;

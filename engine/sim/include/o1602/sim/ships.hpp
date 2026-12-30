@@ -618,6 +618,9 @@ private:
     // Trade carts (carts.cpp)
     void decide_cart(Ship& ship);
     bool plan_cart(Ship& ship);
+    /// Whether the land around a cart ends before any tile it could trade from: plan_cart finds no way.
+    /// False when that would take a look at the whole island.
+    [[nodiscard]] bool cart_walled_in(const Ship& ship, std::uint16_t island, std::uint8_t speed_type);
     [[nodiscard]] bool cart_at(const Ship& ship, const Target& target) const;
     [[nodiscard]] std::uint32_t cart_run_us(const Ship& ship, std::uint8_t direction) const;
     [[nodiscard]] bool cart_target_allowed(const Ship& ship, const Target& target) const;

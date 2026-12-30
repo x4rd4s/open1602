@@ -326,6 +326,38 @@ TEST_CASE("diplomacy: a computer minds others' cities on its small islands and t
     CHECK(mood() == -400);
 }
 
+TEST_CASE("diplomacy: on a giant island a far neighbour is no grievance, troops by the city are (Open1602)") {
+    // Size class 0, as an island of a scenario's own may have; side 100: as the original, 400: a giant.
+    const auto mood = [](std::uint32_t side, std::int32_t soldier_x) {
+        sim::World world(500, 500);
+        world.set_players(original_players());
+        REQUIRE(world.add_island(sim::WorldIsland{assets::IslandHeader{}, sim::IslandMap(side, side), 10, 10}).ok());
+        for (const sim::PlayerId owner : {sim::PlayerId{1}, sim::PlayerId{0}}) {
+            sim::City c;
+            c.index = owner;
+            c.owner = owner;
+            c.inhabitants = {100};
+            c.warehouse_x = owner == 1 ? 5 : side - 5;
+            c.warehouse_y = 5;
+            world.add_city(c);
+        }
+        if (soldier_x >= 0) {
+            sim::Soldier s;
+            s.owner = 0;
+            s.island = 0;
+            s.pos_x = (10 + soldier_x) * 4096;
+            s.pos_y = 15 * 4096;
+            world.add_soldier(s);
+        }
+        return world.diplomacy().mood(world, 1, 0, 0, 0);
+    };
+    CHECK(mood(100, -1) == -200);
+    CHECK(mood(100, 90) == -400);
+    CHECK(mood(400, -1) == 0);
+    CHECK(mood(400, 390) == 0);    // the garrison of its own city
+    CHECK(mood(400, 40) == -200);  // by the computer's Kontor
+}
+
 TEST_CASE("diplomacy: alliances between players at peace (Open1602)") {
     sim::World world(64, 64);
     world.set_players(original_players());

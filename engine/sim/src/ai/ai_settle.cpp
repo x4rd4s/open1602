@@ -92,10 +92,12 @@ bool Engine::raw_colony_forbidden(const AiPlayer& p, std::uint16_t island) const
 }
 
 bool Engine::island_allowed(const AiPlayer& p, std::uint16_t island) const {
-    // No own city there, and no city of a human or computer with at most two cities.
+    // No own city there, and no city of a human or computer with at most two cities, unless the
+    // island is large enough for all of them.
     if (raw_colony_forbidden(p, island)) {
         return false;
     }
+    const bool shared = shares_island(p, island);
     for (const City& c : m_world.cities()) {
         if (c.island != island) {
             continue;
@@ -103,7 +105,7 @@ bool Engine::island_allowed(const AiPlayer& p, std::uint16_t island) const {
         if (c.owner == p.player) {
             return false;
         }
-        if (is_settler(c.owner) && view(p).seen_city_count(c.owner) <= 2) {
+        if (!shared && is_settler(c.owner) && view(p).seen_city_count(c.owner) <= 2) {
             if (logging() && own_city_count(c.owner) > 2) {
                 log_seen_cities(p, c.owner, island, "keeps off");
             }
@@ -111,6 +113,26 @@ bool Engine::island_allowed(const AiPlayer& p, std::uint16_t island) const {
         }
     }
     return true;
+}
+
+bool Engine::shares_island(const AiPlayer& p, std::uint16_t island) const {
+    // Open1602: the original leaves a whole island to its first small city, which fits its islands
+    // of 100 x 90 tiles at most. On a giant one of 1000 x 1000 eight of nine computers sailed there
+    // and turned back.
+    return rivals() && !p.pirates && island_of(island).giant() &&
+           free_land(island, MapCell::kNoCity, nullptr) >= WorldIsland::kGiantTiles;
+}
+
+bool Engine::crowds_neighbour(const AiPlayer& p, std::uint16_t island, std::int32_t x, std::int32_t y) const {
+    for (const City& c : m_world.cities()) {  // ai-view: gesehen: only the cities it knows of (city_known)
+        if (c.island == island && c.owner != p.player && is_settler(c.owner) && city_known(p, c) && c.warehouse_x &&
+            c.warehouse_y &&
+            std::max(std::abs(static_cast<std::int32_t>(*c.warehouse_x) - x),
+                     std::abs(static_cast<std::int32_t>(*c.warehouse_y) - y)) < WorldIsland::kGiantSpacing) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool Engine::gold_islet(const AiPlayer& p, std::uint16_t island) const {
@@ -354,9 +376,12 @@ std::optional<std::uint16_t> Engine::first_island_choice(AiPlayer& p) {
     const auto n = static_cast<std::uint16_t>(m_world.islands().size());
     if (player->first_island == FirstIsland::AtRandom || player->first_island == FirstIsland::LargeAtRandom) {
         // Drawn among the islands free for a first city, the medium and larger ones first, and
-        // none another computer goes to; it is then this computer's own choice. "Large at
-        // random" draws among those of the largest size class free (first_island_sizes).
-        const auto takes = [&](std::uint16_t i) { return island_allowed(p, i) && !first_island_aimed(p, i); };
+        // none another computer goes to, unless they share it (shares_island); it is then this
+        // computer's own choice. "Large at random" draws among those of the largest size class free
+        // (first_island_sizes).
+        const auto takes = [&](std::uint16_t i) {
+            return island_allowed(p, i) && (shares_island(p, i) || !first_island_aimed(p, i));
+        };
         std::uint32_t largest = 0;
         for (std::uint16_t i = 0; i < n; ++i) {
             if (takes(i)) {
@@ -420,6 +445,9 @@ bool Engine::pirate_island_skipped(bool improved, bool left, bool blocked) noexc
 }
 
 PlayerId Engine::blocker(const AiPlayer& p, std::uint16_t island, bool room) const {
+    if (shares_island(p, island)) {
+        return kNoPlayer;
+    }
     // The owner of another city on the island that leaves no room to found beside it (leaves_room),
     // or kNoPlayer. Open1602: an island an improved computer chose as contested (island_contested:
     // a small rival's city beside a free vein) is landed on by the same rule it was chosen by, so
@@ -869,6 +897,10 @@ void Engine::task_settle_site(AiPlayer& p) {
         std::int32_t green = -1;
         bool wide = false;  // ships reach it without a channel only one tile wide (wide_sea_joined)
     } best;
+    // On a giant island the computers keep apart, and each takes a good site near its ship: the best
+    // of all may lie a quarter of an hour's sail away, and every ship would go there.
+    const bool shared = shares_island(p, island);
+    std::vector<Best> sites;
     std::vector<std::uint8_t> tried(std::size_t(w) * std::size_t(h), 0);
     // A gold islet has little land behind any beach: room for one more building of the Kontor's size.
     const std::int32_t min_depth = islet         ? static_cast<std::int32_t>(std::max(kontor->size_x, kontor->size_y))
@@ -894,6 +926,9 @@ void Engine::task_settle_site(AiPlayer& p) {
                     continue;
                 }
                 tried[std::size_t(oy) * std::size_t(w) + std::size_t(ox)] = 1;
+                if (shared && crowds_neighbour(p, island, ox, oy)) {
+                    continue;
+                }
                 BuildOrder order;
                 order.player = p.player;
                 order.island = island;
@@ -966,6 +1001,9 @@ void Engine::task_settle_site(AiPlayer& p) {
                 if (vein && near_vein(cx, cy)) {
                     g += kVeinBonus;
                 }
+                if (shared) {
+                    sites.push_back({item.x, item.y, item.rotation, g, wide});
+                }
                 if (wide != best.wide ? wide : g > best.green) {
                     best = {item.x, item.y, item.rotation, g, wide};
                 }
@@ -976,9 +1014,6 @@ void Engine::task_settle_site(AiPlayer& p) {
         push(p, kSettleSite, true);  // the next region
         return;
     }
-    s.site_x = best.x;
-    s.site_y = best.y;
-    s.site_rotation = best.rotation;
     Ship* ship = settle_ship(p);
     if (ship == nullptr) {
         std::vector<Ship*> ships = own_ships(p);
@@ -988,6 +1023,25 @@ void Engine::task_settle_site(AiPlayer& p) {
         ship = ships.front();
         s.ship = ship->id;
     }
+    // Good is a site with the green land around it that the search asks of a first island, by a vein
+    // where the best one is.
+    const std::int32_t enough = std::min(best.green, best.green >= kVeinBonus ? kVeinBonus + kColonyNeed : kColonyNeed);
+    std::int64_t nearest = std::numeric_limits<std::int64_t>::max();
+    for (const Best& site : sites) {
+        const std::int64_t dx = std::int64_t{isl.x} + site.x - ship->x;
+        const std::int64_t dy = std::int64_t{isl.y} + site.y - ship->y;
+        if (site.wide == best.wide && site.green >= enough && dx * dx + dy * dy < nearest) {
+            nearest = dx * dx + dy * dy;
+            s.site_x = site.x;
+            s.site_y = site.y;
+            s.site_rotation = site.rotation;
+        }
+    }
+    if (sites.empty()) {
+        s.site_x = best.x;
+        s.site_y = best.y;
+        s.site_rotation = best.rotation;
+    }
     // Open1602: only the goods of its first city are a gift, as nothing else gives a computer its
     // start; a colony gets what its ship took aboard at home.
     if (gifts() || p.pirates || own_city_count(p.player) == 0) {
@@ -996,7 +1050,7 @@ void Engine::task_settle_site(AiPlayer& p) {
     ShipOrder order;
     order.player = p.player;
     order.ship = ship->id;
-    order.target = water_near(island, best.x, best.y);
+    order.target = water_near(island, s.site_x, s.site_y);
     execute(order);
     s.retries = kLandRetries;
     s.sailing = true;
@@ -1274,6 +1328,11 @@ void Engine::task_settle_land(AiPlayer& p) {
             log(p, "turns back from island %u: player %u's city leaves no room", island, owner);
             p.left_islands.emplace_back(island, std::max<std::uint64_t>(now_ms(), 1));
         }
+        return;
+    }
+    if (shares_island(p, island) && crowds_neighbour(p, island, s.site_x, s.site_y)) {
+        log(p, "island %u: another city stands by the site now, looks for the next site", island);
+        push(p, kSettleArea, true);  // each time past one more city, so it ends
         return;
     }
     const std::int32_t tx = static_cast<std::int32_t>(isl.x) + s.site_x;

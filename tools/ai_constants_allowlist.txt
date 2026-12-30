@@ -209,3 +209,5 @@ kMissionTakeover | engine/sim/src/ai/ai_state.hpp | derived from: next free ship
 kTakeoverTries | engine/sim/src/ai/ai_ground_war.cpp | derived from: measured on a 16-player save (issue 1235): the successful takeovers took 178 to 397 s, the way there included; 30 looks of 10 s wait 5 minutes at the most for the goods
 30 | engine/sim/src/ai/ai_ground_war.cpp | derived from: kTakeoverTries
 0x2A | engine/sim/src/ai/ai_state.hpp | derived from: kSlotStorehouse = 0x2A, the one slot number of a city record the original leaves unused
+kAround | engine/sim/src/ai/ai_sites.cpp | derived from: 2 * kJoinPath + 1, the tiles around a building from which a road of kJoinPath tiles can meet another way of kJoinPath tiles to a tile beside it; the answer is the same as with the whole island
+2 | engine/sim/src/ai/ai_sites.cpp | derived from: kAround, twice kJoinPath

@@ -552,6 +552,31 @@ TEST_CASE("carts: the closed gates of another player stop a cart") {
     CHECK(land.world.ship(id)->x == 34);
 }
 
+TEST_CASE("carts: on a tall island a closed gate far away stops a cart, an open one does not") {
+    // A wall across the island, once near the cart and once beyond the land it looks at first.
+    for (const std::int32_t row : {60, 200}) {
+        Land land(540);
+        for (std::int32_t x = 0; x < 30; ++x) {
+            REQUIRE(land.world.island(0)
+                        .map.place(*land.buildings.by_id(x == 6 ? kGate : kHouse), x, row, 0, 0, 1, 1)
+                        .ok());
+        }
+        land.world.player(1)->gates_closed = true;
+        sim::Fleet fleet(land.world, land.buildings, land.figures, land.rules);
+        const auto beyond = static_cast<std::uint16_t>(10 + row + 5);
+        const std::uint32_t id = fleet.request_cart(sim::CartRequest{0, 0, 0, 18, beyond});
+        REQUIRE(id != 0);
+        auto events = run(fleet, land.world, 20000);
+        CHECK(count(events, sim::ShipEvent::Kind::GaveUp) == 1);
+        CHECK(land.world.ship(id)->y < 25);
+        land.world.player(1)->gates_closed = false;
+        REQUIRE(fleet.order(sim::ShipOrder{0, id, sim::Target::position(18, beyond)}));
+        events = run(fleet, land.world, 400'000);
+        CHECK(count(events, sim::ShipEvent::Kind::Arrived) == 1);
+        CHECK(land.world.ship(id)->y == beyond);
+    }
+}
+
 TEST_CASE("carts: a game saved while a cart drives and gates are closed runs on the same after loading") {
     // What a computer joining a multiplayer game gets (ADR 0011 point 6): the game must go on there
     // exactly as on the host, so everything of a cart and of the gates has to be in the savegame.
