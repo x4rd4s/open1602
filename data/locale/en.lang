@@ -45,7 +45,7 @@ notice.save_failed = Saving failed: {1}
 notice.load_failed = Loading failed: {1}
 # {1}: how many problems
 notice.load_problems = Loaded with {1} problem(s): parts of the game could not be used. The log has the details.
-notice.packages = This game uses mods that are missing here or differ: {1}. The log has the details.
+notice.packages = Mods of this game are missing or differ: {1}
 # Ctrl+Shift+R (keys.action.reload_packages)
 notice.packages_reloaded = The mods' files were read again. The log names their problems.
 notice.reload_multiplayer = In a game with other people the mods cannot be read again.

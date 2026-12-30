@@ -34,7 +34,7 @@ notice.save_failed = Speichern fehlgeschlagen: {1}
 notice.load_failed = Laden fehlgeschlagen: {1}
 # {1}: how many problems
 notice.load_problems = Mit {1} Problem(en) geladen: Teile des Spiels ließen sich nicht verwenden. Einzelheiten stehen im Protokoll.
-notice.packages = Dieses Spiel nutzt Mods, die hier fehlen oder anders sind: {1}. Einzelheiten stehen im Protokoll.
+notice.packages = Mods dieses Spiels fehlen oder sind anders: {1}
 notice.packages_reloaded = Die Dateien der Mods wurden neu gelesen. Ihre Probleme stehen im Protokoll.
 notice.reload_multiplayer = In einem Spiel mit anderen Menschen können die Mods nicht neu gelesen werden.
 notice.screenshot_failed = Bildschirmfoto fehlgeschlagen: {1}
