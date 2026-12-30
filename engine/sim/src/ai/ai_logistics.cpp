@@ -952,7 +952,11 @@ std::optional<std::size_t> Engine::supply_source(AiPlayer& p, std::uint16_t home
         const auto safe = [&](const City& c) { return ship == nullptr || sails_safe(p, *ship, city_point(c)); };
         for (std::size_t i = 0; i < cities.size(); ++i) {
             const City& c = cities[i];
-            if (c.island == home_island) {
+            // A partner on the city's own island is the trade cart's (cart_supply): a ship sails there
+            // only where no cart gets through.
+            const bool same_island = c.island == home_island;
+            if (same_island &&
+                (c.owner == p.player || !home->warehouse_x || !home->warehouse_y || !c.warehouse_x || !c.warehouse_y)) {
                 continue;
             }
             if (c.owner == p.player) {
@@ -983,7 +987,7 @@ std::optional<std::size_t> Engine::supply_source(AiPlayer& p, std::uint16_t home
                 continue;
             }
             const std::uint64_t cost = std::uint64_t{t->sell_price} * (600 + sail_seconds(p, at, city_point(c)));
-            if (!best || cost < best_cost) {
+            if ((!best || cost < best_cost) && !(same_island && cart_gets_through(p, *home, c))) {
                 best = i;
                 best_cost = cost;
                 best_price = t->sell_price;
@@ -1081,6 +1085,20 @@ void unloaded_wares(const TradeRoute& route, std::vector<std::uint8_t>& out, con
 
 }  // namespace
 
+bool Engine::cart_gets_through(const AiPlayer& p, const City& home, const City& to) {
+    // Asked for every ware of a pass: kept while neither a tile of the island nor a player's gates change.
+    const std::uint64_t gates = m_sim.m_fleet.closed_gates();
+    const std::uint64_t revision = island_revision(home.island);
+    CartWay& way = m_cart_ways[{home.island, home.index, to.index}];
+    if (way.revision != revision || way.gates != gates) {
+        const WorldIsland& isl = island_of(home.island);
+        way = {revision, gates,
+               m_sim.m_fleet.cart_gets_to(p.player, isl.x + *home.warehouse_x, isl.y + *home.warehouse_y,
+                                          Target::city_of(to.island, to.index))};
+    }
+    return way.open;
+}
+
 void Engine::cart_supply(AiPlayer& p) {
     // Open1602's computers: a city buys what it lacks from a partner's city on its own island with
     // its trade cart, as players do, before a ship sails for it. The original's computers never
@@ -1158,9 +1176,9 @@ void Engine::cart_supply(AiPlayer& p) {
         const auto cart_gets_there = [&](const City& c) {
             const Target to = Target::city_of(c.island, c.index);
             Fleet& fleet = m_sim.m_fleet;
-            if (!fleet.cart_way(p.player, home_isl.x + *home.warehouse_x, home_isl.y + *home.warehouse_y, to,
-                                cart == nullptr ? &road : nullptr) ||
-                (cart != nullptr && !fleet.cart_way(p.player, cart->x, cart->y, to, &road))) {
+            const std::uint32_t x = cart != nullptr ? cart->x : home_isl.x + *home.warehouse_x;
+            const std::uint32_t y = cart != nullptr ? cart->y : home_isl.y + *home.warehouse_y;
+            if (!cart_gets_through(p, home, c) || !fleet.cart_way(p.player, x, y, to, &road)) {
                 return false;
             }
             if (enemies().empty()) {

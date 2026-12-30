@@ -7,7 +7,11 @@
 // clicked tile or within 2 tiles of a market or Kontor. There it trades as a ship
 // does at a Kontor: its owner's goods for nothing, a foreign city's with a trade treaty.
 #include <algorithm>
+#include <array>
 #include <cstdlib>
+#include <functional>
+#include <queue>
+#include <utility>
 #include <vector>
 
 #include "o1602/sim/logistics.hpp"
@@ -46,6 +50,15 @@ const assets::BuildingType* building_on(const IslandMap& map, const assets::Buil
     }
     const MapCell& c = map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
     return c.empty() ? nullptr : buildings.by_sprite(c.sprite);
+}
+
+/// Open1602: whether the tile is a gate its owner has closed: it stops foreign carts too.
+bool closed_gate(const World& world, const assets::BuildingType& building, const MapCell& cell, PlayerId cart_owner) {
+    if (building.kind != building_kind::kGate || cell.owner == cart_owner) {
+        return false;
+    }
+    const Player* owner = world.player(cell.owner);
+    return owner != nullptr && owner->gates_closed;
 }
 
 /// Whether a cart can drive on the world tile.
@@ -254,6 +267,116 @@ std::uint32_t Fleet::cart_run_us(const Ship& ship, std::uint8_t direction) const
     return static_cast<std::uint32_t>(std::max<std::uint64_t>(1, per_tile));
 }
 
+bool Fleet::cart_connects(const Ship& ship, std::uint16_t island) {
+    // Whether, not how: walks from the cart and from the target at once, each towards the other, and
+    // looks only at the tiles it comes to. Woods and mountains part the towns of a giant island, and
+    // plan_cart's search of its million tiles takes far longer than walking the smaller of the two lands.
+    const WorldIsland& isl = m_world->islands()[island];
+    const IslandMap& map = isl.map;
+    const TilePos corner{static_cast<std::int32_t>(isl.x), static_cast<std::int32_t>(isl.y)};
+    const TilePos start{ship.x - corner.x, ship.y - corner.y};
+    const Target& target = ship.target;
+    const auto cell = [&](TilePos p) -> const MapCell& {
+        return map.top(static_cast<std::uint32_t>(p.x), static_cast<std::uint32_t>(p.y));
+    };
+    // The building it stands in is open to it as in PathFinder::open_footprint.
+    const auto home = building_at(*m_world, *m_buildings, island, start);
+    const assets::BuildingType* home_type = home ? building_on(map, *m_buildings, start.x, start.y) : nullptr;
+    const auto in_home = [&](TilePos p) {
+        if (!home || p.x < home->origin.x || p.x >= home->origin.x + static_cast<std::int32_t>(home->width) ||
+            p.y < home->origin.y || p.y >= home->origin.y + static_cast<std::int32_t>(home->height)) {
+            return false;
+        }
+        const MapCell& ground = map.ground(static_cast<std::uint32_t>(p.x), static_cast<std::uint32_t>(p.y));
+        const assets::BuildingType* under = ground.empty() ? nullptr : m_buildings->by_sprite(ground.sprite);
+        return home_type == nullptr || !home_type->draw_ground ||
+               (under != nullptr && under->kind >= kind::kForest && under->kind <= kind::kRuin);
+    };
+    const auto open = [&](TilePos p) {
+        if (!map.contains(p.x, p.y)) {
+            return false;
+        }
+        const assets::BuildingType* b = building_on(map, *m_buildings, p.x, p.y);
+        return b != nullptr && !closed_gate(*m_world, *b, cell(p), ship.owner) &&
+               (walkable(*b, cell(p), WalkClass::Land) || in_home(p));
+    };
+    const auto width = static_cast<std::int32_t>(map.width());
+    const auto index = [&](TilePos p) { return static_cast<std::size_t>(p.y * width + p.x); };
+    struct Walk {
+        std::uint8_t mark;
+        TilePos aim;
+        // By the distance to the aim; the tile.
+        std::priority_queue<std::pair<std::int32_t, std::int32_t>, std::vector<std::pair<std::int32_t, std::int32_t>>,
+                            std::greater<>>
+            queue;
+    };
+    std::array<Walk, 2> walks{Walk{1, start, {}}, Walk{2, start, {}}};
+    std::vector<std::uint8_t> seen(std::size_t{map.width()} * map.height(), 0);
+    const auto visit = [&](Walk& w, TilePos p) {
+        seen[index(p)] = w.mark;
+        w.queue.emplace(std::max(std::abs(p.x - w.aim.x), std::abs(p.y - w.aim.y)), p.y * width + p.x);
+    };
+    // plan_cart's goals, where the second walk starts.
+    const auto goals_near = [&](TilePos p, std::int32_t reach) {
+        for (std::int32_t dy = -reach; dy <= reach; ++dy) {
+            for (std::int32_t dx = -reach; dx <= reach; ++dx) {
+                const TilePos q{p.x + dx, p.y + dy};
+                if (open(q) && seen[index(q)] == 0) {
+                    walks[0].aim = q;
+                    visit(walks[1], q);
+                }
+            }
+        }
+    };
+    if (target.kind == Target::Kind::Position) {
+        const TilePos t{static_cast<std::int32_t>(target.x) - corner.x, static_cast<std::int32_t>(target.y) - corner.y};
+        goals_near(t, open(t) ? 0 : 1);
+    } else if (target.kind == Target::Kind::City && target.island == island) {
+        std::vector<TilePos> trading;
+        for (std::int32_t y = 0; y < static_cast<std::int32_t>(map.height()); ++y) {
+            for (std::int32_t x = 0; x < width; ++x) {
+                if (cell({x, y}).city == target.city && trades_there(building_on(map, *m_buildings, x, y))) {
+                    trading.push_back({x, y});
+                }
+            }
+        }
+        for (const std::int32_t reach : {kCartHandReach, kCartReach}) {
+            if (walks[1].queue.empty()) {
+                std::ranges::for_each(trading, [&](TilePos p) { goals_near(p, reach); });
+            }
+        }
+    }
+    if (seen[index(start)] != 0) {
+        return true;
+    }
+    visit(walks[0], start);
+    const auto passable = [&](TilePos p) { return p == start || open(p); };
+    while (!walks[0].queue.empty() && !walks[1].queue.empty()) {
+        for (Walk& w : walks) {
+            const TilePos at{w.queue.top().second % width, w.queue.top().second / width};
+            w.queue.pop();
+            for (std::uint8_t dir = 0; dir < 8; ++dir) {
+                const TilePos to{at.x + step_x(dir), at.y + step_y(dir)};
+                if (!map.contains(to.x, to.y) || seen[index(to)] == w.mark || !passable(to)) {
+                    continue;
+                }
+                // No corner cutting, as in PathFinder::expand.
+                if (to.x != at.x && to.y != at.y && (!passable({to.x, at.y}) || !passable({at.x, to.y}))) {
+                    continue;
+                }
+                if (seen[index(to)] != 0) {
+                    return true;  // the two walks meet
+                }
+                visit(w, to);
+            }
+            if (w.queue.empty()) {
+                break;
+            }
+        }
+    }
+    return false;
+}
+
 bool Fleet::plan_cart(Ship& ship) {
     // The A* over the walk grid of the carriers (roads, open ground, ruins, squares,
     // bridges, piers, the middle of gates) of the whole island; Open1602's exact search.
@@ -267,10 +390,14 @@ bool Fleet::plan_cart(Ship& ship) {
     const WorldIsland& isl = m_world->islands()[*island];
     const IslandMap& map = isl.map;
     const assets::FigureType* type = type_of(ship);
+    const std::uint8_t speed_type = type != nullptr ? type->speed_type : std::uint8_t{2};
+    if (!cart_connects(ship, *island)) {
+        return false;
+    }
     Catchment area;
     area.centre = {static_cast<std::int32_t>(map.width() / 2), static_cast<std::int32_t>(map.height() / 2)};
     area.radius = static_cast<std::uint16_t>(std::max(map.width(), map.height()) / 2 + 1);
-    m_cart_paths.begin(map, *m_buildings, area, WalkClass::Land, type != nullptr ? type->speed_type : 2U, false);
+    m_cart_paths.begin(map, *m_buildings, area, WalkClass::Land, speed_type, false);
     const auto ox = static_cast<std::int32_t>(isl.x);
     const auto oy = static_cast<std::int32_t>(isl.y);
     // The building it stands in (the Kontor it set off from) is open to it, so that it can leave
@@ -301,12 +428,8 @@ bool Fleet::plan_cart(Ship& ship) {
                 continue;
             }
             const TilePos p{static_cast<std::int32_t>(x), static_cast<std::int32_t>(y)};
-            if (b->kind == kind::kGate && c.owner != ship.owner) {
-                // Open1602: the gates of a player who closed them stop foreign carts too.
-                const Player* owner = m_world->player(c.owner);
-                if (owner != nullptr && owner->gates_closed) {
-                    m_cart_paths.set(p, PathFinder::Cell::Blocked);
-                }
+            if (closed_gate(*m_world, *b, c, ship.owner)) {
+                m_cart_paths.set(p, PathFinder::Cell::Blocked);
             }
             if (ship.target.kind == Target::Kind::City && trades_there(b) && c.city == ship.target.city &&
                 *island == ship.target.island) {
@@ -363,6 +486,22 @@ std::vector<TilePos> cart_road(const Ship& cart) {
         }
     }
     return road;
+}
+
+std::uint64_t Fleet::closed_gates() const {
+    static_assert(kMaxPlayers <= 64);
+    std::uint64_t gates = 0;
+    for (std::size_t i = 0; i < m_world->players().size(); ++i) {
+        gates |= std::uint64_t{m_world->players()[i].gates_closed} << i;
+    }
+    return gates;
+}
+
+bool Fleet::cart_gets_to(PlayerId owner, std::uint32_t x, std::uint32_t y, const Target& target) {
+    Ship probe = make_ship({}, x, y, figure::kTradeCart, owner);
+    probe.target = target;
+    const auto island = island_of(*m_world, probe.x, probe.y);
+    return island && cart_target_allowed(probe, target) && (cart_at(probe, target) || cart_connects(probe, *island));
 }
 
 bool Fleet::cart_way(PlayerId owner, std::uint32_t x, std::uint32_t y, const Target& target,

@@ -12,6 +12,7 @@
 #include "o1602/editor/scenario_rules.hpp"
 #include "o1602/editor/units.hpp"
 #include "o1602/sim/diplomacy.hpp"
+#include "o1602/sim/pathfinding.hpp"
 #include "o1602/sim/save_game.hpp"
 #include "o1602/sim/ships.hpp"
 #include "o1602/sim/simulation.hpp"
@@ -550,6 +551,76 @@ TEST_CASE("carts: the closed gates of another player stop a cart") {
     events = run(fleet, land.world, 60000);
     CHECK(count(events, sim::ShipEvent::Kind::Arrived) == 1);
     CHECK(land.world.ship(id)->x == 34);
+}
+
+TEST_CASE("carts: whether a cart gets to a city is what the search for its way finds") {
+    // Random houses between the cities of player 0 and 1, from few to too many.
+    std::uint32_t random = 1;
+    int open = 0;
+    for (std::uint32_t round = 0; round < 200; ++round) {
+        Land land;
+        sim::IslandMap& map = land.world.island(0).map;
+        for (std::int32_t y = 0; y < 12; ++y) {
+            for (std::int32_t x = 0; x < 30; ++x) {
+                random = random * 1664525U + 1013904223U;
+                const bool kontor = (x < 2 || x > 26) && y >= 4 && y < 6;
+                if (!kontor && (random >> 16U) % 100 < 20 + round / 8) {
+                    REQUIRE(map.place(*land.buildings.by_id(kHouse), x, y, 0, 0).ok());
+                }
+            }
+        }
+        sim::PathFinder finder;
+        sim::Catchment all;
+        all.centre = {15, 6};
+        all.radius = 16;
+        finder.begin(map, land.buildings, all, sim::WalkClass::Land, 2, false);
+        finder.open_footprint({0, 4}, 2, 2);
+        bool goals = false;
+        for (std::int32_t reach = sim::kCartHandReach; reach <= sim::kCartReach && !goals; ++reach) {
+            for (std::int32_t y = 4 - reach; y < 6 + reach; ++y) {
+                for (std::int32_t x = 27 - reach; x < 29 + reach; ++x) {
+                    if (finder.cell({x, y}) == sim::PathFinder::Cell::Walkable) {
+                        finder.set({x, y}, sim::PathFinder::Cell::Goal);
+                        goals = true;
+                    }
+                }
+            }
+        }
+        const bool way =
+            finder.search({0, 4}, [](sim::TilePos) { return sim::PathFinder::Answer::Accept; }).has_value();
+        sim::Fleet fleet(land.world, land.buildings, land.figures, land.rules);
+        const sim::Target east = sim::Target::city_of(0, 1);
+        CHECK(fleet.cart_gets_to(0, 10, 14, east) == way);
+        CHECK(fleet.cart_way(0, 10, 14, east) == way);
+        open += way ? 1 : 0;
+    }
+    CHECK(open > 20);
+    CHECK(open < 180);
+}
+
+TEST_CASE("carts: on a tall island a closed gate far away stops a cart, an open one does not") {
+    // A wall across the island, once near the cart and once beyond the land it looks at first.
+    for (const std::int32_t row : {60, 200}) {
+        Land land(540);
+        for (std::int32_t x = 0; x < 30; ++x) {
+            REQUIRE(land.world.island(0)
+                        .map.place(*land.buildings.by_id(x == 6 ? kGate : kHouse), x, row, 0, 0, 1, 1)
+                        .ok());
+        }
+        land.world.player(1)->gates_closed = true;
+        sim::Fleet fleet(land.world, land.buildings, land.figures, land.rules);
+        const auto beyond = static_cast<std::uint16_t>(10 + row + 5);
+        const std::uint32_t id = fleet.request_cart(sim::CartRequest{0, 0, 0, 18, beyond});
+        REQUIRE(id != 0);
+        auto events = run(fleet, land.world, 20000);
+        CHECK(count(events, sim::ShipEvent::Kind::GaveUp) == 1);
+        CHECK(land.world.ship(id)->y < 25);
+        land.world.player(1)->gates_closed = false;
+        REQUIRE(fleet.order(sim::ShipOrder{0, id, sim::Target::position(18, beyond)}));
+        events = run(fleet, land.world, 400'000);
+        CHECK(count(events, sim::ShipEvent::Kind::Arrived) == 1);
+        CHECK(land.world.ship(id)->y == beyond);
+    }
 }
 
 TEST_CASE("carts: a game saved while a cart drives and gates are closed runs on the same after loading") {

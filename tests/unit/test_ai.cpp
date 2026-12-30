@@ -1916,6 +1916,28 @@ TEST_CASE("ai: a computer founds beside a small city on a giant island, well awa
     }
 }
 
+TEST_CASE("ai: computers that draw a large first island share a giant one (Open1602)") {
+    // A giant beside an ordinary island: both computers draw the giant, though one already goes there.
+    // Without room for two (80 x 200) the second takes the ordinary island.
+    for (const std::int32_t height : {200, 330}) {
+        Game g;
+        std::vector<sim::Player> players = g.world.players();
+        players[kComputer].first_island = sim::FirstIsland::LargeAtRandom;
+        players.push_back(players[kComputer]);
+        const auto second = static_cast<sim::PlayerId>(players.size() - 1);
+        g.world = sim::World{250, 350};
+        g.world.set_players(players);
+        const auto large = g.add_coast_island(10, 10, 80, height);
+        g.add_coast_island(150, 10, 60, 60);
+        g.add_ship(kComputer, 100, 40);
+        g.add_ship(second, 100, 300);
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        REQUIRE(run_until(s, 900'000, [&] { return g.cities_of(kComputer) != 0 && g.cities_of(second) != 0; }));
+        const auto on_large = std::ranges::count_if(g.world.cities(), [&](const auto& c) { return c.island == large; });
+        CHECK(on_large == (height == 330 ? 2 : 1));
+    }
+}
+
 TEST_CASE("ai: a city founded next to a young colony is remembered against the founder") {
     struct Case {
         sim::PlayerId founder = kHuman;
@@ -4379,6 +4401,141 @@ TEST_CASE("ai: an improved computer lays the missing road to a mine no road touc
             road(41, 20) || road(41, 21) || road(39, 20) || road(39, 21) || road(40, 19) || road(40, 22);
         CHECK(touched == (!original && kind == 3U));
     }
+}
+
+TEST_CASE("ai: the missing road to a mine is found far from the corner of a large island too") {
+    using namespace sim::ai;
+    Game g;
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 22401\n  Kind: 11\n  Gfx: 13\n  Size: 1, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 54\n  EndObj\n");
+    const std::vector<sim::Player> players = g.world.players();
+    g.world = sim::World{200, 140};
+    g.world.set_players(players);
+    const auto island = g.add_coast_island(10, 10, 160, 120);
+    sim::City c;
+    c.island = island;
+    c.owner = kComputer;
+    c.inhabitants = {100};
+    g.world.add_city(c);
+    sim::IslandMap& map = g.world.island(island).map;
+    for (std::uint32_t y = 80; y <= 100; ++y) {
+        for (std::uint32_t x = 90; x <= 130; ++x) {
+            map.set_city(x, y, 0, kComputer);
+        }
+    }
+    for (std::int32_t y = 85; y <= 95; ++y) {
+        REQUIRE(map.place(*g.buildings.by_id(20411), 100, y, 0, 0, kComputer, 0).ok());
+    }
+    REQUIRE(map.place(*g.buildings.by_id(22401), 110, 90, 0, 0, kComputer, 0).ok());
+    sim::Production mine;
+    mine.island = island;
+    mine.x = 110;
+    mine.y = 90;
+    g.world.set_production(mine);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    AiPlayer p;
+    p.player = kComputer;
+    p.island = island;
+    engine.mine_roads(p, *g.world.city(island, 0));
+    // Nine tiles of road between column 100 and the mine, in its upper row.
+    for (std::uint32_t x = 101; x <= 109; ++x) {
+        const assets::BuildingType* b = g.buildings.by_sprite(map.top(x, 90).sprite);
+        CHECK((b != nullptr && b->kind == sim::kind::kRoad));
+    }
+}
+
+TEST_CASE("ai: a deposit's mountain is looked at anew once a city takes its slopes") {
+    using namespace sim::ai;
+    Game g;
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 22201\n  Kind: 15\n  Gfx: 40\n  Size: 3, 3\n"
+        "  @Nummer: 14\n  Id: 22302\n  Kind: 31\n  Gfx: 50\n  Size: 1, 1\n");
+    const std::vector<sim::Player> players = g.world.players();
+    g.world = sim::World{200, 140};
+    g.world.set_players(players);
+    const auto island = g.add_coast_island(10, 10, 160, 120);
+    sim::IslandMap& map = g.world.island(island).map;
+    // At a block's corner, so that the slopes lie in another block of the map than the rock.
+    REQUIRE(map.place(*g.buildings.by_id(22201), 61, 61, 0, 0).ok());
+    for (std::int32_t x = 61; x <= 63; ++x) {
+        REQUIRE(map.place(*g.buildings.by_id(22302), x, 64, 0, 0).ok());
+    }
+    assets::IslandHeader::Deposit vein;
+    vein.ware = assets::ware::kOre;
+    vein.x = 61;
+    vein.y = 61;
+    vein.amount = 100;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    AiPlayer p;
+    p.player = kComputer;
+    p.island = island;
+    p.city = 0;
+    std::int32_t x = -1;
+    std::int32_t y = -1;
+    const auto access = [&] { return engine.deposit_access(p, vein, x, y); };
+    CHECK(access() == DepositAccess::Free);
+    CHECK(y == 64);
+    x = y = -1;
+    CHECK(access() == DepositAccess::Free);  // the answer it kept, with its slope
+    CHECK(y == 64);
+    for (std::uint32_t sx = 61; sx <= 63; ++sx) {
+        map.set_city(sx, 64, 1, kHuman);
+    }
+    CHECK(access() == DepositAccess::Closed);
+    map.set_city(62, 64, 0, kComputer);
+    CHECK(access() == DepositAccess::Own);
+}
+
+TEST_CASE("ai: a ship buys from a partner on the same island where no trade cart gets through") {
+    constexpr std::uint8_t kWare = assets::ware::kCloth;
+    constexpr std::uint32_t kTon = 32;
+    Game g;
+    const std::vector<sim::Player> players = g.world.players();
+    g.world = sim::World{200, 140};
+    g.world.set_players(players);
+    const auto island = g.add_coast_island(10, 10, 160, 120);
+    sim::IslandMap& map = g.world.island(island).map;
+    std::uint8_t index = 0;
+    for (const auto& [owner, y] : {std::pair{kComputer, 20}, std::pair{kHuman, 100}}) {
+        REQUIRE(map.place(*g.buildings.by_id(kKontor), 100, y, 0, 0, owner, index).ok());
+        sim::City c;
+        c.island = island;
+        c.index = index++;
+        c.owner = owner;
+        c.warehouse_x = std::uint16_t{100};
+        c.warehouse_y = static_cast<std::uint16_t>(y);
+        g.world.add_city(c);
+    }
+    sim::City* partner = g.world.city(island, 1);
+    REQUIRE(partner != nullptr);
+    partner->ensure_ware(kWare);
+    partner->trade.resize(std::size_t{kWare} + 1);
+    partner->trade[kWare].sell = true;
+    partner->trade[kWare].sell_price = 42;
+    partner->goods[kWare] = 40 * kTon;
+    g.world.island(island).discover(kComputer);
+    REQUIRE(g.world.diplomacy().set_trade(g.world, kComputer, kHuman, sim::Treaty::Signed, 0));
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p;
+    p.player = kComputer;
+    p.island = island;
+    std::uint16_t price = 0;
+    const auto source = [&] { return engine.supply_source(p, island, kWare, &price, g.world.city(island, 0)); };
+    CHECK(!source().has_value());  // open ground between them: the cart's
+    for (std::int32_t x = 0; x < 160; ++x) {
+        REQUIRE(map.place(*g.buildings.by_id(kTree), x, 60, 0, 0).ok());
+    }
+    CHECK(source() == std::optional<std::size_t>{1});  // a wood across the island: a ship's
+    CHECK(price == 42);
+    REQUIRE(map.place(*g.buildings.by_id(kGround), 50, 60, 0, 0).ok());
+    CHECK(!source().has_value());  // a gap in it
 }
 
 TEST_CASE("ai: an improved computer lays a fisher's missing road along the beach as pier (feedback 19)") {

@@ -1285,15 +1285,44 @@ std::int32_t tile_distance(std::int32_t dx, std::int32_t dy) {
 /// Tiles a claim market must come nearer to its target than the city's nearest market or Kontor.
 constexpr std::int32_t kClaimStep = 3;
 
+constexpr std::int32_t kMountain = 24;  // larger than any mountain
+
 }  // namespace
 
 DepositAccess Engine::deposit_access(const AiPlayer& p, const assets::IslandHeader::Deposit& d, std::int32_t& free_x,
                                      std::int32_t& free_y) {
-    // The mountain's rock tiles carry the deposit's origin; a mine stands on a slope next to them.
+    // A giant island has hundreds of deposits, and each look at the needs asks for all of them.
     const City* c = m_world.city(p.island, p.city);
     const std::int32_t kx = c != nullptr && c->warehouse_x ? *c->warehouse_x : d.x;
     const std::int32_t ky = c != nullptr && c->warehouse_y ? *c->warehouse_y : d.y;
-    constexpr std::int32_t kMountain = 24;  // larger than any mountain
+    // The tiles find_deposit_access reads: the mountain's and those beside them.
+    const IslandMap& map = island_of(p.island).map;
+    const std::uint32_t left = (d.x == 0 ? 0U : d.x - 1U) / IslandMap::kBlockSide;
+    const std::uint32_t top = (d.y == 0 ? 0U : d.y - 1U) / IslandMap::kBlockSide;
+    const std::uint32_t right = std::min((d.x + std::uint32_t{kMountain}) / IslandMap::kBlockSide + 1U, map.blocks_x());
+    const std::uint32_t bottom =
+        std::min((d.y + std::uint32_t{kMountain}) / IslandMap::kBlockSide + 1U, map.blocks_y());
+    std::uint64_t revision = 0;
+    for (std::uint32_t by = top; by < bottom; ++by) {
+        for (std::uint32_t bx = left; bx < right; ++bx) {
+            revision = std::max(revision, map.block_revision(std::size_t{by} * map.blocks_x() + bx));
+        }
+    }
+    DepositFound& found = m_deposits[{p.island, p.city, d.x, d.y}];
+    if (found.revision != revision || found.kx != kx || found.ky != ky) {
+        found = {revision, kx, ky, DepositAccess::Closed, free_x, free_y};
+        found.access = find_deposit_access(p, d, kx, ky, found.x, found.y);
+    }
+    if (found.access == DepositAccess::Free) {
+        free_x = found.x;
+        free_y = found.y;
+    }
+    return found.access;
+}
+
+DepositAccess Engine::find_deposit_access(const AiPlayer& p, const assets::IslandHeader::Deposit& d, std::int32_t kx,
+                                          std::int32_t ky, std::int32_t& free_x, std::int32_t& free_y) {
+    // The mountain's rock tiles carry the deposit's origin; a mine stands on a slope next to them.
     bool free = false;
     std::int32_t best = 0;
     for (std::int32_t y = d.y; y < d.y + kMountain; ++y) {
@@ -2576,8 +2605,13 @@ bool Engine::join_path(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t
     constexpr std::int32_t kJoinPath = 24;
     road.clear();
     const IslandMap& map = m_world.islands()[p.island].map;
-    const auto width = static_cast<std::int32_t>(map.width());
-    const auto height = static_cast<std::int32_t>(map.height());
+    // Only the land a way can use: it ends beside the building, so it and any other way that meets it
+    // start within twice kJoinPath tiles of there. On a giant island the whole map takes far longer.
+    constexpr std::int32_t kAround = 2 * kJoinPath + 1;
+    const std::int32_t left = std::max(x - kAround, 0);
+    const std::int32_t top = std::max(y - kAround, 0);
+    const std::int32_t width = std::min(x + w + kAround, static_cast<std::int32_t>(map.width())) - left;
+    const std::int32_t height = std::min(y + h + kAround, static_cast<std::int32_t>(map.height())) - top;
     if (width <= 0 || height <= 0 || w <= 0 || h <= 0) {
         return false;
     }
@@ -2638,7 +2672,7 @@ bool Engine::join_path(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t
     std::int64_t seq = 0;
     for (std::int32_t ty = 0; ty < height; ++ty) {
         for (std::int32_t tx = 0; tx < width; ++tx) {
-            if (own_road(tx, ty)) {
+            if (own_road(left + tx, top + ty)) {
                 prev[static_cast<std::size_t>(ty * width + tx)] = -1;
                 queue.push(Step{0, 0, seq++, ty * width + tx});
             }
@@ -2652,10 +2686,10 @@ bool Engine::join_path(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t
             continue;
         }
         done[i] = 1;
-        if (prev[i] != -1 && beside(at.at % width, at.at / width)) {
+        if (prev[i] != -1 && beside(left + at.at % width, top + at.at / width)) {
             for (auto k = at.at; prev[static_cast<std::size_t>(k)] != -1; k = prev[static_cast<std::size_t>(k)]) {
-                const std::int32_t kx = k % width;
-                const std::int32_t ky = k / width;
+                const std::int32_t kx = left + k % width;
+                const std::int32_t ky = top + k / width;
                 road.push_back(on_pier[static_cast<std::size_t>(k)] != 0
                                    ? BuildItem{id::kPier, kx, ky, sea_side(kx, ky), 0}
                                    : BuildItem{id::kRoadDirt, kx, ky, 0, 0});
@@ -2673,12 +2707,12 @@ bool Engine::join_path(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t
                 continue;
             }
             const auto n = static_cast<std::size_t>(ny * width + nx);
-            const Tile t = tile(p.island, nx, ny);
+            const Tile t = tile(p.island, left + nx, top + ny);
             if (prev[n] == -1 || done[n] != 0 || !t.valid() || t.city != p.city) {
                 continue;
             }
             const bool land = t.kind == kind::kGround || t.kind == kind::kForest || t.kind == kind::kRuin;
-            if (!land && !(piers && pier_fits(nx, ny))) {
+            if (!land && !(piers && pier_fits(left + nx, top + ny))) {
                 continue;
             }
             const std::int64_t c = at.cost + (land ? road_cost : pier_cost);
