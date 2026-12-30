@@ -110,9 +110,27 @@ To change the key, add the new public half to `release_keys()` beside the old on
 release signed with the old key. Once players have that version, sign with the new key and take
 the old one out.
 
+### The key of the Android app
+
+Android installs an update of the app only when it is signed with the same key as the version
+before. The release workflow signs the APK with a key of its own, kept in two repository secrets:
+`ANDROID_KEYSTORE`, a PKCS#12 keystore in Base64 with the key `open1602`, and
+`ANDROID_KEYSTORE_PASSWORD`. A release fails without them.
+
+```sh
+openssl req -x509 -newkey rsa:4096 -noenc -days 20000 -subj "/CN=Open1602" -keyout key.pem -out cert.pem
+openssl pkcs12 -export -inkey key.pem -in cert.pem -name open1602 -out open1602-android.p12  # asks for a password
+rm key.pem cert.pem
+base64 -w0 open1602-android.p12   # the value of ANDROID_KEYSTORE
+```
+
+Keep a copy of the keystore and its password offline. Without them players would have to uninstall
+the app, which deletes their savegames, before they can install a later version.
+
 ### What is not covered
 
 - The packages are not code-signed yet. Windows SmartScreen and macOS Gatekeeper still warn on
   the first start of a downloaded package. An update downloaded by Open1602 itself is not marked
   as downloaded from the internet.
+- The Android app does not update itself: players install the new APK over the old one.
 - The first version with the updater has to be downloaded by hand once.

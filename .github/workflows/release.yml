@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Builds the game for players on Linux (x86-64 and ARM64), Windows and macOS and publishes it as a GitHub release.
+# Builds the game for players on Linux (x86-64 and ARM64), Windows, macOS and Android and publishes it as a GitHub release.
 # The packages hold only Open1602 itself: the original Anno 1602 data is never part of them, the
 # player points the game at their own installation.
 #
@@ -12,6 +12,7 @@
 #   "without-macos" publishes the release with Linux and Windows only; a later run with the same
 #   tag and "macos-only" adds the macOS package to that release. Pull requests build no macOS
 #   package, as in ci.yml.
+# - The app for Android needs its signing key (docs/updates.md) for a release.
 #
 # SDL 3 is linked statically, and on Windows the C++ runtime too, so that every package runs on its
 # own: Linux needs only the system's C library and zlib, Windows and macOS nothing besides the system.
@@ -334,10 +335,81 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # The app for Android (android/README.md), built as in ci.yml and signed with the app's own key
+  # (docs/updates.md). Only the signing step sees the key. Without it a run without a tag leaves
+  # the app unsigned, and a release fails.
+  android:
+    name: Package (Android)
+    needs: version
+    if: inputs.platforms != 'macos-only'
+    runs-on: ubuntu-24.04
+    env:
+      APK: Open1602-${{ needs.version.outputs.name }}-android.apk
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Install dependencies
+        timeout-minutes: 35
+        run: .github/scripts/apt-install.sh ninja-build
+
+      - name: Install the NDK and the platform
+        timeout-minutes: 15
+        # The versions android/app/build.gradle names.
+        run: |
+          ndk=$(sed -n "s/^ *ndkVersion = '\(.*\)'/\1/p" android/app/build.gradle)
+          platform=$(sed -n 's/^ *compileSdk = //p' android/app/build.gradle)
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "ndk;$ndk" "platforms;android-$platform" "build-tools;$platform.0.0" > /dev/null || true
+          test -d "$ANDROID_HOME/ndk/$ndk"
+          echo "BUILD_TOOLS=$ANDROID_HOME/build-tools/$platform.0.0" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          cmake=$(readlink -f "$(command -v cmake)")
+          echo "cmake.dir=${cmake%/bin/cmake}" > android/local.properties
+          cd android
+          JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew --no-daemon assembleRelease
+
+      - name: Sign
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          mkdir -p dist
+          unsigned=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          "$BUILD_TOOLS/zipalign" -c -P 16 4 "$unsigned"
+          if [[ -z "$KEYSTORE" ]]; then
+            if [[ -n "$TAG" ]]; then
+              echo "::error::the secret ANDROID_KEYSTORE is missing: Android installs no unsigned app"
+              exit 1
+            fi
+            echo "::warning::the secret ANDROID_KEYSTORE is missing: the app stays unsigned"
+            cp "$unsigned" "dist/${APK%.apk}-unsigned.apk"
+            exit 0
+          fi
+          keystore="$RUNNER_TEMP/android.p12"
+          trap 'rm -f "$keystore"' EXIT
+          (umask 077; base64 -d <<< "$KEYSTORE" > "$keystore")
+          "$BUILD_TOOLS/apksigner" sign --ks "$keystore" --ks-key-alias open1602 \
+            --ks-pass env:KEYSTORE_PASSWORD --out "dist/$APK" "$unsigned"
+          "$BUILD_TOOLS/apksigner" verify --print-certs "dist/$APK"
+          rm -f dist/*.idsig
+
+      - name: Upload the package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: Open1602-${{ needs.version.outputs.name }}-android
+          path: dist/*
+          if-no-files-found: error
+
   publish:
     name: Publish the release
-    needs: [version, package]
-    if: needs.version.outputs.tag != '' && github.event_name != 'pull_request'
+    needs: [version, package, android]
+    # A run with "macos-only" skips the app for Android.
+    if: >-
+      !cancelled() && needs.version.outputs.tag != '' && github.event_name != 'pull_request'
+      && needs.package.result == 'success' && (needs.android.result == 'success' || needs.android.result == 'skipped')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -441,6 +513,7 @@ jobs:
           | macOS 11 or newer (Apple silicon and Intel) | \`Open1602-${TAG#v}-macos-universal.zip\` | unpack, right click \`Open1602.app\` > Open (the app is not notarised) |
           | Linux x86-64 (glibc 2.35+: Ubuntu 22.04, Debian 12, Fedora 36, SteamOS 3.5, Arch) | \`Open1602-${TAG#v}-linux-x64.tar.gz\` | unpack, start \`bin/open1602\` |
           | Linux ARM64 (glibc 2.35+, as above) | \`Open1602-${TAG#v}-linux-arm64.tar.gz\` | unpack, start \`bin/open1602\` |
+          | Android 9 or newer (64-bit) | \`Open1602-${TAG#v}-android.apk\` | open it and allow the installation, then [choose the game's folder](https://github.com/x4rd4s/open1602/blob/$TAG/android/README.md) |
 
           SHA-256 checksums are in \`SHA256SUMS.txt\`.
           EOF
