@@ -473,6 +473,8 @@ public:
     /// `road`, if given, gets the world tiles of the way found (cart_road; none when it stands there).
     [[nodiscard]] bool cart_way(PlayerId owner, std::uint32_t x, std::uint32_t y, const Target& target,
                                 std::vector<TilePos>* road = nullptr);
+    /// The same without the way, far faster on a large island.
+    [[nodiscard]] bool cart_gets_to(PlayerId owner, std::uint32_t x, std::uint32_t y, const Target& target);
     /// Cannons, cargo overboard, name, sale (ship_orders.cpp).
     bool command(const ShipCommand& command);
     /// What buying the ship costs (Preis * sale factor / 128).
@@ -618,9 +620,8 @@ private:
     // Trade carts (carts.cpp)
     void decide_cart(Ship& ship);
     bool plan_cart(Ship& ship);
-    /// Whether the land around a cart ends before any tile it could trade from: plan_cart finds no way.
-    /// False when that would take a look at the whole island.
-    [[nodiscard]] bool cart_walled_in(const Ship& ship, std::uint16_t island, std::uint8_t speed_type);
+    /// Whether plan_cart finds a way to the cart's target on its island.
+    [[nodiscard]] bool cart_connects(const Ship& ship, std::uint16_t island);
     [[nodiscard]] bool cart_at(const Ship& ship, const Target& target) const;
     [[nodiscard]] std::uint32_t cart_run_us(const Ship& ship, std::uint8_t direction) const;
     [[nodiscard]] bool cart_target_allowed(const Ship& ship, const Target& target) const;

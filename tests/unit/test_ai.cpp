@@ -4491,6 +4491,53 @@ TEST_CASE("ai: a deposit's mountain is looked at anew once a city takes its slop
     CHECK(access() == DepositAccess::Own);
 }
 
+TEST_CASE("ai: a ship buys from a partner on the same island where no trade cart gets through") {
+    constexpr std::uint8_t kWare = assets::ware::kCloth;
+    constexpr std::uint32_t kTon = 32;
+    Game g;
+    const std::vector<sim::Player> players = g.world.players();
+    g.world = sim::World{200, 140};
+    g.world.set_players(players);
+    const auto island = g.add_coast_island(10, 10, 160, 120);
+    sim::IslandMap& map = g.world.island(island).map;
+    std::uint8_t index = 0;
+    for (const auto& [owner, y] : {std::pair{kComputer, 20}, std::pair{kHuman, 100}}) {
+        REQUIRE(map.place(*g.buildings.by_id(kKontor), 100, y, 0, 0, owner, index).ok());
+        sim::City c;
+        c.island = island;
+        c.index = index++;
+        c.owner = owner;
+        c.warehouse_x = std::uint16_t{100};
+        c.warehouse_y = static_cast<std::uint16_t>(y);
+        g.world.add_city(c);
+    }
+    sim::City* partner = g.world.city(island, 1);
+    REQUIRE(partner != nullptr);
+    partner->ensure_ware(kWare);
+    partner->trade.resize(std::size_t{kWare} + 1);
+    partner->trade[kWare].sell = true;
+    partner->trade[kWare].sell_price = 42;
+    partner->goods[kWare] = 40 * kTon;
+    g.world.island(island).discover(kComputer);
+    REQUIRE(g.world.diplomacy().set_trade(g.world, kComputer, kHuman, sim::Treaty::Signed, 0));
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p;
+    p.player = kComputer;
+    p.island = island;
+    std::uint16_t price = 0;
+    const auto source = [&] { return engine.supply_source(p, island, kWare, &price, g.world.city(island, 0)); };
+    CHECK(!source().has_value());  // open ground between them: the cart's
+    for (std::int32_t x = 0; x < 160; ++x) {
+        REQUIRE(map.place(*g.buildings.by_id(kTree), x, 60, 0, 0).ok());
+    }
+    CHECK(source() == std::optional<std::size_t>{1});  // a wood across the island: a ship's
+    CHECK(price == 42);
+    REQUIRE(map.place(*g.buildings.by_id(kGround), 50, 60, 0, 0).ok());
+    CHECK(!source().has_value());  // a gap in it
+}
+
 TEST_CASE("ai: an improved computer lays a fisher's missing road along the beach as pier (feedback 19)") {
     // Rocks across the island south of the Kontor leave the fisher's hut no way over land; a player
     // lays the last piece as pier along the beach, and so does an improved computer.

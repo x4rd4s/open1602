@@ -178,6 +178,12 @@ public:
     /// land (the nearest to the Kontor in free_x, free_y) or neither. Kept while no tile there changes.
     [[nodiscard]] DepositAccess deposit_access(const AiPlayer& p, const assets::IslandHeader::Deposit& d,
                                                std::int32_t& free_x, std::int32_t& free_y);
+    /// Where a ware for a city on `home_island` comes from. Improved computers weigh the way from
+    /// `to` (the home city when null), and with `ship` no port with a danger it does not outgun
+    /// (sails_safe).
+    std::optional<std::size_t> supply_source(AiPlayer& p, std::uint16_t home_island, std::uint8_t ware,
+                                             std::uint16_t* price, const City* to = nullptr,
+                                             const Ship* ship = nullptr);
     /// The city's straight pieces of road, which the site searches walk (ai_sites.cpp).
     void build_segments(AiPlayer& p);
     /// Searches the site of the quarry or mine on top of the stack and builds it with its road.
@@ -1380,12 +1386,6 @@ private:
     Ship* pick_patrol_ship(AiPlayer& p, bool healthy);
     std::uint32_t patrols(AiPlayer& p, std::uint16_t island);
     void patrol_route(AiPlayer& p, Ship& s, std::uint16_t island);
-    /// Where a ware for a city on `home_island` comes from. Improved computers weigh the way from
-    /// `to` (the home city when null), and with `ship` no port with a danger it does not outgun
-    /// (sails_safe).
-    std::optional<std::size_t> supply_source(AiPlayer& p, std::uint16_t home_island, std::uint8_t ware,
-                                             std::uint16_t* price, const City* to = nullptr,
-                                             const Ship* ship = nullptr);
     bool home_supply_route(AiPlayer& p, Ship& s, City& home);
     /// Improved computers: how soon a city runs out of a ware a supply ship brings, the lower the
     /// sooner (stock_lasts); building materials under half the kept stock count as out.
@@ -1471,6 +1471,8 @@ private:
     /// Improved computers: each city's trade cart fetches a ware the city lacks from a partner's
     /// city on its island.
     void cart_supply(AiPlayer& p);
+    /// Whether a trade cart can drive from the Kontor of `home` to the city `to` on the same island.
+    [[nodiscard]] bool cart_gets_through(const AiPlayer& p, const City& home, const City& to);
     /// cart_supply's wait for an enemy near the roads, logged when it starts and ends (only the log).
     void cart_wait_logged(const AiPlayer& p, const City& home, bool waits);
     /// Improved computers: a supply ship at sea, or one taking soldiers home, that no longer outguns
@@ -2020,6 +2022,14 @@ private:
         std::int32_t y = 0;
     };
     std::map<std::tuple<std::uint16_t, std::uint8_t, std::uint32_t, std::uint32_t>, DepositFound> m_deposits;
+    /// cart_gets_through() by island and the two cities: the island's revision (0: not looked at yet)
+    /// and the players' closed gates it was found with.
+    struct CartWay {
+        std::uint64_t revision = 0;
+        std::uint64_t gates = 0;
+        bool open = false;
+    };
+    std::map<std::tuple<std::uint16_t, std::uint8_t, std::uint8_t>, CartWay> m_cart_ways;
     /// cart_reach() by island and city, and its finder.
     mutable std::map<std::pair<std::uint16_t, std::uint8_t>, CartReach> m_cart_reach;
     mutable PathFinder m_reach_finder;
