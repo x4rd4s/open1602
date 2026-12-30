@@ -49,7 +49,9 @@ What is done in detail and what is still open: [docs/status.md](docs/status.md).
 
 ### Android
 
-Open1602 also builds as an Android app with touch controls: [android/README.md](android/README.md).
+Open1602 is also an app with touch controls, for Android 9 or newer (64-bit). The APK is on the
+[releases page](https://github.com/x4rd4s/open1602/releases); [android/README.md](android/README.md) explains
+how to install the game's files and the controls.
 
 ### Playing online
 
