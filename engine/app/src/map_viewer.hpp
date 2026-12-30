@@ -1068,6 +1068,7 @@ private:
     std::unique_ptr<render::SdlWeather> m_weather;
     std::vector<render::ScreenDrop> m_drops;
     std::vector<render::ScreenDrop> m_flakes;
+    render::DropMotion m_drop_motion;
     /// The weather's clock (real time, stopped while the game is paused) and the real time it last
     /// moved; the rain and snow shown, eased towards what the weather wants.
     std::uint64_t m_weather_ms = 0;
