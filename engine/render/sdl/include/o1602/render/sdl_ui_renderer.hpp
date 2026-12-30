@@ -62,6 +62,11 @@ public:
     /// `edge` rows (its frame) at the bottom of `rect`. Drawn over the art, which its layout draws.
     void draw_lengthened(std::int32_t block, std::int32_t gfx, const ui::Rect& rect, double scale,
                          std::int32_t edge = 0);
+    /// Behind a screen of the 1024 x 768 design (`items`, drawn at `scale`) that leaves bars on `full`:
+    /// its own picture, mirrored outwards at its edges, blurred and darkened. Items without a picture (a
+    /// window of Open1602) keep the last one. Nothing where the screen fills `full`, or if the
+    /// renderer cannot draw into textures.
+    void draw_backdrop(const std::vector<ui::DrawItem>& items, const ui::Rect& full, double scale);
     /// A rectangle of a palette colour (backgrounds).
     void fill(const ui::Rect& rect, std::uint8_t colour);
     /// An RGBA image as a texture at (x, y), size (w, h) on screen (the minimap). The texture is
@@ -133,6 +138,9 @@ private:
     TextCache<Texture> m_texts;
     std::map<int, Texture> m_images;
     Texture m_checker;  ///< made when first needed
+    /// draw_backdrop(): the picture and its smaller and smaller copies; whether they hold one.
+    std::array<SDL_Texture*, 3> m_backdrop{};
+    bool m_backdrop_drawn = false;
 };
 
 }  // namespace o1602::render

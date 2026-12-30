@@ -38,9 +38,13 @@ inline std::vector<std::uint8_t> sheet_bytes_each(const std::vector<std::pair<st
         const std::uint8_t index = i < indices.size() ? indices[i] : 1;
         std::vector<std::uint8_t> rle;
         for (std::uint32_t y = 0; y < h; ++y) {
-            rle.push_back(0);
-            rle.push_back(static_cast<std::uint8_t>(w));
-            rle.insert(rle.end(), w, index);
+            for (std::uint32_t left = w; left > 0;) {
+                const std::uint32_t run = left < 255 ? left : 255;  // a run's length is one byte
+                rle.push_back(0);
+                rle.push_back(static_cast<std::uint8_t>(run));
+                rle.insert(rle.end(), run, index);
+                left -= run;
+            }
             rle.push_back(y + 1 == h ? 0xFF : 0xFE);
         }
         std::vector<std::uint8_t> rec;
