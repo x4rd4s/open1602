@@ -22,7 +22,7 @@ constexpr auto kEdge = SnowShape::Kind::Edge;
 
 /// Sorted by building (its id) and rotation; the shapes of a picture in the order they are laid on.
 // clang-format off
-constexpr std::array<SnowShape, 747> kRoofs{{
+constexpr std::array<SnowShape, 754> kRoofs{{
     {id::kCastle1, 0, kArea, {{33, -50}, {53, -28}, {46, -20}, {32, -17}, {18, -20}, {12, -28}}},
     {id::kCastle1, 0, kArea, {{-11, -26}, {-3, -15}, {-6, 1}, {-10, 4}, {-29, -5}}},
     {id::kCastle1, 0, kArea, {{75, -26}, {93, -5}, {75, 5}, {65, -3}, {66, -14}}},
@@ -639,17 +639,24 @@ constexpr std::array<SnowShape, 747> kRoofs{{
     {id::kGrainFarm, 0, kArea, {{0, 3}, {29, -13}, {41, 6}, {30, 12}, {22, 9}, {10, 14}, {8, 18}}},
     {id::kGrainFarm, 0, kEdge, {{-15, 11}, {0, 3}}, 3.0F},
     {id::kGrainFarm, 0, kEdge, {{40, 3}, {88, 26}}, 2.0F},
+    {id::kGrainFarm, 0, kArea, {{26, 34}, {38, 30}, {42, 43}, {31, 48}}},  // the kennel
+    {id::kGrainFarm, 0, kEdge, {{23, 40}, {26, 35}}, 2.0F},
     {id::kGrainFarm, 1, kArea, {{22, -20}, {56, -4}, {42, 17}, {10, 6}}},
-    {id::kGrainFarm, 1, kArea, {{-22, 10}, {-10, 16}, {-12, 24}, {-24, 20}}},
+    {id::kGrainFarm, 1, kArea, {{-19, 8}, {-8, 13}, {-13, 26}, {-25, 21}}},  // the kennel
+    {id::kGrainFarm, 1, kEdge, {{-9, 14}, {-4, 19}}, 2.0F},
     {id::kGrainFarm, 1, kEdge, {{52, -4}, {65, 4}}, 3.0F},
     {id::kGrainFarm, 1, kEdge, {{2, 42}, {30, 54}, {88, 26}}, 2.0F},
     {id::kGrainFarm, 2, kArea, {{67, -8}, {79, 13}, {48, 29}, {35, 8}}},
     {id::kGrainFarm, 2, kBare, {{56, 0}, {62, 0}, {62, 12}, {58, 6}}},
     {id::kGrainFarm, 2, kEdge, {{-25, 24}, {32, 54}, {94, 26}}, 2.0F},
+    {id::kGrainFarm, 2, kArea, {{27, -11}, {33, -14}, {35, 2}, {30, 2}}},  // the kennel
+    {id::kGrainFarm, 2, kEdge, {{20, -3}, {27, -10}}, 2.0F},
     {id::kGrainFarm, 3, kArea, {{12, 0}, {44, 16}, {31, 36}, {0, 20}}},
     {id::kGrainFarm, 3, kBare, {{21, 8}, {28, 10}, {26, 22}, {22, 20}}},
     {id::kGrainFarm, 3, kEdge, {{24, 3}, {34, -2}, {50, 6}}, 2.0F},
     {id::kGrainFarm, 3, kEdge, {{-26, 27}, {32, 53}, {92, 27}}, 2.0F},
+    {id::kGrainFarm, 3, kArea, {{74, 8}, {82, 13}, {78, 24}, {73, 22}}},  // the kennel
+    {id::kGrainFarm, 3, kEdge, {{81, 13}, {88, 19}}, 2.0F},
     {id::kCattleFarm, 0, kArea, {{-4, -22}, {46, 3}, {40, 14}, {31, 38}, {-18, 4}}},
     {id::kCattleFarm, 0, kArea, {{24, -10}, {51, -24}, {64, -2}, {46, 4}}},
     {id::kCattleFarm, 1, kArea, {{2, -10}, {51, -34}, {62, -8}, {44, 4}, {40, 8}, {16, 18}}},
