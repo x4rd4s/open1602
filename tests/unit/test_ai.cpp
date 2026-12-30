@@ -1916,6 +1916,28 @@ TEST_CASE("ai: a computer founds beside a small city on a giant island, well awa
     }
 }
 
+TEST_CASE("ai: computers that draw a large first island share a giant one (Open1602)") {
+    // A giant beside an ordinary island: both computers draw the giant, though one already goes there.
+    // Without room for two (80 x 200) the second takes the ordinary island.
+    for (const std::int32_t height : {200, 330}) {
+        Game g;
+        std::vector<sim::Player> players = g.world.players();
+        players[kComputer].first_island = sim::FirstIsland::LargeAtRandom;
+        players.push_back(players[kComputer]);
+        const auto second = static_cast<sim::PlayerId>(players.size() - 1);
+        g.world = sim::World{250, 350};
+        g.world.set_players(players);
+        const auto large = g.add_coast_island(10, 10, 80, height);
+        g.add_coast_island(150, 10, 60, 60);
+        g.add_ship(kComputer, 100, 40);
+        g.add_ship(second, 100, 300);
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        REQUIRE(run_until(s, 900'000, [&] { return g.cities_of(kComputer) != 0 && g.cities_of(second) != 0; }));
+        const auto on_large = std::ranges::count_if(g.world.cities(), [&](const auto& c) { return c.island == large; });
+        CHECK(on_large == (height == 330 ? 2 : 1));
+    }
+}
+
 TEST_CASE("ai: a city founded next to a young colony is remembered against the founder") {
     struct Case {
         sim::PlayerId founder = kHuman;

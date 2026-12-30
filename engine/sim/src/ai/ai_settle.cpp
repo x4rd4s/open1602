@@ -376,9 +376,12 @@ std::optional<std::uint16_t> Engine::first_island_choice(AiPlayer& p) {
     const auto n = static_cast<std::uint16_t>(m_world.islands().size());
     if (player->first_island == FirstIsland::AtRandom || player->first_island == FirstIsland::LargeAtRandom) {
         // Drawn among the islands free for a first city, the medium and larger ones first, and
-        // none another computer goes to; it is then this computer's own choice. "Large at
-        // random" draws among those of the largest size class free (first_island_sizes).
-        const auto takes = [&](std::uint16_t i) { return island_allowed(p, i) && !first_island_aimed(p, i); };
+        // none another computer goes to, unless they share it (shares_island); it is then this
+        // computer's own choice. "Large at random" draws among those of the largest size class free
+        // (first_island_sizes).
+        const auto takes = [&](std::uint16_t i) {
+            return island_allowed(p, i) && (shares_island(p, i) || !first_island_aimed(p, i));
+        };
         std::uint32_t largest = 0;
         for (std::uint16_t i = 0; i < n; ++i) {
             if (takes(i)) {
