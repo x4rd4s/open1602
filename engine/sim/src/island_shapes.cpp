@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdlib>
+#include <functional>
 #include <limits>
 #include <optional>
 #include <span>
@@ -45,6 +47,13 @@ public:
     }
     [[nodiscard]] std::uint8_t neighbours(int x, int y) const noexcept {
         std::uint8_t mask = 0;
+        if (x > 0 && y > 0 && x + 1 < m_width && y + 1 < m_height) {
+            // Inside, where nearly all tiles lie, without a look at the bounds for each.
+            const std::uint8_t* at = &m_cells[index(x, y)];
+            const std::ptrdiff_t w = m_width;
+            return static_cast<std::uint8_t>(at[-w] | (at[1 - w] << 1) | (at[1] << 2) | (at[w + 1] << 3) |
+                                             (at[w] << 4) | (at[w - 1] << 5) | (at[-1] << 6) | (at[-w - 1] << 7));
+        }
         for (int d = 0; d < 8; ++d) {
             if (land(x + kDirX[static_cast<std::size_t>(d)], y + kDirY[static_cast<std::size_t>(d)])) {
                 mask = static_cast<std::uint8_t>(mask | (1U << d));
@@ -122,7 +131,9 @@ std::vector<std::uint8_t> sea_depth(const LandMap& map, Random& random) {
         for (int x = 0; x < w; ++x) {
             if (map.land(x, y)) {
                 distance[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)] = 0;
-                wave.emplace_back(x, y);
+                if (map.neighbours(x, y) != 0xFF) {
+                    wave.emplace_back(x, y);  // only the coast has sea to reach
+                }
             }
         }
     }
@@ -273,81 +284,6 @@ void lay_ground(std::vector<std::uint32_t>& cover, std::span<const std::size_t> 
     for (auto it = dry_end; it != tiles.end(); ++it) {
         cover[it->second] = weighted(random, meadow);
     }
-}
-
-/// Land blocks of 2 x 2 tiles: noise plus a falloff from the centre, as much land as `share`
-/// (per mille) of the blocks. `strength`: the noise against the falloff, percent; `spread`: the
-/// lattice of the noise in parts of the shorter side (more parts, smaller features).
-LandMap block_land(Random& random, int blocks_x, int blocks_y, std::uint32_t share, int strength, int spread) {
-    // Bays and capes of at most about a big template's size, so that a giant is not one round body.
-    constexpr int kWidestLattice = 24;
-    const int spacing = std::clamp(std::min(blocks_x, blocks_y) / spread, 3, kWidestLattice);
-    const Noise coarse(random, blocks_x, blocks_y, spacing);
-    const Noise fine(random, blocks_x, blocks_y, std::max(2, spacing / 2));
-    // Large islands: finer octaves down to a few blocks, each of half the weight, so that their
-    // coasts do not run straight between the lattice points of the coarse noise.
-    std::vector<Noise> detail;
-    for (int s = spacing / 4; s >= 3; s /= 2) {
-        detail.emplace_back(random, blocks_x, blocks_y, s);
-    }
-    // Half-block units, so that the centres of a block and of the island are whole numbers; the
-    // ellipse reaches the blocks next to the edge.
-    const bool large = std::min(blocks_x, blocks_y) >= 30;  // 60 tiles and more
-    constexpr int kSteepFrom = 800;
-    const int rx = std::max(1, blocks_x - 2);
-    const int ry = std::max(1, blocks_y - 2);
-    std::vector<int> scores;
-    std::vector<int> grid(static_cast<std::size_t>(blocks_x) * static_cast<std::size_t>(blocks_y),
-                          std::numeric_limits<int>::min());
-    for (int by = 1; by + 1 < blocks_y; ++by) {
-        for (int bx = 1; bx + 1 < blocks_x; ++bx) {
-            const int dx = 2 * bx + 1 - blocks_x;
-            const int dy = 2 * by + 1 - blocks_y;
-            // 0 in the centre, 1024 on the ellipse touching the margin.
-            const int falloff = static_cast<int>((std::int64_t{dx} * dx * 1024) / (std::int64_t{rx} * rx) +
-                                                 (std::int64_t{dy} * dy * 1024) / (std::int64_t{ry} * ry));
-            int sum = 8 * coarse.at(bx, by) + 4 * fine.at(bx, by);
-            int weight = 12;
-            int part = 2;
-            for (const Noise& n : detail) {
-                sum += n.at(bx, by) * part;
-                weight += part;
-                part = std::max(1, part / 2);
-            }
-            const int noise = sum / weight;
-            int score = 1024 - falloff + (noise - 512) * strength / 100;
-            if (large) {
-                // Large islands: the land falls off steeply towards the ellipse, its radius
-                // wandering with the coarse noise, so that a full island neither fills its
-                // rectangle nor runs straight along it; the last two blocks stay sea.
-                const int wandering = falloff * (1024 + (coarse.at(bx, by) - 512) / 2) / 1024;
-                if (wandering > kSteepFrom) {
-                    score -= (wandering - kSteepFrom) * (wandering - kSteepFrom) / 128;
-                }
-                if (std::min({bx - 1, by - 1, blocks_x - 2 - bx, blocks_y - 2 - by}) < 2) {
-                    score -= 4096;
-                }
-            }
-            grid[static_cast<std::size_t>(by) * static_cast<std::size_t>(blocks_x) + static_cast<std::size_t>(bx)] =
-                score;
-            scores.push_back(score);
-        }
-    }
-    LandMap blocks(blocks_x, blocks_y);
-    if (scores.empty()) {
-        return blocks;
-    }
-    const std::size_t wanted = std::min(scores.size() - 1, scores.size() * (1000 - share) / 1000);
-    std::nth_element(scores.begin(), scores.begin() + static_cast<std::ptrdiff_t>(wanted), scores.end());
-    const int threshold = scores[wanted];
-    for (int by = 0; by < blocks_y; ++by) {
-        for (int bx = 0; bx < blocks_x; ++bx) {
-            blocks.set(bx, by,
-                       grid[static_cast<std::size_t>(by) * static_cast<std::size_t>(blocks_x) +
-                            static_cast<std::size_t>(bx)] >= threshold);
-        }
-    }
-    return blocks;
 }
 
 /// Keeps the largest piece of land (connected through the four sides) and fills the lakes.
@@ -600,22 +536,509 @@ bool smooth_everywhere(const LandMap& map) {
     return true;
 }
 
+/// Noise of several sizes at once on a grid, row by row: features of `spacing` down to those of two
+/// cells, each half as large with `keep` percent of the weight of the one before; -512..511.
+std::vector<int> octaves(Random& random, int width, int height, int spacing, int keep) {
+    constexpr int kPart = 1024;
+    std::vector<int> grid(static_cast<std::size_t>(width) * static_cast<std::size_t>(height), 0);
+    std::vector<int> lattice;
+    std::vector<int> line;  // the lattice's values along a row of the grid
+    int total = 0;
+    int weight = kPart;
+    for (int s = std::max(2, spacing); s >= 2 && weight > 0; s /= 2) {
+        const auto columns = static_cast<std::size_t>(width / s + 2);
+        lattice.resize(columns * static_cast<std::size_t>(height / s + 2));
+        for (int& v : lattice) {
+            v = static_cast<int>(random.below(1024)) * weight;
+        }
+        line.resize(columns);
+        auto cell = grid.begin();
+        for (int y = 0; y < height; ++y) {
+            const auto top = static_cast<std::size_t>(y / s) * columns;
+            for (std::size_t c = 0; c < columns; ++c) {
+                line[c] = lattice[top + c] + (lattice[top + columns + c] - lattice[top + c]) / s * (y % s);
+            }
+            for (int x = 0; x < width;) {
+                const auto c = static_cast<std::size_t>(x / s);
+                const int step = (line[c + 1] - line[c]) / s;
+                int value = line[c];
+                for (const int end = std::min(width, x + s); x < end; ++x, ++cell, value += step) {
+                    *cell += value / kPart;
+                }
+            }
+        }
+        total += weight;
+        weight = weight * keep / 100;
+    }
+    for (int& v : grid) {
+        v = static_cast<int>(std::int64_t{v} * kPart / total) - 512;
+    }
+    return grid;
+}
+
+struct Point {
+    int x = 0;
+    int y = 0;
+};
+
+// The skeleton is measured in eighths of a cell of the Outline.
+constexpr int kStep = 8;
+
+/// A round piece of land, or of sea (a bay) when `height` is negative: `height` in its centre,
+/// fading to nothing at `reach`.
+struct Lobe {
+    Point centre;
+    int reach = 1;
+    int height = 0;
+
+    [[nodiscard]] int at(int x, int y) const noexcept {
+        const int dx = x - centre.x;
+        const int dy = y - centre.y;
+        const int rest = reach * reach - dx * dx - dy * dy;
+        if (rest <= 0) {
+            return 0;
+        }
+        const int near = rest * 1024 / (reach * reach);
+        return near * near / 1024 * height / 1024;
+    }
+};
+
+/// What an island is grown around: lobes of land along a bent spine that is thicker at one end, some
+/// capes beside it and bays cut into it; a branched island has several thin spines from one hub.
+/// `width` and `height` of the drawing in kStep, `giant` more capes and bays of smaller sizes.
+std::vector<Lobe> skeleton(Random& random, int width, int height, Form form, int giant) {
+    const int side = std::min(width, height);
+    const int longest = std::max(width, height);
+    // Of a square either way is the long one.
+    const bool lying = width == height          ? random.below(2) == 0
+                       : 4 * width > 5 * height ? true
+                       : 4 * height > 5 * width ? false
+                                                : random.below(2) == 0;
+    const auto between = [&random](int low, int high) {
+        return low + static_cast<int>(random.below(static_cast<std::uint32_t>(high - low + 1)));
+    };
+    // A point by percents of the way along and across the island.
+    const auto place = [&](int along, int across) {
+        return lying ? Point{width * along / 100, height * across / 100}
+                     : Point{width * across / 100, height * along / 100};
+    };
+    // One anywhere between those percents, drawn one after the other: C++ leaves the order of arguments open.
+    const auto within = [&](int along0, int along1, int across0, int across1) {
+        const int along = between(along0, along1);
+        const int across = between(across0, across1);
+        return place(along, across);
+    };
+    std::vector<Lobe> lobes;
+    // Lobes along the curve from `a` to `b` that `bend` pulls to its side, from reach `ra` to `rb`.
+    // `first`: 1 leaves the lobe at `a` out.
+    const auto spine = [&](Point a, Point bend, Point b, int ra, int rb, int count, int first) {
+        for (int i = first; i < count; ++i) {
+            const int t = 1024 * i / (count - 1);
+            const auto mix = [t](int p, int q) { return p + static_cast<int>(std::int64_t{q - p} * t / 1024); };
+            const Point on{mix(mix(a.x, bend.x), mix(bend.x, b.x)), mix(mix(a.y, bend.y), mix(bend.y, b.y))};
+            const int reach = std::max(kStep, mix(ra, rb) * between(75, 125) / 100);
+            const int jitter = reach / 5;
+            const int jx = between(-jitter, jitter);
+            const int jy = between(-jitter, jitter);
+            const Point centre{on.x + jx, on.y + jy};
+            lobes.push_back({centre, reach, 1024});
+            if (form == Form::Compact) {
+                // Shallows around it, for an island that needs more land than its lobes have.
+                lobes.push_back({centre, 3 * reach, 200});
+            }
+        }
+    };
+    if (form == Form::Branched) {
+        // The point `way` thousandths around the rectangle, a little inside it.
+        const auto around = [&](int way) {
+            const int k = way % 250 * 2 / 5;
+            switch (way / 250 % 4) {
+                case 0:
+                    return place(k, 8);
+                case 1:
+                    return place(92, k);
+                case 2:
+                    return place(100 - k, 92);
+                default:
+                    return place(8, 100 - k);
+            }
+        };
+        const Point hub = within(35, 65, 35, 65);
+        const int arms = between(4, 6);
+        const int apart = 1000 / arms;
+        const int turn = between(0, 999);
+        const int pull = side * 3 / 10;
+        std::vector<Lobe> bays;
+        for (int i = 0; i < arms; ++i) {
+            const int way = turn + apart * i + between(0, apart / 3);
+            const Point end = around(way);
+            const int bx = between(-pull, pull);
+            const int by = between(-pull, pull);
+            const Point bend{(hub.x + end.x) / 2 + bx, (hub.y + end.y) / 2 + by};
+            const int thick = side * between(20, 30) / 100;
+            const int thin = side * between(14, 24) / 100;
+            spine(hub, bend, end, thick, thin, 4 + longest / side, i == 0 ? 0 : 1);
+            // The sea reaches in between this arm and the next.
+            const int reach = side * between(30, 55) / 100;
+            bays.push_back({around(way + apart / 2), reach, -between(2000, 4500)});
+        }
+        lobes.insert(lobes.end(), bays.begin(), bays.end());
+        return lobes;
+    }
+    const Point a = within(8, 28, 12, 88);
+    const Point b = within(72, 92, 12, 88);
+    const Point bend = within(25, 75, -40, 140);
+    const int ra = side * between(25, 62) / 100;
+    const int rb = side * between(25, 62) / 100;
+    spine(a, bend, b, ra, rb, 3 + 2 * longest / side, 0);
+    const int more = longest / side + giant;
+    const auto size = [&](int i, int low, int high) { return side * between(low, high) / 100 * 4 / (4 + i); };
+    for (int i = 0, capes = between(1, 3) + more; i < capes; ++i) {
+        const Point tip = within(8, 92, 8, 92);
+        const int reach = size(i, 20, 40);
+        lobes.push_back({tip, reach, between(500, 1100)});
+    }
+    for (int i = 0, bays = between(1, 3) + more; i < bays; ++i) {
+        // On one of the long sides, or anywhere near an end.
+        const int across = between(0, 1) == 0 ? between(-5, 30) : between(70, 105);
+        const Point mouth = place(between(0, 100), across);
+        const int reach = size(i, 25, 60);
+        lobes.push_back({mouth, reach, -between(1200, 3200)});
+    }
+    return lobes;
+}
+
+/// The island's outline drawn on a small canvas, the same for every size: the skeleton seen through
+/// a warp, so that nothing of it stays round or straight, and the box the island fills on it.
+class Outline {
+public:
+    Outline(Random& random, int blocks_x, int blocks_y, Form form, std::uint32_t share) {
+        const int side = std::min(blocks_x, blocks_y);
+        const int cells = std::clamp(side * 2 / 3, 12, 40);
+        constexpr int kLongest = 8;  // times the shorter side: beyond it the outline is stretched
+        const int w = cells * std::min(blocks_x, kLongest * side) / side;
+        const int h = cells * std::min(blocks_y, kLongest * side) / side;
+        // Room around the drawing for what the warp moves out of it.
+        const int room = cells / 3;
+        m_width = w + 2 * room;
+        m_height = h + 2 * room;
+        // A giant is not one round body.
+        const std::vector<Lobe> lobes = skeleton(random, w * kStep, h * kStep, form, side / 40);
+        const std::vector<int> warp_x = octaves(random, m_width, m_height, cells / 2, 50);
+        const std::vector<int> warp_y = octaves(random, m_width, m_height, cells / 2, 50);
+        const int warp = cells * kStep / 3;
+        m_scores.reserve(static_cast<std::size_t>(m_width) * static_cast<std::size_t>(m_height));
+        for (int y = 0; y < m_height; ++y) {
+            for (int x = 0; x < m_width; ++x) {
+                const Point from{(x - room) * kStep + warp_x[m_scores.size()] * warp / 512,
+                                 (y - room) * kStep + warp_y[m_scores.size()] * warp / 512};
+                int score = 0;
+                for (const Lobe& lobe : lobes) {
+                    score += lobe.at(from.x, from.y);
+                }
+                m_scores.push_back(score);
+            }
+        }
+        // Framed for more land than is asked for, the coast stays clear of most of the edge.
+        frame(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), share * 5 / 4);
+    }
+
+    /// The score at (x, y), blended between the cells, of an island of `width` x `height` blocks
+    /// that fills its box.
+    [[nodiscard]] int at(int x, int y, int width, int height) const noexcept {
+        constexpr int kPart = 256;
+        const int u = m_box.x0 * kPart + (m_box.x1 - 1 - m_box.x0) * kPart * x / (width - 1);
+        const int v = m_box.y0 * kPart + (m_box.y1 - 1 - m_box.y0) * kPart * y / (height - 1);
+        const auto mix = [](int a, int b, int part) { return a + (b - a) * part / kPart; };
+        const int cx = u / kPart;
+        const int cy = v / kPart;
+        const int right = std::min(cx + 1, m_width - 1);
+        const int below = std::min(cy + 1, m_height - 1);
+        return mix(mix(cell(cx, cy), cell(right, cy), u % kPart), mix(cell(cx, below), cell(right, below), u % kPart),
+                   v % kPart);
+    }
+
+private:
+    [[nodiscard]] int cell(int x, int y) const noexcept {
+        return m_scores[static_cast<std::size_t>(y) * static_cast<std::size_t>(m_width) + static_cast<std::size_t>(x)];
+    }
+
+    /// Finds the box: the sea falls from the highest cell until the land is `share` per mille of
+    /// the box around it. So the sides of the island's rectangle hardly cut anything off.
+    void frame(std::size_t drawing, std::uint32_t share) {
+        std::vector<std::uint64_t> order;  // score and cell in one number: sorts faster than a pair
+        order.reserve(m_scores.size());
+        for (std::size_t i = 0; i < m_scores.size(); ++i) {
+            if (m_scores[i] > 0) {
+                order.push_back(static_cast<std::uint64_t>(m_scores[i]) << 32 | i);
+            }
+        }
+        std::sort(order.begin(), order.end(), std::greater<>());
+        const std::size_t least = drawing * share / 2000;
+        std::size_t best = 0;  // the largest share of a box so far
+        Area box;
+        for (std::size_t i = 0; i < order.size(); ++i) {
+            const auto cell = static_cast<int>(order[i] & 0xFFFFFFFFU);
+            box.add(cell % m_width, cell / m_width);
+            const std::size_t full =
+                (i + 1) * 1000 /
+                (static_cast<std::size_t>(box.x1 - box.x0) * static_cast<std::size_t>(box.y1 - box.y0));
+            if (i < least) {
+                m_box = box;
+            } else if (full > best) {
+                best = full;
+                m_box = box;
+                if (full >= share) {
+                    break;
+                }
+            }
+        }
+    }
+
+    int m_width = 0;
+    int m_height = 0;
+    std::vector<int> m_scores;
+    Area m_box;
+};
+
+/// How likely every block is land: the outline and noise whose strength changes along the coast,
+/// calm here and broken there. The blocks at the rectangle's edge are never land.
+std::vector<int> land_scores(Random& random, int blocks_x, int blocks_y, Roughness roughness, Form form,
+                             std::uint32_t share) {
+    const int side = std::min(blocks_x, blocks_y);
+    constexpr std::array<int, 3> kKeep = {30, 50, 75};  // Smooth, Natural, Rugged
+    constexpr std::array<int, 3> kStrength = {200, 1000, 2600};
+    const auto rough = static_cast<std::size_t>(roughness);
+    const Outline outline(random, blocks_x, blocks_y, form, share);
+    const std::vector<int> noise = octaves(random, blocks_x, blocks_y, side / 4, kKeep[rough]);
+    const std::vector<int> character = octaves(random, blocks_x, blocks_y, side / 4, 50);
+    const int strength = kStrength[rough] * (side + 200) / 200;
+    // The fuller or smaller the island, the nearer to the edge its coast may run.
+    const int widest = std::max(0, side - 16) * kStep * static_cast<int>(1000 - share) / 2400;
+    // What the island has to fill: a small one loses more of its rectangle to the sea at the edge.
+    const auto full = static_cast<int>(share) * blocks_x * blocks_y / ((blocks_x - 2) * (blocks_y - 2));
+    // The sea takes a bite of its own size out of each corner, larger ones where the island would else
+    // fill up to a box.
+    const int bite = std::min(std::clamp(full - 550, 60, 150) * static_cast<int>(1000 - share) / 350, 150);
+    std::vector<Lobe> corners;
+    for (const Point corner : {Point{0, 0}, Point{blocks_x, 0}, Point{0, blocks_y}, Point{blocks_x, blocks_y}}) {
+        const int percent = 15 + static_cast<int>(random.below(85));
+        corners.push_back({corner, std::max(1, side * percent / 100 * bite / 150), -5000});
+    }
+    std::vector<int> scores(static_cast<std::size_t>(blocks_x) * static_cast<std::size_t>(blocks_y),
+                            std::numeric_limits<int>::min());
+    for (int by = 1; by + 1 < blocks_y; ++by) {
+        for (int bx = 1; bx + 1 < blocks_x; ++bx) {
+            const std::size_t i =
+                static_cast<std::size_t>(by) * static_cast<std::size_t>(blocks_x) + static_cast<std::size_t>(bx);
+            int score = outline.at(bx, by, blocks_x, blocks_y);
+            score += noise[i] * strength / 512 * std::max(0, 512 + 3 * character[i] / 2) / 512;
+            for (const Lobe& corner : corners) {
+                score += corner.at(bx, by);
+            }
+            // Towards the edge the land ends, sooner here and later there, never along a line.
+            const int rim = std::min({bx, by, blocks_x - 1 - bx, blocks_y - 1 - by}) * kStep;
+            // Frayed where that is narrow: the coast touches the edge, it does not run along it.
+            const int wander = std::min(std::abs(512 + 5 * character[i] / 2), 1024);
+            // The noise folded to teeth frays it, so that a full island's coast is not straight there.
+            const int fray = std::abs(noise[i] * 16 % 1024);
+            const int inset = kStep + widest * wander / 1024 + side * fray / 3000;
+            if (rim < inset) {
+                score = (score > 0 ? score * rim / inset : score) - 8000 * (inset - rim) / inset;
+            }
+            scores[i] = score;
+        }
+    }
+    return scores;
+}
+
+/// Drops the land that hangs on the largest body only by a strip of less than 2 * `neck` + 1 blocks,
+/// but for capes a few blocks long: every part of the island can be reached and built on.
+void drop_loose_ends(LandMap& blocks, int neck) {
+    const int w = blocks.width();
+    const int h = blocks.height();
+    const auto at = [w](int x, int y) {
+        return static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
+    };
+    // How deep inland each block lies: the sea 0, the coast 1 (a pass from each end).
+    std::vector<int> depth(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0);
+    const auto deepen = [&](int x, int y, std::size_t first_dir) {
+        if (!blocks.land(x, y)) {
+            return;
+        }
+        int least = first_dir == 0 ? w + h : depth[at(x, y)];
+        for (const std::size_t d :
+             first_dir == 0 ? std::array<std::size_t, 4>{6, 7, 0, 1} : std::array<std::size_t, 4>{2, 3, 4, 5}) {
+            const int nx = x + kDirX[d];
+            const int ny = y + kDirY[d];
+            least = std::min(least, blocks.inside(nx, ny) ? depth[at(nx, ny)] + 1 : 1);
+        }
+        depth[at(x, y)] = least;
+    };
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            deepen(x, y, 0);
+        }
+    }
+    for (int y = h - 1; y >= 0; --y) {
+        for (int x = w - 1; x >= 0; --x) {
+            deepen(x, y, 1);
+        }
+    }
+    // The largest body of blocks deeper than `neck`, then everything within reach of it.
+    std::vector<std::uint8_t> seen(depth.size(), 0);
+    std::vector<std::pair<int, int>> best;
+    std::vector<std::pair<int, int>> body;
+    const auto spread = [&](std::size_t from, int deeper) {
+        for (std::size_t i = from; i < body.size(); ++i) {
+            const auto [x, y] = body[i];
+            for (std::size_t d = 0; d < 8; d += 2) {
+                const int nx = x + kDirX[d];
+                const int ny = y + kDirY[d];
+                if (blocks.land(nx, ny) && depth[at(nx, ny)] > deeper && seen[at(nx, ny)] == 0) {
+                    seen[at(nx, ny)] = 1;
+                    body.emplace_back(nx, ny);
+                }
+            }
+        }
+    };
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            if (depth[at(x, y)] > neck && seen[at(x, y)] == 0) {
+                seen[at(x, y)] = 1;
+                body.assign(1, {x, y});
+                spread(0, neck);
+                if (body.size() > best.size()) {
+                    std::swap(best, body);
+                }
+            }
+        }
+    }
+    if (best.empty()) {
+        return;  // all of it is narrow: one_island() keeps its largest piece
+    }
+    std::fill(seen.begin(), seen.end(), std::uint8_t{0});
+    for (const auto& [x, y] : best) {
+        seen[at(x, y)] = 1;
+    }
+    constexpr int kCape = 3;
+    for (int step = 0; step < neck + kCape; ++step) {
+        body.clear();
+        for (const auto& [x, y] : best) {
+            for (std::size_t d = 0; d < 8; d += 2) {
+                const int nx = x + kDirX[d];
+                const int ny = y + kDirY[d];
+                if (blocks.land(nx, ny) && seen[at(nx, ny)] == 0) {
+                    seen[at(nx, ny)] = 1;
+                    body.emplace_back(nx, ny);
+                }
+            }
+        }
+        std::swap(best, body);
+    }
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            blocks.set(x, y, seen[at(x, y)] != 0);
+        }
+    }
+}
+
+/// The island's land in blocks of 2 x 2 tiles: the blocks of the highest scores, as many that the
+/// one body they leave is about `share` per mille of the blocks inside the edge.
+LandMap block_land(const std::vector<int>& scores, int blocks_x, int blocks_y, std::uint32_t share) {
+    const std::size_t inner = static_cast<std::size_t>(blocks_x - 2) * static_cast<std::size_t>(blocks_y - 2);
+    const std::size_t wanted = std::max<std::size_t>(1, inner * share / 1000);
+    std::vector<int> sorted = scores;
+    // Land lost with loose pieces is made up for by a lower shoreline, which often joins them;
+    // land won because a bay closed to a lake (filled) by a higher one, which opens it again.
+    constexpr int kTries = 4;
+    std::size_t count = wanted;
+    LandMap best(blocks_x, blocks_y);
+    std::size_t best_off = std::numeric_limits<std::size_t>::max();
+    LandMap blocks(blocks_x, blocks_y);
+    const int neck = std::min(blocks_x, blocks_y) >= 100 ? 2 : 1;
+    for (int t = 0; t < kTries; ++t) {
+        const auto line = sorted.begin() + static_cast<std::ptrdiff_t>(count - 1);
+        std::nth_element(sorted.begin(), line, sorted.end(), std::greater<>());
+        const int shoreline = *line;
+        for (int by = 0; by < blocks_y; ++by) {
+            for (int bx = 0; bx < blocks_x; ++bx) {
+                blocks.set(bx, by,
+                           scores[static_cast<std::size_t>(by) * static_cast<std::size_t>(blocks_x) +
+                                  static_cast<std::size_t>(bx)] >= shoreline);
+            }
+        }
+        round_off(blocks);
+        close_corners(blocks);
+        drop_loose_ends(blocks, neck);
+        one_island(blocks);
+        close_corners(blocks);
+        const std::size_t land = blocks.land_count();
+        const std::size_t off = land > wanted ? land - wanted : wanted - land;
+        if (off < best_off) {
+            best_off = off;
+            best = blocks;
+        }
+        if (off * 100 <= wanted * 7) {
+            break;
+        }
+        count = land > wanted ? std::max(count, off + 1) - off : std::min(inner, count + off);
+    }
+    return best;
+}
+
+/// How much of a side of the box around the land its coast runs along, per mille: the most of the
+/// four sides.
+int along_box(const LandMap& blocks) {
+    Area box;
+    for (int y = 0; y < blocks.height(); ++y) {
+        for (int x = 0; x < blocks.width(); ++x) {
+            if (blocks.land(x, y)) {
+                box.add(x, y);
+            }
+        }
+    }
+    if (box.empty()) {
+        return 1000;
+    }
+    int north = 0;
+    int south = 0;
+    int west = 0;
+    int east = 0;
+    for (int x = box.x0; x < box.x1; ++x) {
+        north += blocks.land(x, box.y0) || blocks.land(x, box.y0 + 1) ? 1 : 0;
+        south += blocks.land(x, box.y1 - 1) || blocks.land(x, box.y1 - 2) ? 1 : 0;
+    }
+    for (int y = box.y0; y < box.y1; ++y) {
+        west += blocks.land(box.x0, y) || blocks.land(box.x0 + 1, y) ? 1 : 0;
+        east += blocks.land(box.x1 - 1, y) || blocks.land(box.x1 - 2, y) ? 1 : 0;
+    }
+    return std::max(1000 * std::max(north, south) / (box.x1 - box.x0), 1000 * std::max(west, east) / (box.y1 - box.y0));
+}
+
 /// A land mask that only needs coast tiles of the templates, or nothing.
 std::optional<LandMap> land_mask(Random& random, int width, int height, Roughness roughness, Form form,
                                  std::uint16_t land) {
     const int blocks_x = width / 2;
     const int blocks_y = height / 2;
     // The templates are 40..60 % land; branched islands less, their arms reach as far.
-    const bool branched = form == Form::Branched;
-    const std::uint32_t low = land == 0 ? (branched ? 380U : 480U) : std::clamp<std::uint32_t>(land, 380, 800) - 80U;
+    const std::uint32_t low =
+        land == 0 ? (form == Form::Branched ? 380U : 480U) : std::clamp<std::uint32_t>(land, 380, 800) - 80U;
     const std::uint32_t share = low + random.below(160);
-    constexpr std::array<int, 3> kStrength = {80, 150, 230};  // Smooth, Natural, Rugged
-    const int strength = kStrength[static_cast<std::size_t>(roughness)] + (branched ? 60 : 0);
-    LandMap blocks = block_land(random, blocks_x, blocks_y, share, strength, branched ? 7 : 4);
-    round_off(blocks);
-    close_corners(blocks);
-    one_island(blocks);
-    close_corners(blocks);
+    // The draw whose coast runs least along the rectangle: a small or full island fits it closely and
+    // would else often look like a box. Large ones hardly ever need a second.
+    constexpr int kDraws = 6;
+    constexpr int kStraight = 400;  // per mille of a side, good enough
+    LandMap blocks(blocks_x, blocks_y);
+    int straightest = std::numeric_limits<int>::max();
+    for (int draw = 0; draw < kDraws && straightest > kStraight; ++draw) {
+        const std::vector<int> scores = land_scores(random, blocks_x, blocks_y, roughness, form, share);
+        LandMap drawn = block_land(scores, blocks_x, blocks_y, share);
+        if (const int straight = along_box(drawn); straight < straightest) {
+            straightest = straight;
+            blocks = std::move(drawn);
+        }
+    }
     LandMap map(width, height);
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
@@ -805,6 +1228,9 @@ std::uint32_t tile_bits(std::uint8_t rotation, std::uint8_t anim_phase, std::uin
 }  // namespace
 
 std::optional<CoastTile> coast_tile(bool land, std::uint8_t n) {
+    if (n == (land ? 0xFF : 0)) {
+        return CoastTile{land ? Coast::Inland : Coast::OpenSea, 0};  // most tiles
+    }
     int orthogonal = 0;  // land (or, on land, sea) on the four sides
     int first = -1;      // the side of it; of two neighbouring sides the one before the other clockwise
     for (int d = 0; d < 8; d += 2) {

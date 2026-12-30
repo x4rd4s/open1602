@@ -2,10 +2,11 @@
 //
 // Islands of their own shape (world generator stage 2). The
 // original only ever loads its 114 island templates; Open1602 can also draw an island's coast
-// itself. The land is grown from 2 x 2 blocks (noise and a falloff towards the edge), smoothed until
-// every tile of the coast is one the templates use, and then dressed with the templates' tiles:
-// beach, beach corners and surf as their rules ask, ground, forest of the climate and ore
-// mountains. Only integers are used, so every computer makes the same island from the same seed.
+// itself. The land is grown in 2 x 2 blocks around a random skeleton (a bent spine of lobes, or arms
+// from a hub, with capes and bays), warped and roughened by noise, and smoothed until every tile of
+// the coast is one the templates use. Then it is dressed with the templates' tiles: beach, beach
+// corners and surf as their rules ask, ground, forest of the climate and ore mountains. Only
+// integers are used, so every computer makes the same island from the same seed.
 #pragma once
 
 #include <array>

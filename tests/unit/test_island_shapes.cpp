@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "../test_framework.hpp"
@@ -160,7 +161,215 @@ Checked check_island(const assets::Island& island, const sim::shapes::ShapeReque
     return out;
 }
 
+/// The land of an island, row by row.
+struct Land {
+    int width = 0;
+    int height = 0;
+    std::vector<std::uint8_t> tiles;
+
+    [[nodiscard]] bool at(int x, int y) const {
+        return x >= 0 && y >= 0 && x < width && y < height && tiles[static_cast<std::size_t>(y * width + x)] != 0;
+    }
+};
+
+Land land_of(const sim::shapes::ShapeRequest& r) {
+    const assets::Island island = sim::shapes::make_island(r);
+    Land out{r.width, r.height, std::vector<std::uint8_t>(std::size_t{r.width} * r.height, 1)};
+    for (const assets::IslandTile& t : island.layers.at(0)) {
+        const auto c = coast_of(t.cod_id());
+        if (c && is_sea(*c)) {
+            out.tiles[std::size_t{t.y} * r.width + t.x] = 0;
+        }
+    }
+    return out;
+}
+
+/// Tiles in both of what two masks hold, by the tiles in either: 1 is the same shape.
+double overlap(const std::vector<std::uint8_t>& a, const std::vector<std::uint8_t>& b) {
+    std::size_t both = 0;
+    std::size_t either = 0;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        both += a[i] != 0 && b[i] != 0 ? 1U : 0U;
+        either += a[i] != 0 || b[i] != 0 ? 1U : 0U;
+    }
+    return static_cast<double>(both) / static_cast<double>(either);
+}
+
+/// How far the land is the ellipse of its own middle, spread and direction.
+double ellipse_overlap(const Land& land) {
+    double n = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+    for (int y = 0; y < land.height; ++y) {
+        for (int x = 0; x < land.width; ++x) {
+            if (land.at(x, y)) {
+                n += 1;
+                sx += x;
+                sy += y;
+                sxx += x * x;
+                syy += y * y;
+                sxy += x * y;
+            }
+        }
+    }
+    const double mx = sx / n;
+    const double my = sy / n;
+    const double cxx = sxx / n - mx * mx;
+    const double cyy = syy / n - my * my;
+    const double cxy = sxy / n - mx * my;
+    const double det = cxx * cyy - cxy * cxy;
+    std::vector<std::uint8_t> ellipse(land.tiles.size(), 0);
+    for (int y = 0; y < land.height; ++y) {
+        for (int x = 0; x < land.width; ++x) {
+            const double dx = x - mx;
+            const double dy = y - my;
+            // The rim of an evenly filled ellipse lies two deviations out.
+            ellipse[static_cast<std::size_t>(y * land.width + x)] =
+                cyy * dx * dx - 2 * cxy * dx * dy + cxx * dy * dy <= 4 * det ? 1 : 0;
+        }
+    }
+    return overlap(land.tiles, ellipse);
+}
+
+/// The sizes of the pieces the tiles with land all around for `deep` tiles make, side by side.
+std::vector<std::size_t> pieces(const Land& land, int deep) {
+    Land inland = land;
+    for (int y = 0; y < land.height; ++y) {
+        for (int x = 0; x < land.width; ++x) {
+            for (int dy = -deep; dy <= deep; ++dy) {
+                for (int dx = -deep; dx <= deep; ++dx) {
+                    if (!land.at(x + dx, y + dy)) {
+                        inland.tiles[static_cast<std::size_t>(y * land.width + x)] = 0;
+                    }
+                }
+            }
+        }
+    }
+    std::vector<std::size_t> out;
+    std::vector<std::pair<int, int>> open;
+    const auto take = [&](int x, int y) {
+        if (inland.at(x, y)) {
+            inland.tiles[static_cast<std::size_t>(y * land.width + x)] = 0;
+            open.emplace_back(x, y);
+            ++out.back();
+        }
+    };
+    for (int y = 0; y < land.height; ++y) {
+        for (int x = 0; x < land.width; ++x) {
+            if (!inland.at(x, y)) {
+                continue;
+            }
+            out.push_back(0);
+            take(x, y);
+            while (!open.empty()) {
+                const auto [ox, oy] = open.back();
+                open.pop_back();
+                take(ox + 1, oy);
+                take(ox - 1, oy);
+                take(ox, oy + 1);
+                take(ox, oy - 1);
+            }
+        }
+    }
+    return out;
+}
+
 }  // namespace
+
+TEST_CASE("island shapes: neither circles nor ellipses, and no two alike") {
+    struct Outline {
+        std::uint16_t width, height, land;
+        double most_ellipse, most_alike;  // the means; an island by a falloff to the edge has more
+    };
+    // Round (falloff: 0.89 and 0.80) and long (0.80 and 0.67).
+    constexpr std::array<Outline, 2> kOutlines = {{{100, 90, 0, 0.85, 0.73}, {100, 55, 470, 0.77, 0.60}}};
+    constexpr int kSeeds = 60;
+    for (const Outline& o : kOutlines) {
+        double ellipse = 0;
+        double alike = 0;
+        Land before;
+        for (std::uint64_t seed = 0; seed <= kSeeds; ++seed) {
+            sim::shapes::ShapeRequest r;
+            r.width = o.width;
+            r.height = o.height;
+            r.land = o.land;
+            r.seed = seed;
+            Land land = land_of(r);
+            if (seed > 0) {
+                ellipse += ellipse_overlap(land);
+                alike += overlap(land.tiles, before.tiles);
+            }
+            before = std::move(land);
+        }
+        CHECK(ellipse / kSeeds < o.most_ellipse);
+        CHECK(alike / kSeeds < o.most_alike);
+    }
+}
+
+TEST_CASE("island shapes: an island does not fill its rectangle like a box") {
+    // The longest side of the box around the land with land in its two outermost rows or columns,
+    // as a share of the side: the mean of many islands of a common size.
+    constexpr int kSeeds = 60;
+    double sum = 0;
+    for (std::uint64_t seed = 1; seed <= kSeeds; ++seed) {
+        sim::shapes::ShapeRequest r;
+        r.width = 60;
+        r.height = 56;
+        r.seed = seed;
+        const Land land = land_of(r);
+        int x0 = land.width, y0 = land.height, x1 = 0, y1 = 0;
+        for (int y = 0; y < land.height; ++y) {
+            for (int x = 0; x < land.width; ++x) {
+                if (land.at(x, y)) {
+                    x0 = std::min(x0, x);
+                    y0 = std::min(y0, y);
+                    x1 = std::max(x1, x);
+                    y1 = std::max(y1, y);
+                }
+            }
+        }
+        std::array<int, 4> along{};
+        for (int x = x0; x <= x1; ++x) {
+            along[0] += land.at(x, y0) || land.at(x, y0 + 1) ? 1 : 0;
+            along[1] += land.at(x, y1) || land.at(x, y1 - 1) ? 1 : 0;
+        }
+        for (int y = y0; y <= y1; ++y) {
+            along[2] += land.at(x0, y) || land.at(x0 + 1, y) ? 1 : 0;
+            along[3] += land.at(x1, y) || land.at(x1 - 1, y) ? 1 : 0;
+        }
+        sum += std::max(static_cast<double>(std::max(along[0], along[1])) / (x1 - x0 + 1),
+                        static_cast<double>(std::max(along[2], along[3])) / (y1 - y0 + 1));
+    }
+    CHECK(sum / kSeeds < 0.43);  // 0.39; with the first draw taken as it comes 0.47
+}
+
+TEST_CASE("island shapes: one body of land, its parts joined by more than a road's width") {
+    struct Size {
+        std::uint16_t width, height;
+    };
+    for (const Size& s : std::array<Size, 3>{{{60, 56}, {100, 55}, {200, 190}}}) {
+        for (const auto form : {sim::shapes::Form::Compact, sim::shapes::Form::Branched}) {
+            for (const auto roughness : {sim::shapes::Roughness::Natural, sim::shapes::Roughness::Rugged}) {
+                for (std::uint64_t seed = 1; seed <= 20; ++seed) {
+                    sim::shapes::ShapeRequest r;
+                    r.width = s.width;
+                    r.height = s.height;
+                    r.form = form;
+                    r.roughness = roughness;
+                    r.seed = seed;
+                    const Land land = land_of(r);
+                    CHECK(pieces(land, 0).size() == 1);
+                    // What is cut off where the land is less than three tiles wide is a cape, no part.
+                    const std::vector<std::size_t> inland = pieces(land, 1);
+                    REQUIRE(!inland.empty());
+                    std::size_t all = 0;
+                    for (const std::size_t n : inland) {
+                        all += n;
+                    }
+                    CHECK(*std::max_element(inland.begin(), inland.end()) * 100 >= all * 97);
+                }
+            }
+        }
+    }
+}
 
 TEST_CASE("island shapes: the coast tiles of the templates") {
     using sim::shapes::coast_tile;

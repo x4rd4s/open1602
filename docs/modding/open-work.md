@@ -478,6 +478,13 @@ island templates of such a climate (`islands.toml`'s `climate = "<package>:<name
 share per kind of island world (`share.<kind>`, savegame `CLIM` version 3; a world's settings name
 their kind, `WorldSettings::Landscape::name`).
 
+Part 12 done on 2026-12-30, after players' feedback that round islands were circles and long ones
+ellipses: the land is no longer a falloff towards the edge with noise. Each island grows around a random
+skeleton (lobes along a bent spine, or arms from a hub, with capes and bays) that is warped and
+roughened, more on one stretch of its coast than on another. Narrow necks are either wide enough to
+build across or cut off. Worlds made before keep their islands, which are stored in the savegame; the
+same world number gives another world.
+
 ## Order of work
 
 Agreed on 2026-10-26:

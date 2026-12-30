@@ -59,7 +59,7 @@ struct WorldSettings {
         enum class Gap : std::uint8_t { Narrow, Normal, Wide };  ///< water between two islands
         enum class Outline : std::uint8_t {
             Round,     ///< about as wide as high, one body of land
-            Long,      ///< up to three times as long as wide
+            Long,      ///< about twice as long as wide (1.4 to 2.6 times)
             Branched,  ///< arms and peninsulas
         };
         static constexpr std::uint8_t kMinLand = 5;  ///< percent of the map
