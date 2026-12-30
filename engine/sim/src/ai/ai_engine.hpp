@@ -799,6 +799,13 @@ private:
     [[nodiscard]] bool island_allowed(const AiPlayer& p, std::uint16_t island) const;
     /// Improved computers: an island of a small, weaker rival that has what the colony looks for.
     [[nodiscard]] bool island_contested(const AiPlayer& p, std::uint16_t island) const;
+    /// Open1602: whether improved computers settle `island` beside other players' small cities: a
+    /// giant one with free land for several of them.
+    [[nodiscard]] bool shares_island(const AiPlayer& p, std::uint16_t island) const;
+    /// Whether two cities on a giant island are no neighbours (WorldIsland::kGiantSpacing).
+    [[nodiscard]] bool far_apart(const City& a, const City& b) const;
+    /// Whether a Kontor at (x, y) of a shared island stands too close to another player's.
+    [[nodiscard]] bool crowds_neighbour(const AiPlayer& p, std::uint16_t island, std::int32_t x, std::int32_t y) const;
     /// Improved computers with a city: an island below the colonies' size class that carries a free
     /// gold vein the computer knows of; such an island is settled for its gold.
     [[nodiscard]] bool gold_islet(const AiPlayer& p, std::uint16_t island) const;

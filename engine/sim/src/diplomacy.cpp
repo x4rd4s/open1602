@@ -610,7 +610,28 @@ std::int32_t Diplomacy::mood(const World& world, PlayerId a, PlayerId b, std::ui
         std::int32_t settle_penalty = 0;
         std::int32_t troop_penalty = 0;
         const auto small = [&](const City& c) {
-            return c.island < world.islands().size() && world.islands()[c.island].header.template_size <= 3;
+            return c.island < world.islands().size() && world.islands()[c.island].header.template_size <= 3 &&
+                   !world.islands()[c.island].giant();
+        };
+        // Open1602: on a giant island only troops by a city of a count: on its land, or closer to its
+        // Kontor than half the way between two neighbours. The garrison of a far city is no threat.
+        const auto threatens = [&](const Soldier& s) {
+            const WorldIsland& isl = world.islands()[s.island];
+            if (!isl.giant()) {
+                return true;
+            }
+            const std::int32_t x = s.pos_x / 4096 - static_cast<std::int32_t>(isl.x);
+            const std::int32_t y = s.pos_y / 4096 - static_cast<std::int32_t>(isl.y);
+            const std::uint8_t land =
+                isl.map.contains(x, y) ? isl.map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)).city
+                                       : MapCell::kNoCity;
+            return std::ranges::any_of(world.cities(), [&](const City& c) {
+                return c.owner == a && c.island == s.island &&
+                       (c.index == land || (c.warehouse_x && c.warehouse_y &&
+                                            std::max(std::abs(static_cast<std::int32_t>(*c.warehouse_x) - x),
+                                                     std::abs(static_cast<std::int32_t>(*c.warehouse_y) - y)) <
+                                                WorldIsland::kGiantSpacing / 2));
+            });
         };
         // Who has cities and troops on the islands of a, in one pass over the cities and one over
         // the soldiers instead of one per city of a (TB-8).
@@ -634,7 +655,9 @@ std::int32_t Diplomacy::mood(const World& world, PlayerId a, PlayerId b, std::ui
             }
             for (const Soldier& s : world.soldiers()) {
                 if (s.island < islands.size() && islands[s.island] != 0) {
-                    islands[s.island] |= s.owner == b ? kBTroops : 0;
+                    if (s.owner == b && threatens(s)) {
+                        islands[s.island] |= kBTroops;
+                    }
                     islands[s.island] |= s.owner == a ? kATroops : 0;
                 }
             }

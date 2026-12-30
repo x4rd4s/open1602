@@ -67,6 +67,12 @@ struct WorldIsland {
     IslandMap map;
     std::uint32_t x = 0;  ///< position of the island's tile (0,0) on the world map
     std::uint32_t y = 0;
+    /// Open1602: an island of so many tiles is a giant, where several players live without being in
+    /// each other's way: more than twice the original's largest islands (100 x 90).
+    static constexpr std::uint32_t kGiantTiles = 20'000;
+    /// Kontors on a giant island this many tiles apart (the greater of dx and dy) are no neighbours.
+    static constexpr std::int32_t kGiantSpacing = 150;
+    [[nodiscard]] bool giant() const noexcept { return map.width() * map.height() >= kGiantTiles; }
     /// At least kDeerSpots slots; the census adds more on a large island and never takes any away.
     std::vector<DeerSpot> deer_spots = std::vector<DeerSpot>(kDeerSpots);
     std::uint8_t deer_phase = 0;  ///< island epochs (30 s) since the last deer census, 0..3

@@ -1887,6 +1887,35 @@ TEST_CASE("ai: the original's computer without money founds its city all the sam
     CHECK(!founds(false));
 }
 
+TEST_CASE("ai: a computer founds beside a small city on a giant island, well away from it (Open1602)") {
+    // One island, a human's only city at its northern end, the computer's ship beside that. On 80 x 200
+    // tiles the computer leaves the island to the human, on 80 x 330 (a giant) it settles its south.
+    for (const std::int32_t height : {200, 330}) {
+        Game g;
+        const std::vector<sim::Player> players = g.world.players();
+        g.world = sim::World{120, 350};
+        g.world.set_players(players);
+        const auto island = g.add_coast_island(10, 10, 80, height);
+        REQUIRE(g.world.islands()[island].giant() == (height == 330));
+        sim::City c;
+        c.island = island;
+        c.owner = kHuman;
+        c.inhabitants = {100};
+        c.warehouse_x = 74;
+        c.warehouse_y = 30;
+        g.world.add_city(c);
+        g.add_ship(kComputer, 100, 40);
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        CHECK(run_until(s, 900'000, [&] { return g.cities_of(kComputer) != 0; }) == (height == 330));
+        for (const sim::City& own : g.world.cities()) {
+            if (own.owner == kComputer) {
+                REQUIRE(own.warehouse_y);
+                CHECK(*own.warehouse_y >= 30 + sim::WorldIsland::kGiantSpacing);
+            }
+        }
+    }
+}
+
 TEST_CASE("ai: a city founded next to a young colony is remembered against the founder") {
     struct Case {
         sim::PlayerId founder = kHuman;
