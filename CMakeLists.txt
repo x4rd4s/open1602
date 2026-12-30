@@ -25,7 +25,7 @@ if(NOT _o1602_multi_config AND NOT CMAKE_BUILD_TYPE AND NOT DEFINED ENV{CMAKE_BU
 endif()
 
 project(Open1602
-    VERSION 0.9.8
+    VERSION 0.9.9
     DESCRIPTION "Open-source engine reimplementation for Anno 1602"
     HOMEPAGE_URL "https://github.com/x4rd4s/open1602"
     LANGUAGES CXX)
