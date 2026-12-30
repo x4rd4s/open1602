@@ -253,6 +253,9 @@ public:
             sw.op = sim::ProductionSwitch::Op::Enable;
             sw.on = !off;
             out.emplace_back(sw);
+            if (c.shift) {
+                switch_others(sw, c, out);
+            }
         } else if (id == m_ids.pickup) {
             const bool banned = m_pickup.next(switch_key(s), p->no_pickup(), c.now_ms);
             m_pickup.clicked(switch_key(s), banned, c.now_ms);
@@ -277,7 +280,8 @@ public:
             return help_line(c, kHelpCityName);
         }
         if (id == m_ids.stop) {
-            return help_line(c, kHelpStop + (p->enabled ? 0 : 1));
+            std::string text = help_line(c, kHelpStop + (p->enabled ? 0 : 1));
+            return spectating(c) ? text : ui::tr("production.stop_all", {text});
         }
         if (id == m_ids.pickup) {
             return help_line(c, kHelpPickup + (p->no_pickup() ? 1 : 0));
@@ -309,6 +313,25 @@ public:
 private:
     /// How often the fields left to plant are counted while the window stays open.
     static constexpr std::uint64_t kCountMs = 500;
+
+    /// Open1602: `clicked` for the player's other buildings of its type on the island too. Those that
+    /// seem to be in that state already get it as well: an earlier click may still be on its way.
+    static void switch_others(const sim::ProductionSwitch& clicked, const PanelContext& c,
+                              std::vector<sim::Command>& out) {
+        const sim::IslandMap& map = c.world().islands()[clicked.island].map;
+        const assets::BuildingType* type = map.sub_tile(c.buildings, clicked.x, clicked.y).building;
+        for (const sim::Production& p : c.world().productions()) {
+            if (!p.used || p.island != clicked.island || (p.x == clicked.x && p.y == clicked.y) ||
+                !map.contains(p.x, p.y) || map.top(p.x, p.y).owner != clicked.player ||
+                map.sub_tile(c.buildings, p.x, p.y).building != type) {
+                continue;
+            }
+            sim::ProductionSwitch other = clicked;
+            other.x = p.x;
+            other.y = p.y;
+            out.emplace_back(other);
+        }
+    }
 
     void refresh_plant(const Selection& s, const PanelContext& c) {
         if (m_panel.layout().find(kPlant) == nullptr) {

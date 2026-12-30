@@ -370,9 +370,12 @@ void MapViewer::apply_menu() {
                 continue;
         }
         if (!started) {
-            // In the start dialog, where "Start" was clicked; error_text() also writes the log.
-            const std::string why = ui::error_text(started.error(), "menu");
-            menu->show_start_error(ui::tr("menu.start_failed", {why}));
+            // In the start dialog, where "Start" was clicked, else (the lists of games and missions)
+            // in a window over the menu; error_text() also writes the log.
+            const std::string why = ui::tr("menu.start_failed", {ui::error_text(started.error(), "menu")});
+            if (!menu->show_start_error(why)) {
+                m_hud->ask_choice(why, {Hud::ChoiceOption{ui::tr("display.close"), std::nullopt}});
+            }
             continue;
         }
         if (!e.name.empty() && e.name != m_app_settings.player_name) {

@@ -403,6 +403,64 @@ TEST_CASE("selection panels: the production window's buttons stop the workshop a
     CHECK(p->help(kCostValue, bakery_at(2), c) == std::nullopt);
 }
 
+TEST_CASE("selection panels: Shift on the stop button switches all own workshops of the type on the island") {
+    Game g("o1602-test-selection-prod-shift");
+    Town t;
+    const auto add = [&](std::uint16_t island, std::uint16_t x, std::uint16_t y, bool enabled) {
+        sim::Production p;
+        p.island = island;
+        p.x = x;
+        p.y = y;
+        p.enabled = enabled;
+        t.world.set_production(p);
+    };
+    // Beside the bakeries at (2, 2) and, another player's, (6, 2): one more own that already
+    // rests, an own chapel and an own bakery on a second island.
+    REQUIRE(t.world.island(0).map.place(*t.buildings.by_id(kBakery), 0, 0, 0, 0, kLocal).ok());
+    sim::IslandMap map(4, 4);
+    REQUIRE(map.place(*t.buildings.by_id(kBakery), 0, 0, 0, 0, kLocal).ok());
+    sim::WorldIsland second{assets::IslandHeader{}, std::move(map), 24, 24};
+    second.header.width = 4;
+    second.header.height = 4;
+    REQUIRE(t.world.add_island(std::move(second)).ok());
+    add(0, 0, 0, false);
+    add(0, 9, 2, true);
+    add(1, 0, 0, true);
+    sim::Simulation simulation(t.world, t.buildings, t.figures);
+    SelectionPanels panels(*g.dir);
+    PanelContext c{simulation, t.buildings, t.figures, &g.texts, kLocal};
+    c.shift = true;
+    SelectionPanel* p = panels.panel_for(bakery_at(2), c);
+    REQUIRE(p != nullptr);
+    const auto enabled = [&](std::uint16_t island, std::uint16_t x, std::uint16_t y) {
+        const sim::Production* at = simulation.world().production(island, x, y);
+        REQUIRE(at != nullptr);
+        return at->enabled;
+    };
+    // The clicked one gives the direction: the first click stops all, the second, made before the
+    // first was carried out, starts all, also the one that rested before.
+    std::vector<sim::Command> stop;
+    p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, kStop}, bakery_at(2), c, stop);
+    std::vector<sim::Command> start;
+    p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, kStop}, bakery_at(2), c, start);
+    CHECK(stop.size() == 2);
+    CHECK(start.size() == 2);
+    for (const bool on : {false, true}) {
+        for (const sim::Command& command : on ? start : stop) {
+            simulation.execute(command);
+        }
+        CHECK(enabled(0, 2, 2) == on);
+        CHECK(enabled(0, 0, 0) == on);
+        CHECK(enabled(0, 6, 2));
+        CHECK(enabled(0, 9, 2));
+        CHECK(enabled(1, 0, 0));
+    }
+    // The carts' button stays the clicked building's alone.
+    std::vector<sim::Command> pickup;
+    p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, kPickup}, bakery_at(2), c, pickup);
+    CHECK(pickup.size() == 1);
+}
+
 namespace {
 
 constexpr std::int32_t kListHeading = 61002;

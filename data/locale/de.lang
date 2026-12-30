@@ -34,7 +34,7 @@ notice.save_failed = Speichern fehlgeschlagen: {1}
 notice.load_failed = Laden fehlgeschlagen: {1}
 # {1}: how many problems
 notice.load_problems = Mit {1} Problem(en) geladen: Teile des Spiels ließen sich nicht verwenden. Einzelheiten stehen im Protokoll.
-notice.packages = Dieses Spiel nutzt Mods, die hier fehlen oder anders sind: {1}. Einzelheiten stehen im Protokoll.
+notice.packages = Mods dieses Spiels fehlen oder sind anders: {1}
 notice.packages_reloaded = Die Dateien der Mods wurden neu gelesen. Ihre Probleme stehen im Protokoll.
 notice.reload_multiplayer = In einem Spiel mit anderen Menschen können die Mods nicht neu gelesen werden.
 notice.screenshot_failed = Bildschirmfoto fehlgeschlagen: {1}
@@ -183,6 +183,7 @@ keys.click = Klick
 keys.click.castle_all = Burg, Aussenden-Pfeil: alle fertigen Einheiten
 keys.click.soldiers = Soldat im Laderaum: alle Soldaten an Bord ausladen
 keys.click.trade_cart = Stadtfenster, Händlerknopf: ein weiterer fahrender Händler (einer je Kontor und Markt)
+keys.click.stop_all = Betriebsfenster, Schlafsymbol: alle eigenen Betriebe dieser Art auf der Insel stilllegen oder wieder aktivieren
 keys.click.cannons = Kanonen im Laderaum: so viele montieren wie Platz haben
 keys.click.cannons_unmount = Montierte Kanonen eines Schiffs: so viele abrüsten wie im Laderaum Platz haben
 keys.click.right = Rechtsklick
@@ -514,6 +515,8 @@ farm.tiles = {1} Felder
 farm.no_room = kein Platz mehr frei
 farm.no_trees = nichts mehr abzureißen
 farm.no_gold = nicht genug Gold
+# The button that stops a workshop, farm or mine or starts it again ({1}: its help line from the game's texts)
+production.stop_all = {1} (Umschalt+Klick: alle dieser Art auf der Insel)
 # The mounted cannons of an own ship ({1}: the game's text, as "2 Cannons")
 ship.cannons_mounted = {1} (Umschalt+Klick: alle in den Laderaum abrüsten)
 # The button that takes a mounted cannon off ({1}: its help line from the game's texts)
@@ -734,6 +737,7 @@ build.refusal.market_reach = muss ganz im Einzugsbereich deiner Marktplätze lie
 error.io = die Datei ließ sich nicht lesen oder schreiben
 error.not_found = die Datei gibt es nicht
 error.damaged = die Datei ist beschädigt oder kein Spielstand
+error.mods = Mods fehlen, sind aus oder anders: {1}
 error.limit = mehr, als das Spiel fasst: {1}
 error.unsupported = die Datei braucht ein neueres Open1602 oder andere Spieldaten
 error.script = ein Skript eines Mods ist fehlgeschlagen: {1}

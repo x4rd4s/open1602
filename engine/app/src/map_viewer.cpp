@@ -112,16 +112,14 @@ annokit::core::Result<std::unique_ptr<MapViewer>> MapViewer::create(const assets
         }
         if (sim::is_open1602_save(*bytes)) {
             world = sim::read_game(*bytes, mods->buildings, &warnings, &mods->figures);
-            if (world) {
-                if (const std::string problem = own_content_problem(*world, mods->rules); !problem.empty()) {
-                    return annokit::core::make_error(annokit::core::ErrorCode::NotFound, "savegame: " + problem);
-                }
+            const std::string problem = world ? own_content_problem(*world, mods->rules) : std::string();
+            if (!world || !problem.empty()) {
+                return load_error(
+                    world ? annokit::core::make_error(annokit::core::ErrorCode::NotFound, problem) : world.error(),
+                    world ? world->packages() : sim::saved_packages(*bytes), mods->packages);
             }
-            if (world) {
-                // A scenario that makes its islands or crops when the game starts (ADR 0013).
-                world =
-                    sim::start_scenario(std::move(world).value(), game, mods->buildings, options.world, &world_notes);
-            }
+            // A scenario that makes its islands or crops when the game starts (ADR 0013).
+            world = sim::start_scenario(std::move(world).value(), game, mods->buildings, options.world, &world_notes);
         } else {
             auto file = assets::ChunkFile::from_bytes(std::move(bytes).value());
             if (!file) {

@@ -118,6 +118,8 @@ TEST_CASE("key help: the clicks with Shift in windows join the units, also witho
     REQUIRE(none[2].sections.size() == 1);  // the paved road dragged with Shift
     CHECK(none[2].sections[0].lines[0].keys == "Shift+drag");
     CHECK(none[3].sections[0].heading == "Ships and units selected");
+    REQUIRE(none[1].sections.size() == 1);  // a workshop's stop button with Shift
+    CHECK(none[1].sections[0].lines[0].keys == "Shift+click");
     // A building clicked twice and the right button held (the quick build menu) join the map.
     REQUIRE(none[0].sections.size() == 1);
     REQUIRE(none[0].sections[0].lines.size() == 2);

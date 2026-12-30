@@ -678,11 +678,10 @@ annokit::core::Result<MapViewer::LoadedGame> MapViewer::read_saved(std::span<con
         mods = std::move(of_game).value();
         read();
     }
-    if (!world) {
-        return world.error();
-    }
-    if (!problem.empty()) {
-        return annokit::core::make_error(annokit::core::ErrorCode::NotFound, "savegame: " + problem);
+    if (!world || !problem.empty()) {
+        return load_error(
+            world ? annokit::core::make_error(annokit::core::ErrorCode::NotFound, problem) : world.error(), named,
+            assets::content_of(known_packages()));
     }
     return LoadedGame{std::move(world).value(), std::move(mods)};
 }

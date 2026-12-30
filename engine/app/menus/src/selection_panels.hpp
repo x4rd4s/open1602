@@ -72,7 +72,8 @@ struct PanelContext {
     bool goods_trend = false;
     /// Ctrl is held (the unit windows' filters then remove a kind instead of keeping it).
     bool ctrl = false;
-    /// Shift is held (a click on the cannons in a ship's hold mounts as many as fit).
+    /// Shift is held (a click on the cannons in a ship's hold mounts as many as fit, one on a
+    /// workshop's stop button switches all of its type on the island).
     bool shift = false;
     /// The unit families of the packages, which a castle trains beside the original's.
     std::span<const assets::OwnUnit> own_units{};

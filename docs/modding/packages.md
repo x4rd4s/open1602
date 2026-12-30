@@ -146,7 +146,8 @@ not the `mods` folder, decides:
   log; the game still loads, since its factions and balance are saved with it. A savegame of a
   version before the manifest names no packages and uses all installed ones. Its own buildings and
   figures come from the installed packages where these give them the same numbers, else from exactly
-  the packages it names ([own-buildings.md](own-buildings.md#ids-and-savegames)).
+  the packages it names ([own-buildings.md](own-buildings.md#ids-and-savegames)). Where they
+  are missing, turned off or without those buildings, the game does not load, and the message names them.
 - **Multiplayer:** a computer joins only with every package of the game, with the same files. The
   host refuses one that lacks a package or has another version of it, and names the packages in
   its message. Every computer plays with exactly the game's packages in the game's order, also one

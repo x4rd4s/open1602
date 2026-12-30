@@ -45,7 +45,7 @@ notice.save_failed = Saving failed: {1}
 notice.load_failed = Loading failed: {1}
 # {1}: how many problems
 notice.load_problems = Loaded with {1} problem(s): parts of the game could not be used. The log has the details.
-notice.packages = This game uses mods that are missing here or differ: {1}. The log has the details.
+notice.packages = Mods of this game are missing or differ: {1}
 # Ctrl+Shift+R (keys.action.reload_packages)
 notice.packages_reloaded = The mods' files were read again. The log names their problems.
 notice.reload_multiplayer = In a game with other people the mods cannot be read again.
@@ -203,6 +203,7 @@ keys.click.cannons = Cannons in a ship's hold: mount as many as fit
 keys.click.cannons_unmount = Mounted cannons of a ship: unmount as many as the hold has room for
 keys.click.soldiers = Soldier in a ship's hold: land all soldiers aboard
 keys.click.trade_cart = City window, trade cart button: another trade cart (one per Kontor and market)
+keys.click.stop_all = Production window, button that stops work: all your buildings of its type on the island stop or start again
 keys.click.right = right click
 keys.click.append = Append the order, attacks too: carried out after those before it
 keys.click.twice = double click
@@ -539,6 +540,8 @@ farm.tiles = {1} tiles
 farm.no_room = no room left
 farm.no_trees = nothing left to clear
 farm.no_gold = not enough gold
+# The button that stops a workshop, farm or mine or starts it again ({1}: its help line from the game's texts)
+production.stop_all = {1} (Shift+click: all of this type on the island)
 # The mounted cannons of an own ship ({1}: the game's text, as "2 Cannons")
 ship.cannons_mounted = {1} (Shift+click: unmount all into the hold)
 # The button that takes a mounted cannon off ({1}: its help line from the game's texts)
@@ -764,6 +767,7 @@ build.refusal.market_reach = must lie wholly within your markets' reach
 error.io = the file could not be read or written
 error.not_found = the file does not exist
 error.damaged = the file is damaged or no savegame
+error.mods = mods are missing, off or different: {1}
 error.limit = more than the game holds: {1}
 error.unsupported = the file needs a newer Open1602 or other game data
 error.script = a mod script failed: {1}

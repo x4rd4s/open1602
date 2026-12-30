@@ -108,6 +108,8 @@ constexpr std::array<const char*, 5> kShiftClicks = {"keys.click.castle_all", "k
                                                      "keys.click.trade_cart"};
 /// The page and section of the paved road dragged with Shift: building.
 constexpr KeyHelpPlace kPavePlace{2, 0};
+/// The page and section of a workshop's stop button clicked with Shift: the windows.
+constexpr KeyHelpPlace kStopPlace{1, 0};
 /// The page and section of a building clicked twice: the map.
 constexpr KeyHelpPlace kTwicePlace{0, 0};
 
@@ -302,6 +304,7 @@ void add_click_lines(std::array<KeyHelpPage, kKeyHelpPages>& pages, bool origina
     units.lines.push_back(
         KeyHelpLine{ui::tr("keys.modifier.shift") + ui::tr(original_mouse ? "keys.click" : "keys.click.right"),
                     ui::tr("keys.click.append")});
+    section_at(pages, kStopPlace).lines.push_back(KeyHelpLine{keys, ui::tr("keys.click.stop_all")});
     section_at(pages, kPavePlace)
         .lines.push_back(KeyHelpLine{ui::tr("keys.modifier.shift") + ui::tr("keys.drag"), ui::tr("keys.drag.pave")});
     section_at(pages, kTwicePlace)
