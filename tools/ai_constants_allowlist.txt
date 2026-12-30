@@ -211,3 +211,5 @@ kTakeoverTries | engine/sim/src/ai/ai_ground_war.cpp | derived from: measured on
 0x2A | engine/sim/src/ai/ai_state.hpp | derived from: kSlotStorehouse = 0x2A, the one slot number of a city record the original leaves unused
 kAround | engine/sim/src/ai/ai_sites.cpp | derived from: 2 * kJoinPath + 1, the tiles around a building from which a road of kJoinPath tiles can meet another way of kJoinPath tiles to a tile beside it; the answer is the same as with the whole island
 2 | engine/sim/src/ai/ai_sites.cpp | derived from: kAround, twice kJoinPath
+kFootLimit | engine/sim/src/ai/ai_tables.hpp | derived from: field_land's score (4 for each open tile, 8 less for each tile of the way), spent at half the tiles within kOpenLandRange
+3 | engine/sim/src/ai/ai_sites.cpp | derived from: the four directions of kStep (& 3, + 3 a turn the other way), and the half tiles of a diagonal step in foot_map as tile_distance counts it

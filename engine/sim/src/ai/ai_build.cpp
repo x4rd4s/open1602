@@ -723,8 +723,14 @@ void Engine::task_workshop(AiPlayer& p) {
         return;
     }
     log_no_site(p, b->id);
-    if (slot_fail(p, s.slot) == 0 && task != kStonemason) {
+    if (task == kStonemason || task == kHunter) {
+        if (slot_fail(p, s.slot) == 0 && task == kHunter) {
+            push(p, kRoads, true);
+        }
+    } else if (slot_fail(p, s.slot) == 0) {
         push(p, kRoads, true);
+    } else {
+        leave_basin(p);
     }
 }
 
@@ -783,6 +789,8 @@ void Engine::task_houses(AiPlayer& p) {
     log_no_site(p, s.building);
     if (slot_fail(p, kSlotHouses) == 0) {
         push(p, kRoads, true);
+    } else {
+        leave_basin(p);
     }
 }
 
