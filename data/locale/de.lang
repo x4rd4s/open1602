@@ -183,6 +183,7 @@ keys.click = Klick
 keys.click.castle_all = Burg, Aussenden-Pfeil: alle fertigen Einheiten
 keys.click.soldiers = Soldat im Laderaum: alle Soldaten an Bord ausladen
 keys.click.trade_cart = Stadtfenster, Händlerknopf: ein weiterer fahrender Händler (einer je Kontor und Markt)
+keys.click.stop_all = Betriebsfenster, Schlafsymbol: alle eigenen Betriebe dieser Art auf der Insel stilllegen oder wieder aktivieren
 keys.click.cannons = Kanonen im Laderaum: so viele montieren wie Platz haben
 keys.click.cannons_unmount = Montierte Kanonen eines Schiffs: so viele abrüsten wie im Laderaum Platz haben
 keys.click.right = Rechtsklick
@@ -514,6 +515,8 @@ farm.tiles = {1} Felder
 farm.no_room = kein Platz mehr frei
 farm.no_trees = nichts mehr abzureißen
 farm.no_gold = nicht genug Gold
+# The button that stops a workshop, farm or mine or starts it again ({1}: its help line from the game's texts)
+production.stop_all = {1} (Umschalt+Klick: alle dieser Art auf der Insel)
 # The mounted cannons of an own ship ({1}: the game's text, as "2 Cannons")
 ship.cannons_mounted = {1} (Umschalt+Klick: alle in den Laderaum abrüsten)
 # The button that takes a mounted cannon off ({1}: its help line from the game's texts)
