@@ -54,8 +54,8 @@ TEST_CASE("weather: drops fill the screen by the shower's strength and stay on i
     for (const render::ScreenDrop& d : drops) {
         CHECK(d.x >= -10.0F);
         CHECK(d.x <= 1610.0F);
-        CHECK(d.y >= -20.0F);
-        CHECK(d.y <= 920.0F);
+        CHECK(d.y >= -80.0F);
+        CHECK(d.y <= 900.0F);
         CHECK(d.dy > 0.0F);  // falling down
         CHECK(d.alpha > 0.0F);
         CHECK(d.alpha <= 1.0F);
@@ -67,7 +67,9 @@ TEST_CASE("weather: drops fill the screen by the shower's strength and stay on i
     render::falling_drops(1.0F, false, 1234, screen(800, 450), drops);
     CHECK(drops.size() * 4 <= hard + 3);  // and on a quarter of the screen
     std::vector<render::ScreenDrop> later;
-    render::falling_drops(1.0F, false, 1300, screen(800, 450), later);
+    render::DropView fallen = screen(800, 450);
+    fallen.fallen = 0.07F;
+    render::falling_drops(1.0F, false, 1300, fallen, later);
     CHECK(later.size() == drops.size());
     CHECK(later[0].y != drops[0].y);  // they fall
     render::falling_drops(1.0F, false, 1234, screen(800, 450), later);
@@ -84,7 +86,7 @@ TEST_CASE("weather: drops fall in layers, the near ones larger and moving more w
     CHECK(drops[1].alpha < drops[2].alpha);
     // Scrolling the map by 10 pixels moves every drop with it, the near ones farther.
     render::DropView moved = screen(1600, 900);
-    moved.anchor_x = 10.0F;
+    moved.scroll_x = 10.0F;
     std::vector<render::ScreenDrop> after;
     render::falling_drops(1.0F, false, 0, moved, after);
     REQUIRE(after.size() == drops.size());
@@ -92,6 +94,41 @@ TEST_CASE("weather: drops fall in layers, the near ones larger and moving more w
     CHECK(std::fabs(shift(0) - 10.0F) < 0.01F);
     CHECK(shift(2) > shift(0));
     CHECK(after[0].y == drops[0].y);
+}
+
+TEST_CASE("weather: zooming leaves the drops where they are, scrolling moves them") {
+    render::DropMotion motion;
+    motion.advance(-5000.0, -3000.0, 1.0, 1.0F, 16);
+    CHECK(motion.scroll_x == 0.0);  // the first frame only finds the map
+    motion.advance(-4990.0, -3005.0, 1.0, 1.0F, 16);
+    CHECK(motion.scroll_x == 10.0);
+    CHECK(motion.scroll_y == -5.0);
+    motion.fallen = 1800.0;  // long into a game
+    const auto flakes = [&](float scale) {
+        render::DropView view = screen(1600, 900);
+        view.scroll_x = static_cast<float>(motion.scroll_x);
+        view.scroll_y = static_cast<float>(motion.scroll_y);
+        view.fallen = static_cast<float>(motion.fallen);
+        view.scale = scale;
+        std::vector<render::ScreenDrop> out;
+        render::falling_drops(1.0F, true, 0, view, out);
+        return out;
+    };
+    const std::vector<render::ScreenDrop> before = flakes(1.0F);
+    const float zoomed = render::drop_scale(1.1, 1.0);
+    motion.advance(-5600.0, -3400.0, 1.1, zoomed, 16);  // the map's corner leaps away
+    const std::vector<render::ScreenDrop> after = flakes(zoomed);
+    REQUIRE(after.size() > 500);
+    REQUIRE(after.size() <= before.size());
+    std::size_t leapt = 0;
+    for (std::size_t i = 0; i < after.size(); ++i) {
+        const float dx = std::fabs(after[i].x - before[i].x);
+        const float dy = std::fabs(after[i].y - before[i].y);
+        leapt += (dx > 3.0F && dx < 1590.0F) || (dy > 3.0F && dy < 970.0F) ? 1U : 0U;  // or came in anew
+    }
+    CHECK(leapt == 0);
+    motion.advance(-5590.0, -3400.0, 1.1, zoomed, 0);
+    CHECK(motion.scroll_x == 20.0);  // scrolling goes on at the new zoom
 }
 
 TEST_CASE("weather: drops grow with the map's zoom, but less") {

@@ -47,14 +47,31 @@ struct ScreenDrop {
     float alpha = 1.0F;
 };
 
-/// Where the drops fall: the screen, the screen point of a fixed map point (so the drops move
-/// with the map when it scrolls), and how large the drops are drawn (drop_scale).
+/// Where the drops fall: the screen, how far the map has scrolled and how long the drops have
+/// fallen (DropMotion), and how large the drops are drawn (drop_scale).
 struct DropView {
     std::int32_t width = 0;
     std::int32_t height = 0;
-    float anchor_x = 0.0F;
-    float anchor_y = 0.0F;
+    float scroll_x = 0.0F;
+    float scroll_y = 0.0F;
+    float fallen = 0.0F;
     float scale = 1.0F;
+};
+
+/// How far the drops have moved, added up frame by frame: a zoom changes only how fast they fall
+/// from then on, never where they are.
+struct DropMotion {
+    double scroll_x = 0.0;  ///< screen pixels the map has scrolled; zooming is no scrolling
+    double scroll_y = 0.0;
+    double fallen = 0.0;  ///< seconds, each times the drop_scale of its frame
+
+    /// The next frame, `delta_ms` later: a fixed map point is now at (`map_x`, `map_y`) on the screen.
+    void advance(double map_x, double map_y, double magnification, float scale, std::uint64_t delta_ms) noexcept;
+
+private:
+    double m_map_x = 0.0;
+    double m_map_y = 0.0;
+    double m_magnification = 0.0;  ///< of the last frame; 0 before the first
 };
 
 /// How large the drops are drawn at `magnification` (screen pixels per sprite pixel) when the game
@@ -62,10 +79,11 @@ struct DropView {
 /// large makes them 1.3 times as large.
 [[nodiscard]] float drop_scale(double magnification, double start) noexcept;
 
-/// The drops (or flakes, `snow`) of a shower of `strength` (precipitation) over `view` at `ms` of
-/// the weather's own clock (it runs with the real time, but stops while the game is paused),
-/// replacing `out`; a `strength` above 1 (up to 2) is a storm, denser. They fall in three layers, the nearer ones
-/// larger, faster and moving more with the map (parallax). Their number grows with the screen's area and the strength.
+/// The drops (or flakes, `snow`) of a shower of `strength` (precipitation) over `view`; the flakes
+/// sway by `ms` of the weather's own clock (it runs with the real time, but stops while the game is
+/// paused). Replaces `out`; a `strength` above 1 (up to 2) is a storm, denser. They fall in three layers, the nearer
+/// ones larger, faster and moving more with the map (parallax). Their number grows with the screen's area and the
+/// strength.
 void falling_drops(float strength, bool snow, std::uint64_t ms, const DropView& view, std::vector<ScreenDrop>& out);
 
 /// `current` moved towards `target` by at most `rate` per second over `delta_ms`: the weather

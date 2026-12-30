@@ -255,13 +255,15 @@ void MapViewer::draw_weather() {
         view.width = std::min(view.width, m_hud->game_view().w);
         view.height = std::min(view.height, m_hud->game_view().h);
     }
-    // The drops keep their place over the map: they move with the screen point of the map's corner.
+    // The drops scroll with the map, by the screen point of its corner.
     double ax = 0.0;
     double ay = 0.0;
     m_camera.world_to_screen(0.0, 0.0, ax, ay);
-    view.anchor_x = static_cast<float>(ax);
-    view.anchor_y = static_cast<float>(ay);
     view.scale = render::drop_scale(m_camera.magnification(), static_cast<double>(m_display_pixel_scale));
+    m_drop_motion.advance(ax, ay, m_camera.magnification(), view.scale, step);
+    view.scroll_x = static_cast<float>(m_drop_motion.scroll_x);
+    view.scroll_y = static_cast<float>(m_drop_motion.scroll_y);
+    view.fallen = static_cast<float>(m_drop_motion.fallen);
     render::falling_drops(m_rain_shown * (1.0F + 0.7F * m_storm_shown), false, m_weather_ms, view, m_drops);
     render::falling_drops(m_snow_shown, true, m_weather_ms, view, m_flakes);
     m_weather->draw(m_rain_shown, m_drops, m_snow_shown, m_flakes, m_storm_shown);

@@ -30,6 +30,10 @@ constexpr std::uint64_t kStrikeSlotMs = 6000;  ///< at most one strike in each s
 constexpr float kStrikeChance = 0.5F;
 constexpr std::int32_t kAreaPerDrop = 1800;   ///< screen pixels per rain drop in the hardest shower
 constexpr std::int32_t kAreaPerFlake = 1000;  ///< the same for snow flakes
+/// Screen pixels above the screen where drops come in, more than the longest streak. The same at
+/// every zoom: the drops wrap around by it, so they would jump if it changed.
+constexpr float kDropMargin = 80.0F;
+constexpr double kFallWrap = 3600.0;  ///< the fall starts again before floats grow coarse
 
 /// The strength of spell `spell`, 0 (dry) or a shower's, 0.4 .. 1.
 float spell_strength(std::uint64_t spell) noexcept {
@@ -108,6 +112,19 @@ float drop_scale(double magnification, double start) noexcept {
     return static_cast<float>(std::clamp(start * zoom, 0.5, 4.0 * start));
 }
 
+void DropMotion::advance(double map_x, double map_y, double magnification, float scale,
+                         std::uint64_t delta_ms) noexcept {
+    // Exact: the magnification stays the very same number while the map only scrolls.
+    if (magnification == m_magnification) {
+        scroll_x += map_x - m_map_x;
+        scroll_y += map_y - m_map_y;
+    }
+    m_map_x = map_x;
+    m_map_y = map_y;
+    m_magnification = magnification;
+    fallen = std::fmod(fallen + static_cast<double>(scale) * static_cast<double>(delta_ms) / 1000.0, kFallWrap);
+}
+
 void falling_drops(float strength, bool snow, std::uint64_t ms, const DropView& view, std::vector<ScreenDrop>& out) {
     out.clear();
     if (strength <= 0.0F || view.width <= 0 || view.height <= 0 || !(view.scale > 0.0F)) {
@@ -132,21 +149,22 @@ void falling_drops(float strength, bool snow, std::uint64_t ms, const DropView& 
     for (std::size_t i = 0; i < count; ++i) {
         const auto seed = static_cast<std::uint32_t>(i);
         const std::size_t layer = i % 3;
-        const float depth = kDepth[layer] * view.scale;
+        const float depth = kDepth[layer];
         // Each drop falls at its own speed from its own place, slanted by the wind, and comes in
         // again at the top when it has left the screen.
         const float speed =
             depth * (snow ? 40.0F + 40.0F * unit(seed ^ 0x1234U) : 700.0F + 400.0F * unit(seed ^ 0x1234U));
         const float wind = snow ? 15.0F * depth : 0.18F * speed;
-        const float span = h + 40.0F * view.scale;
+        const float span = h + kDropMargin;
         const float y =
-            wrap(unit(seed) * span + speed * t + kParallax[layer] * view.anchor_y, span) - 20.0F * view.scale;
-        float x = wrap(unit(seed ^ 0xabcdU) * w + wind * t + kParallax[layer] * view.anchor_x, w);
+            wrap(unit(seed) * span + speed * view.fallen + kParallax[layer] * view.scroll_y, span) - kDropMargin;
+        float x = wrap(unit(seed ^ 0xabcdU) * w + wind * view.fallen + kParallax[layer] * view.scroll_x, w);
         if (snow) {
-            x += 6.0F * depth * std::sin(t * 1.5F + 6.2832F * unit(seed ^ 0x55aaU));  // flakes drift to and fro
+            x += 6.0F * depth * view.scale *
+                 std::sin(t * 1.5F + 6.2832F * unit(seed ^ 0x55aaU));  // flakes drift to and fro
         }
         const float length =
-            depth * (snow ? (unit(seed ^ 0x77U) < 0.3F ? 2.0F : 3.0F) : 10.0F + 8.0F * unit(seed ^ 0x77U));
+            depth * view.scale * (snow ? (unit(seed ^ 0x77U) < 0.3F ? 2.0F : 3.0F) : 10.0F + 8.0F * unit(seed ^ 0x77U));
         out.push_back(ScreenDrop{x, y, snow ? length : length * wind / speed, length, kAlpha[layer]});
     }
 }
