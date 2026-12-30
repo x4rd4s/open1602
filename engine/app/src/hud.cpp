@@ -2243,6 +2243,11 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
             if (r.command) {
                 editor_command(*r.command);
             }
+            if (r.season) {
+                EditorRequest season{EditorRequest::Kind::Season};
+                season.index = static_cast<std::size_t>(*r.season);
+                m_editor_requests.push_back(std::move(season));
+            }
             if (taken) {
                 return std::nullopt;
             }

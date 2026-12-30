@@ -177,6 +177,36 @@ TEST_CASE("editor chrome: the tool bar chooses tools and names them with their k
     }
 }
 
+TEST_CASE("editor chrome: the buttons beside the minimap choose the season the map is shown in") {
+    ui::set_language("en");
+    EditorChrome chrome;
+    chrome.set_screen(1024, 768, 1.0);
+    const EditorModel m;
+    EditorChromeModel c;
+    CHECK(c.season == render::Season::Summer);
+    c.season = render::Season::Autumn;
+    chrome.layout(m, c, std::nullopt);
+    std::array<ui::Rect, 4> seasons{};
+    for (const ui::Form::Widget& w : chrome.form().widgets()) {
+        if (w.kind == ui::Form::Widget::Kind::Button && w.id >= 90 && w.id < 94) {
+            seasons[static_cast<std::size_t>(w.id - 90)] = w.rect;
+            CHECK(w.on == (w.id == 92));
+            CHECK(w.rect.x >= 1024 - EditorChrome::kColumn);
+            CHECK(w.rect.x + w.rect.w <= 1024);
+        }
+    }
+    const std::int32_t x = seasons[3].x + seasons[3].w / 2;
+    const std::int32_t y = seasons[3].y + seasons[3].h / 2;
+    bool taken = false;
+    (void)chrome.mouse(x, y, false, m, c, std::nullopt, taken);
+    CHECK(chrome.hint(c) == ui::tr("season.winter"));
+    const auto r = click_at(chrome, m, c, x, y, taken);
+    CHECK(taken);
+    CHECK(!r.tool.has_value());
+    REQUIRE(r.season.has_value());
+    CHECK(*r.season == render::Season::Winter);
+}
+
 TEST_CASE("editor chrome: the status line shows the notice and where the mouse is") {
     ui::set_language("en");
     EditorChrome chrome;

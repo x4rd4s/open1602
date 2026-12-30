@@ -14,6 +14,7 @@
 
 #include "editor_panel.hpp"
 
+#include "o1602/render/seasons.hpp"
 #include "o1602/ui/form.hpp"
 
 namespace o1602::app {
@@ -28,6 +29,7 @@ struct EditorChromeModel {
     std::string place;  ///< where the mouse is on the map (Windows-1252), empty: off the map
     /// Why the tool in hand would not place where the mouse is (Windows-1252), empty: it would.
     std::string hover;
+    render::Season season = render::Season::Summer;  ///< the season the map is shown in
 };
 
 class EditorChrome {
@@ -43,6 +45,7 @@ public:
     struct Result {
         std::optional<EditorTool> tool;
         std::optional<EditorCommand> command;
+        std::optional<render::Season> season;
     };
 
     explicit EditorChrome(ui::FormStyle style = {}) : m_form(style), m_back(style) {}
@@ -72,7 +75,7 @@ public:
     /// Escape: an open menu closes; false if none was open.
     bool close_menu() noexcept;
     [[nodiscard]] bool menu_open() const noexcept { return m_open.has_value(); }
-    /// The tool or menu entry under the mouse: its name and key, for the status line.
+    /// The tool (with its key) or season under the mouse, for the status line.
     [[nodiscard]] std::string hint(const EditorChromeModel& chrome) const;
 
     /// The tool bar's tools in their order, with the gaps between the groups after them.
@@ -108,6 +111,7 @@ private:
     const ui::Font* m_font = nullptr;                      ///< the panels' font, as drawn last
     std::array<std::int32_t, kMenus + 1> m_menu_x{};       ///< where the menu bar's entries begin, as laid out
     std::vector<std::pair<ui::Rect, EditorTool>> m_icons;  ///< the tool buttons as laid out, for their icons
+    std::array<ui::Rect, 4> m_season_buttons{};            ///< by render::Season, as laid out
 };
 
 }  // namespace o1602::app

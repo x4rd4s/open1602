@@ -1212,6 +1212,7 @@ private:
         /// opened from its folder maps): Save writes it there again. Empty: none.
         std::string package{};
         std::string package_scenario{};
+        render::Season season = render::Season::Summer;  ///< the map is shown in; not saved
     };
     std::optional<EditorSession> m_editor;
     /// The building in hand at the tile under the mouse: where a click puts it and whether it fits.

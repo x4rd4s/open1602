@@ -217,6 +217,9 @@ bool MapViewer::seasons_shown() const {
 }
 
 render::Season MapViewer::wanted_season() const {
+    if (m_editor && m_state && m_state->view_only) {
+        return m_editor->season;
+    }
     if (m_season_cheat && m_state && !m_state->view_only) {
         return *m_season_cheat;
     }

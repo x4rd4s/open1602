@@ -331,6 +331,9 @@ void MapViewer::editor_request(const EditorRequest& request, bool confirmed) {
                     break;
             }
             break;
+        case Kind::Season:
+            m_editor->season = static_cast<render::Season>(request.index);
+            break;
         case Kind::Check:
             m_editor->check = editor_check();
             break;
@@ -997,6 +1000,9 @@ void MapViewer::editor_sound_request(const EditorRequest& request) {
 
 EditorChromeModel MapViewer::editor_chrome() const {
     EditorChromeModel c;
+    if (m_editor) {
+        c.season = m_editor->season;
+    }
     if (m_input) {
         const auto first = static_cast<int>(ui::KeyAction::EditorToolSelect);
         for (std::size_t t = 0; t < kEditorTools; ++t) {

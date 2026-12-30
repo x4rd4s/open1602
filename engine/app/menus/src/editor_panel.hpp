@@ -610,6 +610,7 @@ struct EditorRequest {
         /// The page "Open" opens: the model's list of files is due.
         ListFiles,
         Overlay,       ///< the overlay `index` (EditorOverlay) on or off
+        Season,        ///< the map shown in the season `index` (render::Season)
         Check,         ///< the page "Check" opens: the check list is due
         PlaceIsland,   ///< a new island with `island` to place on the map
         MoveIsland,    ///< the island `index` to place anew

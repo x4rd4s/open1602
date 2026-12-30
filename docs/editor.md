@@ -25,6 +25,9 @@ The editor has a frame of its own around the map instead of the game's panel:
   placeholder; land, water and tidy coast; the terrain pieces' brush, random fill, fill, replace,
   pipette, area and paste; buildings, building templates, ships, land units, resources, territory and remove.
   The mouse over a symbol shows the tool's name and key in the status line.
+- **The seasons** beside the minimap: spring, summer, autumn and winter. A click shows the map in that season's
+  colours (southern islands in their dry or rainy season). Only the view changes, nothing of it is saved; a map
+  opens in summer.
 - **The column** on the right: the minimap at its top, below it the page of the tool chosen or of
   the command (its settings, or what is selected).
 - **The status line** below the map: what happened last (saved, or why something was refused), and

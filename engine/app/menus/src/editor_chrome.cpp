@@ -17,15 +17,18 @@ using Tone = ui::Form::Tone;
 using ui::Align;
 using ui::Rect;
 
-constexpr Id kFirstMenu = 1;    ///< + the menu
-constexpr Id kFirstEntry = 20;  ///< + the entry of the open menu
-constexpr Id kFirstTool = 50;   ///< + EditorTool
+constexpr Id kFirstMenu = 1;     ///< + the menu
+constexpr Id kFirstEntry = 20;   ///< + the entry of the open menu
+constexpr Id kFirstTool = 50;    ///< + EditorTool
+constexpr Id kFirstSeason = 90;  ///< + render::Season
+static_assert(kFirstTool + static_cast<Id>(kEditorTools) <= kFirstSeason);
 
 constexpr std::int32_t kToolButton = 30;  ///< a tool's button, square: all of them fit a window 768 high
 constexpr std::int32_t kToolGap = 2;
 constexpr std::int32_t kGroupGap = 8;
 constexpr std::int32_t kEntryH = 26;
 constexpr std::int32_t kMenuW = 250;
+constexpr std::int32_t kSeasonsY = 30;  ///< the seasons' buttons, one below the other beside the minimap
 
 constexpr std::array<const char*, EditorChrome::kMenus> kMenuTexts = {
     "editor.menu.file",    "editor.menu.edit",  "editor.menu.view",  "editor.menu.map",
@@ -121,6 +124,25 @@ constexpr std::array<Icon, kEditorTools> kIcons = {{
     // Marker: a flag on a pole
     {"..#.........", "..#######...", "..########..", "..#######...", "..######....", "..#.........", "..#.........",
      "..#.........", "..#.........", "..#.........", ".###........", "#####......."},
+}};
+
+constexpr std::array<const char*, 4> kSeasonTexts = {"season.spring", "season.summer", "season.autumn",
+                                                     "season.winter"};
+
+/// The seasons' symbols, by render::Season.
+constexpr std::array<Icon, 4> kSeasonIcons = {{
+    // Spring: a tulip
+    {"..#..##..#..", "..########..", "..########..", "..########..", "...######...", ".....##.....", ".....##.....",
+     ".##..##..##.", ".###.##.###.", "..########..", "....####....", ".....##....."},
+    // Summer: the sun
+    {".....##.....", ".#...##...#.", "..#......#..", "....####....", "...######...", "##.######.##", "##.######.##",
+     "...######...", "....####....", "..#......#..", ".#...##...#.", ".....##....."},
+    // Autumn: a leaf
+    {"........####", ".....#######", "...######.##", "..######.##.", ".######.###.", ".#####.####.", ".####.#####.",
+     ".###.#####..", ".##.#####...", "..#.###.....", ".#..........", "#..........."},
+    // Winter: a snowflake
+    {".....##.....", "...#.##.#...", ".#..####..#.", "..#..##..#..", ".#.#.##.#.#.", "############", "############",
+     ".#.#.##.#.#.", "..#..##..#..", ".#..####..#.", "...#.##.#...", ".....##....."},
 }};
 
 std::int32_t px(std::int32_t v, double scale) {
@@ -320,6 +342,13 @@ void EditorChrome::layout(const EditorModel& model, const EditorChromeModel& chr
         m_icons.emplace_back(r, t.tool);
         y += kToolButton + (t.gap_after ? kGroupGap : kToolGap);
     }
+    // The seasons in the column, between the minimap and the window's edge.
+    for (std::size_t s = 0; s < kSeasonTexts.size(); ++s) {
+        m_season_buttons[s] = Rect{m_width - 37, kSeasonsY + static_cast<std::int32_t>(s) * (kToolButton + kToolGap),
+                                   kToolButton, kToolButton};
+        f.button(kFirstSeason + static_cast<Id>(s), m_season_buttons[s], {}, true,
+                 static_cast<std::size_t>(chrome.season) == s);
+    }
     // The status line: what the mouse points at or what happened, and where on the map it is.
     f.panel(Rect{0, bottom, map_w, kStatusH});
     const std::string hint_text = hint(chrome);
@@ -364,6 +393,9 @@ void EditorChrome::layout(const EditorModel& model, const EditorChromeModel& chr
 
 std::string EditorChrome::hint(const EditorChromeModel& chrome) const {
     const auto id = m_form.hovered();
+    if (id && *id >= kFirstSeason && *id < kFirstSeason + static_cast<Id>(kSeasonTexts.size())) {
+        return ui::tr(kSeasonTexts[static_cast<std::size_t>(*id - kFirstSeason)]);
+    }
     if (!id || *id < kFirstTool || *id >= kFirstTool + static_cast<Id>(kEditorTools)) {
         return {};
     }
@@ -416,6 +448,10 @@ std::vector<ui::DrawItem> EditorChrome::draw(const EditorModel& model, const Edi
         }
         draw_icon(items, kIcons[static_cast<std::size_t>(tool)], r, colour, m_scale);
     }
+    for (std::size_t s = 0; s < kSeasonIcons.size(); ++s) {
+        const std::int32_t colour = static_cast<std::size_t>(chrome.season) == s ? 15 : style.frame;
+        draw_icon(items, kSeasonIcons[s], m_season_buttons[s], colour, m_scale);
+    }
     return items;
 }
 
@@ -464,6 +500,10 @@ EditorChrome::Result EditorChrome::mouse(std::int32_t x, std::int32_t y, bool do
         m_open.reset();
         result.tool = static_cast<EditorTool>(*id - kFirstTool);
     }
+    if (*id >= kFirstSeason && *id < kFirstSeason + static_cast<Id>(kSeasonTexts.size())) {
+        m_open.reset();
+        result.season = static_cast<render::Season>(*id - kFirstSeason);
+    }
     return result;
 }
 
@@ -475,7 +515,8 @@ bool EditorChrome::covers(std::int32_t x, std::int32_t y) const noexcept {
     }
     const std::int32_t map_w = m_width - kColumn;
     if (dx >= map_w) {
-        return false;  // the column: the panel's
+        // The column: the panel's, but for the seasons.
+        return std::ranges::any_of(m_season_buttons, [&](const Rect& r) { return r.contains(dx, dy); });
     }
     return dy < kMenuH || dy >= m_height - kStatusH || dx < kToolW;
 }
