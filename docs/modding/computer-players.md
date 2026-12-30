@@ -163,6 +163,7 @@ conditions, separated by spaces:
 | `houses n` | houses until the city has `n` |
 | `kontor n` | the Kontor up to level `n` (1 to 4) |
 | `tower n` | towers until the city has `n` |
+| `storehouse n` | storehouses of packages (`storehouse` in [own-buildings.md](own-buildings.md)) until the city has `n`, and their steps up ([below](#storehouses)) |
 | `luxury n` | `n` fields of luxury crops; with `one_crop` of one crop only |
 | `colony_luxury n` | a colony's luxury fields: one per `n` tiles of its land |
 | `colony n` | a new colony (`n`: the original's mode, 1 to 4) |
@@ -178,6 +179,22 @@ line, the rest of the order is kept.
 
 A game keeps the orders that differ from the original's (section `AIOR` of the savegame), so it
 plays with them whatever the packages installed later say.
+
+<a id="storehouses"></a>**Storehouses.** The original's orders name no storehouse, so a package that adds one names it in the
+lists of the stages that are to build it:
+
+```toml
+# mods/stores/computers.toml: the main city builds one storehouse, the merchants a second
+[main]
+append = "storehouse 1"
+[merchants]
+append = "storehouse 2"
+```
+
+The computer builds one once a good fills three quarters of the city's room, and only when it can
+pay for it: an entry never makes the city wait. It takes the first storehouse of the building table
+that is unlocked, and sets it by a road near a market, outside the houses' land where it can. The next
+step of a standing storehouse (`upgrade_of`) comes before another one and needs no entry of its own.
 
 **The first colony.** One more list is no stage: `first_crops`, the crop the island of a computer's
 first colony has to grow. The computer of player `p` takes entry `p` modulo their number; without

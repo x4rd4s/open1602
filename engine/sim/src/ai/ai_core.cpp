@@ -656,7 +656,7 @@ bool Engine::accepts(const State& state) const {
         }
         for (std::size_t i = 0; i < p.stack.size(); ++i) {
             const std::uint8_t task = p.stack[i];
-            if (task < kSettleArea || task > kKontorMore ||
+            if (task < kSettleArea || task > kStorehouse ||
                 std::find(p.stack.begin(), p.stack.begin() + static_cast<std::ptrdiff_t>(i), task) !=
                     p.stack.begin() + static_cast<std::ptrdiff_t>(i)) {
                 return false;
@@ -914,6 +914,9 @@ void Engine::run_task(AiPlayer& p) {
         case kKontorMore:
             task_kontor_more(p);
             break;
+        case kStorehouse:
+            task_storehouse(p);
+            break;
         case kPirateHouses:
             if (p.pirates) {
                 task_pirate_houses(p);
@@ -939,7 +942,7 @@ namespace {
 /// Whether `task` works on the player's one site search and reservation (start_search, reserve):
 /// the building tasks, as the dispatcher above runs them, and the Kontor upgrade.
 bool holds_search(std::uint8_t task) noexcept {
-    return task == kClaimLand || (task >= kOwnPublicFirst && task <= kOwnPublicLast) ||
+    return task == kClaimLand || task == kStorehouse || (task >= kOwnPublicFirst && task <= kOwnPublicLast) ||
            (task >= kWoodcutter && task <= kDenkmal && task != kPaving && task != kAbandon);
 }
 

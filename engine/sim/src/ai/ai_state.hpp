@@ -159,6 +159,8 @@ enum Task : std::uint8_t {
     kOwnPublicLast = 0x3E + assets::kMaxOwnServices - 1,
     /// Open1602 (Rules::more_kontors): a further Kontor where the city's ships sail far to the first.
     kKontorMore = kOwnPublicLast + 1,
+    /// Open1602: a storehouse of a package, a new one or the next step of one that stands.
+    kStorehouse = kKontorMore + 1,
 };
 
 /// Building slots of a city record: what the city has of each kind of building.
@@ -205,6 +207,7 @@ enum Slot : std::uint8_t {
     kSlotWoodTower = 0x27,
     kSlotStoneTower = 0x28,
     kSlotPirateTower = 0x29,
+    kSlotStorehouse = 0x2A,  ///< Open1602: the storehouses of packages (unused by the original)
     kSlotSwords = 0x2B,
     kSlotMuskets = 0x2C,
     kSlotCannons = 0x2D,

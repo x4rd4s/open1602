@@ -186,6 +186,17 @@ std::uint32_t Engine::kontor_level(const City& c) const {
     return level != 0 ? level : 1;
 }
 
+std::vector<Tile> Engine::storehouses(const City& c) const {
+    std::vector<Tile> found;
+    for (const Production& pr : productions_on(c.island)) {
+        const Tile t = tile(c.island, pr.x, pr.y);
+        if (t.valid() && t.origin && t.city == c.index && t.prod == prod::kHaupt && !t.type->destroyed) {
+            found.push_back(t);
+        }
+    }
+    return found;
+}
+
 std::uint32_t Engine::market_count(const City& c, bool kontors) const {
     std::uint32_t n = 0;
     const IslandMap& map = m_world.islands()[c.island].map;
@@ -317,9 +328,10 @@ bool Engine::affordable(const AiPlayer& p, const City& c, const assets::Building
     // over the horizon. Not a producer, which may be the one to make the goods it buys, a house,
     // which brings the taxes, or a market or Kontor, which the houses and the goods need: held
     // back, the markets alone stood still for 2000 computer minutes in a test of ten worlds. Their
-    // gold leaves all the same, and the budget sees it gone at the next plan.
-    const bool exempt =
-        b.ware != 0 || b.prod_kind == prod::kHouse || b.prod_kind == prod::kMarket || b.prod_kind == prod::kKontor;
+    // gold leaves all the same, and the budget sees it gone at the next plan. A package's storehouse
+    // holds every ware but makes none.
+    const bool exempt = (b.ware != 0 && b.prod_kind != prod::kHaupt) || b.prod_kind == prod::kHouse ||
+                        b.prod_kind == prod::kMarket || b.prod_kind == prod::kKontor;
     if (rivals() && !p.pirates && !exempt) {
         // Interim, removed with G4 (the value of a ship): its first yard, the small one, needs only
         // its price in hand beside what a founding keeps, not the cushion or the horizon. The budget

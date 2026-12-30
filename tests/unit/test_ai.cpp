@@ -886,6 +886,59 @@ TEST_CASE("ai: an improved computer builds a further Kontor at a coast far from 
     CHECK(!engine.further_kontor_site(p).has_value());
 }
 
+TEST_CASE("ai: a computer builds a package's storehouse once its room fills, then its next step") {
+    LongCity g;
+    std::vector<assets::OwnBuilding> own;
+    std::vector<std::string> warnings;
+    assets::apply_own_buildings_file(
+        g.buildings, own, "stores",
+        "[small]\nlike = \"anno1602:20809\"\ngfx = 60\nstorehouse = true\n"
+        "[big]\nlike = \"anno1602:20809\"\ngfx = 70\nstorehouse = true\nupgrade_of = \"stores:small\"\n",
+        warnings);
+    REQUIRE(warnings.empty());
+    const std::uint32_t small = own[0].number;
+    const std::uint32_t big = own[1].number;
+    // A market with a dirt road, away from the coast.
+    g.buildings.by_id(20809)->ware = sim::ware::kAll;
+    g.place(20809, 16, 88);
+    for (std::int32_t y = 80; y < 100; ++y) {
+        g.place(20411, 20, y);
+    }
+    sim::Rules rules;
+    rules.bugs.classic_ai = true;  // no budget: only the gold and goods in hand count
+    sim::Simulation s(g.world, g.buildings, g.figures, rules);
+    sim::ai::State state;
+    state.players.push_back(g.player());
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer& p = state.players.back();
+    p.plans.push_back(sim::ai::CityPlan{});
+    sim::City& c = *g.world.city(0, 0);
+    c.capacity = 100 * 32;
+    CHECK(!engine.need_storehouse(p, 1));  // 20 t of 100
+    c.capacity = 24 * 32;
+    CHECK(!engine.need_storehouse(p, 0));
+    const auto build = [&] {
+        engine.build_segments(p);
+        REQUIRE(engine.need_storehouse(p, 1));
+        REQUIRE(p.stack.back() == sim::ai::kStorehouse);
+        for (int i = 0; i < 1000 && !p.stack.empty() && p.stack.back() == sim::ai::kStorehouse; ++i) {
+            engine.task_storehouse(p);
+        }
+        return engine.storehouses(c);
+    };
+    const auto first = build();
+    REQUIRE(first.size() == 1);
+    CHECK(first[0].type->id == small);
+    // The buildings placed by hand have no production entry: the storehouse's 10 t are all the room.
+    CHECK(c.capacity == 10 * 32);
+    const auto second = build();
+    REQUIRE(second.size() == 1);
+    CHECK(second[0].type->id == big);
+    CHECK(second[0].ox == first[0].ox);
+    CHECK(second[0].oy == first[0].oy);
+    CHECK(!engine.need_storehouse(p, 1));  // no further step, and one stands
+}
+
 TEST_CASE("ai: free_land counted per block equals a full count after every change of the island") {
     LongCity g;
     sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules{});

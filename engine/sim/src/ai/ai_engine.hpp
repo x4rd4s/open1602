@@ -164,6 +164,11 @@ public:
     /// kMaxFurtherKontors, one for each Kontor level past the first.
     bool need_further_kontor(AiPlayer& p);
     static constexpr std::size_t kMaxFurtherKontors = 2;
+    /// Open1602: up to `n` storehouses of packages and their steps up, once a good fills the city's room.
+    bool need_storehouse(AiPlayer& p, std::uint32_t n);
+    void task_storehouse(AiPlayer& p);
+    /// The standing storehouses of packages in a city.
+    [[nodiscard]] std::vector<Tile> storehouses(const City& c) const;
 
     // ai_build.cpp
     /// Open1602 (feedback 18, K6): a mine of the city (not a quarry) that no road touches gets join_roads'

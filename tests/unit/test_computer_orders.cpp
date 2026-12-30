@@ -580,3 +580,22 @@ TEST_CASE("computer slots: a game has up to 50 public buildings of a kind of the
     REQUIRE(loaded.ok());
     CHECK(loaded->balance() == balance);
 }
+
+TEST_CASE("computer orders: storehouses of packages are an entry, kept by a savegame") {
+    std::vector<std::string> warnings;
+    sim::Balance balance;
+    sim::apply_computers_file(balance.computer_orders, "stores", "[main]\norder = \"storehouse 2 gold_4000\"\n",
+                              warnings, {});
+    REQUIRE(warnings.empty());
+    REQUIRE(balance.computer_orders.size() == 1);
+    CHECK(sim::order_text(balance.computer_orders[0].needs, {}) == "storehouse 2 gold_4000");
+    REQUIRE(sim::valid(balance));
+    const assets::BuildingTable buildings;
+    sim::World world(60, 40);
+    world.set_balance(balance);
+    auto bytes = sim::write_game(world, buildings);
+    REQUIRE(bytes.ok());
+    auto loaded = sim::read_game(*bytes, buildings);
+    REQUIRE(loaded.ok());
+    CHECK(loaded->balance() == balance);
+}

@@ -46,8 +46,9 @@ struct ComputerNeed {
         Colony,        ///< a colony (n: the mode)
         Package,       ///< n producers of the package's good `slot` (a ware number)
         Crop,          ///< first_crops: the crop (`slot`, a field ware, or ore) a computer's first colony grows
+        Storehouse,    ///< n storehouses of packages (own_buildings.toml `storehouse`) and their steps up
     };
-    static constexpr std::uint8_t kKinds = 18;
+    static constexpr std::uint8_t kKinds = 19;
     /// A condition on the gold the player had when the stage ran.
     enum class When : std::uint8_t { Never, Always, Gold4000, Gold5000, Gold8000 };
     static constexpr std::uint8_t kWhens = 5;

@@ -69,6 +69,7 @@ constexpr std::array<KindInfo, ComputerNeed::kKinds> kKindInfo = {{
     {Kind::Colony, "colony", true, 1, 4},
     {Kind::Package, "", true, 0, kMaxOrderCount},
     {Kind::Crop, "", false, 0, 0},
+    {Kind::Storehouse, "storehouse", true, 0, kMaxOrderCount},
 }};
 
 /// The crops `Kind::Crop` names: what a first colony's island is to grow (the original: by

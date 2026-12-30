@@ -1095,6 +1095,47 @@ void Engine::task_kontor_more(AiPlayer& p) {
     r->flags |= city_flag::kNoKontorSite;
 }
 
+void Engine::task_storehouse(AiPlayer& p) {
+    const assets::BuildingType* b = by_id(p.search.building);
+    const City* c = current_city(p);
+    if (b == nullptr || c == nullptr) {
+        pop(p);
+        refund(p);
+        return;
+    }
+    std::optional<BuildItem> item;
+    if (b->upgrade_from != assets::BuildingType::kNoRecord) {
+        const std::vector<Tile> standing = storehouses(*c);
+        const auto old = std::ranges::find_if(standing, [&](const Tile& t) { return b->upgrades(*t.type); });
+        if (old != standing.end()) {
+            item = BuildItem{b->id, old->ox, old->oy, 0, 0};
+        }
+    } else {
+        if (!search_workshop(p, true)) {
+            return;
+        }
+        const Search& s = p.search;
+        if (s.best > 0) {
+            const bool turned = s.best_x1 - s.best_x0 + 1 != static_cast<std::int32_t>(b->size_x);
+            item = BuildItem{b->id, s.best_x0, s.best_y0, static_cast<std::uint8_t>(turned ? 1 : 0), 0};
+        }
+    }
+    pop(p);
+    refund(p);
+    if (item && build(p, {*item}, false) != 0) {
+        log(p, "storehouse %u at %d,%d", b->id, item->x, item->y);
+        if (b->upgrade_from == assets::BuildingType::kNoRecord) {
+            slot_built(p, kSlotStorehouse);
+        }
+        slot_ok(p, kSlotStorehouse);
+        return;
+    }
+    log_no_site(p, b->id);
+    if (slot_fail(p, kSlotStorehouse) == 0 && b->upgrade_from == assets::BuildingType::kNoRecord) {
+        push(p, kRoads, true);
+    }
+}
+
 namespace {
 
 /// The placements task_mine tries for a mine around the slope tile, in its order.
@@ -2047,6 +2088,9 @@ bool Engine::survey_tile(AiPlayer& p, const City& c, CityPlan& r, std::uint32_t 
             return true;
         case prod::kMarket:
             count(kSlotMarket);
+            return true;
+        case prod::kHaupt:
+            count(kSlotStorehouse);
             return true;
         default:
             break;

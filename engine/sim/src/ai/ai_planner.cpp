@@ -1272,6 +1272,9 @@ bool Engine::first_need(AiPlayer& p, const City& c, const CityPlan& r, std::int3
             case StageNeed::Kind::Kontor:
                 found = need_kontor(p, n.n);
                 break;
+            case StageNeed::Kind::Storehouse:
+                found = need_storehouse(p, n.n);
+                break;
             case StageNeed::Kind::Castle:
                 found = need_castle(p);
                 break;
@@ -2830,6 +2833,39 @@ bool Engine::need_kontor(AiPlayer& p, std::uint32_t level) {
     if (push(p, kKontorUpgrade, false)) {
         start_search(p, *b, kSlotKontor, false);
         reserve(p, *b);
+    }
+    return true;
+}
+
+bool Engine::need_storehouse(AiPlayer& p, std::uint32_t n) {
+    // Open1602: room for a city whose stock of a good nears it: the next step of a storehouse that
+    // stands, else a new one while fewer than n stand.
+    const City* c = current_city(p);
+    CityPlan* r = current_plan(p);
+    if (c == nullptr || r == nullptr || r->slots[kSlotStorehouse].attempts >= 2 ||
+        std::ranges::none_of(c->goods, [&](std::uint32_t stock) { return full_stock(stock, c->capacity); })) {
+        return false;
+    }
+    const std::vector<Tile> standing = storehouses(*c);
+    const assets::BuildingType* step = nullptr;
+    const assets::BuildingType* first = nullptr;
+    for (const assets::BuildingType& b : m_buildings.types()) {
+        if (b.prod_kind != prod::kHaupt || !unlocked(p, b) || !affordable(p, *c, b)) {
+            continue;
+        }
+        if (b.upgrade_from == assets::BuildingType::kNoRecord) {
+            first = first == nullptr ? &b : first;
+        } else if (step == nullptr &&
+                   std::ranges::any_of(standing, [&](const Tile& t) { return b.upgrades(*t.type); })) {
+            step = &b;
+        }
+    }
+    const assets::BuildingType* next = step != nullptr ? step : standing.size() < n ? first : nullptr;
+    if (next == nullptr) {
+        return false;  // no waiting for it: the city goes on with its order
+    }
+    if (plan_building(p, kStorehouse, *next, kSlotStorehouse, false)) {
+        reserve(p, *next);
     }
     return true;
 }
