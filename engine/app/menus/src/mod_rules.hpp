@@ -4,9 +4,12 @@
 // the order the game reads them, each problem as a line. The game logs the problems; o1602-tool
 // check-mod lists them.
 
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
+
+#include "annokit/core/result.hpp"
 
 #include "o1602/assets/building_looks.hpp"
 #include "o1602/assets/building_table.hpp"
@@ -78,6 +81,12 @@ struct ModContent {
 /// Why a game cannot be played with `rules`: a building or figure of a package it uses is not there
 /// or has another number, so that the game's tiles would name something else. Empty if it can.
 [[nodiscard]] std::string own_content_problem(const sim::World& world, const ModRules& rules);
+
+/// Why a savegame did not load: `error`, or the packages of it (`needed`) that are not among
+/// `present`. Without them the file reads as damaged: it names buildings that are not there.
+[[nodiscard]] annokit::core::Error load_error(annokit::core::Error error,
+                                              const std::optional<std::vector<assets::ContentPackage>>& needed,
+                                              std::span<const assets::ContentPackage> present);
 
 /// The icons of `packages` (icons.toml), numbered in their load order, after Open1602's own.
 [[nodiscard]] std::vector<assets::PackageIcon> load_package_icons(std::span<const assets::ModPackage> packages,

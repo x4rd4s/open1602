@@ -6,6 +6,7 @@
 
 #include <cstdio>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -30,6 +31,7 @@
 #include "o1602/sim/package_islands.hpp"
 #include "o1602/sim/world.hpp"
 #include "o1602/ui/build_menu.hpp"
+#include "o1602/ui/localization.hpp"
 #include "o1602/ui/package_icons.hpp"
 
 using namespace o1602;
@@ -90,6 +92,23 @@ TEST_CASE("a game's own buildings and figures must have the numbers of the packa
     world.set_own_buildings({});
     world.set_own_figures({{"a:cog", 901}});
     CHECK(app::own_content_problem(world, rules) == "a:cog (number 901) has the number 900 with these packages");
+}
+
+TEST_CASE("a savegame that does not load names the packages it lacks") {
+    using annokit::core::ErrorCode;
+    const auto damaged = annokit::core::make_error(ErrorCode::InvalidFormat, "O1602: damaged section BLDV");
+    const std::optional<std::vector<assets::ContentPackage>> needed = {
+        {{"a", "1.0", 1}, {"b", "2.0", 2}, {"c", "", 3}}};
+    const std::vector<assets::ContentPackage> present = {{"a", "1.0", 1}, {"b", "2.1", 4}};  // b has other files
+    const auto error = app::load_error(damaged, needed, present);
+    CHECK(error.code == ErrorCode::NotFound);
+    CHECK(error.message == std::string(ui::kMissingModsError) + "b 2.0, c");
+    CHECK(ui::error_text(error, "test") == ui::tr("error.mods", {"b 2.0, c"}));
+    // With every package there, in a file that names none, or of a newer Open1602: the error itself.
+    CHECK(app::load_error(damaged, needed, *needed).message == damaged.message);
+    CHECK(app::load_error(damaged, std::nullopt, present).message == damaged.message);
+    const auto newer = annokit::core::make_error(ErrorCode::Unsupported, "needs a newer Open1602");
+    CHECK(app::load_error(newer, needed, present).code == ErrorCode::Unsupported);
 }
 
 TEST_CASE("the example package loads without a warning, as far as it needs no original data") {

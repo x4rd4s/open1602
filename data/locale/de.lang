@@ -737,6 +737,7 @@ build.refusal.market_reach = muss ganz im Einzugsbereich deiner Marktplätze lie
 error.io = die Datei ließ sich nicht lesen oder schreiben
 error.not_found = die Datei gibt es nicht
 error.damaged = die Datei ist beschädigt oder kein Spielstand
+error.mods = Mods fehlen, sind aus oder anders: {1}
 error.limit = mehr, als das Spiel fasst: {1}
 error.unsupported = die Datei braucht ein neueres Open1602 oder andere Spieldaten
 error.script = ein Skript eines Mods ist fehlgeschlagen: {1}

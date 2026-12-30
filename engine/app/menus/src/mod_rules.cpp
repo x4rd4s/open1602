@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "mod_rules.hpp"
 
+#include <cstdio>
 #include <string_view>
 
 #include "annokit/core/file.hpp"
@@ -9,6 +10,7 @@
 #include "o1602/audio/game_audio.hpp"
 #include "o1602/sim/climates.hpp"
 #include "o1602/sim/computer_orders.hpp"
+#include "o1602/ui/localization.hpp"
 #include "o1602/ui/package_icons.hpp"
 
 namespace o1602::app {
@@ -238,6 +240,24 @@ std::string own_content_problem(const sim::World& world, const ModRules& rules) 
     };
     std::string problem = missing(world.own_buildings(), rules.own);
     return problem.empty() ? missing(world.own_figures(), rules.own_figures) : problem;
+}
+
+annokit::core::Error load_error(annokit::core::Error error,
+                                const std::optional<std::vector<assets::ContentPackage>>& needed,
+                                std::span<const assets::ContentPackage> present) {
+    using annokit::core::ErrorCode;
+    if (!needed || (error.code != ErrorCode::InvalidFormat && error.code != ErrorCode::NotFound)) {
+        return error;
+    }
+    std::string names;
+    for (const assets::ContentPackage& p : assets::missing_packages(*needed, present)) {
+        names += (names.empty() ? "" : ", ") + assets::package_label(p);
+    }
+    if (names.empty()) {
+        return error;
+    }
+    std::fprintf(stderr, "savegame: %s\n", error.message.c_str());
+    return annokit::core::make_error(ErrorCode::NotFound, std::string(ui::kMissingModsError) + names);
 }
 
 }  // namespace o1602::app

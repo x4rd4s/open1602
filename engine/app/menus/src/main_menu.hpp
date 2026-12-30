@@ -245,8 +245,8 @@ public:
         m_screen = Screen::Updates;
     }
     /// Why the game the start dialog asked for did not start, shown in the dialog. False if the
-    /// dialog is not open (the message is then only in the log).
-    bool show_start_error(std::string text) {
+    /// dialog is not open.
+    [[nodiscard]] bool show_start_error(std::string text) {
         if (m_screen != Screen::Settings) {
             return false;
         }
