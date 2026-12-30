@@ -3,6 +3,7 @@
 // with a synthetic game folder: one sheet (TOOLS.BSH) and one font (ZEI20V.ZEI) of the large art.
 
 #include <array>
+#include <cstdlib>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -465,15 +466,18 @@ TEST_CASE("sdl ui renderer: a screen's picture goes on, darker, into the bars be
     ui.draw_backdrop(screen, full, kScale);
     canvas.read();
     const assets::Rgba own = palette[60];
-    for (const int x : {2, 61}) {
+    // As bright as the picture beside it (columns 15 and 48), darker and darker outwards, the same on both sides.
+    CHECK(test::near(canvas.at(15, 12), own, 12));
+    CHECK(test::near(canvas.at(48, 12), own, 12));
+    const auto brightness = [&](int x) {
         const assets::Rgba c = canvas.at(x, 12);
-        CHECK(!(c == kBackground));
-        CHECK(test::near(
-            c,
-            assets::Rgba{static_cast<std::uint8_t>(own.r * 170 / 255), static_cast<std::uint8_t>(own.g * 170 / 255),
-                         static_cast<std::uint8_t>(own.b * 170 / 255), 255},
-            4));
+        return c.r + c.g + c.b;
+    };
+    for (const int x : {12, 8, 4, 0}) {
+        CHECK(brightness(x) < brightness(x + 3));
+        CHECK(std::abs(brightness(x) - brightness(63 - x)) <= 6);
     }
+    CHECK(brightness(0) > 0);
     // A window without a picture keeps the last one; released textures are made again.
     canvas.clear(kBackground);
     ui.draw_backdrop({}, full, kScale);

@@ -572,7 +572,6 @@ void SdlUiRenderer::draw_backdrop(const std::vector<ui::DrawItem>& items, const 
         draw(sprites, 0, 0, scale);
         SDL_SetRenderScale(m_renderer, 1.0F, 1.0F);
         const auto copy = [&](std::size_t from, std::size_t to) {
-            SDL_SetTextureColorMod(m_backdrop[from], 255, 255, 255);
             SDL_SetRenderTarget(m_renderer, m_backdrop[to]);
             SDL_RenderTexture(m_renderer, m_backdrop[from], nullptr, nullptr);
         };
@@ -588,32 +587,37 @@ void SdlUiRenderer::draw_backdrop(const std::vector<ui::DrawItem>& items, const 
     if (!m_backdrop_drawn) {
         return;
     }
-    // At its place, where a window without a picture shows it, and mirrored outwards beside, above
-    // and below it: so it goes on across the picture's edges without a seam.
-    const std::uint8_t light = picture ? 170 : 90;
-    SDL_SetTextureColorMod(m_backdrop[0], light, light, light);
+    // At its place, where a window without a picture shows it, and mirrored outwards beside, above and
+    // below it. The bars are as bright as the picture where they touch it and darken outwards.
+    constexpr float kDark = 90.0F / 255.0F;
+    const float edge = picture ? 1.0F : kDark;
     const double left = std::max(0.0, std::trunc((full.w - screen_w) / 2));
     const double top = std::max(0.0, std::trunc((full.h - screen_h) / 2));
-    const auto part = [&](double x, double y, double w, double h, double from_x, double from_y, SDL_FlipMode flip) {
-        if (w <= 0.0 || h <= 0.0) {
+    const double right = left + screen_w;
+    const double bottom = top + screen_h;
+    const auto part = [&](double x0, double y0, double x1, double y1) {
+        if (x1 <= x0 || y1 <= y0) {
             return;
         }
-        const double by_x = width(0) / screen_w;
-        const double by_y = height(0) / screen_h;
-        const SDL_FRect src{static_cast<float>(from_x * by_x), static_cast<float>(from_y * by_y),
-                            static_cast<float>(std::min(w, screen_w) * by_x),
-                            static_cast<float>(std::min(h, screen_h) * by_y)};
-        const SDL_FRect dst{static_cast<float>(full.x + x), static_cast<float>(full.y + y), static_cast<float>(w),
-                            static_cast<float>(h)};
-        SDL_RenderTextureRotated(m_renderer, m_backdrop[0], &src, &dst, 0.0, nullptr, flip);
+        const auto corner = [&](double x, double y) {
+            const float light = x < left || x > right || y < top || y > bottom ? kDark : edge;
+            const auto mirrored = [](double t) {
+                return static_cast<float>(std::clamp(t < 0 ? -t : t > 1 ? 2 - t : t, 0.0, 1.0));
+            };
+            return SDL_Vertex{{static_cast<float>(full.x + x), static_cast<float>(full.y + y)},
+                              {light, light, light, 1.0F},
+                              {mirrored((x - left) / screen_w), mirrored((y - top) / screen_h)}};
+        };
+        const std::array<SDL_Vertex, 4> corners{corner(x0, y0), corner(x1, y0), corner(x1, y1), corner(x0, y1)};
+        constexpr std::array<int, 6> kTriangles{0, 1, 2, 0, 2, 3};
+        SDL_RenderGeometry(m_renderer, m_backdrop[0], corners.data(), static_cast<int>(corners.size()),
+                           kTriangles.data(), static_cast<int>(kTriangles.size()));
     };
-    const double right = full.w - left - screen_w;
-    const double bottom = full.h - top - screen_h;
-    part(left, top, screen_w, screen_h, 0.0, 0.0, SDL_FLIP_NONE);
-    part(0.0, top, left, screen_h, 0.0, 0.0, SDL_FLIP_HORIZONTAL);
-    part(left + screen_w, top, right, screen_h, std::max(0.0, screen_w - right), 0.0, SDL_FLIP_HORIZONTAL);
-    part(left, 0.0, screen_w, top, 0.0, 0.0, SDL_FLIP_VERTICAL);
-    part(left, top + screen_h, screen_w, bottom, 0.0, std::max(0.0, screen_h - bottom), SDL_FLIP_VERTICAL);
+    part(left, top, right, bottom);
+    part(0.0, top, left, bottom);
+    part(right, top, full.w, bottom);
+    part(left, 0.0, right, top);
+    part(left, bottom, right, full.h);
 }
 
 void SdlUiRenderer::fill(const ui::Rect& rect, std::uint8_t colour) {

@@ -63,8 +63,8 @@ public:
     void draw_lengthened(std::int32_t block, std::int32_t gfx, const ui::Rect& rect, double scale,
                          std::int32_t edge = 0);
     /// Behind a screen of the 1024 x 768 design (`items`, drawn at `scale`) that leaves bars on `full`:
-    /// its own picture, mirrored outwards at its edges, blurred and darkened. Items without a picture (a
-    /// window of Open1602) keep the last one. Nothing where the screen fills `full`, or if the
+    /// its own picture, mirrored outwards at its edges, blurred and darker the further out. Items without a
+    /// picture (a window of Open1602) keep the last one. Nothing where the screen fills `full`, or if the
     /// renderer cannot draw into textures.
     void draw_backdrop(const std::vector<ui::DrawItem>& items, const ui::Rect& full, double scale);
     /// A rectangle of a palette colour (backgrounds).
