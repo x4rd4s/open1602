@@ -24,7 +24,7 @@ namespace fixes {
 /// The first number after the original's 92 sounds (audio::kWavBakery).
 inline constexpr std::uint16_t kBakerySound = 92;
 
-/// D-001 (bakery without a building sound), D-002 (pirate Kontor without a flag). Returns the
+/// D-001 (bakery without a building sound), D-002 (pirate Kontor without a flag, put at its mast). Returns the
 /// catalogue ids of the fixes it made.
 std::vector<std::string_view> fix_buildings(BuildingTable& buildings);
 /// D-014 (the formation "Block" names one place twice).

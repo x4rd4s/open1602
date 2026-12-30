@@ -88,6 +88,9 @@ struct BuildingType {
     /// HAUS_PRODTYP/Rauchfignr: figures shown on the building: smoke of workshops,
     /// flags of warehouses (KONTOR) and markets (MARKT), the market jugglers. 0 = none.
     std::array<std::uint16_t, 2> attached_figures{};
+    /// Open1602's own (data_fixes.hpp): how far the flag stands from its figure's place, right and
+    /// down in pixels of the largest zoom level, for each rotation of the building's picture.
+    std::array<std::array<std::int8_t, 2>, 4> flag_shift{};
     /// HAUS_PRODTYP/Maxlager: goods the building holds until a carrier collects them, in 1/32 t
     /// (the original multiplies the cod value by 32 when loading).
     std::uint32_t max_stock = 0;

@@ -10,6 +10,7 @@
 #include "o1602/assets/figure_looks.hpp"
 #include "o1602/assets/game_data.hpp"
 #include "o1602/assets/package_flags.hpp"
+#include "o1602/render/drawn_windows.hpp"
 #include "o1602/sim/disasters.hpp"
 #include "o1602/sim/houses.hpp"
 #include "o1602/sim/ships.hpp"
@@ -620,8 +621,8 @@ bool lit_at_night(const assets::BuildingType& b) noexcept {
         return false;  // it has no real windows
     }
     return b.prod_kind == prod::kHouse || b.prod_kind == prod::kMarket || b.prod_kind == prod::kKontor ||
-           b.prod_kind == prod::kTower || b.prod_kind == prod::kSchloss || b.prod_kind == prod::kHaupt ||
-           (b.prod_kind >= prod::kWirt && b.prod_kind <= prod::kHochschule) ||
+           b.prod_kind == prod::kTower || !drawn_windows(b.id, 0).empty() || b.prod_kind == prod::kSchloss ||
+           b.prod_kind == prod::kHaupt || (b.prod_kind >= prod::kWirt && b.prod_kind <= prod::kHochschule) ||
            (b.prod_kind == prod::kWorkshop &&
             (b.ware == assets::ware::kTools || b.ware == assets::ware::kSwords || b.ware == assets::ware::kMuskets ||
              b.ware == assets::ware::kCannons || b.ware == assets::ware::kIron));
@@ -938,6 +939,14 @@ bool building_figure_sprites(const BuildingFigure& figure, const sim::World& wor
         return false;
     }
     place_display_figure(view, r, *fig, figure.x, figure.y, z, c, out);
+    if (figure.role == BuildingFigureRole::Flag && figure.island < world.islands().size()) {
+        const sim::MapCell& cell = world.islands()[figure.island].map.top(figure.origin_x, figure.origin_y);
+        if (const assets::BuildingType* b = buildings.by_sprite(cell.sprite)) {
+            const auto& shift = b->flag_shift[(cell.rotation + view.rotation) & 3U];
+            c.x -= floor_div(-shift[0] * tile_width(view.zoom), 64);  // rounded up: beside the mast, not over it
+            c.y += shift[1] * tile_width(view.zoom) / 64;
+        }
+    }
     if (figure.role == BuildingFigureRole::Status) {
         // The icon's own depth ends in the front row of a 4x4 building (the large shipyard), whose
         // front tile would cover it: sort it at least one row in front of the building.

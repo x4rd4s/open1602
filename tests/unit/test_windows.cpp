@@ -845,6 +845,86 @@ TEST_CASE("windows: a building with few windows lights a larger share of them, t
     CHECK(few_lit < many_lit + 60);
 }
 
+TEST_CASE("windows: a window drawn by hand across two sprites is lit as one, nothing else is") {
+    // Two tiles side by side, 64 x 40: the window spans the edge between them.
+    class Pair final : public render::SpriteSource {
+    public:
+        Pair() {
+            for (Sprite& s : m_tiles) {
+                s.wall(0, 0, 64, 40);
+                s.pane(20, 20, 3, 5);  // a shadow the rules take for a window
+            }
+            m_tiles[0].pane(0, 10, 3, 12);
+            m_tiles[1].pane(61, 26, 3, 12);
+        }
+        [[nodiscard]] std::uint32_t count() const override { return 2; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override {
+            width = 64;
+            height = 40;
+        }
+        bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
+            rgba = m_tiles[i].rgba;
+            return true;
+        }
+
+    private:
+        std::array<Sprite, 2> m_tiles{Sprite{64, 40}, Sprite{64, 40}};
+    };
+    const Pair pair;
+    // Sprite 1 at (0, 1): 32 left and 16 down. Its right half lies before sprite 0's left half.
+    const std::array<render::DrawnWindow, 1> windows{{{1, 0, 29, 33, 6, 12}}};
+    std::vector<render::LitBuilding> building(1);
+    building[0].count = 2;
+    building[0].tiles = 2;
+    building[0].drawn.push_back({{{0, 0, 0, 0}, {1, 0, 1, 0}}, windows});
+    const render::WindowLightSource lights(pair, {{0, 2}}, {}, render::WindowRules{}, nullptr, 1, {}, building);
+    const auto table = lights.table(0);
+    REQUIRE(table.size() == 1);  // all of the window's pixels in sight are on the sprite in front
+    REQUIRE(table.contains(1));
+    CHECK(table.at(1).place_x == 32);
+    CHECK(table.at(1).place_y == -16);
+
+    // Beside each other (the tiles (1, 0) and (0, 1) touch in the middle) the halves are lit alike.
+    const std::array<render::DrawnWindow, 1> across{{{1, 0, 29, 0, 6, 47}}};
+    building[0].drawn[0] = {{{0, 1, 0, 0}, {1, 0, 1, 0}}, across};
+    const render::WindowLightSource halves(pair, {{0, 2}}, {}, render::WindowRules{}, nullptr, 1, {}, building);
+    const auto both = halves.table(0);
+    REQUIRE(both.size() == 2);
+    // The same place for both sprites, wherever the building stands.
+    CHECK(both.at(0).place_x + 32 == both.at(1).place_x - 32);
+    CHECK(both.at(0).place_y == both.at(1).place_y);
+    std::vector<std::uint8_t> a;
+    std::vector<std::uint8_t> b;
+    for (std::uint32_t v = 0; v < render::kWindowVariants; ++v) {
+        REQUIRE(halves.pixels(both.at(0).first + v, a));
+        REQUIRE(halves.pixels(both.at(1).first + v, b));
+        const auto lit = [](const std::vector<std::uint8_t>& rgba) {
+            for (std::size_t p = 3; p < rgba.size(); p += 4) {
+                if (rgba[p] == 255) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        CHECK(lit(a));  // the building's first window always is
+        CHECK(lit(b));
+    }
+}
+
+TEST_CASE("windows: the pirates' buildings are lit in every view, the natives' are not") {
+    assets::BuildingType b;
+    b.prod_kind = assets::prod::kPirateHouse;
+    CHECK(!render::lit_at_night(b));  // also huts of the natives and landscape
+    for (const std::uint32_t id :
+         {assets::id::kPirateKontor, assets::id::kPirateHouse1, assets::id::kPirateHouse2, assets::id::kPirateHouse3}) {
+        b.id = id;
+        CHECK(render::lit_at_night(b));
+        for (std::uint32_t r = 0; r < 4; ++r) {
+            CHECK(!render::drawn_windows(id, r).empty());
+        }
+    }
+}
+
 TEST_CASE("windows: a lit building whose pictures an unlit entry has as well is lit") {
     const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
     const auto table = assets::BuildingTable::from_cod(

@@ -431,6 +431,28 @@ TEST_CASE("world renderer: warehouse flags in the owner's colour") {
     CHECK(s.parts[0].y == 232 - 64 - 1);
     CHECK(s.row == (232 + 40 - 1) / 16);  // sorted by y + Posoffs[1]
 
+    // The building's shift for the rotation of its picture: its own and the view's.
+    auto shifted = *buildings;
+    shifted.by_id(22101)->flag_shift = {{{-2, 0}, {7, 3}, {1, 8}, {-9, 5}}};
+    render::FigureSprites m;
+    for (std::uint8_t r = 0; r < 4; ++r) {
+        const render::WorldView turned{render::Zoom::Large, r};
+        REQUIRE(render::building_figure_sprites(flag, world, *buildings, turned, layers, 200, s));
+        REQUIRE(render::building_figure_sprites(flag, world, shifted, turned, layers, 200, m));
+        CHECK(m.parts[0].x - s.parts[0].x == shifted.by_id(22101)->flag_shift[r][0]);
+        CHECK(m.parts[0].y - s.parts[0].y == shifted.by_id(22101)->flag_shift[r][1]);
+        CHECK(m.row == s.row);
+    }
+    // Smaller zoom levels round to the right, so that the flag does not cover its mast.
+    const render::WorldView small{render::Zoom::Small, 0};
+    shifted.by_id(22101)->flag_shift[0] = {1, 0};
+    REQUIRE(render::building_figure_sprites(flag, world, *buildings, small, layers, 200, s));
+    REQUIRE(render::building_figure_sprites(flag, world, shifted, small, layers, 200, m));
+    CHECK(m.parts[0].x - s.parts[0].x == 1);
+    REQUIRE(render::building_figure_sprites(flags[1], world, *buildings, view, layers, 200, s));
+    REQUIRE(render::building_figure_sprites(flags[1], world, shifted, view, layers, 200, m));
+    CHECK(m.parts[0].x - s.parts[0].x == 7);  // built in rotation 1
+
     // No display figures on an island the local player has not discovered.
     layers.local_player = 0;
     CHECK(!render::building_figure_sprites(flag, world, *buildings, view, layers, 200, s));

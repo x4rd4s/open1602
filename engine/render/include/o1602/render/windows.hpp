@@ -14,7 +14,9 @@
 #include <vector>
 
 #include "o1602/assets/building_table.hpp"
+#include "o1602/render/drawn_windows.hpp"
 #include "o1602/render/island_renderer.hpp"
+#include "o1602/render/seasons.hpp"
 #include "o1602/render/sprite_atlas.hpp"
 #include "o1602/render/sprite_source.hpp"
 
@@ -82,11 +84,18 @@ using RestFrames = std::unordered_map<std::uint32_t, std::uint32_t>;
 /// workshops), each to its resting picture (WindowLightSource's `painted`).
 [[nodiscard]] RestFrames painted_light_sprites(const assets::BuildingTable& buildings);
 
+/// A building's picture in one rotation with its windows drawn by hand (drawn_windows).
+struct DrawnWindowPicture {
+    std::vector<TileSprite> sprites;
+    std::span<const DrawnWindow> windows;
+};
+
 /// A lit building's sprites: `count` from `first` on, `tiles` for each view (rotation and frame).
 struct LitBuilding {
     std::uint32_t first = 0;
     std::uint32_t count = 0;
     std::uint32_t tiles = 1;
+    std::vector<DrawnWindowPicture> drawn{};  ///< its pictures; empty: find_windows finds its windows
 };
 
 /// The buildings whose windows are lit at night (WindowLightSource's `buildings`).
@@ -106,6 +115,10 @@ struct WindowLight {
     /// Painted lit or glowing in a picture of the sprite's animation (a workshop's): lit from dusk
     /// to dawn.
     bool always = false;
+    /// To the place that chooses the picture and the hour: the back tile of a building whose windows
+    /// are drawn by hand, so that a window cut by the edge of two sprites is lit as one.
+    std::int32_t place_x = 0;
+    std::int32_t place_y = 0;
 };
 using WindowLightTable = std::unordered_map<std::uint32_t, WindowLight>;
 
@@ -124,7 +137,8 @@ inline constexpr std::uint32_t kWindowVariants = 3;
 /// panes, so that the windows do not flicker with the animation: those of the resting picture that
 /// any of them paints lit, if any, all of them and all night (WindowLight::always). Each also lights
 /// what it paints warm and bright outside the panes, like an open forge.
-/// Those of `buildings` that show few windows light a larger share of them.
+/// Those of `buildings` that show few windows light a larger share of them; those with windows drawn
+/// by hand (LitBuilding::drawn) light these.
 class WindowLightSource final : public SpriteSource {
 public:
     using Ranges = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
@@ -154,7 +168,10 @@ private:
         /// Per pixel of the box the light (r, g, b) of a lit pane there, less what blue glass shows of
         /// itself at night: the light is added to the map and would turn white on it. Empty: no blue glass.
         std::vector<std::uint8_t> light;
+        std::int32_t place_x = 0;  ///< WindowLight::place_x, place_y
+        std::int32_t place_y = 0;
         bool few = false;        ///< of a building with few windows
+        bool drawn = false;      ///< the windows are drawn by hand (LitBuilding::drawn)
         bool painted = false;    ///< the panes are painted lit (`painted`): all of them shine
         std::uint16_t glow = 0;  ///< the cell of what glows at work (`painted`), always lit; 0 none
     };

@@ -16,6 +16,7 @@
 #include "o1602/render/day_light.hpp"
 #include "o1602/render/seasons.hpp"
 #include "o1602/render/world_renderer.hpp"
+#include "o1602/sim/island_map.hpp"
 #include "o1602/sim/parallel.hpp"
 
 namespace o1602::render {
@@ -423,6 +424,75 @@ std::uint16_t add_work_glow(std::vector<std::uint16_t>& ids, std::uint16_t& pane
     return glow;
 }
 
+/// The panes of one sprite of a picture whose windows are drawn by hand.
+struct DrawnPanes {
+    std::uint32_t picture = 0;  ///< its first sprite
+    TileSprite tile;
+    std::vector<std::uint16_t> ids;  ///< the window's number in the whole picture, 0 none; empty: no such sprite
+};
+
+/// Marks the windows of `picture` on its sprites in `large`, each pixel on the front sprite that shows it.
+std::vector<DrawnPanes> draw_panes(const SpriteSource& large, const DrawnWindowPicture& picture) {
+    constexpr std::int32_t kTileWidth = 64;  // of the largest zoom level
+    constexpr std::int32_t kTileHeight = 32;
+    struct Placed {
+        std::int32_t left = 0;
+        std::int32_t top = 0;
+        std::int32_t width = 0;
+        std::int32_t height = 0;
+        std::vector<std::uint8_t> rgba;
+    };
+    std::vector<DrawnPanes> out;
+    std::vector<Placed> placed;
+    for (const TileSprite& t : picture.sprites) {
+        DrawnPanes& panes = out.emplace_back(DrawnPanes{picture.sprites.front().sprite, t, {}});
+        Placed& at = placed.emplace_back();
+        std::uint32_t w = 0;
+        std::uint32_t h = 0;
+        if (t.sprite < large.count()) {
+            large.size(t.sprite, w, h);
+        }
+        if (w == 0 || h == 0 || !large.pixels(t.sprite, at.rgba) || at.rgba.size() < std::size_t{w} * h * 4) {
+            continue;
+        }
+        at.width = static_cast<std::int32_t>(w);
+        at.height = static_cast<std::int32_t>(h);
+        at.left = (t.x - t.y) * (kTileWidth / 2);
+        at.top = (t.x + t.y) * (kTileHeight / 2) + kTileHeight - 1 - at.height;
+        panes.ids.assign(std::size_t{w} * h, 0);
+    }
+    for (std::size_t n = 0; n < picture.windows.size(); ++n) {
+        const DrawnWindow& window = picture.windows[n];
+        for (std::int32_t y = window.y; y < window.y + window.height; ++y) {
+            for (std::int32_t x = window.x; x < window.x + window.width; ++x) {
+                std::optional<std::size_t> front;
+                std::size_t pixel = 0;
+                for (std::size_t k = 0; k < placed.size(); ++k) {
+                    const Placed& at = placed[k];
+                    if (x < at.left || y < at.top || x >= at.left + at.width || y >= at.top + at.height) {
+                        continue;
+                    }
+                    const std::size_t p = static_cast<std::size_t>(y - at.top) * static_cast<std::size_t>(at.width) +
+                                          static_cast<std::size_t>(x - at.left);
+                    const auto depth = [&](std::size_t of) { return out[of].tile.x + out[of].tile.y; };
+                    if (at.rgba[p * 4 + 3] != 0 && (!front || depth(k) > depth(*front))) {
+                        front = k;
+                        pixel = p;
+                    }
+                }
+                if (!front) {
+                    continue;
+                }
+                const std::uint8_t* c = &placed[*front].rgba[pixel * 4];
+                if (std::max({c[0], c[1], c[2]}) <= window.max_value) {
+                    out[*front].ids[pixel] = static_cast<std::uint16_t>(n + 1);
+                }
+            }
+        }
+    }
+    return out;
+}
+
 }  // namespace
 
 WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& lit, const Ranges& dark_glass,
@@ -483,6 +553,14 @@ WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& 
             keep_panes(r.ids, r.panes, r.lit);
         }
     }
+    std::unordered_map<std::uint32_t, DrawnPanes> drawn;  // by sprite
+    for (const LitBuilding& b : buildings) {
+        for (const DrawnWindowPicture& picture : b.drawn) {
+            for (DrawnPanes& panes : draw_panes(*large, picture)) {
+                drawn.insert_or_assign(panes.tile.sprite, std::move(panes));
+            }
+        }
+    }
     std::vector<std::uint32_t> lit_list;
     for (const auto& [first, n] : lit) {
         for (std::uint64_t i = first; i < std::uint64_t{first} + n && i < terrain.count(); ++i) {
@@ -529,13 +607,22 @@ WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& 
             std::uint16_t panes = 0;
             const std::span<const std::uint8_t> found_in = scale > 1 ? lrgba : rgba;
             const auto work = painted.find(sprite);
-            const std::uint32_t picture = work != painted.end() ? work->second : sprite;
+            const auto by_hand = drawn.find(sprite);
+            const std::uint32_t picture = by_hand != drawn.end()  ? by_hand->second.picture
+                                          : work != painted.end() ? work->second
+                                                                  : sprite;
             const auto rest = resting.find(picture);
             const bool animated = rest != resting.end() && !rest->second.ids.empty() && rest->second.width == lw &&
                                   rest->second.height == lh;
             std::vector<std::uint16_t> ids;
             std::uint16_t glow = 0;
-            if (animated) {
+            if (by_hand != drawn.end()) {
+                ids = by_hand->second.ids;
+                std::vector<std::uint16_t> kinds = ids;
+                std::sort(kinds.begin(), kinds.end());
+                kinds.erase(std::unique(kinds.begin(), kinds.end()), kinds.end());
+                panes = static_cast<std::uint16_t>(kinds.size() - std::min<std::size_t>(1, kinds.size()));
+            } else if (animated) {
                 ids = rest->second.ids;
                 panes = rest->second.panes;
                 if (work != painted.end()) {
@@ -577,6 +664,13 @@ WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& 
             box.width = std::min(x1 + m_halo, w - 1) - box.x + 1;
             box.height = std::min(y1 + m_halo, h - 1) - box.y + 1;
             box.sprite_height = h;
+            if (by_hand != drawn.end()) {
+                const TileSprite& t = by_hand->second.tile;
+                const auto half = static_cast<std::int32_t>(32 / scale);
+                box.drawn = true;
+                box.place_x = (t.y - t.x) * half;
+                box.place_y = -(t.x + t.y) * half / 2;
+            }
             box.painted = animated && rest->second.painted;
             box.glow = glow != 0 ? static_cast<std::uint16_t>(glow + 1) : 0;
             box.cells.resize(std::size_t{box.width} * box.height);
@@ -669,6 +763,9 @@ bool WindowLightSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba)
         if (box.painted || cell == box.glow) {
             return true;  // the picture shows them all lit
         }
+        if (box.drawn && cell == 2) {
+            return true;  // the first window, so that no view of the building is all dark
+        }
         const std::uint32_t h = mix(box.picture * 2654435761U ^ (cell * 40503U) ^ (variant * 0x9e3779b9U));
         return static_cast<float>(h >> 8U) / static_cast<float>(1U << 24U) <
                (box.few ? kFewLitShare : kLitShare)[variant];
@@ -757,7 +854,7 @@ WindowLightTable WindowLightSource::table(std::uint32_t base) const {
         out.emplace(b.sprite,
                     WindowLight{base + static_cast<std::uint32_t>(k) * kWindowVariants, static_cast<std::int32_t>(b.x),
                                 static_cast<std::int32_t>(b.y + b.height) - static_cast<std::int32_t>(b.sprite_height),
-                                always.contains(b.picture)});
+                                always.contains(b.picture), b.place_x, b.place_y});
     }
     return out;
 }
@@ -841,8 +938,8 @@ void window_light_commands(std::span<const DrawCommand> map, const WindowLightTa
         if (it == table.end()) {
             continue;
         }
-        const std::uint32_t place = mix(static_cast<std::uint32_t>(c.x >> to_small) * 73856093U ^
-                                        static_cast<std::uint32_t>(c.y >> to_small) * 19349663U);
+        const std::uint32_t place = mix(static_cast<std::uint32_t>((c.x + it->second.place_x) >> to_small) * 73856093U ^
+                                        static_cast<std::uint32_t>((c.y + it->second.place_y) >> to_small) * 19349663U);
         if (!it->second.always && glow < 1 + (place >> 8U) % kLastLit) {
             continue;  // not lit yet in the evening, or out already in the morning
         }
@@ -962,7 +1059,15 @@ std::vector<LitBuilding> lit_buildings(const assets::BuildingTable& buildings) {
     for (const assets::BuildingType& b : buildings.types()) {
         const std::uint64_t count = assets::building_sprite_count(b);
         if (lit_at_night(b) && count <= 0x10000U) {  // no real building has so many sprites
-            out.push_back({b.gfx, static_cast<std::uint32_t>(count), b.tile_count()});
+            LitBuilding& lit = out.emplace_back(LitBuilding{b.gfx, static_cast<std::uint32_t>(count), b.tile_count()});
+            for (std::uint32_t r = 0; r < 4 && b.rotate > 0 && !drawn_windows(b.id, 0).empty(); ++r) {
+                DrawnWindowPicture& picture = lit.drawn.emplace_back();
+                picture.windows = drawn_windows(b.id, r);
+                sim::for_each_footprint(b, 0, 0, static_cast<std::uint8_t>(r),
+                                        [&](std::int32_t x, std::int32_t y, std::uint32_t k) {
+                                            picture.sprites.push_back(TileSprite{b.gfx + r * b.rotate + k, x, y, 0});
+                                        });
+            }
         }
     }
     return out;

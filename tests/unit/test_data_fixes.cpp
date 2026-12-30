@@ -138,8 +138,10 @@ TEST_CASE("data fixes: the bakery's sound and the pirate Kontor's flag (D-001, D
     CHECK((assets::fixes::fix_buildings(buildings) == std::vector<std::string_view>{"D-001", "D-002"}));
     CHECK(buildings.by_id(20503)->build_sound == assets::fixes::kBakerySound);
     CHECK(buildings.by_id(assets::id::kPirateKontor)->attached_figures[0] == 60);  // FAHNEKONTOR1
+    CHECK(buildings.by_id(assets::id::kPirateKontor)->flag_shift[3][0] == -9);     // to its mast
     CHECK(buildings.by_id(assets::id::kKontor1)->attached_figures[0] == 60);       // unchanged
-    CHECK(assets::fixes::fix_buildings(buildings).empty());                        // once is enough
+    CHECK(buildings.by_id(assets::id::kKontor1)->flag_shift[3][0] == 0);
+    CHECK(assets::fixes::fix_buildings(buildings).empty());  // once is enough
 
     // Data that has its own values keeps them.
     auto modded = make_buildings(true);

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "o1602/assets/data_fixes.hpp"
 
+#include <array>
+#include <cstdint>
+
 #include "o1602/assets/building_table.hpp"
 #include "o1602/assets/figure_table.hpp"
 #include "o1602/assets/game_data.hpp"
@@ -11,6 +14,9 @@ namespace {
 
 constexpr std::uint32_t kBakery = id::kBakery;
 constexpr std::uint16_t kKontorFlag = figure::kKontorFlag;
+/// From the first Kontor's flag to the mast in the pirate Kontor's picture: the cloth begins right
+/// beside it, just below its top.
+constexpr std::array<std::array<std::int8_t, 2>, 4> kPirateFlagShift{{{-2, 0}, {7, 3}, {1, 8}, {-9, 5}}};
 constexpr std::size_t kBlock = 2;                       // FORM_QUAD
 constexpr std::size_t kBlockSlot = 17;                  // the third place of the right-hand row
 constexpr FigureTable::FormationSlot kBlockWas{2, -1};  // slot 15's place again
@@ -29,6 +35,7 @@ std::vector<std::string_view> fix_buildings(BuildingTable& buildings) {
     if (BuildingType* kontor = buildings.by_id(id::kPirateKontor);
         kontor != nullptr && kontor->prod_kind == prod::kKontor && kontor->attached_figures[0] == 0) {
         kontor->attached_figures[0] = kKontorFlag;
+        kontor->flag_shift = kPirateFlagShift;
         applied.emplace_back("D-002");
     }
     return applied;

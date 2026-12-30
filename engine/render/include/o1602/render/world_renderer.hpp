@@ -125,8 +125,8 @@ struct BuildingFigure {
                                                                    const assets::BuildingTable& buildings,
                                                                    const assets::FigureTable& figures);
 /// Whether a building's windows are lit at night: houses, markets, Kontors, towers, public
-/// buildings (not the theatre, it has no real windows), the castle and the stone workshops of iron, tools and arms, but
-/// not their ruins.
+/// buildings (not the theatre, it has no real windows), the castle, the stone workshops of iron, tools and arms and
+/// the pirates' houses (drawn_windows), but not their ruins.
 [[nodiscard]] bool lit_at_night(const assets::BuildingType& b) noexcept;
 /// The same for one island, appended to `out` (to bring a list up to date after building there).
 void collect_island_building_figures(const sim::World& world, const assets::BuildingTable& buildings,
