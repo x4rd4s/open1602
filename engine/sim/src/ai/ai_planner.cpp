@@ -2839,7 +2839,8 @@ bool Engine::need_kontor(AiPlayer& p, std::uint32_t level) {
 
 bool Engine::need_storehouse(AiPlayer& p, std::uint32_t n) {
     // Open1602: room for a city whose stock of a good nears it: the next step of a storehouse that
-    // stands, else a new one while fewer than n stand.
+    // stands, else a new one while fewer than n stand. As for a colony's Kontor (colony_kontor), it
+    // keeps kColonyKontorReserve gold: room paid with a town's last gold held its houses back.
     const City* c = current_city(p);
     CityPlan* r = current_plan(p);
     if (c == nullptr || r == nullptr || r->slots[kSlotStorehouse].attempts >= 2 ||
@@ -2850,7 +2851,8 @@ bool Engine::need_storehouse(AiPlayer& p, std::uint32_t n) {
     const assets::BuildingType* step = nullptr;
     const assets::BuildingType* first = nullptr;
     for (const assets::BuildingType& b : m_buildings.types()) {
-        if (b.prod_kind != prod::kHaupt || !unlocked(p, b) || !affordable(p, *c, b)) {
+        if (b.prod_kind != prod::kHaupt || !unlocked(p, b) || !affordable(p, *c, b) ||
+            std::int64_t{player(p).money} < std::int64_t{b.build_cost.money} + kColonyKontorReserve) {
             continue;
         }
         if (b.upgrade_from == assets::BuildingType::kNoRecord) {

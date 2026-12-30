@@ -192,9 +192,10 @@ append = "storehouse 2"
 ```
 
 The computer builds one once a good fills three quarters of the city's room, and only when it can
-pay for it: an entry never makes the city wait. It takes the first storehouse of the building table
-that is unlocked, and sets it by a road near a market, outside the houses' land where it can. The next
-step of a standing storehouse (`upgrade_of`) comes before another one and needs no entry of its own.
+pay for it and keep 2000 gold: an entry never makes the city wait. It takes the first storehouse of
+the building table that is unlocked, and sets it by a road near a market, outside the houses' land
+where it can. The next step of a standing storehouse (`upgrade_of`) comes before another one and
+needs no entry of its own; the entry's list has to be one of the city's stage at that time.
 
 **The first colony.** One more list is no stage: `first_crops`, the crop the island of a computer's
 first colony has to grow. The computer of player `p` takes entry `p` modulo their number; without

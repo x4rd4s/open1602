@@ -208,3 +208,4 @@ units_per_hold | data/balance/warship_troops.toml | derived from: not a computer
 kMissionTakeover | engine/sim/src/ai/ai_state.hpp | derived from: next free ship mission after kMissionSurprise, taking a razed city over (issue 1235)
 kTakeoverTries | engine/sim/src/ai/ai_ground_war.cpp | derived from: measured on a 16-player save (issue 1235): the successful takeovers took 178 to 397 s, the way there included; 30 looks of 10 s wait 5 minutes at the most for the goods
 30 | engine/sim/src/ai/ai_ground_war.cpp | derived from: kTakeoverTries
+0x2A | engine/sim/src/ai/ai_state.hpp | derived from: kSlotStorehouse = 0x2A, the one slot number of a city record the original leaves unused
