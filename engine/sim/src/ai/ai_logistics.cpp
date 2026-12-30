@@ -1087,11 +1087,7 @@ void unloaded_wares(const TradeRoute& route, std::vector<std::uint8_t>& out, con
 
 bool Engine::cart_gets_through(const AiPlayer& p, const City& home, const City& to) {
     // Asked for every ware of a pass: kept while neither a tile of the island nor a player's gates change.
-    std::uint64_t gates = 0;
-    static_assert(kMaxPlayers <= 64);
-    for (std::size_t i = 0; i < m_world.players().size(); ++i) {
-        gates |= std::uint64_t{m_world.players()[i].gates_closed} << i;
-    }
+    const std::uint64_t gates = m_sim.m_fleet.closed_gates();
     const std::uint64_t revision = island_revision(home.island);
     CartWay& way = m_cart_ways[{home.island, home.index, to.index}];
     if (way.revision != revision || way.gates != gates) {

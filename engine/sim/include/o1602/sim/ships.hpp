@@ -475,6 +475,8 @@ public:
                                 std::vector<TilePos>* road = nullptr);
     /// The same without the way, far faster on a large island.
     [[nodiscard]] bool cart_gets_to(PlayerId owner, std::uint32_t x, std::uint32_t y, const Target& target);
+    /// The players whose gates are closed, a bit each: with the island's tiles all that cart_gets_to depends on.
+    [[nodiscard]] std::uint64_t closed_gates() const;
     /// Cannons, cargo overboard, name, sale (ship_orders.cpp).
     bool command(const ShipCommand& command);
     /// What buying the ship costs (Preis * sale factor / 128).

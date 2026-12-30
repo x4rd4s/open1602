@@ -488,6 +488,15 @@ std::vector<TilePos> cart_road(const Ship& cart) {
     return road;
 }
 
+std::uint64_t Fleet::closed_gates() const {
+    static_assert(kMaxPlayers <= 64);
+    std::uint64_t gates = 0;
+    for (std::size_t i = 0; i < m_world->players().size(); ++i) {
+        gates |= std::uint64_t{m_world->players()[i].gates_closed} << i;
+    }
+    return gates;
+}
+
 bool Fleet::cart_gets_to(PlayerId owner, std::uint32_t x, std::uint32_t y, const Target& target) {
     Ship probe = make_ship({}, x, y, figure::kTradeCart, owner);
     probe.target = target;
