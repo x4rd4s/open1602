@@ -296,6 +296,7 @@ int cmd_render_world(const Args& args) {
     // --season 0-3: the terrain in the colours of spring, summer (default), autumn or winter.
     graphics_options.season =
         static_cast<render::Season>(std::min<std::size_t>(args.number("--season").value_or(1), 3));
+    graphics_options.blossoms = args.options.contains("--season");
     graphics_options.dock_sprites = render::dock_sprites(*buildings);
     graphics_options.mouth_sprites = render::mouth_sprites(*buildings);
     graphics_options.road_pieces = render::road_pieces(*buildings);
@@ -308,6 +309,7 @@ int cmd_render_world(const Args& args) {
         graphics_options.nature_sprites = render::nature_sprites(*buildings);
         graphics_options.ground_sprites = render::ground_sprites(*buildings);
         graphics_options.forest_sprites = render::forest_sprites(*buildings);
+        graphics_options.field_sprites = render::field_sprites(*buildings);
         graphics_options.autumn_tones = render::autumn_tree_tones(*buildings);
         graphics_options.road_sprites = render::road_sprites(*buildings);
         graphics_options.wall_sprites = render::wall_sprites(*buildings);
@@ -397,9 +399,11 @@ int cmd_render_world(const Args& args) {
     }
     layers.unit_tint = &graphics->unit_tint;
     layers.south = graphics->south;
+    layers.tropics = graphics->tropics;
     layers.docked_mouths = &graphics->docked_mouths;
     layers.wide_roads = &graphics->wide_roads;
     layers.flowers = &graphics->flowers;
+    layers.tropical_flowers = &graphics->tropical_flowers;
     layers.season_progress = static_cast<float>(season_change.value_or(100)) / 100.0F;
     std::vector<render::DrawCommand> commands;
     render::build_world_draw_list(*world, *buildings, clock, view, viewport, layers, commands);

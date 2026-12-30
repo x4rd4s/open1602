@@ -73,7 +73,7 @@ sim::World make_world(const assets::BuildingTable& table, std::uint32_t y, std::
 /// The flowers' pictures drawn for the whole world, sorted.
 std::vector<std::uint32_t> drawn(const sim::World& world, const assets::BuildingTable& table,
                                  const FlowerTable* flowers, float progress = 1.0F, std::uint8_t rotation = 0,
-                                 const render::SpriteTints* placing = nullptr) {
+                                 const render::SpriteTints* placing = nullptr, const FlowerTable* tropical = nullptr) {
     const render::AnimationClock clock(table);
     render::WorldView view;
     view.zoom = render::Zoom::Large;
@@ -85,6 +85,7 @@ std::vector<std::uint32_t> drawn(const sim::World& world, const assets::Building
     render::WorldLayers layers;
     layers.extent = render::SpriteExtent{64, 32};
     layers.flowers = flowers;
+    layers.tropical_flowers = tropical;
     layers.season_progress = progress;
     layers.sprite_checker = placing;
     std::vector<render::DrawCommand> commands;
@@ -176,6 +177,38 @@ TEST_CASE("flowers: they come up after the snow and wither into summer, each til
         seen[render::flower_step(Season::Summer, 0.55F, x, y)] = true;
     }
     CHECK(std::count(seen.begin(), seen.end(), true) > 1);
+}
+
+TEST_CASE("flowers: the tropics' blossoms come up into the rainy season and wither into autumn") {
+    for (std::uint32_t place = 0; place < 300; ++place) {
+        const std::uint32_t x = place * 7 % 500;
+        const auto step = [&](Season season, float progress) {
+            return render::flower_step(season, progress, x, place, true);
+        };
+        CHECK(step(Season::Summer, 0.0F) == 0);
+        CHECK(step(Season::Summer, 0.4F) == 0);  // the grass is still dry
+        CHECK(step(Season::Summer, 1.0F) == kFlowerSteps);
+        CHECK(step(Season::Autumn, 0.0F) == kFlowerSteps);
+        CHECK(step(Season::Autumn, 1.0F) == 0);
+        CHECK(step(Season::Winter, 1.0F) == 0);
+        CHECK(step(Season::Spring, 1.0F) == 0);
+    }
+    CHECK(FlowerSource(render::Zoom::Large, false, true).table(kFirstFlower, Season::Summer).tropical);
+}
+
+TEST_CASE("flowers: blossoms on the southern islands of a southern climate only") {
+    const auto table = make_table();
+    const FlowerTable spring = FlowerSource(render::Zoom::Large, true).table(kFirstFlower, Season::Spring);
+    const FlowerTable blossoms = FlowerSource(render::Zoom::Large, true, true).table(kFirstFlower, Season::Summer);
+    for (const bool south : {false, true}) {
+        for (const std::uint8_t climate : {assets::climate::kNorth, assets::climate::kSouth}) {
+            sim::World world = make_world(table, south ? 60 : 4, kMeadow);
+            world.island(0).header.climate = climate;
+            CHECK(drawn(world, table, &spring).empty() == south);
+            CHECK(drawn(world, table, nullptr, 1.0F, 0, nullptr, &blossoms).empty() ==
+                  !(south && climate == assets::climate::kSouth));
+        }
+    }
 }
 
 TEST_CASE("flowers: on the meadow beside a forest, thin a tile further, none beyond") {

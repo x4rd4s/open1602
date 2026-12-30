@@ -899,8 +899,13 @@ private:
     void draw_window_lights(ZoomGraphics& graphics);
     /// Rain or snow over the map just drawn (m_weather).
     void draw_weather();
-    /// Measures m_tropics_in_view and m_drought_in_view from the land on screen (render::LandWeather).
+    /// Measures m_tropics_in_view, m_tropical_in_view and m_drought_in_view from the land on screen
+    /// (render::LandWeather).
     void update_land_in_view();
+    /// Whether the seasons are switched on, or one is picked by hand.
+    [[nodiscard]] bool seasons_on() const;
+    /// Whether the map shows them (not in the editor).
+    [[nodiscard]] bool seasons_shown() const;
     /// The season the map should show now (DisplaySettings::seasons; summer in the editor).
     [[nodiscard]] render::Season wanted_season() const;
     /// How far `season` has replaced the last one on the map (render::season_progress), 1: wholly.
@@ -1075,9 +1080,10 @@ private:
     std::uint64_t m_weather_real_ms = 0;
     float m_rain_shown = 0.0F;
     float m_snow_shown = 0.0F;
-    float m_tropics_in_view = 0.0F;  ///< share of the land on screen on snow-free islands (update_land_in_view)
-    bool m_drought_in_view = false;  ///< an island on screen has a drought (update_land_in_view)
-    float m_storm_shown = 0.0F;      ///< 0 .. 1: how much of a thunderstorm the rain is
+    float m_tropics_in_view = 0.0F;   ///< share of the land on screen on snow-free islands (update_land_in_view)
+    float m_tropical_in_view = 0.0F;  ///< the same for those with a dry and a rainy season (render::tropical)
+    bool m_drought_in_view = false;   ///< an island on screen has a drought (update_land_in_view)
+    float m_storm_shown = 0.0F;       ///< 0 .. 1: how much of a thunderstorm the rain is
     /// The game time the weather last looked for lightning; the last strike's flash (on the
     /// weather's clock) and the thunder still to come after it.
     std::uint64_t m_lightning_checked = 0;
@@ -1097,8 +1103,9 @@ private:
     std::optional<render::Season> m_season_cheat;
     /// The season the zoom levels are made for (render::Season::Summer without seasons).
     render::Season m_preload_season = render::Season::Summer;
-    bool m_preload_fade = false;    ///< with the last season's pictures, while it is still replaced
-    bool m_preload_hinted = false;  ///< target peeked from a savegame, not yet adopted into m_state
+    bool m_preload_fade = false;      ///< with the last season's pictures, while it is still replaced
+    bool m_preload_blossoms = false;  ///< with the seasons on (render::GraphicsOptions::blossoms)
+    bool m_preload_hinted = false;    ///< target peeked from a savegame, not yet adopted into m_state
     /// Per zoom level: the next season's graphics while their pages are uploaded, one per frame.
     struct IncomingGraphics {
         ZoomGraphics level;

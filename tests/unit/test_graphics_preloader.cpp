@@ -451,3 +451,41 @@ TEST_CASE("graphics preloader: reuse_static rebuilds only seasonal pages and mat
     }
     std::filesystem::remove_all(root);
 }
+
+TEST_CASE("graphics preloader: the tropics' terrain in the dry season and their blossoms in the rainy one") {
+    const auto root = test::temp_path("o1602-preload-tropics");
+    std::filesystem::remove_all(root);
+    const auto bsh = bsh_file();
+    for (const char* name : {"gfx/stadtfld.bsh", "haeuser.cod", "figuren.cod", "toolgfx/stadtfld.col"}) {
+        std::filesystem::create_directories((root / name).parent_path());
+        REQUIRE(annokit::core::write_file(root / name, bsh).ok());
+    }
+    auto game = assets::GameDirectory::open(root);
+    REQUIRE(game.ok());
+    const auto make = [&](render::Season season, bool fade, bool blossoms) {
+        const render::GraphicsOptions options{
+            .page_size = 256, .season = season, .blossoms = blossoms, .fade_season = fade, .nature_sprites = {{0, 1}}};
+        auto made = render::prepare_world_graphics(*game, assets::Palette{}, Zoom::Large, {}, options);
+        REQUIRE(made.ok());
+        return std::move(made).value();
+    };
+    using render::Season;
+    for (const bool fade : {false, true}) {
+        for (const Season season : {Season::Spring, Season::Summer, Season::Autumn, Season::Winter}) {
+            const render::PreparedGraphics made = make(season, fade, true);
+            const render::WorldGraphics& g = made.graphics;
+            // In summer only while the dry season's grass turns green.
+            CHECK((g.tropics.count != 0) == (render::dry_season(season) || (season == Season::Summer && fade)));
+            CHECK(!g.tropical_flowers.offsets.empty() ==
+                  (season == Season::Summer || (season == Season::Autumn && fade)));
+            for (std::uint32_t s = g.tropics.first; s < g.tropics.first + g.tropics.count; ++s) {
+                // The same shape as the others', so a click finds it as well.
+                CHECK(g.atlas.rect(g.tropics.sprite(s)).width == g.atlas.rect(s).width);
+                CHECK(g.atlas.rect(g.tropics.sprite(s)).height == g.atlas.rect(s).height);
+                CHECK(made.hit_mask.visible(g.tropics.sprite(s), 0, 0) == made.hit_mask.visible(s, 0, 0));
+            }
+        }
+    }
+    CHECK(make(Season::Summer, false, false).graphics.tropical_flowers.offsets.empty());  // the seasons are off
+    std::filesystem::remove_all(root);
+}

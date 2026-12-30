@@ -202,8 +202,12 @@ void MapViewer::draw_weather() {
     }
     update_land_in_view();
     // No rain or snow falls while an island on screen has a drought.
-    float strength = m_drought_in_view ? 0.0F : render::precipitation(m_state->simulation.game_time_ms());
-    bool storm = render::thunderstorm(m_state->simulation.game_time_ms());
+    // Where most of the land on screen is tropical, showers come as its dry or rainy season has them.
+    const render::Rainfall rainfall = !seasons_shown() || m_tropical_in_view < 0.5F ? render::Rainfall{}
+                                      : render::dry_season(wanted_season())         ? render::kDrySeason
+                                                                                    : render::kRainySeason;
+    float strength = m_drought_in_view ? 0.0F : render::precipitation(m_state->simulation.game_time_ms(), rainfall);
+    bool storm = render::thunderstorm(m_state->simulation.game_time_ms(), rainfall);
     bool snow = wanted_season() == render::Season::Winter;
     switch (m_weather_cheat) {
         case WeatherCheat::Off:
@@ -234,7 +238,8 @@ void MapViewer::draw_weather() {
     if (m_lightning_checked > game_ms) {
         m_lightning_checked = game_ms;  // another game
     }
-    const auto strike = render::lightning(m_lightning_checked, game_ms, m_weather_cheat == WeatherCheat::Storm);
+    const auto strike =
+        render::lightning(m_lightning_checked, game_ms, m_weather_cheat == WeatherCheat::Storm, rainfall);
     m_lightning_checked = game_ms;
     if (strike && m_rain_shown > 0.5F && m_weather_cheat != WeatherCheat::Dry) {
         m_strike = strike;
@@ -273,8 +278,8 @@ void MapViewer::draw_weather() {
 }
 
 void MapViewer::update_land_in_view() {
-    // From a coarse grid of screen points; over open sea the share of snow-free land stays the last
-    // land's, but a drought left behind no longer keeps the rain away.
+    // From a coarse grid of screen points; over open sea the shares of snow-free and tropical land stay the
+    // last land's, but a drought left behind no longer keeps the rain away.
     std::int32_t w = 0;
     std::int32_t h = 0;
     m_window->output_size(w, h);
@@ -290,6 +295,7 @@ void MapViewer::update_land_in_view() {
     }
     if (seen.land > 0) {
         m_tropics_in_view = static_cast<float>(seen.snow_free) / static_cast<float>(seen.land);
+        m_tropical_in_view = static_cast<float>(seen.tropical) / static_cast<float>(seen.land);
     }
     m_drought_in_view = seen.drought;
 }

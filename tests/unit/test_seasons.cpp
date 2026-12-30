@@ -899,6 +899,87 @@ TEST_CASE("seasons: the southern islands in winter keep summer's greens, their w
     CHECK(same({rgba[0], rgba[1], rgba[2], rgba[3]}, kRoof));  // no snow on the roof either
 }
 
+TEST_CASE("seasons: in the tropics' dry season the grass dries, trees, fields, water and roofs stay") {
+    using render::Season;
+    CHECK(render::dry_season(Season::Winter));
+    CHECK(render::dry_season(Season::Spring));
+    CHECK(!render::dry_season(Season::Summer));
+    CHECK(!render::dry_season(Season::Autumn));
+    const assets::Rgba dry = render::dry_colour(kGrass);
+    CHECK(dry.r > kGrass.r + 20);  // yellower
+    CHECK(dry.g > dry.b);
+    for (const assets::Rgba& c : {kTurquoise, kRoof, kGrey, kSand}) {
+        CHECK(same(render::dry_colour(c), c));
+    }
+    CHECK(render::dry_colour(assets::Rgba{60, 140, 40, 0}).a == 0);
+
+    /// Sprites of grass alone: 0 a meadow, 1 a tree's crown above its tile, 2 a field, 3 a roof.
+    class Land final : public render::SpriteSource {
+    public:
+        [[nodiscard]] std::uint32_t count() const override { return 4; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override {
+            width = 16;
+            height = 24;
+        }
+        bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
+            const assets::Rgba c = i == 3 ? kRoof : kGrass;
+            rgba.clear();
+            for (std::size_t p = 0; p < std::size_t{16} * 24; ++p) {
+                rgba.insert(rgba.end(), {c.r, c.g, c.b, 255});
+            }
+            return true;
+        }
+    } land;
+    const std::array<assets::Rgba, 3> palette{kGrass, kTurquoise, kRoof};
+    for (const bool cached : {false, true}) {
+        const auto source = render::dry_season_source(
+            land, {true, true, true, false}, {true, false, false, false}, {false, true, true, false},
+            {false, false, true, false},
+            cached ? std::span<const assets::Rgba>(palette) : std::span<const assets::Rgba>{});
+        const auto pixel = [&](std::uint32_t sprite, std::size_t x, std::size_t y) {
+            std::vector<std::uint8_t> rgba;
+            REQUIRE(source->pixels(sprite, rgba));
+            const std::size_t p = (y * 16 + x) * 4;
+            return assets::Rgba{rgba[p], rgba[p + 1], rgba[p + 2], rgba[p + 3]};
+        };
+        CHECK(same(pixel(0, 8, 20), dry));
+        CHECK(same(pixel(1, 8, 2), kGrass));  // the crown
+        CHECK(same(pixel(1, 8, 20), dry));    // the ground under it
+        CHECK(same(pixel(2, 8, 20), kGrass));
+        CHECK(same(pixel(3, 8, 20), kRoof));
+    }
+}
+
+TEST_CASE("sprite atlas: copies take the other sprites' pictures where their own are empty") {
+    /// Two sprites, the first empty in the second sheet.
+    class Sheet final : public render::SpriteSource {
+    public:
+        explicit Sheet(bool gap) : m_gap(gap) {}
+        [[nodiscard]] std::uint32_t count() const override { return 2; }
+        void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override {
+            width = height = m_gap && i == 0 ? 0 : 1;
+        }
+        bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
+            const assets::Rgba c = m_gap ? kGrass : kRoof;
+            rgba = {c.r, c.g, c.b, c.a};
+            return !(m_gap && i == 0);
+        }
+
+    private:
+        bool m_gap;
+    };
+    const Sheet full(false);
+    const Sheet gap(true);
+    const std::array<const render::SpriteSource*, 2> sheets{&full, &gap};
+    auto atlas = render::SpriteAtlas::build(sheets, 64);
+    REQUIRE(atlas.ok());
+    render::SpriteAtlas& a = *atlas;
+    const std::uint32_t copy = a.append_copies(a.sheet_base(1), a.sheet_base(0), 2);
+    CHECK(a.same_picture(copy, a.sheet_base(0)));
+    CHECK(a.same_picture(copy + 1, a.sheet_base(1) + 1));
+    CHECK(!a.same_picture(copy + 1, a.sheet_base(0) + 1));
+}
+
 TEST_CASE("seasons: a gable's wall of planks under its steep edges stays bare, a roof under a flat edge takes snow") {
     // 81 x 90: on the left a gable of planks (its edges rise 1 in 1 to its tip at row 5), on the right a
     // roof of shingles in a darker brown that meets the sky along a flat ridge at row 5; the plate at the foot.

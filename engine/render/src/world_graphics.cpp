@@ -552,10 +552,36 @@ annokit::core::Result<WorldGraphics> load_world_graphics_impl(
     } else if (options.season == Season::Autumn) {
         south_source = add_trailing(summer);
     }
+    // The tropical islands' terrain in the dry season; of it only the pictures that differ from the
+    // others' (the southern islands' in winter, the leading ones in spring) go into the atlas.
+    const std::vector<bool> all(summer->count(), true);
+    const SpriteSource* dry = nullptr;       // with summer's water
+    const SpriteSource* cold_dry = nullptr;  // with winter's
+    if (dry_season(options.season) || (options.season == Season::Summer && options.fade_season)) {
+        seasonal_owned.push_back(dry_season_source(*summer, flags(options.nature_sprites),
+                                                   flags(options.ground_sprites), flags(options.forest_sprites),
+                                                   flags(options.field_sprites), palette.colours()));
+        dry = seasonal_owned.back().get();
+    }
+    if (options.season == Season::Winter || (options.season == Season::Spring && options.fade_season)) {
+        seasonal_owned.push_back(std::make_unique<SouthWinterSource>(*dry, flags(options.nature_sprites),
+                                                                     std::span<const assets::Rgba>(palette.colours())));
+        cold_dry = seasonal_owned.back().get();
+    }
+    const auto add_changed = [&](const SpriteSource& source, const SpriteSource& other) {
+        seasonal_owned.push_back(std::make_unique<ChangedSource>(source, other, all, options.cancel));
+        return add_trailing(seasonal_owned.back().get());
+    };
+    std::optional<std::size_t> tropics_source;
+    const SpriteSource* const tropics = options.season == Season::Winter ? cold_dry : dry;
+    if (dry_season(options.season)) {
+        tropics_source = add_changed(*tropics, south_source ? *source_at(*south_source) : *leading);
+    }
     // The season before, for the soft change: its terrain, the southern islands' and its docks' snow.
     const Season before = season_before(options.season);
     std::optional<std::size_t> last_source;
     std::optional<std::size_t> last_south_source;
+    std::optional<std::size_t> last_tropics_source;
     std::optional<std::size_t> last_dock_source;
     const DockSnowSource* last_dock_snow = nullptr;
     if (options.fade_season) {
@@ -582,12 +608,27 @@ annokit::core::Result<WorldGraphics> load_world_graphics_impl(
             }
         }
     }
+    if (options.fade_season) {
+        if (options.season == Season::Winter) {
+            last_tropics_source = add_changed(*summer, *cold_dry);
+        } else if (options.season == Season::Spring) {
+            last_tropics_source = add_changed(*cold_dry, *dry);  // only the water changes
+        } else if (options.season == Season::Summer) {
+            last_tropics_source = add_changed(*dry, *summer);
+        }
+    }
     // The terrains the pictures below are made of, also in the southern islands' colours.
     std::vector<std::size_t> terrains{0};
     if (south_source) {
         terrains.push_back(*south_source);
     }
-    for (const std::optional<std::size_t> last : {last_source, last_south_source}) {
+    if (tropics_source) {
+        terrains.push_back(*tropics_source);
+    }
+    const auto terrain_source = [&](std::size_t slot) -> const SpriteSource& {
+        return slot == tropics_source ? *tropics : *source_at(slot);
+    };
+    for (const std::optional<std::size_t> last : {last_source, last_south_source, last_tropics_source}) {
         if (last && std::find(terrains.begin(), terrains.end(), *last) == terrains.end()) {
             terrains.push_back(*last);
         }
@@ -596,7 +637,7 @@ annokit::core::Result<WorldGraphics> load_world_graphics_impl(
     std::vector<std::tuple<std::size_t, std::size_t, const DockedMouthSource*>> docked_mouths;  // terrain, slot, src
     if (!options.mouth_sprites.empty() && !options.dock_sprites.empty()) {
         for (const std::size_t terrain_at : terrains) {
-            auto source = std::make_unique<DockedMouthSource>(*source_at(terrain_at), options.mouth_sprites,
+            auto source = std::make_unique<DockedMouthSource>(terrain_source(terrain_at), options.mouth_sprites,
                                                               options.dock_sprites.front().first);
             const DockedMouthSource* raw = source.get();
             seasonal_owned.push_back(std::move(source));
@@ -608,7 +649,7 @@ annokit::core::Result<WorldGraphics> load_world_graphics_impl(
     std::vector<std::tuple<std::size_t, std::size_t, const WideRoadSource*>> wide_roads;  // terrain, slot, source
     if (!options.road_pieces.empty()) {
         for (const std::size_t terrain_at : terrains) {
-            auto source = std::make_unique<WideRoadSource>(*source_at(terrain_at), options.road_pieces);
+            auto source = std::make_unique<WideRoadSource>(terrain_source(terrain_at), options.road_pieces);
             const WideRoadSource* raw = source.get();
             seasonal_owned.push_back(std::move(source));
             const std::size_t slot = add_trailing(raw);
@@ -622,6 +663,15 @@ annokit::core::Result<WorldGraphics> load_world_graphics_impl(
         flowers = source.get();
         seasonal_owned.push_back(std::move(source));
         flower_source = add_trailing(seasonal_owned.back().get());
+    }
+    const FlowerSource* blossoms = nullptr;
+    std::optional<std::size_t> blossom_source;
+    if ((options.season == Season::Summer && options.blossoms) ||
+        (options.season == Season::Autumn && options.fade_season)) {
+        auto source = std::make_unique<FlowerSource>(zoom, options.fade_season, true);
+        blossoms = source.get();
+        seasonal_owned.push_back(std::move(source));
+        blossom_source = add_trailing(seasonal_owned.back().get());
     }
     if (cancelled()) {
         return annokit::core::make_error(annokit::core::ErrorCode::Unsupported, "cancelled");
@@ -653,6 +703,8 @@ annokit::core::Result<WorldGraphics> load_world_graphics_impl(
                     {},
                     {},
                     {},
+                    {},
+                    {},
                     static_base,
                     {}};
 
@@ -675,30 +727,41 @@ annokit::core::Result<WorldGraphics> load_world_graphics_impl(
     if (flowers != nullptr && flower_source) {
         g.flowers = flowers->table(g.atlas.sheet_base(*flower_source), options.season);
     }
+    if (blossoms != nullptr && blossom_source) {
+        g.tropical_flowers = blossoms->table(g.atlas.sheet_base(*blossom_source), options.season);
+    }
     if (dock_snow != nullptr && dock_source) {
         const std::uint32_t base = g.atlas.sheet_base(*dock_source);
         g.dock_snow = dock_snow->table(base);
         add_dock_aliases(base);
     }
+    if (tropics_source) {
+        const std::uint32_t others = g.atlas.sheet_base(south_source.value_or(0));
+        const std::uint32_t changed = g.atlas.sheet_base(*tropics_source);
+        g.tropics =
+            SouthTerrain{g.atlas.sheet_base(0), terrain_count, g.atlas.append_copies(changed, others, terrain_count)};
+        for (const std::uint32_t copy : {changed, g.tropics.copy}) {
+            g.seasonal_hit_aliases.push_back(SpriteHitMask::Alias{copy, terrain_count, 0, 1});
+        }
+    }
+    const auto terrain_base = [&](std::size_t slot) {
+        return slot == tropics_source ? g.tropics.copy : g.atlas.sheet_base(slot);
+    };
     for (const auto& [terrain_at, slot, source] : docked_mouths) {
-        source->add_to(g.docked_mouths, g.atlas.sheet_base(terrain_at), g.atlas.sheet_base(slot));
+        source->add_to(g.docked_mouths, terrain_base(terrain_at), g.atlas.sheet_base(slot));
     }
     for (const auto& [terrain_at, slot, source] : wide_roads) {
-        source->add_to(g.wide_roads, g.atlas.sheet_base(terrain_at), g.atlas.sheet_base(slot));
+        source->add_to(g.wide_roads, terrain_base(terrain_at), g.atlas.sheet_base(slot));
     }
-    if (south_source) {
-        const std::uint32_t copy = g.atlas.sheet_base(*south_source);
-        g.south = SouthTerrain{g.atlas.sheet_base(0), terrain_count, copy};
-        g.seasonal_hit_aliases.push_back(SpriteHitMask::Alias{copy, terrain_count, 0, 1});
-    } else if (last_south_source) {
-        // Spring's pictures under numbers of their own, as the southern islands' last ones differ.
+    // The leading pictures under numbers of their own, for islands whose last ones differ.
+    const auto own_numbers = [&] {
         const std::uint32_t copy = g.atlas.append_copies(g.atlas.sheet_base(0), terrain_count);
-        g.south = SouthTerrain{g.atlas.sheet_base(0), terrain_count, copy};
+        const SouthTerrain out{g.atlas.sheet_base(0), terrain_count, copy};
         g.seasonal_hit_aliases.push_back(SpriteHitMask::Alias{copy, terrain_count, 0, 1});
         std::vector<std::pair<std::uint32_t, std::uint32_t>> cuts;
         for (const auto& [mouth, cut] : g.docked_mouths) {
-            if (const std::uint32_t south_mouth = g.south.sprite(mouth); south_mouth != mouth) {
-                cuts.emplace_back(south_mouth, cut);
+            if (const std::uint32_t own = out.sprite(mouth); own != mouth) {
+                cuts.emplace_back(own, cut);
             }
         }
         for (const auto& [mouth, cut] : cuts) {
@@ -706,17 +769,33 @@ annokit::core::Result<WorldGraphics> load_world_graphics_impl(
         }
         for (const auto& [key, wide] : WideRoadTable(g.wide_roads).copies) {
             const std::uint32_t road = WideRoadTable::sprite_of(key);
-            if (const std::uint32_t south_road = g.south.sprite(road); south_road != road) {
-                g.wide_roads.copies.emplace(WideRoadTable::with_sprite(key, south_road),
-                                            g.atlas.append_copies(wide, 1));
+            if (const std::uint32_t own = out.sprite(road); own != road) {
+                g.wide_roads.copies.emplace(WideRoadTable::with_sprite(key, own), g.atlas.append_copies(wide, 1));
             }
         }
+        return out;
+    };
+    if (south_source) {
+        const std::uint32_t copy = g.atlas.sheet_base(*south_source);
+        g.south = SouthTerrain{g.atlas.sheet_base(0), terrain_count, copy};
+        g.seasonal_hit_aliases.push_back(SpriteHitMask::Alias{copy, terrain_count, 0, 1});
+    } else if (last_south_source) {
+        g.south = own_numbers();  // spring's
+    }
+    if (last_tropics_source) {
+        if (!tropics_source) {
+            g.tropics = own_numbers();  // summer's
+        }
+        g.seasonal_hit_aliases.push_back(
+            SpriteHitMask::Alias{g.atlas.sheet_base(*last_tropics_source), terrain_count, 0, 1});
     }
     // Copies light their windows as the terrain does.
     const WindowLightTable lights = g.window_lights;
     for (const auto& [sprite, light] : lights) {
-        if (const std::uint32_t copy = g.south.sprite(sprite); copy != sprite) {
-            g.window_lights.emplace(copy, light);
+        for (const SouthTerrain& terrain : {g.south, g.tropics}) {
+            if (const std::uint32_t copy = terrain.sprite(sprite); copy != sprite) {
+                g.window_lights.emplace(copy, light);
+            }
         }
     }
     if (last_source) {
@@ -752,6 +831,9 @@ annokit::core::Result<WorldGraphics> load_world_graphics_impl(
             add(own + i, last + i, turns[i], docks[i] && (dock_snow != nullptr || last_dock_snow != nullptr));
             if (last_south_source) {
                 add(g.south.copy + i, g.atlas.sheet_base(*last_south_source) + i, turns[i], false);
+            }
+            if (last_tropics_source) {
+                add(g.tropics.copy + i, g.atlas.sheet_base(*last_tropics_source) + i, turns[i], false);
             }
         }
         for (const auto& [mouth, cut] : g.docked_mouths) {

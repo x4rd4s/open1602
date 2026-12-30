@@ -24,9 +24,7 @@ float unit(std::uint32_t x) noexcept {
 }
 
 constexpr std::uint64_t kFadeMs = 20ULL * 1000;  ///< a shower sets in and stops over this much game time
-constexpr float kShowerChance = 0.3F;
-constexpr float kStormStrength = 0.8F;         ///< showers this hard are thunderstorms
-constexpr std::uint64_t kStrikeSlotMs = 6000;  ///< at most one strike in each slot of game time
+constexpr std::uint64_t kStrikeSlotMs = 6000;    ///< at most one strike in each slot of game time
 constexpr float kStrikeChance = 0.5F;
 constexpr std::int32_t kAreaPerDrop = 1800;   ///< screen pixels per rain drop in the hardest shower
 constexpr std::int32_t kAreaPerFlake = 1000;  ///< the same for snow flakes
@@ -36,33 +34,34 @@ constexpr float kDropMargin = 80.0F;
 constexpr double kFallWrap = 3600.0;  ///< the fall starts again before floats grow coarse
 
 /// The strength of spell `spell`, 0 (dry) or a shower's, 0.4 .. 1.
-float spell_strength(std::uint64_t spell) noexcept {
+float spell_strength(std::uint64_t spell, const Rainfall& rainfall) noexcept {
     const auto seed = static_cast<std::uint32_t>(spell * 2654435761ULL);
-    return unit(seed) < kShowerChance ? 0.4F + 0.6F * unit(seed ^ 0x9e3779b9U) : 0.0F;
+    return unit(seed) < rainfall.chance ? 0.4F + 0.6F * unit(seed ^ 0x9e3779b9U) : 0.0F;
 }
 
 }  // namespace
 
-float precipitation(std::uint64_t game_time_ms) noexcept {
+float precipitation(std::uint64_t game_time_ms, const Rainfall& rainfall) noexcept {
     const std::uint64_t spell = game_time_ms / kWeatherSpellMs;
     const std::uint64_t into = game_time_ms % kWeatherSpellMs;
-    const float strength = spell_strength(spell);
+    const float strength = spell_strength(spell, rainfall);
     // Fades in at the start of a spell and out at its end, so neighbouring showers join smoothly.
     const float in = std::min(1.0F, static_cast<float>(into) / static_cast<float>(kFadeMs));
     const float out = std::min(1.0F, static_cast<float>(kWeatherSpellMs - into) / static_cast<float>(kFadeMs));
-    const float before = spell > 0 ? spell_strength(spell - 1) : 0.0F;
-    const float after = spell_strength(spell + 1);
+    const float before = spell > 0 ? spell_strength(spell - 1, rainfall) : 0.0F;
+    const float after = spell_strength(spell + 1, rainfall);
     const float now = strength * std::min(in, out);
     const float carried_in = (1.0F - in) * std::min(strength, before);
     const float carried_out = (1.0F - out) * std::min(strength, after);
     return std::clamp(now + carried_in + carried_out, 0.0F, 1.0F);
 }
 
-bool thunderstorm(std::uint64_t game_ms) noexcept {
-    return spell_strength(game_ms / kWeatherSpellMs) >= kStormStrength;
+bool thunderstorm(std::uint64_t game_ms, const Rainfall& rainfall) noexcept {
+    return spell_strength(game_ms / kWeatherSpellMs, rainfall) >= rainfall.storm;
 }
 
-std::optional<Lightning> lightning(std::uint64_t from, std::uint64_t to, bool storm) noexcept {
+std::optional<Lightning> lightning(std::uint64_t from, std::uint64_t to, bool storm,
+                                   const Rainfall& rainfall) noexcept {
     if (to <= from) {
         return std::nullopt;
     }
@@ -80,8 +79,8 @@ std::optional<Lightning> lightning(std::uint64_t from, std::uint64_t to, bool st
             continue;
         }
         // Only in the heart of a storm, not while it sets in or stops.
-        const bool stormy = storm || thunderstorm(at);
-        if (!stormy || (!storm && precipitation(at) < 0.6F)) {
+        const bool stormy = storm || thunderstorm(at, rainfall);
+        if (!stormy || (!storm && precipitation(at, rainfall) < 0.6F)) {
             continue;
         }
         last = Lightning{at, unit(seed ^ 0x9b05688cU)};

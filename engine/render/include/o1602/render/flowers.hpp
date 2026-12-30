@@ -35,6 +35,7 @@ struct FlowerTable {
     std::vector<FlowerOffset> offsets;  ///< per picture; empty: no flowers in this season
     std::vector<bool> drawn;            ///< per picture: whether it has any flower
     Season season = Season::Spring;     ///< they come up into spring, they wither into summer
+    bool tropical = false;              ///< the tropics' blossoms: up into summer, withering into autumn
 
     /// The picture of world tile (x, y) at `step` (1 .. kFlowerSteps), `thin` or not.
     [[nodiscard]] static constexpr std::uint32_t picture(std::uint32_t x, std::uint32_t y, std::uint32_t step,
@@ -45,10 +46,11 @@ struct FlowerTable {
 };
 
 /// The flowers' pictures for a zoom level. Those of the steps before full bloom are empty unless
-/// `changing` (a change of season).
+/// `changing` (a change of season). `tropical`: the bright blossoms at the edge of the jungle, in the
+/// rainy season, instead of the northern meadows' flowers.
 class FlowerSource final : public SpriteSource {
 public:
-    FlowerSource(Zoom zoom, bool changing);
+    FlowerSource(Zoom zoom, bool changing, bool tropical = false);
     [[nodiscard]] std::uint32_t count() const override { return static_cast<std::uint32_t>(m_pictures.size()); }
     void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override;
     bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override;
@@ -62,6 +64,7 @@ private:
         FlowerOffset offset;
         std::vector<std::uint8_t> rgba;
     };
+    bool m_tropical;
     std::vector<Picture> m_pictures;
 };
 
@@ -72,7 +75,9 @@ private:
                                        const assets::BuildingType& building) noexcept;
 
 /// The step of the flowers on world tile (x, y), 0 (none) .. kFlowerSteps, `progress` of the way
-/// into `season`: in spring after the snow there is gone, in summer until they have withered.
-[[nodiscard]] std::uint32_t flower_step(Season season, float progress, std::uint32_t x, std::uint32_t y) noexcept;
+/// into `season`: in spring after the snow there is gone, in summer until they have withered. The `tropical` ones come
+/// up into summer, when the rain has turned the grass green, and wither into autumn.
+[[nodiscard]] std::uint32_t flower_step(Season season, float progress, std::uint32_t x, std::uint32_t y,
+                                        bool tropical = false) noexcept;
 
 }  // namespace o1602::render

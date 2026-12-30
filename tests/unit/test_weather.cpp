@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "../test_framework.hpp"
@@ -200,4 +201,27 @@ TEST_CASE("weather: a lightning flickers, glows and is gone") {
     CHECK(render::lightning_flash(0, 1.0F) < render::lightning_flash(0, 0.0F));  // far: fainter
     CHECK(render::lightning_flash(450, 0.0F) == 0.0F);
     CHECK(render::lightning_flash(100000, 0.0F) == 0.0F);
+}
+
+TEST_CASE("weather: the tropics' dry season has few showers, the rainy season many and more thunderstorms") {
+    const auto count = [](const render::Rainfall& rainfall) {
+        std::pair<int, int> out;  // showers, thunderstorms
+        for (std::uint64_t spell = 0; spell < 2000; ++spell) {
+            const std::uint64_t middle = spell * render::kWeatherSpellMs + render::kWeatherSpellMs / 2;
+            const float p = render::precipitation(middle, rainfall);
+            out.first += p > 0.0F ? 1 : 0;
+            out.second += render::thunderstorm(middle, rainfall) ? 1 : 0;
+            const float usual = render::precipitation(middle);
+            CHECK((p == 0.0F || usual == 0.0F || p == usual));  // the same shower where both have one
+        }
+        return out;
+    };
+    const auto usual = count({});
+    const auto dry = count(render::kDrySeason);
+    const auto rainy = count(render::kRainySeason);
+    CHECK(dry.first > 0);
+    CHECK(dry.first * 2 < usual.first);
+    CHECK(rainy.first * 2 > usual.first * 3);
+    CHECK(dry.second < usual.second);
+    CHECK(rainy.second > 2 * usual.second);
 }

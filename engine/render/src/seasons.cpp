@@ -15,6 +15,7 @@
 
 #include "o1602/assets/building_looks.hpp"
 #include "o1602/assets/game_data.hpp"
+#include "o1602/sim/growth.hpp"
 #include "o1602/sim/island_map.hpp"
 #include "o1602/sim/parallel.hpp"
 
@@ -139,6 +140,16 @@ assets::Rgba autumn_grass(assets::Rgba colour) noexcept {
     return mix_rgb(colour, to_rgba(to, colour.a), green_weight(c));
 }
 
+/// How far the grass turns to straw in the tropics' dry season, 0 .. 1: half dry it still looks alive.
+constexpr float kDryness = 0.5F;
+
+/// Grass in the tropics' dry season, its light and shade kept.
+assets::Rgba dry_grass(assets::Rgba colour) noexcept {
+    const Hsv c = to_hsv(colour);
+    const Hsv to{c.h - (c.h - 52.0F) * 0.68F, c.s * 0.74F, std::min(1.0F, c.v * 1.08F)};
+    return mix_rgb(colour, to_rgba(to, colour.a), kDryness * green_weight(c));
+}
+
 /// A leaf of a tree that turns in autumn, in its tone, `crown` (0 .. 1) of the way: the light
 /// leaves of a crown a warmer, lighter shade than the dark ones, so it keeps its shape.
 assets::Rgba autumn_leaf(assets::Rgba colour, LeafTone tone, float crown) noexcept {
@@ -255,6 +266,10 @@ assets::Rgba season_colour(assets::Rgba colour, Season season) noexcept {
     return to_rgba(out, colour.a);
 }
 
+assets::Rgba dry_colour(assets::Rgba colour) noexcept {
+    return colour.a == 0 ? colour : dry_grass(colour);
+}
+
 std::vector<std::pair<std::uint32_t, std::uint32_t>> building_sprite_ranges(
     const assets::BuildingTable& buildings, const std::function<bool(const assets::BuildingType&)>& pick, bool shared) {
     std::vector<std::uint8_t> marks;  // per sprite: 1 picked, 2 another building's as well (it wins)
@@ -302,6 +317,15 @@ std::vector<std::pair<std::uint32_t, std::uint32_t>> nature_sprites(const assets
 std::vector<std::pair<std::uint32_t, std::uint32_t>> forest_sprites(const assets::BuildingTable& buildings) {
     return building_sprite_ranges(buildings,
                                   [](const assets::BuildingType& b) { return b.kind == assets::kind::kForest; });
+}
+
+std::vector<std::pair<std::uint32_t, std::uint32_t>> field_sprites(const assets::BuildingTable& buildings) {
+    namespace prod = assets::prod;
+    return building_sprite_ranges(buildings, [&](const assets::BuildingType& b) {
+        const bool field = b.prod_kind == prod::kRipe || b.prod_kind == prod::kGrowing;
+        return (b.kind == assets::kind::kForest || (field && b.kind != assets::kind::kGround)) &&  // meadows feed sheep
+               sim::crop_ware(buildings, b) != assets::ware::kTree;
+    });
 }
 
 std::vector<std::uint8_t> autumn_tree_tones(const assets::BuildingTable& buildings) {
@@ -1441,6 +1465,9 @@ std::vector<std::vector<std::uint8_t>> SeasonSource::snow_picture(std::size_t p)
 }
 
 void SeasonSource::colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba) const {
+    if (i < m_fields.size() && m_fields[i]) {
+        return;
+    }
     const bool nature = i < m_nature.size() && m_nature[i];
     const bool forest = i < m_forest.size() && m_forest[i];
     const bool plain = i < m_ground.size() && m_ground[i];
@@ -1466,7 +1493,7 @@ void SeasonSource::colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba
             if (const ColourEntry* e = find_colour(rgb_key(c))) {
                 put(p, e->seasonal);
             } else {
-                put(p, season_colour(c, m_season));
+                put(p, seasonal(c));
             }
         }
         return;
@@ -1568,7 +1595,7 @@ void SeasonSource::colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba
             const assets::Rgba c = colour(p);
             const ColourEntry* e = find_colour(rgb_key(c));
             const assets::Rgba target = m_season != Season::Winter
-                                            ? (e != nullptr ? e->seasonal : season_colour(c, m_season))
+                                            ? (e != nullptr ? e->seasonal : seasonal(c))
                                             : (e != nullptr ? e->snowy : to_rgba(snow(to_hsv(c)), 255));
             put(p, t >= 1.0F ? target : mix_rgb(c, target, t));
         }
@@ -1695,7 +1722,7 @@ void SeasonSource::colour_forest(std::uint32_t i, std::vector<std::uint8_t>& rgb
         // The undergrowth on the tile's diamond stays green, only the crowns above it turn: below
         // the diamond's middle, fading in over a few pixels. Above the diamond is no floor.
         float crown = 1.0F;
-        if (n * 4 == rgba.size() && tone != LeafTone::Green) {
+        if (n * 4 == rgba.size() && (m_dry || tone != LeafTone::Green)) {
             const auto x = static_cast<float>(p % width) + 0.5F;
             const auto y = static_cast<float>(p / width) + 0.5F;
             const float half = static_cast<float>(width) / 2.0F;
@@ -1707,7 +1734,7 @@ void SeasonSource::colour_forest(std::uint32_t i, std::vector<std::uint8_t>& rgb
             crown = on_ground && (tree.empty() || tree[p] == 0) ? std::clamp((cut - y) / 3.0F, 0.0F, 1.0F) : 1.0F;
             floor = floor && on_ground;
         }
-        const assets::Rgba out = floor ? autumn_grass(c) : autumn_leaf(c, tone, crown);
+        const assets::Rgba out = floor ? seasonal(c) : autumn_leaf(c, tone, crown);
         rgba[p * 4] = out.r;
         rgba[p * 4 + 1] = out.g;
         rgba[p * 4 + 2] = out.b;
@@ -1874,6 +1901,24 @@ bool SouthWinterSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba)
         }
     }
     return true;
+}
+
+std::unique_ptr<SeasonSource> dry_season_source(const SpriteSource& summer, std::vector<bool> nature,
+                                                const std::vector<bool>& ground, std::vector<bool> forest,
+                                                std::vector<bool> fields, std::span<const assets::Rgba> palette) {
+    auto source = std::make_unique<SeasonSource>(summer, Season::Autumn, std::move(nature), ground, std::move(forest),
+                                                 0U, std::vector<bool>{}, std::vector<bool>{},
+                                                 std::vector<std::uint8_t>{}, std::vector<BuildingPicture>{}, palette);
+    source->m_dry = true;
+    source->m_fields = std::move(fields);
+    for (SeasonSource::ColourEntry& e : source->m_colours) {
+        if (e.key != kEmptyKey) {
+            e.seasonal =
+                dry_colour(assets::Rgba{static_cast<std::uint8_t>(e.key >> 16U), static_cast<std::uint8_t>(e.key >> 8U),
+                                        static_cast<std::uint8_t>(e.key), 255});
+        }
+    }
+    return source;
 }
 
 ChangedSource::ChangedSource(const SpriteSource& source, const SpriteSource& other, const std::vector<bool>& candidates,

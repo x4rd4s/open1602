@@ -14,6 +14,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <span>
@@ -36,6 +37,12 @@ inline constexpr std::uint64_t kSeasonLengthMs = 30ULL * 60 * 1000;
 
 [[nodiscard]] Season season_at(std::uint64_t game_time_ms) noexcept;
 
+/// Whether it is the dry season on the tropical islands of the southern half of the map (tropical):
+/// in winter and spring; in summer and autumn it is the rainy season.
+[[nodiscard]] constexpr bool dry_season(Season season) noexcept {
+    return season == Season::Winter || season == Season::Spring;
+}
+
 /// A day of the calendar the seasons follow: spring is March to May, summer June to August, autumn
 /// September to November and winter December to February (no leap years); a game starts on 1 March.
 struct CalendarDay {
@@ -50,6 +57,10 @@ struct CalendarDay {
 /// A colour of the original's summer in `season`: greens and blues change, everything else stays
 /// (roofs, walls, roads, rock and sand keep their colours).
 [[nodiscard]] assets::Rgba season_colour(assets::Rgba colour, Season season) noexcept;
+
+/// A colour of the original's summer in the tropics' dry season: greens turn towards straw,
+/// everything else stays.
+[[nodiscard]] assets::Rgba dry_colour(assets::Rgba colour) noexcept;
 
 /// A smooth noise 0 .. 1 at (u, v), in cells of the grid (bilinear between its corners), repeating
 /// every `period` cells in both directions.
@@ -70,6 +81,11 @@ struct CalendarDay {
 
 /// The forest's sprites, in ranges like nature_sprites: in winter their branches show through.
 [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> forest_sprites(
+    const assets::BuildingTable& buildings);
+
+/// The fields' and pastures' sprites, in ranges like nature_sprites: they stay green in the tropics'
+/// dry season, or they would look withered by a drought.
+[[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> field_sprites(
     const assets::BuildingTable& buildings);
 
 /// The plain ground's sprites (meadows), in ranges like nature_sprites: their greens are the
@@ -185,6 +201,13 @@ public:
     void set_winter_pictures(std::vector<WinterPicture> pictures) { m_winter_pictures = std::move(pictures); }
 
 private:
+    friend std::unique_ptr<SeasonSource> dry_season_source(const SpriteSource&, std::vector<bool>,
+                                                           const std::vector<bool>&, std::vector<bool>,
+                                                           std::vector<bool>, std::span<const assets::Rgba>);
+    /// A colour of the source in the season (or the dry season).
+    [[nodiscard]] assets::Rgba seasonal(assets::Rgba colour) const noexcept {
+        return m_dry ? dry_colour(colour) : season_colour(colour, m_season);
+    }
     [[nodiscard]] std::optional<std::uint32_t> winter_picture(std::uint32_t i) const noexcept {
         for (const WinterPicture& w : m_winter_pictures) {
             if (m_season == Season::Winter && i >= w.first && i - w.first < w.count) {
@@ -203,8 +226,10 @@ private:
 
     const SpriteSource& m_source;
     Season m_season;
+    bool m_dry = false;  ///< the tropics' dry season (dry_season_source): as autumn, but in dry_colour
     std::uint32_t m_zoom;
     std::vector<bool> m_nature;
+    std::vector<bool> m_fields;  ///< left as they are in the dry season
     std::vector<bool> m_forest;
     std::vector<bool> m_ground;
     std::vector<bool> m_bare;
@@ -304,6 +329,14 @@ private:
     const SpriteSource& m_source;
     std::vector<bool> m_changed;
 };
+
+/// The tropical islands of the southern half in the dry season (dry_season): the grass, also between
+/// the trees and around the buildings, in dry_colour; trees and `fields` (field_sprites) stay green.
+/// The other parameters as for SeasonSource.
+[[nodiscard]] std::unique_ptr<SeasonSource> dry_season_source(const SpriteSource& summer, std::vector<bool> nature,
+                                                              const std::vector<bool>& ground, std::vector<bool> forest,
+                                                              std::vector<bool> fields,
+                                                              std::span<const assets::Rgba> palette = {});
 
 /// Where the southern islands' copy of the terrain (SouthWinterSource) lies in the atlas: terrain
 /// sprite `first + k` (k < count) is drawn as `copy + k` on them. count 0: none (not winter).

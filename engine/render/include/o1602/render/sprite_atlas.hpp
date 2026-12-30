@@ -121,6 +121,9 @@ public:
     /// Adds sprites that show the same pictures as the `count` from `first` on, without new pixels;
     /// returns the first one's index.
     std::uint32_t append_copies(std::uint32_t first, std::uint32_t count);
+    /// The same for the pictures of the `count` sprites from `first` on, those of `others` where they
+    /// are empty.
+    std::uint32_t append_copies(std::uint32_t first, std::uint32_t others, std::uint32_t count);
     /// Whether two sprites have the same size and pixels (before drop_pixels).
     [[nodiscard]] bool same_picture(std::uint32_t a, std::uint32_t b) const;
 

@@ -293,6 +293,46 @@ TEST_CASE("world renderer: in winter the islands of the southern half are drawn 
     CHECK(layers.south.sprite(1000) == 1000);  // beyond the terrain: not a copy
 }
 
+TEST_CASE("world renderer: in the dry season only southern islands of a southern climate are drawn dry") {
+    const auto table = make_table();
+    sim::World world;
+    auto northern = make_island(10, 200, 2, 2);  // in the southern half, but of a northern climate
+    REQUIRE(northern.map.place(*table.by_id(20100), 0, 0, 0, 0).ok());
+    auto southern = make_island(30, 200, 2, 2);
+    southern.header.climate = assets::climate::kSouth;
+    REQUIRE(southern.map.place(*table.by_id(20100), 0, 0, 0, 0).ok());
+    REQUIRE(world.add_island(std::move(northern)).ok());
+    REQUIRE(world.add_island(std::move(southern)).ok());
+    CHECK(!render::tropical(world, world.islands()[0]));
+    CHECK(render::tropical(world, world.islands()[1]));
+    const render::AnimationClock clock(table);
+    render::WorldView view;
+    view.zoom = render::Zoom::Small;
+    render::Viewport all;
+    render::world_pixel_size(view, all.width, all.height);
+    // The house's sprites drawn as they are, as the southern islands' and as the tropical ones'.
+    const auto houses = [&](render::SouthTerrain south, render::SouthTerrain tropics) {
+        render::WorldLayers layers;
+        layers.extent = render::SpriteExtent{16, 8};
+        layers.south = south;
+        layers.tropics = tropics;
+        std::vector<render::DrawCommand> commands;
+        render::build_world_draw_list(world, table, clock, view, all, layers, commands);
+        std::array<int, 3> out{};
+        for (const auto& c : commands) {
+            for (std::uint32_t k = 0; k < 3; ++k) {
+                out[k] += c.sprite >= k * 5000 + 100 && c.sprite < k * 5000 + 104 ? 1 : 0;
+            }
+        }
+        return out;
+    };
+    const render::SouthTerrain south{0, 1000, 5000};
+    const render::SouthTerrain tropics{0, 1000, 10000};
+    CHECK((houses(south, tropics) == std::array<int, 3>{0, 4, 4}));  // winter
+    CHECK((houses({}, tropics) == std::array<int, 3>{4, 0, 4}));     // spring
+    CHECK((houses(south, {}) == std::array<int, 3>{0, 8, 0}));       // autumn
+}
+
 TEST_CASE("weather over the land in view: an island with a drought keeps the rain away, one out of view does not") {
     sim::World world;
     REQUIRE(world.add_island(make_island(10, 20, 2, 2)).ok());
@@ -310,6 +350,10 @@ TEST_CASE("weather over the land in view: an island with a drought keeps the rai
     seen.add(world, 10, 20);
     CHECK(seen.land == 3);
     CHECK(seen.snow_free == 1);
+    CHECK(seen.tropical == 0);
+    world.island(1).header.climate = assets::climate::kSouth;
+    seen.add(world, 30, 300);
+    CHECK(seen.tropical == 1);
     CHECK(seen.drought);
 }
 

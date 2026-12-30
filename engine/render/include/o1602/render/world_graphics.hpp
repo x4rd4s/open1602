@@ -92,6 +92,8 @@ struct GraphicsOptions {
     /// The terrain sheet (with the packages' images) in the colours of this season (seasons.hpp);
     /// the atlas's layout is the same in every season.
     Season season = Season::Summer;
+    /// In summer the tropics' blossoms too (WorldGraphics::tropical_flowers): with the seasons on.
+    bool blossoms = false;
     /// The pictures of the season before too, for the soft change into `season` (WorldGraphics::season_fade).
     bool fade_season = false;
     /// The open sea among the terrain sheet's sprites, for the soft change.
@@ -102,6 +104,8 @@ struct GraphicsOptions {
     std::vector<std::pair<std::uint32_t, std::uint32_t>> ground_sprites{};
     /// The forest among them (forest_sprites): in winter its branches show through the snow.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> forest_sprites{};
+    /// The fields among them (field_sprites): green also in the tropics' dry season.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> field_sprites{};
     /// The leaf tone of each sprite in autumn (autumn_tree_tones).
     std::vector<std::uint8_t> autumn_tones{};
     /// The docks among them (dock_sprites): in winter in pictures of their own (DockSnowSource).
@@ -171,12 +175,18 @@ struct WorldGraphics {
     /// The southern islands' terrain in winter (SouthWinterSource) and autumn (summer's) and, with
     /// fade_season, in spring (spring's, whose last pictures are without snow), else none.
     SouthTerrain south;
+    /// The tropical islands' terrain (tropical) in the dry season (dry_season_source: winter, spring)
+    /// and, with fade_season, in summer (summer's, whose last pictures are the dry ones), else none.
+    SouthTerrain tropics;
     /// The river mouths cut for a dock behind them (GraphicsOptions::mouth_sprites), else empty.
     DockedMouthTable docked_mouths;
     /// The roads' pieces for roads side by side (GraphicsOptions::road_pieces), else empty.
     WideRoadTable wide_roads;
     /// The flowers of spring, also while they wither into summer (fade_season), else empty.
     FlowerTable flowers;
+    /// The tropics' blossoms of the rainy season: summer's, also while they wither into autumn
+    /// (fade_season), else empty; summer's only with GraphicsOptions::blossoms.
+    FlowerTable tropical_flowers;
     /// Season-independent base shared across season rebuilds (passed back via GraphicsOptions::reuse_static).
     std::shared_ptr<const StaticWorldGraphics> static_base;
     /// Hit-mask aliases for seasonal terrain copies (used by prepare_world_graphics).

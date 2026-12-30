@@ -100,6 +100,7 @@ render::GraphicsOptions MapViewer::make_graphics_options(render::Season season, 
     options.derive_missing_sheets = m_options.derive_small_figures;
     options.dither = m_app_settings.display.classic_graphics;
     options.season = season;
+    options.blossoms = seasons_on();
     options.fade_season = fade;
     options.dock_sprites = render::dock_sprites(m_buildings);
     options.mouth_sprites = render::mouth_sprites(m_buildings);
@@ -112,6 +113,7 @@ render::GraphicsOptions MapViewer::make_graphics_options(render::Season season, 
         options.nature_sprites = render::nature_sprites(m_buildings);
         options.ground_sprites = render::ground_sprites(m_buildings);
         options.forest_sprites = render::forest_sprites(m_buildings);
+        options.field_sprites = render::field_sprites(m_buildings);
         options.autumn_tones = render::autumn_tree_tones(m_buildings);
         options.road_sprites = render::road_sprites(m_buildings);
         options.wall_sprites = render::wall_sprites(m_buildings);
@@ -138,6 +140,7 @@ void MapViewer::start_preloading() {
 void MapViewer::start_preloading_for(render::Season season, bool fade, bool hinted) {
     m_preload_season = season;
     m_preload_fade = fade;
+    m_preload_blossoms = seasons_on();
     m_preload_hinted = hinted;
     render::GraphicsOptions options = make_graphics_options(season, fade);
     // Reuse season-independent static pages for any zoom level whose static GPU textures are still
@@ -203,6 +206,14 @@ annokit::core::Status MapViewer::ensure_graphics(render::Zoom zoom) {
         return prepared.error();
     }
     return install_graphics(zoom, std::move(prepared).value());
+}
+
+bool MapViewer::seasons_on() const {
+    return m_app_settings.display.seasons || m_season_cheat || forced_season();
+}
+
+bool MapViewer::seasons_shown() const {
+    return m_state && !m_state->view_only && seasons_on();
 }
 
 render::Season MapViewer::wanted_season() const {
@@ -497,12 +508,14 @@ void MapViewer::drop_other_seasons() {
     // A fade=1 atlas renders pixel-identically once progress >= 1.0F (season_fade_commands is a
     // no-op and flower_step matches), so only a mismatched season or missing fade pages require
     // dropping a slot immediately.
-    const auto mismatched = [&](const std::optional<ZoomGraphics>& level) {
-        return level && (level->graphics.season != season || (fade && level->graphics.season_fade.previous.empty()));
+    const bool blossoms = season == render::Season::Summer && seasons_on();
+    const auto other = [&](const render::WorldGraphics& graphics) {
+        return graphics.season != season || (fade && graphics.season_fade.previous.empty()) ||
+               (blossoms && graphics.tropical_flowers.offsets.empty());
     };
+    const auto mismatched = [&](const std::optional<ZoomGraphics>& level) { return level && other(level->graphics); };
     const auto mismatched_incoming = [&](const std::optional<IncomingGraphics>& inc) {
-        return inc &&
-               (inc->level.graphics.season != season || (fade && inc->level.graphics.season_fade.previous.empty()));
+        return inc && other(inc->level.graphics);
     };
     bool dropped_any = false;
     for (std::size_t z = 0; z < m_incoming.size(); ++z) {
@@ -537,7 +550,8 @@ void MapViewer::drop_other_seasons() {
     // Restart the preloader if it is targeting a different season or missing fade pages (also when
     // m_graphics is empty). If load_game() already preloaded the right season while reading the
     // save, keep that preloader alive and only ensure missing zoom levels are queued.
-    const bool preloader_mismatch = !m_preloader || m_preload_season != season || (fade && !m_preload_fade);
+    const bool preloader_mismatch =
+        !m_preloader || m_preload_season != season || (fade && !m_preload_fade) || (blossoms && !m_preload_blossoms);
     if (preloader_mismatch) {
         start_preloading_for(season, fade, false);
     } else if (dropped_any) {

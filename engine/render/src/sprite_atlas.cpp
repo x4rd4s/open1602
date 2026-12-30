@@ -621,6 +621,15 @@ std::uint32_t SpriteAtlas::append_copies(std::uint32_t first, std::uint32_t coun
     return base;
 }
 
+std::uint32_t SpriteAtlas::append_copies(std::uint32_t first, std::uint32_t others, std::uint32_t count) {
+    const auto base = static_cast<std::uint32_t>(m_rects.size());
+    m_rects.reserve(m_rects.size() + count);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        m_rects.push_back(rect(rect(first + i).empty() ? others + i : first + i));
+    }
+    return base;
+}
+
 bool SpriteAtlas::same_picture(std::uint32_t a, std::uint32_t b) const {
     const AtlasRect& ra = rect(a);
     const AtlasRect& rb = rect(b);

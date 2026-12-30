@@ -419,10 +419,17 @@ private:
     return 2 * std::uint64_t{island.y} + island.map.height() >= world.height();
 }
 
+/// Whether `island` has the tropics' dry and rainy season and its blossoms: one of a southern climate
+/// in the southern half. A northern one there keeps the original's look all year.
+[[nodiscard]] inline bool tropical(const sim::World& world, const sim::WorldIsland& island) noexcept {
+    return (island.header.climate & 1U) != 0 && snow_free(world, island);
+}
+
 /// What the land in view makes of the weather.
 struct LandWeather {
     int land = 0;          ///< tiles looked at that lie on an island
     int snow_free = 0;     ///< of these, on snow-free islands
+    int tropical = 0;      ///< of these, on tropical ones
     bool drought = false;  ///< one of the islands has a drought (until its last trace is gone): no rain falls
 
     /// Counts the tile (x, y); open sea and places off the map count for nothing.
@@ -463,6 +470,8 @@ struct WorldLayers {
     /// Winter and autumn: the tiles of the islands in the southern half (snow_free) drawn from their
     /// copy of the terrain without snow (WorldGraphics::south).
     SouthTerrain south;
+    /// The same for the tropical ones among them (WorldGraphics::tropics); none: drawn as `south`.
+    SouthTerrain tropics;
     /// The river mouths' pictures for a dock behind them (WorldGraphics::docked_mouths).
     const DockedMouthTable* docked_mouths = nullptr;
     /// The roads' pictures where they lie side by side (WorldGraphics::wide_roads).
@@ -470,6 +479,8 @@ struct WorldLayers {
     /// The flowers on the northern islands' meadows (WorldGraphics::flowers) and how far their season
     /// has replaced the last one (season_progress).
     const FlowerTable* flowers = nullptr;
+    /// The blossoms on the tropical islands' (WorldGraphics::tropical_flowers).
+    const FlowerTable* tropical_flowers = nullptr;
     float season_progress = 1.0F;
     /// Flags, smoke and status icons of buildings (collect_building_figures). Smoke and icons need
     /// the atlas bases of their sheets (`sheet_base`) and follow the buildings' production state.

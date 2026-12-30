@@ -1536,7 +1536,15 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
     std::int32_t grid_x0 = 0;
     std::int32_t grid_y0 = 0;
     std::int32_t grid_w = 0;
-    const bool flowering = layers.flowers != nullptr && !layers.flowers->offsets.empty();
+    const auto grows = [](const FlowerTable* table) { return table != nullptr && !table->offsets.empty(); };
+    const bool flowering = grows(layers.flowers) || grows(layers.tropical_flowers);
+    // The flowers of an island, none in this season: nullptr.
+    const auto flowers_of = [&](const sim::WorldIsland& island) -> const FlowerTable* {
+        const FlowerTable* table = !snow_free(world, island) ? layers.flowers
+                                   : tropical(world, island) ? layers.tropical_flowers
+                                                             : nullptr;
+        return grows(table) ? table : nullptr;
+    };
     if (layers.veil != nullptr || flowering) {
         std::int32_t x_lo = view_w;
         std::int32_t x_hi = -1;
@@ -1680,8 +1688,7 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
     };
     // The flowers of the meadow at view tile (vx, vy), world tile (wx, wy), drawn as `meadow`.
     const auto add_flowers = [&](std::int32_t vx, std::int32_t vy, std::uint32_t wx, std::uint32_t wy,
-                                 const DrawCommand& meadow) {
-        const FlowerTable& table = *layers.flowers;
+                                 const DrawCommand& meadow, const FlowerTable& table) {
         if (!table.drawn[FlowerTable::picture(wx, wy, kFlowerSteps, false)]) {
             return;
         }
@@ -1697,7 +1704,7 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
         if (distance > 2) {
             return;
         }
-        const std::uint32_t step = flower_step(table.season, layers.season_progress, wx, wy);
+        const std::uint32_t step = flower_step(table.season, layers.season_progress, wx, wy, table.tropical);
         const bool thin = distance == 2;
         // The few flowers of a thin picture come and go together.
         if (step == 0 || (thin && 2 * step < kFlowerSteps)) {
@@ -1787,13 +1794,16 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                 }
                 const TileSprites drawn = drawer.tile(wx, wy, wc, sx, row_bottom, high_pass);
                 commands.insert(commands.end(), drawn.parts.begin(), drawn.parts.begin() + drawn.count);
+                const FlowerTable* const table =
+                    flowering && !high_pass && drawn.count != 0 && cell != nullptr && !cell->empty()
+                        ? flowers_of(world.islands()[wc.island])
+                        : nullptr;
                 bool flowered = false;
-                if (flowering && !high_pass && drawn.count != 0 && cell != nullptr && !cell->empty() &&
-                    !snow_free(world, world.islands()[wc.island])) {
+                if (table != nullptr) {
                     const assets::BuildingType* ground = buildings.by_sprite(cell->sprite);
                     if (ground != nullptr && flowers_grow_on(*ground)) {
                         const std::size_t before = commands.size();
-                        add_flowers(vx, vy, wx, wy, drawn.parts[drawn.count - 1U]);
+                        add_flowers(vx, vy, wx, wy, drawn.parts[drawn.count - 1U], *table);
                         flowered = commands.size() > before;
                     }
                 }
@@ -1811,9 +1821,12 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                 if (commands.size() == first) {
                     continue;
                 }
-                if (layers.south.count != 0 && map != nullptr && snow_free(world, world.islands()[wc.island])) {
+                if (layers.south.count + layers.tropics.count != 0 && map != nullptr &&
+                    snow_free(world, world.islands()[wc.island])) {
+                    const bool own = layers.tropics.count != 0 && tropical(world, world.islands()[wc.island]);
+                    const SouthTerrain& terrain = own ? layers.tropics : layers.south;
                     for (std::size_t k = first; k < commands.size(); ++k) {
-                        commands[k].sprite = layers.south.sprite(commands[k].sprite);
+                        commands[k].sprite = terrain.sprite(commands[k].sprite);
                     }
                 }
                 if (layers.wide_roads != nullptr && cell != nullptr && !cell->empty()) {
@@ -1898,11 +1911,9 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                     }
                 }
                 if (flowered) {
-                    const auto at =
-                        std::find_if(commands.begin() + static_cast<std::ptrdiff_t>(first), commands.end(),
-                                     [&](const DrawCommand& c) {
-                                         return c.sprite - layers.flowers->first < layers.flowers->offsets.size();
-                                     });
+                    const auto at = std::find_if(
+                        commands.begin() + static_cast<std::ptrdiff_t>(first), commands.end(),
+                        [&](const DrawCommand& c) { return c.sprite - table->first < table->offsets.size(); });
                     if (at != commands.end()) {  // else hidden by the veil
                         flowers.push_back(*at);
                         commands.erase(at);
@@ -2001,6 +2012,7 @@ void LandWeather::add(const sim::World& world, std::uint32_t x, std::uint32_t y)
     const sim::WorldIsland& island = world.islands()[index];
     ++land;
     snow_free += render::snow_free(world, island) ? 1 : 0;
+    tropical += render::tropical(world, island) ? 1 : 0;
     drought = drought || island.drought.strength != 0;
 }
 

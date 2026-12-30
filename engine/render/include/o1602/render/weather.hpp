@@ -16,9 +16,19 @@ namespace o1602::render {
 /// Game time of one weather spell: each spell is dry or brings a shower.
 inline constexpr std::uint64_t kWeatherSpellMs = 4ULL * 60 * 1000;
 
+/// How often showers come and how hard one is at least to be a thunderstorm. A spell that rains with
+/// a lower chance also rains, as hard, with a higher one.
+struct Rainfall {
+    float chance = 0.3F;
+    float storm = 0.8F;
+};
+/// The tropics' dry and rainy season (dry_season).
+inline constexpr Rainfall kDrySeason{0.08F, 0.95F};
+inline constexpr Rainfall kRainySeason{0.5F, 0.65F};
+
 /// How hard it rains or snows at `game_time_ms`, 0 (dry) to 1; a shower sets in and stops over
 /// a few seconds of game time.
-[[nodiscard]] float precipitation(std::uint64_t game_time_ms) noexcept;
+[[nodiscard]] float precipitation(std::uint64_t game_time_ms, const Rainfall& rainfall = {}) noexcept;
 
 /// A lightning strike of a thunderstorm (the hardest third of the showers): when in game time,
 /// and how far away (0 overhead .. 1 far: a fainter flash, a later, softer thunder).
@@ -28,11 +38,12 @@ struct Lightning {
 };
 
 /// Whether the shower at `game_ms` is a thunderstorm: darker, denser, with lightning.
-[[nodiscard]] bool thunderstorm(std::uint64_t game_ms) noexcept;
+[[nodiscard]] bool thunderstorm(std::uint64_t game_ms, const Rainfall& rainfall = {}) noexcept;
 
 /// The last strike after `from` up to `to` (game time), if any; like the showers, the same for
 /// every player. `storm` makes every shower a thunderstorm (the weather cheat).
-[[nodiscard]] std::optional<Lightning> lightning(std::uint64_t from, std::uint64_t to, bool storm = false) noexcept;
+[[nodiscard]] std::optional<Lightning> lightning(std::uint64_t from, std::uint64_t to, bool storm = false,
+                                                 const Rainfall& rainfall = {}) noexcept;
 
 /// How bright a strike's flash is `since_ms` after it (0 .. 1): a flicker, then a longer glow.
 [[nodiscard]] float lightning_flash(std::uint64_t since_ms, float distance) noexcept;

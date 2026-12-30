@@ -20,13 +20,27 @@ struct Bloom {
     assets::Rgba shade;
     assets::Rgba heart;
 };
-enum Kind : std::size_t { kDaisy, kButtercup, kCrocus, kCampion, kCornflower };
-constexpr std::array<Bloom, 5> kBlooms{{
+enum Kind : std::size_t {
+    kDaisy,
+    kButtercup,
+    kCrocus,
+    kCampion,
+    kCornflower,  // spring's in the north
+    kHibiscus,
+    kBirdOfParadise,
+    kOrchid,
+    kPlumeria  // the rainy season's in the tropics
+};
+constexpr std::array<Bloom, 9> kBlooms{{
     {{0xF4, 0xF2, 0xE4, 255}, {0xD8, 0xD8, 0xCC, 255}, {0xE8, 0xC0, 0x30, 255}},
     {{0xFF, 0xE8, 0x50, 255}, {0xF0, 0xC8, 0x18, 255}, {0xB0, 0x88, 0x08, 255}},
     {{0xEC, 0xC4, 0xFF, 255}, {0xC4, 0x8C, 0xF4, 255}, {0x78, 0x40, 0xA8, 255}},
     {{0xFF, 0xB8, 0xD0, 255}, {0xE8, 0x78, 0xA8, 255}, {0xA8, 0x40, 0x70, 255}},
     {{0xB4, 0xC4, 0xFF, 255}, {0x80, 0x94, 0xFF, 255}, {0x3C, 0x48, 0xB8, 255}},
+    {{0xFF, 0x50, 0x40, 255}, {0xD0, 0x18, 0x28, 255}, {0xFF, 0xE0, 0x60, 255}},
+    {{0xFF, 0xA8, 0x20, 255}, {0xF0, 0x70, 0x10, 255}, {0x40, 0x50, 0xD0, 255}},
+    {{0xFF, 0x70, 0xD8, 255}, {0xD0, 0x30, 0xA8, 255}, {0x80, 0x10, 0x70, 255}},
+    {{0xFF, 0xFC, 0xF0, 255}, {0xF0, 0xE0, 0xB8, 255}, {0xFF, 0xC8, 0x28, 255}},
 }};
 constexpr assets::Rgba kStem{0x26, 0x60, 0x08, 255};
 constexpr assets::Rgba kGrass{0x3C, 0x8C, 0x0A, 255};
@@ -49,7 +63,7 @@ float smooth(float from, float to, float x) noexcept {
 }
 
 /// The flowers in full bloom on the tile of `place`, back to front.
-std::vector<Flower> flowers_at(std::uint32_t place, std::int32_t tw, std::int32_t th) {
+std::vector<Flower> flowers_at(std::uint32_t place, std::int32_t tw, std::int32_t th, bool tropical) {
     const auto tile_x = static_cast<float>(place % kFlowerPeriod);
     const auto tile_y = static_cast<float>(place / kFlowerPeriod);
     std::vector<Flower> out;
@@ -71,7 +85,11 @@ std::vector<Flower> flowers_at(std::uint32_t place, std::int32_t tw, std::int32_
         Flower f;
         f.x = static_cast<std::int32_t>(std::lround((u - v) * static_cast<float>(tw / 2 - 2)));
         f.y = static_cast<std::int32_t>(std::lround((u + v - 1.0F) * static_cast<float>(th / 2 - 1)));
-        f.kind = pick < 0.3F    ? kDaisy
+        f.kind = tropical       ? (pick < 0.35F   ? kHibiscus
+                                   : pick < 0.55F ? kBirdOfParadise
+                                   : pick < 0.8F  ? kOrchid
+                                                  : kPlumeria)
+                 : pick < 0.3F  ? kDaisy
                  : pick < 0.5F  ? kButtercup
                  : pick < 0.72F ? kCrocus
                  : pick < 0.88F ? kCampion
@@ -126,6 +144,34 @@ void draw_flower(const Flower& f, bool bud, Zoom zoom, const Put& put) {
             put(0, -1, c.shade);
             put(0, -2, c.heart);
             break;
+        case kHibiscus:  // wide open blossoms, larger than the meadow's
+        case kPlumeria:
+            put(0, -4, c.light);
+            put(-1, -3, c.light);
+            put(1, -3, c.light);
+            put(-1, -2, c.light);
+            put(1, -2, c.shade);
+            put(0, -1, c.shade);
+            put(0, -2, c.shade);
+            put(0, -3, c.heart);
+            break;
+        case kBirdOfParadise:  // a crest to one side over a blue tongue
+            put(-1, -4, c.light);
+            put(0, -4, c.light);
+            put(0, -3, c.shade);
+            put(1, -3, c.light);
+            put(-1, -2, c.heart);
+            put(0, -2, c.shade);
+            put(0, -1, kStem);
+            break;
+        case kOrchid:  // two blossoms on a stem
+            put(0, -4, c.light);
+            put(1, -4, c.shade);
+            put(0, -3, c.heart);
+            put(-1, -2, c.light);
+            put(0, -2, c.shade);
+            put(0, -1, kStem);
+            break;
         case kCrocus:  // a slender cup
             put(0, -3, c.light);
             put(0, -2, c.light);
@@ -143,8 +189,8 @@ void draw_flower(const Flower& f, bool bud, Zoom zoom, const Put& put) {
 
 }  // namespace
 
-FlowerSource::FlowerSource(Zoom zoom, bool changing)
-    : m_pictures(std::size_t{kFlowerPeriod} * kFlowerPeriod * kFlowerPictures) {
+FlowerSource::FlowerSource(Zoom zoom, bool changing, bool tropical)
+    : m_tropical(tropical), m_pictures(std::size_t{kFlowerPeriod} * kFlowerPeriod * kFlowerPictures) {
     const std::int32_t tw = tile_width(zoom);
     const std::int32_t th = tile_height(zoom);
     // Flowers at the edge of the tile reach a little past it.
@@ -164,7 +210,7 @@ FlowerSource::FlowerSource(Zoom zoom, bool changing)
         std::int32_t right = -1;
         std::int32_t top = height;
         std::int32_t bottom = -1;
-        for (const Flower& f : flowers_at(place, tw, th)) {
+        for (const Flower& f : flowers_at(place, tw, th, tropical)) {
             const auto up = static_cast<std::uint32_t>(f.turn * static_cast<float>(kFlowerSteps)) + 1;
             if (thin ? !f.thin : std::min(up, kFlowerSteps) > step) {
                 continue;
@@ -214,6 +260,7 @@ FlowerTable FlowerSource::table(std::uint32_t base, Season season) const {
     FlowerTable out;
     out.first = base;
     out.season = season;
+    out.tropical = m_tropical;
     for (const Picture& p : m_pictures) {
         out.offsets.push_back(p.offset);
         out.drawn.push_back(p.width != 0);
@@ -230,13 +277,19 @@ bool flowers_grow_beside(const assets::BuildingTable& buildings, const assets::B
            building.kind == assets::kind::kRiver || building.kind == assets::kind::kRiverCorner;
 }
 
-std::uint32_t flower_step(Season season, float progress, std::uint32_t x, std::uint32_t y) noexcept {
+std::uint32_t flower_step(Season season, float progress, std::uint32_t x, std::uint32_t y, bool tropical) noexcept {
     // The tiles take their steps at different times.
     const float chance = grid_noise(static_cast<float>(x), static_cast<float>(y), 4096, 59);
     const auto steps = [chance](float t) {
         const float at = std::ceil(t * static_cast<float>(kFlowerSteps + 1) - chance);
         return static_cast<std::uint32_t>(std::clamp(at, 0.0F, static_cast<float>(kFlowerSteps)));
     };
+    if (tropical) {  // once the grass is mostly green again, until autumn
+        constexpr float kGreen = 0.4F;
+        return season == Season::Summer   ? (progress <= kGreen ? 0 : steps((progress - kGreen) / (1.0F - kGreen)))
+               : season == Season::Autumn ? kFlowerSteps - steps(progress)
+                                          : 0;
+    }
     if (season == Season::Spring) {
         const float melted = snow_melted_at(x + 0.5, y + 0.5);
         return progress <= melted ? 0 : steps((progress - melted) / (1.0F - melted));
