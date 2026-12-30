@@ -1016,6 +1016,121 @@ int along_box(const LandMap& blocks) {
     return std::max(1000 * std::max(north, south) / (box.x1 - box.x0), 1000 * std::max(west, east) / (box.y1 - box.y0));
 }
 
+/// How the coast is broken up tile by tile, by the roughness.
+struct Weathering {
+    int calm;               ///< a straight stretch up to this long stays
+    int shortest;           ///< the pieces a longer one is broken into: from
+    int longest;            ///< to this long
+    std::uint32_t kept;     ///< percent of the longer ones left as they are, for beaches
+    std::uint32_t corners;  ///< percent of the corners moved by a tile
+};
+constexpr std::array<Weathering, 3> kWeathering = {{{12, 5, 12, 20, 20}, {6, 3, 8, 10, 25}, {4, 2, 6, 0, 45}}};
+
+/// Turns the tiles `flip` if the coast has a tile for each of them and their neighbours then.
+bool turn(LandMap& map, std::span<const std::pair<int, int>> flip) {
+    Changes changes;
+    for (const auto& [x, y] : flip) {
+        if (x < kMargin || y < kMargin || x >= map.width() - kMargin || y >= map.height() - kMargin) {
+            changes.undo(map);
+            return false;
+        }
+        changes.set(map, x, y, !map.land(x, y));
+    }
+    const Area around = changes.area.grown(1, map);
+    for (int y = around.y0; y < around.y1; ++y) {
+        for (int x = around.x0; x < around.x1; ++x) {
+            if (!coast_tile(map.land(x, y), map.neighbours(x, y))) {
+                changes.undo(map);
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/// Breaks the straight stretches of the coast into short pieces a tile or two further out or in, and
+/// moves some of its corners by a tile, so that the blocks the land was grown in do not show. Since
+/// the coast keeps a tile for everything, no strip of land or water is closed or cut through.
+void weather(LandMap& map, Random& random, Roughness roughness) {
+    const Weathering& w = kWeathering[static_cast<std::size_t>(roughness)];
+    struct Stretch {
+        int x, y;    ///< its first tile of land
+        int side;    ///< the direction of its sea
+        int length;  ///< to the east (sea north or south) or to the south
+    };
+    const auto step = [](int side, int k) {
+        const auto d = static_cast<std::size_t>(side);
+        return std::pair{kDirX[d] * k, kDirY[d] * k};
+    };
+    const auto coast = [&](int x, int y, int side) {
+        const auto [dx, dy] = step(side, 1);
+        return map.land(x, y) && !map.land(x + dx, y + dy);
+    };
+    std::vector<Stretch> stretches;
+    std::vector<std::pair<int, int>> flip;
+    // Twice: what is still long after the first time is broken once more.
+    for (int pass = 0; pass < 2; ++pass) {
+        stretches.clear();
+        for (int y = 0; y < map.height(); ++y) {
+            for (int x = 0; x < map.width(); ++x) {
+                if (!map.land(x, y)) {
+                    continue;
+                }
+                for (int side = 0; side < 8; side += 2) {
+                    const int ax = side % 4 == 0 ? 1 : 0;
+                    const int ay = 1 - ax;
+                    if (!coast(x, y, side) || coast(x - ax, y - ay, side)) {
+                        continue;
+                    }
+                    int length = 1;
+                    while (coast(x + ax * length, y + ay * length, side)) {
+                        ++length;
+                    }
+                    if (length > w.calm) {
+                        stretches.push_back({x, y, side, length});
+                    }
+                }
+            }
+        }
+        for (const Stretch& s : stretches) {
+            if (random.below(100) < w.kept) {
+                continue;
+            }
+            const int ax = s.side % 4 == 0 ? 1 : 0;
+            const int ay = 1 - ax;
+            int moved = 0;  // the piece before: how far out (in: negative)
+            for (int from = 0; from < s.length;) {
+                const int piece =
+                    w.shortest + static_cast<int>(random.below(static_cast<std::uint32_t>(w.longest - w.shortest + 1)));
+                const int to = std::min(from + piece, s.length);
+                // Another place than the piece before, two tiles off only on a long stretch.
+                const int reach = s.length > 2 * w.longest ? 2 : 1;
+                int out = static_cast<int>(random.below(static_cast<std::uint32_t>(2 * reach))) - reach;
+                out += out >= moved ? 1 : 0;
+                flip.clear();
+                for (int i = from; i < to; ++i) {
+                    for (int k = std::min(out, 0) + 1; k <= std::max(out, 0); ++k) {
+                        const auto [dx, dy] = step(s.side, k);
+                        flip.emplace_back(s.x + ax * i + dx, s.y + ay * i + dy);
+                    }
+                }
+                moved = !flip.empty() && turn(map, flip) ? out : 0;
+                from = to;
+            }
+        }
+    }
+    for (int y = kMargin; y < map.height() - kMargin; ++y) {
+        for (int x = kMargin; x < map.width() - kMargin; ++x) {
+            const auto tile = coast_tile(map.land(x, y), map.neighbours(x, y));
+            if (tile && (tile->coast == Coast::OuterCorner || tile->coast == Coast::SurfBay) &&
+                random.below(100) < w.corners) {
+                const std::array<std::pair<int, int>, 1> corner{{{x, y}}};
+                turn(map, corner);
+            }
+        }
+    }
+}
+
 /// A land mask that only needs coast tiles of the templates, or nothing.
 std::optional<LandMap> land_mask(Random& random, int width, int height, Roughness roughness, Form form,
                                  std::uint16_t land) {
@@ -1322,6 +1437,7 @@ assets::Island make_island(const ShapeRequest& request) {
     }
     LandMap map = mask ? std::move(*mask) : rectangle(width, height);
     const std::vector<Lake> lakes = mask ? carve_lakes(map, random, request.lakes) : std::vector<Lake>{};
+    weather(map, random, request.roughness);
 
     assets::Island island;
     assets::IslandHeader& h = island.header;

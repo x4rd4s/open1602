@@ -341,6 +341,46 @@ TEST_CASE("island shapes: an island does not fill its rectangle like a box") {
     CHECK(sum / kSeeds < 0.43);  // 0.39; with the first draw taken as it comes 0.47
 }
 
+TEST_CASE("island shapes: the coast hardly runs straight, but on a smooth island") {
+    // The share of the coast in straight stretches of eight tiles and more.
+    const auto straight = [](sim::shapes::Roughness roughness) {
+        int all = 0;
+        int in_long = 0;
+        for (std::uint64_t seed = 1; seed <= 30; ++seed) {
+            sim::shapes::ShapeRequest r;
+            r.width = 100;
+            r.height = 90;
+            r.roughness = roughness;
+            r.seed = seed;
+            const Land land = land_of(r);
+            // Along the rows (sea north, south), then along the columns (sea west, east).
+            for (const bool rows : {true, false}) {
+                for (const int sea : {-1, 1}) {
+                    for (int line = 0; line < (rows ? land.height : land.width); ++line) {
+                        int run = 0;
+                        for (int k = 0; k <= (rows ? land.width : land.height); ++k) {
+                            const bool coast = rows ? land.at(k, line) && !land.at(k, line + sea)
+                                                    : land.at(line, k) && !land.at(line + sea, k);
+                            if (coast) {
+                                ++run;
+                                continue;
+                            }
+                            all += run;
+                            in_long += run >= 8 ? run : 0;
+                            run = 0;
+                        }
+                    }
+                }
+            }
+        }
+        return static_cast<double>(in_long) / all;
+    };
+    const double natural = straight(sim::shapes::Roughness::Natural);
+    CHECK(natural < 0.12);  // about 0.35 with the coast as the blocks leave it
+    CHECK(straight(sim::shapes::Roughness::Rugged) < natural);
+    CHECK(straight(sim::shapes::Roughness::Smooth) > natural);
+}
+
 TEST_CASE("island shapes: one body of land, its parts joined by more than a road's width") {
     struct Size {
         std::uint16_t width, height;
