@@ -23,7 +23,7 @@ constexpr auto kEdge = SnowShape::Kind::Edge;
 
 /// Sorted by building (its id) and rotation; the shapes of a picture in the order they are laid on.
 // clang-format off
-constexpr std::array<SnowShape, 875> kRoofs{{
+constexpr std::array<SnowShape, 897> kRoofs{{
     {id::kCastle1, 0, kArea, {{33, -50}, {53, -28}, {46, -20}, {32, -17}, {18, -20}, {12, -28}}},
     {id::kCastle1, 0, kArea, {{-11, -26}, {-3, -15}, {-6, 1}, {-10, 4}, {-29, -5}}},
     {id::kCastle1, 0, kArea, {{75, -26}, {93, -5}, {75, 5}, {65, -3}, {66, -14}}},
@@ -783,6 +783,31 @@ constexpr std::array<SnowShape, 875> kRoofs{{
     {id::kSchule, 3, kArea, {{17, -40}, {34, -20}, {44, -10}, {44, -8}, {17, 4}, {-10, -9}, {2, -20}}},
     {id::kSchule, 3, kArea, {{32, 0}, {45, 6}, {34, 25}, {19, 17}}},
     {id::kSchule, 3, kArea, {{44, -8}, {50, -10}, {60, 6}, {52, 8}}},
+    // One picture for all sides. The hanged man stays bare: his body before the sky, his boots before the platform
+    // in the frames they are there.
+    {id::kGalgen, 0, kGround, {{-2, 15}, {32, -2}, {66, 15}, {32, 34}}},
+    {id::kGalgen, 0, kArea, {{8, 6}, {26, -4}, {29, -5}, {34, -5}, {50, 4}, {46, 8}, {31, 16}, {20, 11}}},
+    {id::kGalgen, 0, kArea, {{40, -1}, {60, 8}, {59, 10}, {50, 9}, {46, 8}, {38, 11}}},
+    {id::kGalgen, 0, kEdge, {{9, 7}, {27, 14}, {31, 14}, {46, 7}}, 2.0F},
+    {id::kGalgen, 0, kEdge, {{45, 5}, {53, 6}, {59, 8}}, 3.0F},
+    {id::kGalgen, 0, kEdge, {{21, 9}, {27, 12}}, 3.0F},
+    {id::kGalgen, 0, kBare, {{17, -8}, {20, -8}, {19, -1}, {19, 1}, {18, 1}, {18, 3}, {17, 3}, {17, 6}, {16, 6},
+        {16, 7}, {12, 7}, {12, 6}, {13, 6}, {13, 5}, {15, 5}, {15, 2}, {16, 2}, {16, 0}}},
+    {id::kGalgen, 0, kBare, {{20, -8}, {24, -8}, {25, 6}, {22, 10}, {20, 10}}},
+    {id::kGalgen, 0, kBare, {{23, -8}, {25, -5}, {26, 0}, {27, 6}, {29, 12}, {29, 14}, {28, 14}, {25, 6}}},
+    {id::kGalgen, 0, kBare, {{25, -34}, {43, -34}, {43, -1}, {34, -5}, {29, -5}, {25, -4}}},
+    {id::kGalgen, 0, kBare, {{30, -5}, {33, -5}, {33, -2}, {32, -1}, {31, -1}, {30, -2}}, 0.0F, 0b010001},
+    {id::kGalgen, 0, kBare, {{34, -5}, {38, -5}, {39, -4}, {39, -2}, {38, -1}, {36, -1}, {36, -4}, {34, -4}}, 0.0F, 0b010001},
+    {id::kGalgen, 0, kBare, {{31, -6}, {34, -6}, {34, -2}, {32, -2}, {31, -3}}, 0.0F, 0b001010},
+    {id::kGalgen, 0, kBare, {{36, -6}, {39, -6}, {40, -4}, {40, -2}, {38, -2}, {36, -4}}, 0.0F, 0b001010},
+    {id::kGalgen, 0, kBare, {{31, -6}, {34, -6}, {35, -4}, {35, -2}, {33, -2}, {33, -4}, {31, -4}}, 0.0F, 0b000100},
+    {id::kGalgen, 0, kBare, {{29, -5}, {32, -5}, {32, -1}, {29, -1}}, 0.0F, 0b100000},
+    {id::kGalgen, 0, kBare, {{33, -5}, {37, -5}, {38, -4}, {38, -1}, {35, -1}, {35, -4}, {33, -4}}, 0.0F, 0b100000},
+    {id::kGalgen, 0, kArea, {{20, -32}, {22, -32}, {22, -8}, {20, -8}}},
+    {id::kGalgen, 0, kEdge, {{20, -33}, {37, -40}}, 2.0F},
+    {id::kGalgen, 0, kEdge, {{24, -23}, {28, -34}}, 1.5F},
+    {id::kGalgen, 0, kEdge, {{16, -1}, {19, -7}}, 2.0F},
+    {id::kGalgen, 0, kEdge, {{23, -7}, {26, 1}}, 2.0F},
     {id::kFisher, 0, kArea, {{21, -36}, {48, -49}, {60, -21}, {34, -8}}},
     {id::kFisher, 0, kEdge, {{8, -22}, {21, -36}}, 3.0F},
     {id::kFisher, 0, kBare, {{0, -9}, {64, -9}, {64, 32}, {0, 32}}},

@@ -115,6 +115,9 @@ struct TileSprite {
 struct BuildingPicture {
     std::vector<TileSprite> sprites;
     std::span<const SnowShape> snow{};  ///< drawn by hand (drawn_snow); empty: found in the picture (snow_on_roofs)
+    /// What moves stays within the drawn Bare shapes (each frame's own ones: SnowShape::frames): all else only
+    /// flickers, and its snow is the same in every frame.
+    bool steady = false;
 };
 
 /// The pictures of the buildings of several tiles and of those with snow drawn by hand.

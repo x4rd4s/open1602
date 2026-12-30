@@ -30,9 +30,11 @@ struct SnowShape {
         std::int16_t y = 0;
     };
     static constexpr std::size_t kMaxPoints = 20;
+    static constexpr std::uint32_t kAllFrames = 0xFFFFFFFFU;
 
-    constexpr SnowShape(std::uint32_t of, std::uint8_t r, Kind k, std::initializer_list<Point> line, float d = 0.0F)
-        : building(of), rotation(r), kind(k), count(static_cast<std::uint8_t>(line.size())), depth(d) {
+    constexpr SnowShape(std::uint32_t of, std::uint8_t r, Kind k, std::initializer_list<Point> line, float d = 0.0F,
+                        std::uint32_t in = kAllFrames)
+        : building(of), rotation(r), kind(k), count(static_cast<std::uint8_t>(line.size())), depth(d), frames(in) {
         std::copy(line.begin(), line.end(), points.begin());
     }
 
@@ -41,6 +43,7 @@ struct SnowShape {
     Kind kind;
     std::uint8_t count;  ///< of `points`
     float depth;
+    std::uint32_t frames;  ///< of the building's animation, a bit each (steady pictures only)
     std::array<Point, kMaxPoints> points{};
 };
 
@@ -50,9 +53,11 @@ struct SnowShape {
 /// How thick the snow of `shapes` lies on each pixel, 0 .. 1 (soft and uneven at its edges; -1: bare), either
 /// that on the ground (`kind` Ground: the outlines alone) or that on the building, of a picture of
 /// `width` x `height` at zoom level `zoom` whose upper left pixel is (left, top) from the points' origin.
-/// With `rgba` (width * height * 4) given, transparent pixels are left at 0.
+/// With `rgba` (width * height * 4) given, transparent pixels are left at 0 unless bare
+/// (something moving may show there). Shapes that are not in the animation's `frame` are left out.
 [[nodiscard]] std::vector<float> snow_cover(std::span<const SnowShape> shapes, SnowShape::Kind kind, std::int32_t left,
                                             std::int32_t top, std::uint32_t width, std::uint32_t height,
-                                            std::uint32_t zoom, std::span<const std::uint8_t> rgba = {});
+                                            std::uint32_t zoom, std::span<const std::uint8_t> rgba = {},
+                                            std::uint32_t frame = 0);
 
 }  // namespace o1602::render

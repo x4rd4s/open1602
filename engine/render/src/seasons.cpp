@@ -356,7 +356,7 @@ std::vector<BuildingPicture> building_pictures(const assets::BuildingTable& buil
         const std::uint32_t rotations = b.rotate > 0 ? 4 : 1;
         const std::uint32_t frames = std::max(b.anim_count, 1U);
         for (std::uint32_t r = 0; r < rotations; ++r) {
-            BuildingPicture picture{.sprites = {}, .snow = drawn_snow(b.id, r)};
+            BuildingPicture picture{.sprites = {}, .snow = drawn_snow(b.id, r), .steady = b.id == assets::id::kGalgen};
             if (b.tile_count() < 2 && picture.snow.empty()) {
                 continue;
             }
@@ -1354,6 +1354,8 @@ std::vector<std::vector<std::uint8_t>> SeasonSource::snow_picture(std::size_t p)
     std::vector<std::vector<std::uint8_t>> shown(frames, std::vector<std::uint8_t>(n * 4, 0));
     std::vector<std::vector<std::int32_t>> owner(frames, std::vector<std::int32_t>(n, -1));  // each pixel's sprite
     std::vector<std::uint8_t> foot(n, 0);
+    const bool steady = m_pictures[p].steady;
+    std::vector<std::uint8_t> whitened(n, 0);  // of a steady picture: grass under snow in any frame, so in all
     // Back to front, as the map draws them.
     std::vector<std::size_t> order(picture.size());
     for (std::size_t k = 0; k < order.size(); ++k) {
@@ -1378,6 +1380,9 @@ std::vector<std::vector<std::uint8_t>> SeasonSource::snow_picture(std::size_t p)
                                        std::size_t(at.left - min_x + static_cast<std::int32_t>(x));
                 std::copy_n(&out[k][from], 4, &shown[f][to * 4]);
                 foot[to] = y + plate >= at.height ? 1 : 0;
+                if (steady && !std::equal(&out[k][from], &out[k][from] + 3, &plain[k][from])) {
+                    whitened[to] = 1;
+                }
                 owner[f][to] = static_cast<std::int32_t>(k);
             }
         }
@@ -1386,7 +1391,7 @@ std::vector<std::vector<std::uint8_t>> SeasonSource::snow_picture(std::size_t p)
     // frame, what moves before the roof (a mill's sails and their shadow) would leave holes in it.
     const std::vector<std::uint8_t> still = frames > 1 ? still_picture(shown) : shown.front();
     const std::uint32_t first = picture.front().sprite;
-    const std::vector<float> thick =
+    std::vector<float> thick =
         drawn.empty() ? roof_snow(still, width, height, m_zoom, first < m_walls.size() && m_walls[first], foot)
                       : snow_cover(drawn, SnowShape::Kind::Area, min_x, min_y, width, height, m_zoom, still);
     const std::vector<float> ground =
@@ -1397,8 +1402,11 @@ std::vector<std::vector<std::uint8_t>> SeasonSource::snow_picture(std::size_t p)
     const std::array<std::vector<float>, 3> rest =
         frames > 1 ? around_rgb(still, width, height, 1U) : std::array<std::vector<float>, 3>{};
     for (std::uint32_t f = 0; f < frames; ++f) {
+        if (steady) {
+            thick = snow_cover(drawn, SnowShape::Kind::Area, min_x, min_y, width, height, m_zoom, shown[f], f);
+        }
         const std::vector<bool> before =
-            frames > 1 ? moving_pixels(shown[f], rest, width, height) : std::vector<bool>(n);
+            frames > 1 && !steady ? moving_pixels(shown[f], rest, width, height) : std::vector<bool>(n);
         // Each sprite takes back what it shows; what the sprites in front of it hide stays as it was.
         for (std::size_t q = 0; q < n; ++q) {
             if (owner[f][q] < 0) {
@@ -1406,7 +1414,8 @@ std::vector<std::vector<std::uint8_t>> SeasonSource::snow_picture(std::size_t p)
             }
             // Grass in a passing shadow, too dark for colour_grass: the still picture knows its snow.
             const bool shaded = frames > 1 && snowy(still, q) && !snowy(shown[f], q);
-            if (!shaded && ((thick[q] == 0.0F && ground[q] == 0.0F) || before[q])) {
+            const bool settled = whitened[q] != 0 && still[q * 4 + 3] != 0;
+            if (!shaded && !settled && ((thick[q] == 0.0F && ground[q] == 0.0F) || before[q])) {
                 continue;
             }
             const auto k = static_cast<std::size_t>(owner[f][q]);
@@ -1418,7 +1427,8 @@ std::vector<std::vector<std::uint8_t>> SeasonSource::snow_picture(std::size_t p)
                 std::copy_n(&plain[k][to], 3, &out[k][to]);
                 continue;
             }
-            const assets::Rgba grass{out[k][to], out[k][to + 1], out[k][to + 2], 255};
+            const std::uint8_t* const base = settled ? &still[q * 4] : &out[k][to];
+            const assets::Rgba grass{base[0], base[1], base[2], 255};
             const assets::Rgba bare =
                 ground[q] > 0.0F ? mix_rgb(grass, to_rgba(shaded_snow(to_hsv(grass)), 255), ground[q]) : grass;
             const assets::Rgba c = shaded ? season_colour(bare, Season::Winter) : under_snow(bare, thick[q]);

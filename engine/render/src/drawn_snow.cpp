@@ -668,7 +668,7 @@ constexpr std::tuple<std::uint32_t, std::uint32_t> same_picture(std::uint32_t bu
         // The two last look like another one.
         return {building > id::kPioneerHouses + 8 ? id::kHouse : building, 0};
     }
-    if (building == id::kCastle1 || building == id::kCastle3) {  // these too
+    if (building == id::kCastle1 || building == id::kCastle3 || building == id::kGalgen) {  // these too
         return {building, 0};
     }
     if (building == id::kontor(1) || building == id::kontor(3)) {  // one for each two opposite sides
@@ -773,7 +773,7 @@ std::span<const SnowShape> drawn_snow(std::uint32_t building, std::uint32_t rota
 
 std::vector<float> snow_cover(std::span<const SnowShape> shapes, SnowShape::Kind kind, std::int32_t left,
                               std::int32_t top, std::uint32_t width, std::uint32_t height, std::uint32_t zoom,
-                              std::span<const std::uint8_t> rgba) {
+                              std::span<const std::uint8_t> rgba, std::uint32_t frame) {
     constexpr std::uint32_t kSamples = 4;  // per pixel in each direction
     const auto pixel = static_cast<float>(1U << std::min(zoom, 2U));
     const std::size_t n = std::size_t{width} * height;
@@ -787,6 +787,9 @@ std::vector<float> snow_cover(std::span<const SnowShape> shapes, SnowShape::Kind
     const auto point_x = [&](float x) { return (x + static_cast<float>(left)) * pixel; };
     const auto point_y = [&](float y) { return (y + static_cast<float>(top) + 1.0F) * pixel - 1.0F; };
     for (const SnowShape& shape : shapes) {
+        if (shape.frames != SnowShape::kAllFrames && (frame >= 32 || (shape.frames >> frame & 1U) == 0)) {
+            continue;
+        }
         const bool bare = shape.kind == SnowShape::Kind::Bare;
         if (!bare && (shape.kind == SnowShape::Kind::Ground) != (kind == SnowShape::Kind::Ground)) {
             continue;
@@ -809,7 +812,7 @@ std::vector<float> snow_cover(std::span<const SnowShape> shapes, SnowShape::Kind
             }
             const std::size_t row = std::size_t{y} * width;
             for (std::uint32_t x = 0; x < width; ++x) {
-                if (has_alpha && rgba[(row + x) * 4 + 3] == 0) {
+                if (!bare && has_alpha && rgba[(row + x) * 4 + 3] == 0) {
                     continue;
                 }
                 if (point_x(static_cast<float>(x) + 1.0F) < from.x || point_x(static_cast<float>(x)) > to.x) {

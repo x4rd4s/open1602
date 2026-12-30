@@ -1025,6 +1025,94 @@ TEST_CASE("seasons: the snow on an animated building's roof stays when something
     }
 }
 
+TEST_CASE("seasons: the snow on the gallows lies still while the wood and the grass flicker and the man swings") {
+    // Three frames of 64 x 71 as the gallows' pictures: wood in changing browns, a green or grey ground at the foot,
+    // a man in the grass's green before the sky, a column further right in each. Sprite 3: a meadow.
+    static constexpr assets::Rgba kMeadow{60, 120, 40, 255};
+    static constexpr assets::Rgba kCobble{100, 95, 90, 255};
+    static constexpr assets::Rgba kBrowns[] = {{54, 17, 4, 255}, {115, 33, 10, 255}, {166, 93, 37, 255}};
+    static constexpr auto kMan = [](std::uint32_t i, std::uint32_t x, std::uint32_t y) {
+        return x >= 28 + i && x < 38 + i && y >= 10 && y < 35;
+    };
+    class Gallows final : public render::SpriteSource {
+    public:
+        [[nodiscard]] std::uint32_t count() const override { return 4; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override {
+            width = 64;
+            height = 71;
+        }
+        bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
+            rgba.assign(std::size_t{64} * 71 * 4, 0);
+            for (std::uint32_t y = 0; y < 71; ++y) {
+                for (std::uint32_t x = 0; x < 64; ++x) {
+                    assets::Rgba c{};
+                    if (i == 3 || kMan(i, x, y)) {
+                        c = kMeadow;
+                    } else if (y >= 60) {
+                        c = (x + i) % 3 == 0 ? kCobble : kMeadow;
+                    } else if (y >= 35 || y < 8 || (x >= 20 && x < 23)) {
+                        c = kBrowns[(x + y + i) % 3];
+                    }
+                    const std::size_t p = (std::size_t{y} * 64 + x) * 4;
+                    rgba[p] = c.r;
+                    rgba[p + 1] = c.g;
+                    rgba[p + 2] = c.b;
+                    rgba[p + 3] = c.a;
+                }
+            }
+            return true;
+        }
+    };
+    const Gallows source;
+    const std::vector<bool> ground{false, false, false, true};
+    const std::vector<render::BuildingPicture> pictures{
+        {.sprites = {{0, 0, 0, 0}, {1, 0, 0, 1}, {2, 0, 0, 2}}, .snow = render::drawn_snow(20841, 0), .steady = true}};
+    const render::SeasonSource winter(source, render::Season::Winter, ground, ground, {}, 0, {}, {}, {}, pictures);
+    std::vector<std::vector<std::uint8_t>> summer(3);
+    std::vector<std::vector<std::uint8_t>> snowed(3);
+    for (std::uint32_t i = 0; i < 3; ++i) {
+        REQUIRE(source.pixels(i, summer[i]));
+        REQUIRE(winter.pixels(i, snowed[i]));
+    }
+    std::size_t moving = 0;
+    std::size_t changed_men = 0;
+    std::size_t snowy = 0;
+    for (std::uint32_t y = 0; y < 71; ++y) {
+        for (std::uint32_t x = 0; x < 64; ++x) {
+            const std::size_t p = (std::size_t{y} * 64 + x) * 4;
+            const auto under_snow = [&](std::uint32_t i) {
+                return !std::equal(&snowed[i][p], &snowed[i][p] + 3, &summer[i][p]);
+            };
+            if (y >= 60) {  // the ground: one colour in all frames
+                moving += !std::equal(&snowed[0][p], &snowed[0][p] + 3, &snowed[1][p]) ||
+                                  !std::equal(&snowed[0][p], &snowed[0][p] + 3, &snowed[2][p])
+                              ? 1U
+                              : 0U;
+                continue;
+            }
+            const bool boots = y >= 35 && y < 39 && x >= 29 && x < 40;  // before the platform, see below
+            moving += !boots && (under_snow(0) != under_snow(1) || under_snow(0) != under_snow(2)) ? 1U : 0U;
+            snowy += under_snow(0) ? 1U : 0U;
+            for (std::uint32_t i = 0; i < 3; ++i) {
+                changed_men += kMan(i, x, y) && under_snow(i) ? 1U : 0U;
+            }
+        }
+    }
+    CHECK(moving == 0);
+    CHECK(changed_men == 0);
+    CHECK(snowy > 200);
+    // His boots before the platform stay bare in the frames they are there; snow lies behind them.
+    const auto at_boot = [](std::uint32_t frame) {
+        return render::snow_cover(render::drawn_snow(20841, 0), render::SnowShape::Kind::Area, 0, -40, 64, 71, 0, {},
+                                  frame)[std::size_t{37} * 64 + 31];
+    };
+    CHECK(at_boot(0) == -1.0F);
+    CHECK(at_boot(2) > 0.5F);
+    for (std::uint32_t r = 1; r < 4; ++r) {  // one picture for all sides
+        CHECK(render::drawn_snow(20841, r).data() == render::drawn_snow(20841, 0).data());
+    }
+}
+
 TEST_CASE("seasons: the natives' and the pirates' buildings have snow drawn in every rotation") {
     for (const std::uint32_t building : {22201U, 22202U, 22203U, 22204U, 22205U, 22210U, 22231U, 22232U, 22233U, 22234U,
                                          22235U, 22240U, 22221U, 22222U, 22223U, 22224U}) {
