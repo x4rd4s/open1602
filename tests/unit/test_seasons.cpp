@@ -1062,6 +1062,13 @@ TEST_CASE("seasons: players' buildings with walls like their roofs have snow dra
             CHECK(!render::drawn_snow(building, r).empty());
         }
     }
+    for (const std::uint32_t castle : {20311U, 20313U, 20315U}) {  // on their battlements too, not on the roofs alone
+        for (std::uint32_t r = 0; r < 4; ++r) {
+            CHECK(std::ranges::any_of(render::drawn_snow(castle, r), [](const render::SnowShape& s) {
+                return s.kind == render::SnowShape::Kind::Edge;
+            }));
+        }
+    }
     // One picture for several sides or buildings: the same shapes.
     CHECK(render::drawn_snow(20311, 3).data() == render::drawn_snow(20311, 0).data());
     CHECK(render::drawn_snow(20611, 2).data() == render::drawn_snow(20605, 0).data());
