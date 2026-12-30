@@ -435,6 +435,9 @@ std::string error_text(const annokit::core::Error& error, std::string_view conte
         case annokit::core::ErrorCode::IoError:
             return tr("error.io");
         case annokit::core::ErrorCode::NotFound:
+            if (error.message.starts_with(kMissingModsError)) {
+                return tr("error.mods", {from_utf8(std::string_view(error.message).substr(kMissingModsError.size()))});
+            }
             return tr("error.not_found");
         case annokit::core::ErrorCode::InvalidFormat:
         case annokit::core::ErrorCode::OutOfRange:

@@ -105,4 +105,8 @@ void check_catalogue(std::string_view utf8, std::string_view where, std::vector<
 /// technical message, which is English, goes to the log (stderr) with `context` before it.
 [[nodiscard]] std::string error_text(const annokit::core::Error& error, std::string_view context);
 
+/// Starts the message of a NotFound error that names the mods a file needs, for error_text().
+inline constexpr std::string_view kMissingModsError =
+    "the file needs mods that are missing, turned off or different here: ";
+
 }  // namespace o1602::ui
