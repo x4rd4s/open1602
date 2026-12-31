@@ -624,7 +624,8 @@ void MapViewer::apply_multiplayer_menu() {
     model.savegames.clear();
     for (std::size_t slot = 0; slot < m_slots.size(); ++slot) {
         if (!m_slots.names[slot].empty() && std::filesystem::exists(slot_file(save_folder(), slot))) {
-            model.savegames.emplace_back(slot, m_slots.names[slot]);
+            const std::optional<sim::SaveMeta>& meta = m_slots.meta[slot];
+            model.savegames.push_back({slot, m_slots.names[slot], meta ? save_time(meta->time_ms) : std::string{}});
         }
     }
     const auto session_to_model = [&] {

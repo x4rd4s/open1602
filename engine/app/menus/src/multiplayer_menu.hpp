@@ -114,11 +114,16 @@ struct ChatLine {
 
 /// What the menu shows; the viewer keeps it up to date.
 struct MultiplayerModel {
-    std::string name;                                            ///< the player's name
-    std::vector<net::FoundGame> found;                           ///< games that answered the search
-    std::vector<std::string> level_names;                        ///< [ENDLESSKIND]
-    std::vector<MenuScenario> scenarios;                         ///< the scenario list of the main menu
-    std::vector<std::pair<std::size_t, std::string>> savegames;  ///< slot and name
+    std::string name;                      ///< the player's name
+    std::vector<net::FoundGame> found;     ///< games that answered the search
+    std::vector<std::string> level_names;  ///< [ENDLESSKIND]
+    std::vector<MenuScenario> scenarios;   ///< the scenario list of the main menu
+    struct Savegame {
+        std::size_t slot = 0;
+        std::string name;
+        std::string time;  ///< played so far, "" if the file does not say
+    };
+    std::vector<Savegame> savegames;
     EndlessSetup settings = EndlessSetup::defaults(SetupScope::MultiplayerEndless);  ///< the last a host chose
     const net::Session* session = nullptr;  ///< the session, once hosting or joining
     bool hosting = false;

@@ -687,8 +687,10 @@ void MultiplayerMenu::layout_create(const MultiplayerModel& model) {
                     f.row(kListRow + static_cast<Id>(r), Rect{44, y, 592, kRowH}, m_chosen == i);
                     f.label(Rect{52, y, 576, kRowH}, s.name);
                 } else {
-                    f.row(kListRow + static_cast<Id>(r), Rect{44, y, 592, kRowH}, m_chosen == model.savegames[i].first);
-                    f.label(Rect{52, y, 576, kRowH}, model.savegames[i].second);
+                    f.row(kListRow + static_cast<Id>(r), Rect{44, y, 592, kRowH}, m_chosen == model.savegames[i].slot);
+                    // As in the main menu: the name with the time played after it.
+                    const MultiplayerModel::Savegame& s = model.savegames[i];
+                    f.label(Rect{52, y, 576, kRowH}, s.time.empty() ? s.name : s.name + "  (" + s.time + ")");
                 }
             }
             if (m_list_first > 0) {
@@ -1371,7 +1373,7 @@ void MultiplayerMenu::click(const MultiplayerModel& model, Id id, std::vector<Mu
                 if (m_setup.kind == Kind::Scenario && i < model.scenarios.size() && !model.scenarios[i].separator) {
                     m_chosen = i;
                 } else if (m_setup.kind == Kind::Savegame && i < model.savegames.size()) {
-                    m_chosen = model.savegames[i].first;
+                    m_chosen = model.savegames[i].slot;
                 }
             } else if (id == kOpenLobby) {
                 HostSetup setup = m_setup;
@@ -1389,9 +1391,9 @@ void MultiplayerMenu::click(const MultiplayerModel& model, Id id, std::vector<Mu
                     setup.file_name = s.name;
                 } else if (m_setup.kind == Kind::Savegame && m_chosen) {
                     setup.slot = *m_chosen;
-                    for (const auto& [slot, name] : model.savegames) {
-                        if (slot == *m_chosen) {
-                            setup.file_name = name;
+                    for (const MultiplayerModel::Savegame& s : model.savegames) {
+                        if (s.slot == *m_chosen) {
+                            setup.file_name = s.name;
                         }
                     }
                 } else if (m_setup.kind == Kind::Endless) {
