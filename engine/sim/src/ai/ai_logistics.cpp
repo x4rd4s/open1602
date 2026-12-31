@@ -308,6 +308,21 @@ void Engine::drop_colony_load(AiPlayer& p, const char* why) {
     s.last_ms = now_ms();
 }
 
+bool Engine::beaten(const AiPlayer& p) {
+    // Without a city nothing makes the goods of a Kontor any more. Its last ships kept the war of
+    // two teams going for hours: a computer is defeated only without a ship too.
+    const assets::BuildingType* kontor = by_id(id::kKontor1);
+    if (!rivals() || player(p).team == 0 || p.max_stage == 0 || kontor == nullptr || view(p).own_city_count() != 0) {
+        return false;
+    }
+    BuildBill bill;
+    bill.add(kontor->build_cost);
+    const auto& m = m_buildings.materials();
+    return std::ranges::none_of(own_ships(p), [&](const Ship* s) {
+        return s->load(m.wood) >= bill.wood && s->load(m.tools) >= bill.tools && s->load(m.bricks) >= bill.bricks;
+    });
+}
+
 void Engine::logistics(AiPlayer& p) {
     // A scenario can keep the computer's ships out of supply and patrols.
     if (p.pirates || player(p).scenario.has(scenario_flag::kNoFleet)) {
@@ -318,6 +333,18 @@ void Engine::logistics(AiPlayer& p) {
         return;
     }
     forget_ships(p);
+    if (beaten(p)) {
+        for (const Ship* s : own_ships(p)) {
+            ShipCommand end;
+            end.player = p.player;
+            end.ship = s->id;
+            end.op = ShipCommand::Op::Scuttle;
+            if (execute(end).accepted) {
+                log(p, "gives up: scuttles ship %u, no city left and no goods aboard to found one", end.ship);
+            }
+        }
+        return;
+    }
     continue_colony_load(p);
     colony_load_timeout(p);
     // Patrol stops passed since the last look.

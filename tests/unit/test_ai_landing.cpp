@@ -3861,6 +3861,67 @@ TEST_CASE("ai war plan: an improved computer declares war only with a city in re
     }
 }
 
+TEST_CASE("ai war plan: gold carries an army against an enemy team that its income does not") {
+    // Six soldiers cost more than the arming budget of 20000 gold; for a war's length the gold pays them.
+    for (const auto& [teams, money] : {std::pair{false, 20'000}, {true, 20'000}, {true, 5'500}}) {
+        Coast a;
+        a.figures = make_figures(false, nullptr, false, "20");
+        a.world.player(kHuman)->role = sim::PlayerRole::Computer;
+        a.world.player(kHuman)->team = teams ? 1 : 0;
+        a.world.player(kComputer)->team = teams ? 2 : 0;
+        a.world.player(kComputer)->money = money;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        for (std::int32_t k = 0; k < 6; ++k) {
+            a.add(kComputer, 2 * (10 + 23) + k, 2 * (10 + 18), 0);
+        }
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.cities = 1;
+        p.home_valid = true;
+        p.strategy.stances.resize(a.world.players().size());
+        p.strategy.stances[kHuman] = sim::ai::stance::kPressure;
+        CHECK(engine.war_carried_for(p) == (teams && money == 20'000));
+    }
+}
+
+TEST_CASE("ai: a computer of a team gives its ships up once it can found no city any more") {
+    for (const auto& [teams, city, goods, gives_up] : {std::tuple{true, false, false, true},
+                                                       {true, false, true, false},
+                                                       {true, true, false, false},
+                                                       {false, false, false, false}}) {
+        Coast a;
+        a.buildings = make_buildings("", true);
+        a.world.player(kHuman)->team = teams ? 1 : 0;
+        a.world.player(kComputer)->team = teams ? 2 : 0;
+        if (city) {
+            a.build(kKontor, 28, 14, kComputer, 0);
+        }
+        sim::Ship ship = sim::make_ship("Ship", 41, 15, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        if (goods) {
+            ship.cargo[0].ware = a.buildings.materials().wood;
+            ship.cargo[0].amount = 32 * 50;
+            ship.cargo[1].ware = a.buildings.materials().tools;
+            ship.cargo[1].amount = 32 * 50;
+        }
+        a.world.add_ship(ship);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.max_stage = sim::ai::stage::kMain;
+        p.home_valid = city;
+        p.cities = city ? 1 : 0;
+        engine.logistics_for(p);
+        const bool gone = a.world.ships().empty() || a.world.ships().front().sinking;
+        CHECK(gone == gives_up);
+    }
+}
+
 TEST_CASE("ai alliances: an improved computer notices a war declared in the very step of its last look") {
     // Only wars younger than the time between two looks counted, so one declared right after the
     // look, or while a look was late, never had it ask its ally for help.

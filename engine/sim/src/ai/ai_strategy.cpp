@@ -1073,7 +1073,12 @@ std::int64_t Engine::warship_price(const AiPlayer& p) const {
 }
 
 bool Engine::war_carried(const AiPlayer& p) const {
-    return ai::war_carried(war_gold_input(p));
+    const WarGold g = war_gold_input(p);
+    // Against an enemy team its gold above the war reserve carries the army too, for the span of a
+    // war without progress: a rich computer waited for hours beside a last, unguarded city.
+    return ai::war_carried(g) ||
+           (presses_team_enemy(p) &&
+            g.money - g.reserve >= std::int64_t{g.military_cost - g.civil_income} * kPartyRunwayMinutes);
 }
 
 std::uint64_t Engine::war_rest_ms(const AiPlayer& p) const {
