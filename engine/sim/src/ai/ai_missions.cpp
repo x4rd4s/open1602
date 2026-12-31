@@ -659,7 +659,7 @@ void Engine::missions(AiPlayer& p) {
                 const Target at = Target::building(t->island, static_cast<std::uint32_t>(wall->first),
                                                    static_cast<std::uint32_t>(wall->second));
                 const std::uint8_t tries = n.counter;
-                ship_send(p, *s, at, kMissionBreach, n.param);
+                shell(p, *s, at, n.param);
                 n.counter = static_cast<std::uint8_t>(tries - 1);
                 break;
             }

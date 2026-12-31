@@ -715,7 +715,8 @@ TEST_CASE("ai landing: an attack weighs the shelling with the warships free for 
 TEST_CASE("ai landing: a fleet shells the towers of a coast one after the other") {
     // Counted as if every tower fired until the last had fallen, the fleets refused the cities with
     // many towers, though most of those stand out of each other's reach.
-    const auto refused = [](const std::vector<std::pair<std::uint16_t, std::uint16_t>>& at) {
+    const auto refused = [](const std::vector<std::pair<std::uint16_t, std::uint16_t>>& at, std::int32_t wall_from = 0,
+                            std::int32_t wall_to = 0) {
         Coast a;
         a.figures = make_figures(true, "0.5");
         a.build(kKontor, 28, 14, kComputer, 0);
@@ -729,6 +730,9 @@ TEST_CASE("ai landing: a fleet shells the towers of a coast one after the other"
             tw.owner = kHuman;
             tw.figure = 38;  // KANONTURM
             a.world.towers().push_back(tw);
+        }
+        for (std::int32_t y = wall_from; y < wall_to; ++y) {
+            REQUIRE(a.world.island(1).map.place(*a.buildings.by_id(kWall), 1, y, 0, 0, kHuman, 1).ok());
         }
         for (std::uint32_t k = 0; k < 2; ++k) {
             sim::Ship ship = sim::make_ship("Ship", 41, 15 + 5 * k, kShipFigure, kComputer, 2);
@@ -751,6 +755,9 @@ TEST_CASE("ai landing: a fleet shells the towers of a coast one after the other"
     CHECK(!refused({{2, 5}}));
     CHECK(!refused({{2, 5}, {2, 22}}));  // apart
     CHECK(refused({{2, 5}, {2, 7}}));    // side by side
+    // No ship shoots over a wall: past its end, or not at all.
+    CHECK(!refused({{2, 22}}, 22, 30));
+    CHECK(refused({{2, 22}}, 18, 30));
 }
 
 TEST_CASE("ai landing: an improved computer starts no attack its landing would end at once") {
@@ -3324,7 +3331,7 @@ TEST_CASE("ai defense: a colony short of soldiers against a landing gets troops 
 }
 
 TEST_CASE("ai defense: a computer in debt disbands soldiers, not a scenario's fixed army") {
-    const auto left = [](bool fixed) {
+    const auto left = [](bool fixed, bool arms = false, bool teams = false) {
         Coast a;
         a.figures = make_figures(false, nullptr, false, "5");
         a.build(kKontor, 28, 14, kComputer, 0);
@@ -3335,16 +3342,22 @@ TEST_CASE("ai defense: a computer in debt disbands soldiers, not a scenario's fi
         if (fixed) {
             a.world.player(kComputer)->scenario.flags = sim::scenario_flag::kFixedArmy;
         }
+        a.world.player(kHuman)->team = teams ? 1 : 0;
+        a.world.player(kComputer)->team = teams ? 2 : 0;
         sim::Simulation s(a.world, a.buildings, a.figures);
         sim::ai::State state;
         sim::ai::Engine engine(s, state);
         sim::ai::AiPlayer p;
         p.player = kComputer;
+        p.strategy.goal = arms ? sim::ai::goal::kMilitary : sim::ai::goal::kEconomy;
         engine.recruit_for(p);
         return a.soldiers_on(kComputer, 0);
     };
     CHECK(left(false) == 3);
     CHECK(left(true) == 4);
+    // A stronger enemy nearby is worth a debt for a while; between fixed teams it never goes away.
+    CHECK(left(false, true) == 4);
+    CHECK(left(false, true, true) == 3);
 }
 
 TEST_CASE("ai defense: after peace a ship shelling an outpost is free for freight again") {

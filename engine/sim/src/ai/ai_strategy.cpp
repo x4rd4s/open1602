@@ -520,7 +520,9 @@ bool Engine::war_economy(const AiPlayer& p) const {
     if (st.war_target != kNoPlayer) {
         return st.war_fails == 0;
     }
-    return st.goal == goal::kMilitary && !st.war_arming;
+    // Between fixed teams the stronger enemy nearby never goes away: arming against it on debt ran
+    // the weaker computers down for good.
+    return st.goal == goal::kMilitary && !st.war_arming && player(p).team == 0;
 }
 
 std::int32_t Engine::army_budget(const AiPlayer& p) const {

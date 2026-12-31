@@ -1722,8 +1722,13 @@ private:
     [[nodiscard]] std::vector<std::pair<std::int32_t, std::int32_t>> walk_path(
         const AiPlayer& p, std::uint16_t island, std::pair<std::int32_t, std::int32_t> from, const Fighter& f,
         std::int32_t reach8) const;
-    /// Open1602 (3b): whether ship `s` can shell the building at (x, y) of `island` from the open
-    /// water nearest to it (water_near), within its Shotradius.
+    /// The water nearest to the building at (x, y) of `island` from which ship `s` can shoot it: one
+    /// it can sail to, within its Shotradius, no wall in between. Nothing without any.
+    [[nodiscard]] std::optional<Target> shelling_water(const Ship& s, std::uint16_t island, std::uint32_t x,
+                                                       std::uint32_t y) const;
+    /// Sends `s` to shoot the building `at` (kMissionBreach), by the water it can shoot it from.
+    void shell(AiPlayer& p, Ship& s, const Target& at, std::uint32_t param);
+    /// Open1602 (3b): whether ship `s` can shell that building (shelling_water).
     [[nodiscard]] bool shells_from_water(const Ship& s, std::uint16_t island, std::uint32_t x, std::uint32_t y) const;
     /// Open1602: the healthy armed ships without a mission or troops, the strongest first.
     std::vector<Ship*> free_warships(AiPlayer& p);

@@ -17,7 +17,9 @@
 #include "ai_war.hpp"
 
 #include "o1602/sim/combat.hpp"
+#include "o1602/sim/land_paths.hpp"
 #include "o1602/sim/mission.hpp"
+#include "o1602/sim/sea_paths.hpp"
 #include "o1602/sim/ships.hpp"
 
 namespace o1602::sim::ai {
@@ -458,7 +460,7 @@ Engine::Shelling Engine::plan_shelling(const AiPlayer& p, const City& t, const s
     }
     std::vector<std::pair<std::int32_t, std::int32_t>> spots;  // half tiles
     for (const TowerCover& c : targets) {
-        const Target w = water_near(t.island, c.x, c.y);
+        const Target w = *shelling_water(*fleet.front(), t.island, c.x, c.y);
         spots.emplace_back(2 * static_cast<std::int32_t>(w.x) + 1, 2 * static_cast<std::int32_t>(w.y) + 1);
     }
     const Combat& combat = m_sim.combat();
@@ -686,7 +688,7 @@ void Engine::shell_towers(AiPlayer& p, Ship& s, ShipNote& n, const City& t, cons
         log(p, "ship %u shells %zu of %zu towers of city %u/%u for ship %u (%zu ships, loss %llu, gain %llu)",
             fleet[k]->id, plan.targets.size(), towers.size(), t.island, t.index, s.id, plan.ships,
             static_cast<unsigned long long>(plan.loss), static_cast<unsigned long long>(plan.gain));
-        ship_send(p, *fleet[k], at, kMissionBreach, param);
+        shell(p, *fleet[k], at, param);
     }
 }
 
@@ -932,19 +934,59 @@ std::vector<std::pair<std::int32_t, std::int32_t>> Engine::walk_path(const AiPla
     return out;
 }
 
-bool Engine::shells_from_water(const Ship& s, std::uint16_t island, std::uint32_t x, std::uint32_t y) const {
-    // As the ship's cannons reach (Fleet::bearing_to): the building's nearest cell within its
-    // Shotradius of the open water nearest to it.
-    const auto f = m_sim.combat().fighter(Target::building(island, x, y));
+/// Whether cannons that reach `range` half tiles shoot `f` from tile (x, y), as Fleet::bearing_to.
+static bool clear_shot(const LandMap& land, const Fighter& f, std::int32_t range, std::int32_t x, std::int32_t y) {
+    const std::int32_t cx = 2 * x + 1;
+    const std::int32_t cy = 2 * y + 1;
+    const auto [nx, ny] = f.cells.nearest(cx, cy);
+    return f.cells.distance(cx, cy) <= range && line_of_sight(land, cx, cy, nx, ny, f.cells);
+}
+
+std::optional<Target> Engine::shelling_water(const Ship& s, std::uint16_t island, std::uint32_t x,
+                                             std::uint32_t y) const {
+    // As the ship's cannons reach (Fleet::bearing_to): of the water it can sail to within its
+    // Shotradius of the building, with nothing in between that stops a shot, the nearest to it. The
+    // open water nearest to a tower alone lay behind a wall, or where no ship gets: most fleets
+    // fired no shot there.
+    const Combat& combat = m_sim.combat();
+    const auto f = combat.fighter(Target::building(island, x, y));
     const assets::FigureType* ft = ship_type(s);
     if (!f || ft == nullptr) {
-        return false;
+        return std::nullopt;
     }
-    const Target w = water_near(island, static_cast<std::int32_t>(x), static_cast<std::int32_t>(y));
-    // water_near gives the tile itself when no water lies near.
-    return m_sim.fleet().sea().sailable(static_cast<std::int32_t>(w.x), static_cast<std::int32_t>(w.y)) &&
-           f->cells.distance(2 * static_cast<std::int32_t>(w.x) + 1, 2 * static_cast<std::int32_t>(w.y) + 1) <=
-               static_cast<std::int32_t>(ft->combat.range8 / 4);
+    const SeaMap& sea = m_sim.fleet().sea();
+    const std::uint32_t water = sea.water_of_ship(s.x, s.y);
+    const auto range = static_cast<std::int32_t>(ft->combat.range8 / 4);  // half tiles
+    std::int32_t best = range + 1;
+    std::optional<Target> out;
+    for (std::int32_t wy = (f->cells.y0 - range) / 2; wy <= (f->cells.y1 + range) / 2; ++wy) {
+        for (std::int32_t wx = (f->cells.x0 - range) / 2; wx <= (f->cells.x1 + range) / 2; ++wx) {
+            const std::int32_t d = f->cells.distance(2 * wx + 1, 2 * wy + 1);
+            if (d < best && sea.sailable(wx, wy) && sea.water_at(wx, wy) == water &&
+                clear_shot(combat.land(), *f, range, wx, wy)) {
+                best = d;
+                out = Target::position(static_cast<std::uint32_t>(wx), static_cast<std::uint32_t>(wy));
+            }
+        }
+    }
+    return out;
+}
+
+bool Engine::shells_from_water(const Ship& s, std::uint16_t island, std::uint32_t x, std::uint32_t y) const {
+    return shelling_water(s, island, x, y).has_value();
+}
+
+void Engine::shell(AiPlayer& p, Ship& s, const Target& at, std::uint32_t param) {
+    // Straight at the building where it can shoot it, else first to the water it can from.
+    const auto f = m_sim.combat().fighter(at);
+    const assets::FigureType* ft = ship_type(s);
+    const auto water = shelling_water(s, at.island, at.x, at.y);
+    if (f && ft != nullptr && water &&
+        !clear_shot(m_sim.combat().land(), *f, static_cast<std::int32_t>(ft->combat.range8 / 4), s.x, s.y)) {
+        ship_send(p, s, *water, kMissionBreach, param);
+        return;
+    }
+    ship_send(p, s, at, kMissionBreach, param);
 }
 
 bool Engine::beach_wall(std::uint16_t island, std::uint32_t x, std::uint32_t y) const {
@@ -1005,7 +1047,7 @@ void Engine::breach(AiPlayer& p, Ship& s, ShipNote& n, const City& t) {
     if (best != nullptr) {
         log(p, "ship %u breaches the %s at %d,%d of city %u/%u for ship %u", best->id, what, wall->first, wall->second,
             t.island, t.index, s.id);
-        ship_send(p, *best, at, kMissionBreach, param);
+        shell(p, *best, at, param);
         return;
     }
     if (s.cannons == 0) {
@@ -1016,7 +1058,7 @@ void Engine::breach(AiPlayer& p, Ship& s, ShipNote& n, const City& t) {
     }
     log(p, "ship %u breaches the %s at %d,%d of city %u/%u itself, %u soldiers aboard (no warship free)", s.id, what,
         wall->first, wall->second, t.island, t.index, soldiers_aboard(s));
-    ship_send(p, s, at, kMissionBreach, param);
+    shell(p, s, at, param);
 }
 
 std::optional<std::pair<std::int32_t, std::int32_t>> Engine::breach_target(const AiPlayer& p, const City& c,
