@@ -47,6 +47,13 @@ void MapViewer::toggle_fullscreen() {
     }
 }
 
+void MapViewer::toggle_pad_mouse() {
+    m_app_settings.display.pad_mouse = !m_app_settings.display.pad_mouse;
+    save_settings();
+    notify(ui::tr(m_app_settings.display.pad_mouse ? "notice.pad_mouse_on" : "notice.pad_mouse_off"),
+           "controller as a mouse switched");
+}
+
 DisplayModel MapViewer::display_model() const {
     DisplayModel model;
     model.settings = m_app_settings.display;

@@ -601,6 +601,7 @@ int MapViewer::run_frames() {
         const std::uint64_t now = annokit::platform::ticks_ms();
         const auto delta = static_cast<std::uint32_t>(std::min<std::uint64_t>(now - last, 1000));
         last = now;
+        m_input->set_pad_mouse(m_app_settings.display.pad_mouse);
         m_gamepad.frame(delta, *m_input, m_window->sdl_window());
         m_touch.frame(*m_input, m_window->sdl_window());
         ui::set_steppers(m_touch.used() && !m_editor);
@@ -1416,6 +1417,7 @@ void MapViewer::present() {
         finish_screenshot(wait);
     }
     finish_screenshot(false);
+    draw_cursor();
     m_between_steps = true;
     m_window->present();
     m_between_steps = false;

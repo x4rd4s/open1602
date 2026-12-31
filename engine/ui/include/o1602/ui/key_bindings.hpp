@@ -97,6 +97,7 @@ enum class KeyAction : std::uint16_t {
     ShowUnitArms,     ///< the owner's coat of arms over the own land units (History Edition)
     ReloadPackages,   ///< reads the packages' files again, for their makers (Open1602)
     Fullscreen,       ///< window or full screen
+    PadMouse,         ///< the controller as a mouse, and back (Open1602)
     Quit,
     // Editor (ADR 0013)
     EditorUndo,

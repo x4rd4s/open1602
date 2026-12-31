@@ -96,9 +96,10 @@ public:
         EffectVolume,
         GameFolder,
         Language,
+        PadMouse,
         BatterySaver  ///< only with DisplayModel::handheld
     };
-    static constexpr std::size_t kItems = 31;
+    static constexpr std::size_t kItems = 32;
     /// The window's size in design units (it is centred over the map).
     static constexpr std::int32_t kWidth = 680;
     static constexpr std::int32_t kHeight = 536;  // the hint below the rows has up to three lines

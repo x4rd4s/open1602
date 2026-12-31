@@ -293,6 +293,9 @@ bool read_display_line(DisplaySettings& s, std::string_view key, std::string_vie
         }
         return false;
     }
+    if (key == "pad_mouse") {
+        return read_flag(value, s.pad_mouse);
+    }
     if (key == "quick_build") {
         return read_flag(value, s.quick_build);
     }
@@ -371,6 +374,8 @@ std::string write_display(const DisplaySettings& s) {
     out += std::string("display.click_roads = ") + (s.click_roads ? on_off(*s.click_roads) : "auto") + "\n";
     out += "# The mouse button that gives units their orders: right, or left (original; the right one goes back)\n";
     out += std::string("display.unit_orders = ") + (s.original_mouse ? "left" : "right") + "\n";
+    out += "# The controller as a mouse: its stick moves the pointer everywhere (off: controls of its own)\n";
+    out += std::string("display.pad_mouse = ") + on_off(s.pad_mouse) + "\n";
     out += "# The right mouse button held still on the map opens the quick build menu\n";
     out += std::string("display.quick_build = ") + on_off(s.quick_build) + "\n";
     out += "# classic: shadows and smoke as the original draws them (every second pixel); modern: blended\n";

@@ -80,6 +80,7 @@ constexpr std::array<Page, DisplayMenu::kItems> kPageOf = {
     Page::Sound,     // EffectVolume
     Page::Game,      // GameFolder
     Page::Game,      // Language
+    Page::Controls,  // PadMouse
     Page::Screen,    // BatterySaver
 };
 
@@ -113,7 +114,7 @@ constexpr std::array<std::string_view, DisplayMenu::kItems> kLabels = {
     "display.music",         "display.music_volume",
     "display.effects",       "display.effect_volume",
     "display.game_folder",   "display.language",
-    "display.battery_saver"};
+    "display.pad_mouse",     "display.battery_saver"};
 
 /// UTF-8 as the texts of the current language are drawn.
 std::string shown(std::string_view utf8) {
@@ -264,6 +265,8 @@ std::string DisplayMenu::value_text(const DisplayModel& model, Item item) {
                                                         : on_off(s.battery_saver == BatterySaver::On);
         case Item::UnitOrders:
             return ui::tr(s.original_mouse ? "display.unit_orders.left" : "display.unit_orders.right");
+        case Item::PadMouse:
+            return ui::tr(s.pad_mouse ? "display.pad_mouse.on" : "display.pad_mouse.off");
         case Item::EdgeScroll:
             return on_off(s.edge_scroll);
         case Item::EdgeSpeed:
@@ -361,6 +364,9 @@ bool DisplayMenu::choose(DisplayModel& model, Item item, bool forward) {
             return true;
         case Item::UnitOrders:
             s.original_mouse = !s.original_mouse;
+            return true;
+        case Item::PadMouse:
+            s.pad_mouse = !s.pad_mouse;
             return true;
         case Item::EdgeScroll:
             s.edge_scroll = !s.edge_scroll;
@@ -578,7 +584,7 @@ void DisplayMenu::layout(const DisplayModel& model, const ui::Font* font) {
             !(item == Item::WindowSize && model.settings.fullscreen) &&
             !(item == Item::ZoomDrawing && !model.settings.free_zoom) &&
             !(item == Item::EdgeSpeed && !model.settings.edge_scroll) &&
-            !(item == Item::ShowDate && !model.settings.seasons) &&
+            !(item == Item::ShowDate && !model.settings.seasons) && !(item == Item::PadMouse && !model.controller) &&
             !(item == Item::MusicVolume && !model.audio.music) &&
             !(item == Item::EffectVolume && !model.audio.effects) &&
             !(item == Item::GameFolder && !model.handheld && (model.folder_fixed || !model.installation_changeable)) &&

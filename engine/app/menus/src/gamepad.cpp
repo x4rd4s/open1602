@@ -312,6 +312,7 @@ const std::vector<PadBinding>& default_pad_bindings() {
         {PadButton::DpadLeft, PadDoes::Key, KeyAction::ShipList},
         {PadButton::DpadRight, PadDoes::Key, KeyAction::CityList},
         {PadButton::Start, PadDoes::Key, KeyAction::GameMenu},
+        {PadButton::Start, PadDoes::Key, KeyAction::PadMouse, KeyContext::General, true},
         {PadButton::Back, PadDoes::Key, KeyAction::Pause},
         {PadButton::Back, PadDoes::Key, KeyAction::Help, KeyContext::General, true},
         {PadButton::LeftStick, PadDoes::Key, KeyAction::JumpToMessage},
@@ -591,7 +592,7 @@ std::vector<PadOutput> GamepadMapper::button(PadButton button, bool down, KeyCon
         case PadDoes::Key:
             held = PadDoes::Key;
             if (place != PadPlace::Window) {
-                if (b->action == KeyAction::ModeBuild || b->action == KeyAction::QuickBuild) {
+                if (!m_mouse && (b->action == KeyAction::ModeBuild || b->action == KeyAction::QuickBuild)) {
                     if (!m_build_held) {
                         m_build_held = b;  // its release or frame() tells which
                         m_build_held_ms = 0;
@@ -708,7 +709,7 @@ PadMotion GamepadMapper::frame(std::uint32_t delta_ms, std::int32_t screen_heigh
                 m_tile_direction;
         }
     }
-    const bool stepping = (place == PadPlace::Popup || place == PadPlace::Window) && !clicking();
+    const bool stepping = !m_mouse && (place == PadPlace::Popup || place == PadPlace::Window) && !clicking();
     if (m_quick_build || !stepping) {
         m_stick_used = true;
         m_stick_direction.reset();
@@ -733,6 +734,9 @@ PadMotion GamepadMapper::frame(std::uint32_t delta_ms, std::int32_t screen_heigh
         m_rest_y = 0.0;
         std::tie(m.scroll_x, m.scroll_y) = pad_dead_zone(m_stick[2], m_stick[3]);
         return m;
+    }
+    if (m_mouse) {
+        m.step = again;
     }
     // The tilt squared: slow and exact near the middle, fast at the edge.
     const double tilt = std::hypot(x, y);

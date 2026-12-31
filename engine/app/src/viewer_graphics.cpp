@@ -659,7 +659,26 @@ Hud::Resources MapViewer::resources() const {
     return r;
 }
 
+namespace {
+
+/// A plain arrow where the game folder has no cursors ('#' dark, 'o' light).
+constexpr std::array<std::string_view, 17> kPlainArrow = {
+    "#",          "##",          "#o#",     "#oo#",     "#ooo#",    "#oooo#",    "#ooooo#",   "#oooooo#", "#ooooooo#",
+    "#oooooooo#", "#ooooo#####", "#oo#oo#", "#o# #oo#", "##  #oo#", "#    #oo#", "     #oo#", "      ##"};
+
+}  // namespace
+
 void MapViewer::load_cursors() {
+    for (std::size_t y = 0; y < kPlainArrow.size(); ++y) {
+        for (std::size_t x = 0; x < kPlainArrow[y].size(); ++x) {
+            if (kPlainArrow[y][x] != ' ') {
+                for (auto& shape : m_cursor_pixels) {
+                    shape[kPlainArrow[y][x] == 'o' ? 1 : 0].push_back(
+                        SDL_FRect{static_cast<float>(x), static_cast<float>(y), 1.0F, 1.0F});
+                }
+            }
+        }
+    }
     const auto dll = m_game.resolve("Language.dll");
     if (!dll) {
         std::fprintf(stderr, "cursors: Language.dll is missing\n");
@@ -676,7 +695,19 @@ void MapViewer::load_cursors() {
         const auto image = assets::read_cursor(*bytes, id);
         if (!image) {
             std::fprintf(stderr, "cursors: %s\n", image.error().message.c_str());
-        } else if (!m_cursors.set_image(shape, image->width, image->height, image->hot_x, image->hot_y, image->rgba)) {
+            continue;
+        }
+        auto& pixels = m_cursor_pixels[static_cast<std::size_t>(shape)];
+        pixels = {};
+        for (std::size_t i = 0; i + 3 < image->rgba.size(); i += 4) {
+            if (image->rgba[i + 3] != 0) {
+                const auto at = static_cast<std::uint32_t>(i / 4);
+                pixels[image->rgba[i] > 127 ? 1 : 0].push_back(
+                    SDL_FRect{static_cast<float>(at % image->width) - static_cast<float>(image->hot_x),
+                              static_cast<float>(at / image->width) - static_cast<float>(image->hot_y), 1.0F, 1.0F});
+            }
+        }
+        if (!m_cursors.set_image(shape, image->width, image->height, image->hot_x, image->hot_y, image->rgba)) {
             std::fprintf(stderr, "cursors: %s\n", SDL_GetError());
         }
     }
@@ -695,6 +726,29 @@ void MapViewer::update_cursor(bool video_full_screen) {
         shape = Shape::Target;
     }
     m_cursors.show(shape);
+    m_cursor_shape = shape;
+}
+
+void MapViewer::draw_cursor() {
+    if (!touch_controls() || !m_gamepad.points() || m_cursor_shape == annokit::platform::MouseCursors::Shape::Hidden) {
+        return;
+    }
+    SDL_Renderer* renderer = m_window->sdl_renderer();
+    const float density = std::max(SDL_GetWindowPixelDensity(m_window->sdl_window()), 0.01F);
+    float x = 0.0F;
+    float y = 0.0F;
+    SDL_GetMouseState(&x, &y);
+    const float size = std::max(1.0F, std::round(m_window->display_scale()));
+    std::vector<SDL_FRect> rects;
+    for (const bool light : {false, true}) {
+        rects = m_cursor_pixels[static_cast<std::size_t>(m_cursor_shape)][light ? 1 : 0];
+        for (SDL_FRect& r : rects) {
+            r = SDL_FRect{std::floor(x * density) + r.x * size, std::floor(y * density) + r.y * size, size, size};
+        }
+        const Uint8 shade = light ? 255 : 0;
+        SDL_SetRenderDrawColor(renderer, shade, shade, shade, 255);
+        SDL_RenderFillRects(renderer, rects.data(), static_cast<int>(rects.size()));
+    }
 }
 
 }  // namespace o1602::app

@@ -264,6 +264,9 @@ void GamepadInput::frame(std::uint32_t delta_ms, MapInput& input, SDL_Window* wi
     if (w <= 0 || h <= 0) {
         return;  // minimised: there is nowhere to point at
     }
+    const bool mouse = input.pad_mouse();
+    m_mapper.set_mouse(mouse);
+    m_menu_started = m_menu_started || mouse;
     if (!m_menu_started && input.in_menu() && SDL_GetKeyboardFocus() == window) {
         // The first menu starts on its first button, wherever the pointer lies that nobody moved there.
         m_menu_started = true;
@@ -272,7 +275,17 @@ void GamepadInput::frame(std::uint32_t delta_ms, MapInput& input, SDL_Window* wi
         m_first_in = kFramesToOpen;
     }
     const PadPlace place = input.pad_place();
-    follow_windows(input, window);
+    if (mouse) {
+        // The pointer stays where the stick left it. The windows are still followed, so that it does not
+        // jump when the controls are switched back in one.
+        (void)m_trail.enter(input.pad_window(), pointer(window));
+        m_place = place;
+        m_pointed = m_points;
+        m_first_in = 0;
+        m_drop_step = false;
+    } else {
+        follow_windows(input, window);
+    }
     // In a window without buttons the stick moves the pointer as over the map.
     const bool no_buttons = place == PadPlace::Window && ui::pointer_targets().empty();
     const PadMotion m = m_mapper.frame(delta_ms, h, no_buttons ? PadPlace::Map : place);
