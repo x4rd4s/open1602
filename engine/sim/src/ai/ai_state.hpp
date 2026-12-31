@@ -86,7 +86,10 @@ inline constexpr std::uint32_t kStateWithWidePostCursor = kStateWithRaidDeadline
 /// Version 26: the asks for help a computer made to its allies (Strategy::asks_made), written only
 /// while one waits.
 inline constexpr std::uint32_t kStateWithAsksMade = kStateWithWidePostCursor + 1;
-inline constexpr std::uint32_t kStateVersion = kStateWithAsksMade;
+/// Version 27: whether a city walled in by mountains waits for the means to cross them
+/// (CityPlan::crossing), written only while one waits.
+inline constexpr std::uint32_t kStateWithCrossing = kStateWithAsksMade + 1;
+inline constexpr std::uint32_t kStateVersion = kStateWithCrossing;
 /// A help ask's key: the ally times this plus the enemy, one byte each (PlayerId).
 inline constexpr std::uint32_t kHelpKey = 256;
 inline constexpr std::uint32_t kFirstStateVersion = 1;
@@ -307,6 +310,9 @@ struct CityPlan {
     /// its next building (relocate_farm), its tile; -1 none.
     std::int32_t move_x = -1;
     std::int32_t move_y = -1;
+    /// Open1602: the city found land worth a crossing behind a mountain range but lacked the goods or
+    /// gold for the next market (cross_range); it tries again at its surveys once it has them.
+    bool crossing = false;
 };
 
 /// A straight run of road of the current city (task 7).

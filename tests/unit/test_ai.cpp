@@ -6461,6 +6461,197 @@ TEST_CASE("ai: the projected gold adds every city's taxes less its running costs
     CHECK(gold[3] == 35);
 }
 
+namespace {
+
+/// A town south of a mountain range right across its island (rows 40 to 45), in woods. `gap`: a pass
+/// at the west coast; `room`: rows of ground behind the range, more rock beyond them.
+struct Basin : LongCity {
+    explicit Basin(bool gap = false, std::int32_t room = 40) : LongCity(2, 54) {
+        buildings.by_id(20809)->ware = assets::ware::kAll;
+        buildings.by_id(20809)->radius = 16;
+        buildings.by_id(20990)->kind = assets::kind::kRock;
+        world.player(kComputer)->money = 30000;
+        world.player(kComputer)->sales = 100 * 480;
+        auto& map = world.island(0).map;
+        for (std::int32_t y = 4; y < 46; ++y) {
+            for (std::int32_t x = 0; x < 36; ++x) {
+                const auto tx = static_cast<std::uint32_t>(x);
+                const auto ty = static_cast<std::uint32_t>(y);
+                const bool rock = (y >= 40 && !(gap && x < 4)) || y < 40 - room;
+                if (rock && x % 2 == 0 && y % 2 == 0) {
+                    REQUIRE(map.place(*buildings.by_id(20990), x, y, 0, 0).ok());
+                } else if (!rock) {
+                    REQUIRE(map.place(*buildings.by_id(kTree), x, y, 0, 0).ok());
+                }
+                map.set_city(tx, ty, sim::MapCell::kNoCity, sim::kNoPlayer);
+            }
+        }
+        for (std::int32_t x = 22; x <= 31; ++x) {
+            place(20411, x, 54);
+        }
+    }
+    sim::ai::AiPlayer town() {
+        sim::ai::AiPlayer p = player();
+        auto& plan = p.plans.emplace_back();
+        plan.stage = sim::ai::stage::kMain;
+        plan.land = 3600;
+        plan.slots[sim::ai::kSlotMarket].count = 1;
+        return p;
+    }
+    /// Roads of the city north of the range.
+    int roads_behind() {
+        int n = 0;
+        for (std::uint32_t y = 4; y < 40; ++y) {
+            for (std::uint32_t x = 0; x < 36; ++x) {
+                const auto& cell = world.island(0).map.top(x, y);
+                const auto* b = buildings.by_sprite(cell.sprite);
+                n += cell.city == 0 && b != nullptr && b->kind == assets::kind::kRoad ? 1 : 0;
+            }
+        }
+        return n;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("ai: open land for a farm lies near on foot, not behind a mountain range") {
+    std::int32_t x = -1;
+    std::int32_t y = -1;
+    {
+        // Woods right behind the range, and no way there.
+        Basin g;
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        CHECK(!engine.field_land(g.town(), assets::ware::kTree, x, y));
+    }
+    // Through the pass in the west the same woods count, nearest to it.
+    Basin g(true);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    REQUIRE(engine.field_land(g.town(), assets::ware::kTree, x, y));
+    CHECK(y < 46);
+    CHECK(x < 18);
+}
+
+TEST_CASE("ai: a town walled in by mountains crosses them with two markets and starts roads there") {
+    Basin g;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    auto p = g.town();
+    REQUIRE(g.roads_behind() == 0);
+    engine.leave_basin(p);
+    // One at the foot of the range, one behind it, and roads for the sites of the new part.
+    CHECK(p.plans.front().slots[sim::ai::kSlotMarket].count == 3);
+    CHECK(g.roads_behind() >= 5);
+    REQUIRE(!p.stack.empty());
+    CHECK(p.stack.back() == sim::ai::kLayout);
+    // The new part is on foot from its own market now: nothing is left to cross.
+    engine.leave_basin(p);
+    CHECK(p.plans.front().slots[sim::ai::kSlotMarket].count == 3);
+}
+
+TEST_CASE("ai: a walled-in town short of gold or tools waits, then crosses the mountains at a later survey") {
+    for (const bool tools : {false, true}) {
+        Basin g;
+        const std::uint8_t ware = g.buildings.materials().tools;
+        g.buildings.by_id(20809)->build_cost.tools = 4 * 32;
+        if (tools) {
+            g.world.city(0, 0)->goods[ware] = 0;
+        } else {
+            g.world.player(kComputer)->money = 0;
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        auto p = g.town();
+        const auto& plan = p.plans.front();
+        engine.leave_basin(p);
+        CHECK(plan.crossing);
+        engine.go_on_crossing(p);
+        CHECK(plan.crossing);
+        CHECK(plan.slots[sim::ai::kSlotMarket].count == 1);
+        // The goods for one market are enough for the first; the second waits again.
+        g.world.player(kComputer)->money = 30000;
+        g.world.city(0, 0)->goods[ware] = 4 * 32;
+        engine.go_on_crossing(p);
+        CHECK(plan.crossing);
+        CHECK(plan.slots[sim::ai::kSlotMarket].count == 2);
+        CHECK(g.roads_behind() == 0);
+        g.world.city(0, 0)->goods[ware] = 4 * 32;
+        engine.go_on_crossing(p);
+        CHECK(!plan.crossing);
+        CHECK(plan.slots[sim::ai::kSlotMarket].count == 3);
+        CHECK(g.roads_behind() >= 5);
+    }
+}
+
+TEST_CASE("ai: another city's land in the way is no mountain range to cross") {
+    Basin g(true);
+    auto& map = g.world.island(0).map;
+    for (std::int32_t y = 40; y < 46; ++y) {
+        for (std::int32_t x = 0; x < 36; ++x) {
+            REQUIRE(map.place(*g.buildings.by_id(kGround), x, y, 0, 0).ok());
+            map.set_city(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y), 1, kHuman);
+        }
+    }
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    auto p = g.town();
+    engine.leave_basin(p);
+    CHECK(p.plans.front().slots[sim::ai::kSlotMarket].count == 1);
+    CHECK(!p.plans.front().crossing);
+}
+
+TEST_CASE("ai: a crossing that waits survives saving (version 27), without one the version stays") {
+    Game g;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    run(s, 8'000);
+    CHECK(s.computers().state_version() < sim::ai::kStateWithCrossing);
+    sim::ai::State state;
+    {
+        const std::vector<std::uint8_t> now = saved(s.computers());
+        annokit::core::ByteReader in(now);
+        sim::StateIn reader(in);
+        sim::ai::Loader loader(reader, s.computers().state_version());
+        loader(state);
+        REQUIRE(reader.ok());
+    }
+    REQUIRE(!state.players.empty());
+    if (state.players[0].plans.empty()) {
+        state.players[0].plans.emplace_back();
+    }
+    state.players[0].plans[0].crossing = true;
+    annokit::core::ByteWriter out;
+    sim::ai::Saver saver(out, sim::ai::kStateWithCrossing);
+    saver(state);
+    const std::vector<std::uint8_t> bytes = out.take();
+    annokit::core::ByteReader in(bytes);
+    sim::ComputerPlayers computers(s);
+    REQUIRE(computers.load(in, sim::ai::kStateWithCrossing));
+    CHECK(computers.state_version() == sim::ai::kStateWithCrossing);
+    CHECK(saved(computers) == bytes);
+}
+
+TEST_CASE("ai: no market crosses mountains with a pass, for a small valley or for the original's computers") {
+    for (const int variant : {0, 1, 2}) {
+        Basin g(variant == 0, variant == 1 ? 10 : 40);
+        sim::Rules rules;
+        rules.bugs.classic_ai = variant == 2;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        auto p = g.town();
+        engine.leave_basin(p);
+        CHECK(p.plans.front().slots[sim::ai::kSlotMarket].count == 1);
+        CHECK(!p.plans.front().crossing);
+        CHECK(g.roads_behind() == 0);
+    }
+}
+
 TEST_CASE("ai: open land for a farm counts a crop's field only where it bears (K3)") {
     using sim::ai::Engine;
     // A plantation claims no market for desert grass its crop would not bear on.

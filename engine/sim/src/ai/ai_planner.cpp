@@ -2689,19 +2689,34 @@ bool Engine::claim_fields(AiPlayer& p, std::uint8_t slot, std::uint8_t field) {
     // more were left to the forest while the city starved.
     std::int32_t x = -1;
     std::int32_t y = -1;
-    if (!field_land(p, field, x, y)) {
-        return false;
-    }
-    log(p, "fields: open land at %d,%d for slot %u", x, y, unsigned{slot});
-    City* c = current_city(p);
-    const assets::BuildingType* market = by_id(id::kMarket);
-    if (c != nullptr && market != nullptr && affordable(p, *c, *market) && claim_by_path(p, x, y)) {
-        // The farm searches its sites anew in the land the market brought in.
+    // The farm searches its sites anew in the land a market brought in.
+    const auto search_anew = [&] {
         if (CityPlan* r = current_plan(p)) {
             r->slots[slot].attempts = 0;
             r->slots[slot].fail_level = 0;
         }
         return true;
+    };
+    if (!field_land(p, field, x, y)) {
+        // None on this side of the mountains.
+        return cross_range(p, field) && search_anew();
+    }
+    log(p, "fields: open land at %d,%d for slot %u", x, y, unsigned{slot});
+    const TilePos target{x, y};
+    const FootMap foot = foot_map(p, {&target, 1});
+    City* c = current_city(p);
+    const assets::BuildingType* market = by_id(id::kMarket);
+    if (c != nullptr && market != nullptr && affordable(p, *c, *market) && claim_by_path(p, x, y, &foot)) {
+        return search_anew();
+    }
+    // claim_land() steps along the straight line. Where the way round is over twice that, it would
+    // end at the foot of the mountains.
+    std::int32_t way = FootMap::no_way();
+    for (const TilePos& m : market_middles(p)) {
+        way = std::min(way, foot.at(m.x, m.y));
+    }
+    if (way / 2 > market_distance(p, x, y)) {
+        return cross_range(p, field) && search_anew();
     }
     return claim_land(p, slot, x, y);
 }

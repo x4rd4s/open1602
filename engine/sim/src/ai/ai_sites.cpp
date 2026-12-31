@@ -1990,13 +1990,9 @@ bool Engine::field_open(bool crop, bool unclaimed, bool plantable, bool bears) n
     return unclaimed && plantable && (!crop || bears);
 }
 
-bool Engine::field_land(const AiPlayer& p, std::uint8_t field, std::int32_t& best_x, std::int32_t& best_y) const {
-    if (p.island >= m_world.islands().size()) {
-        return false;
-    }
-    const IslandMap& map = m_world.islands()[p.island].map;
-    // The middles of the city's markets and its Kontor.
-    std::vector<std::pair<std::int32_t, std::int32_t>> markets;
+std::vector<TilePos> Engine::market_middles(const AiPlayer& p) const {
+    const IslandMap& map = island_of(p.island).map;
+    std::vector<TilePos> middles;
     for (std::uint32_t ty = 0; ty < map.height(); ++ty) {
         for (std::uint32_t tx = 0; tx < map.width(); ++tx) {
             if (map.top(tx, ty).city != p.city) {
@@ -2004,14 +2000,94 @@ bool Engine::field_land(const AiPlayer& p, std::uint8_t field, std::int32_t& bes
             }
             const Tile t = tile(p.island, static_cast<std::int32_t>(tx), static_cast<std::int32_t>(ty));
             if (t.origin && market_or_kontor(t) && !t.type->destroyed) {
-                markets.emplace_back(static_cast<std::int32_t>(tx) + static_cast<std::int32_t>(t.type->size_x) / 2,
-                                     static_cast<std::int32_t>(ty) + static_cast<std::int32_t>(t.type->size_y) / 2);
+                middles.push_back({static_cast<std::int32_t>(tx) + static_cast<std::int32_t>(t.type->size_x) / 2,
+                                   static_cast<std::int32_t>(ty) + static_cast<std::int32_t>(t.type->size_y) / 2});
             }
         }
     }
+    return middles;
+}
+
+Engine::FootMap Engine::foot_map(const AiPlayer& p, std::span<const TilePos> from, bool over_others) const {
+    FootMap foot;
+    if (from.empty()) {
+        return foot;
+    }
+    const IslandMap& map = island_of(p.island).map;
+    TilePos low = from.front();
+    TilePos high = low;
+    for (const TilePos& t : from) {
+        low = {std::min(low.x, t.x), std::min(low.y, t.y)};
+        high = {std::max(high.x, t.x), std::max(high.y, t.y)};
+    }
+    foot.origin = {std::max(low.x - kFootLimit, 0), std::max(low.y - kFootLimit, 0)};
+    foot.width = std::min(high.x + kFootLimit + 1, static_cast<std::int32_t>(map.width())) - foot.origin.x;
+    const std::int32_t height =
+        std::min(high.y + kFootLimit + 1, static_cast<std::int32_t>(map.height())) - foot.origin.y;
+    foot.tiles.assign(static_cast<std::size_t>(foot.width) * static_cast<std::size_t>(height), FootMap::no_way());
+    const auto index = [&](std::int32_t x, std::int32_t y) {
+        return static_cast<std::size_t>(y - foot.origin.y) * static_cast<std::size_t>(foot.width) +
+               static_cast<std::size_t>(x - foot.origin.x);
+    };
+    const auto open = [&](std::int32_t x, std::int32_t y) {
+        if (x < foot.origin.x || y < foot.origin.y || x >= foot.origin.x + foot.width || y >= foot.origin.y + height) {
+            return false;
+        }
+        const Tile t = tile(p.island, x, y);
+        if (t.valid() && t.city != p.city && t.city != MapCell::kNoCity) {
+            return over_others && (t.kind < kind::kRock || t.kind == kind::kRiver || t.kind == kind::kBridge);
+        }
+        return t.valid() &&
+               (t.kind == kind::kGround || t.kind == kind::kForest || t.kind == kind::kRuin || t.kind == kind::kRoad ||
+                t.kind == kind::kBridge || t.kind == kind::kSquare || t.kind == kind::kGate || t.kind == kind::kRiver ||
+                (t.city == p.city && market_or_kontor(t)));
+    };
+    // In half tiles: two for a step along the grid, three for one across it (tile_distance). One
+    // bucket for each cost, nearest first.
+    std::vector<std::vector<TilePos>> buckets(static_cast<std::size_t>(2 * kFootLimit) + 1);
+    for (const TilePos& t : from) {
+        foot.tiles[index(t.x, t.y)] = 0;
+        buckets.front().push_back(t);
+    }
+    for (std::size_t cost = 0; cost < buckets.size(); ++cost) {
+        for (std::size_t k = 0; k < buckets[cost].size(); ++k) {
+            const TilePos at = buckets[cost][k];
+            if (foot.tiles[index(at.x, at.y)] != static_cast<std::int32_t>(cost)) {
+                continue;
+            }
+            for (std::int32_t dy = -1; dy <= 1; ++dy) {
+                for (std::int32_t dx = -1; dx <= 1; ++dx) {
+                    const std::int32_t next = static_cast<std::int32_t>(cost) + 1 + std::abs(dx) + std::abs(dy);
+                    const TilePos to{at.x + dx, at.y + dy};
+                    // Not between two corners of rock: a road takes one of the two tiles beside.
+                    if ((dx == 0 && dy == 0) || next > 2 * kFootLimit || !open(to.x, to.y) ||
+                        next >= foot.tiles[index(to.x, to.y)] ||
+                        (dx != 0 && dy != 0 && !open(to.x, at.y) && !open(at.x, to.y))) {
+                        continue;
+                    }
+                    foot.tiles[index(to.x, to.y)] = next;
+                    buckets[static_cast<std::size_t>(next)].push_back(to);
+                }
+            }
+        }
+    }
+    for (std::int32_t& t : foot.tiles) {
+        t = t == FootMap::no_way() ? t : t / 2;
+    }
+    return foot;
+}
+
+bool Engine::field_land(const AiPlayer& p, std::uint8_t field, std::int32_t& best_x, std::int32_t& best_y) const {
+    if (p.island >= m_world.islands().size()) {
+        return false;
+    }
+    const std::vector<TilePos> markets = market_middles(p);
     if (markets.empty()) {
         return false;
     }
+    // On foot: the land just behind a mountain range lies near in a straight line, but no road leads
+    // there, and a market built towards it stood at the foot of the range for nothing.
+    const FootMap foot = foot_map(p, markets);
     // A crop withers (the table's withered record); the herds' grass and the trees do not.
     const assets::BuildingType* ripe = producer(field, 0);
     const bool crop = ripe != nullptr && withered_record(m_buildings, *ripe) != nullptr;
@@ -2020,10 +2096,13 @@ bool Engine::field_land(const AiPlayer& p, std::uint8_t field, std::int32_t& bes
                                        !crop || tile_fertile_at(m_world, m_buildings, p.island, field, x, y, 0));
     };
     std::int32_t best = 0;
-    for (std::int32_t y = 0; y < static_cast<std::int32_t>(map.height()); y += kFieldLandStep) {
-        for (std::int32_t x = 0; x < static_cast<std::int32_t>(map.width()); x += kFieldLandStep) {
-            const Tile t = tile(p.island, x, y);
-            if (!open_at(t, x, y)) {
+    // The same places of the island as ever, whichever part of it the map covers.
+    const auto first = [](std::int32_t v) { return (v + kFieldLandStep - 1) / kFieldLandStep * kFieldLandStep; };
+    const std::int32_t bottom = foot.origin.y + static_cast<std::int32_t>(foot.tiles.size()) / foot.width;
+    for (std::int32_t y = first(foot.origin.y); y < bottom; y += kFieldLandStep) {
+        for (std::int32_t x = first(foot.origin.x); x < foot.origin.x + foot.width; x += kFieldLandStep) {
+            const std::int32_t near = foot.at(x, y);
+            if (near == FootMap::no_way() || !open_at(tile(p.island, x, y), x, y)) {
                 continue;
             }
             std::int32_t open = 0;
@@ -2034,12 +2113,6 @@ bool Engine::field_land(const AiPlayer& p, std::uint8_t field, std::int32_t& bes
             }
             if (open < kFieldLandTiles) {
                 continue;
-            }
-            std::int32_t near = std::numeric_limits<std::int32_t>::max();
-            for (const auto& [mx, my] : markets) {
-                const std::int32_t ax = std::abs(mx - x);
-                const std::int32_t ay = std::abs(my - y);
-                near = std::min(near, std::max(ax, ay) + std::min(ax, ay) / 2);
             }
             // Open land counts, and so does staying near: a market reaches some twenty tiles.
             const std::int32_t score = 4 * open - 8 * near;
@@ -2403,7 +2476,341 @@ std::array<std::pair<std::int32_t, std::int32_t>, 4> sites_beside(std::int32_t x
 
 }  // namespace
 
-bool Engine::claim_by_path(AiPlayer& p, std::int32_t target_x, std::int32_t target_y) {
+bool Engine::crossing_affordable(const AiPlayer& p) const {
+    const City* c = current_city(p);
+    const auto* market = by_id(id::kMarket);
+    const auto* road = by_id(id::kRoadDirt);
+    if (c == nullptr || market == nullptr || road == nullptr || !affordable(p, *c, *market)) {
+        return false;
+    }
+    Commitment plan;
+    plan.cost = std::int64_t{market->build_cost.money} + std::int64_t{kClaimPath} * road->build_cost.money;
+    plan.upkeep = market->running_cost;
+    return gold_budget(p).allows(plan);
+}
+
+void Engine::go_on_crossing(AiPlayer& p) {
+    CityPlan* r = current_plan(p);
+    if (r != nullptr && r->crossing && crossing_affordable(p)) {
+        r->crossing = false;  // set again where the next market has to wait
+        (void)cross_range(p);
+    }
+}
+
+void Engine::leave_basin(AiPlayer& p) {
+    std::int32_t x = -1;
+    std::int32_t y = -1;
+    if (!classic() && !p.pirates && !field_land(p, ware::kTree, x, y)) {
+        (void)cross_range(p);
+    }
+}
+
+bool Engine::cross_range(AiPlayer& p, std::uint8_t field) {
+    const auto* market = by_id(id::kMarket);
+    const auto* road = by_id(id::kRoadDirt);
+    const City* c = current_city(p);
+    if (market == nullptr || road == nullptr || c == nullptr) {
+        return false;
+    }
+    const std::int32_t block = town_style_of(p).block;
+    const std::vector<TilePos> markets = market_middles(p);
+    if (markets.empty()) {
+        return false;
+    }
+    const auto bw = static_cast<std::int32_t>(market->size_x);
+    const auto bh = static_cast<std::int32_t>(market->size_y);
+    const std::array<std::pair<std::int32_t, std::int32_t>, 2> shapes{{{bw, bh}, {bh, bw}}};
+    const auto ground = [&](std::int32_t x, std::int32_t y) {
+        const Tile t = tile(p.island, x, y);
+        return t.valid() && (t.city == p.city || t.city == MapCell::kNoCity) &&
+               (t.kind == kind::kGround || t.kind == kind::kForest || t.kind == kind::kRuin);
+    };
+    const auto own = [&](std::int32_t x, std::int32_t y) { return tile(p.island, x, y).city == p.city; };
+    const assets::BuildingType* ripe = field != 0 ? producer(field, 0) : nullptr;
+    const bool crop = ripe != nullptr && withered_record(m_buildings, *ripe) != nullptr;
+    const auto of_use = [&](std::int32_t x, std::int32_t y) {
+        return ground(x, y) && (!crop || tile_fertile_at(m_world, m_buildings, p.island, field, x, y, 0));
+    };
+
+    // The ground near the markets (as far as one more market at the edge of the land reaches) that
+    // is not near on foot, where it has room for a new part of the town. Half of kFootLimit at most:
+    // land in the open lies within the map of the ways then, and what the map misses is walled off.
+    const std::int32_t around = std::min(2 * std::int32_t{market->radius} + std::max(bw, bh), kFootLimit / 2);
+    // Land another city lies before is no land behind mountains.
+    const FootMap foot = foot_map(p, markets, true);
+    const std::int32_t width = foot.width;
+    const auto height = static_cast<std::int32_t>(foot.tiles.size()) / width;
+    enum : std::uint8_t { kNear, kUnseen, kSmall, kFar };
+    std::vector<std::uint8_t> part(foot.tiles.size(), kNear);
+    const auto part_at = [&](std::int32_t x, std::int32_t y) -> std::uint8_t {
+        const std::int32_t i = x - foot.origin.x;
+        const std::int32_t j = y - foot.origin.y;
+        return i < 0 || j < 0 || i >= width || j >= height
+                   ? std::uint8_t{kNear}
+                   : part[static_cast<std::size_t>(j) * static_cast<std::size_t>(width) + static_cast<std::size_t>(i)];
+    };
+    const auto place_of = [&](std::size_t i) {
+        return TilePos{foot.origin.x + static_cast<std::int32_t>(i) % width,
+                       foot.origin.y + static_cast<std::int32_t>(i) / width};
+    };
+    for (std::size_t i = 0; i < part.size(); ++i) {
+        const TilePos t = place_of(i);
+        if (foot.tiles[i] == FootMap::no_way() && ground(t.x, t.y) &&
+            std::ranges::any_of(markets,
+                                [&](const TilePos& m) { return tile_distance(m.x - t.x, m.y - t.y) <= around; })) {
+            part[i] = kUnseen;
+        }
+    }
+    bool any = false;
+    for (std::size_t i = 0; i < part.size(); ++i) {
+        if (part[i] != kUnseen) {
+            continue;
+        }
+        const TilePos here = place_of(i);
+        const FootMap behind = foot_map(p, {&here, 1});
+        std::uint32_t room = 0;
+        for (std::size_t k = 0; k < behind.tiles.size(); ++k) {
+            room += behind.tiles[k] != FootMap::no_way() &&
+                            of_use(behind.origin.x + static_cast<std::int32_t>(k) % behind.width,
+                                   behind.origin.y + static_cast<std::int32_t>(k) / behind.width)
+                        ? 1U
+                        : 0U;
+        }
+        const std::uint8_t mark = room >= kGrowLand ? kFar : kSmall;
+        any = any || mark == kFar;
+        for (std::size_t k = i; k < part.size(); ++k) {
+            const TilePos t = place_of(k);
+            if (part[k] == kUnseen && behind.at(t.x, t.y) != FootMap::no_way()) {
+                part[k] = mark;
+            }
+        }
+    }
+    if (!any) {
+        return false;
+    }
+    // One market at a time: a city seldom holds the tools for two, and the second waits for the
+    // next survey as the first does (CityPlan::crossing).
+    if (!crossing_affordable(p)) {
+        if (CityPlan* r = current_plan(p); r != nullptr && !r->crossing) {
+            r->crossing = true;
+            log(p, "range: city %u/%u waits for the means to cross it", p.island, p.city);
+        }
+        return false;
+    }
+
+    // Where the new part's first roads start beside a market at (x0, y0), and the way out from it.
+    struct Start {
+        TilePos at{};
+        std::uint8_t out = 0;
+        std::int32_t right = 0;  // the runs as road_three() takes them, the way out last
+        std::int32_t left = 0;
+        std::int32_t back = 0;
+    };
+    const auto start_of = [&](std::int32_t x0, std::int32_t y0, std::int32_t w, std::int32_t h) {
+        std::optional<Start> best;
+        std::int32_t most = block - 1;  // fewer tiles open no site (road_three)
+        for (std::uint8_t out = 0; out < kStep.size(); ++out) {
+            const auto& d = kStep[out];
+            Start s;
+            s.at = {d[0] == 0  ? x0 + w / 2
+                    : d[0] > 0 ? x0 + w
+                               : x0 - 1,
+                    d[1] == 0  ? y0 + h / 2
+                    : d[1] > 0 ? y0 + h
+                               : y0 - 1};
+            s.out = out;
+            if (part_at(s.at.x, s.at.y) != kFar) {
+                continue;
+            }
+            const auto run = [&](unsigned dir) {
+                return std::min(block, free_run(p.island, p.city, s.at.x, s.at.y, static_cast<std::uint8_t>(dir & 3U)));
+            };
+            s.right = run(out + 3U);
+            s.left = run(out + 1U);
+            s.back = run(out);
+            if (const std::int32_t sum = s.right + s.left + s.back; sum > most) {
+                most = sum;
+                best = s;
+            }
+        }
+        return best;
+    };
+    const auto all_far = [&](std::int32_t x0, std::int32_t y0, std::int32_t w, std::int32_t h) {
+        for (std::int32_t y = y0; y < y0 + h; ++y) {
+            for (std::int32_t x = x0; x < x0 + w; ++x) {
+                if (part_at(x, y) != kFar) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    };
+    // Whether `in` holds for a whole edge of the rectangle, as the build rules want it of the city.
+    const auto full_edge = [&](std::int32_t x0, std::int32_t y0, std::int32_t w, std::int32_t h, const auto& in) {
+        const auto line = [&](std::int32_t x, std::int32_t y, std::int32_t n, bool across) {
+            for (std::int32_t k = 0; k < n; ++k) {
+                if (!in(across ? x + k : x, across ? y : y + k)) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        return line(x0, y0, w, true) || line(x0, y0 + h - 1, w, true) || line(x0, y0, h, false) ||
+               line(x0 + w - 1, y0, h, false);
+    };
+    // The land behind the range a market at (x0, y0) adds to the city.
+    const auto gain_of = [&](const Catchment& area) {
+        std::int32_t gain = 0;
+        const std::int32_t r = market->radius;
+        for (std::int32_t y = area.centre.y - r; y <= area.centre.y + area.parity_y + r; ++y) {
+            for (std::int32_t x = area.centre.x - r; x <= area.centre.x + area.parity_x + r; ++x) {
+                gain += part_at(x, y) == kFar && in_circle(area, x, y) && !own(x, y) ? 1 : 0;
+            }
+        }
+        return gain;
+    };
+    const auto area_of = [&](std::int32_t x0, std::int32_t y0, std::int32_t w) {
+        return catchment_of(*market, w == bw ? 0 : 1, {x0, y0});
+    };
+
+    // On the far side: a market on the land the city holds there already.
+    const auto land_across = [&] {
+        std::int32_t best = 0;
+        Site site;
+        std::optional<Start> start;
+        for (std::size_t i = 0; i < part.size(); ++i) {
+            if (part[i] != kFar) {
+                continue;
+            }
+            const TilePos t = place_of(i);
+            for (const auto& [w, h] : shapes) {
+                if (!all_far(t.x, t.y, w, h) || !full_edge(t.x, t.y, w, h, own)) {
+                    continue;
+                }
+                const std::int32_t gain = gain_of(area_of(t.x, t.y, w));
+                if (gain <= best || !can_place(p, *market, t.x, t.y, w, h)) {
+                    continue;
+                }
+                if (const auto s = start_of(t.x, t.y, w, h)) {
+                    best = gain;
+                    site.x0 = t.x;
+                    site.y0 = t.y;
+                    site.x1 = t.x + w - 1;
+                    site.y1 = t.y + h - 1;
+                    start = s;
+                }
+            }
+        }
+        if (!start ||
+            build(p, {BuildItem{market->id, site.x0, site.y0, static_cast<std::uint8_t>(site.w() == bw ? 0 : 1), 0}},
+                  false) == 0) {
+            return false;
+        }
+        slot_built(p, kSlotMarket);
+        const std::int32_t placed =
+            road_three(p, start->at.x, start->at.y, static_cast<std::uint8_t>((start->out + 2U) & 3U), start->right,
+                       start->left, start->back, true);
+        push(p, kLayout, true);
+        log(p, "range: city %u/%u crosses to %d,%d, %d tiles of new land, %d road tiles", p.island, p.city, site.x0,
+            site.y0, best, placed);
+        return true;
+    };
+    if (land_across()) {
+        return true;
+    }
+
+    // At the foot of the range: a market whose circle takes a site for the next one behind it.
+    // How many tiles behind the range lie in a rectangle, to pass over the sites far from any.
+    std::vector<std::int32_t> sums((static_cast<std::size_t>(width) + 1) * (static_cast<std::size_t>(height) + 1), 0);
+    const auto sum_at = [&](std::int32_t i, std::int32_t j) -> std::int32_t& {
+        return sums[static_cast<std::size_t>(std::clamp(j, 0, height)) * (static_cast<std::size_t>(width) + 1) +
+                    static_cast<std::size_t>(std::clamp(i, 0, width))];
+    };
+    for (std::int32_t j = 0; j < height; ++j) {
+        for (std::int32_t i = 0; i < width; ++i) {
+            sum_at(i + 1, j + 1) = sum_at(i, j + 1) + sum_at(i + 1, j) - sum_at(i, j) +
+                                   (part_at(foot.origin.x + i, foot.origin.y + j) == kFar ? 1 : 0);
+        }
+    }
+    const auto reaches = [&](const Catchment& area) {
+        const std::int32_t r = market->radius;
+        const std::int32_t i0 = area.centre.x - r - foot.origin.x;
+        const std::int32_t j0 = area.centre.y - r - foot.origin.y;
+        const std::int32_t i1 = area.centre.x + area.parity_x + r + 1 - foot.origin.x;
+        const std::int32_t j1 = area.centre.y + area.parity_y + r + 1 - foot.origin.y;
+        return sum_at(i1, j1) - sum_at(i0, j1) - sum_at(i1, j0) + sum_at(i0, j0) >= bw * bh;
+    };
+    const auto next_site = [&](const Catchment& area) {
+        const auto in = [&](std::int32_t x, std::int32_t y) { return in_circle(area, x, y); };
+        const std::int32_t r = market->radius;
+        for (std::int32_t y = area.centre.y - r - bw; y <= area.centre.y + area.parity_y + r; ++y) {
+            for (std::int32_t x = area.centre.x - r - bw; x <= area.centre.x + area.parity_x + r; ++x) {
+                for (const auto& [w, h] : shapes) {
+                    // A place the city holds already was no site above.
+                    if (part_at(x, y) == kFar && all_far(x, y, w, h) && full_edge(x, y, w, h, in) &&
+                        !full_edge(x, y, w, h, own) && start_of(x, y, w, h)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    };
+    std::int32_t best = 0;
+    std::int32_t best_end = -1;
+    Site site;
+    GroundWalk walk;
+    const bool walked = walk_ground(p, walk, [&](std::int32_t i, std::int32_t x, std::int32_t y) {
+        for (const auto& [w, h] : shapes) {
+            for (const auto& [x0, y0] : sites_beside(x, y, w, h)) {
+                const Catchment area = area_of(x0, y0, w);
+                if (!reaches(area)) {
+                    continue;
+                }
+                const std::int32_t gain = gain_of(area);
+                if (gain <= best || !can_place(p, *market, x0, y0, w, h) || walk.crosses(i, x0, y0, w, h) ||
+                    !next_site(area)) {
+                    continue;
+                }
+                best = gain;
+                best_end = i;
+                site.x0 = x0;
+                site.y0 = y0;
+                site.x1 = x0 + w - 1;
+                site.y1 = y0 + h - 1;
+            }
+        }
+    });
+    if (!walked || best_end < 0) {
+        return false;
+    }
+    BuildOrder order;
+    order.player = p.player;
+    order.island = p.island;
+    order.orient_to_road = false;
+    order.items = walk.road_to(best_end);
+    order.items.push_back(
+        BuildItem{market->id, site.x0, site.y0, static_cast<std::uint8_t>(site.w() == bw ? 0 : 1), 0});
+    const std::size_t want = order.items.size();
+    const auto plan = plan_build(m_world, m_buildings, order);
+    if (plan.city != p.city || plan.placed != want || build(p, std::move(order.items), false) != want) {
+        return false;
+    }
+    slot_built(p, kSlotMarket);
+    push(p, kLayout, true);
+    log(p, "range: city %u/%u builds a market at %d,%d to reach %d tiles behind it", p.island, p.city, site.x0, site.y0,
+        best);
+    if (!crossing_affordable(p)) {
+        if (CityPlan* r = current_plan(p)) {
+            r->crossing = true;
+        }
+        return true;
+    }
+    (void)land_across();
+    return true;
+}
+
+bool Engine::claim_by_path(AiPlayer& p, std::int32_t target_x, std::int32_t target_y, const FootMap* foot) {
     // Open1602: a market at the edge of the city's land towards (target_x, target_y), with a road
     // to it over the city's open ground from any of its roads (up to kClaimPath tiles). The search
     // along the road runs found no site for it in nine of ten tries: the runs end in the built-up
@@ -2412,7 +2819,16 @@ bool Engine::claim_by_path(AiPlayer& p, std::int32_t target_x, std::int32_t targ
     if (b == nullptr) {
         return false;
     }
-    const std::int32_t start = market_distance(p, target_x, target_y);
+    std::int32_t start = market_distance(p, target_x, target_y);
+    if (foot != nullptr) {
+        start = FootMap::no_way();
+        for (const TilePos& m : market_middles(p)) {
+            start = std::min(start, foot->at(m.x, m.y));
+        }
+        if (start == FootMap::no_way()) {
+            return false;
+        }
+    }
     std::int32_t best = start - kClaimStep;
     std::int32_t best_end = -1;
     std::array<std::int32_t, 4> site{};
@@ -2423,7 +2839,8 @@ bool Engine::claim_by_path(AiPlayer& p, std::int32_t target_x, std::int32_t targ
         // Market sites beside this tile, both ways round.
         for (const auto& [w, h] : {std::pair{bw, bh}, std::pair{bh, bw}}) {
             for (const auto& [x0, y0] : sites_beside(x, y, w, h)) {
-                const std::int32_t d = tile_distance(x0 + w / 2 - target_x, y0 + h / 2 - target_y);
+                const std::int32_t d = foot != nullptr ? foot->at(x0 + w / 2, y0 + h / 2)
+                                                       : tile_distance(x0 + w / 2 - target_x, y0 + h / 2 - target_y);
                 if (d >= best || !can_place(p, *b, x0, y0, w, h) || walk.crosses(i, x0, y0, w, h)) {
                     continue;
                 }

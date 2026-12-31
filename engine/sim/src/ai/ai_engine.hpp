@@ -256,8 +256,38 @@ public:
                                               std::span<const Inflow> extra = {},
                                               std::span<const Sheet::Producer* const> planned = {},
                                               std::span<const ServiceGrant> grants = {}) const;
+    /// Open1602: how far the places about some tiles are on foot, over what a road can cross: open
+    /// ground, roads and rivers of one city or of nobody. A mountain range is no way.
+    struct FootMap {
+        /// The distance of a place no way leads to.
+        static constexpr std::int32_t no_way() noexcept { return std::numeric_limits<std::int32_t>::max(); }
+        TilePos origin{};
+        std::int32_t width = 0;
+        std::vector<std::int32_t> tiles;
+        [[nodiscard]] std::int32_t at(std::int32_t x, std::int32_t y) const noexcept {
+            const std::int32_t i = x - origin.x;
+            const std::int32_t j = y - origin.y;
+            if (i < 0 || j < 0 || i >= width || j >= static_cast<std::int32_t>(tiles.size()) / width) {
+                return no_way();
+            }
+            return tiles[static_cast<std::size_t>(j) * static_cast<std::size_t>(width) + static_cast<std::size_t>(i)];
+        }
+    };
+    /// The FootMap about `from`, up to kFootLimit tiles away, measured as tile_distance() does. With
+    /// `over_others` other cities' land is open too, buildings and walls included: only mountains
+    /// and water stop it.
+    [[nodiscard]] FootMap foot_map(const AiPlayer& p, std::span<const TilePos> from, bool over_others = false) const;
+    /// The middles of the current city's markets and Kontors.
+    [[nodiscard]] std::vector<TilePos> market_middles(const AiPlayer& p) const;
+    /// cross_range() for a town whose houses or workshops found no site, with no open land left on
+    /// this side of the mountains.
+    void leave_basin(AiPlayer& p);
+    /// Whether the current city has the goods and gold for one market of a crossing and its roads.
+    [[nodiscard]] bool crossing_affordable(const AiPlayer& p) const;
+    /// The next market of a crossing that waited for its goods or gold (CityPlan::crossing).
+    void go_on_crossing(AiPlayer& p);
     /// Open1602: the place of the island with the most unclaimed land fields of `field` could take
-    /// about it, near the city's markets (kFieldLandTiles at least); false without one. A crop's
+    /// about it, near the city's markets on foot (kFieldLandTiles at least); false without one. A crop's
     /// field counts only where it bears (tile_fertile_at), so dry ground claims no market (K3).
     [[nodiscard]] bool field_land(const AiPlayer& p, std::uint8_t field, std::int32_t& x, std::int32_t& y) const;
     /// Whether a quarry `quarry` placed at (x0, y0) with `rotation` has a tile in one of `circles`.
@@ -1245,7 +1275,15 @@ private:
                                         std::uint8_t dir) const;
     /// Open1602: an improved computer claims open land for a farm's slot with a market (field_land).
     /// Open1602: a market at the edge of the city's land towards (x, y), with a road to it.
-    bool claim_by_path(AiPlayer& p, std::int32_t x, std::int32_t y);
+    /// With `foot` (the ways from there) the way counts instead of the straight line.
+    bool claim_by_path(AiPlayer& p, std::int32_t x, std::int32_t y, const FootMap* foot = nullptr);
+    /// Open1602: takes the city past a mountain range no road leads round. A market needs one full
+    /// edge on the city's land and no road, so one goes up on the far side where a market's circle
+    /// already took land there, with the first roads of a new part of the town; without such land,
+    /// a market at the foot of the range whose circle reaches over it. Only where the land behind
+    /// is worth it (kGrowLand; with `field`, land that field bears on). While the city cannot pay for
+    /// the next market, CityPlan::crossing is set.
+    bool cross_range(AiPlayer& p, std::uint8_t field = 0);
     /// Open1602: a walk over the city's open ground from its roads (walk_ground), for claim_by_path
     /// and farm_by_path.
     struct GroundWalk {

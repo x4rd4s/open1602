@@ -211,6 +211,9 @@ inline constexpr std::int32_t kFieldLandStep = 3;
 /// The longest road an improved computer lays over its open ground to a market that claims land for
 /// its farms (Engine::claim_by_path).
 inline constexpr std::int32_t kClaimPath = 40;
+/// The farthest place on foot field_land() takes: its score, four for each open tile less eight for
+/// each tile of the way, is spent there even with every tile about the place open.
+inline constexpr std::int32_t kFootLimit = (2 * kOpenLandRange + 1) * (2 * kOpenLandRange + 1) / 2;
 /// The slots of the farms and plantations, whose fields want open land.
 inline constexpr std::array<std::uint8_t, 9> kFieldSlots{kSlotGrain,  kSlotCotton,  kSlotWine,  kSlotSpices, kSlotCocoa,
                                                          kSlotCattle, kSlotTobacco, kSlotSheep, kSlotSugar};

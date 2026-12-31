@@ -1200,6 +1200,7 @@ void Engine::init_player(AiPlayer& p) {
                 r.flags = k.flags & city_flag::kAbandon;
                 r.move_x = k.move_x;
                 r.move_y = k.move_y;
+                r.crossing = k.crossing;
             }
         }
         r.land = free_land(c.island, c.index, &r.land_percent);
@@ -1594,6 +1595,11 @@ std::uint16_t ComputerPlayers::state_version() const noexcept {
     // Without public buildings of a kind of their own past the 19th bit the state fits version 5, and
     // a game writes the bytes it wrote before.
     constexpr std::uint64_t kNarrow = 0xFFFFFFFFU;
+    if (std::ranges::any_of(m_state->players, [](const auto& p) {
+            return std::ranges::any_of(p.plans, [](const ai::CityPlan& c) { return c.crossing; });
+        })) {
+        return static_cast<std::uint16_t>(ai::kStateWithCrossing);
+    }
     if (std::ranges::any_of(m_state->players, [](const auto& p) { return !p.strategy.asks_made.empty(); })) {
         return static_cast<std::uint16_t>(ai::kStateWithAsksMade);
     }
