@@ -723,7 +723,8 @@ bool Engine::yard_service(AiPlayer& p) {
     Ship* weakest = nullptr;
     for (Ship* s : own_ships(p)) {
         const std::uint32_t h = health128(*s);
-        if (s->repairing || s->id == p.settle.ship ||
+        // Not one that would refuse the order (execute): its patrol was forgotten, and it sailed on for good.
+        if (s->repairing || s->id == p.settle.ship || flag_keeps(rivals(), s->held, s->held && pirate_near(*s)) ||
             !yard_calls(rivals(), h, ship_idle(p, *s), note(p, s->id).patrol)) {
             continue;
         }
