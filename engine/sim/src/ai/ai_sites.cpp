@@ -3043,15 +3043,6 @@ bool Engine::join_path(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t
     const auto pier_fits = [&](std::int32_t tx, std::int32_t ty) {
         return pier != nullptr && can_place(p, *pier, tx, ty, 1, 1);
     };
-    const auto sea_side = [&](std::int32_t tx, std::int32_t ty) {
-        for (std::uint8_t dir = 0; dir < kStep.size(); ++dir) {
-            const Tile o = tile(p.island, tx + kStep[dir][0], ty + kStep[dir][1]);
-            if (o.valid() && (o.kind == kind::kSea || o.kind == kind::kSurf || o.kind == kind::kSurfCorner)) {
-                return dir;
-            }
-        }
-        return std::uint8_t{0};
-    };
     // The tiles beside the building (not its corners), where a road reaches its door.
     const auto beside = [&](std::int32_t tx, std::int32_t ty) {
         const bool row = tx >= x && tx < x + w && (ty == y - 1 || ty == y + h);
@@ -3107,9 +3098,10 @@ bool Engine::join_path(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t
             for (auto k = at.at; prev[static_cast<std::size_t>(k)] != -1; k = prev[static_cast<std::size_t>(k)]) {
                 const std::int32_t kx = left + k % width;
                 const std::int32_t ky = top + k / width;
-                road.push_back(on_pier[static_cast<std::size_t>(k)] != 0
-                                   ? BuildItem{id::kPier, kx, ky, sea_side(kx, ky), 0}
-                                   : BuildItem{id::kRoadDirt, kx, ky, 0, 0});
+                road.push_back(
+                    on_pier[static_cast<std::size_t>(k)] != 0
+                        ? BuildItem{id::kPier, kx, ky, pier_rotation(map, m_buildings, kx, ky).value_or(0), 0}
+                        : BuildItem{id::kRoadDirt, kx, ky, 0, 0});
             }
             std::reverse(road.begin(), road.end());
             return true;

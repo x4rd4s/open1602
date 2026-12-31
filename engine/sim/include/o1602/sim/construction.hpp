@@ -382,6 +382,10 @@ void place_tiles(World& world, const assets::BuildingTable& buildings, std::uint
                                                      std::int32_t x, std::int32_t y, std::uint8_t rotation,
                                                      std::uint8_t city);
 
+/// The rotation of a pier at (x, y): the side the sea lies on, nullopt with no sea beside the tile.
+[[nodiscard]] std::optional<std::uint8_t> pier_rotation(const IslandMap& map, const assets::BuildingTable& buildings,
+                                                        std::int32_t x, std::int32_t y);
+
 /// Fits the road, wall or bridge tile at (x, y) to its neighbours, as building does; only that
 /// tile changes. For the preview of a building tool (place_tiles fits the neighbours too).
 void fit_connection(World& world, const assets::BuildingTable& buildings, std::uint16_t island, std::int32_t x,

@@ -442,6 +442,43 @@ TEST_CASE("build tool: a road with two clicks keeps its start after the first") 
     tool.release();
 }
 
+TEST_CASE("build tool: a dragged road gets piers over the shore") {
+    // Columns: land to x 4, beach at 5, sea from 6 on.
+    Map m;
+    auto& map = m.world.island(0).map;
+    for (std::int32_t y = 0; y < 20; ++y) {
+        REQUIRE(map.place(*m.buildings.by_id(kBeach), 5, y, 0, 0).ok());
+        for (std::int32_t x = 6; x < 20; ++x) {
+            REQUIRE(map.place(*m.buildings.by_id(kSea), x, y, 0, 0).ok());
+        }
+    }
+    app::BuildTool tool(m.buildings);
+    tool.set_mode(app::BuildTool::Mode::Build);
+    const auto drag = [&](std::uint32_t building, app::BuildTool::Spot from, app::BuildTool::Spot to) {
+        REQUIRE(tool.select(building));
+        tool.press(from);
+        auto order = tool.build_order(m.world, 0, to);
+        tool.release();
+        REQUIRE(order.has_value());
+        return order->items;
+    };
+    for (const std::uint32_t road : {kDirtRoad, kRoad}) {
+        const auto items = drag(road, {0, 3, 3}, {0, 5, 3});
+        REQUIRE(items.size() == 3);
+        CHECK(items[0].building == road);
+        CHECK(items[1].building == road);
+        CHECK((items[2].building == kPier && items[2].x == 5 && items[2].rotation == 0));  // the sea lies east
+    }
+    // A pier that stands is not built again.
+    REQUIRE(map.place(*m.buildings.by_id(kPier), 5, 3, 0, 0).ok());
+    CHECK(drag(kDirtRoad, {0, 4, 3}, {0, 5, 3})[1].building == kDirtRoad);  // refused there
+    // A click stays a road, and a wall gets no pier.
+    CHECK(drag(kDirtRoad, {0, 5, 7}, {0, 5, 7})[0].building == kDirtRoad);
+    for (const sim::BuildItem& item : drag(kStoneWall, {0, 4, 7}, {0, 5, 7})) {
+        CHECK(item.building == kStoneWall);
+    }
+}
+
 TEST_CASE("build tool: a dragged road gets bridges over a river") {
     Map m;
     for (std::int32_t y = 0; y < 20; ++y) {

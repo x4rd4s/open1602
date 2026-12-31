@@ -241,6 +241,16 @@ std::uint32_t building_look(const assets::BuildingTable& buildings, const assets
     return variant_at(buildings, b, seed, island, x, y);
 }
 
+bool road_takes_pier(const sim::IslandMap& map, const assets::BuildingTable& buildings, std::int32_t x,
+                     std::int32_t y) {
+    if (!map.contains(x, y)) {
+        return false;
+    }
+    const sim::MapCell& cell = map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
+    const assets::BuildingType* on = cell.empty() ? nullptr : buildings.by_sprite(cell.sprite);
+    return on != nullptr && on->kind != sim::kind::kPier && sim::drag_on_shore(sim::DragLine::Road, on->kind);
+}
+
 BuildTool::BuildTool(const assets::BuildingTable& buildings) : m_buildings(&buildings) {
     for (const assets::BuildingType& b : buildings.types()) {
         const auto& c = b.build_cost;
@@ -593,15 +603,22 @@ std::optional<sim::BuildOrder> BuildTool::build_order(const sim::World& world, s
         const assets::BuildingType* bridge = *line == sim::DragLine::Road && path.size() > 1
                                                  ? bridge_for(*m_buildings, *b, world.player(player))
                                                  : nullptr;
+        const sim::IslandMap& island_map = world.islands()[spot.island].map;
+        // And piers over the shore, turned to the sea; where none lies beside one, like the one before.
+        const assets::BuildingType* pier = path.size() > 1 ? m_buildings->by_id(sim::id::kPier) : nullptr;
+        std::uint8_t sea = m_rotation;
         for (const sim::DragStep& step : path) {
             if (order.items.size() >= kMaxItems) {
                 break;
             }
-            const auto turned = bridge != nullptr
-                                    ? bridge_rotation(world.islands()[spot.island].map, *m_buildings, *bridge, step)
-                                    : std::nullopt;
+            const auto turned =
+                bridge != nullptr ? bridge_rotation(island_map, *m_buildings, *bridge, step) : std::nullopt;
             if (turned) {
                 order.items.push_back(sim::BuildItem{bridge->id, step.x, step.y, *turned, 0});
+            } else if (pier != nullptr && *line == sim::DragLine::Road &&
+                       road_takes_pier(island_map, *m_buildings, step.x, step.y)) {
+                sea = sim::pier_rotation(island_map, *m_buildings, step.x, step.y).value_or(sea);
+                order.items.push_back(sim::BuildItem{pier->id, step.x, step.y, sea, 0});
             } else {
                 order.items.push_back(sim::BuildItem{b->id, step.x, step.y, step.rotation, 0});
             }

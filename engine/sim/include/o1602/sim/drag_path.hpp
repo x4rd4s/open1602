@@ -9,7 +9,9 @@
 // with the neighbours visited north, south, west, east; in open land that is all steps along y,
 // then all along x. A cursor it cannot reach gives just the cursor tile.
 //
-// Unlike the original's, a road's path crosses a river only straight, where a bridge can stand.
+// Unlike the original's, a road's path crosses a river only straight, where a bridge can stand,
+// and goes over the shore, where piers can stand, on as few tiles as it can: only where no way over
+// land reaches the cursor.
 //
 // This is a pure function of the map, so the interface can show it as a preview and the build
 // order carries only its result. Other drag behaviours can live next to it later; the original is
@@ -26,7 +28,7 @@
 namespace o1602::sim {
 
 enum class DragLine : std::uint8_t {
-    Road,  ///< roads (drag mode 3): road, forest, ground, ruin, square, river, bridge, gate centre
+    Road,  ///< roads (drag mode 3): road, forest, ground, ruin, square, river, bridge, gate centre, shore
     Wall,  ///< walls (drag mode 2): gates, walls, towers, forest, ground, ruins, beach
 };
 
@@ -50,5 +52,8 @@ struct DragStep {
 /// Whether a tile with this building may be part of a dragged line.
 /// `gate_centre`: the tile is the middle tile of a gate (roads pass gates only there).
 [[nodiscard]] bool drag_passable(DragLine line, std::int32_t kind, bool gate_centre) noexcept;
+
+/// Whether a dragged road goes over a tile with this building on a pier, built or still to build.
+[[nodiscard]] bool drag_on_shore(DragLine line, std::int32_t kind) noexcept;
 
 }  // namespace o1602::sim
