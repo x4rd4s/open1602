@@ -631,6 +631,8 @@ public:
     /// Open1602 (F4): whether units released from `p`'s castle `e` on `island` can walk from the
     /// cell they step out on to the city's Kontor (true too where the check does not apply).
     [[nodiscard]] bool way_out(const AiPlayer& p, std::uint16_t island, const CastleEntry& e) const;
+    /// Builds a road through the trees and fields that shut that way out off.
+    void open_way(AiPlayer& p, std::uint16_t island, const CastleEntry& e);
 
     friend class View;
 
@@ -1745,8 +1747,10 @@ private:
     bool attack_ok(AiPlayer& p, const City& t, std::size_t& convoy);
     void start_attack(AiPlayer& p, const City& t, std::size_t convoy, Ship* staging = nullptr);
     /// Open1602: the ships that take a party, as best_armed_ship picks one (takes_landing, well
-    /// armed), the strongest first.
+    /// armed), the strongest first; pressing an enemy team, after them the unarmed (carries_party).
     [[nodiscard]] std::vector<Ship*> landing_ships(AiPlayer& p);
+    /// Whether `s`, whatever its cannons, is free to carry a party: idle or empty on a supply run.
+    [[nodiscard]] bool carries_party(const AiPlayer& p, const Ship& s) const;
     /// Open1602: whether a ware a supply ship's route brings to a city of the computer's runs out
     /// there within kHomeFirstMinutes (supply_urgency), so that the ship stays on it.
     [[nodiscard]] bool supply_run_urgent(const AiPlayer& p, const Ship& s) const;

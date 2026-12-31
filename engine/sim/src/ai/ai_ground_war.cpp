@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <deque>
 #include <functional>
 #include <limits>
 #include <optional>
@@ -954,6 +955,75 @@ bool Engine::way_out(const AiPlayer& p, std::uint16_t island, const CastleEntry&
         log(p, "castle at %u,%u keeps its units: its way out is cut off from the Kontor", e.x, e.y);
     }
     return false;
+}
+
+void Engine::open_way(AiPlayer& p, std::uint16_t island, const CastleEntry& e) {
+    // As a player does: a road through the trees and fields that shut the castle's way out off from
+    // the Kontor. Its units stayed inside for good, and it trained no more swordsmen and cavalry.
+    const auto cell = m_sim.military().exit_cell(island, e.x, e.y);
+    const City* c = cell ? city(island, tile(island, e.x, e.y).city) : nullptr;
+    if (c == nullptr) {
+        return;
+    }
+    const std::vector<std::uint8_t> reach = walk_reach_to(p, *c, true);
+    const WorldIsland& isl = island_of(island);
+    const auto w = static_cast<std::int32_t>(isl.map.width());
+    const auto h = static_cast<std::int32_t>(isl.map.height());
+    const LandMap& land = m_sim.m_combat.land();
+    const auto walks = [&](std::int32_t k) {
+        return land.tile(static_cast<std::int32_t>(isl.x) + k % w, static_cast<std::int32_t>(isl.y) + k / w, 0, nullptr,
+                         p.player) == LandMap::Cell::Walk;
+    };
+    // The way with the fewest tiles of road: tiles they walk on cost nothing.
+    std::vector<std::int32_t> prev(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), -1);
+    std::vector<std::uint8_t> done(prev.size(), 0);
+    std::deque<std::pair<std::int32_t, std::int32_t>> open;  // tile, the one before it
+    constexpr std::array<std::pair<std::int32_t, std::int32_t>, 4> kSteps = {{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
+    const std::int32_t from =
+        (cell->second / 2 - static_cast<std::int32_t>(isl.y)) * w + cell->first / 2 - static_cast<std::int32_t>(isl.x);
+    if (from < 0 || from >= w * h) {
+        return;
+    }
+    open.emplace_back(from, from);
+    while (!open.empty()) {
+        const auto [k, before] = open.front();
+        open.pop_front();
+        if (done[static_cast<std::size_t>(k)] != 0) {
+            continue;
+        }
+        done[static_cast<std::size_t>(k)] = 1;
+        prev[static_cast<std::size_t>(k)] = before;
+        if (reach[static_cast<std::size_t>(k)] != 0) {
+            BuildOrder order;
+            order.player = p.player;
+            order.island = island;
+            for (std::int32_t at = k; at != from; at = prev[static_cast<std::size_t>(at)]) {
+                if (!walks(at)) {
+                    order.items.push_back(BuildItem{id::kRoadDirt, at % w, at / w, 0, 0});
+                }
+            }
+            const CommandResult r = execute(order);
+            if (r.build && r.build->placed != 0) {
+                log(p, "castle at %u,%u: %zu tiles of road open its way out", e.x, e.y, r.build->placed);
+            }
+            return;
+        }
+        for (const auto& [dx, dy] : kSteps) {
+            const std::int32_t x = k % w + dx;
+            const std::int32_t y = k / w + dy;
+            if (x < 0 || y < 0 || x >= w || y >= h || done[static_cast<std::size_t>(y * w + x)] != 0) {
+                continue;
+            }
+            if (walks(y * w + x)) {
+                open.emplace_front(y * w + x, k);
+                continue;
+            }
+            const Tile t = tile(island, x, y);
+            if (t.valid() && t.city == c->index && (t.kind == kind::kForest || t.kind == kind::kRuin)) {
+                open.emplace_back(y * w + x, k);
+            }
+        }
+    }
 }
 
 void Engine::tower_goals(std::uint16_t island, const City& hostile, const std::vector<std::uint32_t>& soldiers,

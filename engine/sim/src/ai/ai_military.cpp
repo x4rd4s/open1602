@@ -917,6 +917,7 @@ void Engine::recruit(AiPlayer& p) {
                 for (std::size_t i = 0; i < b.slots.size(); ++i) {
                     if (b.slots[i].figure != 0 && !b.slots[i].training) {
                         if (rivals() && !way_out(p, island, e)) {
+                            open_way(p, island, e);
                             break;  // the units stay in the castle
                         }
                         const WorldIsland& isl = island_of(island);

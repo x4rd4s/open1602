@@ -984,6 +984,13 @@ void Engine::shell(AiPlayer& p, Ship& s, const Target& at, std::uint32_t param) 
     if (f && ft != nullptr && water &&
         !clear_shot(m_sim.combat().land(), *f, static_cast<std::int32_t>(ft->combat.range8 / 4), s.x, s.y)) {
         ship_send(p, s, *water, kMissionBreach, param);
+        // It fires as soon as it lies there: until the missions' next look it only took fire.
+        ShipOrder fire;
+        fire.player = p.player;
+        fire.ship = s.id;
+        fire.target = at;
+        fire.queue = true;
+        execute(fire);
         return;
     }
     ship_send(p, s, at, kMissionBreach, param);
@@ -1331,6 +1338,14 @@ bool Engine::storms_alone(const AiPlayer& p, const Ship& s, PlayerId owner) {
     return true;
 }
 
+bool Engine::carries_party(const AiPlayer& p, const Ship& s) const {
+    const auto on = std::ranges::find(p.ships, s.id, &ShipNote::id);
+    return on != p.ships.end() && on->mission == 0 && s.id != p.settle.ship && s.id != p.settle.plan_ship && !s.held &&
+           !s.repairing && healthy(s) && free_berths(s) + soldiers_aboard(s) >= kLandingHolds &&
+           (!on->supply || (std::ranges::none_of(s.cargo, [](const CargoSlot& c) { return c.ware != 0; }) &&
+                            !supply_run_urgent(p, s)));
+}
+
 std::vector<Ship*> Engine::landing_ships(AiPlayer& p) {
     // As best_armed_ship: strength above 8, equals in the order of the ships. Only notes the
     // computer has: a ship without one is idle.
@@ -1372,6 +1387,15 @@ std::vector<Ship*> Engine::landing_ships(AiPlayer& p) {
     }
     for (const auto& [score, s] : supply) {
         out.push_back(s);
+    }
+    // Pressing an enemy team, last the ships without cannons, as a player loads whatever floats, in
+    // the convoy of an armed one: 27 ships, one of them armed, left 139 soldiers waiting at a port.
+    if (!out.empty() && presses_team_enemy(p)) {
+        for (Ship* s : own_ships(p)) {
+            if (s->cannons == 0 && carries_party(p, *s)) {
+                out.push_back(s);
+            }
+        }
     }
     return out;
 }

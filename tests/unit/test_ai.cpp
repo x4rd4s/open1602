@@ -5084,6 +5084,12 @@ TEST_CASE("ai: an improved computer keeps units in a castle whose way out is cut
         e.x = x;
         e.y = y;
         CHECK(engine.way_out(p, city->island, e) == (i == 0));
+        // A road through the city's wood lets them out.
+        for (std::uint32_t tx = 22; tx < 44; ++tx) {
+            map.set_city(tx, ky, city->index, kComputer);
+        }
+        engine.open_way(p, city->island, e);
+        CHECK(engine.way_out(p, city->island, e));
     }
 }
 

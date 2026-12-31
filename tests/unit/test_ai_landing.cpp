@@ -623,6 +623,20 @@ TEST_CASE("ai landing: a convoy takes an empty armed supply ship off its route, 
     REQUIRE(a.world.city(0, 0)->stock(a.buildings.materials().tools) == 0);
     const std::vector<std::uint32_t> armed{ships[1].id};
     CHECK(engine.landing_ship_ids(p) == armed);
+    // Against an enemy team the unarmed sail along, but none without an armed one.
+    for (sim::Ship& o : a.world.ships()) {
+        o.cargo[0] = {};
+    }
+    a.world.ship(ships[2].id)->cannons = 0;
+    CHECK(engine.landing_ship_ids(p) == armed);
+    a.world.player(kHuman)->team = 1;
+    a.world.player(kComputer)->team = 2;
+    p.strategy.stances.resize(a.world.players().size());
+    p.strategy.stances[kHuman] = sim::ai::stance::kPressure;
+    const std::vector<std::uint32_t> convoy{ships[1].id, ships[2].id};
+    CHECK(engine.landing_ship_ids(p) == convoy);
+    a.world.ship(ships[1].id)->cannons = 0;
+    CHECK(engine.landing_ship_ids(p).empty());
 }
 
 TEST_CASE("ai landing: a troop ship waits for the soldiers still walking aboard") {
