@@ -720,7 +720,8 @@ void Engine::fetch_aboard(AiPlayer& p, Ship& s, ShipNote& n) {
 }
 
 std::vector<std::pair<std::int32_t, std::int32_t>> Engine::attack_targets(const City& c) const {
-    // What a landing goes for: the markets, or the Kontor of a small city (by origin).
+    // What a landing goes for: the markets (by origin), or the Kontor of a small city: all its
+    // tiles, for it stands on the coast and its origin may be shut in between it and the beach.
     std::vector<std::pair<std::int32_t, std::int32_t>> targets;
     const IslandMap& map = island_of(c.island).map;
     for (const Production& pr : productions_on(c.island)) {
@@ -733,7 +734,18 @@ std::vector<std::pair<std::int32_t, std::int32_t>> Engine::attack_targets(const 
         }
     }
     if (targets.empty() && c.warehouse_x && c.warehouse_y) {
-        targets.emplace_back(*c.warehouse_x, *c.warehouse_y);
+        const std::int32_t x0 = *c.warehouse_x;
+        const std::int32_t y0 = *c.warehouse_y;
+        std::uint32_t w = 1;
+        std::uint32_t h = 1;
+        if (const Tile k = tile(c.island, x0, y0); k.valid() && k.kind == kind::kHq) {
+            rotated_size(*k.type, map.top(*c.warehouse_x, *c.warehouse_y).rotation, w, h);
+        }
+        for (std::int32_t y = y0; y < y0 + static_cast<std::int32_t>(h); ++y) {
+            for (std::int32_t x = x0; x < x0 + static_cast<std::int32_t>(w); ++x) {
+                targets.emplace_back(x, y);
+            }
+        }
     }
     return targets;
 }

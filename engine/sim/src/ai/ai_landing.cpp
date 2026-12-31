@@ -61,7 +61,8 @@ constexpr std::uint64_t kLandingLogMs = 60'000;
 void Engine::plan_landing(AiPlayer& p, Ship& s, ShipNote& n) {
     // A beach near the target's markets, away from its towers and soldiers.
     const City* t = param_city(n.param);
-    if (t == nullptr || t->owner == p.player || building_count(*t) <= 3 ||
+    if (t == nullptr || t->owner == p.player ||
+        (building_count(*t) <= 3 && !team_enemies(m_world, p.player, t->owner)) ||
         m_world.diplomacy().relation(p.player, t->owner).peace == Treaty::Signed ||
         soldiers_on_island(p.player, t->island) >= landing_most()) {
         mission_end(p, s, n);

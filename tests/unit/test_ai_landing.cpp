@@ -257,6 +257,32 @@ TEST_CASE("ai landing: at war, a computer ships the soldiers beside its Kontor t
     CHECK(a.world.islands()[1].map.top(0, 14).owner != kHuman);  // the Kontor has fallen
 }
 
+TEST_CASE("ai landing: a computer takes the smallest outpost of an enemy team, of others it leaves it be") {
+    for (const bool teams : {true, false}) {
+        Coast a;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        a.build(kKontor, 0, 14, kHuman, 1);
+        if (teams) {
+            a.world.player(kHuman)->team = 1;
+            a.world.player(kComputer)->team = 2;
+        }
+        for (std::int32_t k = 0; k < 6; ++k) {
+            a.add(kComputer, 2 * (10 + 23) + k, 2 * (10 + 18), 0);
+        }
+        sim::Ship ship = sim::make_ship("Ship", 41, 15, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        ship.cannons = 4;
+        a.world.add_ship(ship);
+        REQUIRE(teams ||
+                a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        a.world.island(1).discover(kComputer);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        run(s, 4 * 60'000);
+        CHECK((a.world.islands()[1].map.top(0, 14).owner != kHuman) == teams);
+    }
+}
+
 TEST_CASE("ai landing: an improved computer attacks alone only with a ship that takes more than three") {
     // Probe p6: a ship alone sails on with more than kFewSoldiers aboard (missions(), case 5). The
     // strongest ship had three holds: it boarded three, called the attack off, and was taken again

@@ -121,7 +121,8 @@ bool Engine::attack_ok(AiPlayer& p, const City& t, std::size_t& convoy) {
     if (home == nullptr || soldiers_on_island(p.player, t.island) >= (rivals() ? landing_most() : 10U)) {
         return false;
     }
-    if (building_count(t) <= 4 || defenceless(t.island, t.index)) {
+    // An enemy team is beaten only without a city, so its smallest outposts are targets too.
+    if ((building_count(t) <= 4 && !team_enemies(m_world, p.player, t.owner)) || defenceless(t.island, t.index)) {
         return false;
     }
     if ((rivals() ? muster(p, *home) : soldiers_near(p.player, *home, 8, kLeastParty)).size() < kLeastParty) {
