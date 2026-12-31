@@ -1323,6 +1323,29 @@ TEST_CASE("ai arena: damaged warships wait for the yard where they are, not by s
     }
     CHECK(patrolled.empty());
     CHECK(sent_home.empty());
+    // A yard that stood without material repairs again once the city's store holds it: without a ship
+    // to build it fetches none itself, and the ships lay damaged beside it to the end.
+    for (const std::uint32_t id : damaged) {
+        a.world.ship(id)->health = max_health / 5;
+        a.world.ship(id)->repairing = false;
+    }
+    bool repairs = false;
+    for (int k = 0; k < 120 && !repairs; ++k) {
+        for (sim::CostBuilding& b : a.world.cost_buildings()) {
+            if (b.kind == sim::CostBuilding::Kind::Shipyard && b.island == island) {
+                b.repair_ship = 0;
+                b.order = sim::CostBuilding::kNoOrder;
+                b.wood = 0;
+                b.cloth = 0;
+                b.idle_cycles = 20;
+            }
+        }
+        run(s, 1'000);
+        repairs = std::ranges::any_of(a.world.cost_buildings(), [&](const sim::CostBuilding& b) {
+            return b.kind == sim::CostBuilding::Kind::Shipyard && b.island == island && b.repair_ship != 0;
+        });
+    }
+    CHECK(repairs);
 }
 
 TEST_CASE("ai arena: an improved computer passes over a yard site its carriers reach no store from") {

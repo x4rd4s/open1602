@@ -218,3 +218,4 @@ kColonyGuard | engine/sim/src/ai/ai_state.hpp | derived from: more than kFewSold
 kStormParty | engine/sim/src/ai/ai_state.hpp | derived from: 21 measured storms: parties of 3 to 6 lost, those of 8 and more won
 8 | engine/sim/src/ai/ai_state.hpp | derived from: the value of kStormParty, measured
 2 | engine/sim/src/ai/ai_ground_war.cpp | derived from: the two half tiles of a tile, from a castle's exit cell to its tile
+kLoad | engine/sim/src/ai/ai_logistics.cpp | derived from: measured on 52 team games: with 4 t of each lacking material at the store repairs run again, and the ships spend 26 % less time damaged

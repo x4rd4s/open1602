@@ -617,8 +617,12 @@ void Engine::scout(AiPlayer& p) {
     log(p, "scouting island %u with ship %u", target, ship->id);
 }
 
-bool Engine::repair_may_start(bool improved, bool stalled, bool in_yard) noexcept {
-    return !improved || !stalled || in_yard;
+bool Engine::repair_may_start(bool improved, bool stalled, bool supplied) noexcept {
+    return !improved || !stalled || supplied;
+}
+
+bool Engine::yard_calls(bool improved, std::uint32_t health, bool idle, bool patrol) noexcept {
+    return health <= kHealthy && (health < 32 || idle || (improved && patrol));
 }
 
 bool Engine::yard_builds(bool improved, bool order, bool repairing, bool calling) noexcept {
@@ -674,11 +678,18 @@ bool Engine::yard_service(AiPlayer& p) {
     }
     // After such a stall a repair starts only once the yard itself holds the material: with the
     // Kontor's stock alone a called ship started and was released again ten seconds later, when
-    // that stock went elsewhere (f43, eight empty calls).
-    const auto in_yard = [&] {
-        return (t.type->raw_ware == 0 || yard->wood != 0) && (t.type->raw2_ware == 0 || yard->cloth != 0);
+    // that stock went elsewhere (f43, eight empty calls). Or the Kontor holds a cart's load of what the
+    // yard lacks: a yard without a ship fetches nothing, so it never held any again, and the ships
+    // lay damaged beside it to the end.
+    const auto supplied = [&] {
+        constexpr std::uint32_t kLoad = 4 * kTon;
+        const City* c = city(yard->island, t.city);
+        const auto has = [&](std::uint32_t in_yard, std::uint8_t w) {
+            return w == 0 || in_yard != 0 || (c != nullptr && c->stock(w) >= kLoad);
+        };
+        return has(yard->wood, t.type->raw_ware) && has(yard->cloth, t.type->raw2_ware);
     };
-    if (!repairs || !repair_may_start(rivals(), yard->idle_cycles >= kYardStalled, in_yard())) {
+    if (!repairs || !repair_may_start(rivals(), yard->idle_cycles >= kYardStalled, supplied())) {
         return false;
     }
     for (Ship* s : own_ships(p)) {
@@ -712,13 +723,12 @@ bool Engine::yard_service(AiPlayer& p) {
     Ship* weakest = nullptr;
     for (Ship* s : own_ships(p)) {
         const std::uint32_t h = health128(*s);
-        if (h > kHealthy || s->repairing || s->id == p.settle.ship) {
+        if (s->repairing || s->id == p.settle.ship ||
+            !yard_calls(rivals(), h, ship_idle(p, *s), note(p, s->id).patrol)) {
             continue;
         }
-        if (h < 32 || ship_idle(p, *s)) {
-            if (weakest == nullptr || h < health128(*weakest)) {
-                weakest = s;
-            }
+        if (weakest == nullptr || h < health128(*weakest)) {
+            weakest = s;
         }
     }
     // Open1602 (P1): an improved computer pauses the ship its yard builds while it calls a damaged

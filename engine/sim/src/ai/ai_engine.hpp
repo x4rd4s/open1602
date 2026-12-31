@@ -412,8 +412,11 @@ public:
     /// damaged ship in (`calling`) and no repair runs, so that the build leaves the wood to the repair.
     [[nodiscard]] static bool yard_builds(bool improved, bool order, bool repairing, bool calling) noexcept;
     /// Whether a yard starts a repair or calls a damaged ship in: after a stall without material
-    /// (`stalled`) an improved computer waits until the yard itself holds it (`in_yard`).
-    [[nodiscard]] static bool repair_may_start(bool improved, bool stalled, bool in_yard) noexcept;
+    /// (`stalled`) an improved computer waits until the yard holds it or the Kontor a cart's load (`supplied`).
+    [[nodiscard]] static bool repair_may_start(bool improved, bool stalled, bool supplied) noexcept;
+    /// Whether a ship of `health` (of 128) is called to the yard: a damaged one that is idle, any below a
+    /// quarter, and an improved computer's off its patrol too, which it sailed damaged for hours.
+    [[nodiscard]] static bool yard_calls(bool improved, std::uint32_t health, bool idle, bool patrol) noexcept;
     /// Whether a city leaves a citizens' stage on gold alone (`rich`): the original's computers at
     /// once, an improved computer's once its citizens have begun to come (`risen`).
     [[nodiscard]] static bool gold_exit(bool improved, bool rich, bool risen) noexcept;

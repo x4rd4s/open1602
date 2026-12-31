@@ -290,10 +290,19 @@ TEST_CASE("ai yard: the build waits while a damaged ship is called in") {
     CHECK(Engine::yard_builds(false, true, false, true));  // the original's computers
 }
 
-TEST_CASE("ai yard: after a stall a repair waits for material in the yard itself") {
+TEST_CASE("ai yard: a damaged ship is called off its patrol by an improved computer") {
+    CHECK(Engine::yard_calls(true, 64, false, true));
+    CHECK(!Engine::yard_calls(false, 64, false, true));  // the original's computers
+    CHECK(!Engine::yard_calls(true, 64, false, false));  // on another job
+    CHECK(!Engine::yard_calls(true, 128, true, true));   // whole
+    CHECK(Engine::yard_calls(false, 64, true, false));
+    CHECK(Engine::yard_calls(false, 31, false, false));
+}
+
+TEST_CASE("ai yard: after a stall a repair waits for material in the yard or a cart's load at the Kontor") {
     // f43: with only the Kontor's stock a called ship started and was released ten seconds later.
     CHECK(Engine::repair_may_start(true, false, false));  // no stall yet
-    CHECK(!Engine::repair_may_start(true, true, false));  // stalled, the yard holds nothing
+    CHECK(!Engine::repair_may_start(true, true, false));  // stalled, nothing there
     CHECK(Engine::repair_may_start(true, true, true));    // the material has arrived
     CHECK(Engine::repair_may_start(false, true, false));  // the original's computers
 }
