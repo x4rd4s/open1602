@@ -21,6 +21,9 @@
 
 namespace o1602::sim::ai {
 
+/// To the four tiles beside one.
+constexpr std::array<std::pair<std::int32_t, std::int32_t>, 4> kSteps = {{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
+
 namespace {
 
 /// Whether `t` is a tower, as the survey counts them (task_survey).
@@ -815,7 +818,6 @@ std::vector<std::uint8_t> Engine::attack_reach(const AiPlayer& p, std::uint16_t 
             open.emplace_back(x, y);
         }
     }
-    constexpr std::array<std::pair<std::int32_t, std::int32_t>, 4> kSteps = {{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
     while (!open.empty()) {
         const auto [x, y] = open.back();
         open.pop_back();
@@ -866,7 +868,6 @@ void Engine::walk_flood(PlayerId owner, std::uint16_t island, std::vector<std::u
     const auto at = [w](std::int32_t x, std::int32_t y) {
         return static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
     };
-    constexpr std::array<std::pair<std::int32_t, std::int32_t>, 4> kSteps = {{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
     while (!open.empty()) {
         const auto [x, y] = open.back();
         open.pop_back();
@@ -902,7 +903,6 @@ std::vector<std::uint8_t> Engine::walk_reach_to(const AiPlayer& p, const City& c
     const std::int32_t goal = kontor ? kind::kHq : kind::kBuilding;
     std::vector<std::uint8_t> reach(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0);
     std::vector<std::pair<std::int32_t, std::int32_t>> open;
-    constexpr std::array<std::pair<std::int32_t, std::int32_t>, 4> kSteps = {{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
     for (std::int32_t y = 0; y < h; ++y) {
         for (std::int32_t x = 0; x < w; ++x) {
             // Most of the island is not the city's: its tiles are passed over without decoding them.
@@ -978,7 +978,6 @@ void Engine::open_way(AiPlayer& p, std::uint16_t island, const CastleEntry& e) {
     std::vector<std::int32_t> prev(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), -1);
     std::vector<std::uint8_t> done(prev.size(), 0);
     std::deque<std::pair<std::int32_t, std::int32_t>> open;  // tile, the one before it
-    constexpr std::array<std::pair<std::int32_t, std::int32_t>, 4> kSteps = {{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
     const std::int32_t from =
         (cell->second / 2 - static_cast<std::int32_t>(isl.y)) * w + cell->first / 2 - static_cast<std::int32_t>(isl.x);
     if (from < 0 || from >= w * h) {
@@ -1175,7 +1174,6 @@ std::optional<std::pair<std::int32_t, std::int32_t>> Engine::way_in(const AiPlay
             open.emplace(0, static_cast<std::uint32_t>(i));
         }
     }
-    constexpr std::array<std::pair<std::int32_t, std::int32_t>, 4> kSteps = {{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
     while (!open.empty()) {
         const auto [d, i] = open.top();
         open.pop();
