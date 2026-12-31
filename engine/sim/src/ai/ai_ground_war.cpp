@@ -997,7 +997,10 @@ void Engine::open_way(AiPlayer& p, std::uint16_t island, const CastleEntry& e) {
             order.player = p.player;
             order.island = island;
             for (std::int32_t at = k; at != from; at = prev[static_cast<std::size_t>(at)]) {
-                if (!walks(at)) {
+                // And the tile beyond them: the sweep tears a lone piece of road down again.
+                const std::int32_t ground = tile(island, at % w, at / w).kind;
+                if (!walks(at) || (!walks(prev[static_cast<std::size_t>(at)]) &&
+                                   (ground == kind::kGround || ground == kind::kForest))) {
                     order.items.push_back(BuildItem{id::kRoadDirt, at % w, at / w, 0, 0});
                 }
             }

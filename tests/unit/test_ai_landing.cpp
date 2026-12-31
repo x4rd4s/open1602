@@ -932,6 +932,71 @@ TEST_CASE("ai landing: a third of the soldiers stay at home as long as four go (
     CHECK(Engine::attack_keeps(12) == 4);
 }
 
+TEST_CASE("ai landing: against a weak enemy team no more stay at home than it has soldiers") {
+    for (const auto& [enemies, press, stay] :
+         {std::tuple{6, true, 6U}, std::tuple{1, true, 4U}, std::tuple{12, true, 8U}, std::tuple{1, false, 8U}}) {
+        Coast a;
+        a.world.player(kHuman)->team = 1;
+        a.world.player(kComputer)->team = 2;
+        for (std::int32_t k = 0; k < enemies; ++k) {
+            a.add(kHuman, 2 * (60 + 20) + k, 2 * (10 + 20), 1);
+        }
+        a.world.island(1).discover(kComputer);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.strategy.stances.assign(2, 0);
+        if (press) {
+            p.strategy.stances[kHuman] = sim::ai::stance::kPressure;
+        }
+        CHECK(engine.attack_keeps(p, 24) == stay);
+    }
+}
+
+TEST_CASE("ai landing: an improved computer arms against an enemy team's guards however many it takes") {
+    // More than one landing's soldiers: it passed the enemy's last city over for hours, its gold unspent.
+    for (const bool teams : {false, true}) {
+        Coast a;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        a.build(kKontor, 0, 14, kHuman, 1);
+        a.build(kMarket, 6, 6, kHuman, 1);
+        for (std::int32_t k = 0; k < 4; ++k) {
+            a.build(kHouse, 12 + 3 * k, 20, kHuman, 1);
+        }
+        for (std::int32_t k = 0; k < 30; ++k) {
+            a.add(kComputer, 2 * (10 + 23) + k % 6, 2 * (10 + 18) + k / 6, 0);
+            a.add(kHuman, 2 * (60 + 24) + k % 6, 2 * (10 + 25) + k / 6, 1);
+        }
+        for (std::uint32_t k = 0; k < 20; ++k) {
+            sim::Ship ship = sim::make_ship("Ship", 41, 5 + 2 * k, kShipFigure, kComputer, 2);
+            ship.cargo.resize(4);
+            ship.cannons = 4;
+            a.world.add_ship(ship);
+        }
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        a.world.player(kHuman)->team = teams ? 1 : 0;
+        a.world.player(kComputer)->team = teams ? 2 : 0;
+        a.world.island(1).discover(kComputer);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.strategy.war_target = kHuman;
+        for (const sim::Ship& ship : a.world.ships()) {
+            sim::ai::ShipNote n;
+            n.id = ship.id;
+            p.ships.push_back(n);
+        }
+        CHECK(!engine.attack_ok_for(p, *a.world.city(1, 1)));
+        CHECK((p.strategy.war_party != 0) == teams);
+    }
+}
+
 TEST_CASE("ai landing: an improved computer at war wants the ships its soldiers lack (issue 1210)") {
     // 24 soldiers at home: 16 may go at the hardest level, a ship of four holds carries four of them.
     Coast a;

@@ -224,7 +224,7 @@ bool Engine::attack_ok(AiPlayer& p, const City& t, std::size_t& convoy) {
                 if (cv.needs == SIZE_MAX && cv.has == 0) {
                     return false;  // no ship free
                 }
-                if (cv.needs <= landing_most()) {
+                if (cv.needs <= landing_most() || team_enemies(m_world, p.player, t.owner)) {
                     note_war_party(p, t, cv);
                 }
                 if (logged == m_guards_logged.end()) {
@@ -451,7 +451,7 @@ void Engine::start_attack(AiPlayer& p, const City& t, std::size_t convoy, Ship* 
         } else {
             // Open1602 (issue 1210): from their posts too, but for those that stay (attack_keeps).
             const std::vector<Soldier*> all = muster(p, *home);
-            const std::size_t go = std::min<std::size_t>(all.size() - attack_keeps(all.size()), holds);
+            const std::size_t go = std::min<std::size_t>(all.size() - attack_keeps(p, all.size()), holds);
             for (std::size_t k = 0; k < go; ++k) {
                 gather.soldiers.push_back(all[k]->id);
             }

@@ -554,6 +554,9 @@ public:
     /// Of `soldiers` for an attack without towers over the landing, how many stay at home: a third,
     /// as long as kLeastParty go.
     [[nodiscard]] static std::size_t attack_keeps(std::size_t soldiers) noexcept;
+    /// The same of `p`'s; while it presses an enemy team no more than the soldiers it sees of that
+    /// team, but at least kColonyGuard.
+    [[nodiscard]] std::size_t attack_keeps(const AiPlayer& p, std::size_t soldiers) const;
     /// Whether a party of `party` storms towers that take `needs` (storm_needs) with a quarter to spare.
     [[nodiscard]] static bool raid_strong(std::size_t party, std::size_t needs) noexcept;
     /// Improved computers: whether a pirate ship `distance` tiles off keeps a held ship waiting:
@@ -1554,8 +1557,9 @@ private:
     /// How many of `owner`'s soldiers are still on their way to the port of `home` (port_rally).
     [[nodiscard]] std::size_t walking_to_port(PlayerId owner, const City& home);
     /// How many of `home` soldiers at home go when `ships` with some aboard already attack (attack_keeps).
-    [[nodiscard]] std::size_t attack_goes(std::size_t home, const std::vector<Ship*>& ships) const;
-    /// The most soldiers ashore for an attack on `t`: landing_most, as many as it takes against towers.
+    [[nodiscard]] std::size_t attack_goes(const AiPlayer& p, std::size_t home, const std::vector<Ship*>& ships) const;
+    /// The most soldiers ashore for an attack on `t`: landing_most, as many as it takes against towers
+    /// or an enemy team.
     [[nodiscard]] std::size_t attack_most(const AiPlayer& p, const City& t) const;
     /// Improved computers: where a city lies on the map, its Kontor (else its island's middle).
     [[nodiscard]] std::pair<std::int32_t, std::int32_t> city_point(const City& c) const;

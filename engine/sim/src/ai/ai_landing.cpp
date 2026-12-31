@@ -14,6 +14,7 @@
 
 #include "ai_engine.hpp"
 #include "ai_tables.hpp"
+#include "ai_view.hpp"
 #include "ai_war.hpp"
 
 #include "o1602/sim/combat.hpp"
@@ -66,7 +67,8 @@ void Engine::plan_landing(AiPlayer& p, Ship& s, ShipNote& n) {
     if (t == nullptr || t->owner == p.player ||
         (building_count(*t) <= 3 && !team_enemies(m_world, p.player, t->owner)) ||
         m_world.diplomacy().relation(p.player, t->owner).peace == Treaty::Signed ||
-        soldiers_on_island(p.player, t->island) >= landing_most()) {
+        soldiers_on_island(p.player, t->island) >=
+            (team_enemies(m_world, p.player, t->owner) ? attack_most(p, *t) : landing_most())) {
         mission_end(p, s, n);
         return;
     }
@@ -112,12 +114,29 @@ std::size_t Engine::attack_keeps(std::size_t soldiers) noexcept {
     return std::min(soldiers / 3, soldiers - std::min(soldiers, kLeastParty));
 }
 
-std::size_t Engine::attack_goes(std::size_t home, const std::vector<Ship*>& ships) const {
+std::size_t Engine::attack_keeps(const AiPlayer& p, std::size_t soldiers) const {
+    const std::size_t third = attack_keeps(soldiers);
+    if (third <= kColonyGuard || !presses_team_enemy(p)) {
+        return third;
+    }
+    // No more than the enemy team could land with: against its last city an army stood at home.
+    const View seen = view(p);
+    std::size_t enemies = 0;
+    for (const Soldier& u : m_world.soldiers()) {  // ai-view: gesehen: soldiers on the islands it knows
+        enemies += !u.away() && team_enemies(m_world, p.player, u.owner) &&
+                           (seen.omniscient_level() || seen.knows_island(u.island))
+                       ? 1U
+                       : 0U;
+    }
+    return std::min(third, std::max(kColonyGuard, enemies));
+}
+
+std::size_t Engine::attack_goes(const AiPlayer& p, std::size_t home, const std::vector<Ship*>& ships) const {
     std::size_t aboard = 0;
     for (const Ship* s : ships) {
         aboard += soldiers_aboard(*s);
     }
-    return home - std::min(home, attack_keeps(home + aboard));
+    return home - std::min(home, attack_keeps(p, home + aboard));
 }
 
 std::uint32_t Engine::attack_room(AiPlayer& p, const Ship& s, const City& home, std::uint32_t param) {
@@ -144,7 +163,7 @@ std::uint32_t Engine::attack_room(AiPlayer& p, const Ship& s, const City& home, 
     }
     const std::size_t ashore = soldiers_on_island(p.player, t->island);
     const std::size_t most = attack_most(p, *t);
-    const std::size_t go = std::min<std::size_t>(party - attack_keeps(party), most - std::min(most, ashore));
+    const std::size_t go = std::min<std::size_t>(party - attack_keeps(p, party), most - std::min(most, ashore));
     // Those at their posts stay first, then some of those at the Kontor.
     const std::size_t posted = all.size() - near.size() - walking_to_port(p.player, home);
     const std::size_t stay = party - go > posted ? party - go - posted : std::size_t{0};
@@ -153,7 +172,7 @@ std::uint32_t Engine::attack_room(AiPlayer& p, const Ship& s, const City& home, 
 }
 
 std::size_t Engine::attack_most(const AiPlayer& p, const City& t) const {
-    return city_towers(p, t).empty() ? landing_most() : SIZE_MAX;
+    return city_towers(p, t).empty() && !team_enemies(m_world, p.player, t.owner) ? landing_most() : SIZE_MAX;
 }
 
 std::vector<Soldier*> Engine::muster(const AiPlayer& p, const City& home) {
@@ -208,7 +227,7 @@ Engine::Convoy Engine::plan_garrison(AiPlayer& p, const City& t, const City& hom
     const std::size_t ashore = party.size();
     const auto near = muster(p, home);
     const std::size_t most = attack_most(p, t);
-    const std::size_t go = std::min<std::size_t>(attack_goes(near.size(), ships), most - std::min(most, ashore));
+    const std::size_t go = std::min<std::size_t>(attack_goes(p, near.size(), ships), most - std::min(most, ashore));
     Convoy out;
     std::size_t boarded = 0;
     for (std::size_t k = 0; k < ships.size() && party.size() < most; ++k) {
@@ -1410,7 +1429,7 @@ Engine::Convoy Engine::plan_convoy(const AiPlayer& p, const City& t, const City&
     std::uint32_t holds = 0;
     std::vector<std::pair<std::uint32_t, std::uint32_t>> aboard;
     const std::vector<Soldier*> near = muster(p, home);
-    const std::size_t go = attack_goes(near.size(), ships);
+    const std::size_t go = attack_goes(p, near.size(), ships);
     for (std::size_t k = 0; k < ships.size(); ++k) {
         holds += free_berths(*ships[k]);
         for (const CargoSlot& h : ships[k]->cargo) {

@@ -1962,7 +1962,9 @@ std::int32_t Engine::war_ships_wanted(AiPlayer& p) {
         return 0;
     }
     const std::size_t near = muster(p, *home).size();
-    const std::size_t go = std::min<std::size_t>(near - attack_keeps(near), landing_most()) + war_party_lacking(p);
+    // Against an enemy team all that go: its cities' towers take more than landing_most().
+    const std::size_t most = team_enemies(m_world, p.player, p.strategy.war_target) ? SIZE_MAX : landing_most();
+    const std::size_t go = std::min(near - attack_keeps(p, near), most) + war_party_lacking(p);
     std::size_t holds = 0;
     bool armed = false;
     for (const Ship* s : own_ships(p)) {
