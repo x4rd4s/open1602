@@ -2647,6 +2647,18 @@ std::vector<TilePos> kontor_pier_tiles(const World& world, const assets::Buildin
     return pier_line(world, buildings, island, type, footprint_of(type, x, y, rotation), rotation, city);
 }
 
+std::optional<std::uint8_t> pier_rotation(const IslandMap& map, const assets::BuildingTable& buildings, std::int32_t x,
+                                          std::int32_t y) {
+    constexpr std::array<TilePos, 4> kSides{{{1, 0}, {0, 1}, {-1, 0}, {0, -1}}};
+    for (std::uint8_t side = 0; side < kSides.size(); ++side) {
+        const assets::BuildingType* b = type_at(map, buildings, x + kSides[side].x, y + kSides[side].y);
+        if (b != nullptr && (b->kind == kind::kSea || b->kind == kind::kSurf || b->kind == kind::kSurfCorner)) {
+            return side;
+        }
+    }
+    return std::nullopt;
+}
+
 void fit_connection(World& world, const assets::BuildingTable& buildings, std::uint16_t island, std::int32_t x,
                     std::int32_t y) {
     if (island >= world.islands().size()) {

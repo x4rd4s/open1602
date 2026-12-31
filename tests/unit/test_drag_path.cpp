@@ -21,6 +21,8 @@ constexpr std::uint32_t kGate = 20103;
 constexpr std::uint32_t kSquare = 20104;
 constexpr std::uint32_t kRiver = 20105;
 constexpr std::uint32_t kRiverCorner = 20106;
+constexpr std::uint32_t kBeach = 21012;
+constexpr std::uint32_t kPier = 21073;
 
 assets::BuildingTable make_buildings() {
     const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
@@ -32,6 +34,8 @@ assets::BuildingTable make_buildings() {
         "  @Nummer: 3\n  Id: 20104\n  Kind: 13\n  Gfx: 5\n  Size: 1, 1\n"
         "  @Nummer: 4\n  Id: 20105\n  Kind: 16\n  Gfx: 6\n  Size: 1, 1\n"
         "  @Nummer: 5\n  Id: 20106\n  Kind: 17\n  Gfx: 7\n  Size: 1, 1\n"
+        "  @Nummer: 6\n  Id: 21012\n  Kind: 23\n  Gfx: 8\n  Size: 1, 1\n"
+        "  @Nummer: 7\n  Id: 21073\n  Kind: 30\n  Gfx: 9\n  Size: 1, 1\n"
         "EndObj\n",
         types);
     auto table = assets::BuildingTable::from_cod(doc);
@@ -40,7 +44,7 @@ assets::BuildingTable make_buildings() {
 }
 
 /// An island from rows of '.' (ground), '#' (rock), 's' (square), 'r' (river), 'c' (river
-/// corner), 'g' (a gate of three tiles, written at its first tile).
+/// corner), 'b' (beach), 'p' (pier), 'g' (a gate of three tiles, written at its first tile).
 struct Land {
     assets::BuildingTable buildings = make_buildings();
     sim::World world{400, 400};
@@ -65,6 +69,8 @@ struct Land {
                                          : c == 's' ? kSquare
                                          : c == 'r' ? kRiver
                                          : c == 'c' ? kRiverCorner
+                                         : c == 'b' ? kBeach
+                                         : c == 'p' ? kPier
                                                     : kGround;
                 if (c == 'g' || (x > 0 && lines[y][x - 1] == 'g') || (x > 1 && lines[y][x - 2] == 'g')) {
                     continue;
@@ -170,6 +176,26 @@ TEST_CASE("drag path: a road crosses a river only straight, where a bridge can s
     CHECK((over[2] == sim::DragStep{1, 0, 0}));
 }
 
+TEST_CASE("drag path: a road goes over the shore only where no way over land leads") {
+    // Land leads round the beach, however long the way.
+    const Land bay(".bbb.\n.###.\n.....\n");
+    CHECK((bay.drag({0, 0}, {4, 0}).size() == 9));
+    // Cut off by rock: over the beach.
+    const Land cut(".bbb.\n.###.\n.###.\n");
+    CHECK((cut.drag({0, 0}, {4, 0}) == Path{{0, 0, 0}, {1, 0, 0}, {2, 0, 0}, {3, 0, 0}, {4, 0, 0}}));
+    CHECK((cut.drag({0, 1}, {4, 1}).size() == 7));
+    // To a beach tile: along the land beside it, on one tile of beach.
+    const Land coast(".....\nbbbbb\n");
+    CHECK((coast.drag({0, 0}, {3, 1}) == Path{{0, 0, 0}, {1, 0, 0}, {2, 0, 0}, {3, 0, 1}, {3, 1, 1}}));
+    // The way with fewer beach tiles, though longer; piers that stand carry the road too.
+    const Land two(".bbb.\n.###.\n..b..\n");
+    CHECK((two.drag({0, 0}, {4, 0}).size() == 9));
+    const Land pier(".ppb.\n.###.\n");
+    CHECK((pier.drag({0, 0}, {4, 0}).size() == 5));
+    // A wall goes over the beach as it did.
+    CHECK((bay.drag({0, 0}, {4, 0}, 0, sim::DragLine::Wall).size() == 5));
+}
+
 TEST_CASE("drag path: for a finger it ends as near to an unreachable cursor as it gets") {
     const Land pocket(".....#...\n.....#...\n.....#...\n");
     const auto drag = [&](sim::TilePos from, sim::TilePos to) {
@@ -190,6 +216,7 @@ TEST_CASE("drag path: for a finger it reaches what the simulation's path reaches
     lands.emplace_back(".r...#..\n.crrr#..\n.....#..\n##.#....\n");
     lands.emplace_back("..r..s..\n..r.#g##\n..crrr..\n#g##....\n........\n");
     lands.emplace_back("rrrr\nrrrr\n....\n#.#r\n");
+    lands.emplace_back("..bb#...\n.#bp#.b.\n..bb#bb.\n");
     lands.emplace_back(kOpen8);
     for (std::uint32_t y = 0; y < 8; ++y) {
         for (std::uint32_t x = 0; x < 4; ++x) {

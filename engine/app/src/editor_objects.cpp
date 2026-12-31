@@ -1191,6 +1191,15 @@ std::optional<sim::BuildOrder> MapViewer::editor_object_order(std::int64_t x, st
         return sim::BuildItem{building_look(m_buildings, *b, kEditorLookSeed, c.island, ix, iy), ix, iy, rotation, 0};
     };
     order.items.push_back(item(m_editor->objects.rotation, 0, 0));
+    // A road over the shore becomes a pier turned to the sea, as a road dragged in the game does.
+    const sim::IslandMap& map = world.islands()[c.island].map;
+    sim::BuildItem& first = order.items.front();
+    if (b->kind == sim::kind::kRoad && m_buildings.by_id(assets::id::kPier) != nullptr &&
+        road_takes_pier(map, m_buildings, first.x, first.y)) {
+        first.building = assets::id::kPier;
+        first.rotation = sim::pier_rotation(map, m_buildings, first.x, first.y).value_or(first.rotation);
+        return order;
+    }
     // A building that needs a coast, river or rock face where it stands exactly (a Kontor, a
     // shipyard, a mill, a mine): the nearest place and turn under the mouse where it fits.
     const sim::BuildRefusal refused = sim::plan_build(world, m_buildings, order).items.front().refusal;
