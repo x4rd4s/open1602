@@ -1,0 +1,6 @@
+# What `serve` needs and makes: secrets and players' data.
+online.json
+*.db
+*.db-shm
+*.db-wal
+open1602-online
