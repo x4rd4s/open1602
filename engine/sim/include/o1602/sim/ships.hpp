@@ -334,7 +334,7 @@ enum class ExploreState : std::uint8_t {
     Running,     ///< exploring now
     Done,        ///< the island is fully explored by the owner
     Moving,      ///< the ship is sailing or turning
-    NoIsland,    ///< not inside the rectangle of an island
+    NoIsland,    ///< not inside the rectangle of an island, or of one the player has yet to see
     NotAllowed,  ///< not the player's ship, or sinking
 };
 
@@ -461,6 +461,9 @@ public:
     [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> edge_water();
     /// Every tile of the map's edge a ship can sail on, along the top, bottom, left and right.
     [[nodiscard]] std::vector<std::pair<std::int32_t, std::int32_t>> sailable_edge() const;
+    /// With an unexplored map (Rules::map_visibility) a human player discovers an island once a ship
+    /// of theirs sees land of it, not by coming near its rectangle: that would tell of land out of sight.
+    void discover_seen();
     /// Starts exploring the island the ship stands in (ExploreState::Possible only).
     bool explore(const ExploreOrder& order);
     /// A new trade cart (carts.cpp); its id, or 0 when the request is refused.
@@ -573,6 +576,10 @@ private:
     [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> target_point(const Ship& ship,
                                                                                     const Target& target) const;
     void update_island(Ship& ship);
+    /// Whether `player` discovers islands by discover_seen() instead of update_island().
+    [[nodiscard]] bool discovers_by_sight(PlayerId player) const;
+    /// The owner of `ship` discovers `island`, unless they know it: events for it, its villages and pirates.
+    void discover_island(const Ship& ship, std::uint16_t island);
     void explore_tick();
     void explore_step(Ship& ship);
     void stop_exploring(Ship& ship);

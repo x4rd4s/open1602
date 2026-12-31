@@ -188,6 +188,53 @@ TEST_CASE("explore: a ship between two islands whose rectangles overlap discover
     CHECK(c.count(sim::ShipEvent::Kind::IslandDiscovered) == 1);
 }
 
+TEST_CASE("explore: with an unexplored map an island is discovered, and can be explored, once a ship sees its land") {
+    for (const auto mode :
+         {sim::MapVisibility::All, sim::MapVisibility::Explored, sim::MapVisibility::Fog, sim::MapVisibility::MapFog}) {
+        const bool by_sight = mode == sim::MapVisibility::Explored || mode == sim::MapVisibility::Fog;
+        Coast c;
+        c.rules.map_visibility = mode;
+        std::vector<sim::Player> players = c.world.players();
+        sim::make_neutral(players.emplace_back(), sim::faction::kNatives);
+        c.world.set_players(players);
+        // A second island at (0, 20): a rectangle of 40 x 30 with land only at its far corner, and a village there.
+        sim::IslandMap map(40, 30);
+        for (std::int32_t y = 0; y < 30; ++y) {
+            for (std::int32_t x = 0; x < 40; ++x) {
+                REQUIRE(map.place(*c.buildings.by_id(x < 5 && y >= 25 ? 20101 : 20102), x, y, 0, 0, 1, 0).ok());
+            }
+        }
+        REQUIRE(c.world.add_island(sim::WorldIsland{assets::IslandHeader{}, std::move(map), 0, 20}, &c.buildings).ok());
+        sim::City village;
+        village.owner = 2;
+        village.island = 1;
+        c.world.add_city(village);
+
+        const std::uint32_t id = c.add(20, 30);  // inside the rectangle, its land out of sight
+        const std::uint32_t computers = c.add(20, 33, 1);
+        const auto look = [&] {
+            c.run(1'000);
+            c.fleet->discover_seen();
+            c.run(50);
+        };
+        look();
+        CHECK(c.world.ship(id)->near_island == 1);
+        CHECK(c.world.islands()[1].discovered_by(0) == !by_sight);
+        CHECK(c.count(sim::ShipEvent::Kind::NativesFound) == (by_sight ? 1U : 2U));  // the computer's ship in any case
+        CHECK((c.fleet->explore_state(*c.world.ship(id), 0) == sim::ExploreState::Possible) == !by_sight);
+        CHECK(c.fleet->explore_state(*c.world.ship(computers), 1) == sim::ExploreState::Possible);
+        if (by_sight) {
+            CHECK(!c.fleet->explore(sim::ExploreOrder{0, id}));
+        }
+
+        c.world.ship(id)->place(12, 42);  // 9 tiles from the land's corner at (4, 45)
+        look();
+        CHECK(c.world.islands()[1].discovered_by(0));
+        CHECK(c.count(sim::ShipEvent::Kind::NativesFound) == 2);
+        CHECK(c.fleet->explore_state(*c.world.ship(id), 0) == sim::ExploreState::Possible);
+    }
+}
+
 TEST_CASE("explore: an island with many deposits is explored in one go") {
     Coast c;
     auto& deposits = c.world.island(0).header.deposits;

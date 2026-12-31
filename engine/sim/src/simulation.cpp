@@ -44,7 +44,7 @@ Simulation::Simulation(World& world, const assets::BuildingTable& buildings, con
                        Rules rules, Parts)
     : m_world(&world),
       m_buildings(&buildings),
-      m_rules(rules),
+      m_rules(world.saved_rules().value_or(rules)),  // a saved game keeps the settings it was started with
       m_figures(&figures),
       m_logistics(world, buildings, figures, &m_rules),
       m_fleet(world, buildings, figures, m_rules),
@@ -60,9 +60,6 @@ Simulation::Simulation(World& world, const assets::BuildingTable& buildings, con
     // The cities consume at whole multiples of 10 s of game time (game08 -> game09, the video of
     // game04); the extra tick the original runs right after loading is not taken over (S-091).
     m_city_ms = static_cast<std::uint32_t>(m_time_ms % kCityTickMs);
-    if (world.saved_rules()) {
-        m_rules = *world.saved_rules();  // the settings the game was started with
-    }
     world.set_original_bugs(m_rules.bugs);
     world.set_fertile_fields(m_rules.fertile_fields);
     world.set_more_kontors(m_rules.more_kontors);
@@ -94,6 +91,7 @@ Simulation::Simulation(World& world, const assets::BuildingTable& buildings, con
     // What the human players see from the start, unless a game saved by Open1602 brings its own.
     m_vision.expect(m_rules.map_visibility, m_rules.reveal_resources);
     const auto start_vision = [&] {
+        m_fleet.discover_seen();
         m_vision.reset(world, m_rules.map_visibility, m_rules.reveal_resources, m_figures, m_buildings);
     };
     if (const std::vector<std::uint8_t> state = world.take_simulation_state(); !state.empty()) {
@@ -1191,6 +1189,7 @@ void Simulation::trim_events() {
 
 void Simulation::vision_step() {
     if (m_vision.active() && m_time_ms % Vision::kPeriodMs == 0) {
+        m_fleet.discover_seen();
         m_world->share_discoveries();
         m_vision.update(*m_world, m_figures, m_buildings);
     }

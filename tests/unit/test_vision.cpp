@@ -565,6 +565,30 @@ TEST_CASE("vision: a saved game continues with what was explored, the same on ev
     CHECK(continued.state_hash() == simulation.state_hash());
 }
 
+TEST_CASE("vision: in a running game an island is discovered when its land comes into sight, not by its rectangle") {
+    Sea s;
+    const assets::FigureTable figures = make_figures();
+    sim::Rules rules = sim::Rules::open1602();
+    rules.map_visibility = sim::MapVisibility::Explored;
+    s.world.set_saved_rules(rules);  // a scenario's own setting counts from the start
+    sim::Balance balance = s.world.balance();
+    balance.vision_ship = 3;
+    s.world.set_balance(balance);
+    s.ship().place(58, 25);  // within 5 tiles of the rectangle, 4 from the land at (62, 25)
+    sim::Simulation simulation(s.world, s.buildings, figures, sim::Rules::open1602());
+    const auto half_second = [&] {
+        for (int t = 0; t < 10; ++t) {
+            simulation.tick();
+        }
+    };
+    half_second();
+    CHECK(!s.world.islands()[0].discovered_by(0));
+    s.ship().place(59, 25);
+    half_second();
+    CHECK(s.world.islands()[0].discovered_by(0));
+    CHECK(!simulation.vision().knows(0, 0));
+}
+
 TEST_CASE("vision: a building is seen whole or not at all, never cut at the edge of sight") {
     Sea s;
     // A 2 x 2 building on the island's corner, world tiles (60..61, 20..21).

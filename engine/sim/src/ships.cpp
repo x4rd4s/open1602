@@ -16,6 +16,7 @@
 #include "o1602/sim/logistics.hpp"
 #include "o1602/sim/pathfinding.hpp"
 #include "o1602/sim/state_io.hpp"
+#include "o1602/sim/vision.hpp"
 
 namespace o1602::sim {
 
@@ -1490,6 +1491,48 @@ void Fleet::update_island(Ship& ship) {
     if (owner == nullptr || (owner->role != PlayerRole::Human && owner->role != PlayerRole::Computer)) {
         return;
     }
+    if (!discovers_by_sight(ship.owner)) {
+        discover_island(ship, found);
+    }
+}
+
+bool Fleet::discovers_by_sight(PlayerId player) const {
+    const Player* p = m_world->player(player);
+    return p != nullptr && p->role == PlayerRole::Human &&
+           (m_rules->map_visibility == MapVisibility::Explored || m_rules->map_visibility == MapVisibility::Fog);
+}
+
+void Fleet::discover_seen() {
+    for (const Ship& ship : m_world->ships()) {
+        if (ship.sinking || ship.cart() || !discovers_by_sight(ship.owner)) {
+            continue;
+        }
+        const auto range = static_cast<std::int32_t>(ship_vision(m_world->balance(), ship, m_figures));
+        const auto sx = static_cast<std::int32_t>(ship.x);
+        const auto sy = static_cast<std::int32_t>(ship.y);
+        const std::int32_t x1 = std::min(sx + range, static_cast<std::int32_t>(m_world->width()) - 1);
+        const std::int32_t y1 = std::min(sy + range, static_cast<std::int32_t>(m_world->height()) - 1);
+        for (std::int32_t y = std::max(sy - range, 0); y <= y1; ++y) {
+            for (std::int32_t x = std::max(sx - range, 0); x <= x1; ++x) {
+                const World::Cell cell = m_world->cell(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
+                if (cell.island == World::kSea || (x - sx) * (x - sx) + (y - sy) * (y - sy) > range * range) {
+                    continue;
+                }
+                const WorldIsland& isl = m_world->islands()[cell.island];
+                if (isl.discovered_by(ship.owner)) {
+                    continue;
+                }
+                const MapCell& c = isl.map.top(cell.local_x, cell.local_y);
+                const assets::BuildingType* b = c.empty() ? nullptr : m_buildings->by_sprite(c.sprite);
+                if (b != nullptr && (b->kind < assets::kind::kSea || b->kind >= assets::kind::kBeach)) {
+                    discover_island(ship, cell.island);
+                }
+            }
+        }
+    }
+}
+
+void Fleet::discover_island(const Ship& ship, std::uint16_t found) {
     WorldIsland& isl = m_world->island(found);
     if (isl.discovered_by(ship.owner)) {
         return;

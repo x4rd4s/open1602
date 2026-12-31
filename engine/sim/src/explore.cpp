@@ -89,6 +89,9 @@ ExploreState Fleet::explore_state(const Ship& ship, PlayerId player) const {
     if (!island) {
         return ExploreState::NoIsland;
     }
+    if (discovers_by_sight(ship.owner) && !m_world->islands()[*island].discovered_by(ship.owner)) {
+        return ExploreState::NoIsland;  // none the player knows of
+    }
     // Done when the crops are known and no ore or gold deposit is unknown. Unlike the
     // original, a shipyard in reach or a pirate Kontor does not hide the button (U-013).
     const WorldIsland& isl = m_world->islands()[*island];
