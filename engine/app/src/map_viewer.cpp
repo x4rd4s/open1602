@@ -601,6 +601,11 @@ int MapViewer::run_frames() {
         const std::uint64_t now = annokit::platform::ticks_ms();
         const auto delta = static_cast<std::uint32_t>(std::min<std::uint64_t>(now - last, 1000));
         last = now;
+        if (m_controller != m_gamepad.controller()) {
+            m_controller = !m_controller;
+            refresh_display();  // its row for the controller
+        }
+        m_input->set_pad_mouse(m_app_settings.display.pad_mouse);
         m_gamepad.frame(delta, *m_input, m_window->sdl_window());
         m_touch.frame(*m_input, m_window->sdl_window());
         ui::set_steppers(m_touch.used() && !m_editor);
@@ -641,6 +646,7 @@ int MapViewer::run_frames() {
             }
         } else {
             m_input->sync_text_input();
+            update_online();
             if (m_hud && m_hud->menu_active()) {
                 apply_menu();  // no game runs behind the menu, but for a multiplayer game
                 if (m_running && !m_hud->menu_active()) {
@@ -934,7 +940,6 @@ void MapViewer::update(std::uint32_t delta_ms) {
         // A multiplayer game runs the frames the host has closed (ADR 0011).
         m_session->update(delta_ms, before_tick);
         update_lan_beacon();
-        update_online();
         m_tick_fraction = m_session->tick_fraction();
         announce_take_overs();
         apply_session_events();  // may end the session
@@ -1416,6 +1421,7 @@ void MapViewer::present() {
         finish_screenshot(wait);
     }
     finish_screenshot(false);
+    draw_cursor();
     m_between_steps = true;
     m_window->present();
     m_between_steps = false;

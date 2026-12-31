@@ -362,6 +362,16 @@ func (s *Server) webData(w http.ResponseWriter, r *http.Request, v view, a store
 		s.sorry(w, r, v, err)
 		return
 	}
+	list, err := s.store.Friends(a.ID)
+	if err != nil {
+		s.sorry(w, r, v, err)
+		return
+	}
+	type friend struct{ Name, State string }
+	friends := make([]friend, len(list))
+	for i, f := range list {
+		friends[i] = friend{f.Name, f.State}
+	}
 	type report struct{ Created, About, Reason string }
 	written := []report{}
 	for _, r := range reports {
@@ -369,5 +379,5 @@ func (s *Server) webData(w http.ResponseWriter, r *http.Request, v view, a store
 	}
 	w.Header().Set("Content-Disposition", `attachment; filename="open1602-account.json"`)
 	answer(w, map[string]any{"name": a.Name, "mail": a.Mail, "created": a.Created.UTC(), "muted_until": a.MutedUntil.UTC(),
-		"reports_written": written})
+		"friends": friends, "reports_written": written})
 }

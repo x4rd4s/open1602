@@ -87,6 +87,7 @@ constexpr std::pair<KeyAction, std::string_view> kNames[] = {
     {KeyAction::ShowUnitArms, "show_unit_arms"},
     {KeyAction::ReloadPackages, "reload_packages"},
     {KeyAction::Fullscreen, "fullscreen"},
+    {KeyAction::PadMouse, "pad_mouse"},
     {KeyAction::Quit, "quit"},
     {KeyAction::EditorUndo, "editor_undo"},
     {KeyAction::EditorRedo, "editor_redo"},

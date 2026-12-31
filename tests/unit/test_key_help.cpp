@@ -2,6 +2,7 @@
 // The key overview (F1) in pages, as the History Edition shows its shortcuts
 // (engine/app/menus/src/key_help.hpp).
 
+#include <algorithm>
 #include <cstdint>
 #include <initializer_list>
 #include <string>
@@ -115,8 +116,15 @@ TEST_CASE("key help: the clicks with Shift in windows join the units, also witho
     CHECK(original[3].sections[0].lines[5].keys == "Shift+click");
     CHECK(original.back().sections[0].lines[3].text ==
           "With units selected: attack, board or go there fighting on the way; otherwise back");
-    REQUIRE(none[2].sections.size() == 1);  // the paved road dragged with Shift
+    const auto mouse = app::key_help_pages({}, label, app::default_pad_bindings(), app::PadStyle::Xbox, false, true);
+    CHECK(mouse.back().sections[0].lines[0].text == "Move the mouse pointer");  // the controller as a mouse
+    CHECK(mouse.back().sections[0].lines[3].text == "Right mouse button");
+    const auto turns = [](const app::KeyHelpLine& l) { return l.text == "Goods balance: previous / next island"; };
+    CHECK(std::ranges::any_of(mouse.back().sections[0].lines, turns));  // nothing of the side panel's own pages
+    REQUIRE(none[2].sections.size() == 1);                              // the paved road dragged with Shift
+    REQUIRE(none[2].sections[0].lines.size() == 2);                     // and the walls
     CHECK(none[2].sections[0].lines[0].keys == "Shift+drag");
+    CHECK(none[2].sections[0].lines[1].keys == "Shift+drag");
     CHECK(none[3].sections[0].heading == "Ships and units selected");
     REQUIRE(none[1].sections.size() == 1);  // a workshop's stop button with Shift
     CHECK(none[1].sections[0].lines[0].keys == "Shift+click");

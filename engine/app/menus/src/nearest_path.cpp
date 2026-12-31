@@ -32,20 +32,9 @@ sim::TilePos nearest_reached(const sim::IslandMap& map, const assets::BuildingTa
         const sim::MapCell& c = map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
         return c.city == city && sim::drag_passable(line, b->kind, c.sprite == b->gfx + (b->size_x * b->size_y) / 2);
     };
-    const auto water = [&](std::int32_t x, std::int32_t y) {
-        const assets::BuildingType* b = building(x, y);
-        return b != nullptr && (b->kind == sim::kind::kRiver || b->kind == sim::kind::kRiverCorner ||
-                                b->kind == sim::kind::kRiverMouth || b->kind == sim::kind::kBridge);
-    };
     // A road crosses a river only straight.
     const auto along_river = [&](std::int32_t x, std::int32_t y, bool step_x) {
-        const assets::BuildingType* b = building(x, y);
-        if (line != sim::DragLine::Road || b == nullptr || b->kind != sim::kind::kRiver) {
-            return false;
-        }
-        const bool flows_x = water(x - 1, y) || water(x + 1, y);
-        const bool flows_y = water(x, y - 1) || water(x, y + 1);
-        return step_x ? flows_x && !flows_y : flows_y && !flows_x;
+        return line == sim::DragLine::Road && sim::river_along(map, buildings, x, y, step_x);
     };
 
     const auto w = static_cast<std::int32_t>(map.width());

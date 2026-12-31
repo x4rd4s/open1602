@@ -19,6 +19,7 @@ using namespace std::chrono_literals;
 namespace update = annokit::update;
 using o1602::app::OnlineGame;
 using o1602::app::OnlineService;
+using Place = o1602::app::OnlineFriend::Place;
 using State = OnlineService::State;
 
 namespace {
@@ -154,7 +155,7 @@ TEST_CASE("online: signing in, the lobby's news and signing out") {
     CHECK(s.state == State::SignedOut);
     CHECK(!service.update(s));  // nothing new
 
-    service.watch(true);
+    service.go(Place::Lobby);
     service.sign_in("Merle", "a long \"password\"");
     REQUIRE(until(service, s, [](const auto& now) { return !now.games.empty(); }));
     CHECK(s.state == State::SignedIn);
@@ -173,7 +174,7 @@ TEST_CASE("online: signing in, the lobby's news and signing out") {
     fake->add_news(R"({"rev":3,"chat":8,"lines":[{"id":8,"time":2,"name":"Merle","text":"Hallo"}]})");
     REQUIRE(until(service, s, [](const auto& now) { return now.lines.size() == 2; }));
     CHECK(s.games.size() == 1);
-    CHECK(wait_for([&] { return fake->count("GET lobby?rev=3&chat=8") == 1; }));
+    CHECK(wait_for([&] { return fake->count("GET lobby?rev=3&chat=8&note=0&friends=&at=lobby") == 1; }));
 
     service.sign_out();
     CHECK(service.token().empty());
@@ -223,7 +224,7 @@ TEST_CASE("online: the sign-in of last time holds until the service says otherwi
     fake->answer("GET lobby", 0);
     OnlineService service(config(fake, "old"));
     OnlineService::Status s;
-    service.watch(true);
+    service.go(Place::Lobby);
     // Not reached: kept, and tried again.
     REQUIRE(until(service, s, [](const auto& now) { return now.state == State::Lost; }));
     REQUIRE(wait_for([&] { return fake->count("GET lobby") >= 2; }));
@@ -306,7 +307,7 @@ TEST_CASE("online: hostile news do no harm") {
     fake->add_news("not json");
     OnlineService service(config(fake, "secret"));
     OnlineService::Status s;
-    service.watch(true);
+    service.go(Place::Lobby);
     REQUIRE(until(service, s, [](const auto& now) { return !now.games.empty(); }));
     CHECK(s.games.size() == 500);
     CHECK(s.people == std::vector<std::string>({"", "", "ab"}));
@@ -352,4 +353,63 @@ TEST_CASE("online: chat, reports and a forgotten password") {
     CHECK(fake->count(R"(POST chat {"text":"Moin"})") == 1);
     CHECK(fake->count(R"(POST reports {"line":12,"reason":"rude"})") == 1);
     CHECK(fake->count(R"(POST reports {"host":"Ben","reason":"title"})") == 1);
+}
+
+TEST_CASE("online: friends, their games, messages and invitations") {
+    using o1602::app::OnlineFriend;
+    const auto fake = std::make_shared<Fake>();
+    fake->answer("GET me", 200, R"({"name":"Merle"})");
+    // In a game: no lobby, but the friends, and what they wrote before the player came.
+    fake->add_news(R"({"rev":0,"chat":0,"note":5,"friends_rev":"ab12","lines":[],
+        "friends":[{"name":"Ben","state":"friend","at":"lobby","game":{"host":"Ben","code":"AAAA1111","title":"Insel",
+        "players":1,"slots":4}},{"name":"Zoe","state":"asked","at":""},{"name":"X","state":"something new"}],
+        "notes":[{"id":5,"time":1,"from":"Ben","to":"Merle","text":"Moin"}]})");
+    OnlineService service(config(fake, "secret"));
+    service.go(Place::Game);
+    OnlineService::Status s;
+    REQUIRE(until(service, s, [](const auto& now) { return !now.friends.empty(); }));
+    REQUIRE(s.friends.size() == 2);
+    CHECK(s.friends[0].at == Place::Lobby);
+    REQUIRE(s.friends[0].game.has_value());
+    CHECK(s.friends[0].game->code == "AAAA1111");
+    CHECK(s.friends[1].state == OnlineFriend::State::Asked);
+    CHECK(o1602::app::online_hints({}, s).empty());  // an old message is no news
+    CHECK(wait_for([&] { return fake->count("GET lobby?rev=0&chat=0&note=5&friends=ab12&at=game") == 1; }));
+
+    OnlineService::Status before = s;
+    fake->add_news(R"({"note":8,"friends_rev":"../x","friends":[{"name":"Zoe","state":"asks"}],"notes":[
+        {"id":6,"from":"Merle","to":"Ben","text":"Na?"},{"id":7,"from":"Ben","to":"Merle","text":"Komm"},
+        {"id":8,"from":"Ben","to":"Merle","code":"AAAA1111","build":"0123456789abcdef"}]})");
+    REQUIRE(until(service, s, [](const auto& now) { return now.notes.size() == 4; }));
+    const auto hints = o1602::app::online_hints(before, s);
+    REQUIRE(hints.size() == 3);
+    CHECK(hints[0].key == "online.hint_asks");
+    CHECK(hints[1].key == "online.hint_note");
+    CHECK(hints[1].values == (std::vector<std::string>{"Ben", "Komm"}));
+    CHECK(hints[2].key == "online.hint_invite");
+    CHECK(wait_for([&] { return fake->count("GET lobby?rev=0&chat=0&note=8&friends=&at=game") == 1; }));
+
+    // Who is blocked is not read in the lobby.
+    service.go(Place::Lobby);
+    REQUIRE(wait_for([&] { return fake->count("GET lobby?rev=0&chat=0&note=8&friends=&at=lobby") == 1; }));
+    fake->add_news(R"({"rev":1,"chat":2,"note":8,"friends":[{"name":"Ben","state":"blocked"}],"lines":[
+        {"id":1,"name":"Ben","text":"rude"},{"id":2,"name":"Zoe","text":"Hallo"}]})");
+    REQUIRE(until(service, s, [](const auto& now) { return !now.lines.empty(); }));
+    REQUIRE(s.lines.size() == 1);
+    CHECK(s.lines[0].name == "Zoe");
+
+    service.add_friend("Zoe");
+    service.remove_friend("Zoe");
+    service.block("Zoe");
+    service.send_note("Zoe", "Hallo");
+    service.report_note(7, "rude");
+    fake->answer("POST notes", 409, R"({"error":"friend_offline"})");
+    REQUIRE(wait_for([&] { return fake->count(R"(POST reports {"note":7,"reason":"rude"})") == 1; }));
+    CHECK(fake->count(R"(POST friends {"name":"Zoe","action":"add"})") == 1);
+    CHECK(fake->count(R"(POST friends {"name":"Zoe","action":"remove"})") == 1);
+    CHECK(fake->count(R"(POST friends {"name":"Zoe","action":"block"})") == 1);
+    CHECK(fake->count(R"(POST notes {"to":"Zoe","text":"Hallo"})") == 1);
+    service.invite("Zoe", "ABCD1234");
+    REQUIRE(until(service, s, [](const auto& now) { return now.notice.key == "online.error.friend_offline"; }));
+    CHECK(fake->count(R"(POST notes {"to":"Zoe","code":"ABCD1234","build":")" + o1602::app::online_build()) == 1);
 }

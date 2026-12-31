@@ -173,6 +173,11 @@ public:
     /// window of the keys waits for it.
     void capture(bool on) noexcept { m_capture = on; }
 
+    /// The controller as a mouse (DisplaySettings::pad_mouse): the left stick moves the pointer in windows
+    /// too, and the quick build menu opens as by its key instead of taking the stick. The D-pad still
+    /// steps between the buttons of a window.
+    void set_mouse(bool on) noexcept { m_mouse = on; }
+
     /// A button went down or up at `now_ms` while the game is in `context`. A button's release
     /// lets go of what its press held (a mouse button, Shift), whatever the context is by then. In
     /// a window and in a pop-up (`place`) the D-pad moves between the buttons; in a window RB and LB
@@ -217,6 +222,7 @@ private:
     std::uint8_t m_clicks = 0;
     std::int32_t m_shift_held = 0;  ///< buttons holding Shift
     bool m_capture = false;
+    bool m_mouse = false;             ///< set_mouse
     bool m_shift_tap = false;         ///< Shift pressed, nothing else since: its release may be a tap
     std::uint64_t m_shift_since = 0;  ///< when Shift was pressed
     /// The step of the left stick in a window in this frame, if it is due.

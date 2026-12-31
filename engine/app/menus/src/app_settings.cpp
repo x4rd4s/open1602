@@ -432,6 +432,21 @@ void find_last_game(SaveSlots& slots, const std::filesystem::path& folder) {
     }
 }
 
+namespace {
+bool slot_taken(const SaveSlots& slots, const std::filesystem::path& folder, std::size_t slot) {
+    std::error_code ec;
+    return (slot < slots.size() && !slots.names[slot].empty()) || std::filesystem::exists(slot_file(folder, slot), ec);
+}
+}  // namespace
+
+std::size_t free_slot(const SaveSlots& slots, const std::filesystem::path& folder) {
+    std::size_t slot = kLastGameSlot + 1;
+    while (slot < SaveSlots::kMaxCount && slot_taken(slots, folder, slot)) {
+        ++slot;
+    }
+    return slot;
+}
+
 ImportedSaves import_saves(SaveSlots& slots, const std::filesystem::path& folder, const std::filesystem::path& from) {
     namespace fs = std::filesystem;
     ImportedSaves out;
@@ -448,9 +463,6 @@ ImportedSaves import_saves(SaveSlots& slots, const std::filesystem::path& folder
         }
     }
     std::ranges::sort(files);
-    const auto taken = [&](std::size_t slot) {
-        return (slot < slots.size() && !slots.names[slot].empty()) || fs::exists(slot_file(folder, slot), ec);
-    };
     const auto same = [&](const annokit::core::Bytes& bytes) {
         for (std::size_t i = 0; i < slots.size(); ++i) {
             const fs::path file = slot_file(folder, i);
@@ -483,9 +495,8 @@ ImportedSaves import_saves(SaveSlots& slots, const std::filesystem::path& folder
             }
         }
         std::size_t slot = kLastGameSlot;
-        if (!last || taken(slot)) {
-            for (slot = kLastGameSlot + 1; slot < SaveSlots::kMaxCount && taken(slot); ++slot) {
-            }
+        if (!last || slot_taken(slots, folder, slot)) {
+            slot = free_slot(slots, folder);
         }
         if (slot == kLastGameSlot) {
             name = kLastGameName;

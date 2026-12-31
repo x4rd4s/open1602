@@ -89,6 +89,7 @@ information fit in and the controls follow today's real-time strategy games (202
 | Shift+R | rotate building the other way (History Edition) |
 | hold Shift | keep building after placing |
 | Shift + drag with the paved road | pave every dirt road of the own cities in the rectangle, wooden bridges become stone ones once unlocked; everything else stays as it is (Open1602). Also as the second of two clicks |
+| Shift + drag with a wall or palisade | build it on every beach tile by the sea of the own cities in the rectangle; lake shores only if the rectangle keeps off the coast. Everything else stays as it is (Open1602). Also as the second of two clicks |
 | C | pipette: the building under the mouse as the building order (a grown house as the first house); also outside the build menu, which it opens (Open1602), unless units are selected |
 | Delete | demolish tool |
 | Ctrl+C | copy tool (Open1602): drag over a piece of the own city, or click a building, and it hangs at the mouse to be built again elsewhere; R turns it |
@@ -314,6 +315,7 @@ their own (`app::GamepadMapper` in `gamepad.hpp`, SDL's side in `gamepad_input.h
 | D-pad up / down / left / right | goods balance / military mode / ship list / city list; while building the pointer to the next tile up right / down left / up left / down right, again and again while held |
 | LB+D-pad; the D-pad alone in a menu or a window that takes the input | the pointer to the next button that way |
 | Start | the window "Einstellungen" with save, load and quit, and back |
+| LB+Start | the controller as a mouse, and back (see below) |
 | Back / LB+Back | pause / the key overview (F1) |
 | Left stick press / right stick press | jump to the last message / centre on the selection |
 
@@ -375,6 +377,17 @@ controller in hand prints them (`app::PadStyle`, from SDL's gamepad type): Xbox 
 PlayStation (Cross, R1, L2, Options), Nintendo (L, ZR, Plus) and the Steam Deck (L1, R2, View,
 Menu; Steam sets `SteamDeck=1`). Names, not pictures: the original's fonts have no symbols for
 them, and pictures of our own would need artwork for every style.
+
+**The controller as a mouse** (issue #898). „Einstellungen“, tab „Steuerung“, row „Controller“
+(`display.pad_mouse` in settings.cfg, off by default), LB+Start or Ctrl+F11 switch between the controls
+above and plain mouse use, at any time. As a mouse the left stick moves the pointer everywhere, in
+windows too, and A and X are the left and the right button with their exact meaning for a mouse: no
+yellow frames, no corners around what A would pick, no larger reach, no pages of the side panel of its
+own, no extra orders of A and X. The quick build menu opens as by its key; the pointer aims, A picks.
+The right stick, the triggers and all other buttons stay, and the D-pad still steps between a window's
+buttons. Whoever wants a trigger as a mouse button gives it to the click in the window „Tastenbelegung“.
+Android has no pointer that SDL could move, so the game draws the cursor itself there while the
+controller moves it (`MapViewer::draw_cursor`), with either controls.
 
 **Buttons of the player's own.** The window "Tastenbelegung" has a button "Controller" that shows
 the buttons in place of the keys, page by page, the two clicks first. A click on an action's buttons

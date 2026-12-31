@@ -37,6 +37,7 @@ TEST_CASE("display settings: written to settings.cfg and read back") {
     s.display.unpaid_blueprints = true;
     s.display.click_roads = false;
     s.display.original_mouse = true;
+    s.display.pad_mouse = true;
     s.display.quick_build = false;
     s.display.classic_graphics = true;
     s.display.day_night = true;
@@ -70,6 +71,7 @@ TEST_CASE("display settings: written to settings.cfg and read back") {
     CHECK(!none.display.click_roads.has_value());                // automatic: on with a controller
     CHECK(!app::click_roads_on(none.display, false));            // a drag, as in the original
     CHECK(app::click_roads_on(none.display, true));
+    CHECK(!none.display.pad_mouse);
     CHECK(!none.display.original_mouse);    // Open1602: the right button gives the orders
     CHECK(none.display.quick_build);        // Open1602: the right button held opens the quick build menu
     CHECK(!none.display.classic_graphics);  // Open1602's look
@@ -247,6 +249,10 @@ TEST_CASE("display menu: each row chooses its next value") {
     CHECK(app::DisplayMenu::choose_next(model, Item::UnitOrders));
     CHECK(model.settings.original_mouse);
     CHECK(app::DisplayMenu::value_text(model, Item::UnitOrders) == "left click (classic)");
+    CHECK(app::DisplayMenu::value_text(model, Item::PadMouse) == "its own controls");
+    CHECK(app::DisplayMenu::choose_next(model, Item::PadMouse));
+    CHECK(model.settings.pad_mouse);
+    CHECK(app::DisplayMenu::value_text(model, Item::PadMouse) == "as a mouse");
     CHECK(app::DisplayMenu::value_text(model, Item::QuickBuild) == "on");
     CHECK(app::DisplayMenu::choose_next(model, Item::QuickBuild));
     CHECK(!model.settings.quick_build);

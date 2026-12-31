@@ -9,11 +9,13 @@ Written before the code; every pull request that adds a way in updates it.
 | Passwords, mail addresses | database file |
 | Session tokens | the player's computer; the database holds only their hashes |
 | Names (who said what, who hosts) | database, lobby in memory |
+| Who is whose friend, who blocked whom | database |
+| When someone is there and in a game | memory only |
 | The service itself being there | the server |
 | The players' computers | they read what the service sends |
 
-Not stored: IP addresses (only in memory, for limits), chat (only in memory, except lines a player
-reported), games themselves. The relay is a separate program under a separate user and knows no accounts.
+Not stored: IP addresses (only in memory, for limits), chat and messages between friends (only in memory,
+except lines a player reported), games themselves. The relay is a separate program under a separate user and knows no accounts.
 
 ## Trust boundaries
 
@@ -40,7 +42,11 @@ reported), games themselves. The relay is a separate program under a separate us
 | Spam and abuse in chat | sign-in needed, limits per account, length limit, no control characters, reports, mutes, bans |
 | Evading a ban with a new account | the hash of a banned address is kept for as long as the ban |
 | Fake games in the list | sign-in needed, one game per account, disappears 90 s after its host's last sign of life; the code only leads into a relay room, where the game checks everything itself |
-| Harmful mods for strangers | games with mods are not listed; they are for people with an invite code |
+| Harmful mods for strangers | games with mods are not listed; they are for the host's friends and people with an invite code |
+| Watching someone who does not want it | only friends see when a player is there, and what is hosted for friends; a friendship needs the consent of both and ends for both at once |
+| Finding out about a refusal | declined, blocked and waiting requests look the same to who asked |
+| Harassment through requests, messages, invitations | messages and invitations between friends only; limits per account; blocking keeps requests away; messages can be reported |
+| Invitation to a harmful place | it holds a relay code and nothing else, checked by the service and the game; the player joins with a click, never by itself |
 | Slow or huge requests | limits for header, body, time and open connections per account |
 | A forged client address in `X-Forwarded-For` | read only from the configured proxy, and only its last entry |
 | Known holes in dependencies | `govulncheck` in CI; two direct dependencies |
@@ -49,6 +55,8 @@ reported), games themselves. The relay is a separate program under a separate us
 ## Accepted for now
 
 - The operator can read the public lobby chat. The privacy notice says so.
+- Messages between friends are not end-to-end encrypted: whoever runs the server could read them in passing.
+  They are never written down unless their receiver reports them. The privacy notice says so.
 - A changed game program can lie about the game it lists. It can annoy, not break in.
 - No second factor for players yet. Operators need none, as they act over SSH.
 - A denial of service beyond the limits is left to the provider's protection. Local network and single

@@ -36,6 +36,11 @@ constexpr std::uint32_t kDirtRoad = 20411;
 constexpr std::uint32_t kWoodBridge = 21601;
 constexpr std::uint32_t kStoneBridge = 21603;
 constexpr std::uint32_t kRiver = 20105;
+constexpr std::uint32_t kBeach = 21012;
+constexpr std::uint32_t kBeachCorner = 21040;
+constexpr std::uint32_t kBeachRuin = 21090;
+constexpr std::uint32_t kBeachWall = 22541;
+constexpr std::uint32_t kSea = 21201;
 
 assets::BuildingTable make_buildings() {
     const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
@@ -102,6 +107,12 @@ assets::BuildingTable make_buildings() {
         "  Objekt: HAUS_PRODTYP\n    Bauinfra: 3\n  EndObj\n"
         "  Objekt: HAUS_BAUKOST\n    Ziegel: 1\n    Money: 5\n  EndObj\n"
         "  @Nummer: 22\n  Id: 20105\n  Kind: 16\n  Gfx: 93\n  Size: 1, 1\n"
+        // The coast: beach, its corner and a ruin on it, a wall standing there, the sea.
+        "  @Nummer: 23\n  Id: 21012\n  Kind: 23\n  Gfx: 94\n  Size: 1, 1\n"
+        "  @Nummer: 24\n  Id: 21040\n  Kind: 25\n  Gfx: 95\n  Size: 1, 1\n"
+        "  @Nummer: 25\n  Id: 21090\n  Kind: 29\n  Gfx: 96\n  Size: 1, 1\n"
+        "  @Nummer: 26\n  Id: 22541\n  Kind: 5\n  Gfx: 97\n  Size: 1, 1\n"
+        "  @Nummer: 27\n  Id: 21201\n  Kind: 19\n  Gfx: 98\n  Size: 1, 1\n"
         "EndObj\n",
         types);
     auto table = assets::BuildingTable::from_cod(doc);
@@ -431,6 +442,74 @@ TEST_CASE("build tool: a road with two clicks keeps its start after the first") 
     tool.release();
 }
 
+TEST_CASE("build tool: a road laid on a river without a drag becomes a bridge across it") {
+    Map m;
+    auto& map = m.world.island(0).map;
+    for (std::int32_t i = 0; i < 20; ++i) {
+        REQUIRE(map.place(*m.buildings.by_id(kRiver), 5, i, 0, 0).ok());  // north to south
+    }
+    for (std::int32_t i = 10; i < 20; ++i) {
+        REQUIRE(map.place(*m.buildings.by_id(kRiver), i, 15, 0, 0).ok());  // west to east
+    }
+    const assets::BuildingType& dirt = *m.buildings.by_id(kDirtRoad);
+    const assets::BuildingType& paved = *m.buildings.by_id(kRoad);
+    const auto down = app::road_bridge(map, m.buildings, dirt, 5, 3);
+    REQUIRE(down.has_value());
+    CHECK((down->building == kWoodBridge && down->x == 5 && down->y == 3 && down->rotation % 2 == 1));
+    const auto across = app::road_bridge(map, m.buildings, paved, 14, 15);
+    REQUIRE(across.has_value());
+    CHECK((across->building == kStoneBridge && across->rotation % 2 == 0));
+    CHECK(sim::river_along(map, m.buildings, 5, 3, false));
+    CHECK(!sim::river_along(map, m.buildings, 5, 3, true));
+    CHECK(sim::river_along(map, m.buildings, 14, 15, true));
+    CHECK(!sim::river_along(map, m.buildings, 4, 3, false));  // land
+    // Not on land, not for a wall; the paved road replaces a wooden bridge, which keeps its rotation.
+    CHECK(!app::road_bridge(map, m.buildings, dirt, 4, 3));
+    CHECK(!app::road_bridge(map, m.buildings, *m.buildings.by_id(kStoneWall), 5, 3));
+    REQUIRE(map.place(*m.buildings.by_id(kWoodBridge), 5, 3, 3, 0).ok());
+    CHECK(!app::road_bridge(map, m.buildings, dirt, 5, 3));
+    const auto stone = app::road_bridge(map, m.buildings, paved, 5, 3);
+    REQUIRE(stone.has_value());
+    CHECK((stone->building == kStoneBridge && stone->rotation == 3));
+}
+
+TEST_CASE("build tool: a dragged road gets piers over the shore") {
+    // Columns: land to x 4, beach at 5, sea from 6 on.
+    Map m;
+    auto& map = m.world.island(0).map;
+    for (std::int32_t y = 0; y < 20; ++y) {
+        REQUIRE(map.place(*m.buildings.by_id(kBeach), 5, y, 0, 0).ok());
+        for (std::int32_t x = 6; x < 20; ++x) {
+            REQUIRE(map.place(*m.buildings.by_id(kSea), x, y, 0, 0).ok());
+        }
+    }
+    app::BuildTool tool(m.buildings);
+    tool.set_mode(app::BuildTool::Mode::Build);
+    const auto drag = [&](std::uint32_t building, app::BuildTool::Spot from, app::BuildTool::Spot to) {
+        REQUIRE(tool.select(building));
+        tool.press(from);
+        auto order = tool.build_order(m.world, 0, to);
+        tool.release();
+        REQUIRE(order.has_value());
+        return order->items;
+    };
+    for (const std::uint32_t road : {kDirtRoad, kRoad}) {
+        const auto items = drag(road, {0, 3, 3}, {0, 5, 3});
+        REQUIRE(items.size() == 3);
+        CHECK(items[0].building == road);
+        CHECK(items[1].building == road);
+        CHECK((items[2].building == kPier && items[2].x == 5 && items[2].rotation == 0));  // the sea lies east
+    }
+    // A pier that stands is not built again.
+    REQUIRE(map.place(*m.buildings.by_id(kPier), 5, 3, 0, 0).ok());
+    CHECK(drag(kDirtRoad, {0, 4, 3}, {0, 5, 3})[1].building == kDirtRoad);  // refused there
+    // A click stays a road, and a wall gets no pier.
+    CHECK(drag(kDirtRoad, {0, 5, 7}, {0, 5, 7})[0].building == kDirtRoad);
+    for (const sim::BuildItem& item : drag(kStoneWall, {0, 4, 7}, {0, 5, 7})) {
+        CHECK(item.building == kStoneWall);
+    }
+}
+
 TEST_CASE("build tool: a dragged road gets bridges over a river") {
     Map m;
     for (std::int32_t y = 0; y < 20; ++y) {
@@ -529,6 +608,77 @@ TEST_CASE("build tool: the paved road dragged with Shift paves only the own dirt
     CHECK(!drag({0, 12, 12}, {0, 15, 15}).has_value());
     CHECK(drag({0, 12, 12}, {0, 12, 12})->items.size() == 1);
     REQUIRE(tool.select(kDirtRoad));
+    CHECK(drag({0, 12, 12}, {0, 15, 12})->items.size() == 4);
+}
+
+TEST_CASE("build tool: a wall dragged with Shift goes on the own beach tiles in the rectangle only") {
+    Map m;
+    auto& map = m.world.island(0).map;
+    const auto put = [&](std::uint32_t id, std::int32_t x, std::int32_t y, sim::PlayerId owner) {
+        REQUIRE(map.place(*m.buildings.by_id(id), x, y, 0, 0, owner).ok());
+    };
+    put(kGround, 4, 3, 0);  // own land behind the beach
+    put(kBeach, 3, 3, 0);
+    put(kBeachCorner, 3, 4, 0);
+    put(kBeachRuin, 4, 4, 0);
+    put(kPier, 5, 4, 0);
+    put(kBeachWall, 6, 4, 0);
+    put(kBeach, 7, 4, 1);  // another player's
+    put(kBeach, 8, 4, sim::kNoPlayer);
+    for (std::int32_t x = 3; x < 9; ++x) {
+        put(kSea, x, 5, sim::kNoPlayer);
+    }
+    for (std::int32_t y = 0; y < 5; ++y) {  // the sea goes on to the island's edge
+        put(kSea, 2, y, sim::kNoPlayer);
+    }
+    put(kSea, 2, 5, sim::kNoPlayer);
+    put(kBeach, 0, 19, 0);  // outside the first drag
+    app::BuildTool tool(m.buildings);
+    tool.set_mode(app::BuildTool::Mode::Build);
+    REQUIRE(tool.select(kStoneWall));
+    tool.set_pave_area(true);
+    const auto drag = [&](app::BuildTool::Spot from, app::BuildTool::Spot to) {
+        tool.press(from);
+        auto order = tool.build_order(m.world, 0, to);
+        tool.release();
+        return order;
+    };
+    // From any corner the same.
+    for (const auto& order : {drag({0, 9, 6}, {0, 2, 2}), drag({0, 2, 2}, {0, 9, 6})}) {
+        REQUIRE(order.has_value());
+        REQUIRE(order->items.size() == 3);
+        CHECK((order->items[0].x == 3 && order->items[0].y == 3 && order->items[0].building == kStoneWall));
+        CHECK((order->items[1].x == 3 && order->items[1].y == 4 && order->items[1].building == kStoneWall));
+        CHECK((order->items[2].x == 4 && order->items[2].y == 4 && order->items[2].building == kStoneWall));
+    }
+    tool.press({0, 2, 2});
+    CHECK(tool.blueprint_order(m.world, 0, {0, 9, 6})->items.size() == 3);
+    tool.release();
+    // Corners off the island are clipped to it (the editor's drag may end in the sea).
+    CHECK(app::coast_walls(map, m.buildings, 0, *m.buildings.by_id(kStoneWall), {-5, 30}, {2, 18}).size() == 1);
+    // The shore of a lake is walled only by a rectangle that keeps off the coast, also with a river
+    // from the lake to the sea.
+    for (std::int32_t y = 9; y <= 11; ++y) {
+        for (std::int32_t x = 9; x <= 11; ++x) {
+            put(x == 10 && y == 10 ? kSea : kBeach, x, y, 0);
+        }
+    }
+    CHECK(drag({0, 8, 8}, {0, 12, 12})->items.size() == 8);
+    CHECK(drag({0, 2, 2}, {0, 12, 12})->items.size() == 3);
+    for (std::int32_t y = 6; y <= 9; ++y) {
+        put(kRiver, 10, y, 0);
+    }
+    CHECK(drag({0, 8, 8}, {0, 12, 12})->items.size() == 7);
+    CHECK(drag({0, 2, 2}, {0, 12, 12})->items.size() == 3);
+    // Nor by a second drag, once the coast in the rectangle is walled.
+    for (const auto& [x, y] : {std::pair{3, 3}, std::pair{3, 4}, std::pair{4, 4}}) {
+        put(kBeachWall, x, y, 0);
+    }
+    CHECK(!drag({0, 2, 2}, {0, 12, 12}).has_value());
+    // No beach: no order. A click, and a drag without Shift, as before.
+    CHECK(!drag({0, 12, 12}, {0, 15, 15}).has_value());
+    CHECK(drag({0, 12, 12}, {0, 12, 12})->items.size() == 1);
+    tool.set_pave_area(false);
     CHECK(drag({0, 12, 12}, {0, 15, 12})->items.size() == 4);
 }
 

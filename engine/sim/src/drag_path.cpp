@@ -36,11 +36,40 @@ bool drag_passable(DragLine line, std::int32_t kind, bool gate_centre) noexcept 
             return gate_centre;
         }
         return kind == sim::kind::kRoad || (kind >= sim::kind::kForest && kind <= sim::kind::kSquare) ||
-               kind == sim::kind::kRiver || kind == sim::kind::kBridge;
+               kind == sim::kind::kRiver || kind == sim::kind::kBridge || drag_on_shore(line, kind);
     }
     return (kind >= sim::kind::kGate && kind <= sim::kind::kTowerBeach) ||
            (kind >= sim::kind::kForest && kind <= sim::kind::kRuin) ||
            (kind >= sim::kind::kBeach && kind <= sim::kind::kBeachVariant) || kind == sim::kind::kBeachRuin;
+}
+
+bool drag_on_shore(DragLine line, std::int32_t kind) noexcept {
+    return line == DragLine::Road &&
+           (kind == sim::kind::kBeach || (kind >= sim::kind::kBeachOuter && kind <= sim::kind::kBeachVariant) ||
+            kind == sim::kind::kBeachRuin || kind == sim::kind::kPier);
+}
+
+bool river_along(const IslandMap& map, const assets::BuildingTable& buildings, std::int32_t x, std::int32_t y,
+                 bool step_x) {
+    const auto kind_at = [&](std::int32_t tx, std::int32_t ty) {
+        if (!map.contains(tx, ty)) {
+            return 0;
+        }
+        const MapCell& c = map.top(static_cast<std::uint32_t>(tx), static_cast<std::uint32_t>(ty));
+        const assets::BuildingType* b = c.empty() ? nullptr : buildings.by_sprite(c.sprite);
+        return b != nullptr ? b->kind : 0;
+    };
+    if (kind_at(x, y) != sim::kind::kRiver) {
+        return false;
+    }
+    const auto water = [&](std::int32_t tx, std::int32_t ty) {
+        const std::int32_t k = kind_at(tx, ty);
+        return k == sim::kind::kRiver || k == sim::kind::kRiverCorner || k == sim::kind::kRiverMouth ||
+               k == sim::kind::kBridge;
+    };
+    const bool flows_x = water(x - 1, y) || water(x + 1, y);
+    const bool flows_y = water(x, y - 1) || water(x, y + 1);
+    return step_x ? flows_x && !flows_y : flows_y && !flows_x;
 }
 
 std::vector<DragStep> drag_path(const World& world, const assets::BuildingTable& buildings, std::uint16_t island,
@@ -81,22 +110,8 @@ std::vector<DragStep> drag_path(const World& world, const assets::BuildingTable&
 
     // Open1602: a road goes over a river only straight across, where a bridge can stand (BuildTool
     // lays it); the original's path also runs along the river, where nothing gets built.
-    const auto water = [&](std::int32_t x, std::int32_t y) {
-        if (!map.contains(x, y) || cell_of(x, y).empty()) {
-            return false;
-        }
-        const assets::BuildingType* b = buildings.by_sprite(cell_of(x, y).sprite);
-        return b != nullptr && (b->kind == sim::kind::kRiver || b->kind == sim::kind::kRiverCorner ||
-                                b->kind == sim::kind::kRiverMouth || b->kind == sim::kind::kBridge);
-    };
     const auto along_river = [&](std::int32_t x, std::int32_t y, bool step_x) {
-        const assets::BuildingType* b = buildings.by_sprite(cell_of(x, y).sprite);
-        if (line != DragLine::Road || b == nullptr || b->kind != sim::kind::kRiver) {
-            return false;
-        }
-        const bool flows_x = water(x - 1, y) || water(x + 1, y);
-        const bool flows_y = water(x, y - 1) || water(x, y + 1);
-        return step_x ? flows_x && !flows_y : flows_y && !flows_x;
+        return line == DragLine::Road && river_along(map, buildings, x, y, step_x);
     };
 
     std::vector<Reach> field(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), Open);
@@ -109,26 +124,40 @@ std::vector<DragStep> drag_path(const World& world, const assets::BuildingTable&
         return r == Open;
     };
 
+    const auto on_shore = [&](std::int32_t x, std::int32_t y) {
+        const assets::BuildingType* b = buildings.by_sprite(cell_of(x, y).sprite);
+        return b != nullptr && drag_on_shore(line, b->kind);
+    };
+
     // Breadth first from the start (even if its own tile is blocked), round by round; a tile
     // keeps the step that reached it first.
+    // Open1602: a road's shore tiles wait, by the round that reaches them, until the land is
+    // searched; then the search goes on from them, so that the path takes as few as it can.
     reach_of(from.x, from.y) = Start;
-    std::vector<TilePos> layer{from};
-    std::vector<TilePos> next;
-    for (std::uint32_t round = 0; round < kMaxSteps && !layer.empty(); ++round) {
-        next.clear();
-        for (const TilePos p : layer) {
-            for (const Neighbour& n : kNeighbours) {
-                const std::int32_t x = p.x + n.dx;
-                const std::int32_t y = p.y + n.dy;
-                if (x < 0 || y < 0 || x >= w || y >= h || !open(x, y) || along_river(p.x, p.y, n.dx != 0) ||
-                    along_river(x, y, n.dx != 0)) {
-                    continue;
+    std::vector<std::vector<TilePos>> rounds(kMaxSteps + 1);
+    std::vector<std::vector<TilePos>> shore(kMaxSteps + 1);
+    rounds[0].push_back(from);
+    for (bool more = true; more && reach_of(to.x, to.y) == Open;) {
+        more = false;
+        for (std::uint32_t round = 0; round < kMaxSteps; ++round) {
+            for (const TilePos p : rounds[round]) {
+                for (const Neighbour& n : kNeighbours) {
+                    const std::int32_t x = p.x + n.dx;
+                    const std::int32_t y = p.y + n.dy;
+                    if (x < 0 || y < 0 || x >= w || y >= h || !open(x, y) || along_river(p.x, p.y, n.dx != 0) ||
+                        along_river(x, y, n.dx != 0)) {
+                        continue;
+                    }
+                    reach_of(x, y) = n.reach;
+                    const bool wait = on_shore(x, y);
+                    (wait ? shore : rounds)[round + 1].push_back({x, y});
+                    more = more || wait;
                 }
-                reach_of(x, y) = n.reach;
-                next.push_back({x, y});
             }
+            rounds[round].clear();
         }
-        layer.swap(next);
+        rounds[kMaxSteps].clear();
+        rounds.swap(shore);
     }
 
     // Back from the cursor to the start.

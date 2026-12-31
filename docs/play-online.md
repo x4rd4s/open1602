@@ -85,7 +85,7 @@ You set this up only once. After that, Tailscale just has to be switched on for 
 3. Click "Connect".
 4. Click "Ready" in the lobby.
 
-**Stopping and playing on later:** the host saves the game and leaves last. Next time, the host chooses "Create game" > "Savegame".
+**Stopping and playing on later:** the host saves the game and leaves last. Next time, the host chooses "Create game" > "Savegame". Savegames stay on your own computers, no server keeps them. Any other player can do the same with a savegame of their own (also with "lastgame", which Open1602 keeps for everyone). Everyone gets back the place they played before.
 
 ## If it does not work
 
@@ -115,7 +115,8 @@ If the group's server also runs the [online service](../online/README.md), games
 
 - **Account:** name, email and a password of at least 10 characters. Open the link in the email, then sign in. Open1602 remembers the sign-in, never the password. "My account" opens the website, where you change the password or delete the account.
 - **Join:** choose a game and click "Join"; a `*` marks games with a password.
-- **Host:** "Create game" in the online lobby, or tick "Over the internet" and "Show in the online lobby". Games with mods are not listed; send their invite code. If the host leaves, the game goes on but is no longer listed.
-- **Report:** click a chat line or a game, then "Report".
+- **Host:** "Create game" in the online lobby, or tick "Over the internet" and choose below it who sees the game: everyone, friends only, or nobody. Games with mods are shown to friends only; others need the invite code. If the host leaves, the game goes on but is no longer listed.
+- **Friends:** click a name in the lobby, or open the page "Friends", and send a request. Once the other player accepts, you both see when the other is online, join each other's games with a click, write messages, and invite each other with "Invite friends" while a game waits to start. Messages and invitations also show up during a running game. Nobody is told that you declined or blocked them. Friends see you from the first time you open the online lobby or a game over the internet until you sign out or quit.
+- **Report:** click a chat line, a friend's message or a game, then "Report".
 
 Games by invite code, by address and on the local network need no account.

@@ -64,6 +64,8 @@
  "error.not_found": "This link is no longer valid. Ask for a new one.",
  "error.mail_invalid": "This is not a mail address.",
  "error.text": "The message is empty or too long.",
+ "error.full": "Your list or the other one is full.",
+ "error.self": "That is your own name.",
  "error.too_many": "Too many attempts. Wait a few minutes.",
  "error.internal": "Something went wrong on our side.",
  "mail.confirm.subject": "Confirm your Open1602 account",

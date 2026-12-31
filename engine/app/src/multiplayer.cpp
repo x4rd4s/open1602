@@ -524,7 +524,9 @@ bool MapViewer::migrate() {
 }
 
 void MapViewer::save_after_host_left() {
-    const std::filesystem::path path = save_folder() / ("hostleft" + std::string(sim::kSaveExtension));
+    // A free slot: it stands in every list of savegames, also in that of a new multiplayer game.
+    const std::size_t slot = free_slot(m_slots, save_folder());
+    const std::string name = mp_text(MpText::HostLeftName);
     // The game goes on at this computer alone: it loads with this player's seat (the only person
     // left) and the computer plays the seats of the others. The running game stays as it is.
     std::vector<sim::Player*> others;
@@ -536,15 +538,14 @@ void MapViewer::save_after_host_left() {
             others.push_back(p);
         }
     }
-    const auto status = save_game(path);
+    const auto status = save_slot(slot, name);
     for (sim::Player* p : others) {
         p->role = sim::PlayerRole::Human;
     }
-    const std::string file = ui::from_utf8(annokit::core::path_to_utf8(path.filename()));
     // error_text() logs what went wrong in English.
-    const std::string text = status ? mp_text(MpText::HostLeftSaved, file)
+    const std::string text = status ? mp_text(MpText::HostLeftSaved, name)
                                     : ui::tr("notice.save_failed", {ui::error_text(status.error(), "save")});
-    session_line(text, status ? mp_log(MpText::HostLeftSaved, file) : std::string("notice.save_failed"));
+    session_line(text, status ? mp_log(MpText::HostLeftSaved, name) : std::string("notice.save_failed"));
     m_events.notify(text, {}, annokit::platform::ticks_ms());
 }
 
@@ -616,7 +617,6 @@ void MapViewer::apply_multiplayer_menu() {
         m_lan_search_ms = 0;
     }
 
-    update_online();
     MultiplayerModel& model = m_hud->multiplayer_model();
     model.online = m_online ? &m_online_status : nullptr;
     remembered_to_model(model, m_app_settings, m_options.player_name);
@@ -624,7 +624,8 @@ void MapViewer::apply_multiplayer_menu() {
     model.savegames.clear();
     for (std::size_t slot = 0; slot < m_slots.size(); ++slot) {
         if (!m_slots.names[slot].empty() && std::filesystem::exists(slot_file(save_folder(), slot))) {
-            model.savegames.emplace_back(slot, m_slots.names[slot]);
+            const std::optional<sim::SaveMeta>& meta = m_slots.meta[slot];
+            model.savegames.push_back({slot, m_slots.names[slot], meta ? save_time(meta->time_ms) : std::string{}});
         }
     }
     const auto session_to_model = [&] {
@@ -634,6 +635,8 @@ void MapViewer::apply_multiplayer_menu() {
         model.everyone_ready = host != nullptr && host->everyone_ready();
         model.port = m_hosted ? m_hosted->port : net::kDefaultPort;
         model.internet = relay_connector().has_value();
+        model.may_invite = m_session && m_relay_room && !m_relay_room->code.empty() &&
+                           m_online_status.state == OnlineService::State::SignedIn && m_online;
         model.code = host != nullptr && m_relay_room ? std::optional(m_relay_room->code) : std::nullopt;
         join_to_model();
     };
@@ -678,9 +681,6 @@ void MapViewer::handle_multiplayer(const MultiplayerEvent& e) {
     switch (e.kind) {
         case MultiplayerEvent::Kind::Close:
             m_lan_browser.reset();
-            if (m_online) {
-                m_online->watch(false);
-            }
             m_hud->close_multiplayer();
             break;
         case MultiplayerEvent::Kind::Search:

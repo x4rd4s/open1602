@@ -58,11 +58,11 @@ struct KeyHelpEntry {
 /// section without keys is left out, a page without sections stays (its tab is still there). The
 /// gamepad's page holds the buttons `pad` named as a controller of `style` prints them: the sticks
 /// and clicks, then the keys they press. With `original_mouse` (DisplaySettings) the left click gives
-/// the orders.
+/// the orders; with `pad_mouse` the controller is a mouse.
 [[nodiscard]] std::array<KeyHelpPage, kKeyHelpPages> key_help_pages(
     const std::vector<KeyHelpEntry>& entries, const std::function<std::string(ui::KeyAction)>& label,
     const std::vector<PadBinding>& pad = default_pad_bindings(), PadStyle style = PadStyle::Xbox,
-    bool original_mouse = false);
+    bool original_mouse = false, bool pad_mouse = false);
 
 /// Adds the clicks with a modifier that windows know and no key binding names (Shift on the castle's
 /// send-out arrow, on cannons in a ship's hold) to the units of the units and ships page, and the

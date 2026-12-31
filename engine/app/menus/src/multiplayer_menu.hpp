@@ -56,7 +56,9 @@ struct HostSetup {
     /// Over the relay server: the others join with an invite code, not by address or on the local
     /// network, and `lan` and `port` do not count.
     bool internet = false;
-    bool listed = false;  ///< over the internet: shown in the online lobby
+    /// Over the internet: who sees it in the online lobby.
+    enum class Listed : std::uint8_t { No, Friends, All };
+    Listed listed = Listed::Friends;
     bool join_running = true;
     bool spectators = true;
     bool spectators_chat = true;       ///< spectators may write in the chat (they always read it)
@@ -112,11 +114,16 @@ struct ChatLine {
 
 /// What the menu shows; the viewer keeps it up to date.
 struct MultiplayerModel {
-    std::string name;                                            ///< the player's name
-    std::vector<net::FoundGame> found;                           ///< games that answered the search
-    std::vector<std::string> level_names;                        ///< [ENDLESSKIND]
-    std::vector<MenuScenario> scenarios;                         ///< the scenario list of the main menu
-    std::vector<std::pair<std::size_t, std::string>> savegames;  ///< slot and name
+    std::string name;                      ///< the player's name
+    std::vector<net::FoundGame> found;     ///< games that answered the search
+    std::vector<std::string> level_names;  ///< [ENDLESSKIND]
+    std::vector<MenuScenario> scenarios;   ///< the scenario list of the main menu
+    struct Savegame {
+        std::size_t slot = 0;
+        std::string name;
+        std::string time;  ///< played so far, "" if the file does not say
+    };
+    std::vector<Savegame> savegames;
     EndlessSetup settings = EndlessSetup::defaults(SetupScope::MultiplayerEndless);  ///< the last a host chose
     const net::Session* session = nullptr;  ///< the session, once hosting or joining
     bool hosting = false;
@@ -125,6 +132,7 @@ struct MultiplayerModel {
     bool internet = false;                   ///< games over the internet are offered (AppSettings::relay)
     /// The online lobby: what the service says; nullptr: there is none.
     const OnlineService::Status* online = nullptr;
+    bool may_invite = false;  ///< friends can be invited to the session: it has an invite code
     /// (host over the internet) The code the others join with; empty until the server gave one.
     std::optional<std::string> code;
     std::deque<ChatLine> chat;  ///< newest last
@@ -273,6 +281,8 @@ private:
     void layout(const MultiplayerModel& model);
     void layout_browse(const MultiplayerModel& model);
     void layout_create(const MultiplayerModel& model);
+    /// Who sees the game being created: nobody without a sign-in.
+    [[nodiscard]] HostSetup::Listed listed_for(const MultiplayerModel& model) const;
     void layout_lobby(const MultiplayerModel& model);
     /// The lobby's slots and who watches, from the top of the left column. Returns where they end.
     std::int32_t layout_seats(const MultiplayerModel& model);
@@ -333,6 +343,8 @@ private:
     [[nodiscard]] static bool may_choose_banner(const MultiplayerModel& model, std::size_t seat);
     /// The colours on offer for m_banner_seat, in place of the chat lines from `top`.
     void layout_banner_choice(const MultiplayerModel& model, std::int32_t top);
+    /// The friends who are there, to invite one, in place of the chat lines from `top`.
+    void layout_invitations(const MultiplayerModel& model, std::int32_t top);
 
     std::vector<MenuBanner> m_banners;
     std::uint8_t m_other_banner = 0;
@@ -380,6 +392,8 @@ private:
     std::tuple<std::uint64_t, std::uint64_t, std::size_t, const ui::Font*> m_chat_wrapped_for{};
     std::optional<std::size_t> m_banner_seat;     ///< the slot whose banner is being chosen
     std::vector<sim::BannerId> m_banner_choices;  ///< the banners of the buttons shown, in order
+    bool m_inviting = false;                      ///< the friends to invite are shown
+    std::vector<std::string> m_invitable;         ///< the friends of the buttons shown, in order (UTF-8)
     /// (Host) The roster entries and names of the spectators shown with a kick button.
     std::vector<std::pair<std::size_t, std::string>> m_watchers;
     // The lobby's slots, scrolled when there are more than kSeatRows (a higher sim::kMaxPlayers).
