@@ -1819,6 +1819,8 @@ private:
     /// Whether the rules keep the computers from starting a war on `b`, another computer
     /// (Rules::computer_wars off).
     [[nodiscard]] bool spares(const AiPlayer& p, PlayerId b) const;
+    /// Whether it presses a player of another fixed team (Player::team).
+    [[nodiscard]] bool presses_team_enemy(const AiPlayer& p) const;
     [[nodiscard]] bool surprise_target(const AiPlayer& p, PlayerId b) const;
     /// The peace after a war before the next: kWarRestMs, the aggressor's by level (kAggressorRestMinutes).
     [[nodiscard]] std::uint64_t war_rest_ms(const AiPlayer& p) const;

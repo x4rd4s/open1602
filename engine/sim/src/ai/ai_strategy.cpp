@@ -724,7 +724,9 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
             // cash lasts to the next look, until kAggressorSettleFails looks in a row without
             // progress: its own mobilising made the colony's budget fail. Solvent now, by the test
             // of a look without progress (short_of_gold after war_fails).
-            if (rivals() && !war_settles(settle_room(p), war_colony_affordable(p))) {
+            // An enemy team is fought to be razed, whoever settles there afterwards.
+            if (rivals() && !team_enemies(m_world, p.player, st.war_target) &&
+                !war_settles(settle_room(p), war_colony_affordable(p))) {
                 const Budget b = gold_budget(p);
                 if (settle_grace(aggressor(p), st.war_fails, war_carried(p), short_of_gold(p), b.cash, b.net,
                                  kLookMinutes)) {
@@ -747,16 +749,9 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
         return;
     }
     // Open1602: with teams at war for good every character fights.
-    const bool team_war = [&] {
-        for (std::size_t bi = 0; bi < st.stances.size(); ++bi) {
-            if (st.stances[bi] == stance::kPressure && team_enemies(m_world, p.player, static_cast<PlayerId>(bi))) {
-                return true;
-            }
-        }
-        return false;
-    }();
+    const bool teams = presses_team_enemy(p);
     const bool willing = st.character == character::kConqueror || (st.character == character::kSettler && level >= 2) ||
-                         level >= 3 || team_war;
+                         level >= 3 || teams;
     if (!willing || !war_supplied(p) || (st.war_ended_ms != 0 && now_ms() - st.war_ended_ms < kWarRestMs)) {
         return;
     }
@@ -767,7 +762,8 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
     // limit.
     // Merlin (2026-11-24): an island its war frees it may settle above its city limit, so with the
     // scaled limit the limit no longer stops the war.
-    if (rivals() && !war_settles(settle_room(p), war_colony_affordable(p))) {
+    // An enemy team is fought to be razed, whoever settles there afterwards.
+    if (rivals() && !teams && !war_settles(settle_room(p), war_colony_affordable(p))) {
         return;
     }
     const Balance& bal = m_world.balance();
@@ -826,6 +822,15 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
     log(p, "declares war on player %u (war plan, %u soldiers, strength %u against %u%s)", best, units, own,
         view(p).threat(best), best_motive ? ", for an island that grows a crop it lacks" : "");
     start_war(p, best);
+}
+
+bool Engine::presses_team_enemy(const AiPlayer& p) const {
+    for (std::size_t bi = 0; bi < p.strategy.stances.size(); ++bi) {
+        if (p.strategy.stances[bi] == stance::kPressure && team_enemies(m_world, p.player, static_cast<PlayerId>(bi))) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool Engine::war_target_in_reach(AiPlayer& p, PlayerId b) {
@@ -1118,7 +1123,7 @@ bool Engine::conquest_ready(AiPlayer& p) {
     // The aggressor's gold kept for a colony under way is not the war's (army_cash).
     return counts[0] + counts[1] + counts[2] + counts[3] >= bal.ai_war_units &&
            army_cash(p) >= static_cast<std::int64_t>(bal.ai_war_money) && war_supplied(p) && war_carried(p) &&
-           war_settles(settle_room(p), war_colony_affordable(p));
+           (presses_team_enemy(p) || war_settles(settle_room(p), war_colony_affordable(p)));
 }
 
 bool Engine::reinforce_port(AiPlayer& p, const City& port) {
