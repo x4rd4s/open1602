@@ -3074,6 +3074,48 @@ TEST_CASE("ai landing: an aggressor's conquest sends follow-up attacks, its raid
     }
 }
 
+TEST_CASE("ai landing: of an enemy team's cities the biggest it can take is attacked before an outpost") {
+    // One attack runs at a time: the outposts, each in turn, left the enemy's cities be to the end.
+    for (const bool teams : {false, true}) {
+        Coast a;
+        a.world.player(kHuman)->role = sim::PlayerRole::Computer;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        for (const std::int32_t city : {1, 2}) {
+            const std::int32_t y = 16 * (city - 1);
+            a.build(kKontor, 0, y + 6, kHuman, 1, city);
+            a.build(kMarket, 6, y + 1, kHuman, 1, city);
+            for (std::int32_t k = 0; k < 4 * city; ++k) {
+                a.build(kHouse, 12 + 3 * (k % 4), y + 2 + 3 * (k / 4), kHuman, 1, city);
+            }
+        }
+        a.world.island(1).discover(kComputer);
+        for (std::int32_t k = 0; k < 6; ++k) {
+            a.add(kComputer, 2 * (10 + 23) + k, 2 * (10 + 18), 0);
+        }
+        sim::Ship ship = sim::make_ship("Ship", 41, 15, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        ship.cannons = 4;
+        a.world.add_ship(ship);
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        a.world.player(kHuman)->team = teams ? 1 : 0;
+        a.world.player(kComputer)->team = teams ? 2 : 0;
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.strategy.war_target = kHuman;
+        sim::ai::ShipNote n;
+        n.id = a.world.ships().back().id;
+        p.ships.push_back(n);
+        engine.target_scan_for(p);  // the city after the first: the outpost
+        REQUIRE(p.ships.front().mission == 5);
+        CHECK((p.ships.front().param & 0xFFU) == (teams ? 2U : 1U));
+    }
+}
+
 TEST_CASE("ai landing: an aggressor arms against the strongest rival of either role, more on harder levels") {
     const auto target = [](sim::PlayerRole role, std::uint8_t level, std::int32_t money = 20000, bool colony = false) {
         Coast a;

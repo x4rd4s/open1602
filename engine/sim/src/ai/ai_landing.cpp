@@ -67,8 +67,8 @@ void Engine::plan_landing(AiPlayer& p, Ship& s, ShipNote& n) {
     if (t == nullptr || t->owner == p.player ||
         (building_count(*t) <= 3 && !team_enemies(m_world, p.player, t->owner)) ||
         m_world.diplomacy().relation(p.player, t->owner).peace == Treaty::Signed ||
-        soldiers_on_island(p.player, t->island) >=
-            (team_enemies(m_world, p.player, t->owner) ? attack_most(p, *t) : landing_most())) {
+        ((!rivals() || !team_enemies(m_world, p.player, t->owner)) &&
+         soldiers_on_island(p.player, t->island) >= landing_most())) {
         mission_end(p, s, n);
         return;
     }

@@ -2320,10 +2320,10 @@ void Engine::sweep(AiPlayer& p) {
             for (const auto& n : kStep) {
                 const Tile o = tile(p.island, x + n[0], y + n[1]);
                 // Open1602 (K11): an improved computer's road on to a pier is joined too; the carts
-                // drive over it.
-                joined = joined ||
-                         (o.valid() && (o.kind == kind::kRoad || o.kind == kind::kBridge || o.kind == kind::kGate ||
-                                        o.prod == prod::kKontor || (!classic() && o.kind == kind::kPier)));
+                // drive over it. So is one beside a square, as the way out of a castle (open_way).
+                joined = joined || (o.valid() && (o.kind == kind::kRoad || o.kind == kind::kBridge ||
+                                                  o.kind == kind::kGate || o.prod == prod::kKontor ||
+                                                  (!classic() && (o.kind == kind::kPier || o.kind == kind::kSquare))));
             }
             if (!joined) {
                 demolish_tile(p, x, y);  // an isolated piece of road

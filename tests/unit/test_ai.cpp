@@ -4548,7 +4548,8 @@ TEST_CASE("ai: an improved computer lays a fisher's missing road along the beach
             "  Objekt: HAUS_BAUKOST\n    Money: 5\n  EndObj\n"
             "  @Nummer: 14\n  Id: 21101\n  Kind: 15\n  Gfx: 61\n  Size: 1, 1\n"
             "  @Nummer: 15\n  Id: 21075\n  Kind: 14\n  Gfx: 62\n  Size: 1, 1\n"
-            "  Objekt: HAUS_PRODTYP\n    Kind: 6\n    Ware: 57\n    Maxlager: 8\n  EndObj\n",
+            "  Objekt: HAUS_PRODTYP\n    Kind: 6\n    Ware: 57\n    Maxlager: 8\n  EndObj\n"
+            "  @Nummer: 16\n  Id: 20421\n  Kind: 13\n  Gfx: 63\n  Size: 1, 1\n",
             "    Ware: 1\n    Rohstoff: 1\n    Rohmenge: 1\n    Maxlager: 30\n    Figurnr: 82\n    Figuranz: 1\n");
         g.buildings.by_id(kKontor)->radius = 14;  // the hut in its circle
         g.figures = make_figures(
@@ -4585,6 +4586,9 @@ TEST_CASE("ai: an improved computer lays a fisher's missing road along the beach
         fisher.x = 45;
         fisher.y = 26;
         g.world.set_production(fisher);
+        // A road that leads on to a square only.
+        REQUIRE(map.place(*g.buildings.by_id(20421), 30, 20, 0, 0, kComputer, city->index).ok());
+        REQUIRE(map.place(*g.buildings.by_id(assets::id::kRoadDirt), 31, 20, 0, 0, kComputer, city->index).ok());
         engine.mine_roads(p, *city);
         CHECK((kind_at(46, 24) == sim::kind::kPier) == !original);  // the rocks end at the beach
         // Road where road goes: piers only from the tile north of the rocks to the one south.
@@ -4602,6 +4606,7 @@ TEST_CASE("ai: an improved computer lays a fisher's missing road along the beach
         // The road between pier and hut stays: the sweep sees it joined (it pulled it down and
         // laid it again every few seconds).
         CHECK((kind_at(45, 25) == sim::kind::kRoad) == !original);
+        CHECK((kind_at(31, 20) == sim::kind::kRoad) == !original);
     }
 }
 
