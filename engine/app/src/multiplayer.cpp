@@ -616,7 +616,6 @@ void MapViewer::apply_multiplayer_menu() {
         m_lan_search_ms = 0;
     }
 
-    update_online();
     MultiplayerModel& model = m_hud->multiplayer_model();
     model.online = m_online ? &m_online_status : nullptr;
     remembered_to_model(model, m_app_settings, m_options.player_name);
@@ -634,6 +633,8 @@ void MapViewer::apply_multiplayer_menu() {
         model.everyone_ready = host != nullptr && host->everyone_ready();
         model.port = m_hosted ? m_hosted->port : net::kDefaultPort;
         model.internet = relay_connector().has_value();
+        model.may_invite = m_session && m_relay_room && !m_relay_room->code.empty() &&
+                           m_online_status.state == OnlineService::State::SignedIn && m_online;
         model.code = host != nullptr && m_relay_room ? std::optional(m_relay_room->code) : std::nullopt;
         join_to_model();
     };
@@ -678,9 +679,6 @@ void MapViewer::handle_multiplayer(const MultiplayerEvent& e) {
     switch (e.kind) {
         case MultiplayerEvent::Kind::Close:
             m_lan_browser.reset();
-            if (m_online) {
-                m_online->watch(false);
-            }
             m_hud->close_multiplayer();
             break;
         case MultiplayerEvent::Kind::Search:

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Package store keeps accounts, sessions, sanctions and reports in one SQLite file.
+// Package store keeps accounts, sessions, friends, sanctions and reports in one SQLite file.
 package store
 
 import (
@@ -29,6 +29,8 @@ var (
 	ErrUnconfirmed = errors.New("the mail address is not confirmed yet")
 	ErrBanned      = errors.New("the account is banned")
 	ErrBusy        = errors.New("too much going on, later again")
+	ErrFull        = errors.New("the list is full")
+	ErrSelf        = errors.New("that is the player's own name")
 )
 
 // How long things last.
@@ -107,6 +109,16 @@ CREATE TABLE reports (
 	done INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE TABLE secrets (name TEXT PRIMARY KEY, value BLOB NOT NULL) STRICT;
+`, `
+-- What account made of other: 'friend' (then both ways), 'asked' for friendship, 'declined' (asked, and
+-- other does not want to see it; account is not told) or 'blocked'.
+CREATE TABLE friends (
+	account INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+	other INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+	state TEXT NOT NULL,
+	PRIMARY KEY (account, other)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX friends_other ON friends(other, state);
 `}
 
 // Open opens or creates the database file.

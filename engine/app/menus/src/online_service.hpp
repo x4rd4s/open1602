@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // The game's side of the online service (online/docs/api.md): the player's account, the open games of
-// others, the lobby's chat, and the own game's entry in the list. The requests run beside the game on
-// two threads of their own, one that waits for news and one for everything else; the menu reads
-// status() every frame. All texts here are UTF-8.
+// others, the lobby's chat, the player's friends, and the own game's entry in the list. The requests run beside the
+// game on two threads of their own, one that waits for news and one for everything else; the menu reads status() every
+// frame. All texts here are UTF-8.
 #pragma once
 
 #include <atomic>
@@ -42,7 +42,8 @@ struct OnlineGame {
     bool password = false;
     bool join_running = false;
     bool spectators = false;
-    int mods = 0;  ///< (own game) the service lists games without mods only
+    int mods = 0;               ///< (own game) with some, the service takes it for friends only
+    bool friends_only = false;  ///< (own game) only friends see it
     friend bool operator==(const OnlineGame&, const OnlineGame&) = default;
 };
 
@@ -50,6 +51,33 @@ struct OnlineLine {
     std::int64_t id = 0;
     std::string name;
     std::string text;
+};
+
+/// Another player in the player's list.
+struct OnlineFriend {
+    enum class State : std::uint8_t {
+        Friend,
+        Asked,  ///< the player asked for friendship; no answer yet, or none that is told
+        Asks,   ///< asks the player
+        Blocked,
+    };
+    enum class Place : std::uint8_t { Offline, Lobby, Game, Away };
+    std::string name;
+    State state = State::Friend;
+    // Known of friends only:
+    Place at = Place::Offline;
+    std::optional<OnlineGame> game;  ///< the one the friend hosts
+};
+
+/// A message between two friends, or an invitation to a game.
+struct OnlineNote {
+    std::int64_t id = 0;
+    std::string from;
+    std::string to;
+    std::string text;
+    std::string code;   ///< the invite code; empty: a message
+    std::string build;  ///< of the game invited to
+    bool fresh = true;  ///< came while the player was there, not from before
 };
 
 /// The game of an own lobby for the list; `mods`: how many it needs.
@@ -79,6 +107,8 @@ public:
         std::vector<OnlineGame> games;
         std::vector<std::string> people;
         std::deque<OnlineLine> lines;  ///< newest last
+        std::vector<OnlineFriend> friends;
+        std::deque<OnlineNote> notes;  ///< newest last
     };
     using ClientFactory = std::function<annokit::core::Result<std::unique_ptr<annokit::update::HttpClient>>()>;
     struct Config {
@@ -102,8 +132,9 @@ public:
     /// The sign-in to remember for next time (empty: none).
     [[nodiscard]] std::string token() const;
 
-    /// Whether the lobby is on the screen: only then the player is there for others and gets news.
-    void watch(bool on);
+    /// Where the player is, as friends see it. In the lobby everyone sees the player, and its news come;
+    /// elsewhere only those of friends, and Offline none.
+    void go(OnlineFriend::Place place);
     void sign_in(const std::string& name, const std::string& password);
     /// An account becomes usable once the link in the mail is opened.
     void register_account(const std::string& name, const std::string& mail, const std::string& password);
@@ -111,7 +142,16 @@ public:
     void sign_out();
     void say(const std::string& text);
     void report_line(std::int64_t id, const std::string& reason);
+    void report_note(std::int64_t id, const std::string& reason);
     void report_game(const std::string& host, const std::string& reason);
+    /// Asks a player for friendship, or accepts.
+    void add_friend(const std::string& name);
+    /// Ends a friendship, takes a request back, declines one, or lifts a block.
+    void remove_friend(const std::string& name);
+    void block(const std::string& name);
+    void send_note(const std::string& to, const std::string& text);
+    /// To the game with this invite code.
+    void invite(const std::string& to, const std::string& code);
     /// The own game for the list, or nothing any more. Cheap to call every frame.
     void offer(std::optional<OnlineGame> game);
 
@@ -128,6 +168,9 @@ private:
     void listen();
     void talk();
     void add(Job job);
+    /// A request of a signed-in player for the talking thread: `done` is told when it went well (empty:
+    /// nothing), an error in any case.
+    void request(std::string path, std::string body, Notice done);
     /// One request, with `token` if there is one. `on` stops it by returning false; without one it
     /// stops when the program ends.
     Reply call(annokit::update::HttpClient& http, std::string_view method, std::string_view path,
@@ -152,9 +195,11 @@ private:
     Status m_status;
     bool m_changed = true;
     std::string m_token;
-    bool m_watching = false;
+    OnlineFriend::Place m_place = OnlineFriend::Place::Offline;
     std::int64_t m_rev = 0;
     std::int64_t m_chat = 0;
+    std::int64_t m_note = 0;
+    std::string m_friends;  ///< which list of friends is here
     std::deque<Job> m_jobs;
     std::optional<OnlineGame> m_offer;
     bool m_offer_changed = false;
@@ -164,5 +209,10 @@ private:
     std::thread m_listener;
     std::thread m_talker;
 };
+
+/// What happened among friends between two statuses that a player in a game should hear of: requests,
+/// messages and invitations.
+[[nodiscard]] std::vector<OnlineService::Notice> online_hints(const OnlineService::Status& before,
+                                                              const OnlineService::Status& now);
 
 }  // namespace o1602::app

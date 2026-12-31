@@ -7,7 +7,10 @@ package lobby
 import (
 	"cmp"
 	"context"
+	"encoding/json"
+	"hash/fnv"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +23,10 @@ const (
 	hereFor   = 60 * time.Second
 	chatLines = 100
 	around    = 5 // lines before a reported one that go with it
+	notesKept = 50
+	inviteFor = 10 * time.Minute
+	// Two programs of one player in different places must not wake each other all the time.
+	placeFor = 2 * time.Second
 )
 
 // Game is an open game as its host describes it. The code leads into its relay room.
@@ -35,6 +42,36 @@ type Game struct {
 	Password   bool   `json:"password"`
 	Running    bool   `json:"join_running"`
 	Spectators bool   `json:"spectators"`
+	// Only the host's friends see it.
+	FriendsOnly bool `json:"friends_only"`
+}
+
+// Where a player is, as its friends see it. Away: the program runs, elsewhere than in the lobby.
+const (
+	InLobby = "lobby"
+	InGame  = "game"
+	Away    = "away"
+)
+
+// Friend is another player as one player's list has it. At and Game are for friends only; At is
+// empty when the friend is not there.
+type Friend struct {
+	Name    string `json:"name"`
+	State   string `json:"state"`
+	At      string `json:"at"`
+	Game    *Game  `json:"game,omitempty"`
+	Account int64  `json:"-"`
+}
+
+// Note is a message between two friends, or with a code an invitation to the game it leads into.
+type Note struct {
+	ID    int64  `json:"id"`
+	Time  int64  `json:"time"`
+	From  string `json:"from"`
+	To    string `json:"to"`
+	Text  string `json:"text"`
+	Code  string `json:"code"`
+	Build string `json:"build"`
 }
 
 // Line is one chat line.
@@ -47,13 +84,27 @@ type Line struct {
 	account int64
 }
 
-// News is what changed since a client last asked. Games and people come whole or, unchanged, not at all.
+// Seen is how far a client knows the news.
+type Seen struct {
+	Rev     int64  `json:"rev"`
+	Chat    int64  `json:"chat"`
+	Note    int64  `json:"note"`
+	Friends string `json:"friends_rev"` // a hash of the list
+}
+
+// News is what changed since a client last asked. Games, people and friends come whole or, unchanged,
+// not at all. Games, people and lines are for clients in the lobby.
 type News struct {
-	Rev    int64     `json:"rev"`
-	Chat   int64     `json:"chat"`
-	Games  *[]Game   `json:"games,omitempty"`
-	People *[]string `json:"people,omitempty"`
-	Lines  []Line    `json:"lines"`
+	Seen
+	Games   *[]Game   `json:"games,omitempty"`
+	People  *[]string `json:"people,omitempty"`
+	Lines   []Line    `json:"lines"`
+	Friends *[]Friend `json:"friends,omitempty"`
+	Notes   []Note    `json:"notes"`
+}
+
+func (n News) any() bool {
+	return n.Games != nil || n.Friends != nil || len(n.Lines) > 0 || len(n.Notes) > 0
 }
 
 type listed struct {
@@ -62,8 +113,10 @@ type listed struct {
 }
 
 type person struct {
-	name string
-	seen time.Time
+	name  string
+	at    string
+	since time.Time // there
+	seen  time.Time
 }
 
 // Lobby is safe for use by several goroutines.
@@ -73,9 +126,11 @@ type Lobby struct {
 	mu     sync.Mutex
 	games  map[int64]listed // by account: one each
 	people map[int64]person
+	notes  map[int64][]Note // by account, of those who are there
 	lines  []Line
 	rev    int64 // of games and people
 	chat   int64 // of the last line
+	note   int64 // the last one
 	change chan struct{}
 }
 
@@ -83,8 +138,8 @@ type Lobby struct {
 func New() *Lobby {
 	// Counting from the time: a client that was here before a restart does not take old for new.
 	start := time.Now().UnixMilli()
-	return &Lobby{Now: time.Now, games: map[int64]listed{}, people: map[int64]person{}, rev: start, chat: start,
-		change: make(chan struct{})}
+	return &Lobby{Now: time.Now, games: map[int64]listed{}, people: map[int64]person{},
+		notes: map[int64][]Note{}, rev: start, chat: start, note: start, change: make(chan struct{})}
 }
 
 func (l *Lobby) changed() {
@@ -134,24 +189,57 @@ func (l *Lobby) Leave(account int64) {
 	defer l.mu.Unlock()
 	if _, here := l.people[account]; here {
 		delete(l.people, account)
+		delete(l.notes, account)
 		l.rev++
 		l.changed()
 	}
 }
 
-// News waits until something is new since rev and chat, or until the context ends.
-func (l *Lobby) News(ctx context.Context, account int64, name string, rev, chat int64) News {
+// Changed has every client's friends looked at again.
+func (l *Lobby) Changed() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.changed()
+}
+
+// Send passes a note on to a friend; false if the friend is not there. The sender gets it as well.
+func (l *Lobby) Send(from, to int64, n Note) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if _, here := l.people[to]; !here {
+		return false
+	}
+	l.note++
+	n.ID, n.Time = l.note, l.Now().Unix()
+	for _, id := range []int64{from, to} {
+		if _, here := l.people[id]; here {
+			notes := append(l.notes[id], n)
+			l.notes[id] = slices.Clone(notes[max(0, len(notes)-notesKept):])
+		}
+	}
+	l.changed()
+	return true
+}
+
+// News waits until something is new since seen, or until the context ends. at is where the player is;
+// friends reads its list.
+func (l *Lobby) News(ctx context.Context, account int64, name, at string, seen Seen, friends func() ([]Friend, error)) (News, error) {
+	l.arrive(account, name, at)
 	for {
 		l.mu.Lock()
-		if _, here := l.people[account]; !here {
-			l.rev++
-			l.changed()
+		if p, here := l.people[account]; here { // or signed out meanwhile
+			p.seen = l.Now()
+			l.people[account] = p
 		}
-		l.people[account] = person{name, l.Now()}
-		n, change := l.news(rev, chat), l.change
+		change := l.change
 		l.mu.Unlock()
-		if n.Games != nil || len(n.Lines) > 0 || ctx.Err() != nil {
-			return n
+		list, err := friends() // after change: what comes now is not missed
+		if err != nil {
+			return News{}, err
+		}
+		n := l.news(account, at, seen, list)
+		if n.any() || ctx.Err() != nil {
+			return n, nil
 		}
 		select {
 		case <-change:
@@ -160,17 +248,66 @@ func (l *Lobby) News(ctx context.Context, account int64, name string, rev, chat 
 	}
 }
 
-func (l *Lobby) news(rev, chat int64) News {
-	n := News{Rev: l.rev, Chat: l.chat, Lines: []Line{}}
+func (l *Lobby) arrive(account int64, name, at string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.Now()
+	old, here := l.people[account]
+	if here && (old.at == at || now.Sub(old.since) < placeFor) {
+		return
+	}
+	l.people[account] = person{name, at, now, now}
+	if at == InLobby || old.at == InLobby {
+		l.rev++
+	}
+	l.changed()
+}
+
+func (l *Lobby) news(account int64, at string, seen Seen, friends []Friend) News {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for i := range friends {
+		f := &friends[i]
+		if f.State != "friend" {
+			continue
+		}
+		f.At = l.people[f.Account].at
+		if g, ok := l.games[f.Account]; ok {
+			f.Game = &g.game
+		}
+	}
+	h := fnv.New64a()
+	_ = json.NewEncoder(h).Encode(friends) // neither can fail
+	n := News{Seen: Seen{seen.Rev, seen.Chat, l.note, strconv.FormatUint(h.Sum64(), 16)}, Lines: []Line{}, Notes: []Note{}}
+	if n.Seen.Friends != seen.Friends {
+		n.Friends = &friends
+	}
+	for _, note := range l.notes[account] {
+		if note.ID > seen.Note || seen.Note > l.note {
+			n.Notes = append(n.Notes, note)
+		}
+	}
+	if at == InLobby {
+		l.lobbyNews(&n, seen.Rev, seen.Chat)
+	}
+	return n
+}
+
+func (l *Lobby) lobbyNews(n *News, rev, chat int64) {
+	n.Rev, n.Chat = l.rev, l.chat
 	if rev != l.rev {
 		games := make([]Game, 0, len(l.games))
 		for _, g := range l.games {
-			games = append(games, g.game)
+			if !g.game.FriendsOnly {
+				games = append(games, g.game)
+			}
 		}
 		slices.SortFunc(games, func(a, b Game) int { return cmp.Compare(a.Host, b.Host) })
 		people := make([]string, 0, len(l.people))
 		for _, p := range l.people {
-			people = append(people, p.name)
+			if p.at == InLobby {
+				people = append(people, p.name)
+			}
 		}
 		slices.SortFunc(people, func(a, b string) int { return cmp.Compare(strings.ToLower(a), strings.ToLower(b)) })
 		n.Games, n.People = &games, &people
@@ -180,7 +317,6 @@ func (l *Lobby) news(rev, chat int64) News {
 			n.Lines = append(n.Lines, line)
 		}
 	}
-	return n
 }
 
 // Sweep drops games and players without a sign of life, and all of banned accounts.
@@ -196,7 +332,13 @@ func (l *Lobby) Sweep(banned map[int64]bool) {
 	for id, p := range l.people {
 		if banned[id] || now.Sub(p.seen) >= hereFor {
 			delete(l.people, id)
+			delete(l.notes, id)
 		}
+	}
+	for id, notes := range l.notes {
+		l.notes[id] = slices.DeleteFunc(notes, func(n Note) bool {
+			return n.Code != "" && now.Sub(time.Unix(n.Time, 0)) >= inviteFor
+		})
 	}
 	l.lines = slices.DeleteFunc(l.lines, func(line Line) bool { return banned[line.account] })
 	if len(l.games)+len(l.people) != before {
@@ -223,12 +365,34 @@ func (l *Lobby) Reported(id int64) (string, []Line, bool) {
 	return l.lines[i].Name, slices.Clone(l.lines[max(0, i-around) : i+1]), true
 }
 
-// GameOf finds the game a player hosts.
+// NoteTo returns a note an account got, with those between the same two before it.
+func (l *Lobby) NoteTo(account, id int64) (string, []Note, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	notes := l.notes[account]
+	i := slices.IndexFunc(notes, func(n Note) bool { return n.ID == id })
+	if i < 0 {
+		return "", nil, false
+	}
+	from, me := notes[i].From, notes[i].To
+	if l.people[account].name != me {
+		return "", nil, false // the player's own
+	}
+	var out []Note
+	for _, n := range notes[:i+1] {
+		if n.From == from || n.To == from {
+			out = append(out, n)
+		}
+	}
+	return from, out[max(0, len(out)-around-1):], true
+}
+
+// GameOf finds the game a player hosts for everyone.
 func (l *Lobby) GameOf(host string) (Game, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, g := range l.games {
-		if strings.EqualFold(g.game.Host, host) {
+		if !g.game.FriendsOnly && strings.EqualFold(g.game.Host, host) {
 			return g.game, true
 		}
 	}

@@ -1050,6 +1050,7 @@ private:
     std::shared_ptr<annokit::net::RelayRoom> m_relay_room;
     std::unique_ptr<OnlineService> m_online;  ///< null: no service, or the multiplayer menu was never open
     OnlineService::Status m_online_status;    ///< as last told
+    bool m_online_used = false;               ///< in the lobby or a game over the internet since the start
     std::uint64_t m_online_offer_ms = 0;      ///< when the own game was last looked at for the list
     std::optional<bool> m_relay_open;         ///< (host) what the player was told last: others can join, or not now
     std::uint64_t m_relay_lost_ms = 0;        ///< (host) when the player was told that

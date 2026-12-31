@@ -825,6 +825,31 @@ TEST_CASE("multiplayer menu: choosing a banner in the lobby") {
     CHECK(click_at(menu, model, 62, 112 + 36).empty());
     CHECK(!menu.choosing_banner());
 
+    // Friends to invite, in place of the chat as well: only those who are there.
+    CHECK(!find_text(menu, model, "Invite friends").has_value());  // not without an invite code
+    using FriendState = app::OnlineFriend::State;
+    using Place = app::OnlineFriend::Place;
+    app::OnlineService::Status status;
+    status.friends = {{"Ben", FriendState::Friend, Place::Away, std::nullopt},
+                      {"Off", FriendState::Friend, Place::Offline, std::nullopt},
+                      {"Zoe", FriendState::Asked, Place::Offline, std::nullopt}};
+    model.online = &status;
+    model.may_invite = true;
+    CHECK(click(menu, model, "Invite friends").empty());
+    CHECK(!find_text(menu, model, "Off").has_value());
+    CHECK(!find_text(menu, model, "Zoe").has_value());
+    events = click(menu, model, "Ben");
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].kind == MultiplayerEvent::Kind::Online);
+    CHECK(events[0].online.kind == app::OnlineEvent::Kind::Invite);
+    CHECK(events[0].online.host == "Ben");
+    CHECK(!find_text(menu, model, "Ben").has_value());  // back to the chat
+    status.friends.clear();
+    CHECK(click(menu, model, "Invite friends").empty());
+    CHECK(find_text(menu, model, "None of your friends are online at the moment.").has_value());
+    CHECK(!menu.back().has_value());  // Escape closes it first
+    model.may_invite = false;
+
     // Wilma's menu: only her own slot.
     MultiplayerMenu theirs(ui::FormStyle{});
     theirs.set_banners(menu_banners(), 1);
@@ -1447,10 +1472,111 @@ TEST_CASE("multiplayer menu: the online lobby's games, chat and reports") {
     events = click(menu, model, "Open lobby");
     REQUIRE(events.size() == 1);
     CHECK(events[0].setup.internet);
-    CHECK(events[0].setup.listed);
-    CHECK(click(menu, model, "Show in the online lobby").empty());
-    CHECK(!click(menu, model, "Open lobby")[0].setup.listed);
-    CHECK(click(menu, model, "Show in the online lobby").empty());
+    using Listed = app::HostSetup::Listed;
+    CHECK(events[0].setup.listed == Listed::All);
+    CHECK(click(menu, model, "Online lobby: for everyone").empty());
+    CHECK(click(menu, model, "Open lobby")[0].setup.listed == Listed::Friends);
     status.state = app::OnlineService::State::SignedOut;
-    CHECK(!click(menu, model, "Open lobby")[0].setup.listed);
+    CHECK(click(menu, model, "Open lobby")[0].setup.listed == Listed::No);
+    status.state = app::OnlineService::State::SignedIn;
+    CHECK(click(menu, model, "Online lobby: friends only").empty());
+    CHECK(click(menu, model, "Open lobby")[0].setup.listed == Listed::No);
+    CHECK(click(menu, model, "Online lobby: not shown").empty());
+    CHECK(click(menu, model, "Open lobby")[0].setup.listed == Listed::All);
+}
+
+TEST_CASE("multiplayer menu: friends in the online lobby") {
+    using Kind = app::OnlineEvent::Kind;
+    using FriendState = app::OnlineFriend::State;
+    using Place = app::OnlineFriend::Place;
+    MultiplayerMenu menu(ui::FormStyle{});
+    app::MultiplayerModel model;
+    model.internet = true;
+    app::OnlineService::Status status;
+    status.state = app::OnlineService::State::SignedIn;
+    status.name = "Merle";
+    status.people = {"Merle", "J\xC3\xBCrgen", "Ben"};
+    app::OnlineGame island;
+    island.host = "Ben";
+    island.code = "ABCDEFGH";
+    island.title = "Ben's island";
+    island.build = app::online_build();
+    island.players = 1;
+    island.slots = 4;
+    status.friends = {{"Ben", FriendState::Friend, Place::Game, island},
+                      {"Off", FriendState::Friend, Place::Offline, std::nullopt},
+                      {"Zoe", FriendState::Asks, Place::Offline, std::nullopt}};
+    status.notes = {{1, "Off", "Merle", "See you", "", "", true}};
+    model.online = &status;
+    menu.open();
+    CHECK(click(menu, model, "Online lobby").empty());
+
+    // Someone in the lobby: a click takes the name over, Enter asks.
+    CHECK(click(menu, model, "Merle").empty());
+    CHECK(!find_text(menu, model, "Add a friend").has_value());
+    CHECK(click(menu, model, "J\xFCrgen").empty());
+    CHECK(find_text(menu, model, "Add a friend").has_value());
+    auto events = click(menu, model, "Send request");
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].online.kind == Kind::AddFriend);
+    CHECK(events[0].online.host == "J\xC3\xBCrgen");
+    CHECK(click(menu, model, "Send request").empty());  // sent once
+
+    // A request, and a message not seen yet.
+    CHECK(find_text(menu, model, "Friends (2)").has_value());
+    CHECK(click(menu, model, "Zoe").empty());
+    events = click(menu, model, "Accept");
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].online.kind == Kind::AddFriend);
+    CHECK(events[0].online.host == "Zoe");
+    CHECK(click(menu, model, "Decline")[0].online.kind == Kind::RemoveFriend);
+    CHECK(find_text(menu, model, "new message").has_value());
+    CHECK(click(menu, model, "Off").empty());
+    CHECK(find_text(menu, model, "Off: See you").has_value());
+    CHECK(find_text(menu, model, "Off is not there at the moment.").has_value());
+    CHECK(find_text(menu, model, "Friends (1)").has_value());
+    CHECK(click(menu, model, "Off: See you").empty());
+    CHECK(click(menu, model, "Report").empty());
+    menu.type("rude");
+    events = menu.key(model, 13);
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].online.kind == Kind::ReportNote);
+    CHECK(events[0].online.line == 1);
+
+    // One click chooses a friend, the next joins the friend's game; what is typed goes to the friend.
+    CHECK(click(menu, model, "Ben").empty());
+    menu.type("Hi!");
+    events = menu.key(model, 13);
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].online.kind == Kind::Note);
+    CHECK(events[0].online.host == "Ben");
+    CHECK(events[0].online.text == "Hi!");
+    events = click(menu, model, "Ben");
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].kind == MultiplayerEvent::Kind::Join);
+    CHECK(events[0].address == "ABCDEFGH");
+    status.friends[0].game->password = true;
+    CHECK(click(menu, model, "Ben").empty());
+    menu.type("geheim");  // never to the friend
+    CHECK(click(menu, model, "Join")[0].password == "geheim");
+    // Invited to someone else's game.
+    status.friends[0].game.reset();
+    CHECK(click(menu, model, "Join").empty());
+    status.notes.push_back({2, "Ben", "Merle", "", "11112222", app::online_build(), true});
+    events = click(menu, model, "Join");
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].address == "11112222");
+    status.notes.back().build = "0123456789abcdef";
+    CHECK(click(menu, model, "Join").empty());
+
+    // Ending a friendship asks first; another click in between takes that back.
+    CHECK(click(menu, model, "End friendship").empty());
+    CHECK(click(menu, model, "Ben").empty());
+    CHECK(click(menu, model, "End friendship").empty());
+    events = click(menu, model, "Are you sure?");
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].online.kind == Kind::RemoveFriend);
+    CHECK(events[0].online.host == "Ben");
+    CHECK(click(menu, model, "Lobby").empty());
+    CHECK(find_text(menu, model, "In the lobby (3)").has_value());
 }

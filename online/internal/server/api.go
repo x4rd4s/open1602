@@ -34,6 +34,8 @@ func (s *Server) apiRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/v1/game", s.signedIn(s.apiOffer))
 	mux.HandleFunc("DELETE /api/v1/game", s.signedIn(s.apiWithdraw))
 	mux.HandleFunc("POST /api/v1/chat", s.signedIn(s.apiChat))
+	mux.HandleFunc("POST /api/v1/friends", s.signedIn(s.apiFriends))
+	mux.HandleFunc("POST /api/v1/notes", s.signedIn(s.apiNote))
 	mux.HandleFunc("POST /api/v1/reports", s.signedIn(s.apiReport))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { refuse(w, http.StatusNotFound, "not_found") })
 }
@@ -65,6 +67,8 @@ var errorCodes = []struct {
 	{store.ErrBanned, http.StatusForbidden, "banned"},
 	{store.ErrBusy, http.StatusServiceUnavailable, "busy"},
 	{store.ErrNotFound, http.StatusNotFound, "not_found"},
+	{store.ErrFull, http.StatusConflict, "full"},
+	{store.ErrSelf, http.StatusUnprocessableEntity, "self"},
 	{errText, http.StatusUnprocessableEntity, "text"},
 	{errMail, http.StatusUnprocessableEntity, "mail_invalid"},
 	{errTooMany, http.StatusTooManyRequests, "too_many"},
@@ -172,8 +176,19 @@ func (s *Server) apiMe(w http.ResponseWriter, _ *http.Request, a store.Account) 
 }
 
 func (s *Server) apiLobby(w http.ResponseWriter, r *http.Request, a store.Account) {
-	rev, _ := strconv.ParseInt(r.FormValue("rev"), 10, 64)
-	chat, _ := strconv.ParseInt(r.FormValue("chat"), 10, 64)
+	seen := lobby.Seen{Friends: r.FormValue("friends")}
+	seen.Rev, _ = strconv.ParseInt(r.FormValue("rev"), 10, 64)
+	seen.Chat, _ = strconv.ParseInt(r.FormValue("chat"), 10, 64)
+	seen.Note, _ = strconv.ParseInt(r.FormValue("note"), 10, 64)
+	at := r.FormValue("at")
+	switch at {
+	case "":
+		at = lobby.InLobby
+	case lobby.InLobby, lobby.InGame, lobby.Away:
+	default:
+		refuse(w, http.StatusBadRequest, "bad_request")
+		return
+	}
 	if !s.polls.take(a.ID) {
 		refuse(w, http.StatusTooManyRequests, "too_many")
 		return
@@ -186,7 +201,79 @@ func (s *Server) apiLobby(w http.ResponseWriter, r *http.Request, a store.Accoun
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), pollFor)
 	defer cancel()
-	answer(w, s.lobby.News(ctx, a.ID, a.Name, rev, chat))
+	news, err := s.lobby.News(ctx, a.ID, a.Name, at, seen, func() ([]lobby.Friend, error) {
+		list, err := s.store.Friends(a.ID)
+		out := make([]lobby.Friend, len(list))
+		for i, f := range list {
+			out[i] = lobby.Friend{Name: f.Name, State: f.State, Account: f.ID}
+		}
+		return out, err
+	})
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	answer(w, news)
+}
+
+func (s *Server) apiFriends(w http.ResponseWriter, r *http.Request, a store.Account) {
+	var in struct{ Name, Action string }
+	if !read(w, r, &in) {
+		return
+	}
+	do := map[string]func(int64, string) error{"add": s.store.AddFriend, "remove": s.store.RemoveFriend, "block": s.store.Block}[in.Action]
+	if do == nil {
+		refuse(w, http.StatusBadRequest, "bad_request")
+		return
+	}
+	if !s.limits.friends.Allow(strconv.FormatInt(a.ID, 10)) {
+		refuse(w, http.StatusTooManyRequests, "too_many")
+		return
+	}
+	if err := do(a.ID, in.Name); err != nil {
+		fail(w, err)
+		return
+	}
+	s.lobby.Changed()
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// apiNote passes a message or an invitation on to a friend.
+func (s *Server) apiNote(w http.ResponseWriter, r *http.Request, a store.Account) {
+	var in struct{ To, Text, Code, Build string }
+	if !read(w, r, &in) {
+		return
+	}
+	n := lobby.Note{From: a.Name, Code: in.Code, Build: in.Build}
+	ok := false
+	if in.Code != "" {
+		ok = in.Text == "" && roomCode.MatchString(in.Code) && buildHash.MatchString(in.Build)
+	} else {
+		n.Text, ok = clean(in.Text, 200)
+		ok = ok && in.Build == ""
+	}
+	switch {
+	case !ok:
+		refuse(w, http.StatusBadRequest, "bad_request")
+		return
+	case a.MutedUntil.After(time.Now()):
+		refuse(w, http.StatusForbidden, "muted")
+		return
+	case !s.limits.chat.Allow(strconv.FormatInt(a.ID, 10)):
+		refuse(w, http.StatusTooManyRequests, "too_many")
+		return
+	}
+	to, err := s.store.FriendNamed(a.ID, in.To)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	n.To = to.Name
+	if !s.lobby.Send(a.ID, to.ID, n) {
+		refuse(w, http.StatusConflict, "friend_offline")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 var (
@@ -202,7 +289,7 @@ func (s *Server) apiOffer(w http.ResponseWriter, r *http.Request, a store.Accoun
 	if !read(w, r, &in) {
 		return
 	}
-	if in.Mods != 0 {
+	if in.Mods != 0 && !in.FriendsOnly {
 		refuse(w, http.StatusUnprocessableEntity, "mods") // for strangers only without; see the threat model
 		return
 	}
@@ -246,6 +333,7 @@ func (s *Server) apiChat(w http.ResponseWriter, r *http.Request, a store.Account
 func (s *Server) apiReport(w http.ResponseWriter, r *http.Request, a store.Account) {
 	var in struct {
 		Line   int64  // a chat line, or
+		Note   int64  // a message of a friend, or
 		Host   string // who hosts the game
 		Reason string
 	}
@@ -267,6 +355,16 @@ func (s *Server) apiReport(w http.ResponseWriter, r *http.Request, a store.Accou
 		report.Kind, report.About = "chat", about
 		for _, line := range lines {
 			report.Content += fmt.Sprintf("%s %s: %s\n", time.Unix(line.Time, 0).UTC().Format(time.DateTime), line.Name, line.Text)
+		}
+	} else if in.Note != 0 {
+		about, notes, ok := s.lobby.NoteTo(a.ID, in.Note)
+		if !ok {
+			refuse(w, http.StatusNotFound, "not_found")
+			return
+		}
+		report.Kind, report.About = "message", about
+		for _, n := range notes {
+			report.Content += fmt.Sprintf("%s %s: %s%s\n", time.Unix(n.Time, 0).UTC().Format(time.DateTime), n.From, n.Text, n.Code)
 		}
 	} else {
 		g, ok := s.lobby.GameOf(in.Host)

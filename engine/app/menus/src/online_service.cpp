@@ -24,6 +24,8 @@ constexpr std::uint64_t kMaxAnswer = 512 * 1024;
 constexpr std::size_t kMaxGames = 500;
 constexpr std::size_t kMaxPeople = 2000;
 constexpr std::size_t kMaxLines = 200;
+constexpr std::size_t kMaxFriends = 1000;
+constexpr std::size_t kMaxNotes = 200;
 constexpr std::size_t kMaxText = 1000;  ///< bytes of any text of the service
 // What the service takes (online/docs/api.md), characters.
 constexpr std::size_t kMaxTitle = 60;
@@ -63,10 +65,10 @@ std::string date(std::int64_t unix_seconds) {
 }
 
 /// The errors of the service that have a text of their own ("online.error.<code>").
-constexpr std::array<std::string_view, 17> kErrors = {
-    "name_taken", "name_invalid", "password_length", "wrong_password", "unconfirmed", "banned",
-    "busy",       "not_found",    "mail_invalid",    "too_many",       "signed_out",  "muted",
-    "mods",       "bad_request",  "internal",        "no_https",       "offline"};
+constexpr std::array<std::string_view, 20> kErrors = {
+    "name_taken", "name_invalid", "password_length", "wrong_password", "unconfirmed", "banned",        "busy",
+    "not_found",  "mail_invalid", "too_many",        "signed_out",     "muted",       "mods",          "bad_request",
+    "internal",   "no_https",     "offline",         "self",           "full",        "friend_offline"};
 
 std::string offer_body(const OnlineGame& g) {
     const auto flag = [](bool on) { return on ? "true" : "false"; };
@@ -74,7 +76,61 @@ std::string offer_body(const OnlineGame& g) {
            ",\"build\":" + json_quote(g.build) + ",\"players\":" + std::to_string(g.players) +
            ",\"slots\":" + std::to_string(g.slots) + ",\"mods\":" + std::to_string(g.mods) +
            ",\"started\":" + flag(g.started) + ",\"password\":" + flag(g.password) +
-           ",\"join_running\":" + flag(g.join_running) + ",\"spectators\":" + flag(g.spectators) + "}";
+           ",\"join_running\":" + flag(g.join_running) + ",\"spectators\":" + flag(g.spectators) +
+           ",\"friends_only\":" + flag(g.friends_only) + "}";
+}
+
+OnlineGame read_game(const Json& g) {
+    OnlineGame game;
+    game.host = clean(g.text("host"));
+    game.code = clean(g.text("code"));
+    game.title = clean(g.text("title"));
+    game.game = clean(g.text("game"));
+    game.build = clean(g.text("build"));
+    game.players = static_cast<int>(whole(g.number("players"), 1000));
+    game.slots = static_cast<int>(whole(g.number("slots"), 1000));
+    game.started = g.flag("started");
+    game.password = g.flag("password");
+    game.join_running = g.flag("join_running");
+    game.spectators = g.flag("spectators");
+    return game;
+}
+
+using Place = OnlineFriend::Place;
+
+constexpr std::array<std::pair<std::string_view, OnlineFriend::State>, 4> kFriendStates = {
+    {{"friend", OnlineFriend::State::Friend},
+     {"asked", OnlineFriend::State::Asked},
+     {"asks", OnlineFriend::State::Asks},
+     {"blocked", OnlineFriend::State::Blocked}}};
+/// By Place.
+constexpr std::array<std::string_view, 4> kPlaces = {"", "lobby", "game", "away"};
+
+/// Nothing for a state this program does not know.
+std::optional<OnlineFriend> read_friend(const Json& f) {
+    const std::string state = f.text("state");
+    const std::string at = f.text("at");
+    OnlineFriend out;
+    out.name = clean(f.text("name"));
+    if (out.name.empty()) {
+        return std::nullopt;
+    }
+    if (const Json* game = f.find("game")) {
+        out.game = read_game(*game);
+    }
+    out.at = Place::Away;
+    for (std::size_t i = 0; i < kPlaces.size(); ++i) {
+        if (kPlaces[i] == at) {
+            out.at = static_cast<Place>(i);
+        }
+    }
+    for (const auto& [text, known] : kFriendStates) {
+        if (text == state) {
+            out.state = known;
+            return out;
+        }
+    }
+    return std::nullopt;
 }
 
 }  // namespace
@@ -167,10 +223,10 @@ void OnlineService::tell_error(const Reply& reply) {
 
 // --- What the menu asks for ---
 
-void OnlineService::watch(bool on) {
+void OnlineService::go(Place place) {
     const std::lock_guard lock(m_mutex);
-    if (m_watching != on) {
-        m_watching = on;
+    if (m_place != place) {
+        m_place = place;
         m_wake.notify_all();
     }
 }
@@ -194,11 +250,15 @@ void OnlineService::sign_in(const std::string& name, const std::string& password
         }
         const std::lock_guard lock(m_mutex);
         m_token = token;
-        m_rev = m_chat = 0;
+        m_rev = m_chat = m_note = 0;
+        m_friends.clear();
         m_offer_changed = m_offer.has_value();
         m_refused = false;
-        m_status =
-            Status{State::SignedIn, clean(r.body->text("name")), Notice{{}, {}, m_status.notice.serial}, {}, {}, {}};
+        const std::uint64_t serial = m_status.notice.serial;
+        m_status = {};
+        m_status.state = State::SignedIn;
+        m_status.name = clean(r.body->text("name"));
+        m_status.notice.serial = serial;
         m_changed = true;
         m_wake.notify_all();
     });
@@ -231,26 +291,56 @@ void OnlineService::sign_out() {
     add([this, token](HttpClient& http) { (void)call(http, "DELETE", "session", {}, token); });
 }
 
-void OnlineService::say(const std::string& text) {
-    add([this, body = "{\"text\":" + json_quote(text) + "}"](HttpClient& http) {
-        if (const Reply r = call_signed_in(http, "POST", "chat", body); !r.ok()) {
+void OnlineService::request(std::string path, std::string body, Notice done) {
+    add([this, path = std::move(path), body = std::move(body), done = std::move(done)](HttpClient& http) {
+        if (const Reply r = call_signed_in(http, "POST", path, body); !r.ok()) {
             tell_error(r);
+        } else if (!done.key.empty()) {
+            tell(done.key, done.values);
         }
     });
 }
 
+void OnlineService::say(const std::string& text) {
+    request("chat", "{\"text\":" + json_quote(text) + "}", {});
+}
+
 void OnlineService::report_line(std::int64_t id, const std::string& reason) {
-    add([this, body = "{\"line\":" + std::to_string(id) + ",\"reason\":" + json_quote(reason) + "}"](HttpClient& http) {
-        const Reply r = call_signed_in(http, "POST", "reports", body);
-        r.ok() ? tell("online.reported") : tell_error(r);
-    });
+    request("reports", "{\"line\":" + std::to_string(id) + ",\"reason\":" + json_quote(reason) + "}",
+            {"online.reported", {}});
+}
+
+void OnlineService::report_note(std::int64_t id, const std::string& reason) {
+    request("reports", "{\"note\":" + std::to_string(id) + ",\"reason\":" + json_quote(reason) + "}",
+            {"online.reported", {}});
 }
 
 void OnlineService::report_game(const std::string& host, const std::string& reason) {
-    add([this, body = "{\"host\":" + json_quote(host) + ",\"reason\":" + json_quote(reason) + "}"](HttpClient& http) {
-        const Reply r = call_signed_in(http, "POST", "reports", body);
-        r.ok() ? tell("online.reported") : tell_error(r);
-    });
+    request("reports", "{\"host\":" + json_quote(host) + ",\"reason\":" + json_quote(reason) + "}",
+            {"online.reported", {}});
+}
+
+void OnlineService::add_friend(const std::string& name) {
+    request("friends", "{\"name\":" + json_quote(name) + ",\"action\":\"add\"}", {});
+}
+
+void OnlineService::remove_friend(const std::string& name) {
+    request("friends", "{\"name\":" + json_quote(name) + ",\"action\":\"remove\"}", {});
+}
+
+void OnlineService::block(const std::string& name) {
+    request("friends", "{\"name\":" + json_quote(name) + ",\"action\":\"block\"}", {});
+}
+
+void OnlineService::send_note(const std::string& to, const std::string& text) {
+    request("notes", "{\"to\":" + json_quote(to) + ",\"text\":" + json_quote(text) + "}", {});
+}
+
+void OnlineService::invite(const std::string& to, const std::string& code) {
+    request("notes",
+            "{\"to\":" + json_quote(to) + ",\"code\":" + json_quote(code) + ",\"build\":" + json_quote(online_build()) +
+                "}",
+            {"online.invited", {to}});
 }
 
 void OnlineService::offer(std::optional<OnlineGame> game) {
@@ -324,7 +414,9 @@ void OnlineService::signed_out(const std::string& token) {
     }
     m_token.clear();
     m_listed = false;
-    m_status = Status{State::SignedOut, {}, m_status.notice, {}, {}, {}};
+    Notice notice = std::move(m_status.notice);
+    m_status = {};
+    m_status.notice = std::move(notice);
     m_changed = true;
     m_wake.notify_all();
 }
@@ -340,19 +432,24 @@ void OnlineService::listen() {
     while (true) {
         std::string path;
         std::string token;
+        Place place = Place::Offline;
         {
             std::unique_lock lock(m_mutex);
-            m_wake.wait(
-                lock, [&] { return m_stop || (m_watching && !m_token.empty() && m_status.state != State::SigningIn); });
+            m_wake.wait(lock, [&] {
+                return m_stop || (m_place != Place::Offline && !m_token.empty() && m_status.state != State::SigningIn);
+            });
             if (m_stop) {
                 return;
             }
-            path = "lobby?rev=" + std::to_string(m_rev) + "&chat=" + std::to_string(m_chat);
+            place = m_place;
+            path = "lobby?rev=" + std::to_string(m_rev) + "&chat=" + std::to_string(m_chat) +
+                   "&note=" + std::to_string(m_note) + "&friends=" + m_friends +
+                   "&at=" + std::string(kPlaces[static_cast<std::size_t>(place)]);
             token = m_token;
         }
         const auto wanted = [&] {
             const std::lock_guard lock(m_mutex);
-            return !m_stop && m_watching && m_token == token;
+            return !m_stop && m_place == place && m_token == token;
         };
         const Reply r = call_signed_in(**http, "GET", path, {}, wanted);
         if (r.ok() && r.body) {
@@ -367,12 +464,12 @@ void OnlineService::listen() {
             continue;
         }
         std::unique_lock lock(m_mutex);
-        if (!m_watching || m_token != token) {
+        if (m_place != place || m_token != token) {
             continue;
         }
         m_status.state = State::Lost;
         m_changed = true;
-        m_wake.wait_for(lock, retry, [&] { return m_stop || !m_watching; });
+        m_wake.wait_for(lock, retry, [&] { return m_stop || m_place != place; });
         retry = std::min(retry * 2, kLongestRetry);
     }
 }
@@ -392,18 +489,7 @@ void OnlineService::take_news(const Json& news) {
             if (m_status.games.size() == kMaxGames) {
                 break;
             }
-            OnlineGame& game = m_status.games.emplace_back();
-            game.host = clean(g.text("host"));
-            game.code = clean(g.text("code"));
-            game.title = clean(g.text("title"));
-            game.game = clean(g.text("game"));
-            game.build = clean(g.text("build"));
-            game.players = static_cast<int>(whole(g.number("players"), 1000));
-            game.slots = static_cast<int>(whole(g.number("slots"), 1000));
-            game.started = g.flag("started");
-            game.password = g.flag("password");
-            game.join_running = g.flag("join_running");
-            game.spectators = g.flag("spectators");
+            m_status.games.push_back(read_game(g));
         }
     }
     if (news.find("people") != nullptr) {
@@ -415,6 +501,30 @@ void OnlineService::take_news(const Json& news) {
             m_status.people.push_back(clean(name.text()));
         }
     }
+    if (news.find("friends") != nullptr) {
+        m_status.friends.clear();
+        for (const Json& f : news.list("friends")) {
+            if (m_status.friends.size() == kMaxFriends) {
+                break;
+            }
+            if (auto one = read_friend(f)) {
+                m_status.friends.push_back(std::move(*one));
+            }
+        }
+    }
+    m_friends = news.text("friends_rev");
+    if (m_friends.size() > 40 || m_friends.find_first_not_of("0123456789abcdef") != std::string::npos) {
+        m_friends.clear();  // it goes into the next address
+    }
+    for (const Json& n : news.list("notes")) {
+        m_status.notes.push_back(OnlineNote{whole(n.number("id"), kMaxExact), clean(n.text("from")),
+                                            clean(n.text("to")), clean(n.text("text")), clean(n.text("code")),
+                                            clean(n.text("build")), m_note != 0});
+        if (m_status.notes.size() > kMaxNotes) {
+            m_status.notes.pop_front();
+        }
+    }
+    m_note = whole(news.number("note"), kMaxExact);
     for (const Json& line : news.list("lines")) {
         m_status.lines.push_back(
             OnlineLine{whole(line.number("id"), kMaxExact), clean(line.text("name")), clean(line.text("text"))});
@@ -422,6 +532,12 @@ void OnlineService::take_news(const Json& news) {
             m_status.lines.pop_front();
         }
     }
+    // Who is blocked is not read either, nor what they wrote before.
+    std::erase_if(m_status.lines, [&](const OnlineLine& line) {
+        return std::any_of(m_status.friends.begin(), m_status.friends.end(), [&](const OnlineFriend& f) {
+            return f.state == OnlineFriend::State::Blocked && f.name == line.name;
+        });
+    });
 }
 
 void OnlineService::talk() {
@@ -529,6 +645,28 @@ void OnlineService::withdraw_at_end(HttpClient& http) {
         const auto until = Clock::now() + kGoodbye;
         (void)call(http, "DELETE", "game", {}, token, [until] { return Clock::now() < until; });
     }
+}
+
+std::vector<OnlineService::Notice> online_hints(const OnlineService::Status& before, const OnlineService::Status& now) {
+    std::vector<OnlineService::Notice> out;
+    const auto asks = [](const OnlineService::Status& s, const std::string& name) {
+        return std::any_of(s.friends.begin(), s.friends.end(), [&](const OnlineFriend& f) {
+            return f.state == OnlineFriend::State::Asks && f.name == name;
+        });
+    };
+    for (const OnlineFriend& f : now.friends) {
+        if (f.state == OnlineFriend::State::Asks && !asks(before, f.name)) {
+            out.push_back({"online.hint_asks", {f.name}});
+        }
+    }
+    const std::int64_t known = before.notes.empty() ? 0 : before.notes.back().id;
+    for (const OnlineNote& n : now.notes) {
+        if (n.id > known && n.fresh && n.from != now.name) {
+            out.push_back(n.code.empty() ? OnlineService::Notice{"online.hint_note", {n.from, n.text}}
+                                         : OnlineService::Notice{"online.hint_invite", {n.from}});
+        }
+    }
+    return out;
 }
 
 }  // namespace o1602::app
