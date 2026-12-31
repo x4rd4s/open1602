@@ -2177,6 +2177,8 @@ private:
     CityVisits& visits_of(const AiPlayer& p, const City& c) const;
     /// Per player: war_supplied's gold held back by the floor alone at the last look (only the log).
     std::vector<bool> m_floor_logged;
+    /// Per player: why its war on a rival it presses waited at the last look (war_plan; only the log).
+    std::vector<std::string_view> m_war_held_logged;
     /// Per island and city: the fires and plagues logged at the last look (only the log).
     struct DisasterLog {
         std::uint16_t island = 0;

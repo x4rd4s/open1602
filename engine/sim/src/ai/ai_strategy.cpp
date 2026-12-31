@@ -742,7 +742,21 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
     // First it arms (the goal military), from its main city on; the war comes once the army and
     // the gold are there.
     st.war_arming = false;
+    // Why the war on a rival it presses waits, each time the reason changes (only the log).
+    const auto held = [&](const char* why) {
+        if (!logging() || std::ranges::find(st.stances, stance::kPressure) == st.stances.end()) {
+            return;
+        }
+        if (m_war_held_logged.size() <= p.player) {
+            m_war_held_logged.resize(std::size_t{p.player} + 1);
+        }
+        if (m_war_held_logged[p.player] != why) {
+            m_war_held_logged[p.player] = why;
+            log(p, "no war yet: %s", why);
+        }
+    };
     if (broke || p.max_stage < stage::kMain || player(p).scenario.has(scenario_flag::kPassive)) {
+        held(broke ? "short of gold" : "early or passive");
         return;
     }
     if (aggressor(p)) {
@@ -753,7 +767,12 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
     const bool teams = presses_team_enemy(p);
     const bool willing = st.character == character::kConqueror || (st.character == character::kSettler && level >= 2) ||
                          level >= 3 || teams;
-    if (!willing || !war_supplied(p) || (st.war_ended_ms != 0 && now_ms() - st.war_ended_ms < kWarRestMs)) {
+    const char* gap = !willing ? "not willing" : war_supply_gap(p);
+    if (gap == nullptr && st.war_ended_ms != 0 && now_ms() - st.war_ended_ms < kWarRestMs) {
+        gap = "rest";
+    }
+    if (gap != nullptr) {
+        held(gap);
         return;
     }
     // Open1602: an improved computer starts a war only when it could found a colony on the island
@@ -765,6 +784,7 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
     // scaled limit the limit no longer stops the war.
     // An enemy team is fought to be razed, whoever settles there afterwards.
     if (rivals() && !teams && !war_settles(settle_room(p), war_colony_affordable(p))) {
+        held("could not settle what it razes");
         return;
     }
     const Balance& bal = m_world.balance();
@@ -793,6 +813,7 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
         }
     }
     if (best == kNoPlayer) {
+        held("no target");
         return;
     }
     // An army of soldiers, not the cannons of its ships: the war is won on land.
@@ -803,19 +824,23 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
         if (pays_upkeep(m_world, player(p))) {
             const std::int64_t per_unit = unit_upkeep_estimate(p);
             if (per_unit * std::max<std::uint32_t>(units, bal.ai_war_units) > arming_budget(p)) {
+                held("army not affordable");
                 return;
             }
         }
+        held("arming");
         st.war_arming = true;
         return;
     }
     if (!war_carried(p)) {
+        held("upkeep not carried");
         return;
     }
     // Open1602 (issue 1210): and only with a city of it that the soldiers and ships there are now
     // could take. Half of the wars ended without a single attack, their armies raised and disbanded
     // for nothing. Short of ships alone it orders those first (war_ships_wanted).
     if (rivals() && !war_target_in_reach(p, best)) {
+        held(landing_ships(p).empty() ? "no landing ship" : "no city in reach");
         st.war_arming = true;
         st.war_arming = war_ships_wanted(p) > 0;
         return;
