@@ -341,9 +341,9 @@ std::optional<std::pair<std::int32_t, std::int32_t>> pad_navigate(std::int32_t x
         return Span{a, a + (vertical ? r.w : r.h)};
     };
     const auto middle = [](const ui::Rect& r) { return ui::Rect{r.x + r.w / 2, r.y + r.h / 2, 1, 1}; };
-    // In a column that stands beside the button, as a list right of a menu, or in a row of such a column,
-    // as the list's arrow: left and right go there. A button of the same row is no such column: a grid's
-    // last row may be shorter.
+    // In a column that stands beside the button, as a list right of a menu, or past such a column in one of
+    // its rows, as the list's arrow: left and right go there. A button of the same row is no such column: a
+    // grid's last row may be shorter.
     const auto level = [](const Span& a, const Span& b) {
         const std::int64_t mid = (a.from + a.to) / 2;
         const std::int64_t own = (b.from + b.to) / 2;
@@ -355,8 +355,11 @@ std::optional<std::pair<std::int32_t, std::int32_t>> pad_navigate(std::int32_t x
                });
     };
     const auto beside_the_menu = [&](const ui::Rect& r) {
-        return std::ranges::any_of(targets,
-                                   [&](const ui::Rect& t) { return level(along(t), along(r)) && in_column_beside(t); });
+        return std::ranges::any_of(targets, [&](const ui::Rect& t) {
+            const bool there = t == r || (t.x >= from.x + from.w && r.x >= t.x + t.w) ||
+                               (t.x + t.w <= from.x && r.x + r.w <= t.x);  // the column, or past it
+            return there && level(along(t), along(r)) && in_column_beside(t);
+        });
     };
     std::optional<std::pair<std::int32_t, std::int32_t>> best;
     std::tuple<bool, std::int64_t, std::int64_t> best_rank;

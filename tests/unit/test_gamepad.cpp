@@ -656,6 +656,9 @@ TEST_CASE("gamepad: up and down stay out of a list beside the last button") {
     top.erase(top.begin() + 5);
     top.push_back({508, 667, 430, 25});
     CHECK(!app::pad_navigate(284, 600, PadDirection::Down, top));
+    // A button near the one above it, before the column beside them both: down goes to it.
+    const std::vector<ui::Rect> near{{300, 100, 100, 30}, {410, 140, 30, 30}, {600, 90, 200, 30}, {600, 140, 200, 30}};
+    CHECK((app::pad_navigate(350, 115, PadDirection::Down, near) == std::pair{425, 155}));
     // Where left and right turn a page, down is the only way there.
     CHECK(app::pad_navigate(284, 600, PadDirection::Down, menu, false));
     // A grid whose last row is shorter: down to its last button.
