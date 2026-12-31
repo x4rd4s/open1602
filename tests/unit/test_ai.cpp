@@ -6529,20 +6529,101 @@ TEST_CASE("ai: a town walled in by mountains crosses them with two markets and s
     CHECK(p.plans.front().slots[sim::ai::kSlotMarket].count == 3);
 }
 
-TEST_CASE("ai: no market crosses mountains with a pass, for a small valley or without the income for it") {
-    for (const int variant : {0, 1, 2, 3}) {
-        Basin g(variant == 0, variant == 1 ? 10 : 40);
-        if (variant == 2) {
-            g.world.player(kComputer)->sales = 0;
+TEST_CASE("ai: a walled-in town short of gold or tools waits, then crosses the mountains at a later survey") {
+    for (const bool tools : {false, true}) {
+        Basin g;
+        const std::uint8_t ware = g.buildings.materials().tools;
+        g.buildings.by_id(20809)->build_cost.tools = 4 * 32;
+        if (tools) {
+            g.world.city(0, 0)->goods[ware] = 0;
+        } else {
+            g.world.player(kComputer)->money = 0;
         }
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        auto p = g.town();
+        const auto& plan = p.plans.front();
+        engine.leave_basin(p);
+        CHECK(plan.crossing);
+        engine.go_on_crossing(p);
+        CHECK(plan.crossing);
+        CHECK(plan.slots[sim::ai::kSlotMarket].count == 1);
+        // The goods for one market are enough for the first; the second waits again.
+        g.world.player(kComputer)->money = 30000;
+        g.world.city(0, 0)->goods[ware] = 4 * 32;
+        engine.go_on_crossing(p);
+        CHECK(plan.crossing);
+        CHECK(plan.slots[sim::ai::kSlotMarket].count == 2);
+        CHECK(g.roads_behind() == 0);
+        g.world.city(0, 0)->goods[ware] = 4 * 32;
+        engine.go_on_crossing(p);
+        CHECK(!plan.crossing);
+        CHECK(plan.slots[sim::ai::kSlotMarket].count == 3);
+        CHECK(g.roads_behind() >= 5);
+    }
+}
+
+TEST_CASE("ai: another city's land in the way is no mountain range to cross") {
+    Basin g(true);
+    auto& map = g.world.island(0).map;
+    for (std::int32_t y = 40; y < 46; ++y) {
+        for (std::int32_t x = 0; x < 36; ++x) {
+            REQUIRE(map.place(*g.buildings.by_id(kGround), x, y, 0, 0).ok());
+            map.set_city(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y), 1, kHuman);
+        }
+    }
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    auto p = g.town();
+    engine.leave_basin(p);
+    CHECK(p.plans.front().slots[sim::ai::kSlotMarket].count == 1);
+    CHECK(!p.plans.front().crossing);
+}
+
+TEST_CASE("ai: a crossing that waits survives saving (version 27), without one the version stays") {
+    Game g;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    run(s, 8'000);
+    CHECK(s.computers().state_version() < sim::ai::kStateWithCrossing);
+    sim::ai::State state;
+    {
+        const std::vector<std::uint8_t> now = saved(s.computers());
+        annokit::core::ByteReader in(now);
+        sim::StateIn reader(in);
+        sim::ai::Loader loader(reader, s.computers().state_version());
+        loader(state);
+        REQUIRE(reader.ok());
+    }
+    REQUIRE(!state.players.empty());
+    if (state.players[0].plans.empty()) {
+        state.players[0].plans.emplace_back();
+    }
+    state.players[0].plans[0].crossing = true;
+    annokit::core::ByteWriter out;
+    sim::ai::Saver saver(out, sim::ai::kStateWithCrossing);
+    saver(state);
+    const std::vector<std::uint8_t> bytes = out.take();
+    annokit::core::ByteReader in(bytes);
+    sim::ComputerPlayers computers(s);
+    REQUIRE(computers.load(in, sim::ai::kStateWithCrossing));
+    CHECK(computers.state_version() == sim::ai::kStateWithCrossing);
+    CHECK(saved(computers) == bytes);
+}
+
+TEST_CASE("ai: no market crosses mountains with a pass, for a small valley or for the original's computers") {
+    for (const int variant : {0, 1, 2}) {
+        Basin g(variant == 0, variant == 1 ? 10 : 40);
         sim::Rules rules;
-        rules.bugs.classic_ai = variant == 3;
+        rules.bugs.classic_ai = variant == 2;
         sim::Simulation s(g.world, g.buildings, g.figures, rules);
         sim::ai::State state;
         sim::ai::Engine engine(s, state);
         auto p = g.town();
         engine.leave_basin(p);
         CHECK(p.plans.front().slots[sim::ai::kSlotMarket].count == 1);
+        CHECK(!p.plans.front().crossing);
         CHECK(g.roads_behind() == 0);
     }
 }

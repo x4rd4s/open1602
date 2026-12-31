@@ -206,6 +206,9 @@ void io(A& a, CityPlan& r) {
         a(r.move_x);
         a(r.move_y);
     }
+    if (a.version() >= kStateWithCrossing) {
+        a(r.crossing);
+    }
 }
 
 template <class A>

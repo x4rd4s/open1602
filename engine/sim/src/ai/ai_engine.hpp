@@ -273,13 +273,19 @@ public:
             return tiles[static_cast<std::size_t>(j) * static_cast<std::size_t>(width) + static_cast<std::size_t>(i)];
         }
     };
-    /// The FootMap about `from`, up to kFootLimit tiles away, measured as tile_distance() does.
-    [[nodiscard]] FootMap foot_map(const AiPlayer& p, std::span<const TilePos> from) const;
+    /// The FootMap about `from`, up to kFootLimit tiles away, measured as tile_distance() does. With
+    /// `over_others` other cities' land is open too, buildings and walls included: only mountains
+    /// and water stop it.
+    [[nodiscard]] FootMap foot_map(const AiPlayer& p, std::span<const TilePos> from, bool over_others = false) const;
     /// The middles of the current city's markets and Kontors.
     [[nodiscard]] std::vector<TilePos> market_middles(const AiPlayer& p) const;
     /// cross_range() for a town whose houses or workshops found no site, with no open land left on
     /// this side of the mountains.
     void leave_basin(AiPlayer& p);
+    /// Whether the current city has the goods and gold for one market of a crossing and its roads.
+    [[nodiscard]] bool crossing_affordable(const AiPlayer& p) const;
+    /// The next market of a crossing that waited for its goods or gold (CityPlan::crossing).
+    void go_on_crossing(AiPlayer& p);
     /// Open1602: the place of the island with the most unclaimed land fields of `field` could take
     /// about it, near the city's markets on foot (kFieldLandTiles at least); false without one. A crop's
     /// field counts only where it bears (tile_fertile_at), so dry ground claims no market (K3).
@@ -1275,7 +1281,8 @@ private:
     /// edge on the city's land and no road, so one goes up on the far side where a market's circle
     /// already took land there, with the first roads of a new part of the town; without such land,
     /// a market at the foot of the range whose circle reaches over it. Only where the land behind
-    /// is worth it (kGrowLand; with `field`, land that field bears on) and the city can pay for all of it.
+    /// is worth it (kGrowLand; with `field`, land that field bears on). While the city cannot pay for
+    /// the next market, CityPlan::crossing is set.
     bool cross_range(AiPlayer& p, std::uint8_t field = 0);
     /// Open1602: a walk over the city's open ground from its roads (walk_ground), for claim_by_path
     /// and farm_by_path.

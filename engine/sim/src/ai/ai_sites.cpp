@@ -2008,7 +2008,7 @@ std::vector<TilePos> Engine::market_middles(const AiPlayer& p) const {
     return middles;
 }
 
-Engine::FootMap Engine::foot_map(const AiPlayer& p, std::span<const TilePos> from) const {
+Engine::FootMap Engine::foot_map(const AiPlayer& p, std::span<const TilePos> from, bool over_others) const {
     FootMap foot;
     if (from.empty()) {
         return foot;
@@ -2034,7 +2034,10 @@ Engine::FootMap Engine::foot_map(const AiPlayer& p, std::span<const TilePos> fro
             return false;
         }
         const Tile t = tile(p.island, x, y);
-        return t.valid() && (t.city == p.city || t.city == MapCell::kNoCity) &&
+        if (t.valid() && t.city != p.city && t.city != MapCell::kNoCity) {
+            return over_others && (t.kind < kind::kRock || t.kind == kind::kRiver || t.kind == kind::kBridge);
+        }
+        return t.valid() &&
                (t.kind == kind::kGround || t.kind == kind::kForest || t.kind == kind::kRuin || t.kind == kind::kRoad ||
                 t.kind == kind::kBridge || t.kind == kind::kSquare || t.kind == kind::kGate || t.kind == kind::kRiver ||
                 (t.city == p.city && market_or_kontor(t)));
@@ -2473,6 +2476,27 @@ std::array<std::pair<std::int32_t, std::int32_t>, 4> sites_beside(std::int32_t x
 
 }  // namespace
 
+bool Engine::crossing_affordable(const AiPlayer& p) const {
+    const City* c = current_city(p);
+    const auto* market = by_id(id::kMarket);
+    const auto* road = by_id(id::kRoadDirt);
+    if (c == nullptr || market == nullptr || road == nullptr || !affordable(p, *c, *market)) {
+        return false;
+    }
+    Commitment plan;
+    plan.cost = std::int64_t{market->build_cost.money} + std::int64_t{kClaimPath} * road->build_cost.money;
+    plan.upkeep = market->running_cost;
+    return gold_budget(p).allows(plan);
+}
+
+void Engine::go_on_crossing(AiPlayer& p) {
+    CityPlan* r = current_plan(p);
+    if (r != nullptr && r->crossing && crossing_affordable(p)) {
+        r->crossing = false;  // set again where the next market has to wait
+        (void)cross_range(p);
+    }
+}
+
 void Engine::leave_basin(AiPlayer& p) {
     std::int32_t x = -1;
     std::int32_t y = -1;
@@ -2489,21 +2513,8 @@ bool Engine::cross_range(AiPlayer& p, std::uint8_t field) {
         return false;
     }
     const std::int32_t block = town_style_of(p).block;
-    // The goods and gold for `n` markets and the new part's first roads.
-    const auto can_pay = [&](std::uint32_t n) {
-        const auto& m = m_buildings.materials();
-        const auto& a = market->build_cost;
-        Budget budget = gold_budget(p);
-        budget.reserved = std::max(budget.reserved, colony_savings(p)) + yard_savings(p);
-        Commitment plan;
-        plan.cost = std::int64_t{n} * a.money + std::int64_t{kClaimPath} * road->build_cost.money;
-        plan.upkeep = std::int64_t{n} * market->running_cost;
-        return c->stock(m.wood) >= n * a.wood && c->stock(m.tools) >= n * a.tools &&
-               c->stock(m.bricks) >= n * a.bricks && c->stock(m.cannons) >= n * a.cannons && budget.net > plan.upkeep &&
-               budget.allows(plan);
-    };
     const std::vector<TilePos> markets = market_middles(p);
-    if (markets.empty() || !can_pay(1)) {
+    if (markets.empty()) {
         return false;
     }
     const auto bw = static_cast<std::int32_t>(market->size_x);
@@ -2525,7 +2536,8 @@ bool Engine::cross_range(AiPlayer& p, std::uint8_t field) {
     // is not near on foot, where it has room for a new part of the town. Half of kFootLimit at most:
     // land in the open lies within the map of the ways then, and what the map misses is walled off.
     const std::int32_t around = std::min(2 * std::int32_t{market->radius} + std::max(bw, bh), kFootLimit / 2);
-    const FootMap foot = foot_map(p, markets);
+    // Land another city lies before is no land behind mountains.
+    const FootMap foot = foot_map(p, markets, true);
     const std::int32_t width = foot.width;
     const auto height = static_cast<std::int32_t>(foot.tiles.size()) / width;
     enum : std::uint8_t { kNear, kUnseen, kSmall, kFar };
@@ -2574,6 +2586,15 @@ bool Engine::cross_range(AiPlayer& p, std::uint8_t field) {
         }
     }
     if (!any) {
+        return false;
+    }
+    // One market at a time: a city seldom holds the tools for two, and the second waits for the
+    // next survey as the first does (CityPlan::crossing).
+    if (!crossing_affordable(p)) {
+        if (CityPlan* r = current_plan(p); r != nullptr && !r->crossing) {
+            r->crossing = true;
+            log(p, "range: city %u/%u waits for the means to cross it", p.island, p.city);
+        }
         return false;
     }
 
@@ -2699,9 +2720,6 @@ bool Engine::cross_range(AiPlayer& p, std::uint8_t field) {
     }
 
     // At the foot of the range: a market whose circle takes a site for the next one behind it.
-    if (!can_pay(2)) {
-        return false;
-    }
     // How many tiles behind the range lie in a rectangle, to pass over the sites far from any.
     std::vector<std::int32_t> sums((static_cast<std::size_t>(width) + 1) * (static_cast<std::size_t>(height) + 1), 0);
     const auto sum_at = [&](std::int32_t i, std::int32_t j) -> std::int32_t& {
@@ -2782,6 +2800,12 @@ bool Engine::cross_range(AiPlayer& p, std::uint8_t field) {
     push(p, kLayout, true);
     log(p, "range: city %u/%u builds a market at %d,%d to reach %d tiles behind it", p.island, p.city, site.x0, site.y0,
         best);
+    if (!crossing_affordable(p)) {
+        if (CityPlan* r = current_plan(p)) {
+            r->crossing = true;
+        }
+        return true;
+    }
     (void)land_across();
     return true;
 }

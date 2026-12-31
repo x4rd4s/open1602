@@ -1967,6 +1967,7 @@ void Engine::task_survey(AiPlayer& p) {
         ++p.surveyed;
     }
     r->flags |= city_flag::kSurveyed;
+    go_on_crossing(p);
 }
 
 void Engine::rebuild_lost(AiPlayer& p, const City& c, CityPlan& r, std::uint16_t houses_before,
