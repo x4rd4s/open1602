@@ -840,13 +840,22 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
     // Open1602 (issue 1210): and only with a city of it that the soldiers and ships there are now
     // could take. Half of the wars ended without a single attack, their armies raised and disbanded
     // for nothing. Short of ships alone it orders those first (war_ships_wanted).
-    // Against an enemy team it goes to war first and then arms for the city that takes the least
-    // (note_war_party): with none in reach it waited for hours, its gold unspent.
-    if (rivals() && !team_enemies(m_world, p.player, best) && !war_target_in_reach(p, best)) {
-        held(landing_ships(p).empty() ? "no landing ship" : "no city in reach");
-        st.war_arming = true;
-        st.war_arming = war_ships_wanted(p) > 0;
-        return;
+    // Against an enemy team it goes to war too for a city whose towers take a party it can pay
+    // (note_war_party), and arms for that in the war: it waited for hours, its gold unspent.
+    // Weighed as in the war already; without a landing ship no attack comes of it.
+    if (rivals()) {
+        st.war_target = best;
+        const bool reached = war_target_in_reach(p, best);
+        const bool paid = team_enemies(m_world, p.player, best) && !landing_ships(p).empty() && party_paid(p);
+        st.war_target = kNoPlayer;
+        if (!reached && !paid) {
+            st.war_party = 0;
+            st.war_party_city = 0;
+            held(landing_ships(p).empty() ? "no landing ship" : "no city in reach");
+            st.war_arming = true;
+            st.war_arming = war_ships_wanted(p) > 0;
+            return;
+        }
     }
     log(p, "declares war on player %u (war plan, %u soldiers, strength %u against %u%s)", best, units, own,
         view(p).threat(best), best_motive ? ", for an island that grows a crop it lacks" : "");

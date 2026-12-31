@@ -611,8 +611,8 @@ public:
     bool takes_over(AiPlayer& a, const City& c);
     /// What the ship of a takeover loads.
     [[nodiscard]] BuildBill takeover_goods() const;
-    /// Open1602: whether a computer of a fixed team lost its last city and has no ship with the
-    /// goods of a Kontor: it cannot come back and gives its ships up (logistics).
+    /// Open1602: whether a computer of a fixed team lost its last city and has not the gold, or the
+    /// goods and the gold, to found another: it gives its ships up (logistics).
     [[nodiscard]] bool beaten(const AiPlayer& p);
     /// The ship of a takeover (takes_over) has stopped: it loads at home or builds the Kontor.
     void takeover(AiPlayer& p, Ship& s, ShipNote& n);

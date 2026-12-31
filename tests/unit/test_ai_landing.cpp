@@ -3804,11 +3804,15 @@ TEST_CASE(
 
 TEST_CASE("ai war plan: an improved computer declares war only with a city in reach of its soldiers and ships") {
     // Half of the wars ended without an attack (issue 1210). Without a ship it arms for one, against
-    // guards it cannot beat it does neither. Only on an enemy team does it, and arms in the war.
+    // guards it cannot beat it does neither. On an enemy team it does for guards a party it can pay beats, and arms in
+    // the war.
     for (const auto& [guards, ships, teams, war, arms] : {std::tuple{0, 1, false, true, false},
                                                           {0, 0, false, false, true},
                                                           {30, 2, false, false, false},
-                                                          {30, 2, true, true, false}}) {
+                                                          {30, 2, true, false, false},
+                                                          {8, 2, false, false, false},
+                                                          {8, 2, true, true, false},
+                                                          {8, 0, true, false, true}}) {
         Coast a;
         a.world.player(kHuman)->team = teams ? 1 : 0;
         a.world.player(kComputer)->team = teams ? 2 : 0;
@@ -3888,14 +3892,17 @@ TEST_CASE("ai war plan: gold carries an army against an enemy team that its inco
 }
 
 TEST_CASE("ai: a computer of a team gives its ships up once it can found no city any more") {
-    for (const auto& [teams, city, goods, gives_up] : {std::tuple{true, false, false, true},
-                                                       {true, false, true, false},
-                                                       {true, true, false, false},
-                                                       {false, false, false, false}}) {
+    for (const auto& [teams, city, goods, money, gives_up] : {std::tuple{true, false, false, 2'000, true},
+                                                              {true, false, false, 20'000, false},
+                                                              {true, false, true, 2'000, false},
+                                                              {true, false, true, -1, true},
+                                                              {true, true, false, -1, false},
+                                                              {false, false, false, -1, false}}) {
         Coast a;
         a.buildings = make_buildings("", true);
         a.world.player(kHuman)->team = teams ? 1 : 0;
         a.world.player(kComputer)->team = teams ? 2 : 0;
+        a.world.player(kComputer)->money = money;
         if (city) {
             a.build(kKontor, 28, 14, kComputer, 0);
         }

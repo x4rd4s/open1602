@@ -220,7 +220,8 @@ std::int32_t outside_zone(const TownZone* zone, std::int32_t margin, const Site&
 /// and punish the coast and the fields, so in a full town or on a small island every site left may
 /// score 0 or less; the original then never builds its toolsmith or sword smith, however much room
 /// there is. Houses and the other workshops keep to the sites that score: those taken anyway
-/// were bad ones, away from the supply, and cost more than they brought. A storehouse gives its room
+/// were bad ones, away from the supply, and cost more than they brought. Without a cannon foundry
+/// every ship stays unarmed, and none lands soldiers. A storehouse gives its room
 /// wherever it stands, so it takes any site too.
 constexpr std::int32_t kAnySiteBand = 1 << 20;
 
@@ -229,7 +230,8 @@ std::int32_t any_site(std::int32_t score) {
 }
 
 bool takes_any_site(std::uint8_t slot) {
-    return slot == kSlotSmelter || slot == kSlotToolsmith || slot == kSlotSwords || slot == kSlotStorehouse;
+    return slot == kSlotSmelter || slot == kSlotToolsmith || slot == kSlotSwords || slot == kSlotCannons ||
+           slot == kSlotStorehouse;
 }
 
 }  // namespace
