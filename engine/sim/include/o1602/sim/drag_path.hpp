@@ -56,4 +56,9 @@ struct DragStep {
 /// Whether a dragged road goes over a tile with this building on a pier, built or still to build.
 [[nodiscard]] bool drag_on_shore(DragLine line, std::int32_t kind) noexcept;
 
+/// Whether (x, y) is river and a step along x (`step_x`) or along y runs with it there, not across,
+/// where no bridge can stand.
+[[nodiscard]] bool river_along(const IslandMap& map, const assets::BuildingTable& buildings, std::int32_t x,
+                               std::int32_t y, bool step_x);
+
 }  // namespace o1602::sim

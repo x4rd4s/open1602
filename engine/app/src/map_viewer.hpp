@@ -678,6 +678,8 @@ private:
     /// Places the chosen building about the world tile (x, y) into object_steps; `tell`: a note why
     /// not.
     bool editor_place_object(std::int64_t x, std::int64_t y, bool tell);
+    /// Whether a step along x (`step_x`) or y onto a world tile runs with a river there (sim::river_along()).
+    [[nodiscard]] bool editor_along_river(std::int64_t x, std::int64_t y, bool step_x) const;
     /// A click or drag of the page "Buildings" on the map.
     bool editor_objects_stroke(std::optional<render::TilePos> tile, Stroke phase);
     /// The drag of the page "Buildings" ends: what it placed is one step of undo.

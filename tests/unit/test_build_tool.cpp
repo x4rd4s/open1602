@@ -436,6 +436,37 @@ TEST_CASE("build tool: a road with two clicks keeps its start after the first") 
     tool.release();
 }
 
+TEST_CASE("build tool: a road laid on a river without a drag becomes a bridge across it") {
+    Map m;
+    auto& map = m.world.island(0).map;
+    for (std::int32_t i = 0; i < 20; ++i) {
+        REQUIRE(map.place(*m.buildings.by_id(kRiver), 5, i, 0, 0).ok());  // north to south
+    }
+    for (std::int32_t i = 10; i < 20; ++i) {
+        REQUIRE(map.place(*m.buildings.by_id(kRiver), i, 15, 0, 0).ok());  // west to east
+    }
+    const assets::BuildingType& dirt = *m.buildings.by_id(kDirtRoad);
+    const assets::BuildingType& paved = *m.buildings.by_id(kRoad);
+    const auto down = app::road_bridge(map, m.buildings, dirt, 5, 3);
+    REQUIRE(down.has_value());
+    CHECK((down->building == kWoodBridge && down->x == 5 && down->y == 3 && down->rotation % 2 == 1));
+    const auto across = app::road_bridge(map, m.buildings, paved, 14, 15);
+    REQUIRE(across.has_value());
+    CHECK((across->building == kStoneBridge && across->rotation % 2 == 0));
+    CHECK(sim::river_along(map, m.buildings, 5, 3, false));
+    CHECK(!sim::river_along(map, m.buildings, 5, 3, true));
+    CHECK(sim::river_along(map, m.buildings, 14, 15, true));
+    CHECK(!sim::river_along(map, m.buildings, 4, 3, false));  // land
+    // Not on land, not for a wall; the paved road replaces a wooden bridge, which keeps its rotation.
+    CHECK(!app::road_bridge(map, m.buildings, dirt, 4, 3));
+    CHECK(!app::road_bridge(map, m.buildings, *m.buildings.by_id(kStoneWall), 5, 3));
+    REQUIRE(map.place(*m.buildings.by_id(kWoodBridge), 5, 3, 3, 0).ok());
+    CHECK(!app::road_bridge(map, m.buildings, dirt, 5, 3));
+    const auto stone = app::road_bridge(map, m.buildings, paved, 5, 3);
+    REQUIRE(stone.has_value());
+    CHECK((stone->building == kStoneBridge && stone->rotation == 3));
+}
+
 TEST_CASE("build tool: a dragged road gets piers over the shore") {
     // Columns: land to x 4, beach at 5, sea from 6 on.
     Map m;

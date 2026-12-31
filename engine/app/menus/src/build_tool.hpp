@@ -42,6 +42,14 @@ namespace o1602::app {
 [[nodiscard]] bool road_takes_pier(const sim::IslandMap& map, const assets::BuildingTable& buildings, std::int32_t x,
                                    std::int32_t y);
 
+/// The bridge a road laid on (x, y) without a drag's direction becomes (the editor): across the river
+/// there, stone for the paved road. nullopt off open straight river, except a wooden bridge the paved
+/// road replaces.
+[[nodiscard]] std::optional<sim::BuildItem> road_bridge(const sim::IslandMap& map,
+                                                        const assets::BuildingTable& buildings,
+                                                        const assets::BuildingType& road, std::int32_t x,
+                                                        std::int32_t y);
+
 class BuildTool {
 public:
     enum class Mode : std::uint8_t { Off, Build, Demolish, Copy, Move, Pipette };

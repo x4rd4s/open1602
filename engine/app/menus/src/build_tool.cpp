@@ -156,6 +156,17 @@ bool road_takes_pier(const sim::IslandMap& map, const assets::BuildingTable& bui
     return on != nullptr && on->kind != sim::kind::kPier && sim::drag_on_shore(sim::DragLine::Road, on->kind);
 }
 
+std::optional<sim::BuildItem> road_bridge(const sim::IslandMap& map, const assets::BuildingTable& buildings,
+                                          const assets::BuildingType& road, std::int32_t x, std::int32_t y) {
+    const assets::BuildingType* bridge = bridge_for(buildings, road, nullptr);
+    if (road.kind != sim::kind::kRoad || bridge == nullptr) {
+        return std::nullopt;
+    }
+    const std::uint8_t across = sim::river_along(map, buildings, x, y, true) ? 1 : 0;
+    const auto turned = bridge_rotation(map, buildings, *bridge, sim::DragStep{x, y, across});
+    return turned ? std::optional(sim::BuildItem{bridge->id, x, y, *turned, 0}) : std::nullopt;
+}
+
 BuildTool::BuildTool(const assets::BuildingTable& buildings) : m_buildings(&buildings) {
     for (const assets::BuildingType& b : buildings.types()) {
         const auto& c = b.build_cost;
