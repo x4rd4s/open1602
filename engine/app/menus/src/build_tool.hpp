@@ -37,8 +37,10 @@ namespace o1602::app {
                                           std::uint32_t seed, std::uint16_t island, std::int32_t x,
                                           std::int32_t y) noexcept;
 
-/// A wall on every beach tile of the player's own land in the rectangle from `from` to `to` (any
-/// corners, clipped to the island); inland ground, buildings, piers and walls there stay as they are.
+/// A wall on every beach tile by the sea of the player's own land in the rectangle from `from` to `to`
+/// (any corners, clipped to the island); the shores of lakes (unless the rectangle keeps off the
+/// sea's coast, then they are meant), inland ground, buildings, piers and walls there stay as
+/// they are.
 [[nodiscard]] std::vector<sim::BuildItem> coast_walls(const sim::IslandMap& map, const assets::BuildingTable& buildings,
                                                       sim::PlayerId player, const assets::BuildingType& wall,
                                                       sim::TilePos from, sim::TilePos to);

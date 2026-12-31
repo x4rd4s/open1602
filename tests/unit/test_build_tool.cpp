@@ -557,7 +557,13 @@ TEST_CASE("build tool: a wall dragged with Shift goes on the own beach tiles in 
     put(kBeachWall, 6, 4, 0);
     put(kBeach, 7, 4, 1);  // another player's
     put(kBeach, 8, 4, sim::kNoPlayer);
-    put(kSea, 3, 5, 0);
+    for (std::int32_t x = 3; x < 9; ++x) {
+        put(kSea, x, 5, sim::kNoPlayer);
+    }
+    for (std::int32_t y = 0; y < 5; ++y) {  // the sea goes on to the island's edge
+        put(kSea, 2, y, sim::kNoPlayer);
+    }
+    put(kSea, 2, 5, sim::kNoPlayer);
     put(kBeach, 0, 19, 0);  // outside the first drag
     app::BuildTool tool(m.buildings);
     tool.set_mode(app::BuildTool::Mode::Build);
@@ -582,6 +588,25 @@ TEST_CASE("build tool: a wall dragged with Shift goes on the own beach tiles in 
     tool.release();
     // Corners off the island are clipped to it (the editor's drag may end in the sea).
     CHECK(app::coast_walls(map, m.buildings, 0, *m.buildings.by_id(kStoneWall), {-5, 30}, {2, 18}).size() == 1);
+    // The shore of a lake is walled only by a rectangle that keeps off the coast, also with a river
+    // from the lake to the sea.
+    for (std::int32_t y = 9; y <= 11; ++y) {
+        for (std::int32_t x = 9; x <= 11; ++x) {
+            put(x == 10 && y == 10 ? kSea : kBeach, x, y, 0);
+        }
+    }
+    CHECK(drag({0, 8, 8}, {0, 12, 12})->items.size() == 8);
+    CHECK(drag({0, 2, 2}, {0, 12, 12})->items.size() == 3);
+    for (std::int32_t y = 6; y <= 9; ++y) {
+        put(kRiver, 10, y, 0);
+    }
+    CHECK(drag({0, 8, 8}, {0, 12, 12})->items.size() == 7);
+    CHECK(drag({0, 2, 2}, {0, 12, 12})->items.size() == 3);
+    // Nor by a second drag, once the coast in the rectangle is walled.
+    for (const auto& [x, y] : {std::pair{3, 3}, std::pair{3, 4}, std::pair{4, 4}}) {
+        put(kBeachWall, x, y, 0);
+    }
+    CHECK(!drag({0, 2, 2}, {0, 12, 12}).has_value());
     // No beach: no order. A click, and a drag without Shift, as before.
     CHECK(!drag({0, 12, 12}, {0, 15, 15}).has_value());
     CHECK(drag({0, 12, 12}, {0, 12, 12})->items.size() == 1);

@@ -151,8 +151,8 @@ without dragging, or Escape, puts it away and the tool Select takes over. Where 
 place, the status line below the map and the column's note say why (no land of the owner there, no water for a ship, no
 mountain for a vein, ...) before the click. With Shift held, a drag of Build places along a straight
 row: across or down from where it began, whichever way the mouse went further. A wall or palisade
-dragged with Ctrl held covers a rectangle instead and goes on every beach tile of the owner's land in
-it once the button is let go, as Shift does in the game.
+dragged with Ctrl held covers a rectangle instead and goes on every beach tile by the sea of the
+owner's land in it (around a lake only if the rectangle keeps off the coast) once the button is let go, as Shift does in the game.
 
 A building is placed as the game builds it, only without gold, goods, unlocked levels or limits
 (castle, cathedral, monuments): it needs its ground, the owner's land (a Kontor at the coast founds a
