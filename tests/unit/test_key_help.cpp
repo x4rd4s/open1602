@@ -122,7 +122,9 @@ TEST_CASE("key help: the clicks with Shift in windows join the units, also witho
     const auto turns = [](const app::KeyHelpLine& l) { return l.text == "Goods balance: previous / next island"; };
     CHECK(std::ranges::any_of(mouse.back().sections[0].lines, turns));  // nothing of the side panel's own pages
     REQUIRE(none[2].sections.size() == 1);                              // the paved road dragged with Shift
+    REQUIRE(none[2].sections[0].lines.size() == 2);                     // and the walls
     CHECK(none[2].sections[0].lines[0].keys == "Shift+drag");
+    CHECK(none[2].sections[0].lines[1].keys == "Shift+drag");
     CHECK(none[3].sections[0].heading == "Ships and units selected");
     REQUIRE(none[1].sections.size() == 1);  // a workshop's stop button with Shift
     CHECK(none[1].sections[0].lines[0].keys == "Shift+click");

@@ -1236,6 +1236,8 @@ private:
         bool claim_take = false;  ///< the tool Territory's stroke takes land back (the right button)
         /// Where the drag began: with Shift held the drag places along a straight row from there.
         std::optional<std::pair<std::int64_t, std::int64_t>> object_from{};
+        /// A wall dragged with Ctrl: on the owner's beach tiles from object_from to object_at (coast_walls()).
+        bool object_coast = false;
         std::vector<EditorRecent> recent_objects{};  ///< the objects placed lately, the last first
         /// The dice preview (the page "Random elements"): the document's world with its plan while
         /// the map shows a roll of it, and the rolls made since the preview began.

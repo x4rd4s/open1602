@@ -150,7 +150,9 @@ The object stays in hand after it is placed, so the next click places another. A
 without dragging, or Escape, puts it away and the tool Select takes over. Where the tool would not
 place, the status line below the map and the column's note say why (no land of the owner there, no water for a ship, no
 mountain for a vein, ...) before the click. With Shift held, a drag of Build places along a straight
-row: across or down from where it began, whichever way the mouse went further.
+row: across or down from where it began, whichever way the mouse went further. A wall or palisade
+dragged with Ctrl held covers a rectangle instead and goes on every beach tile by the sea of the
+owner's land in it (around a lake only if the rectangle keeps off the coast) once the button is let go, as Shift does in the game.
 
 A building is placed as the game builds it, only without gold, goods, unlocked levels or limits
 (castle, cathedral, monuments): it needs its ground, the owner's land (a Kontor at the coast founds a
@@ -498,6 +500,7 @@ there are, a target player who starts without the cities the loss conditions ask
 | Right button dragged | Land, Water, the brush and Random fill draw the other way (water for land); Paint territory paints the other way than the left button |
 | Right click | Puts back what is in hand (an island being placed, an object) |
 | Shift and Build dragged | Places along a straight row |
+| Ctrl and a wall dragged | Builds the wall on every beach tile of the owner in the rectangle |
 | F5 | Test play; in the test game F5 leads back |
 | Ctrl+F | Find an island, a city or a ship |
 | Ctrl+1 to Ctrl+0 | Keeps the view as a bookmark (for this session) |

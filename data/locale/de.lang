@@ -200,6 +200,7 @@ keys.click.catchments = Eigenes Gebäude mit Einzugsbereich: die Bereiche aller 
 keys.click.right_hold = Rechte Maustaste halten
 keys.drag = Ziehen
 keys.drag.pave = Mit der gepflasterten Straße: alle eigenen Feldwege im Rechteck pflastern, Holzbrücken werden zu Steinbrücken
+keys.drag.coast_wall = Mit einer Mauer oder Palisade: alle eigenen Strandfelder am Meer im Rechteck bebauen; Seeufer nur, wenn es keine Küste berührt; im Editor mit Strg
 keys.click.quick_build = Auf der Karte: Schnellbaumenü; Kategorie zeigen und loslassen, oder klicken
 keys.modifier.ctrl = Strg+
 keys.modifier.shift = Umschalt+
