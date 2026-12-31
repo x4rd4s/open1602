@@ -100,10 +100,9 @@ StanceStep stance_step(const StanceInput& in) {
         return {stance::kPartner, "allied"};  // an ally is neither pressed nor fought
     }
     if (in.team_enemy) {
-        // The war of two teams never ends: pressed as soon as it is near and weaker, unarmed ones too.
-        const bool weaker =
-            in.near && in.own != 0 && std::uint64_t{in.own} * 100U >= std::uint64_t{in.theirs} * in.press;
-        return {weaker ? stance::kPressure : stance::kHostile, "enemy team"};
+        // The war of two teams never ends: pressed by whoever has an army, stronger or not. Waiting
+        // to be the stronger took half of the long games; each attack still weighs its city's defence.
+        return {in.near && in.own != 0 ? stance::kPressure : stance::kHostile, "enemy team"};
     }
     if (in.mood < kHostileMood) {
         return {stance::kHostile, "hostile"};
@@ -688,7 +687,8 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
             const std::uint32_t m = war_measure(p, st.war_target);
             if (std::uint64_t{m} * 100U <= std::uint64_t{st.war_measure} * 95U) {
                 st.war_fails = 0;
-            } else {
+            } else if (!team_enemies(m_world, p.player, st.war_target) || !party_paid(p)) {
+                // Against an enemy team it goes on while it gathers the party the next city takes.
                 ++st.war_fails;
             }
             log(p, "war on player %u: measure %u (was %u), %u looks without progress", st.war_target, m, st.war_measure,
@@ -707,7 +707,8 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
             // Open1602: the aggressor's home food, made up from its stock, has to last to the next
             // look; without a home there is none.
             if (const City* home = home_city(p);
-                aggressor(p) && (home == nullptr || !home_food_lasts(p, *home, kLookMinutes))) {
+                aggressor(p) && (home == nullptr || (!team_enemies(m_world, p.player, st.war_target) &&
+                                                     !home_food_lasts(p, *home, kLookMinutes)))) {
                 end_war(p, "its home's food runs short");
                 return;
             }
@@ -839,7 +840,9 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
     // Open1602 (issue 1210): and only with a city of it that the soldiers and ships there are now
     // could take. Half of the wars ended without a single attack, their armies raised and disbanded
     // for nothing. Short of ships alone it orders those first (war_ships_wanted).
-    if (rivals() && !war_target_in_reach(p, best)) {
+    // Against an enemy team it goes to war first and then arms for the city that takes the least
+    // (note_war_party): with none in reach it waited for hours, its gold unspent.
+    if (rivals() && !team_enemies(m_world, p.player, best) && !war_target_in_reach(p, best)) {
         held(landing_ships(p).empty() ? "no landing ship" : "no city in reach");
         st.war_arming = true;
         st.war_arming = war_ships_wanted(p) > 0;
@@ -945,12 +948,12 @@ bool Engine::war_supplied(AiPlayer& p) {
 
 bool Engine::home_food_lasts(const AiPlayer& p, const City& home, std::uint64_t minutes) const {
     // The home city grows the food it eats; Open1602: the aggressor's home may make up the rest
-    // from its stock for `minutes`, as may who fights an enemy team.
+    // from its stock for `minutes`.
     const std::uint8_t food = m_buildings.food_ware();
     const std::uint32_t eaten = demand(home, food);
     const std::uint32_t grown = supply(home, food);
     const std::uint32_t shortfall = eaten > grown ? eaten - grown : 0;
-    return home_fed(aggressor(p) || presses_team_enemy(p), shortfall, home.stock(food), minutes);
+    return home_fed(aggressor(p), shortfall, home.stock(food), minutes);
 }
 
 bool Engine::home_fed(bool aggressor, std::uint32_t shortfall, std::uint64_t held, std::uint64_t minutes) noexcept {
@@ -975,7 +978,12 @@ const char* Engine::war_supply_gap(AiPlayer& p, bool raid) {
     // with full warehouses.
     // A raid still needs two war looks of supplies even on its shorter cash budget.
     const std::uint64_t war_minutes = raid ? 2 * kLookMinutes : kPartyRunwayMinutes;
+    // The war of two teams goes on whatever a city lacks: against one only the gold holds it back.
+    const bool teams = presses_team_enemy(p);
     for (const std::uint8_t w : {ware::kAlcohol, ware::kCloth}) {
+        if (teams) {
+            break;
+        }
         std::uint64_t held = 0;
         for (const City& c : m_world.cities()) {
             held += c.owner == p.player ? c.stock(w) : 0;
@@ -984,7 +992,7 @@ const char* Engine::war_supply_gap(AiPlayer& p, bool raid) {
             return w == ware::kAlcohol ? "alcohol runway" : "cloth runway";
         }
     }
-    if (!home_food_lasts(p, *home, raid ? war_minutes : kAggressorFoodRunwayMinutes)) {
+    if (!teams && !home_food_lasts(p, *home, raid ? war_minutes : kAggressorFoodRunwayMinutes)) {
         return "home food";
     }
     if (raid) {
@@ -1051,7 +1059,11 @@ std::int64_t Engine::landing_ship_cost(const AiPlayer& p) const {
             return 0;
         }
     }
-    // Else the warship its yard builds, at its price; without a yard none (-1).
+    return warship_price(p);
+}
+
+std::int64_t Engine::warship_price(const AiPlayer& p) const {
+    // The warship its yard builds, at its price; without a yard none (-1).
     if (!p.yard_valid) {
         return -1;
     }

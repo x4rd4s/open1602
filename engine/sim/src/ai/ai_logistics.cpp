@@ -1888,7 +1888,7 @@ void Engine::update_fleet_target(AiPlayer& p) {
     }
     const std::int32_t war = war_ships_wanted(p);
     if (war != 0) {
-        t = std::max(t, std::min(ships + war, t + war_ships_most()));
+        t = std::max(t, std::min(ships + war, t + war_ships_most(p)));
     }
     const std::uint32_t limit = m_sim.rules().max_ships_per_player;
     const std::int32_t before = p.fleet_target;
@@ -1907,8 +1907,20 @@ void Engine::update_fleet_target(AiPlayer& p) {
     }
 }
 
-std::int32_t Engine::war_ships_most() const {
-    return kWarShips[std::min<std::size_t>(difficulty(), kWarShips.size() - 1)];
+std::int32_t Engine::war_ships_most(const AiPlayer& p) const {
+    const std::int32_t most = kWarShips[std::min<std::size_t>(difficulty(), kWarShips.size() - 1)];
+    if (most == 0 || !team_enemies(m_world, p.player, p.strategy.war_target) ||
+        (war_party_lacking(p) != 0 && !party_paid(p))) {
+        return most;
+    }
+    // Against an enemy team as many as its gold above the war reserve buys: the towers of a grown
+    // city take several times the soldiers that the few ships of a passing war carry. No more ships
+    // for soldiers it could not pay.
+    const WarGold g = war_gold_input(p);
+    const std::int64_t price = warship_price(p);
+    return price <= 0 ? most
+                      : static_cast<std::int32_t>(
+                            std::clamp<std::int64_t>((g.money - g.reserve) / price, most, std::int64_t{INT16_MAX}));
 }
 
 std::int32_t Engine::war_ships_wanted(AiPlayer& p) {
@@ -1928,7 +1940,7 @@ std::int32_t Engine::war_ships_wanted(AiPlayer& p) {
     if (go <= holds) {
         return 0;
     }
-    return std::min(static_cast<std::int32_t>((go - holds + kWarShipHolds - 1) / kWarShipHolds), war_ships_most());
+    return std::min(static_cast<std::int32_t>((go - holds + kWarShipHolds - 1) / kWarShipHolds), war_ships_most(p));
 }
 
 std::pair<std::int32_t, std::int32_t> Engine::city_point(const City& c) const {

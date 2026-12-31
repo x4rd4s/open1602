@@ -1075,6 +1075,8 @@ private:
     /// What the first landing's ship costs: 0 with an idle armed ship, the yard's warship's price,
     /// -1 without a yard (ai_strategy.cpp).
     [[nodiscard]] std::int64_t landing_ship_cost(const AiPlayer& p) const;
+    /// The price of the warship its yard builds, -1 without a yard.
+    [[nodiscard]] std::int64_t warship_price(const AiPlayer& p) const;
     /// Whether `s` can take a landing party now: armed, room for one, and free (ai_military.cpp).
     [[nodiscard]] bool takes_landing(const AiPlayer& p, const Ship& s, const ShipNote& n) const;
     /// Whether the computer's yard builds the small ships (ai_logistics.cpp).
@@ -1520,7 +1522,8 @@ private:
     /// Improved computers (issue 1210): the ships of four holds a war or the arming for one lacks to
     /// carry the soldiers that would go at once (attack_keeps, landing_most), at most kWarShips.
     [[nodiscard]] std::int32_t war_ships_wanted(AiPlayer& p);
-    [[nodiscard]] std::int32_t war_ships_most() const;  ///< kWarShips of this difficulty
+    /// kWarShips of this difficulty; in a war on an enemy team as many as its gold buys.
+    [[nodiscard]] std::int32_t war_ships_most(const AiPlayer& p) const;
     /// Improved computers (issue 1210): the soldiers an attack may take: those at the home Kontor first, then
     /// those at guard posts or without an order elsewhere on its island.
     [[nodiscard]] std::vector<Soldier*> muster(const AiPlayer& p, const City& home);

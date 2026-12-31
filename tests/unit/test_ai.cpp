@@ -5139,7 +5139,7 @@ TEST_CASE("ai: an improved computer tells its warships from its trade ships by t
     }
 }
 
-TEST_CASE("ai: an enemy team is pressed as soon as it is near and weaker, whatever the mood (Open1602)") {
+TEST_CASE("ai: an enemy team is pressed by whoever has an army, whatever the mood and its strength (Open1602)") {
     namespace stance = sim::ai::stance;
     sim::ai::StanceInput in;
     in.team_enemy = true;
@@ -5152,8 +5152,8 @@ TEST_CASE("ai: an enemy team is pressed as soon as it is near and weaker, whatev
         CHECK(sim::ai::stance_step(in).stance == stance::kPressure);
         in.theirs = 20;
         CHECK(sim::ai::stance_step(in).stance == stance::kPressure);
-        in.theirs = 40;
-        CHECK(sim::ai::stance_step(in).stance == stance::kHostile);
+        in.theirs = 400;
+        CHECK(sim::ai::stance_step(in).stance == stance::kPressure);
     }
     in.theirs = 0;
     in.own = 0;

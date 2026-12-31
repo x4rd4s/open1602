@@ -157,9 +157,21 @@ std::size_t Engine::attack_most(const AiPlayer& p, const City& t) const {
 std::vector<Soldier*> Engine::muster(const AiPlayer& p, const City& home) {
     std::vector<Soldier*> out = soldiers_near(p.player, home, 8, SIZE_MAX);
     const std::unordered_set<const Soldier*> near(out.begin(), out.end());
+    // Not those no way leads from to the Kontor: counted for each attack, they never came, and the
+    // ships left empty.
+    const WorldIsland& isl = island_of(home.island);
+    const std::vector<std::uint8_t> reach = rivals() ? walk_reach_to(p, home, true) : std::vector<std::uint8_t>{};
+    const auto comes = [&](const Soldier& s) {
+        const std::int32_t x = s.cell_x() / 2 - static_cast<std::int32_t>(isl.x);
+        const std::int32_t y = s.cell_y() / 2 - static_cast<std::int32_t>(isl.y);
+        return reach.empty() ||
+               (isl.map.contains(x, y) &&
+                reach[static_cast<std::size_t>(y) * isl.map.width() + static_cast<std::size_t>(x)] != 0);
+    };
     for (Soldier& s : m_world.soldiers()) {  // ai-view: eigen: its own soldiers
         if (s.owner == p.player && s.island == home.island && !s.away() && !near.contains(&s) &&
-            (s.target.empty() || s.target.kind == Target::Kind::Position || s.target.kind == Target::Kind::Spot)) {
+            (s.target.empty() || s.target.kind == Target::Kind::Position || s.target.kind == Target::Kind::Spot) &&
+            comes(s)) {
             out.push_back(&s);
         }
     }

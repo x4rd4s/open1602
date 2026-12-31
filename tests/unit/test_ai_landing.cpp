@@ -90,9 +90,10 @@ assets::BuildingTable make_buildings(const std::string& food = "", bool kontor_c
 
 /// With `guns` the ship fires (a range and a reload time), as a warship in the game data; with
 /// `tower` a tower's figure (KANONTURM, 38) of that Hitpoint; with `slow` a second ship of the
-/// same kind (22) that sails at a 25th of its speed; `upkeep` what a soldier (kind 1) costs a minute.
+/// same kind (22) that sails at a 25th of its speed; `upkeep` what a soldier (kind 1) costs a minute; with
+/// `warship` the small warship (25) a yard sells for 1000.
 assets::FigureTable make_figures(bool guns = false, const char* tower = nullptr, bool slow = false,
-                                 const char* upkeep = "0") {
+                                 const char* upkeep = "0", bool warship = false) {
     const assets::CodPredefinedSymbol types[] = {{"FIGUR", 1}};
     const auto doc = assets::cod::parse(
         std::string("Soldat: 1, ") + upkeep + "\n" +
@@ -112,6 +113,7 @@ assets::FigureTable make_figures(bool guns = false, const char* tower = nullptr,
             (tower != nullptr ? std::string("  Nummer: 38\n  Gfx: 0\n  Blocknr: 3\n  Maxenergy: 55\n  Hitpoint: ") +
                                     tower + "\n  Worktime: 3.0\n  Shotradius: 7.5\n"
                               : std::string()) +
+            (warship ? "  Nummer: 25\n  Gfx: 0\n  Blocknr: 4\n  Maxware: 4\n  Maxkanon: 6\n  Preis: 1000\n" : "") +
             "EndObj\n",
         types);
     auto table = assets::FigureTable::from_cod(doc);
@@ -836,6 +838,30 @@ TEST_CASE("ai landing: an attack sails from the island with the most soldiers (i
     CHECK(port(5, 5) == 0);  // as many: home
 }
 
+TEST_CASE("ai landing: soldiers no way leads from to the Kontor are no party for an attack") {
+    // They were counted for each attack and never came: the ships left empty, again and again.
+    for (const bool river : {false, true}) {
+        Coast a(0, river ? 10 : -1);
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kKontor, 0, 14, kComputer, 1);
+        for (std::int32_t k = 0; k < 5; ++k) {
+            a.add(kComputer, 2 * (10 + 23) + k, 2 * (10 + 18), 0);
+        }
+        for (std::int32_t k = 0; k < 9; ++k) {
+            a.add(kComputer, 2 * (60 + 20) + k, 2 * (10 + 18), 1);
+        }
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        CHECK(engine.attack_port_for(p)->island == (river ? 0 : 1));
+    }
+}
+
 TEST_CASE("ai landing: a third of the soldiers stay at home as long as four go (issue 1210)") {
     using sim::ai::Engine;
     CHECK(Engine::attack_keeps(0) == 0);
@@ -847,6 +873,7 @@ TEST_CASE("ai landing: a third of the soldiers stay at home as long as four go (
 TEST_CASE("ai landing: an improved computer at war wants the ships its soldiers lack (issue 1210)") {
     // 24 soldiers at home: 16 may go at the hardest level, a ship of four holds carries four of them.
     Coast a;
+    a.figures = make_figures(false, nullptr, false, "0", true);
     a.build(kKontor, 28, 14, kComputer, 0);
     a.build(kMarket, 18, 14, kComputer, 0);
     for (std::int32_t k = 0; k < 24; ++k) {
@@ -855,7 +882,9 @@ TEST_CASE("ai landing: an improved computer at war wants the ships its soldiers 
     sim::Ship ship = sim::make_ship("Ship", 41, 15, kShipFigure, kComputer, 2);
     ship.cargo.resize(4);
     a.world.add_ship(ship);
-    const auto wanted = [&](std::uint8_t level, bool arming, std::int32_t money) {
+    const auto wanted = [&](std::uint8_t level, bool arming, std::int32_t money, bool teams = false) {
+        a.world.player(kHuman)->team = teams ? 1 : 0;
+        a.world.player(kComputer)->team = teams ? 2 : 0;
         auto settings = a.world.game_settings();
         settings.difficulty = level;
         a.world.set_game_settings(settings);
@@ -869,6 +898,8 @@ TEST_CASE("ai landing: an improved computer at war wants the ships its soldiers 
         p.home_island = 0;
         p.home_city = 0;
         p.strategy.war_arming = arming;
+        p.strategy.war_target = teams ? kHuman : sim::kNoPlayer;
+        p.yard_valid = teams;
         return engine.war_ships_wanted_for(p);
     };
     CHECK(wanted(3, true, 1000) == 3);  // 16 soldiers, 4 holds
@@ -877,6 +908,11 @@ TEST_CASE("ai landing: an improved computer at war wants the ships its soldiers 
     CHECK(wanted(0, true, 1000) == 0);
     CHECK(wanted(3, false, 1000) == 0);  // at peace
     CHECK(wanted(3, true, -1) == 0);     // in debt
+    // Against an enemy team as many as its gold above the war reserve (5000) buys, a ship at 1000.
+    CHECK(wanted(1, false, 50'000, true) == 3);
+    CHECK(wanted(1, false, 7'000, true) == 2);
+    CHECK(wanted(1, false, 1'000, true) == 1);
+    CHECK(wanted(0, false, 50'000, true) == 0);
 }
 
 TEST_CASE("ai landing: an improved computer leaves a city be after attacks on it that landed none") {
@@ -3768,10 +3804,14 @@ TEST_CASE(
 
 TEST_CASE("ai war plan: an improved computer declares war only with a city in reach of its soldiers and ships") {
     // Half of the wars ended without an attack (issue 1210). Without a ship it arms for one, against
-    // guards it cannot beat it does neither.
-    for (const auto& [guards, ships, war, arms] :
-         {std::tuple{0, 1, true, false}, {0, 0, false, true}, {30, 2, false, false}}) {
+    // guards it cannot beat it does neither. Only on an enemy team does it, and arms in the war.
+    for (const auto& [guards, ships, teams, war, arms] : {std::tuple{0, 1, false, true, false},
+                                                          {0, 0, false, false, true},
+                                                          {30, 2, false, false, false},
+                                                          {30, 2, true, true, false}}) {
         Coast a;
+        a.world.player(kHuman)->team = teams ? 1 : 0;
+        a.world.player(kComputer)->team = teams ? 2 : 0;
         a.build(kKontor, 28, 14, kComputer, 0);
         a.build(kMarket, 18, 14, kComputer, 0);
         a.build(kKontor, 0, 14, kHuman, 1);
