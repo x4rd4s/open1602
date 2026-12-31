@@ -1388,8 +1388,8 @@ TEST_CASE("multiplayer menu: the online lobby's games, chat and reports") {
     CHECK(!events[0].watch);
     // With a password.
     CHECK(click(menu, model, "* Secret game").empty());
-    CHECK(click_at(menu, model, 800, 455).empty());
-    menu.type("geheim");
+    menu.type("geheim");  // goes to the password by itself, never into the chat
+    CHECK(!find_text(menu, model, "geheim").has_value());
     events = click(menu, model, "Join");
     REQUIRE(events.size() == 1);
     CHECK(events[0].address == "11112222");
@@ -1399,8 +1399,11 @@ TEST_CASE("multiplayer menu: the online lobby's games, chat and reports") {
     CHECK(click(menu, model, "Other version").empty());
     CHECK(click(menu, model, "Join").empty());
 
-    // The chat.
+    // The chat. While the service is away, what was typed stays.
     menu.type("Hi!");
+    status.state = app::OnlineService::State::Lost;
+    CHECK(menu.key(model, 13).empty());
+    status.state = app::OnlineService::State::SignedIn;
     events = menu.key(model, 13);
     REQUIRE(events.size() == 1);
     CHECK(events[0].online.kind == Kind::Say);
@@ -1425,6 +1428,15 @@ TEST_CASE("multiplayer menu: the online lobby's games, chat and reports") {
     REQUIRE(events.size() == 1);
     CHECK(events[0].online.kind == Kind::ReportGame);
     CHECK(events[0].online.host == "J\xC3\xBCrgen");
+
+    CHECK(menu.typing());  // on with the chat
+
+    // A game that was not joined: back here, with the reason.
+    menu.show_connecting("ABCD-EFGH");
+    menu.open("Wrong password.");
+    CHECK(menu.screen() == MultiplayerMenu::Screen::Online);
+    CHECK(find_text(menu, model, "Wrong password.").has_value());
+    CHECK(menu.typing());
 
     // A game that left the list is no longer chosen.
     status.games.clear();

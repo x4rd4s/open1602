@@ -295,7 +295,8 @@ MultiplayerMenu::MultiplayerMenu(ui::FormStyle style) : m_form(style), m_setting
 }
 
 void MultiplayerMenu::open(std::string notice) {
-    m_screen = Screen::Browse;
+    m_screen = m_from_online ? Screen::Online : Screen::Browse;
+    m_online.open();
     m_notice = std::move(notice);
     m_form.set_focus(std::nullopt);
     m_name_known = false;  // the name from the settings again
@@ -320,6 +321,9 @@ void MultiplayerMenu::show_lobby() {
 
 void MultiplayerMenu::show_online() {
     m_screen = Screen::Online;
+    m_from_online = true;
+    m_notice.clear();
+    m_online.open();
     m_form.set_focus(std::nullopt);
 }
 
@@ -468,7 +472,7 @@ void MultiplayerMenu::layout(const MultiplayerModel& model) {
             break;  // the start dialog's own form
         case Screen::Online:
             if (model.online != nullptr) {
-                m_online.layout(*model.online, m_chat_font);
+                m_online.layout(*model.online, m_chat_font, m_notice);
             }
             break;
     }
@@ -726,7 +730,9 @@ void MultiplayerMenu::layout_create(const MultiplayerModel& model) {
         settings_button(532, m_setup.game_settings(), true);
     }
     if (internet) {
-        f.paragraph(Rect{664, 610, 312, 54}, tr(MpText::InternetHint), Tone::Dim);
+        const bool listed =
+            model.online != nullptr && m_setup.listed && model.online->state == OnlineService::State::SignedIn;
+        f.paragraph(Rect{664, 610, 312, 54}, listed ? ui::tr("online.list_hint") : tr(MpText::InternetHint), Tone::Dim);
     } else {
         f.label(Rect{664, 620, 150, 34}, tr(MpText::Port), Align::Left, Tone::Dim);
         f.field(kPort, Rect{820, 620, 152, 34}, m_port_text);
@@ -1181,6 +1187,7 @@ void MultiplayerMenu::online_event(OnlineEvent event, std::vector<MultiplayerEve
     using Kind = OnlineEvent::Kind;
     if (event.kind == Kind::Back) {
         m_screen = Screen::Browse;
+        m_from_online = false;
         m_form.set_focus(std::nullopt);
         return;
     }
@@ -1240,7 +1247,6 @@ void MultiplayerMenu::click(const MultiplayerModel& model, Id id, std::vector<Mu
                 open_create();
             } else if (id == kOnline && model.online != nullptr) {
                 show_online();
-                m_form.set_focus(m_online.resting_field(*model.online));
             } else if (id == kBrowseUp) {
                 m_browse_first -= std::min(m_browse_first, kBrowseRows);
             } else if (id == kBrowseDown) {
@@ -1261,7 +1267,7 @@ void MultiplayerMenu::click(const MultiplayerModel& model, Id id, std::vector<Mu
         case Screen::Create: {
             using Kind = HostSetup::Kind;
             if (id == kCreateBack) {
-                m_screen = Screen::Browse;
+                (void)back();
             } else if (id == kKindEndless || id == kKindScenario || id == kKindSavegame) {
                 const Kind kind = id == kKindEndless    ? Kind::Endless
                                   : id == kKindScenario ? Kind::Scenario
@@ -1432,8 +1438,10 @@ void MultiplayerMenu::click(const MultiplayerModel& model, Id id, std::vector<Mu
             break;  // the start dialog answers in mouse()
         case Screen::Online:
             if (model.online != nullptr) {
+                m_notice.clear();
+                auto e = m_online.click(*model.online, id);
                 m_form.set_focus(m_online.resting_field(*model.online));
-                if (auto e = m_online.click(*model.online, id)) {
+                if (e) {
                     online_event(std::move(*e), out);
                 }
             }
@@ -1449,7 +1457,11 @@ std::optional<MultiplayerEvent> MultiplayerMenu::back() {
             e.kind = MultiplayerEvent::Kind::Close;
             return e;
         case Screen::Create:
-            m_screen = Screen::Browse;
+            if (m_from_online) {
+                show_online();
+            } else {
+                m_screen = Screen::Browse;
+            }
             return std::nullopt;
         case Screen::Lobby:
             if (m_banner_seat) {
@@ -1469,6 +1481,7 @@ std::optional<MultiplayerEvent> MultiplayerMenu::back() {
         case Screen::Online:
             if (!m_online.back()) {
                 m_screen = Screen::Browse;
+                m_from_online = false;
             }
             return std::nullopt;
     }

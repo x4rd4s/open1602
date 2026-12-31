@@ -29,6 +29,8 @@ constexpr std::size_t kMaxText = 1000;  ///< bytes of any text of the service
 constexpr std::size_t kMaxTitle = 60;
 constexpr std::size_t kMaxGame = 60;
 constexpr std::chrono::milliseconds kLongestRetry{60'000};
+/// The program waits this long at its end for the own game to leave the list.
+constexpr std::chrono::milliseconds kGoodbye{1'500};
 /// Longer than the service lets a request for news wait (25 s).
 constexpr std::chrono::seconds kStall{40};
 
@@ -280,7 +282,7 @@ OnlineService::Reply OnlineService::call(HttpClient& http, std::string_view meth
     }
     request.max_size = kMaxAnswer;
     request.stall_timeout = kStall;
-    request.progress = [&](std::uint64_t, std::uint64_t) { return !m_stop && (!on || on()); };
+    request.progress = [&](std::uint64_t, std::uint64_t) { return on ? on() : !m_stop.load(); };
     auto answer = http.send(request);
     Reply reply;
     if (!answer) {
@@ -350,7 +352,7 @@ void OnlineService::listen() {
         }
         const auto wanted = [&] {
             const std::lock_guard lock(m_mutex);
-            return m_watching && m_token == token;
+            return !m_stop && m_watching && m_token == token;
         };
         const Reply r = call_signed_in(**http, "GET", path, {}, wanted);
         if (r.ok() && r.body) {
@@ -378,6 +380,9 @@ void OnlineService::listen() {
 void OnlineService::take_news(const Json& news) {
     const std::lock_guard lock(m_mutex);
     m_status.state = State::SignedIn;
+    if (m_status.notice.key == "online.error.offline") {
+        m_status.notice.key.clear();  // it is there again
+    }
     m_changed = true;
     m_rev = whole(news.number("rev"), kMaxExact);
     m_chat = whole(news.number("chat"), kMaxExact);
@@ -447,6 +452,8 @@ void OnlineService::talk() {
                 }
             }
             if (m_stop) {
+                lock.unlock();
+                withdraw_at_end(**http);
                 return;
             }
             if (!m_jobs.empty()) {
@@ -490,25 +497,37 @@ void OnlineService::send_offer(HttpClient& http) {
         const std::lock_guard lock(m_mutex);
         m_offer_changed = false;
         game = m_offer;
-        listed = std::exchange(m_listed, false);
+        listed = m_listed;
         if (m_token.empty()) {
             return;  // sign_in() sends it
         }
+        m_listed = listed || game.has_value();  // from the request on, whether or not an answer comes
     }
     if (!game) {
         if (listed) {
-            (void)call_signed_in(http, "DELETE", "game", {});
+            const Reply r = call_signed_in(http, "DELETE", "game", {});
+            const std::lock_guard lock(m_mutex);
+            m_listed = !r.ok();
         }
         return;
     }
     const Reply r = call_signed_in(http, "PUT", "game", offer_body(*game));
-    if (r.ok()) {
-        const std::lock_guard lock(m_mutex);
-        m_listed = true;
-    } else if (r.status != 0 && r.status < 500 && r.status != 429) {
+    if (!r.ok() && r.status != 0 && r.status < 500 && r.status != 429) {
         tell_error(r);
         const std::lock_guard lock(m_mutex);
         m_refused = m_offer == game;  // not asked again until the game changes
+    }
+}
+
+void OnlineService::withdraw_at_end(HttpClient& http) {
+    std::string token;
+    {
+        const std::lock_guard lock(m_mutex);
+        token = m_listed ? m_token : std::string{};
+    }
+    if (!token.empty()) {
+        const auto until = Clock::now() + kGoodbye;
+        (void)call(http, "DELETE", "game", {}, token, [until] { return Clock::now() < until; });
     }
 }
 

@@ -53,8 +53,11 @@ public:
     OnlineMenu(const OnlineMenu&) = delete;
     OnlineMenu& operator=(const OnlineMenu&) = delete;
 
-    /// `font` wraps the chat (nullptr: the last one).
-    void layout(const OnlineService::Status& status, const ui::Font* font);
+    /// The menu shows it anew: the keys go to the field for them once it is laid out.
+    void open() noexcept { m_in_lobby = false; }
+    /// `font` wraps the chat (nullptr: the last one). `notice` (why a game was not joined) goes before
+    /// what the service said.
+    void layout(const OnlineService::Status& status, const ui::Font* font, const std::string& notice = {});
     [[nodiscard]] std::optional<OnlineEvent> click(const OnlineService::Status& status, ui::Form::Id id);
     /// Enter in field `id`.
     [[nodiscard]] std::optional<OnlineEvent> enter(const OnlineService::Status& status, ui::Form::Id id);
@@ -72,16 +75,17 @@ public:
 
 private:
     void layout_accounts(const OnlineService::Status& status);
-    void layout_lobby(const OnlineService::Status& status);
+    void layout_lobby(const OnlineService::Status& status, const std::string& notice);
     void layout_games(const OnlineService::Status& status);
     void layout_chat(const OnlineService::Status& status);
-    void layout_side(const OnlineService::Status& status);
+    void layout_side(const OnlineService::Status& status, const std::string& notice);
     [[nodiscard]] const OnlineGame* chosen_game(const OnlineService::Status& status) const;
     [[nodiscard]] std::optional<OnlineEvent> join(const OnlineService::Status& status, bool watch) const;
     void wrap_chat(const OnlineService::Status& status);
 
     ui::Form& m_form;
     const ui::Font* m_font = nullptr;
+    bool m_in_lobby = false;  ///< the lobby was laid out last
     // Signing in and making an account
     std::string m_name;
     std::string m_password;

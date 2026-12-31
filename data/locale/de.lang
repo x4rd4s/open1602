@@ -512,6 +512,7 @@ online.report_send = Meldung absenden
 online.cancel = Abbrechen
 online.lost = Der Online-Dienst ist nicht erreichbar. Neuer Versuch ...
 online.list_game = In der Online-Lobby zeigen
+online.list_hint = Die anderen finden das Spiel in der Online-Lobby.
 online.registered = Fast fertig: Öffnet den Link in der E-Mail, die Ihr gleich bekommt, und meldet Euch dann an.
 online.reset_sent = Gibt es ein Konto mit dieser E-Mail, kommt gleich ein Link für ein neues Passwort.
 online.reported = Danke, die Meldung ist angekommen.

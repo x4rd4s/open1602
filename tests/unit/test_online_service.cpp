@@ -259,6 +259,20 @@ TEST_CASE("online: the own game is listed, kept alive, changed and withdrawn") {
     CHECK(fake->count("PUT game") == sent);
 }
 
+TEST_CASE("online: the own game leaves the list when the program ends") {
+    const auto fake = std::make_shared<Fake>();
+    fake->answer("GET me", 200, R"({"name":"Merle"})");
+    {
+        OnlineService service(config(fake, "secret"));
+        service.offer(game());
+        REQUIRE(wait_for([&] { return fake->count("PUT game") >= 1; }));
+        service.offer(std::nullopt);  // perhaps not sent any more
+    }
+    CHECK(fake->count("DELETE game") == 1);
+    { const OnlineService service(config(fake, "secret")); }
+    CHECK(fake->count("DELETE game") == 1);  // nothing listed, nothing to withdraw
+}
+
 TEST_CASE("online: a game the service refuses is not sent again until it changes") {
     const auto fake = std::make_shared<Fake>();
     fake->answer("GET me", 200, R"({"name":"Merle"})");

@@ -539,6 +539,7 @@ online.report_send = Send report
 online.cancel = Cancel
 online.lost = The online service cannot be reached. Trying again ...
 online.list_game = Show in the online lobby
+online.list_hint = The others find the game in the online lobby.
 online.registered = Almost done: open the link in the email you will get in a moment, then sign in.
 online.reset_sent = If there is an account with this email, a link for a new password is on its way.
 online.reported = Thank you, the report has arrived.

@@ -357,6 +357,7 @@ private:
     // The start dialog, over the screen it was opened from
     GameSettingsMenu m_settings;
     OnlineMenu m_online{m_form};
+    bool m_from_online = false;  ///< joining or creating from the online lobby: back to it afterwards
     Screen m_settings_from = Screen::Create;
     // Lobby
     std::string m_chat;

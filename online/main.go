@@ -93,7 +93,7 @@ func run(path string, args []string) error {
 	case args[0] == "reports" && len(args) <= 2:
 		reports, err := s.Reports(len(args) == 2 && args[1] == "all")
 		for _, r := range reports {
-			fmt.Printf("#%d  %s  %s reports %s (%s): %s\n%s\n\n", r.ID, r.Created.Format(time.DateTime), r.Reporter,
+			fmt.Printf("#%d  %s  %s reports %s (%s): %s\n%s\n\n", r.ID, r.Created.UTC().Format(time.DateTime), r.Reporter,
 				r.About, r.Kind, r.Reason, strings.TrimSpace(r.Content))
 		}
 		return err

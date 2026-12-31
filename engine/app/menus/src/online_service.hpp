@@ -128,7 +128,8 @@ private:
     void listen();
     void talk();
     void add(Job job);
-    /// One request, with `token` if there is one. `on` stops it by returning false.
+    /// One request, with `token` if there is one. `on` stops it by returning false; without one it
+    /// stops when the program ends.
     Reply call(annokit::update::HttpClient& http, std::string_view method, std::string_view path,
                const std::string& body, const std::string& token, const std::function<bool()>& on = {});
     /// A request of a signed-in player; an answer that the sign-in is over ends it.
@@ -136,6 +137,8 @@ private:
                          const std::string& body, const std::function<bool()>& on = {});
     void check_sign_in(annokit::update::HttpClient& http);
     void send_offer(annokit::update::HttpClient& http);
+    /// The program ends: the own game leaves the list at once, not only when nobody confirms it.
+    void withdraw_at_end(annokit::update::HttpClient& http);
     void take_news(const Json& news);
     void set(const std::function<void(Status&)>& change);
     void tell(std::string key, std::vector<std::string> values = {});
@@ -156,7 +159,7 @@ private:
     std::optional<OnlineGame> m_offer;
     bool m_offer_changed = false;
     bool m_refused = false;  ///< the service does not take the offer as it is
-    bool m_listed = false;   ///< the service has the offer
+    bool m_listed = false;   ///< the service has, or may have, the offer
     std::atomic<bool> m_stop{false};
     std::thread m_listener;
     std::thread m_talker;

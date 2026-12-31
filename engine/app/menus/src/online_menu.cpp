@@ -110,18 +110,22 @@ std::string online_text(const OnlineService::Notice& notice) {
     return ui::tr(notice.key, {value(0), value(1)});
 }
 
-void OnlineMenu::layout(const Status& status, const ui::Font* font) {
+void OnlineMenu::layout(const Status& status, const ui::Font* font, const std::string& notice) {
     if (font != nullptr) {
         m_font = font;
     }
     m_form.label(Rect{40, 28, 500, 40}, tr("online.title"), Align::Left, Tone::Heading);
     if (status.state == State::SignedOut || status.state == State::SigningIn) {
+        m_in_lobby = false;
         layout_accounts(status);
     } else {
         // Signed in: the passwords typed are of no more use.
         m_password.clear();
         m_new_password.clear();
-        layout_lobby(status);
+        layout_lobby(status, notice);
+        if (!std::exchange(m_in_lobby, true)) {
+            m_form.set_focus(resting_field(status));
+        }
     }
     m_form.button(kBack, Rect{40, kBottomY, 180, 44}, mp_text(MpText::Back));
 }
@@ -164,12 +168,12 @@ const OnlineGame* OnlineMenu::chosen_game(const Status& status) const {
     return it == status.games.end() ? nullptr : &*it;
 }
 
-void OnlineMenu::layout_lobby(const Status& status) {
+void OnlineMenu::layout_lobby(const Status& status, const std::string& notice) {
     ui::Form& f = m_form;
     f.label(Rect{560, 32, 416, 32}, ui::tr("online.signed_in_as", {ui::from_utf8(status.name)}), Align::Right);
     layout_games(status);
     layout_chat(status);
-    layout_side(status);
+    layout_side(status, notice);
     const OnlineGame* game = chosen_game(status);
     f.button(kSignOut, Rect{232, kBottomY, 160, 44}, tr("online.sign_out"));
     f.button(kAccount, Rect{404, kBottomY, 160, 44}, tr("online.account"));
@@ -245,7 +249,7 @@ void OnlineMenu::layout_chat(const Status& status) {
     f.field(kChat, Rect{48, 628, 628, 34}, m_chat);
 }
 
-void OnlineMenu::layout_side(const Status& status) {
+void OnlineMenu::layout_side(const Status& status, const std::string& notice) {
     ui::Form& f = m_form;
     f.panel(kPeople);
     f.label(Rect{708, 90, 268, 28}, ui::tr("online.people", {std::to_string(status.people.size())}), Align::Left,
@@ -273,8 +277,16 @@ void OnlineMenu::layout_side(const Status& status) {
     } else if (game != nullptr) {
         f.paragraph(Rect{708, 412, 268, 66}, ui::from_utf8(game->game), Tone::Dim);
     }
-    const std::string notice = status.state == State::Lost ? tr("online.lost") : online_text(status.notice);
-    f.paragraph(Rect{708, 480, 268, 88}, notice, status.state == State::Lost ? Tone::Warning : tone_of(status.notice));
+    const Rect box{708, 480, 268, 88};
+    if (status.state == State::Lost) {
+        f.paragraph(box, tr("online.lost"), Tone::Warning);
+    } else if (!notice.empty()) {
+        f.paragraph(box, notice, Tone::Warning);
+    } else if (!status.notice.key.empty()) {
+        f.paragraph(box, online_text(status.notice), tone_of(status.notice));
+    } else if (game != nullptr && game->password) {
+        f.paragraph(box, ui::from_utf8(game->game), Tone::Dim);
+    }
     f.button(kReport, Rect{712, 574, 260, 38}, tr("online.report"), game != nullptr || m_line != 0);
     f.button(kCreate, Rect{712, 620, 260, 44}, mp_text(MpText::CreateGame), true, true);
 }
@@ -340,7 +352,6 @@ std::optional<OnlineEvent> OnlineMenu::click(const Status& status, Id id) {
         case kReport:
             m_reporting = true;
             m_reason.clear();
-            m_form.set_focus(kReason);
             return std::nullopt;
         case kCancelReport:
             m_reporting = false;
@@ -375,7 +386,7 @@ std::optional<OnlineEvent> OnlineMenu::click(const Status& status, Id id) {
 
 std::optional<OnlineEvent> OnlineMenu::enter(const Status& status, Id id) {
     OnlineEvent e;
-    if (id == kChat && !m_chat.empty()) {
+    if (id == kChat && !m_chat.empty() && status.state == State::SignedIn) {  // else the line stays
         e.kind = OnlineEvent::Kind::Say;
         e.text = std::exchange(m_chat, {});
         m_chat_back = 0;  // to see one's own line
@@ -383,6 +394,7 @@ std::optional<OnlineEvent> OnlineMenu::enter(const Status& status, Id id) {
     }
     if (id == kReason && !m_reason.empty()) {
         m_reporting = false;
+        m_form.set_focus(resting_field(status));
         e.text = std::exchange(m_reason, {});
         const OnlineGame* game = chosen_game(status);
         if (m_line != 0) {
@@ -482,7 +494,12 @@ std::optional<Id> OnlineMenu::resting_field(const Status& status) const {
     if (status.state == State::SignedOut || status.state == State::SigningIn) {
         return std::nullopt;
     }
-    return m_reporting ? kReason : kChat;
+    if (m_reporting) {
+        return kReason;
+    }
+    // A game with a password was chosen: what is typed next is that, and never belongs in the chat.
+    const OnlineGame* game = chosen_game(status);
+    return game != nullptr && game->password ? kGamePassword : kChat;
 }
 
 }  // namespace o1602::app
