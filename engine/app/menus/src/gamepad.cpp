@@ -341,17 +341,22 @@ std::optional<std::pair<std::int32_t, std::int32_t>> pad_navigate(std::int32_t x
         return Span{a, a + (vertical ? r.w : r.h)};
     };
     const auto middle = [](const ui::Rect& r) { return ui::Rect{r.x + r.w / 2, r.y + r.h / 2, 1, 1}; };
-    // In a column that stands beside the button, as a list right of a menu: left and right go there. A
-    // button of the same row is no such column: a grid's last row may be shorter.
+    // In a column that stands beside the button, as a list right of a menu, or in a row of such a column,
+    // as the list's arrow: left and right go there. A button of the same row is no such column: a grid's
+    // last row may be shorter.
+    const auto level = [](const Span& a, const Span& b) {
+        const std::int64_t mid = (a.from + a.to) / 2;
+        const std::int64_t own = (b.from + b.to) / 2;
+        return (mid >= b.from && mid < b.to) || (own >= a.from && own < a.to);
+    };
     const auto in_column_beside = [&](const ui::Rect& r) {
-        const Span here = along(from);
-        return std::ranges::any_of(targets, [&](const ui::Rect& t) {
-            const Span there = along(t);
-            const std::int64_t mid = (there.from + there.to) / 2;
-            const std::int64_t own = (here.from + here.to) / 2;
-            return t.x == r.x && t.w == r.w && (t.y != from.y || t.h != from.h) &&
-                   ((mid >= here.from && mid < here.to) || (own >= there.from && own < there.to));
-        });
+        return (r.x >= from.x + from.w || r.x + r.w <= from.x) && std::ranges::any_of(targets, [&](const ui::Rect& t) {
+                   return t.x == r.x && t.w == r.w && (t.y != from.y || t.h != from.h) && level(along(t), along(from));
+               });
+    };
+    const auto beside_the_menu = [&](const ui::Rect& r) {
+        return std::ranges::any_of(targets,
+                                   [&](const ui::Rect& t) { return level(along(t), along(r)) && in_column_beside(t); });
     };
     std::optional<std::pair<std::int32_t, std::int32_t>> best;
     std::tuple<bool, std::int64_t, std::int64_t> best_rank;
@@ -370,7 +375,7 @@ std::optional<std::pair<std::int32_t, std::int32_t>> pad_navigate(std::int32_t x
         const Span side = across(r);
         std::int64_t aside = std::max<std::int64_t>({0, side.from - beside.to, beside.from - side.to});
         if (vertical && aside > 0) {
-            if (sideways && in_column_beside(r)) {
+            if (sideways && beside_the_menu(r)) {
                 continue;
             }
             aside += (here.to - here.from) / 2;  // the button right below rather than a row beside it
@@ -379,10 +384,7 @@ std::optional<std::pair<std::int32_t, std::int32_t>> pad_navigate(std::int32_t x
         const auto cx = r.x + r.w / 2;
         const auto cy = r.y + r.h / 2;
         // Down a list its rows count, also from a tab far beside them; left and right the row does.
-        const std::int64_t mid = (side.from + side.to) / 2;
-        const std::int64_t own = (beside.from + beside.to) / 2;
-        const bool level = (mid >= beside.from && mid < beside.to) || (own >= side.from && own < side.to);
-        const std::tuple rank{!vertical && !level, vertical ? 4 * ahead + aside : ahead + 2 * aside,
+        const std::tuple rank{!vertical && !level(side, beside), vertical ? 4 * ahead + aside : ahead + 2 * aside,
                               std::int64_t{std::abs(vertical ? cx - x : cy - y)}};
         if (!best || rank < best_rank) {
             best = std::pair{cx, cy};
