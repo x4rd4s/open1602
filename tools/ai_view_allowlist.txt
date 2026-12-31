@@ -11,3 +11,4 @@ islands | engine/sim/src/ai/ai_core.cpp | Buchung: how many islands there are, t
 cities | engine/sim/src/ai/ai_core.cpp | Buchung: how many cities there are, to forget what was worked out for one that is gone; no decision follows from it
 island_productions | engine/sim/src/ai/ai_engine.hpp | Buchung: which entries of the list of productions lie on an island, instead of going through all of them; the same productions are read as before
 island_productions | engine/sim/src/ai/ai_planner.cpp | Buchung: which entries of the list of productions lie on an island, instead of going through all of them; the same productions are read as before
+player | engine/sim/src/ai/ai_engine.hpp | Regel: the strength chosen for the computer (Player::ai_level), set at the start of a match and shown to every player in the settings
