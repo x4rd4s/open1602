@@ -803,6 +803,10 @@ public:
     [[nodiscard]] std::int32_t pad_start() const override {
         return m_page == Page::Stock || m_picker ? StockList::first_frame() : city_ids::kKFrame;
     }
+    /// The place of the ware just picked: the list keeps the order of the goods.
+    [[nodiscard]] std::optional<std::int32_t> pad_return() const override {
+        return m_page == Page::Kontor && !m_picker ? std::optional(city_ids::kKFrame + m_slot) : std::nullopt;
+    }
     bool pad_back() override {
         if (m_page == Page::City) {
             return back();

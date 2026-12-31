@@ -151,6 +151,8 @@ public:
     [[nodiscard]] virtual bool pad_target(std::int32_t /*id*/) const { return true; }
     /// There: the gadget the controller starts on.
     [[nodiscard]] virtual std::int32_t pad_start() const { return 0; }
+    /// Back there from another page or window: the gadget the controller goes to; nothing: where it was.
+    [[nodiscard]] virtual std::optional<std::int32_t> pad_return() const { return std::nullopt; }
     /// There: B goes back a page; false if it leaves the window.
     virtual bool pad_back() { return back(); }
     /// There: a trigger, less or `more` of what the page sets (the amount per click, a limit).

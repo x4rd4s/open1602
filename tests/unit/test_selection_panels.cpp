@@ -1206,6 +1206,7 @@ TEST_CASE("selection panels: the own Kontor shows the city, edits its trade list
     const auto* added = std::get_if<sim::TradeSetting>(&out[0]);
     REQUIRE(added != nullptr);
     CHECK(added->ware == kAdded);
+    CHECK(p->pad_return() == 34071);  // the new ware comes before the other
     CHECK(added->mode == sim::TradeSetting::Mode::Sell);
     CHECK(&p->panel() != kontor_page);
     out.clear();

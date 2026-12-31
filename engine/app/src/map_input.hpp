@@ -203,6 +203,10 @@ public:
     [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> pad_first_target() const {
         return m_hud != nullptr ? m_hud->pad_first_target() : std::nullopt;
     }
+    /// Back in a window left before: the place to go to instead of where the pointer stood, if any.
+    [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> pad_return_target() const {
+        return m_hud != nullptr ? m_hud->pad_return_target() : std::nullopt;
+    }
     /// Whether (x, y) on the screen is the map, not a window or the panel over it.
     [[nodiscard]] bool over_map(double x, double y) const;
     /// Every frame: the controller moved the pointer last, not a mouse. Then clicks are less exact

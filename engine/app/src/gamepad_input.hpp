@@ -63,6 +63,7 @@ private:
     PadPlace m_place = PadPlace::Map;  ///< in the last frame
     PadTrail m_trail;
     std::int32_t m_first_in = 0;    ///< frames until the window that opened has told its buttons; 0: none did
+    std::int32_t m_lost = 0;        ///< frames the pointer was on no button of the window
     bool m_points = false;          ///< the controller moved the pointer last, not a mouse
     bool m_pointed = false;         ///< m_points in the last frame
     bool m_menu_started = false;    ///< the first menu had its first button, or a mouse was used before

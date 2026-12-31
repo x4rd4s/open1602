@@ -442,6 +442,8 @@ public:
     /// The middle of the button a window that opened starts with for the controller: of a question
     /// "Nein" (it may mean war), else the one at the top left.
     [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> pad_first_target();
+    /// Back in a page of the side panel: the gadget its page changed to meanwhile, if any.
+    [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> pad_return_target();
     /// The controller steps from button to button: the one it is on gets a frame, in place of the
     /// pointer. `on` every frame.
     void set_pad_steps(bool on) noexcept { m_pad_steps = on; }
@@ -481,7 +483,7 @@ public:
     /// Every frame: whether the controller, not a mouse or a finger, moved the pointer last.
     void set_pad(bool on) noexcept {
         m_pad = on;
-        m_in_panel = m_in_panel && on;
+        m_in_panel = on && m_panel_page != 0;
     }
     /// Opens such a page: the selected ship's exchange of goods with the Kontor it lies at (only with
     /// `city`, if given). There a click on a good loads it, one on a hold unloads it.

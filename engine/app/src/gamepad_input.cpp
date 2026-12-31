@@ -200,6 +200,7 @@ bool GamepadInput::handle(const SDL_Event& event, MapInput& input, SDL_Window* w
                 if (event.gbutton.down) {
                     input.pad_used(pad_style(pad));
                     m_points = true;
+                    input.set_pad_points(true);  // a page of the side panel takes this press already
                 }
                 sync(input);
                 apply(m_mapper.button(*button, event.gbutton.down, input.key_context(), now_ms(), input.pad_place()),
@@ -409,9 +410,23 @@ void GamepadInput::follow_windows(const MapInput& input, SDL_Window* window) {
     }
     // A building picked in the pop-up is in hand now: not back onto the side panel with it.
     if (change.back && !(popup_closed && !input.over_map(change.back->first, change.back->second))) {
-        warp(change.back->first, change.back->second, window);
+        const auto to = input.pad_return_target();
+        warp(to ? to->first : change.back->first, to ? to->second : change.back->second, window);
     }
     if (m_first_in == 0) {
+        // The button it was on is gone (a page turned, a ware left its list): on to the nearest.
+        const auto [px, py] = pointer(window);
+        const auto x = static_cast<std::int32_t>(px);
+        const auto y = static_cast<std::int32_t>(py);
+        const bool lost =
+            m_place == PadPlace::Window && !m_mapper.clicking() && !ui::pointer_target_at(x, y, ui::pointer_targets());
+        m_lost = lost ? m_lost + 1 : 0;
+        if (m_lost >= kFramesToOpen) {
+            m_lost = 0;
+            if (const auto to = pad_nearest(x, y, ui::pointer_targets())) {
+                warp(to->first, to->second, window);
+            }
+        }
         return;
     }
     --m_first_in;

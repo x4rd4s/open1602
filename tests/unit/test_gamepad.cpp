@@ -637,6 +637,25 @@ TEST_CASE("gamepad: down a menu's buttons, not into the list beside them") {
     CHECK((app::pad_navigate(284, 600, PadDirection::Up, menu) == std::pair{284, 513}));
 }
 
+TEST_CASE("gamepad: in a window the D-pad held steps on") {
+    app::GamepadMapper pad;
+    // The press itself steps by its event, the frames after a while.
+    CHECK(pad.button(PadButton::DpadRight, true, KeyContext::General, 0, app::PadPlace::Window).size() == 1);
+    CHECK(!pad.frame(100, 720, app::PadPlace::Window).step);
+    CHECK(pad.frame(app::kStickRepeatFirstMs, 720, app::PadPlace::Window).step == PadDirection::Right);
+    CHECK(!pad.frame(16, 720, app::PadPlace::Window).step);
+    CHECK(pad.frame(app::kStickRepeatMs, 720, app::PadPlace::Window).step == PadDirection::Right);
+    (void)pad.button(PadButton::DpadRight, false, KeyContext::General, 0, app::PadPlace::Window);
+    CHECK(!pad.frame(1000, 720, app::PadPlace::Window).step);
+}
+
+TEST_CASE("gamepad: a pointer whose button is gone goes to the nearest") {
+    const std::vector<ui::Rect> buttons{{0, 0, 40, 20}, {100, 0, 40, 20}, {0, 100, 40, 20}};
+    CHECK((app::pad_nearest(90, 30, buttons) == std::pair{120, 10}));
+    CHECK((app::pad_nearest(10, 90, buttons) == std::pair{20, 110}));
+    CHECK(!app::pad_nearest(10, 90, {}));
+}
+
 TEST_CASE("gamepad: a panel's page names the gadgets the controller stops at") {
     assets::GadgetLayout layout;
     for (std::int32_t k = 0; k < 2; ++k) {

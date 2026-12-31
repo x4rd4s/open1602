@@ -902,6 +902,7 @@ std::optional<Hud::Action> Hud::build_tool_action() {
 void Hud::found_kontor(std::uint32_t ship, std::uint32_t kontor) {
     m_ctrl.set_selected(m_mode, false);
     m_mode = kModeBuild;
+    m_panel_page = 0;
     m_in_panel = false;
     m_ctrl.set_selected(m_mode, true);
     if (m_build) {
@@ -1154,6 +1155,7 @@ std::optional<Hud::Action> Hud::set_mode(std::int32_t mode) {
     if (mode == kModeBuild || mode == kModeOptions) {
         show_side_panel(true);
     }
+    m_panel_page = 0;
     m_in_panel = false;  // the controller leaves the page with it
     m_ctrl.set_selected(m_mode, true);
     if (m_build) {
@@ -1606,6 +1608,16 @@ std::optional<std::pair<std::int32_t, std::int32_t>> Hud::pad_first_target() {
         }
     }
     return ui::first_pointer_target();
+}
+
+std::optional<std::pair<std::int32_t, std::int32_t>> Hud::pad_return_target() {
+    if (!m_in_panel || modal() || keyboard_shown()) {
+        return std::nullopt;
+    }
+    std::optional<PanelContext> context;
+    SelectionPanel* p = selection_panel(context);
+    const auto id = p != nullptr ? p->pad_return() : std::nullopt;
+    return id ? side_panel_middle(p->panel(), *id) : std::nullopt;
 }
 
 std::optional<Hud::Action> Hud::question_mouse(std::int32_t x, std::int32_t y, bool down) {
@@ -2195,7 +2207,8 @@ void Hud::draw_help() {
 }
 
 bool Hud::goods_to_stock(std::int32_t x, std::int32_t y, ui::MouseButton button) {
-    if (button != ui::MouseButton::Left || m_mode != kModeInfo || goods_rect().contains(x, y) ||
+    // (The controller steps in the window alone.)
+    if (m_pad || button != ui::MouseButton::Left || m_mode != kModeInfo || goods_rect().contains(x, y) ||
         !m_regions.side_panel.contains(x, y)) {
         return false;
     }
@@ -2313,8 +2326,8 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
     }
     if (m_relations_open && !m_menu_active && !m_question && !m_help) {
         const ui::Rect r = relations_rect();
-        if (button == ui::MouseButton::Left && m_mode == kModeInfo && m_selection.kind == Selection::Kind::Diplomacy &&
-            m_regions.side_panel.contains(x, y)) {
+        if (!m_pad && button == ui::MouseButton::Left && m_mode == kModeInfo &&
+            m_selection.kind == Selection::Kind::Diplomacy && m_regions.side_panel.contains(x, y)) {
             m_relations->leave();  // the treaties beside it stay usable
             m_relations->add_targets(x - r.x, y - r.y);
         } else {
