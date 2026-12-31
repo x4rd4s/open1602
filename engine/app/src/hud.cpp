@@ -2326,8 +2326,8 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
     }
     if (m_relations_open && !m_menu_active && !m_question && !m_help) {
         const ui::Rect r = relations_rect();
-        if (!m_pad && button == ui::MouseButton::Left && m_mode == kModeInfo &&
-            m_selection.kind == Selection::Kind::Diplomacy && m_regions.side_panel.contains(x, y)) {
+        if (button == ui::MouseButton::Left && m_mode == kModeInfo && m_selection.kind == Selection::Kind::Diplomacy &&
+            m_regions.side_panel.contains(x, y)) {
             m_relations->leave();  // the treaties beside it stay usable
             m_relations->add_targets(x - r.x, y - r.y);
         } else {
@@ -2340,7 +2340,8 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
             if (SelectionPanel* p = m_mode == kModeInfo && m_selection.kind == Selection::Kind::Diplomacy
                                         ? selection_panel(context)
                                         : nullptr) {
-                p->panel().add_targets(x - m_regions.side_panel.x, y - m_regions.side_panel.y);
+                p->panel().add_targets(x - m_regions.side_panel.x, y - m_regions.side_panel.y,
+                                       [p](std::int32_t id) { return p->pad_target(id); });
             }
             switch (m_relations->mouse(x - r.x, y - r.y, down, button)) {
                 case RelationsWindow::Result::Close:

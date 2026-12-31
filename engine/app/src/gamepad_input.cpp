@@ -226,6 +226,10 @@ bool GamepadInput::handle(const SDL_Event& event, MapInput& input, SDL_Window* w
                 case SDL_GAMEPAD_AXIS_LEFT_TRIGGER:
                 case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER: {
                     const bool right = event.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
+                    if (axis_value(event.gaxis.value) > 0.5 && !m_points) {
+                        m_points = true;  // as a button
+                        input.set_pad_points(true);
+                    }
                     sync(input);
                     apply(m_mapper.trigger(right, axis_value(event.gaxis.value), input.key_context(), now_ms(),
                                            input.pad_place()),

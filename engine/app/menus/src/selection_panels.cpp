@@ -801,7 +801,7 @@ public:
                (m_chosen && (id == city_ids::kKStop || id == city_ids::kKPriceDown || id == city_ids::kKPriceUp));
     }
     [[nodiscard]] std::int32_t pad_start() const override {
-        return m_page == Page::Stock || m_picker ? StockList::first_frame() : city_ids::kKFrame;
+        return m_page == Page::Stock || m_picker ? StockList::first_frame() : city_ids::kKFrame + m_slot;
     }
     /// The place of the ware just picked: the list keeps the order of the goods.
     [[nodiscard]] std::optional<std::int32_t> pad_return() const override {
