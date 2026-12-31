@@ -967,8 +967,8 @@ std::int32_t MultiplayerMenu::layout_seats(const MultiplayerModel& model) {
     const auto settings = read_lobby_setup(lobby.setup);
     const bool match = settings && settings->second != SetupScope::Savegame && settings->first.match.on;
     // The team stands between the name and the state, which both leave it some room.
-    constexpr std::int32_t kTeamW = 92;
-    const std::int32_t who_w = match ? 172 : 250;
+    constexpr std::int32_t kTeamW = 98;
+    const std::int32_t who_w = match ? 168 : 250;
     const std::int32_t state_x = match ? 84 + who_w + 4 + kTeamW + 4 : 344;
     for (std::size_t r = 0; r < m_seat_rows; ++r) {
         const std::size_t s = shown[m_seat_first + r];
