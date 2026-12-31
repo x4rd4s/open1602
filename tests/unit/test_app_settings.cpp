@@ -260,6 +260,7 @@ TEST_CASE("app settings: imported savegames take free slots and replace nothing"
     CHECK(slots.names[4] == "lastgame 2");
     CHECK(slots.names[5] == "M\xfchle");
     CHECK(slots.humans[5] == 3);
+    CHECK(app::free_slot(slots, saves) == 6);  // not 3, whose file no list names
     app::read_slot_meta(slots, saves);
     REQUIRE(slots.meta[0].has_value());
     CHECK(slots.meta[0]->width == 10);

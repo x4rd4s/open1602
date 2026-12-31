@@ -125,6 +125,8 @@ inline constexpr std::string_view kLastGameName = "lastgame";
 /// Names kLastGameSlot after its file, or frees it when there is none. An older slots.cfg may hold
 /// a savegame of its own there (spiel00.o1602): it gives way and its file stays where it is.
 void find_last_game(SaveSlots& slots, const std::filesystem::path& folder);
+/// The first slot after lastgame that has neither a name nor a file; SaveSlots::kMaxCount if none is left.
+[[nodiscard]] std::size_t free_slot(const SaveSlots& slots, const std::filesystem::path& folder);
 /// What import_saves() did with the savegames it found.
 struct ImportedSaves {
     std::size_t added = 0;

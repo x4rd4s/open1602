@@ -94,7 +94,8 @@ TEST_CASE("multiplayer menu: every text in both languages, with its value") {
         CHECK(german.find(key) != nullptr);
     }
     CHECK(app::mp_text(MpText::PlayerJoined, "Anna") == "Anna joined.");
-    CHECK(app::mp_text(MpText::HostLeftSaved, "hostleft.o1602").find("hostleft.o1602") != std::string::npos);
+    CHECK(app::mp_text(MpText::HostLeftSaved, app::mp_text(MpText::HostLeftName))
+              .find(app::mp_text(MpText::HostLeftName)) != std::string::npos);
     CHECK(app::mp_text(MpText::HostMoved, "Anna").find("Anna") != std::string::npos);
     CHECK(!app::mp_text(net::RefuseReason::Kicked).empty());
     CHECK(!app::mp_text(net::EndReason::HostLeft).empty());

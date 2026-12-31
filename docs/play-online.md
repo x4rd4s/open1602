@@ -85,7 +85,7 @@ You set this up only once. After that, Tailscale just has to be switched on for 
 3. Click "Connect".
 4. Click "Ready" in the lobby.
 
-**Stopping and playing on later:** the host saves the game and leaves last. Next time, the host chooses "Create game" > "Savegame".
+**Stopping and playing on later:** the host saves the game and leaves last. Next time, the host chooses "Create game" > "Savegame". Savegames stay on your own computers, no server keeps them. Any other player can do the same with a savegame of their own (also with "lastgame", which Open1602 keeps for everyone). Everyone gets back the place they played before.
 
 ## If it does not work
 

@@ -82,7 +82,7 @@ Das Einrichten ist nur einmal nötig. Danach muss Tailscale beim Spielen nur bei
 3. „Verbinden“ anklicken.
 4. In der Lobby „Bereit“ anklicken.
 
-**Aufhören und weiterspielen:** Der Gastgeber speichert und geht als Letzter. Beim nächsten Mal wählt er „Spiel erstellen“ > „Spielstand“.
+**Aufhören und weiterspielen:** Der Gastgeber speichert und geht als Letzter. Beim nächsten Mal wählt er „Spiel erstellen“ > „Spielstand“. Spielstände bleiben auf euren eigenen Computern, kein Server bewahrt sie auf. Jeder andere Mitspieler kann das genauso mit einem eigenen Spielstand der Partie machen (auch mit „lastgame“, das Open1602 bei allen anlegt). Jeder bekommt den Platz zurück, den er vorher hatte.
 
 ## Wenn es nicht klappt
 

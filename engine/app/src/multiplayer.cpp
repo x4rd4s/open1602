@@ -524,7 +524,9 @@ bool MapViewer::migrate() {
 }
 
 void MapViewer::save_after_host_left() {
-    const std::filesystem::path path = save_folder() / ("hostleft" + std::string(sim::kSaveExtension));
+    // A free slot: it stands in every list of savegames, also in that of a new multiplayer game.
+    const std::size_t slot = free_slot(m_slots, save_folder());
+    const std::string name = mp_text(MpText::HostLeftName);
     // The game goes on at this computer alone: it loads with this player's seat (the only person
     // left) and the computer plays the seats of the others. The running game stays as it is.
     std::vector<sim::Player*> others;
@@ -536,15 +538,14 @@ void MapViewer::save_after_host_left() {
             others.push_back(p);
         }
     }
-    const auto status = save_game(path);
+    const auto status = save_slot(slot, name);
     for (sim::Player* p : others) {
         p->role = sim::PlayerRole::Human;
     }
-    const std::string file = ui::from_utf8(annokit::core::path_to_utf8(path.filename()));
     // error_text() logs what went wrong in English.
-    const std::string text = status ? mp_text(MpText::HostLeftSaved, file)
+    const std::string text = status ? mp_text(MpText::HostLeftSaved, name)
                                     : ui::tr("notice.save_failed", {ui::error_text(status.error(), "save")});
-    session_line(text, status ? mp_log(MpText::HostLeftSaved, file) : std::string("notice.save_failed"));
+    session_line(text, status ? mp_log(MpText::HostLeftSaved, name) : std::string("notice.save_failed"));
     m_events.notify(text, {}, annokit::platform::ticks_ms());
 }
 

@@ -231,8 +231,9 @@ menu in `engine/app` (`multiplayer_menu.hpp`, `multiplayer.cpp`).
       new host as before.
     - *Fallback.* If the game cannot move on (the host left before the game started, no successor,
       the successor cannot listen on the port, or it does not take a computer in within 30 s), that
-      computer saves the game as `hostleft.o1602` as before: it loads with its own slot and the
-      computer plays the other people's slots, and it can be hosted anew as a savegame.
+      computer saves the game into a free place of its savegame lists ("Without the host"): it loads
+      with its own slot and the computer plays the other people's slots, and it can be hosted anew
+      as a savegame.
     - *Protocol.* Version 3: `Hello::returning`, `Roster::successor` and `successor_address`, the
       message `Standby`.
 17. **Chat.** A line (`Chat`, at most 200 bytes, 5 lines a second per computer) goes to everyone
