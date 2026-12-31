@@ -258,6 +258,8 @@ annokit::core::Result<std::unique_ptr<Operation>> add_player(const sim::World& w
     fresh.won = false;
     fresh.mission = sim::kNoMission;
     fresh.faction = sim::faction::kSettlers;
+    fresh.team = 0;  // its relations are the default's: peace with everyone
+    fresh.ai_level = 0;
     for (const sim::BannerId b : player_banners()) {
         const bool taken = std::any_of(slots.begin(), slots.end(),
                                        [&](sim::PlayerId s) { return s != slot && players[s].banner == b; });

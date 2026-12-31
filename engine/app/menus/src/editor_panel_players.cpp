@@ -143,8 +143,8 @@ std::string team_text(const EditorPlayer& p) {
 }
 
 /// The value a cell of the page "Attitude" shows; `enabled` false for a human, whose attitude
-/// nothing reads.
-std::string attitude_text(const EditorPlayer& p, std::size_t column, bool& enabled) {
+/// nothing reads; `brief` in the table, whose narrow columns of inhabitants name them in their heads.
+std::string attitude_text(const EditorPlayer& p, std::size_t column, bool& enabled, bool brief = false) {
     enabled = !p.human;
     if (!enabled) {
         return ui::tr("editor.players.human");
@@ -170,7 +170,10 @@ std::string attitude_text(const EditorPlayer& p, std::size_t column, bool& enabl
         return ui::tr("editor.attitude.off");
     }
     const std::uint32_t v = attitude_value(p, column);
-    return development_column(column) ? development_text(v) : ui::tr("editor.attitude.people", {std::to_string(v)});
+    if (development_column(column)) {
+        return development_text(v);
+    }
+    return brief ? std::to_string(v) : ui::tr("editor.attitude.people", {std::to_string(v)});
 }
 
 constexpr std::array<std::uint32_t, 8> kGoodwillSteps = {0, 50, 100, 200, 500, 1000, 2000, 5000};
@@ -387,17 +390,21 @@ void EditorPanel::layout_attitude_table(const EditorModel& model) {
     std::int32_t y = m_top + 6;
     dialog_tabs(model, "editor.attitude.title", Page::Attitude);
     y += kButtonH + kGap + 4;
-    // The players down the left, as wide as the columns leave; a column for each threshold and
-    // the first island, its head on two lines.
-    const auto shown = static_cast<std::int32_t>(kAttitudeColumns);
-    const std::int32_t cell = std::min<std::int32_t>(200, (m_w - 230) / shown - kGap);
-    const std::int32_t kNames = m_w - shown * (cell + kGap) + kGap;
-    const auto column_x = [&](std::size_t i) { return m_x + kNames + static_cast<std::int32_t>(i) * (cell + kGap); };
-    for (std::size_t i = 0; i < kAttitudeColumns; ++i) {
-        f.paragraph(Rect{column_x(i), y, cell, 2 * 18}, ui::tr(kAttitudeHeads[i]), Tone::Dim, 18);
-        offer_tip(Rect{column_x(i), y, cell, 2 * 18}, ui::tr(std::string(kAttitudeHeads[i]) + ".tip"));
+    // The players down the left, as wide as the columns leave; a column for each threshold, the first
+    // island and the strength, as wide as its values need, its head on up to three lines.
+    constexpr std::array<std::int32_t, kAttitudeColumns> kWidths = {130, 130, 80, 80, 150, 160};
+    std::array<std::int32_t, kAttitudeColumns + 1> xs{};
+    xs.back() = m_x + m_w + kGap;
+    for (std::size_t i = kAttitudeColumns; i-- > 0;) {
+        xs[i] = xs[i + 1] - kGap - kWidths[i] * m_w / 930;
     }
-    y += 2 * 18 + 2;
+    const std::int32_t names = xs.front() - m_x;
+    for (std::size_t i = 0; i < kAttitudeColumns; ++i) {
+        const Rect head{xs[i], y, xs[i + 1] - xs[i] - kGap, 3 * 18};
+        f.paragraph(head, ui::tr(kAttitudeHeads[i]), Tone::Dim, 18);
+        offer_tip(head, ui::tr(std::string(kAttitudeHeads[i]) + ".tip"));
+    }
+    y += 3 * 18 + 2;
     constexpr std::int32_t kRow = kButtonH + 2;
     const std::int32_t foot = m_top + m_height - kButtonH - 4;
     const std::int32_t bottom = foot - 2 * 20 - kGap;
@@ -406,14 +413,15 @@ void EditorPanel::layout_attitude_table(const EditorModel& model) {
     for (std::size_t row = 0; row < m_page_rows && m_first + row < n; ++row) {
         const EditorPlayer& p = model.player_slots[m_first + row];
         f.label(Rect{m_x, y, 40, kButtonH}, count(m_first + row + 1), Align::Right, Tone::Dim);
-        f.label(Rect{m_x + 42, y, kNames - 42 - kGap, kButtonH}, p.name, Align::Left, Tone::Normal);
+        f.label(Rect{m_x + 42, y, names - 42 - kGap, kButtonH}, p.name, Align::Left, Tone::Normal);
         for (std::size_t i = 0; i < kAttitudeColumns; ++i) {
             bool enabled = true;
-            std::string text = attitude_text(p, i, enabled);
+            std::string text = attitude_text(p, i, enabled, true);
+            const Rect cell{xs[i], y, xs[i + 1] - xs[i] - kGap, kButtonH};
             const Id id = kAttitudeTable + static_cast<Id>(row * kAttitudeColumns + i);
-            f.cycle_button(id, Rect{column_x(i), y, cell, kButtonH}, std::move(text), enabled);
+            f.cycle_button(id, cell, std::move(text), enabled);
             if (i == kFirstIslandColumn) {
-                offer_tip(Rect{column_x(i), y, cell, kButtonH}, ui::tr("editor.attitude.first_island.tip"));
+                offer_tip(cell, ui::tr("editor.attitude.first_island.tip"));
             }
         }
         y += kRow;

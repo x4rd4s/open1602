@@ -1850,6 +1850,7 @@ TEST_CASE("start dialog: a map with teams of its own offers them when the match 
         return map;
     });
     (void)click(menu, ui::tr("setup.match.open", {ui::tr("setup.match.off")}));
+    CHECK(menu.setup().match.seats[0].team == 2);  // shown before too: the map starts with them
     (void)click(menu, ui::tr("setup.match.off"));
     CHECK(menu.setup().match.seats[0].team == 2);
     CHECK(menu.setup().match.seats[1].team == 5);

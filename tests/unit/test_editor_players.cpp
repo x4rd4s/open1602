@@ -622,6 +622,13 @@ TEST_CASE("editor players: teams fix the relations of their players, a computer 
     CHECK(!values(0, sim::kMaxPlayers + 1, 0).ok());
     CHECK(!values(1, 1, sim::Player::kAiLevels + 1).ok());
 
+    auto added = editor::add_player(world);
+    REQUIRE(added.ok());
+    (*added)->apply(world);
+    CHECK(world.players().back().team == 0);  // not the first computer's
+    CHECK(world.players().back().ai_level == 0);
+    CHECK(editor::set_relations(world, 0, static_cast<sim::PlayerId>(world.players().size() - 1), {}).ok());
+
     const auto limits = editor::original_limit_problems(world);
     const auto listed = [&](editor::LimitProblem::Kind kind) {
         return std::ranges::any_of(limits, [&](const editor::LimitProblem& p) { return p.kind == kind; });
