@@ -13,6 +13,7 @@
 #include "frame_pacer.hpp"
 
 #include "o1602/ui/localization.hpp"
+#include "o1602/ui/pointer_targets.hpp"
 
 using namespace o1602;
 
@@ -418,6 +419,40 @@ TEST_CASE("display menu: the tab Sound switches music and effects and sets their
     CHECK(Menu::value_text(model, Item::MusicVolume) == "95 %");
     CHECK(!Menu::choose_previous(model, Item::EffectVolume));  // already the quietest
     CHECK(model.settings == app::DisplaySettings{});
+}
+
+TEST_CASE("display menu: the controller moves a volume in even steps") {
+    ui::set_language(ui::kFallbackLanguage);
+    using Menu = app::DisplayMenu;
+    using Item = Menu::Item;
+    for (const double scale : {0.78, 1.0, 1.25, 1.4, 1.875, 2.8}) {
+        Menu menu;
+        menu.set_scale(scale);
+        app::DisplayModel model;
+        model.audio.music_volume = -720;  // 82 %
+        menu.set_page(Menu::Page::Sound);
+        const auto y =
+            static_cast<std::int32_t>((Menu::kRowY + Menu::row_of(Item::MusicVolume) * Menu::kRowH + 12) * scale);
+        for (const bool more : {false, true}) {
+            for (std::int32_t step = more ? 1 : 16; more ? step <= 20 : step >= 0; step += more ? 1 : -1) {
+                (void)menu.draw(model, {});
+                ui::begin_pointer_targets(0, 0);
+                (void)menu.mouse(0, 0, false, model);
+                const auto knob = std::ranges::find_if(ui::pointer_targets(), [&](const ui::Rect& r) {
+                    return r.y <= y && y < r.y + r.h && r.x >= static_cast<std::int32_t>(Menu::kValueX * scale) - 1;
+                });
+                REQUIRE(knob != ui::pointer_targets().end());
+                const std::pair from{knob->x + knob->w / 2, knob->y + knob->h / 2};
+                const auto to = ui::pointer_step_at(from.first, from.second, more);
+                REQUIRE(to);
+                (void)menu.mouse(from.first, from.second, true, model);
+                (void)menu.mouse(to->first, to->second, true, model);
+                (void)menu.mouse(to->first, to->second, false, model);
+                CHECK(Menu::value_text(model, Item::MusicVolume) == std::to_string(step * 5) + " %");
+            }
+        }
+    }
+    ui::begin_pointer_targets(0, 0);
 }
 
 TEST_CASE("display settings: the autosave intervals offered") {

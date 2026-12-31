@@ -41,7 +41,7 @@ private:
     void sync(const MapInput& input);
     [[nodiscard]] SDL_Joystick* virtual_pad();
     /// The D-pad's step, once the windows have seen the mouse where it is (their buttons now).
-    void navigate(PadDirection direction, SDL_Window* window);
+    void navigate(PadDirection direction, const MapInput& input, SDL_Window* window);
     /// The pointer to a place in output pixels, as the windows and the map count them.
     void warp(double x, double y, SDL_Window* window);
     /// The pointer in output pixels.

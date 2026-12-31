@@ -135,7 +135,7 @@ bool GamepadInput::controller() const {
 
 bool GamepadInput::handle(const SDL_Event& event, MapInput& input, SDL_Window* window) {
     if (m_navigate_event != 0 && event.type == m_navigate_event) {
-        navigate(static_cast<PadDirection>(event.user.code), window);
+        navigate(static_cast<PadDirection>(event.user.code), input, window);
         return true;
     }
     if (m_navigate_event != 0 && event.type == m_navigate_event + 1) {
@@ -343,7 +343,7 @@ void GamepadInput::script_axis(std::int32_t axis, std::int16_t value) {
     }
 }
 
-void GamepadInput::navigate(PadDirection direction, SDL_Window* window) {
+void GamepadInput::navigate(PadDirection direction, const MapInput& input, SDL_Window* window) {
     const auto [px, py] = pointer(window);
     const auto x = static_cast<std::int32_t>(px);
     const auto y = static_cast<std::int32_t>(py);
@@ -359,7 +359,7 @@ void GamepadInput::navigate(PadDirection direction, SDL_Window* window) {
             return;
         }
     }
-    if (const auto to = pad_navigate(x, y, direction, ui::pointer_targets())) {
+    if (const auto to = pad_navigate(x, y, direction, ui::pointer_targets(), !input.pad_in_panel())) {
         warp(to->first, to->second, window);
     }
 }

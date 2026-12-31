@@ -244,9 +244,11 @@ private:
 /// Where the D-pad sends the pointer at (x, y): the middle of the next target in `direction` from the
 /// one under the pointer. Up and down the next row counts, then the target there least to the side;
 /// left and right the same row first, then anything that way. Nothing when there is none.
+/// `sideways`: left and right step here too, so up and down do not go over into a column beside.
 [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> pad_navigate(std::int32_t x, std::int32_t y,
                                                                                 PadDirection direction,
-                                                                                const std::vector<ui::Rect>& targets);
+                                                                                const std::vector<ui::Rect>& targets,
+                                                                                bool sideways = true);
 
 /// The middle of the target nearest to (x, y), for a pointer whose own is gone. Nothing without targets.
 [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> pad_nearest(std::int32_t x, std::int32_t y,

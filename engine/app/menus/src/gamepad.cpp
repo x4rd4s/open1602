@@ -322,7 +322,7 @@ const std::vector<PadBinding>& default_pad_bindings() {
 
 std::optional<std::pair<std::int32_t, std::int32_t>> pad_navigate(std::int32_t x, std::int32_t y,
                                                                   PadDirection direction,
-                                                                  const std::vector<ui::Rect>& targets) {
+                                                                  const std::vector<ui::Rect>& targets, bool sideways) {
     const bool vertical = direction == PadDirection::Up || direction == PadDirection::Down;
     const bool forward = direction == PadDirection::Down || direction == PadDirection::Right;
     const ui::Rect from = ui::pointer_target_at(x, y, targets).value_or(ui::Rect{x, y, 1, 1});
@@ -341,6 +341,18 @@ std::optional<std::pair<std::int32_t, std::int32_t>> pad_navigate(std::int32_t x
         return Span{a, a + (vertical ? r.w : r.h)};
     };
     const auto middle = [](const ui::Rect& r) { return ui::Rect{r.x + r.w / 2, r.y + r.h / 2, 1, 1}; };
+    // In a column that stands beside the button, as a list right of a menu: left and right go there. A
+    // button of the same row is no such column: a grid's last row may be shorter.
+    const auto in_column_beside = [&](const ui::Rect& r) {
+        const Span here = along(from);
+        return std::ranges::any_of(targets, [&](const ui::Rect& t) {
+            const Span there = along(t);
+            const std::int64_t mid = (there.from + there.to) / 2;
+            const std::int64_t own = (here.from + here.to) / 2;
+            return t.x == r.x && t.w == r.w && (t.y != from.y || t.h != from.h) &&
+                   ((mid >= here.from && mid < here.to) || (own >= there.from && own < there.to));
+        });
+    };
     std::optional<std::pair<std::int32_t, std::int32_t>> best;
     std::tuple<bool, std::int64_t, std::int64_t> best_rank;
     for (const ui::Rect& r : targets) {
@@ -358,6 +370,9 @@ std::optional<std::pair<std::int32_t, std::int32_t>> pad_navigate(std::int32_t x
         const Span side = across(r);
         std::int64_t aside = std::max<std::int64_t>({0, side.from - beside.to, beside.from - side.to});
         if (vertical && aside > 0) {
+            if (sideways && in_column_beside(r)) {
+                continue;
+            }
             aside += (here.to - here.from) / 2;  // the button right below rather than a row beside it
         }
         const std::int64_t ahead = std::max<std::int64_t>(0, gap);

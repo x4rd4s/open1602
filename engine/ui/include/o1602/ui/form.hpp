@@ -139,7 +139,7 @@ public:
     /// A slider with its knob at `position` (0: left end, 1: right end). Pressed on it, the knob
     /// follows the mouse while the button is held; letting go, wherever, clicks it, and
     /// slid_to() tells where the knob was let go.
-    /// The controller moves it by `step`.
+    /// The controller moves it to the next multiple of `step`.
     void slider(Id id, Rect r, double position, bool enabled = true, double step = 0.05);
     /// A bar that fills from the left as something goes on: `done` of it (0..1), in the frame's
     /// gold inside a field's ground.
@@ -262,6 +262,9 @@ private:
     [[nodiscard]] static Rect knob(const Widget& slider, double position) noexcept;
     /// The knob's position for the mouse at x pixels over `slider`.
     [[nodiscard]] double slider_position(const Widget& slider, std::int32_t x) const noexcept;
+    /// The pixel the controller takes the knob at with the slider at `position`.
+    [[nodiscard]] std::pair<std::int32_t, std::int32_t> knob_middle(const Widget& slider,
+                                                                    double position) const noexcept;
 
     FormStyle m_style;
     double m_scale = 1.0;

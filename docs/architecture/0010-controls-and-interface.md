@@ -364,7 +364,8 @@ of goods, B goes back to the map with the pointer where it was. It is the page t
 window of its own; a move of the mouse makes it that page again.
 
 The D-pad's next button is the next clickable widget of a `ui::Form` or `ui::Panel` in that direction:
-up and down the nearest row, then the button least to the side; left and right the same row first.
+up and down the nearest row, then the button least to the side, but not over into a list that stands
+beside; left and right the same row first.
 The windows tell where theirs are when they see the mouse
 (`ui::pointer_targets`), so every window has it without code of its own. On the Steam Deck SDL opens
 Steam's keyboard while a name or a chat line is typed.

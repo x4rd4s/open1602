@@ -357,7 +357,15 @@ double Form::slider_position(const Widget& slider, std::int32_t x) const noexcep
     if (room <= 0.0) {
         return 0.0;
     }
-    return std::clamp((x / m_scale - slider.rect.x - kKnob / 2.0) / room, 0.0, 1.0);
+    const double at = std::clamp((x / m_scale - slider.rect.x - kKnob / 2.0) / room, 0.0, 1.0);
+    // On the pixel of a whole step it is that step, not what the pixel rounds to.
+    const double step = slider.step > 0.0 ? std::clamp(std::round(at / slider.step) * slider.step, 0.0, 1.0) : at;
+    return knob_middle(slider, step).first == x ? step : at;
+}
+
+std::pair<std::int32_t, std::int32_t> Form::knob_middle(const Widget& slider, double position) const noexcept {
+    const Rect k = on_screen(knob(slider, std::clamp(position, 0.0, 1.0)));
+    return {k.x + k.w / 2, k.y + k.h / 2};
 }
 
 Rect Form::on_screen(const Rect& r) const noexcept {
@@ -394,12 +402,13 @@ void Form::add_targets(std::int32_t x, std::int32_t y) const {
         if (w.id >= 0 && w.enabled) {
             if (w.kind == Widget::Kind::Slider) {
                 // The knob: pressed there it does not jump.
-                const auto middle = [&](double position) {
-                    const Rect k = on_screen(knob(w, std::clamp(position, 0.0, 1.0)));
-                    return std::pair{k.x + k.w / 2, k.y + k.h / 2};
-                };
-                add_pointer_step(x, y, on_screen(knob(w, w.position)), middle(w.position - w.step),
-                                 middle(w.position + w.step));
+                // To the next whole step either way, also from a value between two that the mouse left;
+                // within kOnStep of a step the knob is on it.
+                constexpr double kOnStep = 0.3;
+                const double at = w.step > 0.0 ? w.position / w.step : 0.0;
+                add_pointer_step(x, y, on_screen(knob(w, w.position)),
+                                 knob_middle(w, (std::ceil(at - kOnStep) - 1.0) * w.step),
+                                 knob_middle(w, (std::floor(at + kOnStep) + 1.0) * w.step));
                 continue;
             }
             const Rect r = on_screen(w.rect);
