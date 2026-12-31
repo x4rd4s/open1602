@@ -37,6 +37,12 @@ namespace o1602::app {
                                           std::uint32_t seed, std::uint16_t island, std::int32_t x,
                                           std::int32_t y) noexcept;
 
+/// A wall on every beach tile of the player's own land in the rectangle from `from` to `to` (any
+/// corners, clipped to the island); inland ground, buildings, piers and walls there stay as they are.
+[[nodiscard]] std::vector<sim::BuildItem> coast_walls(const sim::IslandMap& map, const assets::BuildingTable& buildings,
+                                                      sim::PlayerId player, const assets::BuildingType& wall,
+                                                      sim::TilePos from, sim::TilePos to);
+
 class BuildTool {
 public:
     enum class Mode : std::uint8_t { Off, Build, Demolish, Copy, Move, Pipette };
@@ -120,6 +126,7 @@ public:
     [[nodiscard]] bool carries() const noexcept;
     /// Shift held (Open1602): a drag with the paved road covers a rectangle and paves only the
     /// player's own dirt roads in it, wooden bridges becoming stone ones; the rest stays as it is.
+    /// A wall dragged so goes on the own beach tiles in the rectangle only (coast_walls()).
     void set_pave_area(bool on) noexcept { m_pave_area = on; }
     /// A field or forest being dragged out: its rectangle is shown hatched instead of the crops
     /// or trees (History Edition).

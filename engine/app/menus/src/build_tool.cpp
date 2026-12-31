@@ -68,6 +68,26 @@ std::optional<std::uint8_t> bridge_rotation(const sim::IslandMap& map, const ass
     return std::nullopt;
 }
 
+/// Every tile of the player's own land in the rectangle from `from` to `to` (any corners, clipped to
+/// the island) with what stands on it.
+template <typename Visit>
+void each_own_tile(const sim::IslandMap& map, const assets::BuildingTable& buildings, sim::PlayerId player,
+                   sim::TilePos from, sim::TilePos to, Visit&& visit) {
+    const std::int32_t x1 = std::min(std::max(from.x, to.x), static_cast<std::int32_t>(map.width()) - 1);
+    const std::int32_t y1 = std::min(std::max(from.y, to.y), static_cast<std::int32_t>(map.height()) - 1);
+    for (std::int32_t y = std::max(std::min(from.y, to.y), 0); y <= y1; ++y) {
+        for (std::int32_t x = std::max(std::min(from.x, to.x), 0); x <= x1; ++x) {
+            const sim::MapCell& cell = map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
+            if (cell.empty() || cell.owner != player) {
+                continue;
+            }
+            if (const assets::BuildingType* on = buildings.by_sprite(cell.sprite)) {
+                visit(x, y, cell, *on);
+            }
+        }
+    }
+}
+
 /// A well mixed number for a tile (splitmix64 finaliser): the same tile and seed always give the
 /// same number, so a tree keeps its look while the drag is shown.
 std::uint32_t tile_hash(std::uint32_t seed, std::uint16_t island, std::int32_t x, std::int32_t y) noexcept {
@@ -140,6 +160,21 @@ std::uint32_t variant_at(const assets::BuildingTable& buildings, const assets::B
 }
 
 }  // namespace
+
+std::vector<sim::BuildItem> coast_walls(const sim::IslandMap& map, const assets::BuildingTable& buildings,
+                                        sim::PlayerId player, const assets::BuildingType& wall, sim::TilePos from,
+                                        sim::TilePos to) {
+    std::vector<sim::BuildItem> items;
+    each_own_tile(map, buildings, player, from, to,
+                  [&](std::int32_t x, std::int32_t y, const sim::MapCell&, const assets::BuildingType& on) {
+                      const bool beach = (on.kind >= sim::kind::kBeach && on.kind <= sim::kind::kBeachVariant) ||
+                                         on.kind == sim::kind::kBeachRuin;
+                      if (beach && items.size() < sim::kMaxCommandItems) {
+                          items.push_back(sim::BuildItem{wall.id, x, y, 0, 0});
+                      }
+                  });
+    return items;
+}
 
 std::uint32_t building_look(const assets::BuildingTable& buildings, const assets::BuildingType& b, std::uint32_t seed,
                             std::uint16_t island, std::int32_t x, std::int32_t y) noexcept {
@@ -413,30 +448,24 @@ std::vector<sim::BuildItem> BuildTool::paving(const sim::World& world, sim::Play
     std::vector<sim::BuildItem> items;
     const sim::IslandMap& map = world.islands()[from.island].map;
     const assets::BuildingType* bridge = bridge_for(*m_buildings, road, world.player(player));
-    const std::int32_t x1 = std::min(std::max(from.x, to.x), static_cast<std::int32_t>(map.width()) - 1);
-    const std::int32_t y1 = std::min(std::max(from.y, to.y), static_cast<std::int32_t>(map.height()) - 1);
-    for (std::int32_t y = std::max(std::min(from.y, to.y), 0); y <= y1; ++y) {
-        for (std::int32_t x = std::max(std::min(from.x, to.x), 0); x <= x1; ++x) {
-            const sim::MapCell& cell = map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
-            const assets::BuildingType* on =
-                cell.empty() || cell.owner != player ? nullptr : m_buildings->by_sprite(cell.sprite);
-            if (on == nullptr || items.size() >= sim::kMaxCommandItems) {
-                continue;
-            }
-            if (on->kind == sim::kind::kRoad) {
-                // A crossing or curve counts as its straight piece.
-                if (const assets::BuildingType* piece = orderable(*on);
-                    piece != nullptr && piece->id == sim::id::kRoadDirt) {
-                    items.push_back(sim::BuildItem{road.id, x, y, cell.rotation, 0});
-                }
-            } else if (on->kind == sim::kind::kBridge && bridge != nullptr) {
-                if (const auto turned =
-                        bridge_rotation(map, *m_buildings, *bridge, sim::DragStep{x, y, cell.rotation})) {
-                    items.push_back(sim::BuildItem{bridge->id, x, y, *turned, 0});
-                }
-            }
-        }
-    }
+    each_own_tile(map, *m_buildings, player, {from.x, from.y}, {to.x, to.y},
+                  [&](std::int32_t x, std::int32_t y, const sim::MapCell& cell, const assets::BuildingType& on) {
+                      if (items.size() >= sim::kMaxCommandItems) {
+                          return;
+                      }
+                      if (on.kind == sim::kind::kRoad) {
+                          // A crossing or curve counts as its straight piece.
+                          if (const assets::BuildingType* piece = orderable(on);
+                              piece != nullptr && piece->id == sim::id::kRoadDirt) {
+                              items.push_back(sim::BuildItem{road.id, x, y, cell.rotation, 0});
+                          }
+                      } else if (on.kind == sim::kind::kBridge && bridge != nullptr) {
+                          if (const auto turned =
+                                  bridge_rotation(map, *m_buildings, *bridge, sim::DragStep{x, y, cell.rotation})) {
+                              items.push_back(sim::BuildItem{bridge->id, x, y, *turned, 0});
+                          }
+                      }
+                  });
     return items;
 }
 
@@ -487,6 +516,12 @@ std::optional<sim::BuildOrder> BuildTool::build_order(const sim::World& world, s
     };
     if (m_pave_area && b->id == sim::id::kRoadStone && (start.x != spot.x || start.y != spot.y)) {
         order.items = paving(world, player, *b, start, spot);
+        if (order.items.empty()) {
+            return std::nullopt;
+        }
+    } else if (m_pave_area && b->kind == sim::kind::kWall && (start.x != spot.x || start.y != spot.y)) {
+        order.items = coast_walls(world.islands()[spot.island].map, *m_buildings, player, *b, {start.x, start.y},
+                                  {spot.x, spot.y});
         if (order.items.empty()) {
             return std::nullopt;
         }

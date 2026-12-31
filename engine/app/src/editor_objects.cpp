@@ -1168,6 +1168,29 @@ std::optional<sim::BuildOrder> MapViewer::editor_object_order(std::int64_t x, st
         x >= world.width() || y >= world.height()) {
         return std::nullopt;
     }
+    if (m_editor->object_coast && m_editor->object_from) {
+        // The island the drag began on; its other end may lie in the sea.
+        const auto [from_x, from_y] = *m_editor->object_from;
+        if (from_x < 0 || from_y < 0 || from_x >= world.width() || from_y >= world.height()) {
+            return std::nullopt;
+        }
+        const std::uint16_t island =
+            world.cell(static_cast<std::uint32_t>(from_x), static_cast<std::uint32_t>(from_y)).island;
+        if (island == sim::World::kSea || b->kind != assets::kind::kWall) {
+            return std::nullopt;
+        }
+        const sim::WorldIsland& isl = world.islands()[island];
+        const auto local = [&](std::int64_t wx, std::int64_t wy) {
+            return sim::TilePos{static_cast<std::int32_t>(wx - std::int64_t{isl.x}),
+                                static_cast<std::int32_t>(wy - std::int64_t{isl.y})};
+        };
+        sim::BuildOrder walls;
+        walls.player = owners[m_editor->objects.owner % owners.size()];
+        walls.island = island;
+        walls.free = true;
+        walls.items = coast_walls(isl.map, m_buildings, walls.player, *b, local(from_x, from_y), local(x, y));
+        return walls.items.empty() ? std::nullopt : std::optional(std::move(walls));
+    }
     const sim::World::Cell& c = world.cell(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
     if (c.island == sim::World::kSea) {
         return std::nullopt;
@@ -1405,6 +1428,11 @@ bool MapViewer::editor_objects_stroke(std::optional<render::TilePos> tile, Strok
             m_editor->object_at = {tile->x, tile->y};
             m_editor->object_from = {tile->x, tile->y};
             m_editor->object_drag = true;
+            if (const assets::BuildingType* b = editor_object_piece();
+                b != nullptr && b->kind == assets::kind::kWall && (SDL_GetModState() & SDL_KMOD_CTRL) != 0) {
+                m_editor->object_coast = true;  // built when the button is let go
+                return true;
+            }
             (void)editor_place_object(tile->x, tile->y, true);
             if (!m_editor->object_steps.empty()) {
                 editor_islands_changed();
@@ -1423,6 +1451,10 @@ bool MapViewer::editor_objects_stroke(std::optional<render::TilePos> tile, Strok
                         editor_claim(px, py, false);
                     }
                 }
+                m_editor->object_at = {tile->x, tile->y};
+                return true;
+            }
+            if (m_editor->object_coast) {
                 m_editor->object_at = {tile->x, tile->y};
                 return true;
             }
@@ -1462,6 +1494,10 @@ bool MapViewer::editor_objects_stroke(std::optional<render::TilePos> tile, Strok
             return true;
         }
         case Stroke::End:
+            if (m_editor->object_coast && m_editor->object_at &&
+                editor_place_object(m_editor->object_at->first, m_editor->object_at->second, false)) {
+                editor_islands_changed();
+            }
             editor_end_objects();
             return true;
     }
@@ -1677,6 +1713,7 @@ void MapViewer::editor_end_objects() {
     m_editor->object_drag = false;
     m_editor->object_at.reset();
     m_editor->object_from.reset();
+    m_editor->object_coast = false;
     if (m_editor->object_steps.empty()) {
         return;
     }

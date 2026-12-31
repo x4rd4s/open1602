@@ -832,6 +832,14 @@ void MapViewer::draw_editor_marks() {
                 outline(std::int64_t{tile->x} - (std::int64_t{w} - 1) / 2,
                         std::int64_t{tile->y} - (std::int64_t{h} - 1) / 2, w, h,
                         ui::rgb_ink(fits ? assets::Rgba{90, 230, 90, 255} : assets::Rgba{230, 60, 60, 255}));
+            } else if (m_editor->object_coast && m_editor->object_from) {
+                // A wall dragged along the coast: the rectangle it takes the beach of.
+                const auto [fx, fy] = *m_editor->object_from;
+                const bool fits = editor_object_hover(tile->x, tile->y).plan.placed > 0;
+                outline(std::min<std::int64_t>(fx, tile->x), std::min<std::int64_t>(fy, tile->y),
+                        static_cast<std::uint32_t>(std::abs(tile->x - fx) + 1),
+                        static_cast<std::uint32_t>(std::abs(tile->y - fy) + 1),
+                        ui::rgb_ink(fits ? assets::Rgba{90, 230, 90, 255} : assets::Rgba{230, 60, 60, 255}));
             } else {
                 std::uint32_t w = 1;
                 std::uint32_t h = 1;

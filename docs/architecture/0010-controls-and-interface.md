@@ -89,6 +89,7 @@ information fit in and the controls follow today's real-time strategy games (202
 | Shift+R | rotate building the other way (History Edition) |
 | hold Shift | keep building after placing |
 | Shift + drag with the paved road | pave every dirt road of the own cities in the rectangle, wooden bridges become stone ones once unlocked; everything else stays as it is (Open1602). Also as the second of two clicks |
+| Shift + drag with a wall or palisade | build it on every beach tile of the own cities in the rectangle; everything else stays as it is (Open1602). Also as the second of two clicks |
 | C | pipette: the building under the mouse as the building order (a grown house as the first house); also outside the build menu, which it opens (Open1602), unless units are selected |
 | Delete | demolish tool |
 | Ctrl+C | copy tool (Open1602): drag over a piece of the own city, or click a building, and it hangs at the mouse to be built again elsewhere; R turns it |
