@@ -84,7 +84,8 @@ int usage() {
         "                       [--per-player] [--reveal none|original|all] [--reveal-resources] [--ai-phase N]\n"
         "                       [--ai-no-raw-colonies]\n"
         "                       [--reload-at M] [--reload-minutes N] [--reload-every T] [--human-seat P] [--army N]\n"
-        "                       [--victory-islands N] [--victory-computers 0|1] [--victory-all 0|1]\n"
+        "                       [--victory-islands N] [--victory-eliminate 0|1] [--victory-computers 0|1] "
+        "[--victory-all 0|1]\n"
         "                       [--out-stages DIR] [--teams 1,1,2,2]\n"
         "                       (runs a game headless, every player a computer; tick times per period and step,\n"
         "                        CPU time of the game thread unless --wall, the fastest of N runs per tick;\n"
@@ -104,7 +105,9 @@ int usage() {
         "                        for N minutes (default 10), naming the sections that come to differ; --army: N land\n"
         "                        units for each settler player at its warehouse, sent across their islands in\n"
         "                        groups every 30 s, with how they walk: stops on the way, tempo, arrival;\n"
-        "                        --victory-*: a new world's victory conditions, the islands share in percent, whether\n"
+        "                        --victory-*: a new world's victory conditions, the islands share in percent, all "
+        "opponents\n"
+        "                        defeated, whether\n"
         "                        computers can win, all conditions or any; each win prints \"won: player P at minute "
         "M\";\n"
         "                        --teams: the fixed teams of the players by slot, 0 for none;\n"
@@ -201,7 +204,8 @@ constexpr Command kCommands[] = {
     {"bench", cmd_bench,
      "--ai --ai-no-raw-colonies --ai-phase --army --computer-cities --human-seat --level --minutes --mods --out "
      "--out-stages --per-player --period --players --reload-at --reload-every --reload-minutes --repeat --reveal "
-     "--reveal-resources --seed --teams --victory-all --victory-computers --victory-islands --wall --world "},
+     "--reveal-resources --seed --teams --victory-all --victory-computers --victory-eliminate --victory-islands --wall "
+     "--world "},
     {"scenario", cmd_scenario, "--author --language --name --original-limits --stars "},
     {"smk", cmd_smk, "--every --png --wav "},
     {"bk2", cmd_bk2, "--every --png --wav "},

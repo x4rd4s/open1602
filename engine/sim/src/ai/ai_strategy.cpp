@@ -314,7 +314,8 @@ void Engine::plan_strategy(AiPlayer& p) {
         in.team_enemy = team_enemies(m_world, p.player, b);
         in.trade_partner = rel.trade == Treaty::Signed && st.character == character::kTrader;
         in.mood = mood;
-        in.near = near;
+        // An enemy team is fought wherever the computer knows a city of it.
+        in.near = near || (in.team_enemy && !view(p).seen_cities(b).empty());
         in.own = own;
         in.theirs = theirs;
         in.press = press;
@@ -919,12 +920,12 @@ bool Engine::war_supplied(AiPlayer& p) {
 
 bool Engine::home_food_lasts(const AiPlayer& p, const City& home, std::uint64_t minutes) const {
     // The home city grows the food it eats; Open1602: the aggressor's home may make up the rest
-    // from its stock for `minutes`.
+    // from its stock for `minutes`, as may who fights an enemy team.
     const std::uint8_t food = m_buildings.food_ware();
     const std::uint32_t eaten = demand(home, food);
     const std::uint32_t grown = supply(home, food);
     const std::uint32_t shortfall = eaten > grown ? eaten - grown : 0;
-    return home_fed(aggressor(p), shortfall, home.stock(food), minutes);
+    return home_fed(aggressor(p) || presses_team_enemy(p), shortfall, home.stock(food), minutes);
 }
 
 bool Engine::home_fed(bool aggressor, std::uint32_t shortfall, std::uint64_t held, std::uint64_t minutes) noexcept {

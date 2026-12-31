@@ -540,12 +540,14 @@ int cmd_bench(const Args& args) {
         const auto ai = args.options.find("--ai");
         const auto reveal = args.options.find("--reveal");
         const bool reveal_resources = args.flag("--reveal-resources");
-        // --victory-islands N, --victory-computers 0|1, --victory-all 0|1: a new world's victory
-        // conditions of an endless game (the islands share), to measure the computers against them.
+        // --victory-islands N, --victory-eliminate 0|1, --victory-computers 0|1, --victory-all 0|1: a new
+        // world's victory conditions of an endless game (the islands share, all opponents), to measure the computers
+        // against them.
         const auto victory_islands = args.number("--victory-islands");
         const auto victory_computers = args.number("--victory-computers");
         const auto victory_all = args.number("--victory-all");
-        const bool victory = victory_islands || victory_computers || victory_all;
+        const auto victory_eliminate = args.number("--victory-eliminate");
+        const bool victory = victory_eliminate || victory_islands || victory_computers || victory_all;
         if ((cities != args.options.end() || ai != args.options.end() || reveal != args.options.end() ||
              reveal_resources || victory) &&
             !world->saved_rules()) {
@@ -565,6 +567,9 @@ int cmd_bench(const Args& args) {
             r.reveal_resources = reveal_resources;
             if (victory_islands) {
                 r.victory.islands_percent = static_cast<std::uint8_t>(std::min<std::size_t>(*victory_islands, 100));
+            }
+            if (victory_eliminate) {
+                r.victory.eliminate = *victory_eliminate != 0;
             }
             if (victory_computers) {
                 r.victory.computers = *victory_computers != 0;

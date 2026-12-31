@@ -84,6 +84,7 @@ inline constexpr std::string_view kNumbers[] = {
     "--time",
     "--victory-all",
     "--victory-computers",
+    "--victory-eliminate",
     "--victory-islands",
     "--wav",
     "--zoom",
