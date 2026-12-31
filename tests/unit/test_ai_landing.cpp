@@ -712,6 +712,47 @@ TEST_CASE("ai landing: an attack weighs the shelling with the warships free for 
     CHECK(ids() == alone);
 }
 
+TEST_CASE("ai landing: a fleet shells the towers of a coast one after the other") {
+    // Counted as if every tower fired until the last had fallen, the fleets refused the cities with
+    // many towers, though most of those stand out of each other's reach.
+    const auto refused = [](const std::vector<std::pair<std::uint16_t, std::uint16_t>>& at) {
+        Coast a;
+        a.figures = make_figures(true, "0.5");
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kKontor, 0, 14, kHuman, 1);
+        for (const auto& [x, y] : at) {
+            REQUIRE(a.world.island(1).map.place(*a.buildings.by_id(kTower), x, y, 0, 0, kHuman, 1).ok());
+            sim::Tower tw;
+            tw.island = 1;
+            tw.x = x;
+            tw.y = y;
+            tw.owner = kHuman;
+            tw.figure = 38;  // KANONTURM
+            a.world.towers().push_back(tw);
+        }
+        for (std::uint32_t k = 0; k < 2; ++k) {
+            sim::Ship ship = sim::make_ship("Ship", 41, 15 + 5 * k, kShipFigure, kComputer, 2);
+            ship.cannons = 4;
+            a.world.add_ship(ship);
+        }
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        for (const sim::Ship& o : a.world.ships()) {
+            sim::ai::ShipNote n;
+            n.id = o.id;
+            p.ships.push_back(n);
+        }
+        return !engine.fleet_wrecks_towers_for(p, *a.world.city(1, 1));
+    };
+    CHECK(!refused({{2, 5}}));
+    CHECK(!refused({{2, 5}, {2, 22}}));  // apart
+    CHECK(refused({{2, 5}, {2, 7}}));    // side by side
+}
+
 TEST_CASE("ai landing: an improved computer starts no attack its landing would end at once") {
     // plan_landing ends a landing with 8 of the computer's soldiers on the island on the easiest
     // level (kLandingMost); the original's attack_ok starts one up to 10. An improved computer's
@@ -3806,13 +3847,17 @@ TEST_CASE("ai war plan: an improved computer declares war only with a city in re
     // Half of the wars ended without an attack (issue 1210). Without a ship it arms for one, against
     // guards it cannot beat it does neither. On an enemy team it does for guards a party it can pay beats, and arms in
     // the war.
-    for (const auto& [guards, ships, teams, war, arms] : {std::tuple{0, 1, false, true, false},
-                                                          {0, 0, false, false, true},
-                                                          {30, 2, false, false, false},
-                                                          {30, 2, true, false, false},
-                                                          {8, 2, false, false, false},
-                                                          {8, 2, true, true, false},
-                                                          {8, 0, true, false, true}}) {
+    // An aggressor plans a war on an enemy team as every character, else it raids.
+    using namespace sim::ai::character;
+    for (const auto& [character, guards, ships, teams, war, arms] : {std::tuple{kConqueror, 0, 1, false, true, false},
+                                                                     {kAggressor, 0, 1, false, false, false},
+                                                                     {kAggressor, 8, 2, true, true, false},
+                                                                     {kConqueror, 0, 0, false, false, true},
+                                                                     {kConqueror, 30, 2, false, false, false},
+                                                                     {kConqueror, 30, 2, true, false, false},
+                                                                     {kConqueror, 8, 2, false, false, false},
+                                                                     {kConqueror, 8, 2, true, true, false},
+                                                                     {kConqueror, 8, 0, true, false, true}}) {
         Coast a;
         a.world.player(kHuman)->team = teams ? 1 : 0;
         a.world.player(kComputer)->team = teams ? 2 : 0;
@@ -3850,7 +3895,7 @@ TEST_CASE("ai war plan: an improved computer declares war only with a city in re
         p.cities = 1;
         p.home_valid = true;
         p.max_stage = sim::ai::stage::kMain;
-        p.strategy.character = sim::ai::character::kConqueror;
+        p.strategy.character = character;
         p.strategy.stances.resize(a.world.players().size());
         p.strategy.stances[kHuman] = sim::ai::stance::kPressure;
         for (const sim::Ship& o : a.world.ships()) {

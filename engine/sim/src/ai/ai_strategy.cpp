@@ -760,12 +760,17 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
         held(broke ? "short of gold" : "early or passive");
         return;
     }
-    if (aggressor(p)) {
+    // Open1602: with teams at war for good every character fights, an aggressor with the army and the
+    // gold for it too: on raids of one ship it sat on 200000 gold beside the last enemy city.
+    const Balance& bal = m_world.balance();
+    const bool teams = presses_team_enemy(p);
+    const auto counts = army_counts(p.player);  // of soldiers, not the cannons of its ships: the war is won on land
+    const std::uint32_t units = counts[0] + counts[1] + counts[2] + counts[3];
+    const bool ready = units >= bal.ai_war_units && player(p).money >= static_cast<std::int64_t>(bal.ai_war_money);
+    if (aggressor(p) && !(teams && ready)) {
         stage_attack(p);
         return;
     }
-    // Open1602: with teams at war for good every character fights.
-    const bool teams = presses_team_enemy(p);
     const bool willing = st.character == character::kConqueror || (st.character == character::kSettler && level >= 2) ||
                          level >= 3 || teams;
     const char* gap = !willing ? "not willing" : war_supply_gap(p);
@@ -788,7 +793,6 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
         held("could not settle what it razes");
         return;
     }
-    const Balance& bal = m_world.balance();
     const std::uint32_t own = view(p).strength(p.player);
     PlayerId best = kNoPlayer;
     std::uint64_t best_ratio = 0;
@@ -817,10 +821,7 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
         held("no target");
         return;
     }
-    // An army of soldiers, not the cannons of its ships: the war is won on land.
-    const auto counts = army_counts(p.player);
-    const std::uint32_t units = counts[0] + counts[1] + counts[2] + counts[3];
-    if (units < bal.ai_war_units || player(p).money < static_cast<std::int64_t>(bal.ai_war_money)) {
+    if (!ready) {
         // Open1602: only if its economy carries the army it needs, with the gold it may spend on it.
         if (pays_upkeep(m_world, player(p))) {
             const std::int64_t per_unit = unit_upkeep_estimate(p);

@@ -463,24 +463,28 @@ Engine::Shelling Engine::plan_shelling(const AiPlayer& p, const City& t, const s
     }
     const Combat& combat = m_sim.combat();
     const assets::FigureTable* figures = m_sim.figures();
-    std::uint64_t health = 0;  // the targets' buildings, 1/32
-    std::uint64_t threat = 0;  // the fire on the ships, 1/32 per second
-    std::uint64_t gain = 0;    // gold
-    for (const TowerCover& c : targets) {
-        health += c.health;
-        gain += c.value;
-    }
-    for (const Tower& tw : m_world.towers()) {
-        if (tw.island != t.island || !fought_at(p, t, tw.owner)) {
-            continue;
+    // The targets fall one after the other (shell_towers): while one is shelled only those still
+    // standing that reach the ships off it fire. Counted as if all fired until the last had fallen,
+    // the fleets refused most of the cities with many towers.
+    std::uint64_t fire_on_work = 0;  // the fire on the ships times the health it takes to end it
+    std::uint64_t gain = 0;          // gold
+    for (std::size_t j = 0; j < targets.size(); ++j) {
+        const auto& [sx, sy] = spots[j];
+        std::uint64_t threat = 0;  // 1/32 per second
+        for (const Tower& tw : m_world.towers()) {
+            if (tw.island != t.island || !fought_at(p, t, tw.owner) ||
+                std::any_of(targets.begin(), targets.begin() + static_cast<std::ptrdiff_t>(j),
+                            [&](const TowerCover& c) { return c.x == tw.x && c.y == tw.y; })) {
+                continue;
+            }
+            const auto f = combat.fighter(Target::building(tw.island, tw.x, tw.y));
+            const Tile b = tile(tw.island, tw.x, tw.y);
+            if (f && b.valid() && !b.type->destroyed && f->cells.distance(sx, sy) <= f->range8 / 4) {
+                threat += f->threat;
+            }
         }
-        const auto f = combat.fighter(Target::building(tw.island, tw.x, tw.y));
-        const Tile b = tile(tw.island, tw.x, tw.y);
-        if (f && b.valid() && !b.type->destroyed && std::ranges::any_of(spots, [&](const auto& w) {
-                return f->cells.distance(w.first, w.second) <= f->range8 / 4;
-            })) {
-            threat += f->threat;
-        }
+        fire_on_work += threat * targets[j].health;
+        gain += targets[j].value;
     }
     // The soldiers aboard count only when no covering tower is left for them to land under.
     if (troops != nullptr && targets.size() == towers.size()) {
@@ -507,7 +511,7 @@ Engine::Shelling Engine::plan_shelling(const AiPlayer& p, const City& t, const s
         if (fire == 0) {
             continue;
         }
-        const std::uint64_t taken = threat * health / fire;  // 1/32 HP the fleet takes
+        const std::uint64_t taken = fire_on_work / fire;  // 1/32 HP the fleet takes
         std::uint64_t spare = 0;
         for (std::size_t i = 0; i <= k; ++i) {
             spare += hull_to_spare(*fleet[i]);

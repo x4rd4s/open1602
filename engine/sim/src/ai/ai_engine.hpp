@@ -379,6 +379,9 @@ public:
         return attack_ok(p, t, convoy);
     }
     /// Sends `p`'s attack on city `t` (start_attack); for tests.
+    [[nodiscard]] bool fleet_wrecks_towers_for(AiPlayer& p, const City& t) {
+        return plan_shelling(p, t, city_towers(p, t), attack_fleet(p), nullptr).ships != 0;
+    }
     void start_attack_for(AiPlayer& p, const City& t, std::size_t convoy = 1) { start_attack(p, t, convoy); }
     /// One step of `p`'s look for a city to attack (target_scan); for tests.
     void target_scan_for(AiPlayer& p) { target_scan(p); }
