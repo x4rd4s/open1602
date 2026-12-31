@@ -345,12 +345,16 @@ struct EditorPlayer {
     /// island its index into the world's islands (-1: the map no longer has it).
     std::uint8_t first_island = 0;
     std::int32_t first_island_index = -1;
+    std::uint8_t team = 0;      ///< its fixed team, 0 none (sim::Player::team)
+    std::uint8_t ai_level = 0;  ///< a computer's own strength, 0 the game's (sim::Player::ai_level)
+    std::string level_name;     ///< that strength as the page shows it, Windows-1252
     /// How it stands at the start with each slot of EditorModel::player_slots, in that order
     /// (its own entry unused).
     struct Standing {
         bool peace = true;
         bool trade = false;
         bool alliance = false;
+        bool fixed = false;  ///< by the teams of the two: nothing to choose
     };
     std::vector<Standing> relations;
     /// How it stands at the start towards each party of EditorModel::neutrals, in that order.
@@ -658,7 +662,8 @@ struct EditorRequest {
         /// or the one before instead; 3: the slot the page shows (EditorPanel::chosen_player) named
         /// `name`, the rest as it is; 4: its faction; 5: its attitude (the thresholds of
         /// `player`); 6: the slot the page shows with the starting money typed in `name`; 8: its
-        /// first island (`player.first_island`, `first_island_index`).
+        /// first island (`player.first_island`, `first_island_index`); 9: a computer's
+        /// strength (`player.ai_level`); 10: its team (`player.team`).
         SetPlayer,
         AddPlayer,     ///< a computer player in the next slot
         RemovePlayer,  ///< the last slot taken away
@@ -951,6 +956,9 @@ private:
     /// The request for a click on the value `column` of the page "Attitude" of the slot `slot`.
     [[nodiscard]] std::optional<EditorRequest> press_attitude(const EditorModel& model, std::size_t slot,
                                                               std::size_t column, bool forward) const;
+    /// The request for the next team of the slot `slot`.
+    [[nodiscard]] static std::optional<EditorRequest> press_team(const EditorModel& model, std::size_t slot,
+                                                                 bool forward);
     /// The page that types a player's starting money.
     void layout_player_money(const EditorModel& model);
     /// The request for a click on the value `column` (NeutralColumn) of the slot `slot` (index

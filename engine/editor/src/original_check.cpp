@@ -101,6 +101,14 @@ std::vector<LimitProblem> original_limit_problems(const sim::World& world) {
         })) {
         problems.push_back(LimitProblem{Kind::FirstIsland});
     }
+    if (std::ranges::any_of(world.players(), [](const sim::Player& p) { return p.team != 0; })) {
+        problems.push_back(LimitProblem{Kind::Teams});
+    }
+    if (std::ranges::any_of(world.players(), [](const sim::Player& p) {
+            return p.role == sim::PlayerRole::Computer && p.ai_level != 0;
+        })) {
+        problems.push_back(LimitProblem{Kind::AiLevels});
+    }
     if (const auto& info = world.scenario_info(); info && info->shuffle_starts) {
         problems.push_back(LimitProblem{Kind::StartPlaces});
     }
@@ -174,6 +182,10 @@ std::string describe(const LimitProblem& p, const sim::World& world) {
             return island + " grows crops otherwise than its climate";
         case Kind::Alliances:
             return "players allied at the start";
+        case Kind::Teams:
+            return "fixed teams";
+        case Kind::AiLevels:
+            return "computers with a strength of their own";
     }
     return {};
 }

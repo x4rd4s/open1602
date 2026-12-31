@@ -57,6 +57,10 @@ struct PlayerValues {
     /// original, an island drawn at random, or the island with the number `first_island_number`.
     sim::FirstIsland first_island = sim::FirstIsland::Original;
     std::uint16_t first_island_number = 0;
+    /// Open1602: its fixed team, 0 none (sim::Player::team), and a computer's own strength, 0 the
+    /// game's (sim::Player::ai_level).
+    std::uint8_t team = 0;
+    std::uint8_t ai_level = 0;
     friend bool operator==(const PlayerValues&, const PlayerValues&) = default;
 };
 
@@ -79,8 +83,9 @@ struct PlayerValues {
 /// one, as on the colour screen. Fails (NotFound) for no human or computer, (InvalidFormat) for a
 /// name a player could not give, a role that is neither, a banner no player can have, money out
 /// of range, a faction not of slot_factions() (other than the one it has), an attitude switch
-/// other than kAttitudeFlags, a development threshold above kMaxDevelopment, or a fixed first
-/// island the map has no island of.
+/// other than kAttitudeFlags, a development threshold above kMaxDevelopment, a fixed first
+/// island the map has no island of, or a team or strength out of range. The treaties between the
+/// players of teams follow the teams (sim::Diplomacy::set_teams).
 [[nodiscard]] annokit::core::Result<std::unique_ptr<Operation>> set_player(const sim::World& world,
                                                                            sim::PlayerId player,
                                                                            const PlayerValues& values);

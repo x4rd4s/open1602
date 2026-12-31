@@ -2748,3 +2748,47 @@ TEST_CASE("editor panel: the dialog Campaign adds the scenario to a campaign of 
     (void)panel.draw(m, kNoFonts);
     CHECK(says(panel, "New campaign"));
 }
+
+TEST_CASE("editor panel: a team on the page Diplomacy, a strength on the page Computers") {
+    ui::set_language("en");
+    EditorModel m = four_players();
+    for (app::EditorPlayer& p : m.player_slots) {
+        p.level_name = "As in the game";
+    }
+    for (const bool wide : {false, true}) {
+        EditorPanel panel;
+        panel.set_room(200, 560);
+        if (wide) {
+            panel.set_screen(1024, 768, 1024 - EditorPanel::kWidth);
+        }
+        CHECK(!panel.command(app::EditorCommand::Players, m).has_value());
+        CHECK(!click(panel, m, "Diplomacy").has_value());
+        REQUIRE(panel.page() == EditorPanel::Page::Relations);
+        (void)panel.draw(m, kNoFonts);
+        auto r = click_nth(panel, m, "None", 0);
+        REQUIRE(r.has_value());
+        CHECK(r->kind == EditorRequest::Kind::SetPlayer);
+        CHECK(r->index == 10);
+        CHECK(r->player.slot == 0);
+        CHECK(r->player.team == 1);
+        r = click_nth(panel, m, "None", 0, ui::MouseButton::Right);
+        REQUIRE(r.has_value());
+        CHECK(r->player.team == 4);  // as many teams as players
+        // Teams fix how their players stand.
+        EditorModel bound = m;
+        bound.player_slots[0].relations[1] = {false, false, false, true};
+        bound.player_slots[1].relations[0] = {false, false, false, true};
+        (void)panel.draw(bound, kNoFonts);
+        CHECK(!click(panel, bound, "War").has_value());
+    }
+    EditorPanel panel;
+    panel.set_room(200, 560);
+    CHECK(!panel.command(app::EditorCommand::Players, m).has_value());
+    CHECK(!click(panel, m, "Computers").has_value());
+    CHECK(!click(panel, m, "Merlin").has_value());
+    auto r = click(panel, m, "As in the game");
+    REQUIRE(r.has_value());
+    CHECK(r->index == 9);
+    CHECK(r->player.slot == 1);
+    CHECK(r->player.ai_level == 1);
+}

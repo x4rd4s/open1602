@@ -183,6 +183,8 @@ its page, for an endless game with the preview of its world, for a scenario with
 - In multiplayer the page has the lobby's slots. There the lobby closes slots and assigns the
   banners, and the host changes the teams with a click in the slot's row.
 - A match is chosen for one scenario: the start dialog of another map opens with the match off.
+- A map made in the editor can have teams and strengths of its own. It starts with them and keeps its
+  missions while the match is off; switched on, the page begins with them.
 - Kept as `match.*` below the prefixes of the table above, sent to the lobby with the other lines.
 
 In multiplayer the host chooses on the create screen and, until the start, in the lobby. The

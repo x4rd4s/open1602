@@ -38,6 +38,8 @@ struct LimitProblem {
         HoldPairs,        ///< holds of ships with two land units (sim::CargoSlot::second; `count`)
         Crops,            ///< crops that grow otherwise than the climate has them (`island`)
         Alliances,        ///< players allied at the start (sim::Relation::alliance)
+        Teams,            ///< fixed teams (sim::Player::team)
+        AiLevels,         ///< computers with a strength of their own (sim::Player::ai_level)
     };
     Kind kind = Kind::MapSize;
     std::size_t count = 0;

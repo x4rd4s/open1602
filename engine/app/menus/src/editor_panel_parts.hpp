@@ -211,11 +211,14 @@ inline constexpr Id kShipOwner = 1271;          ///< the selected ship to anothe
 inline constexpr Id kPlaceAnother = 1272;       ///< another placeholder like the one selected
 inline constexpr Id kHoldEmpty = 1273;          ///< the hold emptied (the page of its ware)
 inline constexpr Id kHoldBack = 1274;           ///< from a hold's ware back to the page "Cargo"
+inline constexpr Id kPlayerTeam = 1275;         ///< the team of the slot shown (column)
 inline constexpr Id kFirstHoldChoice = 1280;    ///< + the good of hold_goods()
 
 inline constexpr Id kPlayerTable = 300;  ///< + 8 * the row + the column of the players' table
 
 inline constexpr Id kRelationTable = 500;  ///< + 16 * the row + the column of the diplomacy table
+
+inline constexpr Id kTeamTable = 760;  ///< + the row of the diplomacy table: its player's team
 
 inline constexpr Id kNeutralTable = 430;  ///< + kNeutralColumns * the row + the column of the table "Others"
 

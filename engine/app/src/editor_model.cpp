@@ -179,6 +179,10 @@ std::string limit_text(const editor::LimitProblem& p) {
             return ui::tr("editor.limit.crops", {island});
         case Kind::Alliances:
             return ui::tr("editor.limit.alliances");
+        case Kind::Teams:
+            return ui::tr("editor.limit.teams");
+        case Kind::AiLevels:
+            return ui::tr("editor.limit.ai_levels");
     }
     return {};
 }

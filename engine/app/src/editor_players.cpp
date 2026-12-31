@@ -42,6 +42,9 @@ std::string MapViewer::editor_player_label(const sim::Player& p) {
 
 void MapViewer::editor_players_model(EditorModel& m) const {
     const sim::World& world = m_editor->document.world();
+    const assets::TextTable* texts = m_hud ? m_hud->texts() : nullptr;
+    const std::vector<std::string> level_names =
+        texts != nullptr ? texts->section("ENDLESSKIND") : std::vector<std::string>{};
     for (const sim::PlayerId slot : editor::player_slots(world)) {
         const sim::Player& p = world.players()[slot];
         EditorPlayer e;
@@ -53,6 +56,11 @@ void MapViewer::editor_players_model(EditorModel& m) const {
         e.money = p.money;
         e.monuments_allowed = p.monuments_allowed;
         e.arches_allowed = p.arches_allowed;
+        e.team = p.team;
+        e.ai_level = p.ai_level;
+        e.level_name = p.ai_level == 0                    ? ui::tr("setup.match.level.game")
+                       : p.ai_level <= level_names.size() ? level_names[p.ai_level - 1U]
+                                                          : std::to_string(p.ai_level);
         const auto stage = editor::unlock_stage(p, m_buildings.infra_levels());
         e.unlock_stage = stage ? static_cast<std::int8_t>(*stage) : std::int8_t{-1};
         e.colour = colour_name(p.banner);
@@ -86,7 +94,8 @@ void MapViewer::editor_players_model(EditorModel& m) const {
     for (EditorPlayer& e : m.player_slots) {
         for (const EditorPlayer& other : m.player_slots) {
             const editor::Relations r = editor::relations(world, e.slot, other.slot);
-            e.relations.push_back(EditorPlayer::Standing{r.peace, r.trade, r.alliance});
+            e.relations.push_back(
+                EditorPlayer::Standing{r.peace, r.trade, r.alliance, sim::teams_bind(world, e.slot, other.slot)});
         }
     }
     for (const editor::Neutral party : editor::neutral_parties(world)) {
@@ -222,6 +231,10 @@ void MapViewer::editor_players_request(const EditorRequest& request) {
         const auto it = std::find(banners.begin(), banners.end(), v.banner);
         const std::size_t at = it == banners.end() ? 0 : static_cast<std::size_t>(it - banners.begin());
         v.banner = banners[request.index == 1 ? (at + 1) % banners.size() : (at + banners.size() - 1) % banners.size()];
+    } else if (request.index == 9) {
+        v.ai_level = request.player.ai_level;
+    } else if (request.index == 10) {
+        v.team = request.player.team;
     } else if (request.index == 4) {
         v.faction = request.player.faction;
     } else {

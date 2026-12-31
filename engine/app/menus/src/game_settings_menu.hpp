@@ -44,8 +44,10 @@ struct SetupSlot {
     std::optional<sim::BannerId> banner;
     std::string name;  ///< empty: a computer, or nobody yet
     bool human = false;
-    bool closable = false;  ///< the page may close the slot (sim::can_close; a lobby closes its own)
-    bool closed = false;    ///< a slot the lobby closed
+    bool closable = false;      ///< the page may close the slot (sim::can_close; a lobby closes its own)
+    bool closed = false;        ///< a slot the lobby closed
+    std::uint8_t team = 0;      ///< the map's own (sim::Player::team)
+    std::uint8_t ai_level = 0;  ///< the map's own (sim::Player::ai_level)
 };
 /// What the page of the match shows of a scenario: its players, and its map in small.
 struct SetupMap {

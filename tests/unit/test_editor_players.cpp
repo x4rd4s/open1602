@@ -600,3 +600,39 @@ TEST_CASE("editor players: a computer's first island, kept by the island's numbe
     (*op)->revert(world);
     CHECK(world.players()[1].first_island == sim::FirstIsland::Original);
 }
+
+TEST_CASE("editor players: teams fix the relations of their players, a computer has a strength of its own") {
+    sim::World world = seven_slots();
+    const auto values = [&](sim::PlayerId id, std::uint8_t team, std::uint8_t level) {
+        editor::PlayerValues v = editor::player_values(world.players()[id]);
+        v.team = team;
+        v.ai_level = level;
+        return editor::set_player(world, id, v);
+    };
+    for (const auto& [id, team] : {std::pair{sim::PlayerId{0}, 1}, {sim::PlayerId{1}, 1}, {sim::PlayerId{2}, 2}}) {
+        auto op = values(id, static_cast<std::uint8_t>(team), id == 1 ? 4 : 0);
+        REQUIRE(op.ok());
+        (*op)->apply(world);
+    }
+    CHECK((editor::relations(world, 0, 1) == editor::Relations{true, true, true}));
+    CHECK((editor::relations(world, 2, 0) == editor::Relations{false, false, false}));
+    CHECK((editor::relations(world, 3, 0) == editor::Relations{true, false, false}));  // in no team
+    CHECK(!editor::set_relations(world, 0, 2, editor::Relations{true, false, false}).ok());
+    CHECK(editor::set_relations(world, 0, 3, editor::Relations{false, false, false}).ok());
+    CHECK(!values(0, sim::kMaxPlayers + 1, 0).ok());
+    CHECK(!values(1, 1, sim::Player::kAiLevels + 1).ok());
+
+    const auto limits = editor::original_limit_problems(world);
+    const auto listed = [&](editor::LimitProblem::Kind kind) {
+        return std::ranges::any_of(limits, [&](const editor::LimitProblem& p) { return p.kind == kind; });
+    };
+    CHECK(listed(editor::LimitProblem::Kind::Teams));
+    CHECK(listed(editor::LimitProblem::Kind::AiLevels));
+
+    auto bytes = sim::write_game(world, assets::BuildingTable{});
+    REQUIRE(bytes.ok());
+    auto loaded = sim::read_game(*bytes, assets::BuildingTable{});
+    REQUIRE(loaded.ok());
+    CHECK(loaded->players()[1].team == 1);
+    CHECK(loaded->players()[1].ai_level == 4);
+}

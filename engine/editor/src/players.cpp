@@ -124,6 +124,8 @@ PlayerValues player_values(const sim::Player& player) {
     v.attitude.flags &= kAttitudeFlags;
     v.first_island = player.first_island;
     v.first_island_number = player.first_island_number;
+    v.team = player.team;
+    v.ai_level = player.ai_level;
     return v;
 }
 
@@ -177,6 +179,9 @@ annokit::core::Result<std::unique_ptr<Operation>> set_player(const sim::World& w
                       [&](const sim::WorldIsland& i) { return i.header.number == values.first_island_number; }))) {
         return make_error(ErrorCode::InvalidFormat, "no island " + std::to_string(values.first_island_number));
     }
+    if (values.team > sim::kMaxPlayers || values.ai_level > sim::Player::kAiLevels) {
+        return make_error(ErrorCode::InvalidFormat, "a team or a strength out of range");
+    }
     sim::World after = world;
     (void)sim::take_banner(after, player, values.banner);
     sim::Player* changed = after.player(player);
@@ -197,6 +202,9 @@ annokit::core::Result<std::unique_ptr<Operation>> set_player(const sim::World& w
     q.scenario.rival_inhabitants = values.attitude.rival_inhabitants;
     q.first_island = values.first_island;
     q.first_island_number = values.first_island == sim::FirstIsland::Fixed ? values.first_island_number : 0;
+    q.team = values.team;
+    q.ai_level = values.ai_level;
+    after.diplomacy().set_teams(after);
     return std::unique_ptr<Operation>(std::make_unique<WorldEdit>(std::move(after), "player_change"));
 }
 
@@ -445,6 +453,9 @@ annokit::core::Result<std::unique_ptr<Operation>> set_relations(const sim::World
     }
     if (a == b) {
         return make_error(ErrorCode::InvalidFormat, "a player has no relations with himself");
+    }
+    if (sim::teams_bind(world, a, b)) {
+        return make_error(ErrorCode::InvalidFormat, "the teams of the two fix their relations");
     }
     if ((r.trade || r.alliance) && !r.peace) {
         return make_error(ErrorCode::InvalidFormat, "a trade treaty or an alliance needs peace");

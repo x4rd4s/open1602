@@ -581,6 +581,13 @@ bool GameSettingsMenu::click_match(Id id) {
     }
     if (id == kMatchOn) {
         set_match(m_setup, m_scope, !match.on);
+        // A map with teams of its own begins with them.
+        if (match.on && m_map && std::ranges::any_of(m_map->slots, [](const SetupSlot& s) { return s.team != 0; })) {
+            for (std::size_t k = 0; k < std::min(m_map->slots.size(), match.seats.size()); ++k) {
+                match.seats[k].team = m_map->slots[k].team;
+                match.seats[k].ai_level = m_map->slots[k].ai_level;
+            }
+        }
         return true;
     }
     if (id == kMatchMoney) {

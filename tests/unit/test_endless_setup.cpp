@@ -1839,3 +1839,19 @@ TEST_CASE("start dialog: the page of the match shows a scenario's players and sa
     (void)click(menu, ui::tr("setup.match.open", {ui::tr("setup.match.one")}));
     CHECK(read == 1);
 }
+
+TEST_CASE("start dialog: a map with teams of its own offers them when the match is switched on") {
+    app::GameSettingsMenu menu;
+    menu.open(EndlessSetup{}, app::SetupScope::Scenario);
+    menu.set_map_reader([] {
+        app::SetupMap map;
+        map.slots = {{sim::BannerId{0}, {}, true, false, false, 2, 0},
+                     {sim::BannerId{1}, {}, false, true, false, 5, 3}};
+        return map;
+    });
+    (void)click(menu, ui::tr("setup.match.open", {ui::tr("setup.match.off")}));
+    (void)click(menu, ui::tr("setup.match.off"));
+    CHECK(menu.setup().match.seats[0].team == 2);
+    CHECK(menu.setup().match.seats[1].team == 5);
+    CHECK(menu.setup().match.seats[1].ai_level == 3);
+}

@@ -291,6 +291,11 @@ button goes the other way. A change applies to both sides, and clears what
 the two remember of each other (tribute, trade, damage). A trade treaty and an alliance need peace; war ends them.
 Allied computers start with some trust in each other and keep to the alliance or end it as in any game.
 A game with the original's computer players has no alliances, so it starts with peace in their place.
+The column **Team** (in a narrow window a button on the same page) puts a player into a fixed team, a
+number a click steps through: the players of a team are allied for the whole game and at war with the
+other teams, and their cells show that and cannot be changed. The original has no teams (the check
+lists them), and with the original's computer players a game has none either. A map with teams starts
+with them; played as "A fight to the death" the start dialog offers them first.
 Adding a player keeps the relations of the others; the new one starts at peace with everyone.
 
 The tab **Others** (in a narrow window the button "Other parties" on the page Players)
@@ -310,7 +315,7 @@ The tab **Computers** (in a narrow window the button of that name on the page Pl
 computer grows cross, as the original's editor does with the bounds of a computer's mood, and where
 it founds its first city. Each threshold is off or a value; a click steps it from off through the
 values and back to off, the right button the other way. A cross computer ends peace and treaties
-sooner. Humans have none. Resting the mouse on a column's head, or on a first island, explains it
+sooner. The last column sets how strong a computer plays. Humans have none of these. Resting the mouse on a column's head, or on a first island, explains it
 in a tooltip; so do **Start places at random** (Description) and **Make ship start place** (Markers).
 
 | Column | What it does |
@@ -320,6 +325,7 @@ in a tooltip; so do **Start places at random** (Description) and **Make ship sta
 | Itself below people | Cross with the humans while it has fewer inhabitants than this (50 to 10 000). |
 | Human above people | Cross with a human who has more inhabitants than this. |
 | First island | Where a computer that starts with ships but without a city founds its first one: **original** (it searches the islands in the order of their numbers, from one of the first sixteen at random, for one large enough that grows its first crop, so on a map of fixed islands it often takes the same one), **at random** (an island without a city drawn when the game starts, the medium and larger ones first, none another computer goes to unless it is a giant one), **large at random** (the same, drawn among the islands of the largest size free), or **Island n**, one of the map's islands (a click steps through them). The computer looks at that island first and founds its city there if it finds a site with room for it, even on an island the search would pass over; else it searches as always. It does so only for its first city, and not on an island that already has its city or one of a small rival. A giant island (20,000 tiles or more, with as much free land) is shared: several computers may found there, 150 tiles apart. A fixed island goes by its number, so it stays chosen when islands before it are taken out; one deleted shows "island gone", and the computer searches as always. This does not exist in the original. |
+| Strength | How strong the computer plays: as the game (its difficulty) or one of the four difficulty levels, whatever the game's. The original has only the game's (the check lists it). |
 
 The original's scenario files hold the same thresholds, so a scenario keeps them when it is
 converted.

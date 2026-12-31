@@ -1004,7 +1004,13 @@ SetupMap MapViewer::scenario_map(const std::filesystem::path& file) const {
     const sim::World& world = loaded->world;
     const sim::PlayerId human = sim::first_human_player(world);
     for (const sim::PlayerId id : sim::match_seats(world)) {
-        map.slots.push_back(SetupSlot{world.players()[id].banner, {}, id == human, sim::can_close(world, id), false});
+        map.slots.push_back(SetupSlot{world.players()[id].banner,
+                                      {},
+                                      id == human,
+                                      sim::can_close(world, id),
+                                      false,
+                                      world.players()[id].team,
+                                      world.players()[id].ai_level});
     }
     map.preview = sim::preview_of(world, loaded->mods ? loaded->mods->buildings : m_buildings);
     return map;
