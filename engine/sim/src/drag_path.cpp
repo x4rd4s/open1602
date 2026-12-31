@@ -49,6 +49,29 @@ bool drag_on_shore(DragLine line, std::int32_t kind) noexcept {
             kind == sim::kind::kBeachRuin || kind == sim::kind::kPier);
 }
 
+bool river_along(const IslandMap& map, const assets::BuildingTable& buildings, std::int32_t x, std::int32_t y,
+                 bool step_x) {
+    const auto kind_at = [&](std::int32_t tx, std::int32_t ty) {
+        if (!map.contains(tx, ty)) {
+            return 0;
+        }
+        const MapCell& c = map.top(static_cast<std::uint32_t>(tx), static_cast<std::uint32_t>(ty));
+        const assets::BuildingType* b = c.empty() ? nullptr : buildings.by_sprite(c.sprite);
+        return b != nullptr ? b->kind : 0;
+    };
+    if (kind_at(x, y) != sim::kind::kRiver) {
+        return false;
+    }
+    const auto water = [&](std::int32_t tx, std::int32_t ty) {
+        const std::int32_t k = kind_at(tx, ty);
+        return k == sim::kind::kRiver || k == sim::kind::kRiverCorner || k == sim::kind::kRiverMouth ||
+               k == sim::kind::kBridge;
+    };
+    const bool flows_x = water(x - 1, y) || water(x + 1, y);
+    const bool flows_y = water(x, y - 1) || water(x, y + 1);
+    return step_x ? flows_x && !flows_y : flows_y && !flows_x;
+}
+
 std::vector<DragStep> drag_path(const World& world, const assets::BuildingTable& buildings, std::uint16_t island,
                                 DragLine line, TilePos from, TilePos to, std::uint8_t rotation) {
     std::vector<DragStep> cursor_only{DragStep{to.x, to.y, rotation}};
@@ -87,22 +110,8 @@ std::vector<DragStep> drag_path(const World& world, const assets::BuildingTable&
 
     // Open1602: a road goes over a river only straight across, where a bridge can stand (BuildTool
     // lays it); the original's path also runs along the river, where nothing gets built.
-    const auto water = [&](std::int32_t x, std::int32_t y) {
-        if (!map.contains(x, y) || cell_of(x, y).empty()) {
-            return false;
-        }
-        const assets::BuildingType* b = buildings.by_sprite(cell_of(x, y).sprite);
-        return b != nullptr && (b->kind == sim::kind::kRiver || b->kind == sim::kind::kRiverCorner ||
-                                b->kind == sim::kind::kRiverMouth || b->kind == sim::kind::kBridge);
-    };
     const auto along_river = [&](std::int32_t x, std::int32_t y, bool step_x) {
-        const assets::BuildingType* b = buildings.by_sprite(cell_of(x, y).sprite);
-        if (line != DragLine::Road || b == nullptr || b->kind != sim::kind::kRiver) {
-            return false;
-        }
-        const bool flows_x = water(x - 1, y) || water(x + 1, y);
-        const bool flows_y = water(x, y - 1) || water(x, y + 1);
-        return step_x ? flows_x && !flows_y : flows_y && !flows_x;
+        return line == DragLine::Road && river_along(map, buildings, x, y, step_x);
     };
 
     std::vector<Reach> field(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), Open);

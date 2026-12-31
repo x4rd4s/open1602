@@ -1223,6 +1223,11 @@ std::optional<sim::BuildOrder> MapViewer::editor_object_order(std::int64_t x, st
         first.rotation = sim::pier_rotation(map, m_buildings, first.x, first.y).value_or(first.rotation);
         return order;
     }
+    // And a road over a river a bridge across it.
+    if (const auto bridge = road_bridge(map, m_buildings, *b, first.x, first.y)) {
+        first = *bridge;
+        return order;
+    }
     // A building that needs a coast, river or rock face where it stands exactly (a Kontor, a
     // shipyard, a mill, a mine): the nearest place and turn under the mouse where it fits.
     const sim::BuildRefusal refused = sim::plan_build(world, m_buildings, order).items.front().refusal;
@@ -1405,6 +1410,17 @@ bool MapViewer::editor_place_object(std::int64_t x, std::int64_t y, bool tell) {
     return true;
 }
 
+bool MapViewer::editor_along_river(std::int64_t x, std::int64_t y, bool step_x) const {
+    const sim::World& world = m_state->world;
+    if (x < 0 || y < 0 || x >= world.width() || y >= world.height()) {
+        return false;
+    }
+    const sim::World::Cell& c = world.cell(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
+    return c.island != sim::World::kSea &&
+           sim::river_along(world.islands()[c.island].map, m_buildings, static_cast<std::int32_t>(c.local_x),
+                            static_cast<std::int32_t>(c.local_y), step_x);
+}
+
 bool MapViewer::editor_objects_stroke(std::optional<render::TilePos> tile, Stroke phase) {
     switch (phase) {
         case Stroke::Begin: {
@@ -1495,6 +1511,9 @@ bool MapViewer::editor_objects_stroke(std::optional<render::TilePos> tile, Strok
                     continue;
                 }
                 m_editor->object_at = {px, py};
+                if (b->kind == sim::kind::kRoad && editor_along_river(px, py, px != ax)) {
+                    continue;  // a road dragged along a river does not cover it with bridges
+                }
                 placed = editor_place_object(px, py, false) || placed;
             }
             if (placed) {
