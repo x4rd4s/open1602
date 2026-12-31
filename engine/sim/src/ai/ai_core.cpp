@@ -790,6 +790,9 @@ void Engine::tick(std::uint32_t dt_ms) {
             }
             p.t_6s = 6'000;  // absolute: the period is 6 s plus the wait
         }
+        if (!p.has_plan && p.t_10s < 0 && !p.pirates && beaten(p)) {
+            give_up(p);  // after a re-initialisation without a city no plan comes back
+        }
         if (p.has_plan && p.t_10s < 0) {
             logistics(p);  // additive: the 10-s phase is kept
             p.t_10s += 10'000;

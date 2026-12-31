@@ -614,6 +614,7 @@ public:
     /// Open1602: whether a computer of a fixed team lost its last city and has not the gold, or the
     /// goods and the gold, to found another: it gives its ships up (logistics).
     [[nodiscard]] bool beaten(const AiPlayer& p);
+    void give_up(AiPlayer& p);  ///< scuttles its ships
     /// The ship of a takeover (takes_over) has stopped: it loads at home or builds the Kontor.
     void takeover(AiPlayer& p, Ship& s, ShipNote& n);
     /// Open1602 (feedback 22): sends `a`'s free ship nearest to `soldiers`, stranded on `island`, to
@@ -1075,6 +1076,9 @@ private:
     [[nodiscard]] bool settle_room(const AiPlayer& p) const;
     /// Open1602: whether its income carries the army at war (civil income, upkeep within arming_budget).
     [[nodiscard]] bool war_carried(const AiPlayer& p) const;
+    /// Whether its gold above the war reserve pays the army and what its cities lose for the span of
+    /// a war without progress (kPartyRunwayMinutes).
+    [[nodiscard]] bool war_chest(const AiPlayer& p) const;
     [[nodiscard]] WarGold war_gold_input(const AiPlayer& p) const;
     /// What the first landing's ship costs: 0 with an idle armed ship, the yard's warship's price,
     /// -1 without a yard (ai_strategy.cpp).

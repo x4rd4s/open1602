@@ -3892,12 +3892,13 @@ TEST_CASE("ai war plan: gold carries an army against an enemy team that its inco
 }
 
 TEST_CASE("ai: a computer of a team gives its ships up once it can found no city any more") {
-    for (const auto& [teams, city, goods, money, gives_up] : {std::tuple{true, false, false, 2'000, true},
-                                                              {true, false, false, 20'000, false},
-                                                              {true, false, true, 2'000, false},
-                                                              {true, false, true, -1, true},
-                                                              {true, true, false, -1, false},
-                                                              {false, false, false, -1, false}}) {
+    for (const auto& [teams, city, goods, plan, money, gives_up] : {std::tuple{true, false, false, true, 2'000, true},
+                                                                    {true, false, false, false, 20'000, true},
+                                                                    {true, false, false, true, 20'000, false},
+                                                                    {true, false, true, true, 2'000, false},
+                                                                    {true, false, true, true, -1, true},
+                                                                    {true, true, false, true, -1, false},
+                                                                    {false, false, false, true, -1, false}}) {
         Coast a;
         a.buildings = make_buildings("", true);
         a.world.player(kHuman)->team = teams ? 1 : 0;
@@ -3921,6 +3922,7 @@ TEST_CASE("ai: a computer of a team gives its ships up once it can found no city
         sim::ai::AiPlayer p;
         p.player = kComputer;
         p.max_stage = sim::ai::stage::kMain;
+        p.has_plan = plan;
         p.home_valid = city;
         p.cities = city ? 1 : 0;
         engine.logistics_for(p);

@@ -322,8 +322,23 @@ bool Engine::beaten(const AiPlayer& p) {
     const bool goods = std::ranges::any_of(own_ships(p), [&](const Ship* s) {
         return s->load(m.wood) >= bill.wood && s->load(m.tools) >= bill.tools && s->load(m.bricks) >= bill.bricks;
     });
+    if (!goods && !p.has_plan) {
+        return true;  // re-initialised without a city, up to an hour after it lost the last one
+    }
     return std::int64_t{player(p).money} <
            (goods ? std::int64_t{kontor->build_cost.money} : std::int64_t{colony_money(p)});
+}
+
+void Engine::give_up(AiPlayer& p) {
+    for (const Ship* s : own_ships(p)) {
+        ShipCommand end;
+        end.player = p.player;
+        end.ship = s->id;
+        end.op = ShipCommand::Op::Scuttle;
+        if (execute(end).accepted) {
+            log(p, "gives up: scuttles ship %u, no city left and nothing to found one with", end.ship);
+        }
+    }
 }
 
 void Engine::logistics(AiPlayer& p) {
@@ -337,15 +352,7 @@ void Engine::logistics(AiPlayer& p) {
     }
     forget_ships(p);
     if (beaten(p)) {
-        for (const Ship* s : own_ships(p)) {
-            ShipCommand end;
-            end.player = p.player;
-            end.ship = s->id;
-            end.op = ShipCommand::Op::Scuttle;
-            if (execute(end).accepted) {
-                log(p, "gives up: scuttles ship %u, no city left and nothing to found one with", end.ship);
-            }
-        }
+        give_up(p);
         return;
     }
     continue_colony_load(p);

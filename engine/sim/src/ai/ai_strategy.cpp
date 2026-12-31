@@ -100,9 +100,9 @@ StanceStep stance_step(const StanceInput& in) {
         return {stance::kPartner, "allied"};  // an ally is neither pressed nor fought
     }
     if (in.team_enemy) {
-        // The war of two teams never ends: pressed by whoever has an army, stronger or not. Waiting
-        // to be the stronger took half of the long games; each attack still weighs its city's defence.
-        return {in.near && in.own != 0 ? stance::kPressure : stance::kHostile, "enemy team"};
+        // The war of two teams never ends: pressed by whoever is no weaker, by any character and on
+        // any level. The weaker ones build up first: pressing too, they armed themselves poor.
+        return {in.near && in.own != 0 && in.own >= in.theirs ? stance::kPressure : stance::kHostile, "enemy team"};
     }
     if (in.mood < kHostileMood) {
         return {stance::kHostile, "hostile"};
@@ -987,8 +987,9 @@ const char* Engine::war_supply_gap(AiPlayer& p, bool raid) {
     // with full warehouses.
     // A raid still needs two war looks of supplies even on its shorter cash budget.
     const std::uint64_t war_minutes = raid ? 2 * kLookMinutes : kPartyRunwayMinutes;
-    // The war of two teams goes on whatever a city lacks: against one only the gold holds it back.
-    const bool teams = presses_team_enemy(p);
+    // Against an enemy team a full chest goes to war whatever a city lacks: one waited nine hours
+    // for alcohol with 200000 gold.
+    const bool teams = presses_team_enemy(p) && war_chest(p);
     for (const std::uint8_t w : {ware::kAlcohol, ware::kCloth}) {
         if (teams) {
             break;
@@ -1082,12 +1083,15 @@ std::int64_t Engine::warship_price(const AiPlayer& p) const {
 }
 
 bool Engine::war_carried(const AiPlayer& p) const {
+    // Against an enemy team its gold carries the army too: a rich computer waited for hours beside a
+    // last, unguarded city.
+    return ai::war_carried(war_gold_input(p)) || (presses_team_enemy(p) && war_chest(p));
+}
+
+bool Engine::war_chest(const AiPlayer& p) const {
     const WarGold g = war_gold_input(p);
-    // Against an enemy team its gold above the war reserve carries the army too, for the span of a
-    // war without progress: a rich computer waited for hours beside a last, unguarded city.
-    return ai::war_carried(g) ||
-           (presses_team_enemy(p) &&
-            g.money - g.reserve >= std::int64_t{g.military_cost - g.civil_income} * kPartyRunwayMinutes);
+    const std::int64_t loss = std::max<std::int64_t>(0, std::int64_t{g.military_cost} - g.civil_income);
+    return g.money - g.reserve >= loss * kPartyRunwayMinutes;
 }
 
 std::uint64_t Engine::war_rest_ms(const AiPlayer& p) const {
