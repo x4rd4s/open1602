@@ -594,9 +594,11 @@ void Simulation::apply_commands() {
 
 CommandResult Simulation::execute(const Command& command) {
     CommandResult result;
-    // A defeated player or a slot nobody plays gives no orders (the original's controller 9, 10).
+    // A defeated player or a slot nobody plays gives no orders (the original's controller 9, 10);
+    // one who watches the team play on (Open1602) still sets the speed.
     const PlayerId from = sender(command);
-    if (const Player* p = m_world->player(from); p != nullptr && !p->active()) {
+    if (const Player* p = m_world->player(from);
+        p != nullptr && !p->active() && !std::holds_alternative<GameSpeedOrder>(command)) {
         return result;
     }
     const std::size_t first = m_construction_events.size();

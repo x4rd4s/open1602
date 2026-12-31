@@ -324,6 +324,32 @@ TEST_CASE("main menu: the list of scenarios, a mission screen with its parts, th
     CHECK(menu.screen() == MainMenu::Screen::Base);
 }
 
+TEST_CASE("main menu: a match is chosen for one map, the next one has its missions again") {
+    Game g("o1602-test-menu-match", {"Insel0.szs", "Insel1.szs"});
+    MainMenu menu(*g.dir, &g.texts);
+    app::EndlessSetup match = menu.scenario_setup();
+    app::set_match(match, app::SetupScope::Scenario, true);
+    match.match.money = 5000;
+    click(menu, base_layout(), 30002);
+    click(menu, host_layout(), 31022);
+    REQUIRE(menu.screen() == MainMenu::Screen::Mission);
+    // Whether the match is on after the start dialog of `part` was opened and left.
+    const auto on_for = [&](std::int32_t part) {
+        menu.set_scenario_setup(match);
+        click(menu, mission_layout(), part);
+        click(menu, mission_layout(), 32001);
+        REQUIRE(menu.screen() == MainMenu::Screen::Settings);
+        CHECK(menu.back());
+        CHECK(menu.scenario_setup().match.money == 5000);  // the rest of the page stays
+        CHECK(menu.scenario_setup().match.on == menu.scenario_setup().rules.victory.eliminate);
+        return menu.scenario_setup().match.on;
+    };
+    CHECK(!on_for(32011));  // saved with a map played before
+    CHECK(on_for(32011));   // the same map again
+    CHECK(!on_for(32012));
+    CHECK(on_for(32012));
+}
+
 TEST_CASE("main menu: a campaign takes the header of its last part, whatever order the files come in") {
     // Pirata1 and Feindliche Nachbarn1 say campaign 0 where their other parts say 3 and 4 (D-015);
     // the directory order of a file system must not let such a part decide the whole entry.

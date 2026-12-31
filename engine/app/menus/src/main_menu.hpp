@@ -360,6 +360,8 @@ private:
     ui::Form m_base_form;
     EndlessSetup m_endless;
     EndlessSetup m_scenario;
+    /// The scenario whose start dialog was open last: only it keeps the match chosen there.
+    std::filesystem::path m_match_map;
     /// The start dialog shows a scenario's own settings (sim::ScenarioInfo::rules), not m_scenario.
     bool m_scenario_own_rules = false;
     std::vector<assets::PackageScenario> m_package_scenarios;

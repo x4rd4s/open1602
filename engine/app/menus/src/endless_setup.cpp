@@ -1075,7 +1075,10 @@ std::size_t match_sides(const sim::MatchSetup& match, std::size_t seats) noexcep
 }
 
 std::string match_summary(const EndlessSetup& setup, std::size_t sides) {
-    return setup.match.on ? ui::tr("setup.match.sides", {std::to_string(sides)}) : ui::tr("setup.match.off");
+    if (!setup.match.on) {
+        return ui::tr("setup.match.off");
+    }
+    return sides == 1 ? ui::tr("setup.match.one") : ui::tr("setup.match.sides", {std::to_string(sides)});
 }
 
 std::size_t victory_count(const sim::VictoryConditions& v) noexcept {

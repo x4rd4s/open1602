@@ -720,6 +720,9 @@ void GameSettingsMenu::layout_match() {
             f.button(kSeatKind + n, Rect{who_x, y, who_w, h}, who, match.on);
         } else {
             f.label(Rect{who_x, y, who_w, h}, who, Align::Left, tone);
+            if (editable && !slot.human && m_scope == SetupScope::Scenario && m_mode == Mode::Start) {
+                tip(Rect{who_x, y, who_w, h}, "setup.match.city");
+            }
         }
         if (editable) {
             f.cycle_button(kSeatTeam + n, Rect{team_x, y, kTeamW, h}, team, on);

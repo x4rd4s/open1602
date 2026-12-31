@@ -1836,6 +1836,6 @@ TEST_CASE("start dialog: the page of the match shows a scenario's players and sa
     (void)click(menu, ui::tr("setup.match.no_team"));
     CHECK(warned("setup.match.one_side"));
     CHECK(menu.back());
-    (void)click(menu, ui::tr("setup.match.open", {ui::tr("setup.match.sides", {"1"})}));
+    (void)click(menu, ui::tr("setup.match.open", {ui::tr("setup.match.one")}));
     CHECK(read == 1);
 }

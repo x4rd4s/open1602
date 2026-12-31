@@ -318,7 +318,8 @@ private:
     /// Back from the start dialog to the screen it was opened from.
     void close_settings();
     /// The settings button and the summary of the rules below `y` in the right column.
-    void settings_button(std::int32_t y, const EndlessSetup& setup, bool can_change);
+    void settings_button(std::int32_t y, const EndlessSetup& setup, bool can_change,
+                         std::optional<std::size_t> sides = std::nullopt);
     /// From the online lobby: what this menu does itself, or passes on.
     void online_event(OnlineEvent event, std::vector<MultiplayerEvent>& out);
     void open_create();

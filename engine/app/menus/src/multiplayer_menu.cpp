@@ -244,6 +244,17 @@ std::size_t match_seat(const net::Lobby& lobby, std::size_t slot) {
         lobby.seats.begin(), end, [](const net::LobbySeat& s) { return s.kind != net::LobbySeat::Kind::Reserved; }));
 }
 
+/// The sides of the lobby's match (match_sides), whose slots the lobby closes.
+std::size_t lobby_sides(const net::Lobby& lobby, sim::MatchSetup match) {
+    for (std::size_t s = 0; s < lobby.seats.size(); ++s) {
+        const std::size_t seat = match_seat(lobby, s);
+        if (lobby.seats[s].kind != net::LobbySeat::Kind::Reserved && seat < match.seats.size()) {
+            match.seats[seat].closed = lobby.seats[s].kind == net::LobbySeat::Kind::Closed;
+        }
+    }
+    return match_sides(match, match_seat(lobby, lobby.seats.size()));
+}
+
 }  // namespace
 
 std::vector<net::LobbySeat> endless_seats(std::size_t players) {
@@ -510,8 +521,15 @@ HostSetup::Listed MultiplayerMenu::listed_for(const MultiplayerModel& model) con
     return signed_in ? m_setup.listed : HostSetup::Listed::No;
 }
 
-void MultiplayerMenu::settings_button(std::int32_t y, const EndlessSetup& setup, bool can_change) {
-    m_form.label(Rect{684, y, 292, 30}, ui::tr("setup.summary", {rules_summary(setup.rules)}), Align::Left, Tone::Dim);
+void MultiplayerMenu::settings_button(std::int32_t y, const EndlessSetup& setup, bool can_change,
+                                      std::optional<std::size_t> sides) {
+    std::string text = ui::tr("setup.summary", {rules_summary(setup.rules)});
+    if (setup.match.on) {
+        text = ui::tr("setup.match") + (sides ? ": " + match_summary(setup, *sides) : "");
+    }
+    // Against nobody nobody can win.
+    const Tone tone = setup.match.on && sides && *sides < 2 ? Tone::Warning : Tone::Dim;
+    m_form.label(Rect{684, y, 292, 30}, text, Align::Left, tone);
     m_form.button(kSettings, Rect{688, y + 34, 284, 38}, ui::tr(can_change ? "setup.change" : "setup.view"));
 }
 
@@ -881,7 +899,8 @@ void MultiplayerMenu::layout_lobby(const MultiplayerModel& model) {
     std::int32_t y_free = 400;
     if (const auto settings = read_lobby_setup(lobby.setup)) {
         settings_button(392, settings->first,
-                        model.hosting && !lobby.started && settings->second != SetupScope::Savegame);
+                        model.hosting && !lobby.started && settings->second != SetupScope::Savegame,
+                        lobby_sides(lobby, settings->first.match));
         y_free = 470;
     }
     if (lobby.spectators && me != sim::kNoPlayer) {
@@ -947,8 +966,10 @@ std::int32_t MultiplayerMenu::layout_seats(const MultiplayerModel& model) {
     f.panel(m_seat_box);
     const auto settings = read_lobby_setup(lobby.setup);
     const bool match = settings && settings->second != SetupScope::Savegame && settings->first.match.on;
-    constexpr std::int32_t kTeamW = 78;
-    const std::int32_t who_w = match ? 250 - kTeamW - 4 : 250;
+    // The team stands between the name and the state, which both leave it some room.
+    constexpr std::int32_t kTeamW = 98;
+    const std::int32_t who_w = match ? 188 : 250;
+    const std::int32_t state_x = match ? 84 + who_w + 4 + kTeamW + 8 : 344;
     for (std::size_t r = 0; r < m_seat_rows; ++r) {
         const std::size_t s = shown[m_seat_first + r];
         const net::LobbySeat& seat = lobby.seats[s];
@@ -1004,14 +1025,14 @@ std::int32_t MultiplayerMenu::layout_seats(const MultiplayerModel& model) {
             const std::uint8_t team = settings->first.match.seats[place].team;
             const std::string text =
                 team == 0 ? ui::tr("setup.match.no_team") : ui::tr("setup.match.team_n", {std::to_string(team)});
-            const Rect box{84 + 250 - kTeamW, y, kTeamW, h};
+            const Rect box{84 + who_w + 4, y, kTeamW, h};
             if (model.hosting && !lobby.started) {
                 f.button(kSeatTeam + k, box, text);
             } else {
                 f.label(box, text);
             }
         }
-        f.label(Rect{344, y, 150, h}, state, Align::Left, tone);
+        f.label(Rect{state_x, y, 494 - state_x, h}, state, Align::Left, tone);
         if (model.hosting && human && s != me) {
             f.button(kSeatKick + k, Rect{500, y, 150, h}, tr(MpText::Kick));
         } else if (seat.kind == net::LobbySeat::Kind::Open && s != me && !lobby.started) {

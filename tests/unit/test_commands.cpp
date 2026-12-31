@@ -465,6 +465,11 @@ TEST_CASE("players: alone, a game with no human still in it is watched") {
     g.simulation.advance(sim::Simulation::kTickMs);
     CHECK(g.simulation.speed() == 4);
 
+    // So does a beaten player, whose team may play on; it gives no other orders.
+    g.simulation.submit(sim::GameSpeedOrder{1, sim::GameSpeedOrder::Op::SetSpeed, 2});
+    g.simulation.advance(sim::Simulation::kTickMs);
+    CHECK(g.simulation.speed() == 2);
+
     // A human still in the game is played, before a beaten one the person had.
     g.world.player(0)->status = sim::PlayerStatus::Playing;
     CHECK(sim::playing_human(g.world) == 0);

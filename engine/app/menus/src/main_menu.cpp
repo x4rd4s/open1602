@@ -1438,6 +1438,11 @@ void MainMenu::open_scenario_settings() {
     // The rules first (Open1602's own dialog; the original starts here).
     // A scenario of the editor made for settings of its own begins from them.
     EndlessSetup setup = m_scenario;
+    if (m_match_map != chosen_file()) {
+        // A match is chosen for one map: the next one has its missions again.
+        set_match(setup, SetupScope::Scenario, false);
+        m_match_map = chosen_file();
+    }
     const std::optional<sim::Rules> own = scenario_rules_of(chosen_file());
     m_scenario_own_rules = own.has_value();
     if (own) {

@@ -1272,6 +1272,8 @@ TEST_CASE("multiplayer menu: the lobby of a match shows the teams, which the hos
     CHECK(events[0].setup.settings.match.seats[0].team == 1);
     CHECK(events[0].setup.settings.rules.victory.eliminate);
 
+    CHECK(find_text(menu, model, ui::tr("setup.match") + ": " + ui::tr("setup.match.sides", {"3"})).has_value());
+
     // The page of the match has the lobby's players; everyone else only looks.
     model.hosting = false;
     CHECK(click(menu, model, "Team 3").empty());
