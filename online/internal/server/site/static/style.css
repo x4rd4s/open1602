@@ -1,0 +1,17 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+:root { --paper: #f6ecd4; --ink: #2e2418; --dim: #6b5a42; --line: #cbb78d; --sea: #1f4e63; --red: #8c2a1c; color-scheme: light; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 1.05rem/1.6 Georgia, "Times New Roman", serif; }
+header, footer { background: var(--sea); color: #fff; }
+header a, footer a { color: #fff; }
+header > div, footer > div, main { max-width: 52rem; margin: 0 auto; padding: 1rem; }
+header > div { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; align-items: center; }
+header .home { display: flex; align-items: center; gap: .5rem; font-size: 1.4rem; font-weight: bold; text-decoration: none; margin-right: auto; }
+main { min-height: 65vh; padding-bottom: 3rem; }
+h1 { font-size: 1.9rem; line-height: 1.25; } h2 { margin-top: 2.2rem; }
+a { color: var(--sea); } a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid #d08a1d; outline-offset: 2px; }
+form { max-width: 26rem; } label { display: block; margin: 1rem 0 .2rem; } small { color: var(--dim); display: block; }
+input, textarea { width: 100%; font: inherit; padding: .5rem; border: 1px solid var(--dim); border-radius: 4px; background: #fffaf0; color: inherit; }
+button, .button { display: inline-block; margin-top: 1.2rem; padding: .55rem 1.2rem; font: inherit; color: #fff; background: var(--sea); border: 0; border-radius: 4px; cursor: pointer; text-decoration: none; }
+button.danger { background: var(--red); }
+.error, .notice { padding: .8rem 1rem; border-left: 5px solid var(--sea); background: #fffaf0; } .error { border-color: var(--red); }

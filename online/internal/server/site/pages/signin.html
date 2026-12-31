@@ -1,0 +1,9 @@
+{{define "main"}}<h1>{{t "title.signin"}}</h1>
+<form method="post" action="/{{.Lang}}/signin">
+<label for="name">{{t "field.who"}}</label>
+<input id="name" name="name" value="{{.Form.Name}}" required maxlength="254" autocomplete="username">
+<label for="password">{{t "field.password"}}</label>
+<input id="password" name="password" type="password" required maxlength="200" autocomplete="current-password">
+<button>{{t "title.signin"}}</button>
+</form>
+<p><a href="/{{.Lang}}/register">{{t "title.register"}}</a> · <a href="/{{.Lang}}/forgot">{{t "title.forgot"}}</a></p>{{end}}

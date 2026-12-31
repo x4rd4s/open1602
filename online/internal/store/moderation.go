@@ -99,3 +99,26 @@ func one(res sql.Result, err error) error {
 	}
 	return nil
 }
+
+// Banned lists the accounts banned now.
+func (s *Store) Banned() (map[int64]bool, error) {
+	rows, err := s.db.Query("SELECT id FROM accounts WHERE banned_until > ?", s.Now().Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]bool{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
+// DeleteNamed deletes the account of that name.
+func (s *Store) DeleteNamed(name string) error {
+	return one(s.db.Exec("DELETE FROM accounts WHERE name_key = ?", strings.ToLower(name)))
+}

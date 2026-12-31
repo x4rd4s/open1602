@@ -1,0 +1,8 @@
+{{define "main"}}<h1>{{t "title.reset"}}</h1>
+<form method="post" action="/{{.Lang}}/reset">
+<input type="hidden" name="token" value="{{.Token}}">
+<label for="password">{{t "field.password.new"}}</label>
+<input id="password" name="password" type="password" required minlength="10" maxlength="200" autocomplete="new-password" aria-describedby="password-help">
+<small id="password-help">{{t "field.password.help"}}</small>
+<button>{{t "save"}}</button>
+</form>{{end}}

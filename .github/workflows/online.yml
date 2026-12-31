@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The online service (online/): format, vet, tests with the race detector, known holes in dependencies.
+name: Online service
+
+on:
+  push:
+    branches: [main]
+    paths: [online/**, .github/workflows/online.yml]
+  pull_request:
+    paths: [online/**, .github/workflows/online.yml]
+  schedule:
+    - cron: '41 4 * * 1'  # a hole may become known without a change here
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Online service
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: online
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # The runner's Go fetches the version go.mod names.
+      - run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - run: go vet ./...
+      - run: go mod tidy -diff
+      - run: go test -race ./...
+      - run: CGO_ENABLED=0 go build -trimpath -o /dev/null .
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...

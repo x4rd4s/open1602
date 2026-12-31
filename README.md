@@ -86,6 +86,7 @@ Prompt. Packages per distribution, Windows and the other presets: [docs/install.
 | `engine/` | Engine modules (`assets`, `sim`, `net`, `render`, `audio`, `ui`, `script`, `editor`, `app`), each with a README. The game-independent modules come from [annokit](https://github.com/x4rd4s/annokit) ([ADR 0005](docs/architecture/0005-module-structure.md)) |
 | `tools/` | `o1602-tool`, which inspects and converts the original's files |
 | `tests/` | Unit tests and tests against the original data ([how to run them](tests/README.md)) |
+| `online/` | [Online service](online/README.md): accounts, lobby and website (Go); not needed to play |
 | `docs/` | [Plan](docs/00-plan.md), [status](docs/status.md), [file formats](docs/formats/README.md), [architecture decisions](docs/architecture/README.md), [modding](docs/modding/README.md) |
 | `data/` | Files the engine brings itself: interface texts, the application icon, the Linux desktop entry |
 

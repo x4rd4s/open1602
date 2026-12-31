@@ -1,0 +1,7 @@
+{{define "main"}}<h1>{{t "title.forgot"}}</h1>
+<p>{{t "forgot.how"}}</p>
+<form method="post">
+<label for="mail">{{t "field.mail"}}</label>
+<input id="mail" name="mail" type="email" value="{{.Form.Mail}}" required maxlength="254" autocomplete="email">
+<button>{{t "forgot.send"}}</button>
+</form>{{end}}

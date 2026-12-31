@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="{{.Lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{t (print "title." .Page)}} · Open1602</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="/static/icon.svg">
+</head>
+<body>
+<header><div>
+<a class="home" href="/{{.Lang}}/"><img src="/static/icon.svg" alt="" width="40" height="40">Open1602</a>
+<a href="/{{.Lang}}/guide">{{t "title.guide"}}</a>
+<a href="/{{.Lang}}/online">{{t "title.online"}}</a>
+{{if .Account}}<a href="/{{.Lang}}/account">{{.Account}}</a>{{else}}<a href="/{{.Lang}}/signin">{{t "title.signin"}}</a>{{end}}
+<a href="/{{t "other.lang"}}/" lang="{{t "other.lang"}}">{{t "other.name"}}</a>
+</div></header>
+<main>
+{{if .Error}}<p class="error" role="alert">{{t .Error}}{{if .Until}} {{t "ban.until"}} {{.Until}}. {{.Reason}}{{end}}</p>{{end}}
+{{if .Notice}}<p class="notice" role="status">{{t .Notice}}</p>{{end}}
+{{template "main" .}}
+</main>
+<footer><div>
+<a href="/{{.Lang}}/imprint">{{t "title.imprint"}}</a> · <a href="/{{.Lang}}/privacy">{{t "title.privacy"}}</a> ·
+<a href="/{{.Lang}}/contact">{{t "title.contact"}}</a> · <a href="https://github.com/x4rd4s/open1602">GitHub</a>
+<p>{{t "footer"}}</p>
+</div></footer>
+</body>
+</html>

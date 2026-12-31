@@ -1,0 +1,15 @@
+{{define "main"}}<h1>{{t "title.register"}}</h1>
+<p>{{t "register.why"}}</p>
+<form method="post">
+<label for="name">{{t "field.name"}}</label>
+<input id="name" name="name" value="{{.Form.Name}}" required minlength="3" maxlength="20" autocomplete="username" aria-describedby="name-help">
+<small id="name-help">{{t "field.name.help"}}</small>
+<label for="mail">{{t "field.mail"}}</label>
+<input id="mail" name="mail" type="email" value="{{.Form.Mail}}" required maxlength="254" autocomplete="email" aria-describedby="mail-help">
+<small id="mail-help">{{t "field.mail.help"}}</small>
+<label for="password">{{t "field.password"}}</label>
+<input id="password" name="password" type="password" required minlength="10" maxlength="200" autocomplete="new-password" aria-describedby="password-help">
+<small id="password-help">{{t "field.password.help"}}</small>
+<button>{{t "title.register"}}</button>
+</form>
+<p>{{t "register.privacy"}} <a href="/{{.Lang}}/privacy">{{t "title.privacy"}}</a></p>{{end}}

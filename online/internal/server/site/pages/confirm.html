@@ -1,0 +1,6 @@
+{{define "main"}}<h1>{{t "title.confirm"}}</h1>
+<p>{{t "confirm.how"}}</p>
+<form method="post" action="/{{.Lang}}/confirm">
+<input type="hidden" name="token" value="{{.Token}}">
+<button>{{t "confirm.button"}}</button>
+</form>{{end}}

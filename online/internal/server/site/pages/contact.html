@@ -1,0 +1,9 @@
+{{define "main"}}<h1>{{t "title.contact"}}</h1>
+<p>{{t "contact.how"}}</p>
+<form method="post">
+<label for="mail">{{t "contact.mail"}}</label>
+<input id="mail" name="mail" type="email" value="{{.Form.Mail}}" required maxlength="254" autocomplete="email">
+<label for="text">{{t "contact.text"}}</label>
+<textarea id="text" name="text" rows="8" required maxlength="4000">{{.Form.Text}}</textarea>
+<button>{{t "contact.send"}}</button>
+</form>{{end}}

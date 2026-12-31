@@ -1,0 +1,22 @@
+{{define "main"}}<h1>{{.Account}}</h1>
+<p>{{t "field.mail"}}: {{.Mail}}<br>{{t "account.since"}}: {{.Created}}</p>
+<form method="post" action="/{{.Lang}}/account/signout"><button>{{t "account.signout"}}</button></form>
+<h2>{{t "account.password"}}</h2>
+<p>{{t "account.password.how"}}</p>
+<form method="post" action="/{{.Lang}}/account/password">
+<label for="old">{{t "field.password.old"}}</label>
+<input id="old" name="password" type="password" required maxlength="200" autocomplete="current-password">
+<label for="new">{{t "field.password.new"}}</label>
+<input id="new" name="new" type="password" required minlength="10" maxlength="200" autocomplete="new-password" aria-describedby="new-help">
+<small id="new-help">{{t "field.password.help"}}</small>
+<button>{{t "save"}}</button>
+</form>
+<h2>{{t "account.data"}}</h2>
+<p><a href="/{{.Lang}}/account/data">{{t "account.data.get"}}</a></p>
+<h2>{{t "account.delete"}}</h2>
+<p>{{t "account.delete.how"}}</p>
+<form method="post" action="/{{.Lang}}/account/delete">
+<label for="sure">{{t "field.password"}}</label>
+<input id="sure" name="password" type="password" required maxlength="200" autocomplete="current-password">
+<button class="danger">{{t "account.delete"}}</button>
+</form>{{end}}
