@@ -230,7 +230,10 @@ func (s *Server) apiFriends(w http.ResponseWriter, r *http.Request, a store.Acco
 		refuse(w, http.StatusTooManyRequests, "too_many")
 		return
 	}
-	if err := do(a.ID, in.Name); err != nil {
+	if err := do(a.ID, in.Name); errors.Is(err, store.ErrNotFound) {
+		refuse(w, http.StatusNotFound, "no_player")
+		return
+	} else if err != nil {
 		fail(w, err)
 		return
 	}

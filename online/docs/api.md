@@ -47,5 +47,5 @@ there `at` (empty: not there) and `game` (the one the friend hosts).
 | `wrong_password`, `unconfirmed`, `banned` (with `until`, `reason`) | sign-in |
 | `name_taken`, `name_invalid`, `mail_invalid`, `password_length` | registration |
 | `muted`, `mods`, `bad_request`, `not_found` | refused |
-| `self`, `full` (200 at most), `friend_offline` | friends |
+| `no_player`, `self`, `full` (200 at most), `friend_offline` | friends |
 | `too_many`, `busy`, `internal` | later again |

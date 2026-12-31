@@ -1051,10 +1051,12 @@ private:
     std::unique_ptr<OnlineService> m_online;  ///< null: no service, or the multiplayer menu was never open
     OnlineService::Status m_online_status;    ///< as last told
     bool m_online_used = false;               ///< in the lobby or a game over the internet since the start
-    std::uint64_t m_online_offer_ms = 0;      ///< when the own game was last looked at for the list
-    std::optional<bool> m_relay_open;         ///< (host) what the player was told last: others can join, or not now
-    std::uint64_t m_relay_lost_ms = 0;        ///< (host) when the player was told that
-    bool m_relay_gone = false;                ///< (host) ... and is gone for good, which was said
+    /// The last from a friend, until a game shows it.
+    std::optional<OnlineService::Notice> m_online_hint;
+    std::uint64_t m_online_offer_ms = 0;  ///< when the own game was last looked at for the list
+    std::optional<bool> m_relay_open;     ///< (host) what the player was told last: others can join, or not now
+    std::uint64_t m_relay_lost_ms = 0;    ///< (host) when the player was told that
+    bool m_relay_gone = false;            ///< (host) ... and is gone for good, which was said
     /// The slot this computer last played and its token, at the host it was taken in by: joining the
     /// same host again asks for that slot back (MS-4), for as long as the program runs.
     struct Rejoin {

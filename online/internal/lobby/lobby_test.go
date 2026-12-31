@@ -168,6 +168,28 @@ func TestFriends(t *testing.T) {
 	})
 }
 
+// Through the lobby within placeFor: friends learn of the last place, not of the one between.
+func TestQuickChange(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := New()
+		for _, at := range []string{InLobby, Away} {
+			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+			seen := look(ctx, l, 1, "Anna", at, Seen{}).Seen
+			look(ctx, l, 1, "Anna", at, seen)
+			cancel()
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		go look(ctx, l, 1, "Anna", InGame, look(ctx, l, 1, "Anna", InGame, Seen{}).Seen)
+		time.Sleep(placeFor + 100*time.Millisecond)
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if at := l.people[1].at; at != InGame {
+			t.Fatal(at)
+		}
+	})
+}
+
 // Two programs of one player in different places take turns no faster than placeFor.
 func TestTwoPlaces(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

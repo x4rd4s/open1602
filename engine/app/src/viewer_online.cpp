@@ -62,9 +62,15 @@ void MapViewer::update_online() {
     m_online->go(lobby ? Place::Lobby : !m_online_used ? Place::Offline : m_session ? Place::Game : Place::Away);
     if (OnlineService::Status now; m_online->update(now)) {
         const OnlineService::Status before = std::exchange(m_online_status, std::move(now));
-        for (const OnlineService::Notice& hint :
-             lobby ? std::vector<OnlineService::Notice>{} : online_hints(before, m_online_status)) {
-            m_session ? session_line(online_text(hint), hint.key) : notify(online_text(hint), hint.key);
+        for (OnlineService::Notice& hint : online_hints(before, m_online_status)) {
+            if (m_session) {
+                session_line(online_text(hint), hint.key);
+            } else {
+                if (hint.key == "online.hint_note") {
+                    hint.key = "online.hint_note_short";  // the status line has no room for the message
+                }
+                m_online_hint = std::move(hint);
+            }
         }
         if (std::string token = m_online->token(); m_options.online.empty() && token != m_app_settings.online_token) {
             m_app_settings.online_token = std::move(token);
@@ -74,6 +80,13 @@ void MapViewer::update_online() {
         if (notice.serial != before.notice.serial && m_session) {
             session_line(online_text(notice), notice.key);  // why the own game is not listed
         }
+    }
+
+    if (lobby) {
+        m_online_hint.reset();  // the player sees it there
+    } else if (m_online_hint && m_hud && !m_hud->menu_active()) {
+        notify(online_text(*m_online_hint), m_online_hint->key);
+        m_online_hint.reset();
     }
 
     const std::uint64_t now = annokit::platform::ticks_ms();

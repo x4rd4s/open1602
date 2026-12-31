@@ -65,10 +65,10 @@ std::string date(std::int64_t unix_seconds) {
 }
 
 /// The errors of the service that have a text of their own ("online.error.<code>").
-constexpr std::array<std::string_view, 20> kErrors = {
-    "name_taken", "name_invalid", "password_length", "wrong_password", "unconfirmed", "banned",        "busy",
-    "not_found",  "mail_invalid", "too_many",        "signed_out",     "muted",       "mods",          "bad_request",
-    "internal",   "no_https",     "offline",         "self",           "full",        "friend_offline"};
+constexpr std::array<std::string_view, 21> kErrors = {
+    "name_taken", "name_invalid", "password_length", "wrong_password", "unconfirmed", "banned",         "busy",
+    "not_found",  "mail_invalid", "too_many",        "signed_out",     "muted",       "mods",           "bad_request",
+    "internal",   "no_https",     "offline",         "self",           "full",        "friend_offline", "no_player"};
 
 std::string offer_body(const OnlineGame& g) {
     const auto flag = [](bool on) { return on ? "true" : "false"; };

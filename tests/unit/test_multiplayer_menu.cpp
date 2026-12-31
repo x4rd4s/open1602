@@ -1569,6 +1569,21 @@ TEST_CASE("multiplayer menu: friends in the online lobby") {
     status.notes.back().build = "0123456789abcdef";
     CHECK(click(menu, model, "Join").empty());
 
+    // Someone accepts: the keys go to the message field by themselves. What was read before the
+    // program started is not new again.
+    status.friends.push_back({"Ida", FriendState::Asked, Place::Offline, std::nullopt});
+    status.notes.push_back({3, "Ida", "Merle", "Old", "", "", false});
+    CHECK(click(menu, model, "Ida").empty());
+    CHECK(!menu.typing());
+    status.friends.back() = {"Ida", FriendState::Friend, Place::Lobby, std::nullopt};
+    CHECK(!find_text(menu, model, "new message").has_value());
+    CHECK(menu.typing());
+    // What the service said belongs to the friend chosen then.
+    status.notice = {"online.invited", {"Ida"}, 7};
+    CHECK(find_text(menu, model, "Ida is invited.").has_value());
+    CHECK(click(menu, model, "Ben").empty());
+    CHECK(!find_text(menu, model, "Ida is invited.").has_value());
+
     // Ending a friendship asks first; another click in between takes that back.
     CHECK(click(menu, model, "End friendship").empty());
     CHECK(click(menu, model, "Ben").empty());

@@ -148,6 +148,7 @@ private:
     std::string m_note;
     std::size_t m_friends_first = 0;
     std::map<std::string, std::int64_t> m_read;  ///< by friend: the newest message seen
+    std::uint64_t m_notice_done = 0;             ///< notices up to this one belong to what was chosen before
     std::optional<ui::Form::Id> m_sure;          ///< the button that asks whether to go on
 };
 

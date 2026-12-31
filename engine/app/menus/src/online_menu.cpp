@@ -252,6 +252,9 @@ void OnlineMenu::layout_lobby(const Status& status, const std::string& notice) {
     f.button(kAccount, Rect{404, kBottomY, 160, 44}, tr("online.account"));
     f.button(kWatch, Rect{612, kBottomY, 180, 44}, mp_text(MpText::Watch), game.watch);
     f.button(kJoin, Rect{804, kBottomY, 180, 44}, mp_text(MpText::Join), game.play, true);
+    if (!f.focus()) {
+        f.set_focus(resting_field(status));  // a field came with the news: a request was accepted
+    }
 }
 
 void OnlineMenu::layout_games(const Status& status) {
@@ -325,7 +328,7 @@ void OnlineMenu::layout_chat(const Status& status) {
     const std::size_t last = m_rows.size() > kChatRows ? m_rows.size() - kChatRows : 0;
     m_chat_back = std::min(m_chat_back, last);
     const std::size_t first = last - m_chat_back;
-    if (m_rows.empty()) {
+    if (m_rows.empty() && (writable || one == nullptr)) {
         f.label(Rect{48, 412, 620, kChatRowH},
                 !m_friends ? tr("online.no_chat")
                 : writable ? ui::tr("online.no_notes", {ui::from_utf8(m_friend)})
@@ -361,7 +364,7 @@ bool OnlineMenu::layout_notice(const Status& status, const std::string& notice, 
         m_form.paragraph(box, tr("online.lost"), Tone::Warning);
     } else if (!notice.empty()) {
         m_form.paragraph(box, notice, Tone::Warning);
-    } else if (!status.notice.key.empty()) {
+    } else if (!status.notice.key.empty() && status.notice.serial > m_notice_done) {
         m_form.paragraph(box, online_text(status.notice), tone_of(status.notice));
     } else {
         return false;
@@ -414,7 +417,7 @@ const OnlineNote* OnlineMenu::unread(const Status& status, const std::string& na
     const auto read = m_read.find(name);
     const std::int64_t seen = read == m_read.end() ? 0 : read->second;
     const auto it = std::find_if(status.notes.rbegin(), status.notes.rend(),
-                                 [&](const OnlineNote& n) { return n.from == name && n.id > seen; });
+                                 [&](const OnlineNote& n) { return n.from == name && n.fresh && n.id > seen; });
     return it == status.notes.rend() ? nullptr : &*it;
 }
 
@@ -503,16 +506,17 @@ void OnlineMenu::layout_friend(const Status& status, const std::string& notice) 
     if (one != nullptr && one->state == OnlineFriend::State::Friend && unread(status, one->name) != nullptr) {
         m_read[one->name] = unread(status, one->name)->id;  // they are on the screen
     }
+    const bool told = layout_notice(status, notice, Rect{708, 480, 268, 66});
     const Target game = target(status);
     if (game.password || game.may_have) {
-        f.label(Rect{708, 412, 268, 24}, mp_text(game.password ? MpText::Password : MpText::PasswordOptional),
+        f.label(Rect{708, 412, 268, 24}, game.password ? mp_text(MpText::Password) : tr("online.password_if"),
                 Align::Left, Tone::Dim);
         f.field(kGamePassword, Rect{712, 438, 260, 34}, m_game_password, true);
     } else if (one != nullptr) {
         f.label(Rect{708, 412, 268, 28}, ui::from_utf8(one->name), Align::Left, Tone::Heading);
-        f.paragraph(Rect{708, 440, 268, 44}, one->game ? ui::from_utf8(one->game->game) : place_text(*one), Tone::Dim);
+        f.paragraph(Rect{708, 440, 268, told ? 44 : 104}, one->game ? ui::from_utf8(one->game->game) : place_text(*one),
+                    Tone::Dim);
     }
-    (void)layout_notice(status, notice, Rect{708, 480, 268, 66});
     if (one == nullptr) {
         return;
     }
@@ -544,6 +548,7 @@ void OnlineMenu::layout_friend(const Status& status, const std::string& notice) 
 void OnlineMenu::show_friends(const Status& status, const std::string& name) {
     m_friends = true;
     m_reporting = false;
+    m_notice_done = status.notice.serial;
     m_friend.clear();
     m_line = 0;
     m_chat_back = 0;
@@ -654,6 +659,7 @@ std::optional<OnlineEvent> OnlineMenu::click(const Status& status, Id id) {
         case kLobbyPage:
             m_friends = false;
             m_reporting = false;
+            m_notice_done = status.notice.serial;
             m_line = 0;
             m_chat_back = 0;
             m_game_password.clear();
@@ -856,7 +862,7 @@ std::optional<Id> OnlineMenu::resting_field(const Status& status) const {
         return kReason;
     }
     // A game with a password was chosen: what is typed next is that, and never belongs in the chat.
-    if (target(status).password) {
+    if (const Target game = target(status); game.password || game.may_have) {
         return kGamePassword;
     }
     if (!m_friends) {

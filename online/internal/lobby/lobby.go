@@ -224,7 +224,9 @@ func (l *Lobby) Send(from, to int64, n Note) bool {
 // News waits until something is new since seen, or until the context ends. at is where the player is;
 // friends reads its list.
 func (l *Lobby) News(ctx context.Context, account int64, name, at string, seen Seen, friends func() ([]Friend, error)) (News, error) {
-	l.arrive(account, name, at)
+	// Later once more if the player just came from elsewhere.
+	settle := time.NewTimer(l.arrive(account, name, at))
+	defer settle.Stop()
 	for {
 		l.mu.Lock()
 		if p, here := l.people[account]; here { // or signed out meanwhile
@@ -243,24 +245,40 @@ func (l *Lobby) News(ctx context.Context, account int64, name, at string, seen S
 		}
 		select {
 		case <-change:
+		case <-settle.C:
+			if l.here(account) { // or signed out meanwhile
+				settle.Reset(l.arrive(account, name, at))
+			}
 		case <-ctx.Done():
 		}
 	}
 }
 
-func (l *Lobby) arrive(account int64, name, at string) {
+func (l *Lobby) here(account int64) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	_, here := l.people[account]
+	return here
+}
+
+// arrive notes where a player is and returns when to do it again.
+func (l *Lobby) arrive(account int64, name, at string) time.Duration {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.Now()
 	old, here := l.people[account]
-	if here && (old.at == at || now.Sub(old.since) < placeFor) {
-		return
+	if here && old.at == at {
+		return time.Hour // longer than any request waits
+	}
+	if stays := placeFor - now.Sub(old.since); here && stays > 0 {
+		return stays
 	}
 	l.people[account] = person{name, at, now, now}
 	if at == InLobby || old.at == InLobby {
 		l.rev++
 	}
 	l.changed()
+	return time.Hour
 }
 
 func (l *Lobby) news(account int64, at string, seen Seen, friends []Friend) News {
