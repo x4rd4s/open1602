@@ -352,3 +352,82 @@ TEST_CASE("victory: the conditions stay with the savegame") {
     REQUIRE(back->saved_rules().has_value());
     CHECK(back->saved_rules()->victory == sim::VictoryConditions{});
 }
+
+TEST_CASE("victory: a fixed team counts together and wins together, those of it who are out too (Open1602)") {
+    Game g;
+    auto players = g.world.players();
+    players.push_back(players[1]);
+    players[0].team = 1;
+    players[1].team = 1;
+    players[2].team = 2;
+    players[4].team = 2;
+    g.world.set_players(players);
+    g.ship(4);
+    g.city(0, 0, 0, {60});
+    g.city(1, 0, 1, {60});
+    g.city(1, 1, 0, {0});
+    sim::VictoryConditions v;
+    v.inhabitants = 120;
+    v.money = 20'000;
+    v.islands_percent = 50;
+    CHECK(g.check(v, 0).won);
+    CHECK(g.check(v, 1).won);
+    v.islands_percent = 75;  // the island both live on counts once
+    CHECK(!g.check(v, 0).won);
+
+    v = {};
+    v.eliminate = true;
+    CHECK(!g.check(v, 0).won);
+    g.world.player(2)->status = sim::PlayerStatus::Defeated;
+    CHECK(!g.check(v, 0).won);  // one of the other team is left
+    // The human is out, the computer of the team plays on, though computers alone could not win.
+    g.world.player(0)->status = sim::PlayerStatus::Defeated;
+    g.world.player(4)->status = sim::PlayerStatus::Defeated;
+    v.computers = false;
+    CHECK(!g.check(v, 0).won);
+    CHECK(g.check(v, 1).won);
+    sim::Simulation s(g.world, g.buildings, g.figures, with(v));
+    const auto events = run(s, 6000);
+    CHECK(find(events, GameEvent::Kind::GameOver) != nullptr);
+    CHECK(g.world.players()[0].won);
+    CHECK(g.world.players()[1].won);
+    CHECK(!g.world.players()[2].won);
+    CHECK(!g.world.players()[4].won);
+}
+
+TEST_CASE("victory: at the time limit the points of a fixed team count together (Open1602)") {
+    Game g;
+    g.world.player(0)->money = 100'000;
+    g.world.player(1)->money = 80'000;
+    g.world.player(2)->money = 80'000;
+    sim::VictoryConditions v;
+    v.time_limit_minutes = 1;
+    CHECK(sim::time_limit_winner(g.world, g.buildings, v) == 0);
+    g.world.player(0)->team = 1;
+    g.world.player(1)->team = 2;
+    g.world.player(2)->team = 2;
+    CHECK(sim::time_limit_winner(g.world, g.buildings, v) == 1);
+}
+
+TEST_CASE("victory: the fixed teams stay with the savegame, not with the original's computers (Open1602)") {
+    Game g;
+    g.world.player(0)->team = 1;
+    g.world.player(1)->team = 1;
+    g.world.player(2)->team = 2;
+    sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules{});
+    auto bytes = sim::write_game(g.world, g.buildings, &s);
+    REQUIRE(bytes.ok());
+    auto back = sim::read_game(*bytes, g.buildings);
+    REQUIRE(back.ok());
+    CHECK(back->players()[1].team == 1);
+    CHECK(back->players()[2].team == 2);
+    CHECK(back->diplomacy().allied(0, 1));
+    CHECK(back->diplomacy().hostile(1, 2));
+
+    sim::Rules classic;
+    classic.bugs.classic_ai = true;
+    back->set_saved_rules(classic);
+    sim::Simulation original(*back, g.buildings, g.figures);
+    CHECK(back->players()[1].team == 0);
+    CHECK(!back->diplomacy().allied(0, 1));
+}

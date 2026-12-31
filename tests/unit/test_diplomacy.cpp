@@ -533,3 +533,50 @@ TEST_CASE("diplomacy: after an alliance comes a truce, and war soon after breaks
         CHECK(!d.word_broken(0, world.time_ms()));
     }
 }
+
+TEST_CASE("diplomacy: fixed teams are allies among themselves and at war with the others for good (Open1602)") {
+    sim::World world(64, 64);
+    auto players = original_players();
+    players[0].team = 1;
+    players[1].team = 1;
+    players[2].team = 2;  // player 3 has none, and the pirates' would count for nothing
+    players[5].team = 1;
+    world.set_players(players);
+    sim::Diplomacy& d = world.diplomacy();
+    d.set_teams(world);
+    CHECK(sim::teammates(world, 0, 1));
+    CHECK(!sim::teammates(world, 0, 0));
+    CHECK(sim::team_enemies(world, 1, 2));
+    CHECK(!sim::teams_bind(world, 0, 3));
+    CHECK(!sim::teams_bind(world, 0, 5));
+    CHECK(d.allied(0, 1));
+    CHECK(d.may_trade(1, 0));
+    CHECK(d.hostile(0, 2));
+    CHECK(d.hostile(2, 1));
+    CHECK(!d.hostile(0, 3));
+    CHECK(d.hostile(0, 5));
+
+    // No order changes them, and nobody is told anything.
+    using Kind = sim::DiplomacyOrder::Kind;
+    sim::DiplomacyOrder o;
+    o.player = 0;
+    o.partner = 1;
+    o.value = Treaty::None;
+    for (const Kind kind : {Kind::Peace, Kind::Trade, Kind::Alliance}) {
+        o.kind = kind;
+        CHECK(!sim::apply_diplomacy(world, o));
+    }
+    o.partner = 2;
+    o.value = Treaty::Offered;
+    for (const Kind kind : {Kind::Peace, Kind::Trade, Kind::Alliance}) {
+        o.kind = kind;
+        CHECK(!sim::apply_diplomacy(world, o));
+    }
+    CHECK(d.allied(0, 1));
+    CHECK(d.hostile(0, 2));
+    CHECK(d.take_notices().empty());
+    // A player without a team makes treaties as ever.
+    o.partner = 3;
+    o.kind = Kind::Trade;
+    CHECK(sim::apply_diplomacy(world, o));
+}

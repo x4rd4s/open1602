@@ -3,6 +3,7 @@
 // Victory conditions of an endless game (victory.hpp).
 #include "o1602/sim/victory.hpp"
 
+#include <algorithm>
 #include <set>
 #include <vector>
 
@@ -18,12 +19,24 @@ bool contender(const Player& p) {
     return (p.role == PlayerRole::Human || p.role == PlayerRole::Computer) && p.status != PlayerStatus::Absent;
 }
 
+/// The player and their fixed team (Player::team), those of it who are out too: they win together.
+std::vector<PlayerId> team_of(const World& world, PlayerId player) {
+    std::vector<PlayerId> team{player};
+    for (std::size_t i = 0; i < world.players().size(); ++i) {
+        if (const auto id = static_cast<PlayerId>(i);
+            teammates(world, player, id) && world.players()[i].status != PlayerStatus::Absent) {
+            team.push_back(id);
+        }
+    }
+    return team;
+}
+
 /// Every human and computer opponent that took part is defeated, and there was one.
 bool opponents_defeated(const World& world, PlayerId player) {
     bool any = false;
     for (std::size_t i = 0; i < world.players().size(); ++i) {
         const Player& o = world.players()[i];
-        if (static_cast<PlayerId>(i) == player || !contender(o)) {
+        if (static_cast<PlayerId>(i) == player || teammates(world, player, static_cast<PlayerId>(i)) || !contender(o)) {
             continue;
         }
         if (o.status == PlayerStatus::Playing) {
@@ -34,9 +47,12 @@ bool opponents_defeated(const World& world, PlayerId player) {
     return any;
 }
 
-bool monuments_built(const Player& p, Monument m) {
-    const bool castle = p.castles_built >= 1;
-    const bool cathedral = p.cathedrals_built >= 1;
+bool monuments_built(const World& world, std::span<const PlayerId> team, Monument m) {
+    const auto any = [&](auto Player::*built) {
+        return std::ranges::any_of(team, [&](PlayerId id) { return world.players()[id].*built >= 1; });
+    };
+    const bool castle = any(&Player::castles_built);
+    const bool cathedral = any(&Player::cathedrals_built);
     switch (m) {
         case Monument::Castle:
             return castle;
@@ -67,8 +83,15 @@ std::uint32_t victory_required(const VictoryConditions& v) noexcept {
 
 bool can_win(const World& world, const VictoryConditions& v, PlayerId player) {
     const Player* p = world.player(player);
-    return p != nullptr && p->status == PlayerStatus::Playing &&
-           (p->role == PlayerRole::Human || (p->role == PlayerRole::Computer && v.computers));
+    if (p == nullptr || p->status != PlayerStatus::Playing) {
+        return false;
+    }
+    // A computer that plays on for its team wins for the humans of it.
+    return p->role == PlayerRole::Human ||
+           (p->role == PlayerRole::Computer &&
+            (v.computers || std::ranges::any_of(team_of(world, player), [&](PlayerId id) {
+                 return world.players()[id].role == PlayerRole::Human;
+             })));
 }
 
 VictoryCheck check_victory(const World& world, const assets::BuildingTable& buildings,
@@ -79,7 +102,15 @@ VictoryCheck check_victory(const World& world, const assets::BuildingTable& buil
     if (check.required == 0 || !can_win(world, v, player)) {
         return check;
     }
-    const Player& p = *world.player(player);
+    // A team counts together.
+    const std::vector<PlayerId> team = team_of(world, player);
+    const auto total = [&](const auto& value) {
+        std::int64_t sum = 0;
+        for (const PlayerId id : team) {
+            sum += value(id);
+        }
+        return sum;
+    };
     std::uint32_t a = 0;
     if ((check.required & (victory::kInhabitants | victory::kClass | victory::kIslands)) != 0) {
         std::uint64_t einwohner = 0;
@@ -87,7 +118,7 @@ VictoryCheck check_victory(const World& world, const assets::BuildingTable& buil
         std::set<std::uint16_t> islands;
         for (std::size_t i = 0; i < world.cities().size(); ++i) {
             const City& c = world.cities()[i];
-            if (c.owner != player) {
+            if (std::ranges::find(team, c.owner) == team.end()) {
                 continue;
             }
             einwohner += city_einwohner(c, i < workers.size() ? workers[i] : 0);
@@ -103,9 +134,9 @@ VictoryCheck check_victory(const World& world, const assets::BuildingTable& buil
         const std::uint64_t all = world.islands().size();
         a |= all != 0 && islands.size() * 100U >= all * v.islands_percent ? victory::kIslands : 0U;
     }
-    a |= p.money >= 0 && static_cast<std::uint64_t>(p.money) >= v.money ? victory::kMoney : 0U;
+    a |= total([&](PlayerId id) { return world.players()[id].money; }) >= std::int64_t{v.money} ? victory::kMoney : 0U;
     a |= v.eliminate && opponents_defeated(world, player) ? victory::kEliminate : 0U;
-    a |= monuments_built(p, v.monument) ? victory::kMonument : 0U;
+    a |= monuments_built(world, team, v.monument) ? victory::kMonument : 0U;
     // Balance and score take the longest: looked at only while they can still decide the check.
     std::uint32_t looked = ~(victory::kBalance | victory::kScore);
     const auto open = [&](std::uint32_t bit) {
@@ -113,10 +144,12 @@ VictoryCheck check_victory(const World& world, const assets::BuildingTable& buil
         looked |= bit;
         return (check.required & bit) != 0 && (v.all ? (seen & ~a) == 0 : (seen & a) == 0);
     };
-    if (open(victory::kBalance) && player_balance(world, buildings, figures, player) >= std::int64_t{v.balance}) {
+    if (open(victory::kBalance) &&
+        total([&](PlayerId id) { return player_balance(world, buildings, figures, id); }) >= std::int64_t{v.balance}) {
         a |= victory::kBalance;
     }
-    if (open(victory::kScore) && player_score(world, buildings, player) >= std::int64_t{v.score}) {
+    if (open(victory::kScore) &&
+        total([&](PlayerId id) { return player_score(world, buildings, id); }) >= std::int64_t{v.score}) {
         a |= victory::kScore;
     }
     check.achieved = a & check.required;
@@ -132,7 +165,10 @@ PlayerId time_limit_winner(const World& world, const assets::BuildingTable& buil
         if (!can_win(world, v, id)) {
             continue;
         }
-        const std::int64_t points = player_score(world, buildings, id);
+        std::int64_t points = 0;
+        for (const PlayerId member : team_of(world, id)) {
+            points += player_score(world, buildings, member);
+        }
         if (best == kNoPlayer || points > best_points) {
             best = id;
             best_points = points;

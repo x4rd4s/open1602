@@ -318,6 +318,9 @@ inline constexpr std::uint16_t kPlayerCheats = 5;
 /// Version 6 of PSTA: each player also has where a computer founds its first city
 /// (Player::first_island, first_island_number). The writer takes it only when a player has a choice.
 inline constexpr std::uint16_t kFirstIsland = 6;
+/// Version 7 of PSTA: each player also has its fixed team (Player::team). The writer takes it only
+/// when a player has one.
+inline constexpr std::uint16_t kPlayerTeams = 7;
 /// FLEE version 2: every ship's route with TradeRoute::kStops stops, not the original's four.
 inline constexpr std::uint16_t kLongRoutes = 2;
 /// FLEE version 3: every stop with RouteStop::kEntries wares, not the original's three.

@@ -8,10 +8,12 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <optional>
 #include <set>
 #include <span>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -571,6 +573,17 @@ int cmd_bench(const Args& args) {
                 r.victory.all = *victory_all != 0;
             }
             world->set_saved_rules(r);
+        }
+        // --teams 1,1,2,2: the fixed teams of the settler players in the order of their slots.
+        if (const auto teams = args.options.find("--teams"); teams != args.options.end()) {
+            std::istringstream list{std::string(teams->second)};
+            std::string team;
+            for (std::size_t i = 0; i < world->players().size(); ++i) {
+                sim::Player* p = world->player(static_cast<sim::PlayerId>(i));
+                if (p != nullptr && p->role != sim::PlayerRole::Neutral && std::getline(list, team, ',')) {
+                    p->team = static_cast<std::uint8_t>(std::clamp(std::atoi(team.c_str()), 0, 255));
+                }
+            }
         }
         simulation.emplace(*world, *buildings, *figures);
         // Resume before even --reload-at 0, without advancing the simulation by a tick.

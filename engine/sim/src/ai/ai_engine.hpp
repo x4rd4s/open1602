@@ -1818,7 +1818,7 @@ private:
     [[nodiscard]] std::optional<Target> surprise_beach(const AiPlayer& p, const City& t) const;
     /// Whether the rules keep the computers from starting a war on `b`, another computer
     /// (Rules::computer_wars off).
-    [[nodiscard]] bool spares(PlayerId b) const;
+    [[nodiscard]] bool spares(const AiPlayer& p, PlayerId b) const;
     [[nodiscard]] bool surprise_target(const AiPlayer& p, PlayerId b) const;
     /// The peace after a war before the next: kWarRestMs, the aggressor's by level (kAggressorRestMinutes).
     [[nodiscard]] std::uint64_t war_rest_ms(const AiPlayer& p) const;

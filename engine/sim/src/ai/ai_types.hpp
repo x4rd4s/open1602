@@ -38,7 +38,8 @@ struct StanceInput {
     std::uint32_t theirs = 0;  ///< the rival's threat
     std::uint32_t press = 0;   ///< percent of the rival's threat its own strength must reach
     std::uint8_t previous = 0;
-    bool latch = false;  ///< Open1602: improved computers keep pressing a rival they do not like
+    bool team_enemy = false;  ///< of another fixed team (team_enemies): fought whatever the mood
+    bool latch = false;       ///< Open1602: improved computers keep pressing a rival they do not like
 };
 
 struct StanceStep {

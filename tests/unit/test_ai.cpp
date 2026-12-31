@@ -5139,6 +5139,30 @@ TEST_CASE("ai: an improved computer tells its warships from its trade ships by t
     }
 }
 
+TEST_CASE("ai: an enemy team is pressed as soon as it is near and weaker, whatever the mood (Open1602)") {
+    namespace stance = sim::ai::stance;
+    sim::ai::StanceInput in;
+    in.team_enemy = true;
+    in.near = true;
+    in.own = 50;
+    in.press = 150;
+    for (const std::int32_t mood : {-100, 0, 100}) {
+        in.mood = mood;
+        in.theirs = 0;  // unarmed
+        CHECK(sim::ai::stance_step(in).stance == stance::kPressure);
+        in.theirs = 20;
+        CHECK(sim::ai::stance_step(in).stance == stance::kPressure);
+        in.theirs = 40;
+        CHECK(sim::ai::stance_step(in).stance == stance::kHostile);
+    }
+    in.theirs = 0;
+    in.own = 0;
+    CHECK(sim::ai::stance_step(in).stance == stance::kHostile);
+    in.own = 50;
+    in.near = false;
+    CHECK(sim::ai::stance_step(in).stance == stance::kHostile);
+}
+
 TEST_CASE("ai: an improved computer keeps pressing a rival until it likes it, the original's presses only at mood 0") {
     // A sale at the rival's Kontor lifts the mood a little above 0; the original's pressure ended
     // with it and came back as the mood fell, so a war plan rarely saw it.

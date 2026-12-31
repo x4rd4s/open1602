@@ -74,7 +74,13 @@ Simulation::Simulation(World& world, const assets::BuildingTable& buildings, con
     recount_disasters(world);
     if (m_rules.bugs.classic_ai) {
         world.diplomacy().drop_alliances();  // no player could end one there
+        for (std::size_t i = 0; i < world.players().size(); ++i) {
+            if (Player* p = world.player(static_cast<PlayerId>(i))) {
+                p->team = 0;  // teams are alliances
+            }
+        }
     }
+    world.diplomacy().set_teams(world);
     // As the original after loading: a city holds no more of a good than its warehouse takes. A city
     // without a warehouse (capacity 0) keeps what it has.
     for (const City& c : world.cities()) {
@@ -1497,7 +1503,7 @@ bool Simulation::script_money(PlayerId player, std::int64_t amount) {
 
 bool Simulation::script_treaty(PlayerId a, PlayerId b, bool peace, bool sign) {
     const std::size_t players = m_world->players().size();
-    if (a >= players || b >= players || a == b) {
+    if (a >= players || b >= players || a == b || teams_bind(*m_world, a, b)) {
         return false;
     }
     Diplomacy& diplomacy = m_world->diplomacy();
@@ -1660,10 +1666,17 @@ void Simulation::accomplish(PlayerId winner, std::uint16_t message, bool co_winn
             GameEvent{GameEvent::Kind::MissionAccomplished, id, kNoPlayer, GameEvent::Reason::None, text});
     };
     win(winner, message);
+    // The winner's fixed team wins with them, those of it who are out too.
+    for (std::size_t i = 0; i < m_world->players().size(); ++i) {
+        if (const auto id = static_cast<PlayerId>(i);
+            teammates(*m_world, winner, id) && m_world->players()[i].status != PlayerStatus::Absent) {
+            win(id, message);
+        }
+    }
     const std::vector<std::uint32_t> workers = city_workers(*m_world, *m_buildings);
     for (std::size_t i = 0; i < m_world->players().size() && co_winners; ++i) {
         const auto id = static_cast<PlayerId>(i);
-        if (id == winner || !m_world->players()[i].active()) {
+        if (id == winner || teammates(*m_world, winner, id) || !m_world->players()[i].active()) {
             continue;
         }
         if (check_mission(*m_world, *m_buildings, *m_figures, id).won) {

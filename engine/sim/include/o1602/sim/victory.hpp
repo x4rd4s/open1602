@@ -6,6 +6,9 @@
 // original's endless game never ends by a win; with all conditions off (the default) neither
 // does Open1602's.
 //
+// Players of one fixed team (Player::team) win together, those of it who are out too: what the
+// conditions ask for counts for the whole team, and its members are no opponents.
+//
 // The conditions (VictoryConditions, rules.hpp) are part of the rules (Rules::victory), so they stay with the game's
 // savegames and every computer of a multiplayer game checks them alike from the synchronised state, as the missions
 // (mission.hpp). Every value is a plain number: the start dialog offers a few of them, settings.cfg takes any.

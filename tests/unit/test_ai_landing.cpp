@@ -3697,6 +3697,46 @@ TEST_CASE("ai war plan: computers start no war on each other with the rule off (
     CHECK(!sim::Rules::original().computer_wars);
 }
 
+TEST_CASE(
+    "ai war plan: a computer of a fixed team fights the other team, whatever its character, and offers no peace") {
+    for (const bool teams : {true, false}) {
+        Coast a;
+        a.world.player(kHuman)->role = sim::PlayerRole::Computer;
+        a.world.player(kComputer)->money = 100'000;
+        if (teams) {
+            a.world.player(kHuman)->team = 1;
+            a.world.player(kComputer)->team = 2;
+        }
+        auto settings = a.world.game_settings();
+        settings.difficulty = 2;
+        a.world.set_game_settings(settings);
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kKontor, 0, 14, kHuman, 1);
+        a.add(kComputer, 68, 56, 0);
+        sim::Rules rules;
+        rules.computer_wars = false;  // asks for no war of the computer's own, but the teams are at war
+        sim::Simulation s(a.world, a.buildings, a.figures, rules);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.cities = 1;
+        p.home_valid = true;
+        p.max_stage = sim::ai::stage::kMain;
+        p.strategy.character = sim::ai::character::kTrader;
+        p.strategy.stances.resize(a.world.players().size());
+        p.strategy.stances[kHuman] = sim::ai::stance::kPressure;
+        a.world.set_time_ms(3'600'000);
+        engine.war_plan_for(p);
+        CHECK(p.strategy.war_arming == teams);
+        if (teams) {
+            p.strategy.war_target = kHuman;
+            engine.end_war_for(p);
+            CHECK(a.world.diplomacy().relation(kComputer, kHuman).peace == sim::Treaty::None);
+        }
+    }
+}
+
 TEST_CASE("ai war plan: an improved computer declares war only with a city in reach of its soldiers and ships") {
     // Half of the wars ended without an attack (issue 1210). Without a ship it arms for one, against
     // guards it cannot beat it does neither.

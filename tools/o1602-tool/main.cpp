@@ -85,7 +85,7 @@ int usage() {
         "                       [--ai-no-raw-colonies]\n"
         "                       [--reload-at M] [--reload-minutes N] [--reload-every T] [--human-seat P] [--army N]\n"
         "                       [--victory-islands N] [--victory-computers 0|1] [--victory-all 0|1]\n"
-        "                       [--out-stages DIR]\n"
+        "                       [--out-stages DIR] [--teams 1,1,2,2]\n"
         "                       (runs a game headless, every player a computer; tick times per period and step,\n"
         "                        CPU time of the game thread unless --wall, the fastest of N runs per tick;\n"
         "                        state hash, savegame, peak memory; default: new own world, 8 players, 600 min;\n"
@@ -107,6 +107,7 @@ int usage() {
         "                        --victory-*: a new world's victory conditions, the islands share in percent, whether\n"
         "                        computers can win, all conditions or any; each win prints \"won: player P at minute "
         "M\";\n"
+        "                        --teams: the fixed teams of the players by slot, 0 for none;\n"
         "                        --out-stages: a savegame DIR/m<minute>.o1602 after each minute in which a city\n"
         "                        first has houses of a higher class, with a \"stage:\" line for each such city)\n"
         "  o1602-tool scenario  info|convert|check ...  (Open1602's scenarios; o1602-tool scenario lists the options)\n"
@@ -200,7 +201,7 @@ constexpr Command kCommands[] = {
     {"bench", cmd_bench,
      "--ai --ai-no-raw-colonies --ai-phase --army --computer-cities --human-seat --level --minutes --mods --out "
      "--out-stages --per-player --period --players --reload-at --reload-every --reload-minutes --repeat --reveal "
-     "--reveal-resources --seed --victory-all --victory-computers --victory-islands --wall --world "},
+     "--reveal-resources --seed --teams --victory-all --victory-computers --victory-islands --wall --world "},
     {"scenario", cmd_scenario, "--author --language --name --original-limits --stars "},
     {"smk", cmd_smk, "--every --png --wav "},
     {"bk2", cmd_bk2, "--every --png --wav "},

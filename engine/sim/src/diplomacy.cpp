@@ -97,6 +97,21 @@ constexpr std::uint32_t kCounterMax = 0xFFFF;  // the original's u16 counters, s
 
 }  // namespace
 
+bool teams_bind(const World& world, PlayerId a, PlayerId b) noexcept {
+    const Player* pa = world.player(a);
+    const Player* pb = world.player(b);
+    return a != b && pa != nullptr && pb != nullptr && pa->team != 0 && pb->team != 0 &&
+           pa->role != PlayerRole::Neutral && pb->role != PlayerRole::Neutral;
+}
+
+bool teammates(const World& world, PlayerId a, PlayerId b) noexcept {
+    return teams_bind(world, a, b) && world.player(a)->team == world.player(b)->team;
+}
+
+bool team_enemies(const World& world, PlayerId a, PlayerId b) noexcept {
+    return teams_bind(world, a, b) && world.player(a)->team != world.player(b)->team;
+}
+
 std::int32_t diplomacy_event_value(DiplomacyEventType type, std::uint64_t age_ms) noexcept {
     // Age in units of 12.8 s ((now - time) >> 7 in 1/10 s), at most 255.
     const auto age = static_cast<std::int32_t>(std::min<std::uint64_t>(255, age_ms / 100 >> 7));
@@ -230,6 +245,24 @@ void Diplomacy::drop_alliances() noexcept {
     }
 }
 
+void Diplomacy::set_teams(const World& world) noexcept {
+    for (std::size_t i = 0; i < m_count; ++i) {
+        for (std::size_t j = 0; j < m_count; ++j) {
+            const auto a = static_cast<PlayerId>(i);
+            const auto b = static_cast<PlayerId>(j);
+            if (!teams_bind(world, a, b)) {
+                continue;
+            }
+            const Treaty treaty = team_enemies(world, a, b) ? Treaty::None : Treaty::Signed;
+            Relation& r = relation(a, b);
+            r.peace = treaty;
+            r.trade = treaty;
+            r.alliance = treaty;
+            r.alliance_ended_ms = 0;
+        }
+    }
+}
+
 bool Diplomacy::truce(PlayerId a, PlayerId b, std::uint64_t now_ms) const noexcept {
     const auto lately = [&](std::uint64_t ended) { return ended != 0 && now_ms < ended + kTruceMs; };
     return lately(relation(a, b).alliance_ended_ms) || lately(relation(b, a).alliance_ended_ms);
@@ -284,7 +317,8 @@ void Diplomacy::set_events(PlayerId a, const std::array<DiplomacyEvent, kEvents>
 }
 
 bool Diplomacy::set_peace(const World& world, PlayerId a, PlayerId b, Treaty v, std::uint64_t now_ms) {
-    if (a == b || a >= m_count || b >= m_count || relation(a, b).peace == v || v == Treaty::Received) {
+    if (a == b || a >= m_count || b >= m_count || relation(a, b).peace == v || v == Treaty::Received ||
+        teams_bind(world, a, b)) {
         return false;
     }
     const FactionBehaviour ra = behaviour_of(world, a);
@@ -357,7 +391,8 @@ bool Diplomacy::set_peace(const World& world, PlayerId a, PlayerId b, Treaty v, 
 }
 
 bool Diplomacy::set_trade(const World& world, PlayerId a, PlayerId b, Treaty v, std::uint64_t now_ms) {
-    if (a == b || a >= m_count || b >= m_count || relation(a, b).trade == v || v == Treaty::Received) {
+    if (a == b || a >= m_count || b >= m_count || relation(a, b).trade == v || v == Treaty::Received ||
+        teams_bind(world, a, b)) {
         return false;
     }
     if (behaviour_of(world, a) == FactionBehaviour::Neutral || behaviour_of(world, b) == FactionBehaviour::Neutral) {
@@ -395,7 +430,8 @@ bool Diplomacy::set_trade(const World& world, PlayerId a, PlayerId b, Treaty v, 
 }
 
 bool Diplomacy::set_alliance(const World& world, PlayerId a, PlayerId b, Treaty v, std::uint64_t now_ms) {
-    if (a == b || a >= m_count || b >= m_count || relation(a, b).alliance == v || v == Treaty::Received) {
+    if (a == b || a >= m_count || b >= m_count || relation(a, b).alliance == v || v == Treaty::Received ||
+        teams_bind(world, a, b)) {
         return false;
     }
     if (!acts_diplomatically(behaviour_of(world, a)) || !acts_diplomatically(behaviour_of(world, b))) {
@@ -785,7 +821,8 @@ bool apply_diplomacy(World& world, const DiplomacyOrder& order) {
             return true;
         }
         const Player* target = world.player(order.target);
-        if (target == nullptr || order.target == order.player || !acts_diplomatically(world.behaviour(*target))) {
+        if (target == nullptr || order.target == order.player || !acts_diplomatically(world.behaviour(*target)) ||
+            teammates(world, order.player, order.target)) {
             return false;
         }
         const std::uint32_t price = pirate_bribe_price(world, pirates, order.player, order.target);

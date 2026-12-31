@@ -19,6 +19,13 @@ namespace o1602::sim {
 class World;
 struct City;
 
+/// Whether the fixed teams of a and b set the treaties between them (Player::team, both have one).
+[[nodiscard]] bool teams_bind(const World& world, PlayerId a, PlayerId b) noexcept;
+/// Whether a and b are in the same fixed team; nobody is their own teammate.
+[[nodiscard]] bool teammates(const World& world, PlayerId a, PlayerId b) noexcept;
+/// Whether a and b are in different fixed teams, at war for good.
+[[nodiscard]] bool team_enemies(const World& world, PlayerId a, PlayerId b) noexcept;
+
 /// How far a city has come (with the scale 0x80): 32 per class above the first that has
 /// residents, plus the share of the highest one in 32nds (31 from two thirds on); 0 .. 159.
 [[nodiscard]] std::uint32_t city_development(const City& city) noexcept;
@@ -159,6 +166,10 @@ public:
     /// Ends every alliance and offer of one without a trace: a game with the original's computers
     /// (Rules::bugs.classic_ai) has none, whatever its scenario brings.
     void drop_alliances() noexcept;
+    /// Open1602: the treaties the players' fixed teams set (Player::team): peace, trade and an
+    /// alliance within a team, war between two. set_peace, set_trade and set_alliance refuse to
+    /// change them. Pairs of which one has no team keep theirs.
+    void set_teams(const World& world) noexcept;
     /// Whether the peace after an alliance of a and b still holds (kTruceMs; Open1602).
     [[nodiscard]] bool truce(PlayerId a, PlayerId b, std::uint64_t now_ms) const noexcept;
     /// Whether a can declare no war on b now: they are allies or in truce (Open1602).

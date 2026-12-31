@@ -149,6 +149,9 @@ struct Player {
     /// What the scenario asks of this player. Only humans and computers have it; of a human only
     /// kNoTrader and kPiratePeace count.
     ScenarioSwitches scenario{};
+    /// Open1602: the player's fixed team, 0 for none. Between players who both have one the treaties
+    /// are set and stay: allies in one team, at war in different ones (Diplomacy::set_teams).
+    std::uint8_t team = 0;
     /// The player closed the gates of his cities (GateOrder): foreign soldiers cannot pass them.
     /// The original's gates have no state; any soldier walks through their middle.
     bool gates_closed = false;

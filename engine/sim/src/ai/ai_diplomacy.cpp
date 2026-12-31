@@ -30,8 +30,8 @@ void Engine::diplomacy(AiPlayer& p) {
     }
     for (std::size_t bi = 0; bi < m_world.players().size(); ++bi) {
         const auto b = static_cast<PlayerId>(bi);
-        if (b == p.player) {
-            continue;
+        if (b == p.player || teams_bind(m_world, p.player, b)) {
+            continue;  // the treaties of fixed teams stay as they are
         }
         const PlayerRole role = m_world.players()[bi].role;
         const Relation& rel = d.relation(p.player, b);
