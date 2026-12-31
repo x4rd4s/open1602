@@ -304,7 +304,6 @@ TEST_CASE("online: hostile news do no harm") {
                    R"(],"people":[1,null,"a\u0007b"],"lines":[{"id":"x","name":")" + std::string(999, 'n') +
                    "\xC3\xBC" + R"(","text":[]}]})");
     fake->add_news("not json");
-    fake->add_news(R"({"rev":1,"chat":1,"games":{"host":"x"},"people":[]})");
     OnlineService service(config(fake, "secret"));
     OnlineService::Status s;
     service.watch(true);
@@ -315,6 +314,7 @@ TEST_CASE("online: hostile news do no harm") {
     CHECK(s.lines[0].name == std::string(999, 'n'));  // cut before the character that does not fit
     CHECK(s.lines[0].id == 0);
     CHECK(fake->count("GET lobby?rev=0&chat=0") >= 1);
+    fake->add_news(R"({"rev":1,"chat":1,"games":{"host":"x"},"people":[]})");
     REQUIRE(until(service, s, [](const auto& now) { return now.games.empty(); }));
     CHECK(s.state == State::SignedIn);
 }
