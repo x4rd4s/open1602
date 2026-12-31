@@ -211,7 +211,7 @@ keys.click.catchments = Own building with a catchment area: the areas of all bui
 keys.click.right_hold = Hold the right mouse button
 keys.drag = drag
 keys.drag.pave = With the paved road: pave every dirt road of your own in the rectangle, wooden bridges become stone ones
-keys.drag.coast_wall = With a wall or palisade: build it on every beach tile of your own by the sea in the rectangle; lake shores only if it touches no coast
+keys.drag.coast_wall = With a wall or palisade: build it on every beach tile of your own by the sea in the rectangle; lake shores only if it touches no coast; in the editor with Ctrl
 keys.click.quick_build = On the map: the quick build menu; point at a category and let go, or click
 # Replaces the digit of a group key ("Ctrl+1" becomes "Ctrl+1 .. 0")
 keys.group_digits = 1 .. 0
@@ -2274,7 +2274,7 @@ editor.players.refused.remove = The last player still has a city, a ship or sold
 editor.players.refused.change = That cannot be done for this player.
 editor.objects.edit = Place objects
 editor.objects.title = Objects
-editor.objects.note.build = A click builds for the owner without costs, dragged several. Ctrl+drag with a wall: only on their beach tiles in the rectangle. A Kontor founds a city.
+editor.objects.note.build = A click builds for the owner without costs, dragged several. A Kontor founds a city.
 editor.objects.note.template = A click builds the template for the owner without costs; what does not fit is left out.
 editor.objects.note.no_templates = No templates. In a game: the copy tool, then Ctrl+S.
 editor.objects.note.ship = A click puts a new, empty ship of the owner on the water.
