@@ -1855,4 +1855,17 @@ TEST_CASE("start dialog: a map with teams of its own offers them when the match 
     CHECK(menu.setup().match.seats[0].team == 2);
     CHECK(menu.setup().match.seats[1].team == 5);
     CHECK(menu.setup().match.seats[1].ai_level == 3);
+
+    // One with strengths alone keeps the teams chosen here.
+    app::GameSettingsMenu strengths;
+    strengths.open(EndlessSetup{}, app::SetupScope::Scenario);
+    strengths.set_map_reader([] {
+        app::SetupMap map;
+        map.slots = {{sim::BannerId{0}, {}, true, false, false, 0, 0},
+                     {sim::BannerId{1}, {}, false, true, false, 0, 4}};
+        return map;
+    });
+    (void)click(strengths, ui::tr("setup.match.open", {ui::tr("setup.match.off")}));
+    CHECK(strengths.setup().match.seats[1].team == 2);
+    CHECK(strengths.setup().match.seats[1].ai_level == 4);
 }

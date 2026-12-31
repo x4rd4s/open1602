@@ -567,11 +567,13 @@ void GameSettingsMenu::open_match() {
             m_preview_error.clear();
             picture(*m_preview);
         }
-        // A map with teams of its own begins with them.
+        // A map with teams or strengths of its own begins with them.
         sim::MatchSetup& match = m_setup.match;
-        if (!match.on && std::ranges::any_of(m_map->slots, [](const SetupSlot& s) { return s.team != 0; })) {
+        const bool teams = std::ranges::any_of(m_map->slots, [](const SetupSlot& s) { return s.team != 0; });
+        if (!match.on &&
+            (teams || std::ranges::any_of(m_map->slots, [](const SetupSlot& s) { return s.ai_level != 0; }))) {
             for (std::size_t k = 0; k < std::min(m_map->slots.size(), match.seats.size()); ++k) {
-                match.seats[k].team = m_map->slots[k].team;
+                match.seats[k].team = teams ? m_map->slots[k].team : match.seats[k].team;
                 match.seats[k].ai_level = m_map->slots[k].ai_level;
             }
         }

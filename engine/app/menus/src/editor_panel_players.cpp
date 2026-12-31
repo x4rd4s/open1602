@@ -392,7 +392,7 @@ void EditorPanel::layout_attitude_table(const EditorModel& model) {
     y += kButtonH + kGap + 4;
     // The players down the left, as wide as the columns leave; a column for each threshold, the first
     // island and the strength, as wide as its values need, its head on up to three lines.
-    constexpr std::array<std::int32_t, kAttitudeColumns> kWidths = {130, 130, 80, 80, 150, 160};
+    constexpr std::array<std::int32_t, kAttitudeColumns> kWidths = {128, 128, 80, 80, 133, 154};
     std::array<std::int32_t, kAttitudeColumns + 1> xs{};
     xs.back() = m_x + m_w + kGap;
     for (std::size_t i = kAttitudeColumns; i-- > 0;) {
@@ -412,13 +412,16 @@ void EditorPanel::layout_attitude_table(const EditorModel& model) {
     m_first = std::min(m_first, (n - 1) / m_page_rows * m_page_rows);
     for (std::size_t row = 0; row < m_page_rows && m_first + row < n; ++row) {
         const EditorPlayer& p = model.player_slots[m_first + row];
-        f.label(Rect{m_x, y, 40, kButtonH}, count(m_first + row + 1), Align::Right, Tone::Dim);
-        f.label(Rect{m_x + 42, y, names - 42 - kGap, kButtonH}, p.name, Align::Left, Tone::Normal);
+        f.label(Rect{m_x, y, 28, kButtonH}, count(m_first + row + 1), Align::Right, Tone::Dim);
+        f.label(Rect{m_x + 30, y, names - 30 - kGap, kButtonH}, p.name, Align::Left, Tone::Normal);
         for (std::size_t i = 0; i < kAttitudeColumns; ++i) {
             bool enabled = true;
             std::string text = attitude_text(p, i, enabled, true);
             const Rect cell{xs[i], y, xs[i + 1] - xs[i] - kGap, kButtonH};
             const Id id = kAttitudeTable + static_cast<Id>(row * kAttitudeColumns + i);
+            if (development_column(i) && enabled) {
+                offer_tip(cell, text);  // "Aristocrats +50 %" is wider than its cell
+            }
             f.cycle_button(id, cell, std::move(text), enabled);
             if (i == kFirstIslandColumn) {
                 offer_tip(cell, ui::tr("editor.attitude.first_island.tip"));
