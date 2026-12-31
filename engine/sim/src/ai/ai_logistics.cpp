@@ -135,7 +135,14 @@ bool Engine::troops_aboard_idle(bool improved, std::uint32_t soldiers) noexcept 
     return improved && soldiers != 0;
 }
 
+bool Engine::patrols_under_flag(AiPlayer& p, const Ship& s) {
+    return note(p, s.id).patrol && flag_keeps(rivals(), s.held, s.held && pirate_near(s));
+}
+
 void Engine::send_to_city(AiPlayer& p, Ship& s, const City& c) {
+    if (patrols_under_flag(p, s)) {
+        return;
+    }
     ShipOrder order;
     order.player = p.player;
     order.ship = s.id;
@@ -164,6 +171,9 @@ void Engine::send_to_city(AiPlayer& p, Ship& s, const City& c) {
 }
 
 void Engine::stop_ship(AiPlayer& p, Ship& s) {
+    if (patrols_under_flag(p, s)) {
+        return;
+    }
     ShipOrder stop;
     stop.player = p.player;
     stop.ship = s.id;

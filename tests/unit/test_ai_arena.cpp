@@ -1393,6 +1393,16 @@ TEST_CASE("ai arena: damaged warships wait for the yard where they are, not by s
         const auto after = std::ranges::find(p.ships, called, &sim::ai::ShipNote::id);
         REQUIRE(after != p.ships.end());
         CHECK(after->patrol == flag);
+        for (const bool stop : {true, false}) {  // a worn patrol stops or goes home
+            after->patrol = true;
+            ship.held = flag;
+            if (stop) {
+                engine.stop_ship_for(p, ship);
+            } else {
+                engine.send_to_city_for(p, ship, *a.world.city(island, index));
+            }
+            CHECK(after->patrol == flag);
+        }
     }
 }
 

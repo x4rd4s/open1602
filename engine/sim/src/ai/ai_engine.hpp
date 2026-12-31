@@ -1435,6 +1435,9 @@ private:
     /// computer's ship that does not outgun a danger off it (port_safe) makes for safe_port instead,
     /// or stops where it is safe.
     void send_to_city(AiPlayer& p, Ship& s, const City& c);
+    /// Whether `s` is on patrol and refuses orders for its white flag (execute): its patrol is not to be
+    /// forgotten then, or it sails the route on for good.
+    [[nodiscard]] bool patrols_under_flag(AiPlayer& p, const Ship& s);
     /// Stops the ship where it is, its route and job ended.
     void stop_ship(AiPlayer& p, Ship& s);
     void arm_one(AiPlayer& p, City& c, Ship& s);
