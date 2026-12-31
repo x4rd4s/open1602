@@ -273,6 +273,18 @@ menu in `engine/app` (`multiplayer_menu.hpp`, `multiplayer.cpp`).
       take over meanwhile; the chat says every 10 s that the computer is still trying. The host's game
       stands still for as long (`HostSession::hold`), so that it does not play on alone.
     - *Addresses.* Players joined by code do not learn each other's addresses.
+19. **The online lobby.** A service of its own ([online/](../../online/README.md)) keeps accounts, the list
+    of open games and a chat; the game talks to it over HTTPS (`OnlineService`) and never through the
+    relay. Set by `online = https://...` in `settings.cfg` or `--online`, and only offered together with
+    a relay: a listed game is an invite code with a description, joined as any other.
+    - *Beside the game.* Its requests run on two threads of their own, one of which waits for news only
+      while the lobby is on the screen. The simulation knows nothing of it.
+    - *Not trusted.* Answers are limited in size, count and characters; what cannot be read counts as
+      empty. An invite code from the list goes through the same check as a typed one.
+    - *The sign-in.* `settings.cfg` holds a token that signing out ends, never the password, and only its
+      owner may read the file. A service given by `--online` neither gets nor changes the token.
+    - *Not listed:* games with mods (a stranger's click must not install files), and a game after its
+      host left, as the list belongs to the host's account.
 
 ## Rationale
 

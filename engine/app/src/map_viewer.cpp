@@ -934,6 +934,7 @@ void MapViewer::update(std::uint32_t delta_ms) {
         // A multiplayer game runs the frames the host has closed (ADR 0011).
         m_session->update(delta_ms, before_tick);
         update_lan_beacon();
+        update_online();
         m_tick_fraction = m_session->tick_fraction();
         announce_take_overs();
         apply_session_events();  // may end the session

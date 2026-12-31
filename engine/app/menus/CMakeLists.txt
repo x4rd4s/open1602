@@ -39,6 +39,7 @@ add_library(o1602_menus
     src/goods_tabs.cpp
     src/goods_window.cpp
     src/high_score_file.cpp
+    src/json.cpp
     src/key_help.cpp
     src/keys_menu.cpp
     src/list_panels.cpp
@@ -54,6 +55,8 @@ add_library(o1602_menus
     src/name_edit.cpp
     src/names.cpp
     src/nearest_path.cpp
+    src/online_menu.cpp
+    src/online_service.cpp
     src/options_panel.cpp
     src/order_questions.cpp
     src/panel_common.cpp

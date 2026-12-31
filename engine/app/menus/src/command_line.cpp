@@ -473,6 +473,11 @@ annokit::core::Result<CommandLine> parse_command_line(int argc, const char* cons
             if (!annokit::net::parse_relay_address(options.relay)) {
                 return bad(i);
             }
+        } else if (arg == "--online" && has_value) {
+            options.online = argv[++i];
+            if (!options.online.starts_with("https://") && !options.online.starts_with("http://127.0.0.1:")) {
+                return bad(i);
+            }
         } else if (arg == "--join" && has_value) {
             // HOST or HOST:PORT (IPv4 or a name).
             const std::string_view to = argv[++i];

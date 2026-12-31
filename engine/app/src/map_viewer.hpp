@@ -773,6 +773,12 @@ private:
     void handle_multiplayer(const MultiplayerEvent& e);
     /// Answers searches for the hosted game, in the menu and in the game.
     void update_lan_beacon();
+    /// The online service: its address (empty: none), the connection once the multiplayer menu opens,
+    /// each frame its news, the own game for its list, and what the menu asks of it.
+    [[nodiscard]] const std::string& online_address() const;
+    void start_online();
+    void update_online();
+    void handle_online(const OnlineEvent& e);
     /// Where a game is hosted: an address, or over the relay server a room with an invite code.
     struct HostAddress {
         std::string address;  ///< a name or IPv4 address, or the code
@@ -1042,9 +1048,12 @@ private:
     HostAddress m_host_at;                         ///< the host joined; the successor hosts on its port too
     /// Of a game over the relay server, hosted or joined: its room. Null for any other.
     std::shared_ptr<annokit::net::RelayRoom> m_relay_room;
-    std::optional<bool> m_relay_open;   ///< (host) what the player was told last: others can join, or not now
-    std::uint64_t m_relay_lost_ms = 0;  ///< (host) when the player was told that
-    bool m_relay_gone = false;          ///< (host) ... and is gone for good, which was said
+    std::unique_ptr<OnlineService> m_online;  ///< null: no service, or the multiplayer menu was never open
+    OnlineService::Status m_online_status;    ///< as last told
+    std::uint64_t m_online_offer_ms = 0;      ///< when the own game was last looked at for the list
+    std::optional<bool> m_relay_open;         ///< (host) what the player was told last: others can join, or not now
+    std::uint64_t m_relay_lost_ms = 0;        ///< (host) when the player was told that
+    bool m_relay_gone = false;                ///< (host) ... and is gone for good, which was said
     /// The slot this computer last played and its token, at the host it was taken in by: joining the
     /// same host again asks for that slot back (MS-4), for as long as the program runs.
     struct Rejoin {

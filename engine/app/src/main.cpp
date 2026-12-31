@@ -137,6 +137,7 @@ int usage() {
         "  --host-internet    host over the relay server instead; the others join with the code in the log\n"
         "  --join-code CODE   join a multiplayer game over the relay server with its invite code\n"
         "  --relay ADDRESS    the relay server for this run, HOST[:PORT]/KEY as it prints it at its start\n"
+        "  --online URL       the online service with the lobby for this run (https://...)\n"
         "  --password TEXT    the password of the game to join (--join)\n"
         "  --name NAME        the player's name (multiplayer, new endless game)\n"
         "  --save FILE        save the game when the viewer ends (never into the installation): Open1602's own\n"

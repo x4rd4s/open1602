@@ -579,6 +579,7 @@ void MapViewer::open_multiplayer_menu() {
     // work, so apply_multiplayer_menu() would only fill them after that first drawing, and the
     // name would be empty after each start.
     remembered_to_model(model, m_app_settings, m_options.player_name);
+    start_online();
     m_hud->open_multiplayer();
     m_lan_search_ms = 0;  // search at once
 }
@@ -615,7 +616,9 @@ void MapViewer::apply_multiplayer_menu() {
         m_lan_search_ms = 0;
     }
 
+    update_online();
     MultiplayerModel& model = m_hud->multiplayer_model();
+    model.online = m_online ? &m_online_status : nullptr;
     remembered_to_model(model, m_app_settings, m_options.player_name);
     model.found = m_lan_browser ? m_lan_browser->games() : std::vector<net::FoundGame>{};
     model.savegames.clear();
@@ -675,6 +678,9 @@ void MapViewer::handle_multiplayer(const MultiplayerEvent& e) {
     switch (e.kind) {
         case MultiplayerEvent::Kind::Close:
             m_lan_browser.reset();
+            if (m_online) {
+                m_online->watch(false);
+            }
             m_hud->close_multiplayer();
             break;
         case MultiplayerEvent::Kind::Search:
@@ -723,6 +729,9 @@ void MapViewer::handle_multiplayer(const MultiplayerEvent& e) {
             if (m_relay_room) {
                 (void)SDL_SetClipboardText(annokit::net::format_room_code(m_relay_room->code).c_str());
             }
+            break;
+        case MultiplayerEvent::Kind::Online:
+            handle_online(e.online);
             break;
         case MultiplayerEvent::Kind::StartNow:
             if (host != nullptr) {
@@ -779,6 +788,9 @@ void MapViewer::update_lan_beacon() {
 }
 
 void MapViewer::end_session() {
+    if (m_online) {
+        m_online->offer(std::nullopt);
+    }
     m_session.reset();
     m_reconnecting = false;
     m_host_game_loaded = false;

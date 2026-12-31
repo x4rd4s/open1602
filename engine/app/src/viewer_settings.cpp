@@ -199,6 +199,8 @@ void MapViewer::remember_player_id(std::uint64_t id) {
         !status) {
         std::fprintf(stderr, "settings: %s\n", status.error().message.c_str());
     }
+    // It may hold the sign-in to the online service: nobody else on this computer needs to read it.
+    std::filesystem::permissions(path, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write, ec);
 }
 
 void MapViewer::save_settings() {

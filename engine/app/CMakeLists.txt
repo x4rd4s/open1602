@@ -41,6 +41,7 @@ target_sources(open1602 PRIVATE
     src/viewer_pictures.cpp
     src/viewer_progress.cpp
     src/viewer_settings.cpp
+    src/viewer_online.cpp
     src/viewer_updates.cpp
     src/viewer_weather.cpp
 )

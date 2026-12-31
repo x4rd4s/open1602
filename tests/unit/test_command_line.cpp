@@ -140,6 +140,9 @@ TEST_CASE("command line: games over the relay server") {
     CHECK(host->options.multiplayer->role == app::ViewerOptions::Multiplayer::Role::Host);
     CHECK(host->options.multiplayer->internet);
     CHECK(host->options.relay == relay);
+    const auto online = parse({"--online", "https://play.example.org"});
+    REQUIRE(static_cast<bool>(online));
+    CHECK(online->options.online == "https://play.example.org");
     const auto join = parse({"--join-code", "abcd-ef0l"});
     REQUIRE(static_cast<bool>(join));
     REQUIRE(join->options.multiplayer.has_value());
@@ -184,6 +187,7 @@ TEST_CASE("command line: wrong values are named, not taken in part") {
     CHECK(error_of({"--zoom", "3"}) == "bad value for --zoom: 3");
     CHECK(error_of({"--join-code", "ABCD"}) == "bad value for --join-code: ABCD");
     CHECK(error_of({"--relay", "example.org"}) == "bad value for --relay: example.org");
+    CHECK(error_of({"--online", "http://example.org"}) == "bad value for --online: http://example.org");
     CHECK(error_of({"--join", "host:0"}) == "bad value for --join: host:0");
     const std::string too_many = std::to_string(sim::kMaxPlayers + 1);
     CHECK(error_of({"--players", too_many.c_str()}) == "bad value for --players: " + too_many);

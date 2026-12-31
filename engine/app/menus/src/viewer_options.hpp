@@ -107,7 +107,8 @@ struct ViewerOptions {
         std::string password;  ///< Join: the game's password, if it has one
     };
     std::optional<Multiplayer> multiplayer;
-    std::string relay;  ///< the relay server for this run (AppSettings::relay); empty: the settings'
+    std::string relay;   ///< the relay server for this run (AppSettings::relay); empty: the settings'
+    std::string online;  ///< the online service for this run (AppSettings::online); empty: the settings'
 };
 
 /// The game time of a frame in a run of N frames (--frames N): 16 ms, about the 60 frames a second

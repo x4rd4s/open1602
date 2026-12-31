@@ -120,7 +120,7 @@ include(FetchContent)
 set(ANNOKIT_BUILD_PLATFORM ${O1602_BUILD_GAME})
 FetchContent_Declare(annokit
     GIT_REPOSITORY https://github.com/x4rd4s/annokit.git
-    GIT_TAG 05c0aba4ed1a3fde609b2b85bf2874d204f09434)
+    GIT_TAG 786f96a47308ed6d210f1e2e80544fc76d975be7)
 FetchContent_MakeAvailable(annokit)
 add_subdirectory(engine)
 

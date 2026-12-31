@@ -108,3 +108,14 @@ With a relay server nobody has to set up a router or another program. There is n
 3. **The others** type the code under "Invite code" on the "Multiplayer" screen.
 
 If the host leaves, the game goes on with another player, and the code stays the same. Whoever runs the server could read what you write in the chat.
+
+### The online lobby
+
+If the group's server also runs the [online service](../online/README.md), games can be found without sending codes around. Everyone also adds the line `online = https://<address of the service>` to `settings.cfg`; the "Multiplayer" screen then has the button "Online lobby".
+
+- **Account:** name, email and a password of at least 10 characters. Open the link in the email, then sign in. Open1602 remembers the sign-in, never the password. "My account" opens the website, where you change the password or delete the account.
+- **Join:** choose a game and click "Join"; a `*` marks games with a password.
+- **Host:** "Create game" in the online lobby, or tick "Over the internet" and "Show in the online lobby". Games with mods are not listed; send their invite code. If the host leaves, the game goes on but is no longer listed.
+- **Report:** click a chat line or a game, then "Report".
+
+Games by invite code, by address and on the local network need no account.

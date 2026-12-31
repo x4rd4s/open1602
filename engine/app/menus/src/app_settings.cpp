@@ -205,6 +205,10 @@ AppSettings parse_settings(std::string_view text, const AppSettings& defaults) {
             }
         } else if (key == "relay") {
             s.relay = std::string(value);
+        } else if (key == "online") {
+            s.online = std::string(value);
+        } else if (key == "online_token") {
+            s.online_token = std::string(value);
         } else if (key == "disabled_mod") {
             if (!value.empty() &&
                 std::find(s.disabled_mods.begin(), s.disabled_mods.end(), value) == s.disabled_mods.end()) {
@@ -301,6 +305,14 @@ std::string write_settings(const AppSettings& s) {
     if (!s.relay.empty()) {
         out += "# The relay server for games over the internet\n";
         out += "relay = " + s.relay + "\n";
+    }
+    if (!s.online.empty()) {
+        out += "# The online service with accounts and the lobby\n";
+        out += "online = " + s.online + "\n";
+    }
+    if (!s.online_token.empty()) {
+        out += "# The sign-in there: whoever has it plays under your name. Do not pass it on.\n";
+        out += "online_token = " + s.online_token + "\n";
     }
     if (!s.disabled_mods.empty()) {
         out += "# Packages of the mods folder turned off in the menu \"Mods\"\n";

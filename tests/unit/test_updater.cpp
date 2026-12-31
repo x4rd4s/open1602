@@ -36,7 +36,7 @@ public:
     std::map<std::string, std::vector<std::uint8_t>> files;
     annokit::core::ErrorCode failure = annokit::core::ErrorCode::NotFound;
 
-    annokit::core::Result<std::vector<std::uint8_t>> get(const update::HttpRequest& request) override {
+    annokit::core::Result<update::HttpAnswer> send(const update::HttpRequest& request) override {
         const auto found = files.find(request.url);
         if (found == files.end()) {
             return annokit::core::make_error(failure, request.url + ": not here");
@@ -47,7 +47,7 @@ public:
         if (request.progress && !request.progress(found->second.size(), found->second.size())) {
             return annokit::core::make_error(annokit::core::ErrorCode::Cancelled, "cancelled");
         }
-        return found->second;
+        return update::HttpAnswer{200, found->second};
     }
 };
 

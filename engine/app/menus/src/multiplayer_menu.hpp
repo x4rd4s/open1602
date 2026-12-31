@@ -25,6 +25,8 @@
 #include "game_settings_menu.hpp"
 #include "main_menu.hpp"
 #include "multiplayer_texts.hpp"
+#include "online_menu.hpp"
+#include "online_service.hpp"
 
 #include "o1602/net/lan.hpp"
 #include "o1602/net/session.hpp"
@@ -54,6 +56,7 @@ struct HostSetup {
     /// Over the relay server: the others join with an invite code, not by address or on the local
     /// network, and `lan` and `port` do not count.
     bool internet = false;
+    bool listed = false;  ///< over the internet: shown in the online lobby
     bool join_running = true;
     bool spectators = true;
     bool spectators_chat = true;       ///< spectators may write in the chat (they always read it)
@@ -120,6 +123,8 @@ struct MultiplayerModel {
     bool everyone_ready = false;             ///< (host) every other player is ready
     std::uint16_t port = net::kDefaultPort;  ///< (host) the game's port
     bool internet = false;                   ///< games over the internet are offered (AppSettings::relay)
+    /// The online lobby: what the service says; nullptr: there is none.
+    const OnlineService::Status* online = nullptr;
     /// (host over the internet) The code the others join with; empty until the server gave one.
     std::optional<std::string> code;
     std::deque<ChatLine> chat;  ///< newest last
@@ -150,6 +155,7 @@ struct MultiplayerEvent {
         Settings,    ///< (host, in the lobby) the game's settings are now `setup.settings`
         CopyCode,    ///< (host) the invite code to the clipboard
         StartNow,    ///< (host) stop waiting for the players still loading the game at the start
+        Online,      ///< something for the online service: `online`
     };
     Kind kind = Kind::Close;
     std::string address{};
@@ -164,6 +170,7 @@ struct MultiplayerEvent {
     bool ready = false;
     std::string text{};
     sim::BannerId banner = 0;
+    OnlineEvent online{};
 };
 
 /// A banner as the lobby shows it: its colour in the palette and its id (render::Banner::id), whose
@@ -198,7 +205,7 @@ struct MenuBanner {
 
 class MultiplayerMenu {
 public:
-    enum class Screen : std::uint8_t { Browse, Create, Lobby, Connecting, Settings };
+    enum class Screen : std::uint8_t { Browse, Create, Lobby, Connecting, Settings, Online };
 
     explicit MultiplayerMenu(ui::FormStyle style);
 
@@ -207,6 +214,7 @@ public:
     void open(std::string notice = {});
     void show_connecting(std::string address);
     void show_lobby();
+    void show_online();
     /// A button held now may be let go elsewhere: forgotten without a click.
     void cancel_press() noexcept {
         m_form.cancel_press();
@@ -294,6 +302,9 @@ private:
     void close_settings();
     /// The settings button and the summary of the rules below `y` in the right column.
     void settings_button(std::int32_t y, const EndlessSetup& setup, bool can_change);
+    /// From the online lobby: what this menu does itself, or passes on.
+    void online_event(OnlineEvent event, std::vector<MultiplayerEvent>& out);
+    void open_create();
     void click(const MultiplayerModel& model, ui::Form::Id id, std::vector<MultiplayerEvent>& out);
     /// The text of a field by its Id, nullptr if the Id is no field.
     [[nodiscard]] std::string* field_text(ui::Form::Id id);
@@ -345,6 +356,7 @@ private:
     bool m_settings_known = false;        ///< m_setup.settings was taken from the model
     // The start dialog, over the screen it was opened from
     GameSettingsMenu m_settings;
+    OnlineMenu m_online{m_form};
     Screen m_settings_from = Screen::Create;
     // Lobby
     std::string m_chat;

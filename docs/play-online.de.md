@@ -105,3 +105,14 @@ Mit einem Relay-Server muss niemand am Router oder mit einem weiteren Programm e
 3. **Die Mitspieler** geben den Code auf der Seite „Mehrspieler“ unter „Einladungscode“ ein.
 
 Geht der Gastgeber, läuft das Spiel bei einem anderen Spieler weiter, und der Code bleibt derselbe. Wer den Server betreibt, könnte mitlesen, was ihr im Chat schreibt.
+
+### Die Online-Lobby
+
+Läuft auf dem Server eurer Gruppe auch der [Online-Dienst](../online/README.md) (Anleitung auf Englisch), findet ihr Partien, ohne Codes zu verschicken. Alle tragen zusätzlich die Zeile `online = https://<Adresse des Dienstes>` in `settings.cfg` ein; die Seite „Mehrspieler“ hat dann den Knopf „Online-Lobby“.
+
+- **Konto:** Name, E-Mail und ein Passwort mit mindestens 10 Zeichen. Öffnet den Link in der E-Mail und meldet euch an. Open1602 merkt sich die Anmeldung, nie das Passwort. „Mein Konto“ öffnet die Website, wo ihr das Passwort ändert oder das Konto löscht.
+- **Beitreten:** Partie auswählen und auf „Beitreten“ klicken; ein `*` steht vor Partien mit Kennwort.
+- **Gastgeber:** „Spiel erstellen“ in der Online-Lobby, oder die Haken bei „Über das Internet“ und „In der Online-Lobby zeigen“. Partien mit Mods stehen nicht in der Liste; verschickt dafür den Einladungscode. Geht der Gastgeber, läuft das Spiel weiter, steht aber nicht mehr in der Liste.
+- **Melden:** auf eine Chatzeile oder Partie klicken, dann auf „Melden“.
+
+Partien mit Einladungscode, über eine Adresse und im lokalen Netz brauchen kein Konto.
