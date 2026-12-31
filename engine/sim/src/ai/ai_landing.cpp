@@ -702,9 +702,9 @@ std::size_t Engine::attack_needs(const AiPlayer& p, const City& c, const std::ve
         }
     }
     const std::size_t needs = storm_needs(p, c, towers, units, from, plain, later);
-    // Twice as many: on the way from one tower to the next hardly half of the party fires (measured
-    // in ten games; parties of the bare number wrecked one of three towers).
-    return needs == SIZE_MAX || (towers.empty() && later.empty()) ? needs : 2 * needs;
+    // A handful goes twice as strong: of 21 measured storms parties of three to six lost though they
+    // had the number, those of eight and more took the city.
+    return towers.empty() && later.empty() ? needs : std::max(needs, std::min(kStormParty, needs + needs));
 }
 
 std::size_t Engine::storm_needs(const AiPlayer& p, const City& c, const std::vector<TowerCover>& towers,

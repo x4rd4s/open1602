@@ -611,8 +611,8 @@ public:
     bool takes_over(AiPlayer& a, const City& c);
     /// What the ship of a takeover loads.
     [[nodiscard]] BuildBill takeover_goods() const;
-    /// Open1602: whether a computer of a fixed team lost its last city and has not the gold, or the
-    /// goods and the gold, to found another: it gives its ships up (logistics).
+    /// Open1602: whether a computer of a fixed team lost its last city and has not the goods aboard,
+    /// or not the gold, to found another: it gives its ships up (logistics).
     [[nodiscard]] bool beaten(const AiPlayer& p);
     void give_up(AiPlayer& p);  ///< scuttles its ships
     /// The ship of a takeover (takes_over) has stopped: it loads at home or builds the Kontor.
@@ -620,6 +620,8 @@ public:
     /// Open1602 (feedback 22): sends `a`'s free ship nearest to `soldiers`, stranded on `island`, to
     /// fetch them (kMissionFetch), unless one is on its way.
     void fetch_stranded(AiPlayer& a, std::uint16_t island, const std::vector<std::uint32_t>& soldiers);
+    /// Has ships fetch the garrisons of quiet colonies, but for kColonyGuard, to the attack port.
+    void fetch_garrisons(AiPlayer& p);
     /// The fetch at the water off them: orders them aboard, then frees the ship.
     void fetch_aboard(AiPlayer& p, Ship& s, ShipNote& n);
     /// Open1602 (F4): whether units released from `p`'s castle `e` on `island` can walk from the

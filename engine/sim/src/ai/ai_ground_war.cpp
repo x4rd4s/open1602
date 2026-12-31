@@ -676,9 +676,31 @@ void Engine::fetch_stranded(AiPlayer& a, std::uint16_t island, const std::vector
     if (!water) {
         return;
     }
-    log(a, "ship %u fetches %zu soldiers from island %u: nothing hostile there they can walk to", best->id,
-        soldiers.size(), island);
+    log(a, "ship %u fetches soldiers from island %u, %zu there: nothing hostile they can walk to", best->id, island,
+        soldiers.size());
     ship_send(a, *best, *water, kMissionFetch, island);
+}
+
+void Engine::fetch_garrisons(AiPlayer& p) {
+    // Open1602 (issue 1268): a third of an army stood in quiet colonies while attacks on an enemy
+    // team wanted for soldiers. As a player does, ships fetch them to the port the attacks start from.
+    const City* port = attack_port(p);
+    if (port == nullptr) {
+        return;
+    }
+    for (const City& c : m_world.cities()) {  // ai-view: eigen: own cities
+        if (c.owner != p.player || c.island == port->island || c.island == p.home_island ||
+            island_threat(p, c.island) != 0) {
+            continue;
+        }
+        std::vector<std::uint32_t> soldiers;
+        for (const Soldier* s : muster(p, c)) {
+            soldiers.push_back(s->id);
+        }
+        if (soldiers.size() >= kColonyGuard + kStormParty) {
+            fetch_stranded(p, c.island, soldiers);
+        }
+    }
 }
 
 void Engine::fetch_aboard(AiPlayer& p, Ship& s, ShipNote& n) {
@@ -701,6 +723,16 @@ void Engine::fetch_aboard(AiPlayer& p, Ship& s, ShipNote& n) {
         } else if ((u.target.empty() || u.target.kind == Target::Kind::Position ||
                     u.target.kind == Target::Kind::Spot)) {
             order.soldiers.push_back(u.id);
+        }
+    }
+    // A colony's garrison (fetch_garrisons) leaves a guard: those nearest to the Kontor.
+    for (const City& c : m_world.cities()) {  // ai-view: eigen: own cities
+        if (c.owner == p.player && c.island == island) {
+            const std::vector<Soldier*> garrison = muster(p, c);
+            for (std::size_t k = 0; k < std::min(kColonyGuard, garrison.size()); ++k) {
+                std::erase(order.soldiers, garrison[k]->id);
+            }
+            break;
         }
     }
     order.soldiers = fitting(full, std::move(order.soldiers), free_berths(full));

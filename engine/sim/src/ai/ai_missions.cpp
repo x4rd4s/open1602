@@ -235,10 +235,16 @@ void Engine::troops_home(AiPlayer& p, ShipNote& n) {
     // with too few, an unload that failed) takes them home and unloads them there; before, it was
     // taken for supply runs with the soldiers aboard. Boarding happens only in missions 1 and 5.
     Ship* s = m_world.ship(n.id);
-    const City* home =
-        aggressor(p) && !player(p).scenario.has(scenario_flag::kPassive) ? staging_city(p) : home_city(p);
-    if (s == nullptr || home == nullptr || s->held || s->repairing || ship_moving(*s) || s->id == p.settle.ship ||
+    if (s == nullptr || s->held || s->repairing || ship_moving(*s) || s->id == p.settle.ship ||
         s->id == p.settle.plan_ship || soldiers_aboard(*s) == 0) {
+        return;
+    }
+    // In a war on an enemy team to the port its attacks start from (fetch_garrisons).
+    const PlayerId enemy = p.strategy.war_target;
+    const City* home = enemy != kNoPlayer && team_enemies(m_world, p.player, enemy)       ? attack_port(p)
+                       : aggressor(p) && !player(p).scenario.has(scenario_flag::kPassive) ? staging_city(p)
+                                                                                          : home_city(p);
+    if (home == nullptr) {
         return;
     }
     if (!ship_at_city(*s, *home)) {

@@ -68,6 +68,9 @@ void Engine::note_war_party(AiPlayer& p, const City& t, const Convoy& cv) {
     if (!rivals() || t.owner != st.war_target || cv.needs == SIZE_MAX || cv.needs <= cv.has) {
         return;
     }
+    if (team_enemies(m_world, p.player, t.owner)) {
+        fetch_garrisons(p);
+    }
     std::size_t holds = 0;
     for (const Ship* s : landing_ships(p)) {
         holds += free_berths(*s) + soldiers_aboard(*s);

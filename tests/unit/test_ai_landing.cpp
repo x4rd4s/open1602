@@ -1100,11 +1100,11 @@ TEST_CASE("ai landing: a shelling that leaves a tower the party cannot storm sta
     bool ok = false;
     bool shelled = false;
     bool called_off = false;
-    play("8.0", false, ok, shelled, called_off);
+    play("12.0", false, ok, shelled, called_off);
     CHECK(!ok);
     play("3.0", false, ok, shelled, called_off);
     CHECK(ok);
-    play("8.0", true, ok, shelled, called_off);
+    play("12.0", true, ok, shelled, called_off);
     CHECK(!shelled);
     CHECK(called_off);
     play("3.0", true, ok, shelled, called_off);
@@ -3894,7 +3894,7 @@ TEST_CASE("ai war plan: gold carries an army against an enemy team that its inco
 TEST_CASE("ai: a computer of a team gives its ships up once it can found no city any more") {
     for (const auto& [teams, city, goods, plan, money, gives_up] : {std::tuple{true, false, false, true, 2'000, true},
                                                                     {true, false, false, false, 20'000, true},
-                                                                    {true, false, false, true, 20'000, false},
+                                                                    {true, false, false, true, 20'000, true},
                                                                     {true, false, true, true, 2'000, false},
                                                                     {true, false, true, true, -1, true},
                                                                     {true, true, false, true, -1, false},
@@ -4059,6 +4059,49 @@ TEST_CASE("ai landing: an empty supply ship fetches stranded soldiers when no ot
     CHECK(fetches(false, false) == std::vector<bool>{true});
     CHECK(fetches(true, false) == std::vector<bool>{false});          // its goods go to the city first
     CHECK(fetches(false, true) == (std::vector<bool>{false, true}));  // the free ship before it
+}
+
+TEST_CASE("ai landing: the garrison of a quiet colony goes to a war on an enemy team, but for a guard") {
+    // A third of an army stood in the colonies while the attacks wanted for soldiers.
+    for (const auto& [garrison, enemy, fetched] :
+         {std::tuple{12, false, 8}, std::tuple{11, false, 0}, std::tuple{12, true, 0}}) {
+        Coast a;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kKontor, 0, 14, kComputer, 1);
+        for (std::int32_t k = 0; k < garrison + 1; ++k) {
+            a.add(kComputer, 2 * 24, 2 * (10 + k), 0);
+        }
+        for (std::int32_t k = 0; k < garrison; ++k) {
+            a.add(kComputer, 2 * (60 + 4), 2 * (10 + 8) + k, 1);
+        }
+        if (enemy) {
+            a.add(kHuman, 2 * (60 + 20), 2 * (10 + 20), 1);
+        }
+        sim::Ship ship = sim::make_ship("Ship", 45, 25, kShipFigure, kComputer, 2);
+        ship.cargo.resize(12);
+        a.figures.get(kShipFigure)->ship.cargo_slots = 12;
+        a.world.add_ship(ship);
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        a.world.island(1).discover(kComputer);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        sim::ai::ShipNote n;
+        n.id = a.world.ships().front().id;
+        p.ships.push_back(n);
+        engine.fetch_garrisons(p);
+        CHECK((p.ships.front().mission == sim::ai::kMissionFetch) == (fetched != 0));
+        if (fetched != 0) {
+            p.ships.front().counter = 1;
+            engine.fetch_aboard(p, a.world.ships().front(), p.ships.front());
+        }
+        CHECK(std::ranges::count_if(a.world.soldiers(), [](const sim::Soldier& u) {
+                  return u.island == 1 && u.target.kind == sim::Target::Kind::Ship;
+              }) == fetched);
+    }
 }
 
 TEST_CASE(

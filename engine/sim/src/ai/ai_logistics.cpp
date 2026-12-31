@@ -309,9 +309,9 @@ void Engine::drop_colony_load(AiPlayer& p, const char* why) {
 }
 
 bool Engine::beaten(const AiPlayer& p) {
-    // Without a city it earns nothing any more: it is beaten when it cannot pay a Kontor, or has no
-    // ship with the goods of one nor the gold it founds a colony with. Its last ships kept the war
-    // of two teams going for hours: a computer is defeated only without a ship too.
+    // Without a city it loads and earns nothing any more: it is beaten without a ship that carries
+    // the goods of a Kontor, or the gold for one. Its last ships kept the war of two teams going for
+    // hours: a computer is defeated only without a ship too.
     const assets::BuildingType* kontor = by_id(id::kKontor1);
     if (!rivals() || player(p).team == 0 || p.max_stage == 0 || kontor == nullptr || view(p).own_city_count() != 0) {
         return false;
@@ -322,11 +322,7 @@ bool Engine::beaten(const AiPlayer& p) {
     const bool goods = std::ranges::any_of(own_ships(p), [&](const Ship* s) {
         return s->load(m.wood) >= bill.wood && s->load(m.tools) >= bill.tools && s->load(m.bricks) >= bill.bricks;
     });
-    if (!goods && !p.has_plan) {
-        return true;  // re-initialised without a city, up to an hour after it lost the last one
-    }
-    return std::int64_t{player(p).money} <
-           (goods ? std::int64_t{kontor->build_cost.money} : std::int64_t{colony_money(p)});
+    return !goods || player(p).money < static_cast<std::int64_t>(kontor->build_cost.money);
 }
 
 void Engine::give_up(AiPlayer& p) {
