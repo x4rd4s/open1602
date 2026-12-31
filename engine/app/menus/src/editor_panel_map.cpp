@@ -242,7 +242,8 @@ void EditorPanel::layout_terrain(const EditorModel& model) {
             constexpr std::int32_t kStep = 30;
             f.button(kTerrainSmaller, Rect{m_x, y, kStep, kButtonH}, "-", brush && at > 0);
             f.slider(kTerrainSlider, Rect{m_x + kStep + 6, y, m_w - 2 * (kStep + 6), kButtonH},
-                     static_cast<double>(at) / static_cast<double>(kTerrainBrushes.size() - 1), brush);
+                     static_cast<double>(at) / static_cast<double>(kTerrainBrushes.size() - 1), brush,
+                     1.0 / static_cast<double>(kTerrainBrushes.size() - 1));
             f.button(kTerrainBigger, Rect{m_x + m_w - kStep, y, kStep, kButtonH}, "+",
                      brush && at + 1 < kTerrainBrushes.size());
             y += kButtonH + 2;

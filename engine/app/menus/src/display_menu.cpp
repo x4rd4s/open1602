@@ -201,6 +201,18 @@ double slider_position(const DisplayModel& model, DisplayMenu::Item item) {
     }
 }
 
+/// How far the controller moves it at once: to the next value, a volume by kVolumeStep.
+double slider_step(DisplayMenu::Item item) {
+    switch (item) {
+        case DisplayMenu::Item::EdgeSpeed:
+            return static_cast<double>(kEdgeSpeedStep) / (kEdgeSpeedMax - kEdgeSpeedMin);
+        case DisplayMenu::Item::Autosave:
+            return 1.0 / static_cast<double>(kAutosaveMinutes.size() - 1);
+        default:
+            return kVolumeStep / 100.0;
+    }
+}
+
 }  // namespace
 
 DisplayMenu::Page DisplayMenu::page_of(Item item) {
@@ -588,7 +600,7 @@ void DisplayMenu::layout(const DisplayModel& model, const ui::Font* font) {
                 }
             }
             const double position = slider_position(model, item);
-            f.slider(id, Rect{value.x, value.y, value.w - kPercentW, value.h}, position, used);
+            f.slider(id, Rect{value.x, value.y, value.w - kPercentW, value.h}, position, used, slider_step(item));
             f.label(Rect{value.x + value.w - kPercentW, value.y, kPercentW, value.h}, value_text(shown, item),
                     Align::Right, used ? Tone::Normal : Tone::Dim);
             continue;

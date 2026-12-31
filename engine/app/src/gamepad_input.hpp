@@ -50,8 +50,10 @@ private:
     static void push_motion(SDL_Window* window);
     /// The pointer to the first button of a window that opened, back to where it was in one before.
     void follow_windows(const MapInput& input, SDL_Window* window);
-    /// The same for the window's next tab: a click on it.
-    void turn_tab(bool forward, SDL_Window* window);
+    using Place = std::pair<std::int32_t, std::int32_t>;  ///< in output pixels
+    /// The left button pressed at one place and let go at another, where the pointer stays: a slider's
+    /// knob moves; with both the same a click (the window's next tab).
+    void drag(Place from, Place to, SDL_Window* window);
 
     bool m_ready = false;  ///< SDL's gamepad subsystem runs
     std::vector<SDL_Gamepad*> m_pads;
@@ -61,8 +63,10 @@ private:
     PadPlace m_place = PadPlace::Map;  ///< in the last frame
     PadTrail m_trail;
     std::int32_t m_first_in = 0;    ///< frames until the window that opened has told its buttons; 0: none did
+    std::int32_t m_lost = 0;        ///< frames the pointer was on no button of the window
     bool m_points = false;          ///< the controller moved the pointer last, not a mouse
     bool m_pointed = false;         ///< m_points in the last frame
+    bool m_menu_started = false;    ///< the first menu had its first button, or a mouse was used before
     bool m_drop_step = false;       ///< that press took over from the mouse: it only shows the first button
     std::uint64_t m_warped_ms = 0;  ///< when it did
     std::uint32_t m_revision = 0;   ///< of the player's buttons in m_mapper (MapInput::pad_revision)

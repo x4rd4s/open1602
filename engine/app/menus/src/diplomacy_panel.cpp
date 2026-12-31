@@ -103,8 +103,56 @@ public:
         return false;
     }
 
+    [[nodiscard]] std::uint32_t pad_page() const override { return m_strip_shown ? 3 : m_tribute ? 2 : 1; }
+    [[nodiscard]] bool pad_target(std::int32_t id) const override {
+        const auto row_of = [&](std::int32_t base) {
+            return id >= base && id < base + static_cast<std::int32_t>(m_shown);
+        };
+        if (!m_strip_shown && !m_tribute) {
+            return row_of(kName) || row_of(kTrade) || row_of(kPeace) || row_of(kHand);
+        }
+        return id == kTributeName || id == kTributeTrade || id == kTributePeace || id == kPay || id == kLess ||
+               id == kMore || (id == kAlliance && m_alliance_shown) || (m_strip_shown && row_of(kStripFrame));
+    }
+    [[nodiscard]] std::int32_t pad_start() const override {
+        return m_strip_shown || m_tribute ? kTributeTrade : kTrade;
+    }
+    /// The tribute.
+    void pad_turn(bool more, const Selection& /*selection*/, const PanelContext& /*c*/,
+                  std::vector<sim::Command>& /*out*/) override {
+        if (m_strip_shown || m_tribute) {
+            step_tribute(more);
+        }
+    }
+    /// The next or previous partner: in the treaties of all, the pointer goes to the same treaty of theirs.
+    std::optional<std::int32_t> pad_turn_group(bool forward, const Selection& /*selection*/, const PanelContext& c,
+                                               std::vector<sim::Command>& /*out*/) override {
+        const std::vector<sim::PlayerId> partners = partners_of(c);
+        const auto n = static_cast<std::int32_t>(m_strip_shown ? partners.size() : std::min(partners.size(), m_rows));
+        if (n == 0) {
+            return std::nullopt;
+        }
+        const auto next = [&](std::int32_t at) { return (at + (forward ? 1 : n - 1)) % n; };
+        const std::int32_t on = panel().hovered().value_or(0);
+        if (!m_strip_shown && !m_tribute) {
+            for (const std::int32_t base : {kName, kTrade, kPeace, kHand}) {
+                if (on >= base && on < base + n) {
+                    return base + next(on - base);
+                }
+            }
+            return kTrade;
+        }
+        const auto at = static_cast<std::int32_t>(std::ranges::find(partners, m_partner) - partners.begin());
+        const std::int32_t to = at < n ? next(at) : 0;
+        m_partner = partners[static_cast<std::size_t>(to)];
+        m_amount = 0;
+        return m_strip_shown && on >= kStripFrame && on < kStripFrame + n ? std::optional(kStripFrame + to)
+                                                                          : std::nullopt;
+    }
+
     void refresh(const Selection& selection, const PanelContext& c) override {
         const std::vector<sim::PlayerId> partners = partners_of(c);
+        m_shown = partners.size();
         m_strip_shown = diplomacy::uses_strip(partners.size(), m_rows);
         if (m_strip_shown) {
             refresh_strip(selection, partners, c);
@@ -452,7 +500,7 @@ private:
     }
 
     /// The alliance's treaty, or nothing at war (allies are at peace).
-    void refresh_alliance(ui::Panel& page, const PanelContext& c) const {
+    void refresh_alliance(ui::Panel& page, const PanelContext& c) {
         const sim::Diplomacy& d = c.world().diplomacy();
         const bool peace =
             c.local < d.size() && m_partner < d.size() && d.relation(c.local, m_partner).peace == sim::Treaty::Signed;
@@ -464,6 +512,7 @@ private:
         page.set_position(kTributePeace, places.peace[0], places.peace[1]);
         page.set_position(kTributeHand, places.hand[0], places.hand[1]);
         page.set_visible(kAlliance, shown);
+        m_alliance_shown = shown;
         if (shown) {
             page.set_graphic(kAlliance, *icon, alliance_icon(now, "_press").value_or(*icon) - *icon);
         }
@@ -612,6 +661,10 @@ private:
                           m_amount == 0 || local == nullptr || local->money < static_cast<std::int64_t>(m_amount));
     }
 
+    void step_tribute(bool more) {
+        m_amount = more ? std::min(kMaxTribute, m_amount + kTributeStep) : m_amount - std::min(m_amount, kTributeStep);
+    }
+
     void clicked_tribute(const ui::PanelEvent& e, const PanelContext& c, std::vector<sim::Command>& out) {
         if (e.kind == ui::PanelEvent::Kind::Slid && e.id == kSlider) {
             const auto v = static_cast<std::uint32_t>(std::max(0, panel().slider(kSlider, 0, kMaxTribute)));
@@ -637,10 +690,10 @@ private:
                 }
                 break;
             case kLess:
-                m_amount -= std::min(m_amount, kTributeStep);
+                step_tribute(false);
                 break;
             case kMore:
-                m_amount = std::min(kMaxTribute, m_amount + kTributeStep);
+                step_tribute(true);
                 break;
             case kPay: {
                 const sim::Player* local = c.world().player(c.local);
@@ -667,6 +720,8 @@ private:
     std::array<Places, 2> m_strip_places = treaty_places(m_strip.layout());
     bool m_strip_shown = false;  ///< more partners than VERTRAG has rows
     std::uint32_t m_serial = 0;  ///< the selection last seen (a new one may name a partner)
+    bool m_alliance_shown = false;
+    std::size_t m_shown = 0;  ///< partners as last refreshed
     std::size_t m_rows = diplomacy::kOriginalRows;
     std::int32_t m_shield = 548;
     std::int32_t m_trade = 563;

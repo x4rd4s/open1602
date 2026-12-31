@@ -8,6 +8,13 @@ namespace o1602::ui {
 
 namespace {
 
+/// The knob of a slider and its middle a step on, either way.
+struct Step {
+    Rect knob;
+    std::pair<std::int32_t, std::int32_t> less;
+    std::pair<std::int32_t, std::int32_t> more;
+};
+
 /// The interface runs on one thread; the list lives from one mouse move to the next.
 struct Targets {
     std::int32_t screen_x = 0;
@@ -16,6 +23,7 @@ struct Targets {
     std::vector<PointerTab> tabs;
     std::vector<Rect> blocks;
     std::vector<Rect> drags;
+    std::vector<Step> steps;
     std::optional<Rect> typed;  ///< not of the mouse: drawn
     Rect covered;
     Rect typing;
@@ -47,6 +55,7 @@ void begin_pointer_targets(std::int32_t screen_x, std::int32_t screen_y) noexcep
     t.tabs.clear();
     t.blocks.clear();
     t.drags.clear();
+    t.steps.clear();
     t.covered = Rect{};
 }
 
@@ -142,6 +151,29 @@ std::pair<std::int32_t, std::int32_t> snap_to_pointer_target(std::int32_t x, std
         }
     }
     return best;
+}
+
+void add_pointer_step(std::int32_t x, std::int32_t y, const Rect& rect, std::pair<std::int32_t, std::int32_t> less,
+                      std::pair<std::int32_t, std::int32_t> more) {
+    add_pointer_target(x, y, rect);
+    Targets& t = targets();
+    if (t.steps.size() < kMostTargets) {
+        const auto on_screen = [&](std::pair<std::int32_t, std::int32_t> p) {
+            return std::pair{p.first + t.screen_x - x, p.second + t.screen_y - y};
+        };
+        t.steps.push_back(Step{to_screen(t, x, y, rect), on_screen(less), on_screen(more)});
+    }
+}
+
+std::optional<std::pair<std::int32_t, std::int32_t>> pointer_step_at(std::int32_t x, std::int32_t y,
+                                                                     bool more) noexcept {
+    const Targets& t = targets();
+    const auto at = pointer_target_at(x, y, t.rects);
+    const auto step = at ? std::ranges::find(t.steps, *at, &Step::knob) : t.steps.end();
+    if (step == t.steps.end()) {
+        return std::nullopt;
+    }
+    return more ? step->more : step->less;
 }
 
 void add_pointer_tab(std::int32_t x, std::int32_t y, const Rect& rect, bool selected) {

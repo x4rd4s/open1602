@@ -1181,7 +1181,7 @@ TEST_CASE("endless setup: the islands' presets and settings, and their lines in 
     app::choose(s, SetupItem::LandShare, 7);
     CHECK(s.world.landscape.land == 45);
     app::choose(s, SetupItem::Forest, 2);
-    app::choose(s, SetupItem::OreMountains, 2);
+    app::choose(s, SetupItem::OreMountains, 5);  // in steps of 10 %
     app::choose(s, SetupItem::Lakes, app::setup_choices(SetupItem::Lakes) - 1);
     app::choose(s, SetupItem::Veins, 0);
     app::choose(s, SetupItem::SizeSpread, 2);

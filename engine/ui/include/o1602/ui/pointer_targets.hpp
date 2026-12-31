@@ -60,6 +60,14 @@ void add_pointer_tab(std::int32_t x, std::int32_t y, const Rect& rect, bool sele
 /// tabs the one shown.
 [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> first_pointer_target() noexcept;
 
+/// The target `rect` is the knob of a slider that sees the mouse at (x, y): the controller's left and
+/// right drag it to `less` and `more` (its middle one step on; where it is at either end).
+void add_pointer_step(std::int32_t x, std::int32_t y, const Rect& rect, std::pair<std::int32_t, std::int32_t> less,
+                      std::pair<std::int32_t, std::int32_t> more);
+/// Where on the screen the knob at (x, y) goes a step on; nothing if none is there.
+[[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> pointer_step_at(std::int32_t x, std::int32_t y,
+                                                                                   bool more) noexcept;
+
 /// The text field typed in is `rect` of a window that sees the mouse at (x, y), as add_pointer_target().
 void set_typing_area(std::int32_t x, std::int32_t y, const Rect& rect) noexcept;
 /// Where on the screen the text field typed in was at the last mouse move that saw one: the

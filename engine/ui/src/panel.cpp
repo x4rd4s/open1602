@@ -275,12 +275,13 @@ void Panel::slide(std::size_t index, std::int32_t gx, std::int32_t gy) {
                   std::clamp(gy - g.pos[1] - g.slider_offset[1], 0, std::max<std::int32_t>(0, g.slider_size[1]));
 }
 
-void Panel::add_targets(std::int32_t x, std::int32_t y) const {
+void Panel::add_targets(std::int32_t x, std::int32_t y, const std::function<bool(std::int32_t)>& steps_to) const {
     for (std::size_t i = 0; i < m_layout.gadgets.size(); ++i) {
         const assets::Gadget& g = m_layout.gadgets[i];
         const State& s = m_state[i];
         // Hidden ones answer the mouse as well: a list's rows show their frame only when selected.
-        if (g.kind != GadgetKind::Unused && g.id != kPopupBackdrop && !g.no_select && !s.no_select && !s.hover_only) {
+        if (g.kind != GadgetKind::Unused && g.id != kPopupBackdrop && !g.no_select && !s.no_select && !s.hover_only &&
+            (!steps_to || steps_to(g.id))) {
             const double scale = m_scale > 0.0 ? m_scale : 1.0;
             const std::int32_t left = to_pixels(g.pos[0], scale);
             const std::int32_t top = to_pixels(g.pos[1], scale);
@@ -298,9 +299,10 @@ void Panel::add_targets(std::int32_t x, std::int32_t y) const {
     }
 }
 
-std::vector<PanelEvent> Panel::mouse(std::int32_t x, std::int32_t y, bool down) {
+std::vector<PanelEvent> Panel::mouse(std::int32_t x, std::int32_t y, bool down,
+                                     const std::function<bool(std::int32_t)>& steps_to) {
     std::vector<PanelEvent> events;
-    add_targets(x, y);
+    add_targets(x, y, steps_to);
     // The design unit drawn at the pixel, the inverse of to_pixels().
     const auto unit = [this](std::int32_t v) {
         return m_scale > 0.0 ? static_cast<std::int32_t>(std::ceil((v + 1) / m_scale - 0.5)) - 1 : v;

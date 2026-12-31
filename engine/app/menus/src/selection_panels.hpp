@@ -88,7 +88,8 @@ struct PanelContext {
     const render::CombatEffects* wrecks = nullptr;
     /// The key that plants a farm's fields as the key overview names it; empty for none.
     std::function<std::string()> plant_key{};
-    /// The controller trades (Hud::open_exchange): a click on a good loads it, one on a hold unloads it.
+    /// The controller works in the window (Hud::pad_in_panel): in an exchange of goods a click on a good loads it, one
+    /// on a hold unloads it.
     bool quick = false;
     [[nodiscard]] const sim::World& world() const noexcept { return simulation.world(); }
     /// A ship of the world or, gone from it, the ship whose wreck is still on the water.
@@ -143,14 +144,27 @@ public:
                                const std::optional<CityKey>& /*city*/) {
         return false;
     }
-    /// Whether that page is shown.
-    [[nodiscard]] virtual bool exchanging() const { return false; }
-    /// There: the next larger or smaller amount per click.
-    virtual void step_amount(bool /*more*/) {}
-    /// There: the next or previous group of goods, round at the ends.
-    virtual void step_group(bool /*forward*/) {}
+    /// The page the controller works in as in a window, stepping from gadget to gadget (Hud::pad_in_panel):
+    /// each such page has a number of its own; 0: none, the pointer moves freely.
+    [[nodiscard]] virtual std::uint32_t pad_page() const { return 0; }
+    /// There: whether the controller stops at gadget `id`; what its shoulder buttons do needs no stop.
+    [[nodiscard]] virtual bool pad_target(std::int32_t /*id*/) const { return true; }
     /// There: the gadget the controller starts on.
-    [[nodiscard]] virtual std::int32_t exchange_start() const { return 0; }
+    [[nodiscard]] virtual std::int32_t pad_start() const { return 0; }
+    /// Back there from another page or window: the gadget the controller goes to; nothing: where it was.
+    [[nodiscard]] virtual std::optional<std::int32_t> pad_return() const { return std::nullopt; }
+    /// There: B goes back a page; false if it leaves the window.
+    virtual bool pad_back() { return back(); }
+    /// There: a trigger, less or `more` of what the page sets (the amount per click, a limit).
+    virtual void pad_turn(bool /*more*/, const Selection& /*selection*/, const PanelContext& /*context*/,
+                          std::vector<sim::Command>& /*out*/) {}
+    /// There: a shoulder button, the next or previous of what the page goes through (goods, partners).
+    /// Returns the gadget the pointer goes to, nothing if it stays.
+    virtual std::optional<std::int32_t> pad_turn_group(bool /*forward*/, const Selection& /*selection*/,
+                                                       const PanelContext& /*context*/,
+                                                       std::vector<sim::Command>& /*out*/) {
+        return std::nullopt;
+    }
     /// Whether the window shows a city's stock, whose goods open their page in the window "Warenbilanz".
     [[nodiscard]] virtual bool shows_stock() const { return false; }
     /// The window was opened anew (lists start at their first page).

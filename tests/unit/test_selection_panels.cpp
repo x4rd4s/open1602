@@ -1164,15 +1164,49 @@ TEST_CASE("selection panels: the own Kontor shows the city, edits its trade list
     CHECK(stop->mode == sim::TradeSetting::Mode::None);
     out.clear();
 
+    // The controller steps between the places of the list; LB and RB set the price of the ware chosen, by
+    // a twentieth of its range, the triggers its limit by 5 t.
+    CHECK(p->pad_page() != 0);
+    CHECK(p->pad_target(p->pad_start()));
+    CHECK(!p->pad_target(34002));  // the name
+    CHECK(!p->pad_target(34005));  // the limit's slider
+    (void)p->pad_turn_group(true, kontor, c, out);
+    REQUIRE(t.world.city(0, 3) != nullptr);
+    t.world.city(0, 3)->capacity = 30 * 32;
+    t.world.city(0, 3)->trade[kSold].keep = 0;
+    p->pad_turn(true, kontor, c, out);
+    p->pad_turn(false, kontor, c, out);  // none already
+    REQUIRE(out.size() == 2);
+    const auto* dearer = std::get_if<sim::TradeSetting>(&out[0]);
+    REQUIRE(dearer != nullptr);
+    CHECK(dearer->ware == kSold);
+    REQUIRE(dearer->price.has_value());
+    CHECK(*dearer->price > sim::base_price(kSold) / 2);
+    CHECK(*dearer->price <= sim::base_price(kSold));
+    const auto* keep = std::get_if<sim::TradeSetting>(&out[1]);
+    REQUIRE(keep != nullptr);
+    CHECK(keep->amount == std::optional<std::uint32_t>(5 * 32));
+    out.clear();
+
     // An empty place opens the ware picker; a ware goes into the list, the picker closes.
     p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 34072}, kontor, c, out);
     const ui::Panel* kontor_page = &p->panel();
+    p->refresh(kontor, c);
+    const std::uint32_t picker = p->pad_page();
+    CHECK(p->pad_start() == 44079 + sim::ware::kFirstTrade);
+    CHECK(p->pad_target(44079 + kAdded));
+    CHECK(p->pad_target(44104));  // no ware
+    CHECK(!p->pad_target(44002));
+    CHECK(p->pad_back());  // B: to the list, and back in
+    CHECK(p->pad_page() != picker);
+    p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 34072}, kontor, c, out);
     p->refresh(kontor, c);
     p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 44079 + kAdded}, kontor, c, out);
     REQUIRE(out.size() == 1);
     const auto* added = std::get_if<sim::TradeSetting>(&out[0]);
     REQUIRE(added != nullptr);
     CHECK(added->ware == kAdded);
+    CHECK(p->pad_return() == 34071);  // the new ware comes before the other
     CHECK(added->mode == sim::TradeSetting::Mode::Sell);
     CHECK(&p->panel() != kontor_page);
     out.clear();
@@ -1187,6 +1221,10 @@ TEST_CASE("selection panels: the own Kontor shows the city, edits its trade list
     CHECK(request->ware == kSold);
     CHECK(request->island == 0);
     CHECK(out.empty());
+    CHECK(!p->pad_target(44104));  // the picker's
+    CHECK(p->pad_back());
+    CHECK(p->pad_page() == 0);  // the city
+    CHECK(!p->pad_back());
 }
 
 TEST_CASE("selection panels: the trade cart button asks where a cart goes, then jumps to it; its window") {
@@ -1313,18 +1351,25 @@ TEST_CASE("selection panels: the trade cart button asks where a cart goes, then 
 
     // The controller's way there: a press on a good loads it at once, the amount and the group of
     // goods have buttons of their own. Only with the Kontor the cart is at.
-    CHECK(w->exchanging());
+    CHECK(w->pad_page() != 0);
     CHECK(w->back());
-    CHECK(!w->exchanging());
+    CHECK(w->pad_page() == 0);
     CHECK(!w->open_exchange(selected, c, SelectionPanel::CityKey{0, 5}));
     CHECK(w->open_exchange(selected, c, SelectionPanel::CityKey{0, 3}));
     w->refresh(selected, c);
-    CHECK(w->exchanging());
+    CHECK(w->pad_page() != 0);
     PanelContext quick = c;
     quick.quick = true;
-    w->step_amount(true);
-    w->step_amount(true);  // 50 t is the most
+    w->pad_turn(true, selected, c, out);
+    w->pad_turn(true, selected, c, out);  // 50 t is the most
     CHECK(w->panel().selected(45006));
+    // It stops at the goods and the holds, not at what these buttons do, nor at the names.
+    for (const std::int32_t gadget : {45031, 45034, 45071, 45078}) {
+        CHECK(w->pad_target(gadget));
+    }
+    for (const std::int32_t gadget : {45001, 45003, 45007, 45122, 45124, 45141}) {
+        CHECK(!w->pad_target(gadget));
+    }
     out.clear();
     w->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 45032}, selected, c, out);
     CHECK(out.empty());  // the mouse only chooses it
@@ -1335,9 +1380,9 @@ TEST_CASE("selection panels: the trade cart button asks where a cart goes, then 
     CHECK(load->to_ship);
     CHECK(load->ware == 23);
     CHECK(load->amount == 50 * 32);
-    w->step_group(false);  // round: from the first to the last
+    (void)w->pad_turn_group(false, selected, c, out);  // round: from the first to the last
     CHECK(w->panel().selected(45144));
-    w->step_group(true);
+    (void)w->pad_turn_group(true, selected, c, out);
     CHECK(w->panel().selected(45141));
     out.clear();
     w->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 45071}, selected, quick, out);
@@ -1733,10 +1778,26 @@ TEST_CASE("selection panels: the diplomacy window offers and accepts treaties an
     shown = texts(*p);
     CHECK(std::find(shown.begin(), shown.end(), "0") != shown.end());  // the amount starts again
 
+    // The controller: the tribute with the triggers, LB and RB to the other partner and round.
+    CHECK(p->pad_target(64005));
+    CHECK(!p->pad_target(64024));  // the slider
+    p->pad_turn(true, window, c, out);
+    p->refresh(window, c);
+    shown = texts(*p);
+    CHECK(std::find(shown.begin(), shown.end(), "100") != shown.end());
+    CHECK(!p->pad_turn_group(true, window, c, out));
+    p->refresh(window, c);
+    shown = texts(*p);
+    CHECK(std::find(shown.begin(), shown.end(), "Friend") != shown.end());
+    CHECK(std::find(shown.begin(), shown.end(), "100") == shown.end());
+
     // Escape goes back to the treaties, and no further.
     CHECK(p->back());
     CHECK(&p->panel() == treaties);
     CHECK(!p->back());
+    CHECK(p->pad_target(56052));
+    CHECK(!p->pad_target(56053));                             // no third partner
+    CHECK(p->pad_turn_group(true, window, c, out) == 56041);  // on none: the first treaty
 }
 
 TEST_CASE("selection panels: the alliance is a treaty of its own beside the other two on the tribute page") {

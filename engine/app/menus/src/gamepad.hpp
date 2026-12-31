@@ -192,6 +192,8 @@ public:
     /// the next frame.
     [[nodiscard]] PadMotion frame(std::uint32_t delta_ms, std::int32_t screen_height,
                                   PadPlace place = PadPlace::Map) noexcept;
+    /// Whether a button holds a mouse button now.
+    [[nodiscard]] bool clicking() const noexcept;
     /// The controller is gone: everything it held is let go.
     [[nodiscard]] std::vector<PadOutput> release_all();
     /// LB let go within this time, with no other button meanwhile, is a tap: its own action.
@@ -229,7 +231,7 @@ private:
     bool m_stick_used = true;
     std::optional<PadDirection> m_stick_direction;
     std::uint32_t m_stick_wait_ms = 0;
-    std::optional<PadButton> m_tile_button;  ///< the D-pad's button that steps over the map
+    std::optional<PadButton> m_tile_button;  ///< the D-pad's button that steps, over the map or in a window
     std::uint32_t m_tile_wait_ms = 0;        ///< until its next step
     bool m_tile_due = false;                 ///< its first step, also when it is let go before the frame
     PadDirection m_tile_direction = PadDirection::Up;
@@ -245,6 +247,10 @@ private:
 [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> pad_navigate(std::int32_t x, std::int32_t y,
                                                                                 PadDirection direction,
                                                                                 const std::vector<ui::Rect>& targets);
+
+/// The middle of the target nearest to (x, y), for a pointer whose own is gone. Nothing without targets.
+[[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> pad_nearest(std::int32_t x, std::int32_t y,
+                                                                               const std::vector<ui::Rect>& targets);
 
 /// Where the pointer stood in the menus and windows the controller went through, each named by a
 /// number (Hud::window_id): back in one, the pointer goes back to its button there.

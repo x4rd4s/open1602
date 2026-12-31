@@ -316,8 +316,9 @@ void Form::row(Id id, Rect r, bool selected) {
     m_widgets.push_back(std::move(w));
 }
 
-void Form::slider(Id id, Rect r, double position, bool enabled) {
+void Form::slider(Id id, Rect r, double position, bool enabled, double step) {
     Widget w = make(Widget::Kind::Slider, id, r);
+    w.step = step;
     w.position = std::isfinite(position) ? std::clamp(position, 0.0, 1.0) : 0.0;
     w.enabled = enabled;
     m_widgets.push_back(std::move(w));
@@ -391,11 +392,17 @@ void Form::add_targets(std::int32_t x, std::int32_t y) const {
             }
         }
         if (w.id >= 0 && w.enabled) {
-            Rect part = w.rect;
             if (w.kind == Widget::Kind::Slider) {
-                part = knob(w, w.position);  // pressed there it does not jump
+                // The knob: pressed there it does not jump.
+                const auto middle = [&](double position) {
+                    const Rect k = on_screen(knob(w, std::clamp(position, 0.0, 1.0)));
+                    return std::pair{k.x + k.w / 2, k.y + k.h / 2};
+                };
+                add_pointer_step(x, y, on_screen(knob(w, w.position)), middle(w.position - w.step),
+                                 middle(w.position + w.step));
+                continue;
             }
-            const Rect r = on_screen(part);
+            const Rect r = on_screen(w.rect);
             if (w.kind == Widget::Kind::Field && m_focus == w.id) {
                 set_typing_area(x, y, r);
             }

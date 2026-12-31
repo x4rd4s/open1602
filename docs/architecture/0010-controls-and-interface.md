@@ -307,8 +307,9 @@ their own (`app::GamepadMapper` in `gamepad.hpp`, SDL's side in `gamepad_input.h
 | B | cancel, back (as Escape, but with nothing to undo it opens no menu: Start does); from the settings in the side panel to the player status |
 | Y / LB+Y | the quick build menu (see below) / the build menu |
 | RB / LB tapped alone or LB+RB | rotate view right / left; while building: rotate building / the other way |
-| RB / LB tapped in a window with tabs | the next / previous tab |
-| LT / RT in the window "Warenbilanz" / while exchanging goods | the previous / next island / less or more per press |
+| RB / LB tapped in a window with tabs / on the score sheets | the next / previous tab / player's sheet |
+| LT / RT in the window "Warenbilanz" | the previous / next island |
+| RB / LB, LT / RT in a page of the side panel | see "Pages of the side panel" below |
 | LT / RT | zoom out / in evenly while held; let go at once, by the step of a zoom key |
 | D-pad up / down / left / right | goods balance / military mode / ship list / city list; while building the pointer to the next tile up right / down left / up left / down right, again and again while held |
 | LB+D-pad; the D-pad alone in a menu or a window that takes the input | the pointer to the next button that way |
@@ -325,13 +326,27 @@ go within a quarter of a second it opens the build menu, held longer the quick b
 
 In windows, menus and the pop-up of a category the left stick, once back in its middle, steps from
 button to button as the D-pad does (`PadMotion::step`), again and again while tilted. With A held it
-moves the pointer freely, so that a slider's knob can be dragged; its step target is the knob. A
-window without buttons leaves the stick the pointer.
+moves the pointer freely, so that a slider's knob can be dragged; its step target is the knob, which
+left and right move to its next value (`ui::pointer_step_at`). A window without buttons leaves the
+stick the pointer.
+
+**Pages of the side panel.** Some of its pages take the controller as a window does
+(`SelectionPanel::pad_page`, `Hud::pad_in_panel`): the stick and the D-pad step between their goods,
+treaties and buttons, B goes a page back, and a mouse or a finger ends it. What the shoulder buttons
+and triggers do there is no stop on the way (`SelectionPanel::pad_target`):
+
+| Page | Stops | LB / RB | LT / RT |
+|---|---|---|---|
+| exchange and trade of a ship at a Kontor | goods and holds | group of goods | amount per press |
+| goods to buy or sell of the own Kontor | the places of the list, the price's arrows, "stop" | price, by a twentieth of its range | limit, by 5 t (in a large stock a twentieth of it) |
+| stock, and every choice of a good (Kontor, trade route) | the goods | page of goods | - |
+| diplomacy | names, treaties, tribute | previous / next partner | tribute |
 
 While the controller steps, the button it is on has a yellow frame and the pointer is hidden; a move
 of the mouse brings the pointer back. A window opens on its button at the top left (the tab shown,
 where that is a tab), a question on "Nein", the pop-up of a category on the building picked there last; back in a window
-left before, the pointer goes back to its button there (`app::PadTrail`, `Hud::window_id`).
+left before, the pointer goes back to its button there (`app::PadTrail`, `Hud::window_id`). With a
+controller connected, the first menu opens on its first button at once, unless a mouse was clicked before.
 
 On the map the controller shows what A would select: yellow corners around a unit, a building's tiles
 tinted. A stick is less exact than a mouse, so a unit close by counts too where there is nothing else to

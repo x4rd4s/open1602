@@ -608,6 +608,74 @@ TEST_CASE("gamepad: a slider's knob is what the D-pad and the stick go to") {
     CHECK((ui::pointer_targets()[0] == ui::Rect{100, 0, 14, 10}));
 }
 
+TEST_CASE("gamepad: left and right move a slider to its next value, and not past its end") {
+    ui::Form form;
+    form.slider(1, ui::Rect{10, 20, 114, 10}, 0.9, true, 0.1);
+    form.button(2, ui::Rect{10, 40, 114, 10}, "");
+    // The form's region lies at (300, 200) on the screen.
+    ui::begin_pointer_targets(301, 201);
+    (void)form.mouse(1, 1, false);
+    CHECK((ui::pointer_step_at(407, 225, true) == std::pair{417, 225}));
+    CHECK((ui::pointer_step_at(407, 225, false) == std::pair{397, 225}));
+    CHECK(!ui::pointer_step_at(320, 245, true));  // a button
+    // Dragged there, it is let go a step on.
+    (void)form.mouse(107, 25, true);
+    CHECK(form.mouse(117, 25, false) == 1);
+    CHECK(form.slid_to() == 1.0);
+    form.clear();
+    form.slider(1, ui::Rect{10, 20, 114, 10}, 1.0, true, 0.1);
+    ui::begin_pointer_targets(301, 201);
+    (void)form.mouse(1, 1, false);
+    CHECK((ui::pointer_step_at(417, 225, true) == std::pair{417, 225}));
+}
+
+TEST_CASE("gamepad: down a menu's buttons, not into the list beside them") {
+    // The start of a single game: continue, below it a gap and the main menu, on the right the list.
+    const std::vector<ui::Rect> menu{
+        {120, 422, 329, 57}, {120, 478, 329, 71}, {120, 565, 329, 71}, {508, 517, 430, 25}, {508, 542, 430, 25}};
+    CHECK((app::pad_navigate(284, 513, PadDirection::Down, menu) == std::pair{284, 600}));
+    CHECK((app::pad_navigate(284, 600, PadDirection::Up, menu) == std::pair{284, 513}));
+}
+
+TEST_CASE("gamepad: in a window the D-pad held steps on") {
+    app::GamepadMapper pad;
+    // The press itself steps by its event, the frames after a while.
+    CHECK(pad.button(PadButton::DpadRight, true, KeyContext::General, 0, app::PadPlace::Window).size() == 1);
+    CHECK(!pad.frame(100, 720, app::PadPlace::Window).step);
+    CHECK(pad.frame(app::kStickRepeatFirstMs, 720, app::PadPlace::Window).step == PadDirection::Right);
+    CHECK(!pad.frame(16, 720, app::PadPlace::Window).step);
+    CHECK(pad.frame(app::kStickRepeatMs, 720, app::PadPlace::Window).step == PadDirection::Right);
+    (void)pad.button(PadButton::DpadRight, false, KeyContext::General, 0, app::PadPlace::Window);
+    CHECK(!pad.frame(1000, 720, app::PadPlace::Window).step);
+}
+
+TEST_CASE("gamepad: a pointer whose button is gone goes to the nearest") {
+    const std::vector<ui::Rect> buttons{{0, 0, 40, 20}, {100, 0, 40, 20}, {0, 100, 40, 20}};
+    CHECK((app::pad_nearest(90, 30, buttons) == std::pair{120, 10}));
+    CHECK((app::pad_nearest(10, 90, buttons) == std::pair{20, 110}));
+    CHECK(!app::pad_nearest(10, 90, {}));
+}
+
+TEST_CASE("gamepad: a panel's page names the gadgets the controller stops at") {
+    assets::GadgetLayout layout;
+    for (std::int32_t k = 0; k < 2; ++k) {
+        assets::Gadget g;
+        g.id = 10 + k;
+        g.kind = assets::GadgetKind::Graphic;
+        g.pos = {50 * k, 0};
+        g.size = {40, 20};
+        layout.gadgets.push_back(g);
+    }
+    ui::Panel panel(layout, 1.0);
+    ui::begin_pointer_targets(0, 100);
+    (void)panel.mouse(0, 100, false, [](std::int32_t id) { return id == 11; });
+    REQUIRE(ui::pointer_targets().size() == 1);
+    CHECK((ui::pointer_targets()[0] == ui::Rect{50, 0, 40, 20}));
+    // The mouse still takes both.
+    (void)panel.mouse(10, 10, true, [](std::int32_t id) { return id == 11; });
+    CHECK(!panel.mouse(10, 10, false).empty());
+}
+
 TEST_CASE("gamepad: LB tapped is \"lb\" in pad.cfg") {
     using app::PadBinding;
     using app::PadDoes;

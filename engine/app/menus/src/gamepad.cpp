@@ -356,7 +356,10 @@ std::optional<std::pair<std::int32_t, std::int32_t>> pad_navigate(std::int32_t x
         }
         const Span beside = across(from);
         const Span side = across(r);
-        const std::int64_t aside = std::max<std::int64_t>({0, side.from - beside.to, beside.from - side.to});
+        std::int64_t aside = std::max<std::int64_t>({0, side.from - beside.to, beside.from - side.to});
+        if (vertical && aside > 0) {
+            aside += (here.to - here.from) / 2;  // the button right below rather than a row beside it
+        }
         const std::int64_t ahead = std::max<std::int64_t>(0, gap);
         const auto cx = r.x + r.w / 2;
         const auto cy = r.y + r.h / 2;
@@ -372,6 +375,18 @@ std::optional<std::pair<std::int32_t, std::int32_t>> pad_navigate(std::int32_t x
         }
     }
     return best;
+}
+
+std::optional<std::pair<std::int32_t, std::int32_t>> pad_nearest(std::int32_t x, std::int32_t y,
+                                                                 const std::vector<ui::Rect>& targets) {
+    const auto away = [&](const ui::Rect& r) {
+        const std::int64_t dx = std::max({r.x - x, 0, x - (r.x + r.w)});
+        const std::int64_t dy = std::max({r.y - y, 0, y - (r.y + r.h)});
+        return dx * dx + dy * dy;
+    };
+    const auto best = std::ranges::min_element(targets, {}, away);
+    return best != targets.end() ? std::optional(std::pair{best->x + best->w / 2, best->y + best->h / 2})
+                                 : std::nullopt;
 }
 
 PadTrail::Change PadTrail::enter(std::uint32_t window, Point pointer) {
@@ -576,6 +591,10 @@ std::vector<PadOutput> GamepadMapper::button(PadButton button, bool down, KeyCon
             PadOutput o{PadOutput::Kind::Navigate};
             o.direction = dpad_direction(button);
             out.push_back(o);
+            m_tile_button = button;  // frame() steps on while it is held
+            m_tile_direction = o.direction;
+            m_tile_wait_ms = kStickRepeatFirstMs;
+            m_tile_due = false;
             held = PadDoes::Navigate;
             break;
         }
@@ -634,6 +653,12 @@ std::optional<PadDirection> GamepadMapper::stick_step(double x, double y, std::u
     return direction;
 }
 
+bool GamepadMapper::clicking() const noexcept {
+    return std::any_of(m_held.begin(), m_held.end(), [](const std::optional<PadDoes>& h) {
+        return h == PadDoes::LeftClick || h == PadDoes::RightClick;
+    });
+}
+
 PadMotion GamepadMapper::frame(std::uint32_t delta_ms, std::int32_t screen_height, PadPlace place) noexcept {
     PadMotion m;
     m.zoom = std::exchange(m_zoom_rest, 0.0);
@@ -651,6 +676,7 @@ PadMotion GamepadMapper::frame(std::uint32_t delta_ms, std::int32_t screen_heigh
                 m_build_held->action == KeyAction::QuickBuild || m_build_held_ms >= kQuickBuildHoldMs;
         }
     }
+    std::optional<PadDirection> again;  // the D-pad held in a window
     if (std::exchange(m_tile_due, false)) {
         m.tile_step = m_tile_direction;
     } else if (m_tile_button) {
@@ -658,13 +684,11 @@ PadMotion GamepadMapper::frame(std::uint32_t delta_ms, std::int32_t screen_heigh
             m_tile_wait_ms -= delta_ms;
         } else {
             m_tile_wait_ms = kStickRepeatMs;
-            m.tile_step = m_tile_direction;
+            (m_held[static_cast<std::size_t>(*m_tile_button)] == PadDoes::Navigate ? again : m.tile_step) =
+                m_tile_direction;
         }
     }
-    const bool clicking = std::any_of(m_held.begin(), m_held.end(), [](const std::optional<PadDoes>& h) {
-        return h == PadDoes::LeftClick || h == PadDoes::RightClick;
-    });
-    const bool stepping = (place == PadPlace::Popup || place == PadPlace::Window) && !clicking;
+    const bool stepping = (place == PadPlace::Popup || place == PadPlace::Window) && !clicking();
     if (m_quick_build || !stepping) {
         m_stick_used = true;
         m_stick_direction.reset();
@@ -682,6 +706,9 @@ PadMotion GamepadMapper::frame(std::uint32_t delta_ms, std::int32_t screen_heigh
     }
     if (stepping) {
         m.step = stick_step(x, y, delta_ms);
+        if (!m.step) {
+            m.step = again;
+        }
         m_rest_x = 0.0;
         m_rest_y = 0.0;
         std::tie(m.scroll_x, m.scroll_y) = pad_dead_zone(m_stick[2], m_stick[3]);

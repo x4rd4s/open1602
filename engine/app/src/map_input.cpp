@@ -818,7 +818,7 @@ bool MapInput::window_takes_input() const noexcept {
 }
 
 PadPlace MapInput::pad_place() const noexcept {
-    return window_takes_input() || (m_hud != nullptr && m_hud->exchange_open()) ? PadPlace::Window
+    return window_takes_input() || (m_hud != nullptr && m_hud->pad_in_panel())  ? PadPlace::Window
            : m_hud != nullptr && m_quick_build_pad && m_hud->quick_build_open() ? PadPlace::Ring
            : m_hud != nullptr && m_hud->quick_build_popup()                     ? PadPlace::Popup
                                                                                 : PadPlace::Map;
@@ -834,9 +834,7 @@ void MapInput::set_pad_points(bool on, bool finger) noexcept {
     m_pad_points = on;
     m_finger_points = on && finger;
     if (m_hud) {
-        if (!on || finger) {
-            m_hud->leave_exchange();  // the mouse and fingers use the page as ever
-        }
+        m_hud->set_pad(on && !finger);
         const PadPlace place = pad_place();
         m_hud->set_pad_steps(on && !finger && (place == PadPlace::Window || place == PadPlace::Popup));
     }
@@ -964,16 +962,22 @@ void MapInput::pad_turn(bool forward) {
     if (m_hud->goods_open()) {
         m_hud->goods_step_island(forward);
     } else if (!m_hud->modal()) {
-        m_hud->step_exchange_amount(forward);
+        m_hud->pad_turn(forward);
     }
 }
 
-bool MapInput::pad_turn_group(bool forward) {
-    if (!m_hud || !m_hud->exchange_open() || window_takes_input()) {
-        return false;
+MapInput::PadTurned MapInput::pad_turn_group(bool forward) {
+    if (!m_hud || m_hud->keyboard_shown() || m_hud->modal()) {
+        return {};
     }
-    m_hud->step_exchange_group(forward);
-    return true;
+    if (m_hud->end_screen_active()) {
+        m_hud->end_screen_step(forward ? 1 : -1);
+        return {true, std::nullopt};
+    }
+    if (!m_hud->pad_in_panel() || window_takes_input()) {
+        return {};
+    }
+    return {true, m_hud->pad_turn_group(forward)};
 }
 
 void MapInput::scroll_with_pad(double x, double y, std::uint32_t delta_ms) {
@@ -2370,7 +2374,7 @@ void MapInput::pad_quick_build(bool down) {
         return;
     }
     if (down) {
-        if (m_hud->exchange_open() || (commanding() && !m_tool.active() && m_hud->open_exchange())) {
+        if (m_hud->pad_in_panel() || (commanding() && !m_tool.active() && m_hud->open_exchange())) {
             return;
         }
         // At the pointer, or in the view's middle when that is over the side panel.
