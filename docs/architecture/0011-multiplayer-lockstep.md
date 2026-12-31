@@ -277,14 +277,17 @@ menu in `engine/app` (`multiplayer_menu.hpp`, `multiplayer.cpp`).
     of open games and a chat; the game talks to it over HTTPS (`OnlineService`) and never through the
     relay. Set by `online = https://...` in `settings.cfg` or `--online`, and only offered together with
     a relay: a listed game is an invite code with a description, joined as any other.
-    - *Beside the game.* Its requests run on two threads of their own, one of which waits for news only
-      while the lobby is on the screen. The simulation knows nothing of it.
+    - *Beside the game.* Its requests run on two threads of their own, one of which waits for news once
+      the player opened the lobby or a game over the internet, outside the lobby only for those of
+      friends. The simulation knows nothing of it.
     - *Not trusted.* Answers are limited in size, count and characters; what cannot be read counts as
       empty. An invite code from the list goes through the same check as a typed one.
     - *The sign-in.* `settings.cfg` holds a token that signing out ends, never the password, and only its
       owner may read the file. A service given by `--online` neither gets nor changes the token.
-    - *Not listed:* games with mods (a stranger's click must not install files), and a game after its
-      host left, as the list belongs to the host's account.
+    - *Friends.* The service tells friends where the player is and which game they host, and
+      passes messages and invitations (an invite code and the build) on. A game with mods is shown to
+      friends only: a stranger's click must not install files.
+    - *Not listed:* a game after its host left, as the list belongs to the host's account.
 
 ## Rationale
 

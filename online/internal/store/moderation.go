@@ -14,7 +14,7 @@ type Report struct {
 	ID              int64
 	Created         time.Time
 	Reporter, About string // names
-	Kind            string // "chat", "game" or "player"
+	Kind            string // "chat", "game" or "message"
 	Reason          string // what the reporter wrote
 	Content         string // what it is about, as the service had it
 	Done            bool

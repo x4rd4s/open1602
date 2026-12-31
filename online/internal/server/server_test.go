@@ -120,7 +120,9 @@ func TestLobbyOverHTTP(t *testing.T) {
 	w.api(401, "GET", "lobby", "", nil)
 	w.api(401, "GET", "lobby", anna+"0", nil)
 	n := w.api(200, "GET", "lobby", anna, nil)
-	next := func() string { return fmt.Sprintf("lobby?rev=%.0f&chat=%.0f", n["rev"], n["chat"]) }
+	next := func() string {
+		return fmt.Sprintf("lobby?rev=%.0f&chat=%.0f&note=%.0f&friends=%s", n["rev"], n["chat"], n["note"], n["friends_rev"])
+	}
 
 	// Longer than the server's read timeout, which must not end the wait.
 	go func() {
@@ -176,6 +178,73 @@ func TestLobbyOverHTTP(t *testing.T) {
 	}
 	w.api(204, "DELETE", "session", anna, nil)
 	w.api(401, "GET", "me", anna, nil)
+}
+
+func TestFriendsOverHTTP(t *testing.T) {
+	w := start(t)
+	anna, bernd, carla := w.player("Anna"), w.player("Bernd"), w.player("Carla")
+	friend := func(status int, token, name, action string) map[string]any {
+		t.Helper()
+		return w.api(status, "POST", "friends", token, map[string]string{"name": name, "action": action})
+	}
+	list := func(token string) []any {
+		t.Helper()
+		return w.api(200, "GET", "lobby?at=away", token, nil)["friends"].([]any)
+	}
+	note := func(status int, token string, body map[string]string) map[string]any {
+		t.Helper()
+		return w.api(status, "POST", "notes", token, body)
+	}
+	w.api(401, "POST", "friends", "", nil)
+	friend(400, anna, "Bernd", "marry")
+	friend(404, anna, "Nobody", "add")
+	friend(422, anna, "Anna", "add")
+	friend(204, anna, "Bernd", "add")
+	note(404, anna, map[string]string{"to": "Bernd", "text": "Hallo"}) // not a friend yet
+	if f := list(bernd)[0].(map[string]any); f["name"] != "Anna" || f["state"] != "asks" || f["at"] != "" {
+		t.Fatal(f)
+	}
+	friend(204, bernd, "Anna", "add")
+	if f := list(anna)[0].(map[string]any); f["state"] != "friend" || f["at"] != "away" {
+		t.Fatal(f)
+	}
+
+	w.api(204, "PUT", "game", bernd, map[string]any{"code": "ABCD1234", "title": "Unter uns", "build": "0123456789abcdef",
+		"players": 1, "slots": 4, "mods": 2, "friends_only": true})
+	if g := list(anna)[0].(map[string]any)["game"].(map[string]any); g["code"] != "ABCD1234" {
+		t.Fatal(g)
+	}
+	if n := w.api(200, "GET", "lobby", carla, nil); len(n["games"].([]any)) != 0 || len(n["friends"].([]any)) != 0 {
+		t.Fatal(n)
+	}
+	w.api(404, "POST", "reports", carla, map[string]any{"host": "Bernd"})
+
+	note(400, bernd, map[string]string{"to": "Anna", "text": " "})
+	note(400, bernd, map[string]string{"to": "Anna", "code": "../x", "build": "0123456789abcdef"})
+	note(404, carla, map[string]string{"to": "Anna", "text": "x"})
+	note(204, bernd, map[string]string{"to": "anna", "text": "rude"})
+	note(204, bernd, map[string]string{"to": "Anna", "code": "ABCD1234", "build": "0123456789abcdef"})
+	notes := w.api(200, "GET", "lobby?at=game", anna, nil)["notes"].([]any)
+	if len(notes) != 2 || notes[0].(map[string]any)["text"] != "rude" || notes[1].(map[string]any)["code"] != "ABCD1234" {
+		t.Fatal(notes)
+	}
+	id := notes[0].(map[string]any)["id"]
+	w.api(404, "POST", "reports", carla, map[string]any{"note": id})
+	w.api(204, "POST", "reports", anna, map[string]any{"note": id, "reason": "why"})
+	reports, err := w.store.Reports(false)
+	if err != nil || len(reports) != 1 || reports[0].About != "Bernd" || reports[0].Kind != "message" || !strings.Contains(reports[0].Content, "rude") {
+		t.Fatal(reports, err)
+	}
+	w.api(400, "GET", "lobby?at=home", anna, nil)
+
+	w.api(204, "DELETE", "session", anna, nil)
+	if e := note(409, bernd, map[string]string{"to": "Anna", "text": "x"})["error"]; e != "friend_offline" {
+		t.Fatal(e)
+	}
+	friend(204, bernd, "Anna", "block")
+	if f := list(bernd)[0].(map[string]any); f["state"] != "blocked" {
+		t.Fatal(f)
+	}
 }
 
 func must(b []byte, err error) []byte {
@@ -244,7 +313,7 @@ func TestWebsite(t *testing.T) {
 	if _, page, _ := w.do("GET", "/en/account", "", "", "", "Cookie", cookie); !strings.Contains(page, "anna@example.org") {
 		t.Fatal(page)
 	}
-	if _, data, _ := w.do("GET", "/en/account/data", "", "", "", "Cookie", cookie); !strings.Contains(data, `"name":"Anna"`) {
+	if _, data, _ := w.do("GET", "/en/account/data", "", "", "", "Cookie", cookie); !strings.Contains(data, `"name":"Anna"`) || !strings.Contains(data, `"friends":[]`) {
 		t.Fatal(data)
 	}
 	if status, _, _ := form("/en/account/delete", "password=wrong", "Cookie", cookie); status != 403 {

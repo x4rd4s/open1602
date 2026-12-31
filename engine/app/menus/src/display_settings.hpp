@@ -110,6 +110,9 @@ struct DisplaySettings {
     /// The original's mouse: the left button selects and gives orders, the right one goes back;
     /// off: the right button gives the orders (ADR 0010).
     bool original_mouse = false;
+    /// The controller as a mouse: its left stick moves the pointer everywhere, A and X click as the
+    /// mouse's buttons do; off: the controls made for it (frames, steps from button to button, ADR 0010).
+    bool pad_mouse = false;
     /// The right mouse button held still on the map opens the quick build menu (Open1602); a
     /// right click stays a right click either way.
     bool quick_build = true;

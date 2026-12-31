@@ -2,6 +2,7 @@
 // MapViewer: the online service with accounts and the lobby (online_service.hpp, online_menu.hpp).
 #include <SDL3/SDL.h>
 #include <cstdio>
+#include <utility>
 
 #include "map_viewer.hpp"
 
@@ -53,17 +54,39 @@ void MapViewer::update_online() {
         return;
     }
     const MultiplayerMenu* menu = m_hud && m_hud->multiplayer_open() ? m_hud->multiplayer() : nullptr;
-    m_online->watch(menu != nullptr && menu->screen() == MultiplayerMenu::Screen::Online);
-    const std::uint64_t told = m_online_status.notice.serial;
-    if (m_online->update(m_online_status)) {
+    // Friends see the player from the first look into the lobby, or game over the internet, until the
+    // program ends or the player signs out: only starting Open1602 tells nobody anything.
+    using Place = OnlineFriend::Place;
+    const bool lobby = menu != nullptr && menu->screen() == MultiplayerMenu::Screen::Online;
+    m_online_used = m_online_used || lobby || (m_session && m_relay_room);
+    m_online->go(lobby ? Place::Lobby : !m_online_used ? Place::Offline : m_session ? Place::Game : Place::Away);
+    if (OnlineService::Status now; m_online->update(now)) {
+        const OnlineService::Status before = std::exchange(m_online_status, std::move(now));
+        for (OnlineService::Notice& hint : online_hints(before, m_online_status)) {
+            if (m_session) {
+                session_line(online_text(hint), hint.key);
+            } else {
+                if (hint.key == "online.hint_note") {
+                    hint.key = "online.hint_note_short";  // the status line has no room for the message
+                }
+                m_online_hint = std::move(hint);
+            }
+        }
         if (std::string token = m_online->token(); m_options.online.empty() && token != m_app_settings.online_token) {
             m_app_settings.online_token = std::move(token);
             save_settings();
         }
         const OnlineService::Notice& notice = m_online_status.notice;
-        if (notice.serial != told && m_session) {
+        if (notice.serial != before.notice.serial && m_session) {
             session_line(online_text(notice), notice.key);  // why the own game is not listed
         }
+    }
+
+    if (lobby) {
+        m_online_hint.reset();  // the player sees it there
+    } else if (m_online_hint && m_hud && !m_hud->menu_active()) {
+        notify(online_text(*m_online_hint), m_online_hint->key);
+        m_online_hint.reset();
     }
 
     const std::uint64_t now = annokit::platform::ticks_ms();
@@ -73,10 +96,17 @@ void MapViewer::update_online() {
     m_online_offer_ms = now;
     const net::HostSession* host = host_session();
     std::optional<OnlineGame> game;
-    if (host != nullptr && m_hosted && m_hosted->listed && m_relay_room && m_relay_room->open) {
+    using Listed = HostSetup::Listed;
+    if (host != nullptr && m_hosted && m_hosted->listed != Listed::No && m_relay_room && m_relay_room->open) {
+        if (m_hosted->listed == Listed::All && !host->packages().empty()) {
+            // A stranger's click must not install files.
+            m_hosted->listed = Listed::Friends;
+            session_line(ui::tr("online.error.mods"), "a game with mods is listed for friends only");
+        }
         const net::GameInfo info = net::game_info(host->lobby(), host->roster(), m_hosted->port);
         if (!info.started || info.join_running || info.spectators) {
             game = online_game(info, m_relay_room->code, host->packages().size());
+            game->friends_only = m_hosted->listed == Listed::Friends;
         }
     }
     m_online->offer(std::move(game));
@@ -115,6 +145,26 @@ void MapViewer::handle_online(const OnlineEvent& e) {
             break;
         case Kind::ReportGame:
             m_online->report_game(e.host, ui::to_utf8(e.text));
+            break;
+        case Kind::ReportNote:
+            m_online->report_note(e.line, ui::to_utf8(e.text));
+            break;
+        case Kind::AddFriend:
+            m_online->add_friend(e.host);
+            break;
+        case Kind::RemoveFriend:
+            m_online->remove_friend(e.host);
+            break;
+        case Kind::Block:
+            m_online->block(e.host);
+            break;
+        case Kind::Note:
+            m_online->send_note(e.host, ui::to_utf8(e.text));
+            break;
+        case Kind::Invite:
+            if (m_session && m_relay_room) {
+                m_online->invite(e.host, m_relay_room->code);
+            }
             break;
         case Kind::Account:
             open_page("account");

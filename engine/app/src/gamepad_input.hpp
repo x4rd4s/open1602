@@ -30,6 +30,8 @@ public:
     bool handle(const SDL_Event& event, MapInput& input, SDL_Window* window);
     /// Every frame: the pointer follows the left stick, the map the right one.
     void frame(std::uint32_t delta_ms, MapInput& input, SDL_Window* window);
+    /// The controller moved the pointer last, not a mouse or a finger.
+    [[nodiscard]] bool points() const noexcept { return m_points; }
     /// Scripted input (--input): a button or an axis of a virtual controller, attached at its
     /// first use; its events come as a real controller's.
     void script_button(std::int32_t button, bool down);

@@ -183,6 +183,7 @@ bool MapInput::editor_key(ui::KeyAction action) noexcept {
         case KeyAction::ShowCoordinates:
         case KeyAction::ShowFertility:
         case KeyAction::Fullscreen:
+        case KeyAction::PadMouse:
         case KeyAction::Quit:
         case KeyAction::EditorUndo:
         case KeyAction::EditorRedo:
@@ -322,6 +323,7 @@ ui::KeyBindings MapInput::default_keys() {
     general(chord(SDLK_M), KeyAction::ShowUnitArms);
     general(chord(SDLK_R, true, true), KeyAction::ReloadPackages);
     general(chord(SDLK_F11), KeyAction::Fullscreen);
+    general(chord(SDLK_F11, true), KeyAction::PadMouse);
     general(ui::KeyChord{static_cast<std::int32_t>(SDLK_RETURN), false, false, true}, KeyAction::Fullscreen);
     general(chord(SDLK_Q, true), KeyAction::Quit);
     // The editor (ADR 0013)
@@ -517,8 +519,8 @@ void MapInput::show_key_help() {
         }
         entries.push_back(KeyHelpEntry{b.action, std::move(key)});
     }
-    auto pages =
-        key_help_pages(entries, [](KeyAction a) { return action_label(a); }, m_pad, m_pad_style, m_original_mouse);
+    auto pages = key_help_pages(
+        entries, [](KeyAction a) { return action_label(a); }, m_pad, m_pad_style, m_original_mouse, m_pad_mouse);
     add_click_lines(pages, m_original_mouse);
     m_hud->show_help(std::move(pages));
 }
@@ -597,7 +599,8 @@ void MapInput::handle_key(int key, int scancode, std::uint16_t mod, std::optiona
         }
         if (const auto b = pressed(ui::KeyContext::General);
             b && (b->action == ui::KeyAction::Screenshot || b->action == ui::KeyAction::Quit ||
-                  b->action == ui::KeyAction::Fullscreen || b->action == ui::KeyAction::Help)) {
+                  b->action == ui::KeyAction::Fullscreen || b->action == ui::KeyAction::PadMouse ||
+                  b->action == ui::KeyAction::Help)) {
             run_action(*b);
         }
         return;
@@ -831,6 +834,7 @@ bool MapInput::over_map(double x, double y) const {
 }
 
 void MapInput::set_pad_points(bool on, bool finger) noexcept {
+    on = on && (finger || !m_pad_mouse);  // as a mouse it is one: exact clicks, no frames, no pages of its own
     m_pad_points = on;
     m_finger_points = on && finger;
     if (m_hud) {
@@ -1514,6 +1518,9 @@ void MapInput::run_action(const ui::KeyBinding& b) {
         case KeyAction::Fullscreen:
             m_host.toggle_fullscreen();
             break;
+        case KeyAction::PadMouse:
+            m_host.toggle_pad_mouse();
+            break;
         case KeyAction::Quit:
             m_host.quit();
             break;
@@ -2118,7 +2125,7 @@ void MapInput::dispatch(const SDL_Event& event) {
                 // in the editor it puts back what is being placed.
                 const bool click = m_drag.release() && event.button.button == SDL_BUTTON_RIGHT;
                 // The controller's X attacks, whichever mouse button gives the orders (B goes back).
-                const bool pad = event.button.which == kPadDeviceId;
+                const bool pad = event.button.which == kPadDeviceId && !m_pad_mouse;
                 if (click && m_editor) {
                     (void)m_host.editor_cancel_place();
                 } else if (click && !(m_hud && (m_hud->modal() || m_hud->menu_active()))) {
@@ -2371,6 +2378,16 @@ void MapInput::quick_build_frame(std::uint32_t delta_ms) {
 
 void MapInput::pad_quick_build(bool down) {
     if (!m_hud) {
+        return;
+    }
+    if (down && m_pad_mouse) {
+        // As by its key: the pointer aims, a click picks; the button again closes it.
+        if (m_hud->quick_build_open()) {
+            m_hud->close_quick_build();
+        } else {
+            (void)m_hud->open_quick_build(static_cast<std::int32_t>(m_mouse_x), static_cast<std::int32_t>(m_mouse_y));
+        }
+        m_quick_build_pad = false;
         return;
     }
     if (down) {

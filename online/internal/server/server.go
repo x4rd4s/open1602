@@ -44,7 +44,7 @@ type Server struct {
 }
 
 type limits struct {
-	any, register, signIn, account, mailTo, mailFrom, chat, report *limit.Limiter
+	any, register, signIn, account, mailTo, mailFrom, chat, report, friends *limit.Limiter
 }
 
 const (
@@ -69,6 +69,7 @@ func New(c Config, s *store.Store, m mail.Sender) (*Server, error) {
 			mailFrom: limit.New(5, 10*time.Minute),         // by address
 			chat:     limit.New(5, 3*time.Second),          // by account
 			report:   limit.New(5, 10*time.Minute),         // by account
+			friends:  limit.New(30, 30*time.Second),        // by account
 		}, polls: slots{max: maxPolls, used: map[int64]int{}}}, nil
 }
 

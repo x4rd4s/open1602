@@ -2,14 +2,17 @@
 //
 // The online lobby within the multiplayer menu: signing in to the online service or making an
 // account, then the open games of others, who is there, the chat, and reporting what does not belong
-// there. It lays itself out on the multiplayer menu's form and answers clicks with OnlineEvents.
+// there; on a page of their own the player's friends. It lays itself out on the multiplayer menu's
+// form and answers clicks with OnlineEvents.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include "online_service.hpp"
@@ -27,11 +30,17 @@ struct OnlineEvent {
         Register,  ///< `name`, `mail`, `password`
         Forgot,    ///< a link for a new password to `mail`
         SignOut,
-        Say,         ///< `text`
-        ReportLine,  ///< chat line `line` for the reason `text`
-        ReportGame,  ///< the game of `host` for the reason `text`
-        Account,     ///< the account's page of the website
-        Privacy,     ///< the website's page about privacy
+        Say,           ///< `text`
+        ReportLine,    ///< chat line `line` for the reason `text`
+        ReportNote,    ///< message `line` of a friend for the reason `text`
+        ReportGame,    ///< the game of `host` for the reason `text`
+        AddFriend,     ///< asks `host` for friendship, or accepts
+        RemoveFriend,  ///< ends, takes back, declines or unblocks: `host`
+        Block,         ///< `host`
+        Note,          ///< message `text` to `host`
+        Invite,        ///< `host` to the game this computer is in
+        Account,       ///< the account's page of the website
+        Privacy,       ///< the website's page about privacy
     };
     Kind kind = Kind::Back;
     // In the game's encoding, as typed; `host` is UTF-8 as the service has it.
@@ -79,8 +88,31 @@ private:
     void layout_games(const OnlineService::Status& status);
     void layout_chat(const OnlineService::Status& status);
     void layout_side(const OnlineService::Status& status, const std::string& notice);
+    void layout_report();
+    /// The state of the connection, `notice` or what the service said, in `box`. False: none of them.
+    bool layout_notice(const OnlineService::Status& status, const std::string& notice, ui::Rect box);
+    // The page of friends
+    void layout_friends(const OnlineService::Status& status);
+    void layout_friend(const OnlineService::Status& status, const std::string& notice);
+    void show_friends(const OnlineService::Status& status, const std::string& name);
+    [[nodiscard]] const OnlineFriend* chosen_friend(const OnlineService::Status& status) const;
+    /// The newest that friend `name` wrote, if it was not seen yet.
+    [[nodiscard]] const OnlineNote* unread(const OnlineService::Status& status, const std::string& name) const;
+    /// The friends in the order shown: requests, who is there, the others.
+    [[nodiscard]] static std::vector<const OnlineFriend*> friends_shown(const OnlineService::Status& status);
+    std::optional<OnlineEvent> click_friends(const OnlineService::Status& status, ui::Form::Id id);
+    /// What Join would join: a game chosen in the list, a friend's or one a friend invites to.
+    struct Target {
+        std::string code;
+        bool play = false;
+        bool watch = false;
+        bool password = false;  ///< it has one
+        bool may_have = false;  ///< it may have one: an invitation does not tell
+    };
+    [[nodiscard]] Target target(const OnlineService::Status& status) const;
     [[nodiscard]] const OnlineGame* chosen_game(const OnlineService::Status& status) const;
     [[nodiscard]] std::optional<OnlineEvent> join(const OnlineService::Status& status, bool watch) const;
+    /// The lobby's chat, or the messages with the chosen friend, in rows.
     void wrap_chat(const OnlineService::Status& status);
 
     ui::Form& m_form;
@@ -96,7 +128,7 @@ private:
     std::string m_chat;
     std::string m_game_password;
     std::string m_game;       ///< invite code of the chosen game; empty: none
-    std::int64_t m_line = 0;  ///< the chosen chat line; 0: none
+    std::int64_t m_line = 0;  ///< the chosen chat line or message; 0: none
     bool m_reporting = false;
     std::string m_reason;
     std::size_t m_games_first = 0;
@@ -106,9 +138,18 @@ private:
         std::int64_t line;
         std::string text;
     };
-    std::vector<Row> m_rows;  ///< the chat wrapped, for the lines up to m_rows_newest
-    std::int64_t m_rows_newest = -1;
-    const ui::Font* m_rows_font = nullptr;
+    std::vector<Row> m_rows;  ///< the chat wrapped
+    /// What m_rows was made of: the newest line, their count, the friend, the page, the font.
+    std::tuple<std::int64_t, std::size_t, std::string, bool, const ui::Font*> m_rows_for{-1, 0, {}, false, nullptr};
+    // The page of friends
+    bool m_friends = false;  ///< shown in place of the lobby
+    std::string m_friend;    ///< the chosen one, UTF-8; empty: none
+    std::string m_add_name;
+    std::string m_note;
+    std::size_t m_friends_first = 0;
+    std::map<std::string, std::int64_t> m_read;  ///< by friend: the newest message seen
+    std::uint64_t m_notice_done = 0;             ///< notices up to this one belong to what was chosen before
+    std::optional<ui::Form::Id> m_sure;          ///< the button that asks whether to go on
 };
 
 }  // namespace o1602::app

@@ -69,7 +69,7 @@ Run as the service's user: `sudo -u open1602-online open1602-online -config /etc
 |---|---|
 | `reports` | shows the open reports; the operator gets a mail when one comes in |
 | `done 12` | marks report 12 as dealt with |
-| `mute NAME 24` | no chat for 24 hours; 0 lifts it |
+| `mute NAME 24` | no chat, messages or invitations for 24 hours; 0 lifts it |
 | `ban NAME 720 reason` | locked out for 720 hours, the player reads the reason; 0 lifts it |
 | `delete NAME` | deletes an account |
 | `backup FILE` | writes a consistent copy while the service runs |

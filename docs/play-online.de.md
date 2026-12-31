@@ -112,7 +112,8 @@ Läuft auf dem Server eurer Gruppe auch der [Online-Dienst](../online/README.md)
 
 - **Konto:** Name, E-Mail und ein Passwort mit mindestens 10 Zeichen. Öffnet den Link in der E-Mail und meldet euch an. Open1602 merkt sich die Anmeldung, nie das Passwort. „Mein Konto“ öffnet die Website, wo ihr das Passwort ändert oder das Konto löscht.
 - **Beitreten:** Partie auswählen und auf „Beitreten“ klicken; ein `*` steht vor Partien mit Kennwort.
-- **Gastgeber:** „Spiel erstellen“ in der Online-Lobby, oder die Haken bei „Über das Internet“ und „In der Online-Lobby zeigen“. Partien mit Mods stehen nicht in der Liste; verschickt dafür den Einladungscode. Geht der Gastgeber, läuft das Spiel weiter, steht aber nicht mehr in der Liste.
-- **Melden:** auf eine Chatzeile oder Partie klicken, dann auf „Melden“.
+- **Gastgeber:** „Spiel erstellen“ in der Online-Lobby, oder den Haken bei „Über das Internet“ setzen und darunter wählen, wer die Partie sieht: alle, nur Freunde oder niemand. Partien mit Mods sehen nur Freunde; andere brauchen den Einladungscode. Geht der Gastgeber, läuft das Spiel weiter, steht aber nicht mehr in der Liste.
+- **Freunde:** Klickt in der Lobby auf einen Namen, oder öffnet die Seite „Freunde“, und schickt eine Anfrage. Nimmt der andere an, seht ihr beide, wann der andere online ist, tretet mit einem Klick den Partien des anderen bei, schreibt euch Nachrichten und ladet euch mit „Freunde einladen“ ein, solange eine Partie auf den Start wartet. Nachrichten und Einladungen erscheinen auch während einer laufenden Partie. Niemand erfährt, dass ihr abgelehnt oder ihn blockiert habt. Freunde sehen euch, sobald ihr die Online-Lobby oder eine Partie über das Internet öffnet, bis ihr euch abmeldet oder Open1602 beendet.
+- **Melden:** auf eine Chatzeile, die Nachricht eines Freundes oder eine Partie klicken, dann auf „Melden“.
 
 Partien mit Einladungscode, über eine Adresse und im lokalen Netz brauchen kein Konto.

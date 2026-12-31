@@ -88,6 +88,8 @@ public:
         virtual void reload_packages() = 0;
         /// F11, Alt+Enter: window or full screen.
         virtual void toggle_fullscreen() = 0;
+        /// The controller as a mouse, or with the controls of its own (DisplaySettings::pad_mouse).
+        virtual void toggle_pad_mouse() = 0;
         /// The Pause key: the original's pause with its video (without videos the game still stops).
         virtual void toggle_pause_video() = 0;
         /// Shift+W with the cheats on: the next forced weather (rain, storm, snow, sunshine, as it comes).
@@ -175,6 +177,9 @@ public:
     /// The original's mouse (DisplaySettings::original_mouse, --original-mouse): the left button
     /// selects and gives orders, the right one goes back.
     void set_original_mouse(bool on) noexcept { m_original_mouse = on; }
+    /// The controller as a mouse (DisplaySettings::pad_mouse): nothing of set_pad_points() counts for it.
+    void set_pad_mouse(bool on) noexcept { m_pad_mouse = on; }
+    [[nodiscard]] bool pad_mouse() const noexcept { return m_pad_mouse; }
     /// The right button held still on the map opens the quick build menu (DisplaySettings::quick_build).
     void set_quick_build_hold(bool on) noexcept { m_quick_build_hold = on; }
     /// The map zooms freely (DisplaySettings::free_zoom), not by the original's levels.
@@ -502,6 +507,7 @@ private:
     std::vector<PadBinding> m_pad = default_pad_bindings();
     std::uint32_t m_pad_revision = 0;
     PadStyle m_pad_style = PadStyle::Xbox;
+    bool m_pad_mouse = false;      ///< set_pad_mouse
     bool m_pad_points = false;     ///< set_pad_points
     bool m_finger_points = false;  ///< of them a finger, not the controller
     bool m_pad_used = false;       ///< a controller's button came after the keyboard's last key
