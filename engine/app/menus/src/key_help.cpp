@@ -92,10 +92,10 @@ std::array<std::vector<KeyHelpLine>, 2> pad_lines(const std::function<std::strin
                                         ui::tr("keys.pad.navigate")});
                         lines[0].push_back(KeyHelpLine{pad_button_name(PadButton::LeftShoulder, style) + " / " +
                                                            pad_button_name(PadButton::RightShoulder, style),
-                                                       ui::tr("keys.pad.tabs")});
+                                                       ui::tr(pad_mouse ? "keys.pad.tabs.mouse" : "keys.pad.tabs")});
                         lines[0].push_back(KeyHelpLine{pad_button_name(PadButton::LeftTrigger, style) + " / " +
                                                            pad_button_name(PadButton::RightTrigger, style),
-                                                       ui::tr("keys.pad.turn")});
+                                                       ui::tr(pad_mouse ? "keys.pad.turn.mouse" : "keys.pad.turn")});
                     }
                     break;
             }

@@ -202,6 +202,7 @@ private:
     void toggle_fertility() override;
     void toggle_fullscreen() override;
     void toggle_pad_mouse() override;
+    void refresh_display();  ///< the settings window, when it is open, shows what changed beside it
     void toggle_pause_video() override;
     void cycle_weather() override;
     void cycle_hour() override;
@@ -1355,6 +1356,7 @@ private:
     /// Mouse and keys on the map, the selection (after the window, the sound and the panel).
     std::unique_ptr<MapInput> m_input;
     GamepadInput m_gamepad;                      ///< controllers as mouse and keys (gamepad.hpp)
+    bool m_controller = false;                   ///< one is connected, as the settings window shows it
     bool m_between_steps = false;                ///< the game is whole: on_background() may keep it
     TouchInput m_touch;                          ///< fingers as the mouse (touch_gestures.hpp)
     bool m_plan_possible = false;                ///< something of the build preview can be built (this frame)

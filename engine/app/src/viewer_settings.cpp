@@ -42,14 +42,22 @@ void MapViewer::toggle_fullscreen() {
     DisplaySettings display = m_app_settings.display;
     display.fullscreen = !m_window->fullscreen();
     apply_display(display);
+    refresh_display();
+}
+
+void MapViewer::refresh_display() {
     if (m_hud && m_hud->display_open()) {
-        m_hud->open_display(display_model());  // the window shows the change
+        m_hud->refresh_display(display_model());
     }
 }
 
 void MapViewer::toggle_pad_mouse() {
     m_app_settings.display.pad_mouse = !m_app_settings.display.pad_mouse;
     save_settings();
+    refresh_display();
+    if (m_hud) {
+        m_hud->close_quick_build();  // the stick aims in it with the one, and moves the pointer with the other
+    }
     notify(ui::tr(m_app_settings.display.pad_mouse ? "notice.pad_mouse_on" : "notice.pad_mouse_off"),
            "controller as a mouse switched");
 }

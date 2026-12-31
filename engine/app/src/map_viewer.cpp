@@ -601,6 +601,10 @@ int MapViewer::run_frames() {
         const std::uint64_t now = annokit::platform::ticks_ms();
         const auto delta = static_cast<std::uint32_t>(std::min<std::uint64_t>(now - last, 1000));
         last = now;
+        if (m_controller != m_gamepad.controller()) {
+            m_controller = !m_controller;
+            refresh_display();  // its row for the controller
+        }
         m_input->set_pad_mouse(m_app_settings.display.pad_mouse);
         m_gamepad.frame(delta, *m_input, m_window->sdl_window());
         m_touch.frame(*m_input, m_window->sdl_window());

@@ -529,6 +529,12 @@ public:
         m_relations_open = m_relations_open && !m_display_open;
         m_display_changed = false;
     }
+    /// What changed beside that window while it is open: its rows show it, a window over it stays.
+    void refresh_display(DisplayModel model) {
+        if (m_display_open) {
+            m_display_model = std::move(model);
+        }
+    }
     void close_display() noexcept { m_display_open = false; }
     /// That window with the introduction to the fingers' gestures alone.
     void open_touch_guide(DisplayModel model) {
