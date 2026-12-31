@@ -845,9 +845,12 @@ bool Engine::supply_run_urgent(const AiPlayer& p, const Ship& s) const {
 Ship* Engine::best_armed_ship(AiPlayer& p, const Target& ref, std::uint32_t max_same) {
     // An armed ship with room, well armed (and healthy, for an improved computer: takes_landing).
     (void)max_same;
+    // Pressing an enemy team, a ship on its way home holds no other up: more than half of the
+    // attacks that could have started waited for one.
+    const bool waits = classic() || !presses_team_enemy(p);
     for (const ShipNote& n : p.ships) {
         const Ship* s = m_world.ship(n.id);
-        if (s != nullptr && (n.mission == 1 || n.mission == 2 || n.mission == 5) && s->order == ref) {
+        if (s != nullptr && (n.mission == 1 || (n.mission == 2 && waits) || n.mission == 5) && s->order == ref) {
             return nullptr;
         }
     }

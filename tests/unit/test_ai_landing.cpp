@@ -3116,6 +3116,64 @@ TEST_CASE("ai landing: of an enemy team's cities the biggest it can take is atta
     }
 }
 
+TEST_CASE("ai landing: an attack that may start does, whatever ship comes home and however small the ships") {
+    // It chose an unguarded city for half an hour while its one ship took three soldiers, and waited
+    // for each ship on its way home.
+    const auto attackers = [](std::size_t holds, std::size_t free, bool coming, bool press) {
+        Coast a;
+        a.figures.get(kShipFigure)->ship.cargo_slots = static_cast<std::uint8_t>(holds);
+        a.world.player(kHuman)->role = sim::PlayerRole::Computer;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        a.build(kKontor, 0, 14, kHuman, 1);
+        a.build(kMarket, 6, 6, kHuman, 1);
+        for (std::int32_t k = 0; k < 4; ++k) {
+            a.build(kHouse, 12 + 3 * k, 20, kHuman, 1);
+        }
+        for (std::int32_t k = 0; k < 9; ++k) {
+            a.add(kComputer, 2 * (10 + 23) + k % 6, 2 * (10 + 18) + k / 6, 0);
+        }
+        for (std::size_t k = 0; k < free + (coming ? 1U : 0U); ++k) {
+            sim::Ship ship =
+                sim::make_ship("Ship", 41, 15 + 4 * static_cast<std::uint32_t>(k), kShipFigure, kComputer, 2);
+            ship.cargo.resize(holds);
+            ship.cannons = 4;
+            a.world.add_ship(ship);
+        }
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        a.world.player(kHuman)->team = 1;
+        a.world.player(kComputer)->team = 2;
+        a.world.island(1).discover(kComputer);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.strategy.war_target = kHuman;
+        p.strategy.stances.assign(2, 0);
+        if (press) {
+            p.strategy.stances[kHuman] = sim::ai::stance::kPressure;
+        }
+        for (const sim::Ship& ship : a.world.ships()) {
+            sim::ai::ShipNote n;
+            n.id = ship.id;
+            p.ships.push_back(n);
+        }
+        if (coming) {
+            p.ships.back().mission = 2;
+            a.world.ships().back().order = sim::Target::city_of(0, 0);
+        }
+        engine.target_scan_for(p);
+        return std::ranges::count(p.ships, std::uint8_t{5}, &sim::ai::ShipNote::mission);
+    };
+    CHECK(attackers(4, 1, false, true) == 1);
+    CHECK(attackers(4, 1, true, true) == 1);   // the other comes home
+    CHECK(attackers(4, 1, true, false) == 0);  // as before without the pressure
+    CHECK(attackers(3, 2, false, true) == 2);  // two small ones together
+    CHECK(attackers(3, 1, false, true) == 0);
+}
+
 TEST_CASE("ai landing: an aggressor arms against the strongest rival of either role, more on harder levels") {
     const auto target = [](sim::PlayerRole role, std::uint8_t level, std::int32_t money = 20000, bool colony = false) {
         Coast a;

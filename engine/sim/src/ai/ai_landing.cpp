@@ -221,7 +221,20 @@ Engine::Convoy Engine::plan_garrison(AiPlayer& p, const City& t, const City& hom
         guarded = guarded || (o.island == t.island && !o.away() && fought_at(p, t, o.owner));
     }
     if (!guarded) {
-        return Convoy{1, 0, 0, 0};
+        // One ship, if it takes more than kFewSoldiers (start_attack), or as many small ones as do.
+        std::size_t holds = 0;
+        std::size_t small = 0;
+        for (const Ship* s : ships) {
+            const std::size_t takes = free_berths(*s) + soldiers_aboard(*s);
+            if (takes > kFewSoldiers) {
+                return Convoy{1, 0, 0, 0};
+            }
+            if (holds <= kFewSoldiers) {
+                holds += takes;
+                ++small;
+            }
+        }
+        return ships.empty() ? Convoy{1, 0, 0, 0} : holds > kFewSoldiers ? Convoy{small, 0, 0, 0} : Convoy{};
     }
     std::vector<std::pair<std::uint32_t, std::uint32_t>> party = party_ashore(p, t.island);
     const std::size_t ashore = party.size();
