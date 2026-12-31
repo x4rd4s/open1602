@@ -1685,3 +1685,157 @@ TEST_CASE("game setup: the defaults of a game for several players have the cheat
         CHECK(settings.setup().rules.cheats == cheats);
     }
 }
+
+TEST_CASE("endless setup: the match in settings.cfg, a bad line keeps what was there") {
+    EndlessSetup s;
+    CHECK(!s.match.on);
+    CHECK(app::read_setup_line(s, "match.on", "on"));
+    CHECK(app::read_setup_line(s, "match.money", "50000"));
+    CHECK(app::read_setup_line(s, "match.unlock", "5"));
+    CHECK(app::read_setup_line(s, "match.teams", "3 0 1"));
+    CHECK(app::read_setup_line(s, "match.levels", "0 4 9 x 2"));
+    CHECK(app::read_setup_line(s, "match.closed", "0 0 1"));
+    CHECK(s.match.on);
+    CHECK(s.match.money == 50'000);
+    CHECK(s.match.unlock == 5);
+    CHECK(s.match.seats[0].team == 3);
+    CHECK(s.match.seats[1].team == 0);
+    CHECK(s.match.seats[3].team == 2);  // not named: as before
+    CHECK(s.match.seats[1].ai_level == 4);
+    CHECK(s.match.seats[2].ai_level == 0);  // no such level
+    CHECK(s.match.seats[4].ai_level == 2);
+    CHECK(s.match.seats[2].closed);
+
+    EndlessSetup read;
+    app::read_setup(read, app::write_setup(s));
+    CHECK(read == s);
+
+    CHECK(app::read_setup_line(s, "match.money", "99999999"));
+    CHECK(app::read_setup_line(s, "match.unlock", "6"));
+    CHECK(app::read_setup_line(s, "match.teams", "13"));
+    CHECK(s.match.money == 50'000);
+    CHECK(s.match.unlock == 5);
+    CHECK(s.match.seats[0].team == 3);
+    CHECK(app::read_setup_line(s, "match.money", "game"));
+    CHECK(!s.match.money.has_value());
+    CHECK(!app::read_setup_line(s, "match.nothing", "1"));
+}
+
+TEST_CASE("endless setup: a match is won by defeating everyone, a scenario's then too") {
+    using app::SetupScope;
+    EndlessSetup s;
+    app::set_match(s, SetupScope::Endless, true);
+    CHECK(s.rules.victory.eliminate);
+    app::set_match(s, SetupScope::Endless, false);
+    CHECK(!s.rules.victory.active());
+    s.rules.victory.money = 1000;  // the player's own goal stays
+    app::set_match(s, SetupScope::Endless, true);
+    CHECK(!s.rules.victory.eliminate);
+    app::set_match(s, SetupScope::Endless, false);
+    CHECK(s.rules.victory.money == 1000);
+    app::set_match(s, SetupScope::Scenario, false);  // it has its own missions
+    CHECK(!s.rules.victory.active());
+    CHECK(app::setup_item_offered(SetupScope::Scenario, SetupItem::WinInhabitants, true));
+
+    // A scenario's settings keep the goal only with the match.
+    const app::AppSettings on = app::parse_settings("scenario.match.on = on\nscenario.victory.eliminate = on\n", {});
+    CHECK(on.scenario.rules.victory.eliminate);
+    const app::AppSettings off = app::parse_settings("scenario.victory.eliminate = on\n", {});
+    CHECK(!off.scenario.rules.victory.active());
+
+    sim::MatchSetup m;
+    CHECK(app::match_sides(m, 4) == 2);
+    m.seats[0].team = 0;
+    CHECK(app::match_sides(m, 4) == 3);
+    m.seats[1].closed = m.seats[3].closed = true;
+    CHECK(app::match_sides(m, 4) == 2);
+    CHECK(app::match_sides(m, 1) == 1);
+}
+
+TEST_CASE("start dialog: the page of the match seats the players of a new endless game") {
+    app::GameSettingsMenu menu;
+    menu.open(EndlessSetup{});
+    menu.set_banner(1);
+    menu.set_level_names({"Easy", "Medium", "Advanced", "Hard"});
+    (void)click(menu, ui::tr("setup.match.open", {ui::tr("setup.match.off")}));
+    CHECK(menu.match_page());
+    CHECK(menu.setup().world_seed != 0);  // the preview's world is the game's
+    (void)click(menu, ui::tr("setup.match.alone"));
+    CHECK(!menu.setup().match.on);
+    CHECK(menu.setup().match.seats[2].team == 1);  // off: nothing to choose
+
+    (void)click(menu, ui::tr("setup.match.off"));
+    CHECK(menu.setup().match.on);
+    CHECK(menu.setup().rules.victory.eliminate);
+    (void)click(menu, ui::tr("setup.match.alone"));
+    CHECK(menu.setup().match.seats[2].team == 3);
+    (void)click(menu, "3");  // a team of its own: the next one, then none
+    CHECK(menu.setup().match.seats[2].team == 4);
+    (void)click(menu, ui::tr("setup.match.two"));
+    CHECK(menu.setup().match.seats[2].team == 1);
+
+    // Money and buildings start "as in the game"; the first is the money, right click: the last value.
+    (void)click(menu, ui::tr("setup.match.game"), ui::MouseButton::Right);
+    CHECK(menu.setup().match.money == 1'000'000);
+    (void)click(menu, ui::tr("setup.match.game"), ui::MouseButton::Right);
+    CHECK(menu.setup().match.unlock == sim::kMaxUnlockStage);
+
+    // The first computer: stronger, then closed.
+    (void)click(menu, ui::tr("setup.match.level.game"));
+    CHECK(menu.setup().match.seats[1].ai_level == 1);
+    CHECK(find_text(menu, "Easy").has_value());
+    (void)click(menu, ui::tr("setup.match.computer"));
+    CHECK(menu.setup().match.seats[1].closed);
+    CHECK(!menu.setup().match.seats[0].closed);
+
+    // The human's colour: the one after blue, whose computer takes blue.
+    const auto& widgets = menu.form().widgets();
+    const auto swatch = std::ranges::find(widgets, ui::Form::Widget::Kind::Swatch, &ui::Form::Widget::kind);
+    REQUIRE(swatch != widgets.end());
+    const ui::Rect at = swatch->rect;
+    (void)menu.mouse(at.x + 4, at.y + 4, true);
+    (void)menu.mouse(at.x + 4, at.y + 4, false);
+    CHECK((menu.setup().match_banners == std::vector<sim::BannerId>{2, 0, 1, 3}));
+
+    CHECK(menu.back());
+    CHECK(!menu.match_page());
+    (void)click(menu, ui::tr("setup.original"));  // a preset is rules: the match stays
+    CHECK(menu.setup().match.on);
+    (void)click(menu, ui::tr("setup.match.open", {ui::tr("setup.match.sides", {"2"})}));
+    CHECK(click(menu, ui::tr("setup.start")) == app::GameSettingsMenu::Result::Start);
+}
+
+TEST_CASE("start dialog: the page of the match shows a scenario's players and says what is missing") {
+    app::GameSettingsMenu menu;
+    EndlessSetup setup;
+    app::set_match(setup, app::SetupScope::Scenario, true);
+    menu.open(setup, app::SetupScope::Scenario);
+    int read = 0;
+    menu.set_map_reader([&read] {
+        ++read;
+        app::SetupMap map;
+        map.slots = {{sim::BannerId{0}, {}, false, false, false}, {sim::BannerId{3}, "Anna", true, true, false}};
+        map.preview = sim::WorldPreview{2, 1, {sim::WorldPreview::Tile::Sea, sim::WorldPreview::Tile::Beach}, 1, 1, {}};
+        return map;
+    });
+    CHECK(find_text(menu, ui::tr("setup.victory")).has_value());  // its missions do not count
+    (void)click(menu, ui::tr("setup.match.open", {ui::tr("setup.match.sides", {"2"})}));
+    CHECK(find_text(menu, "Anna").has_value());
+    CHECK(menu.preview().has_value());
+    CHECK(!find_text(menu, ui::tr("setup.preview.reroll")).has_value());  // the map is given
+    (void)click(menu, ui::tr("setup.match.computer"));                    // it has a city: nothing to close
+    CHECK(!menu.setup().match.seats[0].closed);
+    const auto warned = [&](std::string_view key) {
+        (void)menu.draw(kNoFonts);
+        return std::ranges::any_of(menu.form().widgets(),
+                                   [&](const ui::Form::Widget& w) { return w.text == ui::tr(key); });
+    };
+    CHECK(warned("setup.hint.match"));
+    (void)click(menu, "2");
+    CHECK(warned("setup.match.one_side") == false);  // none: a side of its own
+    (void)click(menu, ui::tr("setup.match.no_team"));
+    CHECK(warned("setup.match.one_side"));
+    CHECK(menu.back());
+    (void)click(menu, ui::tr("setup.match.open", {ui::tr("setup.match.sides", {"1"})}));
+    CHECK(read == 1);
+}

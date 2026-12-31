@@ -971,7 +971,7 @@ void Engine::patrol_route(AiPlayer& p, Ship& s, std::uint16_t island) {
 bool Engine::city_known(const AiPlayer& p, const City& c) const {
     // Open1602: a player knows of another's city only on an island they have discovered. A
     // computer below the hardest level knows no more.
-    return sees_all() || island_of(c.island).discovered_by(p.player);
+    return sees_all(p.player) || island_of(c.island).discovered_by(p.player);
 }
 
 bool Engine::kontor_known(const AiPlayer& p, const City& c) const {
@@ -1476,7 +1476,7 @@ std::uint32_t Engine::own_spare(const City& c, std::uint8_t w, std::uint32_t res
     return c.stock(w) >= keep + kMinSupplyRun ? c.stock(w) - keep : 0;
 }
 
-std::uint64_t Engine::kontor_offer(const City& c, std::uint8_t w) const {
+std::uint64_t Engine::kontor_offer(PlayerId viewer, const City& c, std::uint8_t w) const {
     const City::Trade* t = c.trade_of(w);
     if (t == nullptr || !t->sell) {
         return 0;
@@ -1484,7 +1484,7 @@ std::uint64_t Engine::kontor_offer(const City& c, std::uint8_t w) const {
     std::uint64_t offer = c.stock(w) > t->keep ? c.stock(w) - t->keep : 0U;
     // Open1602 (C4): below the hardest level what the Kontor's window offers, stock less what it
     // keeps and what is reserved there, nothing under a ton (the human's "Angebot").
-    if (!sees_all()) {
+    if (!sees_all(viewer)) {
         offer = offer > c.reserved_of(w) ? offer - c.reserved_of(w) : 0U;
         offer = offer >= kTon ? offer : 0U;
     }
@@ -1504,7 +1504,7 @@ std::uint32_t Engine::partner_spare(AiPlayer& p, const City& c, std::uint8_t w) 
     if (t == nullptr || !t->sell || !kontor_known(p, c)) {
         return 0;
     }
-    const std::uint64_t offer = kontor_offer(c, w);
+    const std::uint64_t offer = kontor_offer(p.player, c, w);
     if (offer <= 5 * kTon) {
         return 0;
     }
@@ -1893,7 +1893,7 @@ void Engine::update_fleet_target(AiPlayer& p) {
     const auto n = static_cast<std::int32_t>(p.cities);
     p.ships_per_city = n > 1 ? std::max(1, ships / n + 1) : ships;
     // At most four as in the original, or as many as the computer may found (Rules::computer_cities).
-    std::int32_t t = std::min(n, static_cast<std::int32_t>(city_limit(aggressor(p))));
+    std::int32_t t = std::min(n, static_cast<std::int32_t>(city_limit(aggressor(p), p.player)));
     std::int32_t supply = 0;
     if (rivals()) {
         // Open1602: an improved computer keeps one ship to guard each city and as many more as its
@@ -1917,7 +1917,7 @@ void Engine::update_fleet_target(AiPlayer& p) {
                 h = std::max(h, static_cast<std::int32_t>(view(p).seen_cannons(static_cast<PlayerId>(q))));
             }
         }
-        switch (difficulty()) {
+        switch (difficulty(p.player)) {
             case 0:
                 h = h * 3 / 4;
                 break;
@@ -1962,7 +1962,7 @@ void Engine::update_fleet_target(AiPlayer& p) {
 }
 
 std::int32_t Engine::war_ships_most(const AiPlayer& p) const {
-    const std::int32_t most = kWarShips[std::min<std::size_t>(difficulty(), kWarShips.size() - 1)];
+    const std::int32_t most = kWarShips[std::min<std::size_t>(difficulty(p.player), kWarShips.size() - 1)];
     if (most == 0 || !team_enemies(m_world, p.player, p.strategy.war_target) ||
         (war_party_lacking(p) != 0 && !party_paid(p))) {
         return most;
@@ -1984,7 +1984,7 @@ std::int32_t Engine::war_ships_wanted(AiPlayer& p) {
     }
     const std::size_t near = muster(p, *home).size();
     // Against an enemy team all that go: its cities' towers take more than landing_most().
-    const std::size_t most = team_enemies(m_world, p.player, p.strategy.war_target) ? SIZE_MAX : landing_most();
+    const std::size_t most = team_enemies(m_world, p.player, p.strategy.war_target) ? SIZE_MAX : landing_most(p);
     const std::size_t go = std::min(near - attack_keeps(p, near), most) + war_party_lacking(p);
     std::size_t holds = 0;
     bool armed = false;

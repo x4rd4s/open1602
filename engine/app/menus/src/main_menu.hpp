@@ -10,6 +10,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -222,6 +223,10 @@ public:
     void set_preview_colours(const GameSettingsMenu::PreviewColours& colours) {
         m_settings.set_preview_colours(colours);
     }
+    /// The banners' colours on the page of the match (GameSettingsMenu::set_banner_colours).
+    void set_banner_colours(std::vector<std::int32_t> colours) { m_settings.set_banner_colours(std::move(colours)); }
+    /// Reads the players and the map of a scenario's file for that page.
+    void set_map_reader(MapReader reader) { m_map_reader = std::move(reader); }
     void set_form_style(const ui::FormStyle& style) {
         m_settings.set_style(style);
         m_mods.set_style(style);
@@ -345,6 +350,7 @@ private:
     assets::CampaignProgress m_progress;
     std::string m_name;
     GameSettingsMenu m_settings;
+    MapReader m_map_reader;
     ModsMenu m_mods;
     ModsModel m_mods_model;
     UpdateMenu m_updates;

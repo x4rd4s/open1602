@@ -11,6 +11,7 @@
 #include "annokit/core/byte_reader.hpp"
 
 #include "o1602/assets/scenario.hpp"
+#include "o1602/sim/diplomacy.hpp"
 #include "o1602/sim/game_data.hpp"
 #include "o1602/sim/mission.hpp"
 #include "o1602/sim/world.hpp"
@@ -225,6 +226,8 @@ EndScreenSummary end_screen_summary(const World& world, const assets::BuildingTa
         r.role = p.role;
         r.status = p.status;
         r.sheet = score_sheet(world, buildings, r.player);
+        s.team_plays = s.team_plays || (outcome == GameOutcome::Lost && !world.game_end() && p.active() &&
+                                        teammates(world, local, r.player));
         s.rows.push_back(std::move(r));
     }
     std::stable_partition(s.rows.begin(), s.rows.end(), [local](const EndScreenRow& r) { return r.player == local; });

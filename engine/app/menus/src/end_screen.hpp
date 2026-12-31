@@ -67,8 +67,8 @@ public:
     /// final screen.
     std::optional<Choice> mouse(std::int32_t x, std::int32_t y, bool down,
                                 ui::MouseButton button = ui::MouseButton::Left);
-    /// Escape: back to a running game, or into a won one (Open1602: the original has no keys on
-    /// its final screen and ends the game).
+    /// Escape: back to a running game, one the own team plays on, or into a won one (Open1602: the original has no keys
+    /// on its final screen and ends the game).
     [[nodiscard]] std::optional<Choice> back() const noexcept;
     /// Left and right: the sheet of the previous or next player (Open1602: ENDE.GAD has coats of
     /// arms for four colours, a game may have twelve players). In the strip, the next by points.

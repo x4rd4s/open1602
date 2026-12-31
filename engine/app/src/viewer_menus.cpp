@@ -298,10 +298,10 @@ void MapViewer::apply_menu() {
                     menu->set_tutorial_chapter(*e.tutorial_chapter);
                 }
                 started = e.package_scenario.empty()
-                              ? load_game(e.path, e.setup ? &e.setup->rules : nullptr, e.scenario_banner, true)
-                              : start_package_scenario(e.package_scenario, e.setup ? &e.setup->rules : nullptr,
+                              ? load_game(e.path, e.setup ? &*e.setup : nullptr, e.scenario_banner, true)
+                              : start_package_scenario(e.package_scenario, e.setup ? &*e.setup : nullptr,
                                                        e.package_campaign, e.level, e.scenario_banner);
-                if (started && e.setup && !e.scenario_rules && !(e.setup->rules == m_app_settings.scenario.rules)) {
+                if (started && e.setup && !e.scenario_rules && !(*e.setup == m_app_settings.scenario)) {
                     m_app_settings.scenario = *e.setup;
                     save_settings();
                 }

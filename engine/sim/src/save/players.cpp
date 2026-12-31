@@ -85,6 +85,10 @@ void io_player_state(A& a, P& p, std::uint16_t version) {
     if (version >= kPlayerTeams) {
         a.u8(p.team);
     }
+    if (version >= kPlayerMatch) {
+        a.u8(p.ai_level);
+        a.u32(p.infra_given);
+    }
 }
 
 template <class A, class S>
@@ -318,6 +322,10 @@ Decoded::FactionPart read_factions(Reader& in, std::uint16_t version) {
 std::uint16_t player_state_version(const World& w) {
     const bool any = std::any_of(w.players().begin(), w.players().end(),
                                  [](const Player& p) { return p.scenario != ScenarioSwitches{}; });
+    if (std::any_of(w.players().begin(), w.players().end(),
+                    [](const Player& p) { return p.ai_level != 0 || p.infra_given != 0; })) {
+        return kPlayerMatch;
+    }
     if (std::any_of(w.players().begin(), w.players().end(), [](const Player& p) { return p.team != 0; })) {
         return kPlayerTeams;
     }
@@ -340,6 +348,9 @@ std::uint16_t player_state_version(const World& w) {
 namespace {
 
 std::size_t player_state_size(std::uint16_t version) {
+    if (version >= kPlayerMatch) {
+        return 52;
+    }
     if (version >= kPlayerTeams) {
         return 47;
     }

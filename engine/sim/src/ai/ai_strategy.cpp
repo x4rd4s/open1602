@@ -134,8 +134,9 @@ std::uint32_t Engine::threat_of(PlayerId viewer, PlayerId owner) const {
     // dangerous rivals. Nothing on the two easier levels.
     std::uint32_t s = strength(viewer, owner);
     const Player* pl = m_world.player(owner);
-    if (pl != nullptr && pl->role == PlayerRole::Human && difficulty() >= 2) {
-        const std::uint64_t pct = 100U + std::uint64_t{m_world.balance().ai_human_threat_percent} * (difficulty() - 1U);
+    if (pl != nullptr && pl->role == PlayerRole::Human && difficulty(viewer) >= 2) {
+        const std::uint64_t pct =
+            100U + std::uint64_t{m_world.balance().ai_human_threat_percent} * (difficulty(viewer) - 1U);
         s = static_cast<std::uint32_t>(
             std::min<std::uint64_t>(std::uint64_t{s} * pct / 100U, std::numeric_limits<std::uint32_t>::max()));
     }
@@ -253,7 +254,7 @@ void Engine::plan_strategy(AiPlayer& p) {
         log(p, "character %u", st.character);
     }
     // Faster on harder levels: a minute on the easiest, ten seconds less per level.
-    const std::uint64_t level_ms = std::uint64_t{bal.ai_strategy_level_seconds} * 1000U * difficulty();
+    const std::uint64_t level_ms = std::uint64_t{bal.ai_strategy_level_seconds} * 1000U * difficulty(p.player);
     const std::uint64_t every_ms = std::uint64_t{bal.ai_strategy_seconds} * 1000U;
     const std::uint64_t pause_ms =
         std::max<std::uint64_t>(kMinStrategyMs, every_ms > level_ms ? every_ms - level_ms : 0);
@@ -288,7 +289,7 @@ void Engine::plan_strategy(AiPlayer& p) {
     } else if (st.character == character::kTrader) {
         press += 50;
     }
-    press = std::max<std::uint32_t>(100, press - std::min<std::uint32_t>(press - 100, 10U * difficulty()));
+    press = std::max<std::uint32_t>(100, press - std::min<std::uint32_t>(press - 100, 10U * difficulty(p.player)));
     bool threat = false;
     bool pressing = false;
     for (std::size_t bi = 0; bi < players; ++bi) {
@@ -331,7 +332,7 @@ void Engine::plan_strategy(AiPlayer& p) {
         if (s != st.stances[bi]) {
             log(p, "stance towards player %u: %u (mood %d, strength %u against %u)", b, s, mood, own, theirs);
         }
-        if (logging() && !sees_all()) {
+        if (logging() && !sees_all(p.player)) {
             // The measurement of the information contract: the stance and the threat the whole
             // census would give (b's own view of itself is the whole).
             const std::uint32_t all = aggressor(p) ? strength(b, b) : threat_of(b, b);  // log only
@@ -354,7 +355,7 @@ void Engine::plan_strategy(AiPlayer& p) {
         pressing = pressing || s == stance::kPressure;
     }
 
-    if (logging() && !sees_all()) {
+    if (logging() && !sees_all(p.player)) {
         // The measurement of the information contract: the cannons and the army target the whole
         // census would give.
         for (std::size_t bi = 0; bi < players; ++bi) {
@@ -629,7 +630,7 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
     // (the target lost a twentieth of its inhabitants and cities); after three looks without
     // progress, or in debt, it offers peace and keeps the peace for half an hour.
     Strategy& st = p.strategy;
-    const std::uint8_t level = difficulty();
+    const std::uint8_t level = difficulty(p.player);
     if (logging() && aggressor(p)) {
         const City* port = staging_city(p);
         log(p, "surprise check %s port %zu island %u",
@@ -695,7 +696,7 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
             }
             log(p, "war on player %u: measure %u (was %u), %u looks without progress", st.war_target, m, st.war_measure,
                 st.war_fails);
-            if (logging() && !sees_all()) {
+            if (logging() && !sees_all(p.player)) {
                 // The measurement of the information contract: what the whole census holds.
                 log(p, "war on player %u: census %u inhabitants in %u cities", st.war_target,
                     total_population(st.war_target), own_city_count(st.war_target));
@@ -1098,7 +1099,7 @@ bool Engine::war_chest(const AiPlayer& p) const {
 }
 
 std::uint64_t Engine::war_rest_ms(const AiPlayer& p) const {
-    return aggressor(p) ? kAggressorRestMinutes[std::min<std::uint8_t>(difficulty(), 3)] * 60'000 : kWarRestMs;
+    return aggressor(p) ? kAggressorRestMinutes[std::min<std::uint8_t>(difficulty(p.player), 3)] * 60'000 : kWarRestMs;
 }
 
 bool Engine::spares(const AiPlayer& p, PlayerId b) const {
@@ -1115,7 +1116,7 @@ bool Engine::surprise_target(const AiPlayer& p, PlayerId b) const {
            // rules for either role. On the easiest level a human at peace is spared.
            (pl->role == PlayerRole::Computer ||
             (pl->role == PlayerRole::Human &&
-             (difficulty() != 0 || d.relation(p.player, b).peace != Treaty::Signed))) &&
+             (difficulty(p.player) != 0 || d.relation(p.player, b).peace != Treaty::Signed))) &&
            m_world.behaviour(*pl) == FactionBehaviour::Settlers && !d.war_barred(p.player, b, now_ms()) &&
            (team_enemies(m_world, p.player, b) ||
             (!appeased_by(p, b) && d.mood(m_world, p.player, b, 0, now_ms(), false) < kAggressorWarMood));
@@ -1194,7 +1195,7 @@ bool Engine::reinforce_port(AiPlayer& p, const City& port) {
 
 void Engine::stage_attack(AiPlayer& p) {
     Strategy& st = p.strategy;
-    const auto level = std::min<std::uint8_t>(difficulty(), 3);
+    const auto level = std::min<std::uint8_t>(difficulty(p.player), 3);
     const City* home = staging_city(p);
     const auto stop = [&](const char* reason) {
         if (logging()) {
@@ -1541,7 +1542,7 @@ void Engine::alliances(AiPlayer& p, std::uint64_t last_look_ms, bool broke) {
             if (aggressor(p)) {
                 const Player* xp = m_world.player(x);  // ai-view: Regel: public role
                 if (player(p).scenario.has(scenario_flag::kPassive) || xp == nullptr ||
-                    (difficulty() == 0 && xp->role == PlayerRole::Human)) {
+                    (difficulty(p.player) == 0 && xp->role == PlayerRole::Human)) {
                     continue;
                 }
             }

@@ -193,11 +193,11 @@ std::optional<KontorOffer> View::kontor_offer(const City& partner, std::uint8_t 
     if (t == nullptr || !t->sell) {
         return std::nullopt;
     }
-    return KontorOffer{t->sell_price, m_engine.kontor_offer(partner, ware)};
+    return KontorOffer{t->sell_price, m_engine.kontor_offer(m_viewer.player, partner, ware)};
 }
 
 bool View::omniscient_level() const {
-    return m_engine.sees_all();
+    return m_engine.sees_all(m_viewer.player);
 }
 
 }  // namespace o1602::sim::ai

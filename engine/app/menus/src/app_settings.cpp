@@ -238,7 +238,9 @@ AppSettings parse_settings(std::string_view text, const AppSettings& defaults) {
             (void)read_setup_line(s.multiplayer, key.substr(12), value);
         }
     });
-    s.scenario.rules.victory = {};  // a scenario has its own missions (victory_offered)
+    if (!victory_offered(SetupScope::Scenario, s.scenario.match.on)) {
+        s.scenario.rules.victory = {};  // it has its own missions
+    }
     return s;
 }
 

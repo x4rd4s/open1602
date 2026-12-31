@@ -210,7 +210,7 @@ std::uint32_t Engine::army_target(const AiPlayer& p, bool whole) const {
         s += s / 2;
         best = std::max(best, s);
     }
-    switch (difficulty()) {
+    switch (difficulty(p.player)) {
         case 0:
             break;
         case 1:
@@ -331,12 +331,12 @@ bool Engine::stronger(const AiPlayer& p, PlayerId b) const {
     return v.strength(p.player) >= v.strength(b);
 }
 
-bool Engine::sees_all() const {
-    return !rivals() || difficulty() + 1 >= NewGameOptions::kDifficulties;
+bool Engine::sees_all(PlayerId viewer) const {
+    return !rivals() || difficulty(viewer) + 1 >= NewGameOptions::kDifficulties;
 }
 
 std::uint32_t Engine::seen_army(PlayerId viewer, PlayerId owner) const {
-    if (viewer == owner || sees_all()) {
+    if (viewer == owner || sees_all(viewer)) {
         return weighted_army(owner);
     }
     // A human sees the soldiers on every island it knows (discovered, explored or with a city of its
@@ -386,7 +386,7 @@ bool Engine::warship(std::uint32_t figure) const {
 }
 
 std::uint32_t Engine::seen_cannons(PlayerId viewer, PlayerId owner) const {
-    const bool all = viewer == owner || sees_all();
+    const bool all = viewer == owner || sees_all(viewer);
     if (const Census* c = census(); all && c != nullptr && owner < c->players) {
         return c->cannons[owner];
     }

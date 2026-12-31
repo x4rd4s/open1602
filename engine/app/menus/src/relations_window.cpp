@@ -194,6 +194,9 @@ std::vector<ui::DrawItem> RelationsWindow::draw(const sim::World& world, sim::Pl
     std::string words = ui::tr("relations.hint");
     if (shown != players.end()) {
         words = diplomacy::wars_text(world, *shown) + ".";
+        if (const std::string team = diplomacy::team_text(*world.player(*shown)); !team.empty()) {
+            words = player_name(*world.player(*shown)) + team + ": " + words;
+        }
         std::string allies;
         for (const sim::PlayerId b : players) {
             if (b != *shown && *shown < d.size() && b < d.size() && d.allied(*shown, b)) {

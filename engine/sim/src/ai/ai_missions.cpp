@@ -780,9 +780,10 @@ std::uint32_t Engine::danger_near(const AiPlayer& p, std::pair<std::int32_t, std
             own_cannons(p.player, false, merchant_mounted, merchant_most);
         }
         const bool war = warship(o.figure);
-        const std::uint32_t cannons = sees_all() ? o.cannons
-                                                 : guessed_cannons(o, *type, war ? war_mounted : merchant_mounted,
-                                                                   war ? war_most : merchant_most);
+        const std::uint32_t cannons =
+            sees_all(p.player)
+                ? o.cannons
+                : guessed_cannons(o, *type, war ? war_mounted : merchant_mounted, war ? war_most : merchant_most);
         strength += cannons != 0 ? ship_strength(health128(o), cannons) : 0U;
     }
     return strength;

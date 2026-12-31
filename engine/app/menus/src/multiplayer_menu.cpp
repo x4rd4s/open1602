@@ -79,6 +79,7 @@ constexpr Id kSeatKind = 1000;                      ///< + slot
 constexpr Id kSeatTake = kSeatKind + kSeatRange;    ///< + slot
 constexpr Id kSeatKick = kSeatTake + kSeatRange;    ///< + slot
 constexpr Id kSeatBanner = kSeatKick + kSeatRange;  ///< + slot: choose its banner
+constexpr Id kSeatTeam = 3000;                      ///< + slot: its team in a match
 constexpr std::size_t kBannerColumns = 6;
 constexpr Id kFriendChoice = 2300;  ///< + button of the friends to invite
 constexpr std::size_t kFriendColumns = 3;
@@ -177,7 +178,7 @@ SetupScope HostSetup::scope() const noexcept {
 EndlessSetup HostSetup::game_settings() const {
     EndlessSetup s = multiplayer_setup(settings, players);
     s.world_seed = seed;  // the preview of the islands shows the world of this number
-    if (!victory_offered(scope())) {
+    if (!victory_offered(scope(), s.match.on)) {
         s.rules.victory = {};
     }
     return s;
@@ -230,8 +231,20 @@ bool may_block_seats(const net::Lobby& lobby) {
         return false;
     }
     const auto settings = read_lobby_setup(lobby.setup);
-    return settings && settings->second == SetupScope::MultiplayerEndless;
+    return settings && (settings->second == SetupScope::MultiplayerEndless ||
+                        (settings->second == SetupScope::Scenario && settings->first.match.on));
 }
+
+namespace {
+
+/// The seat of a match that slot `slot` of the lobby is (sim::match_seats), past the last for none.
+std::size_t match_seat(const net::Lobby& lobby, std::size_t slot) {
+    const auto end = lobby.seats.begin() + static_cast<std::ptrdiff_t>(std::min(slot, lobby.seats.size()));
+    return static_cast<std::size_t>(std::count_if(
+        lobby.seats.begin(), end, [](const net::LobbySeat& s) { return s.kind != net::LobbySeat::Kind::Reserved; }));
+}
+
+}  // namespace
 
 std::vector<net::LobbySeat> endless_seats(std::size_t players) {
     players = std::clamp<std::size_t>(players, HostSetup::kMinPlayers, sim::kMaxPlayers);
@@ -932,6 +945,10 @@ std::int32_t MultiplayerMenu::layout_seats(const MultiplayerModel& model) {
     const auto rows_end = static_cast<std::int32_t>(96 + m_seat_rows * static_cast<std::size_t>(row_h));
     m_seat_box = Rect{40, 84, 620, rows_end - 46};
     f.panel(m_seat_box);
+    const auto settings = read_lobby_setup(lobby.setup);
+    const bool match = settings && settings->second != SetupScope::Savegame && settings->first.match.on;
+    constexpr std::int32_t kTeamW = 78;
+    const std::int32_t who_w = match ? 250 - kTeamW - 4 : 250;
     for (std::size_t r = 0; r < m_seat_rows; ++r) {
         const std::size_t s = shown[m_seat_first + r];
         const net::LobbySeat& seat = lobby.seats[s];
@@ -978,9 +995,21 @@ std::int32_t MultiplayerMenu::layout_seats(const MultiplayerModel& model) {
         const bool human = seat.kind == net::LobbySeat::Kind::Human;
         if (model.hosting && !human) {
             // The host sets who plays a slot by clicking through the kinds.
-            f.button(kSeatKind + k, Rect{84, y, 250, h}, who);
+            f.button(kSeatKind + k, Rect{84, y, who_w, h}, who);
         } else {
-            f.label(Rect{80, y, 260, h}, who, Align::Left, human ? Tone::Normal : Tone::Dim);
+            f.label(Rect{80, y, who_w + 10, h}, who, Align::Left, human ? Tone::Normal : Tone::Dim);
+        }
+        const std::size_t place = m_seat_first + r;
+        if (match && seat.kind != net::LobbySeat::Kind::Closed && place < settings->first.match.seats.size()) {
+            const std::uint8_t team = settings->first.match.seats[place].team;
+            const std::string text =
+                team == 0 ? ui::tr("setup.match.no_team") : ui::tr("setup.match.team_n", {std::to_string(team)});
+            const Rect box{84 + 250 - kTeamW, y, kTeamW, h};
+            if (model.hosting && !lobby.started) {
+                f.button(kSeatTeam + k, box, text);
+            } else {
+                f.label(box, text);
+            }
         }
         f.label(Rect{344, y, 150, h}, state, Align::Left, tone);
         if (model.hosting && human && s != me) {
@@ -1361,9 +1390,21 @@ void MultiplayerMenu::click(const MultiplayerModel& model, Id id, std::vector<Mu
             } else if (id == kSettings && m_setup.kind != Kind::Savegame) {
                 // The world of the number typed so far; "Another world" types a new one.
                 HostSetup typed = m_setup;
+                m_settings.set_level_names(model.level_names);
                 typed.seed = number(m_seed_text).value_or(m_setup.seed);
                 open_settings(typed.game_settings(), m_setup.scope(), GameSettingsMenu::Mode::Apply, m_setup.level,
                               true);
+                if (m_setup.kind == Kind::Scenario && m_map_reader && m_chosen && *m_chosen < model.scenarios.size() &&
+                    !model.scenarios[*m_chosen].files.empty()) {
+                    m_settings.set_map_reader([this, file = model.scenarios[*m_chosen].files.front().second] {
+                        SetupMap map = m_map_reader(file);
+                        for (SetupSlot& s : map.slots) {
+                            s.human = false;  // the lobby seats them
+                            s.closable = false;
+                        }
+                        return map;
+                    });
+                }
             } else if (id == kListUp) {
                 m_list_first -= std::min(m_list_first, kListRows);
             } else if (id == kListDown) {
@@ -1440,9 +1481,22 @@ void MultiplayerMenu::click(const MultiplayerModel& model, Id id, std::vector<Mu
             } else if (id == kSettings && session != nullptr) {
                 if (const auto settings = read_lobby_setup(session->lobby().setup)) {
                     const bool change = model.hosting && !session->lobby().started;
+                    m_settings.set_level_names(model.level_names);
                     open_settings(settings->first, settings->second,
                                   change ? GameSettingsMenu::Mode::Apply : GameSettingsMenu::Mode::View,
                                   read_lobby_level(session->lobby().setup), false);
+                    using SeatKind = net::LobbySeat::Kind;
+                    std::vector<SetupSlot> slots;
+                    for (const net::LobbySeat& s : session->lobby().seats) {
+                        if (s.kind != SeatKind::Reserved) {
+                            slots.push_back(SetupSlot{s.banner,
+                                                      s.kind == SeatKind::Human      ? s.name
+                                                      : s.kind == SeatKind::Computer ? tr(MpText::SeatComputer)
+                                                                                     : std::string(),
+                                                      s.kind == SeatKind::Human, false, s.kind == SeatKind::Closed});
+                        }
+                    }
+                    m_settings.set_slots(std::move(slots));
                 }
             } else if (id == kWatch) {
                 event(MultiplayerEvent::Kind::TakeSeat)->seat = sim::kNoPlayer;
@@ -1457,6 +1511,17 @@ void MultiplayerMenu::click(const MultiplayerModel& model, Id id, std::vector<Mu
                 e->member = member;
                 e->seat = sim::kNoPlayer;
                 e->text = name;
+            } else if (id >= kSeatTeam && id < kSeatTeam + static_cast<Id>(kMaxSeats) && session != nullptr) {
+                auto settings = read_lobby_setup(session->lobby().setup);
+                const net::Lobby& lobby = session->lobby();
+                const std::size_t seat = match_seat(lobby, static_cast<std::size_t>(id - kSeatTeam));
+                if (settings && seat < settings->first.match.seats.size()) {
+                    // The next team, after the last none; as the page of the match.
+                    std::uint8_t& team = settings->first.match.seats[seat].team;
+                    team = static_cast<std::uint8_t>(
+                        (team + 1U) % (std::min(match_seat(lobby, lobby.seats.size()), sim::kMaxPlayers) + 1U));
+                    event(MultiplayerEvent::Kind::Settings)->setup.settings = std::move(settings->first);
+                }
             } else if (id >= kSeatBanner && id < kSeatBanner + static_cast<Id>(kMaxSeats)) {
                 const auto s = static_cast<std::size_t>(id - kSeatBanner);
                 m_banner_seat = m_banner_seat == s ? std::nullopt : std::optional(s);

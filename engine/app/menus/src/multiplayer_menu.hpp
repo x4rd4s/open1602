@@ -241,11 +241,18 @@ public:
     void set_preview_colours(const GameSettingsMenu::PreviewColours& colours) {
         m_settings.set_preview_colours(colours);
     }
+    /// Reads the players and the map of a scenario's file for the page of the match.
+    void set_map_reader(MapReader reader) { m_map_reader = std::move(reader); }
     /// The start dialog over the screens (for the tests: its preview).
     [[nodiscard]] GameSettingsMenu& settings_dialog() noexcept { return m_settings; }
     /// The banners by id (render::BannerTable): a slot shows the colour of its banner
     /// (net::LobbySeat::banner); `other` for a banner beyond them.
     void set_banners(std::vector<MenuBanner> banners, std::uint8_t other) {
+        std::vector<std::int32_t> colours;
+        for (const MenuBanner& b : banners) {
+            colours.push_back(b.colour);
+        }
+        m_settings.set_banner_colours(std::move(colours));
         m_banners = std::move(banners);
         m_other_banner = other;
     }
@@ -368,6 +375,7 @@ private:
     bool m_settings_known = false;        ///< m_setup.settings was taken from the model
     // The start dialog, over the screen it was opened from
     GameSettingsMenu m_settings;
+    MapReader m_map_reader;
     OnlineMenu m_online{m_form};
     bool m_from_online = false;  ///< joining or creating from the online lobby: back to it afterwards
     Screen m_settings_from = Screen::Create;

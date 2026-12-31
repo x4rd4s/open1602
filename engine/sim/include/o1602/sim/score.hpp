@@ -100,6 +100,8 @@ struct EndScreenSummary {
     PlayerId local = kNoPlayer;
     std::uint64_t time_ms = 0;  ///< game time when the game ended
     GameIdentity game;
+    /// The local player is defeated, but the game goes on and the rest of the fixed team may still win.
+    bool team_plays = false;
     /// Humans and computers that took part (not absent, defeated ones included), the local player
     /// first, then in the order of their slots.
     std::vector<EndScreenRow> rows;

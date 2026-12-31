@@ -193,11 +193,13 @@ void MapViewer::load_options() {
         menu->set_endless_setup(m_app_settings.endless);
         menu->set_scenario_setup(m_app_settings.scenario);
         menu->set_preview_maker(preview_maker(false));
+        menu->set_map_reader([this](const std::filesystem::path& file) { return scenario_map(file); });
         menu->set_package_scenarios(m_package_scenarios, m_package_campaigns);
         menu->set_tutorial_chapter(m_app_settings.tutorial_chapter);
     }
     if (MultiplayerMenu* multiplayer = m_hud->multiplayer()) {
         multiplayer->set_preview_maker(preview_maker(true));
+        multiplayer->set_map_reader([this](const std::filesystem::path& file) { return scenario_map(file); });
     }
 }
 

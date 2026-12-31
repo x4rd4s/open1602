@@ -13,6 +13,7 @@
 #include <string_view>
 #include <vector>
 
+#include "o1602/sim/match.hpp"
 #include "o1602/sim/package_landscapes.hpp"
 #include "o1602/sim/rules.hpp"
 #include "o1602/sim/world_plan.hpp"
@@ -43,6 +44,12 @@ struct EndlessSetup {
     /// game; the page of the islands sets one for its preview, so that the game gets the world it
     /// showed. Not in settings.cfg, and not compared: the dialog's presets do not touch it.
     std::uint64_t world_seed = 0;
+    /// "A fight to the death": teams, starting money, open buildings and the computers' strengths.
+    /// Chosen with the game, not a rule: the dialog's presets keep it.
+    sim::MatchSetup match{};
+    /// The banners by seat the page of the match chose (sim::match_seats); empty: as the game gives
+    /// them. Not in settings.cfg, and not compared.
+    std::vector<sim::BannerId> match_banners{};
 
     /// Open1602's rules on the original's maps. A multiplayer game's own world, if it gets one,
     /// has all starts at one place, as the original's multiplayer maps.
@@ -206,8 +213,16 @@ enum class SetupItem : std::uint8_t {
 [[nodiscard]] sim::OriginalBugs page_bugs(sim::OriginalBugs bugs) noexcept;
 /// The bugs of the page in a few words: Open1602's fixes, or how many are as in the original.
 [[nodiscard]] std::string bugs_summary(const sim::OriginalBugs& bugs);
-/// Whether what is played offers victory conditions: endless games (a saved one to look at).
-[[nodiscard]] bool victory_offered(SetupScope scope) noexcept;
+/// Whether what is played offers victory conditions: endless games (a saved one to look at), and a
+/// scenario played as a match (`match`: sim::MatchSetup::on), whose own missions do not count.
+[[nodiscard]] bool victory_offered(SetupScope scope, bool match = false) noexcept;
+/// Turns the match on or off. On, a game without victory conditions gets "all opponents defeated";
+/// off, that one goes again, and a scenario has none.
+void set_match(EndlessSetup& setup, SetupScope scope, bool on) noexcept;
+/// The match in a few words: off, or how many `sides` it has.
+[[nodiscard]] std::string match_summary(const EndlessSetup& setup, std::size_t sides);
+/// How many sides the first `seats` seats of a match make: teams, and players without one.
+[[nodiscard]] std::size_t match_sides(const sim::MatchSetup& match, std::size_t seats) noexcept;
 /// How many victory conditions are on (the time limit counts as one).
 [[nodiscard]] std::size_t victory_count(const sim::VictoryConditions& v) noexcept;
 /// The victory conditions in a few words: "none", or how many are on.
@@ -219,8 +234,8 @@ enum class SetupItem : std::uint8_t {
 inline constexpr std::size_t kSetupItems = static_cast<std::size_t>(SetupItem::Count);
 
 /// Whether the dialog shows the item for what is played: the world's items and the victory
-/// conditions only for endless games.
-[[nodiscard]] bool setup_item_offered(SetupScope scope, SetupItem item) noexcept;
+/// conditions only where victory_offered() says so.
+[[nodiscard]] bool setup_item_offered(SetupScope scope, SetupItem item, bool match = false) noexcept;
 /// Whether the player can change the item: offered, not a saved game, and not decided elsewhere
 /// (the players of a multiplayer game by its lobby; with more than four of them the world is
 /// always one of its own).

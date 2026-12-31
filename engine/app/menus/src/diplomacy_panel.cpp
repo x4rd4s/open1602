@@ -255,6 +255,9 @@ public:
         };
         // 199..202 trade, 203..206 peace by the state: none, received, offered, signed.
         const auto treaty_line = [&](sim::PlayerId b, bool trade) {
+            if (sim::teams_bind(c.world(), c.local, b)) {
+                return std::string(ui::tr("diplomacy.fixed_teams"));
+            }
             constexpr std::array<std::size_t, 4> kOrder = {0, 2, 1, 3};
             return panel_detail::help_line(c, (trade ? 199 : 203) + kOrder[std::min<std::size_t>(state(b, trade), 3)]);
         };
@@ -263,14 +266,17 @@ public:
             if (k >= 0 && static_cast<std::size_t>(k) < partners.size()) {
                 const sim::Player* p = c.world().player(partners[static_cast<std::size_t>(k)]);
                 // Open1602: with whom the partner is at war, which the original's window does not show.
-                return p != nullptr ? ui::tr("diplomacy.partner", {player_name(*p)}) + " - " +
-                                          diplomacy::wars_text(c.world(), partners[static_cast<std::size_t>(k)])
+                return p != nullptr ? ui::tr("diplomacy.partner", {player_name(*p) + diplomacy::team_text(*p)}) +
+                                          " - " + diplomacy::wars_text(c.world(), partners[static_cast<std::size_t>(k)])
                                     : std::string();
             }
         }
         if (m_tribute || m_strip_shown) {
             switch (id) {
                 case kAlliance:
+                    if (sim::teams_bind(c.world(), c.local, m_partner)) {
+                        return ui::tr("diplomacy.fixed_teams");
+                    }
                     return ui::tr(alliance_of(c, m_partner) == sim::Treaty::Signed ? "diplomacy.alliance.end_help"
                                                                                    : "diplomacy.alliance.help",
                                   {alliance_action(alliance_of(c, m_partner))}) +
@@ -515,6 +521,7 @@ private:
         m_alliance_shown = shown;
         if (shown) {
             page.set_graphic(kAlliance, *icon, alliance_icon(now, "_press").value_or(*icon) - *icon);
+            page.set_inactive(kAlliance, sim::teams_bind(c.world(), c.local, m_partner));
         }
         refresh_alliance_arms(page, kAllianceOwn, c.local, shown, now, c);
         refresh_alliance_arms(page, kAlliancePartner, m_partner, shown, now, c);
@@ -622,6 +629,10 @@ private:
             const sim::Relation& rel = d.relation(c.local, b);
             p.set_graphic(trade + row, m_trade + static_cast<std::int32_t>(rel.trade), 4);
             p.set_graphic(peace + row, m_peace + static_cast<std::int32_t>(rel.peace), 4);
+            // Fixed teams: the treaties stay as they are.
+            const bool fixed = sim::teams_bind(c.world(), c.local, b);
+            p.set_inactive(trade + row, fixed);
+            p.set_inactive(peace + row, fixed);
         }
     }
 

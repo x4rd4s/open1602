@@ -10,6 +10,7 @@
 #include "o1602/assets/cod_parser.hpp"
 #include "o1602/sim/mission.hpp"
 #include "o1602/sim/save_game.hpp"
+#include "o1602/sim/score.hpp"
 #include "o1602/sim/simulation.hpp"
 #include "o1602/sim/victory.hpp"
 #include "o1602/sim/world.hpp"
@@ -430,4 +431,22 @@ TEST_CASE("victory: the fixed teams stay with the savegame, not with the origina
     sim::Simulation original(*back, g.buildings, g.figures);
     CHECK(back->players()[1].team == 0);
     CHECK(!back->diplomacy().allied(0, 1));
+}
+
+TEST_CASE("victory: the end screen of a defeated player knows whether the team plays on (Open1602)") {
+    Game g;
+    const auto plays = [&] {
+        return sim::end_screen_summary(g.world, g.buildings, 0, sim::GameOutcome::Lost).team_plays;
+    };
+    g.world.player(0)->status = sim::PlayerStatus::Defeated;
+    CHECK(!plays());
+    g.world.player(0)->team = 1;
+    g.world.player(1)->team = 1;
+    g.world.player(2)->team = 2;
+    CHECK(plays());
+    g.world.player(1)->status = sim::PlayerStatus::Defeated;
+    CHECK(!plays());
+    g.world.player(1)->status = sim::PlayerStatus::Playing;
+    g.world.set_game_end(sim::World::GameEnd{1000, 2});
+    CHECK(!plays());
 }

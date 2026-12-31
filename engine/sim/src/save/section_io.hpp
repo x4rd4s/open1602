@@ -321,6 +321,9 @@ inline constexpr std::uint16_t kFirstIsland = 6;
 /// Version 7 of PSTA: each player also has its fixed team (Player::team). The writer takes it only
 /// when a player has one.
 inline constexpr std::uint16_t kPlayerTeams = 7;
+/// Version 8 of PSTA: each player also has its strength as a computer (Player::ai_level) and the levels
+/// given at the start (Player::infra_given). The writer takes it only when a player has one of them.
+inline constexpr std::uint16_t kPlayerMatch = 8;
 /// FLEE version 2: every ship's route with TradeRoute::kStops stops, not the original's four.
 inline constexpr std::uint16_t kLongRoutes = 2;
 /// FLEE version 3: every stop with RouteStop::kEntries wares, not the original's three.

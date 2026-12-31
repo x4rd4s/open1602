@@ -74,6 +74,7 @@ add_library(o1602_sim
     src/package_islands.cpp
     src/package_landscapes.cpp
     src/climates.cpp
+    src/match.cpp
     src/new_game.cpp
     src/start_places.cpp
     src/sea_paths.cpp

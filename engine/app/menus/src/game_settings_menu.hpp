@@ -11,7 +11,8 @@
 //
 // One dialog for every kind of game: the endless game after the name and the banner, a scenario
 // after its mission screen, and the multiplayer menu, where the host chooses and the others look
-// at the host's choice. What is played (SetupScope) decides which items it shows.
+// at the host's choice. What is played (SetupScope) decides which items it shows. The page of the
+// match ("A fight to the death", sim/match.hpp) seats the players in teams.
 #pragma once
 
 #include <algorithm>
@@ -19,6 +20,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <future>
 #include <memory>
@@ -36,6 +38,22 @@
 #include "o1602/ui/panel.hpp"
 
 namespace o1602::app {
+
+/// A player's slot on the page of the match, in the order of the slots (sim::match_seats).
+struct SetupSlot {
+    std::optional<sim::BannerId> banner;
+    std::string name;  ///< empty: a computer, or nobody yet
+    bool human = false;
+    bool closable = false;  ///< the page may close the slot (sim::can_close; a lobby closes its own)
+    bool closed = false;    ///< a slot the lobby closed
+};
+/// What the page of the match shows of a scenario: its players, and its map in small.
+struct SetupMap {
+    std::vector<SetupSlot> slots;
+    std::optional<sim::WorldPreview> preview;
+};
+
+using MapReader = std::function<SetupMap(const std::filesystem::path& file)>;
 
 class GameSettingsMenu {
 public:
@@ -84,7 +102,23 @@ public:
         m_error.clear();
         m_reroll = true;
         m_tip_key.clear();
+        m_map.reset();
+        m_map_reader = {};
+        if (scope == SetupScope::Scenario || scope == SetupScope::Savegame) {
+            m_preview.reset();  // of another game's world
+            m_preview_key.clear();
+        }
     }
+    /// The slots of the page of the match (after open()); without them it asks the reader the first
+    /// time it opens, else has a new endless game's, with the human's banner of set_banner().
+    void set_slots(std::vector<SetupSlot> slots) { m_map = SetupMap{std::move(slots), std::nullopt}; }
+    /// Reads the chosen scenario's players and map (after open()).
+    void set_map_reader(std::function<SetupMap()> reader) { m_map_reader = std::move(reader); }
+    /// The human's banner in a new endless game.
+    void set_banner(sim::BannerId banner) noexcept { m_banner = banner; }
+    /// The banners' colours by id (a palette colour or ui::rgb_ink), and the names of the levels.
+    void set_banner_colours(std::vector<std::int32_t> colours) { m_banner_colours = std::move(colours); }
+    void set_level_names(std::vector<std::string> names) { m_level_names = std::move(names); }
     /// Whether "Another world" may draw a new world number (after open(); a lobby's world keeps
     /// the number the host chose for it).
     void allow_reroll(bool allowed) noexcept { m_reroll = allowed; }
@@ -110,6 +144,10 @@ public:
     [[nodiscard]] bool disasters_page() const noexcept { return m_page == Page::Disasters; }
     /// Whether the page of Open1602's balance changes is open.
     [[nodiscard]] bool balance_page() const noexcept { return m_page == Page::Balance; }
+    /// Whether the page of the match is open.
+    [[nodiscard]] bool match_page() const noexcept { return m_page == Page::Match; }
+    /// The widgets as laid out last.
+    [[nodiscard]] const ui::Form& form() const noexcept { return m_form; }
     /// The world of the preview, when it is made (for the tests: wait_preview() waits for it).
     [[nodiscard]] const std::optional<sim::WorldPreview>& preview() const noexcept { return m_preview; }
     void wait_preview();
@@ -128,7 +166,7 @@ public:
     Result mouse(std::int32_t x, std::int32_t y, bool down, ui::MouseButton button = ui::MouseButton::Left);
 
 private:
-    enum class Page : std::uint8_t { Settings, Victory, Bugs, Islands, Disasters, Balance };
+    enum class Page : std::uint8_t { Settings, Victory, Bugs, Islands, Disasters, Balance, Match };
     /// A row of the preview's picture in one colour.
     struct Run {
         std::int32_t x = 0;
@@ -147,6 +185,15 @@ private:
     /// The explanation of what the mouse rests on, laid out over everything (after layout()).
     void layout_tooltip();
     void layout_preview(std::int32_t x, std::int32_t y);
+    /// The page of the match: its settings, a row per slot, and the world in small.
+    void layout_match();
+    void open_match();
+    /// A click on the page of the match; false for a widget of another page.
+    bool click_match(ui::Form::Id id);
+    /// The slots as the match has them now: with the banners chosen (m_setup.match_banners).
+    [[nodiscard]] std::vector<SetupSlot> slots() const;
+    /// How many sides the match has, without the closed slots.
+    [[nodiscard]] std::size_t sides() const;
     /// Starts making the preview of the setup shown, if it is not the one made or being made;
     /// takes a finished one.
     void update_preview();
@@ -168,6 +215,11 @@ private:
     Mode m_mode = Mode::Start;
     Page m_page = Page::Settings;
     std::string m_error;
+    std::optional<SetupMap> m_map;  ///< set_slots(), or what m_map_reader read
+    std::function<SetupMap()> m_map_reader;
+    sim::BannerId m_banner = 0;
+    std::vector<std::int32_t> m_banner_colours;
+    std::vector<std::string> m_level_names;
 
     std::vector<Tip> m_tips;                                       ///< of the last layout
     std::optional<std::pair<std::int32_t, std::int32_t>> m_mouse;  ///< design units

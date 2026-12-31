@@ -148,7 +148,7 @@ void Engine::diplomacy(AiPlayer& p) {
                     largest = std::max(largest, population(*c));
                 }
                 const std::uint32_t roll = (rng().next() & 63U) + 40U;
-                if (logging() && !sees_all()) {
+                if (logging() && !sees_all(p.player)) {
                     std::uint32_t all = 0;
                     for (const City& c : m_world.cities()) {  // ai-view: Buchung: the log's whole count
                         all = c.owner == b ? std::max(all, population(c)) : all;

@@ -283,7 +283,7 @@ std::vector<ui::DrawItem> EndScreen::draw(const std::array<const ui::Font*, ui::
         items = m_panel->draw(fonts);
         draw_ranks(items);
     }
-    if (!m_view_only && m_summary.outcome == sim::GameOutcome::Won) {
+    if (!m_view_only && back()) {
         ui::DrawItem d;
         d.kind = ui::DrawItem::Kind::Text;
         d.block = 0;
@@ -382,7 +382,7 @@ std::optional<EndScreen::Choice> EndScreen::mouse(std::int32_t x, std::int32_t y
 }
 
 std::optional<EndScreen::Choice> EndScreen::back() const noexcept {
-    if (m_view_only || m_summary.outcome == sim::GameOutcome::Won) {
+    if (m_view_only || m_summary.outcome == sim::GameOutcome::Won || m_summary.team_plays) {
         return Choice::Resume;
     }
     return std::nullopt;

@@ -657,6 +657,9 @@ MainMenu::MainMenu(const assets::GameDirectory& game, const assets::TextTable* t
         m_history_buttons = true;
     }
     m_banners.add_more_players();
+    if (texts != nullptr) {
+        m_settings.set_level_names(texts->section("ENDLESSKIND"));
+    }
     if (m_colour) {
         m_colour->set_text(kNamePrompt, text("GAME", 81));
         for (std::size_t k = 0; k < m_hall.size(); ++k) {
@@ -1402,7 +1405,9 @@ std::vector<MenuEvent> MainMenu::mouse(std::int32_t x, std::int32_t y, bool down
                         open_scenario_settings();
                         break;
                     }
+                    m_endless.match_banners.clear();  // the human has another now
                     m_settings.open(m_endless, SetupScope::Endless);
+                    m_settings.set_banner(m_banner);
                     m_settings.set_level(m_variant == 0xFF ? 0 : m_variant);
                     m_screen = Screen::Settings;
                 }
@@ -1438,7 +1443,26 @@ void MainMenu::open_scenario_settings() {
     if (own) {
         setup.rules = *own;
     }
+    setup.match_banners.clear();  // another map's
+    if (setup.match.on) {
+        set_match(setup, SetupScope::Scenario, true);  // the scenario's own rules may name no goal
+    }
     m_settings.open(setup, SetupScope::Scenario);
+    if (m_map_reader) {
+        m_settings.set_map_reader([this] {
+            SetupMap map = m_map_reader(chosen_file());
+            const auto human = std::ranges::find(map.slots, true, &SetupSlot::human);
+            if (m_colour_for_scenario && human != map.slots.end() && human->banner != m_banner) {
+                // The banner chosen before, exchanged as the start does (sim::take_banner).
+                const auto other = std::ranges::find(map.slots, std::optional(m_banner), &SetupSlot::banner);
+                if (other != map.slots.end()) {
+                    other->banner = human->banner;
+                }
+                human->banner = m_banner;
+            }
+            return map;
+        });
+    }
     m_screen = Screen::Settings;
 }
 

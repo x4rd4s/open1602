@@ -158,7 +158,31 @@ what it offers:
 | Multiplayer savegame | nothing to change: the lobby shows the rules the game was started with | — |
 
 The victory conditions are offered for both kinds of endless game and shown for a savegame; a
-scenario never gets them.
+scenario gets them only when it is played as a match.
+
+## A fight to the death
+
+Since 2026-12-31 every new game except the tutorial can be played as a match against
+the others (`sim::MatchSetup`, `EndlessSetup::match`). The button beside the dialog's heading opens
+its page, for an endless game with the preview of its world, for a scenario with that of its map:
+
+| Setting | Values |
+|---|---|
+| Per player: closed or not, team, colour (alone), strength of a computer | teams as in `Player::team`, "none" is a side of its own; strength "as the game" or one of the four difficulty levels |
+| Starting money | as in the game, or an amount for everyone |
+| Open buildings | as in the game, or everything up to one of five resident classes (as the editor's stages) |
+
+- `sim::apply_match()` sets them on the new world: also the missions go (they do not count in a match),
+  and without a goal of the player's own the dialog sets "defeat every opponent". In a scenario the
+  settings of the victory are therefore offered while the match is on.
+- A seat with a city cannot be closed, as its buildings are part of the map.
+- Buildings given at the start do not count as reached (`Player::infra_given`): the pirates' and the
+  computers' fleets grow with the cities as always, and not to their full size at once.
+- In a scenario alone the player takes the map's own start; more human slots of a map for several
+  players are played by computers.
+- In multiplayer the page has the lobby's slots. There the lobby closes slots and assigns the
+  banners, and the host changes the teams with a click in the slot's row.
+- Kept as `match.*` below the prefixes of the table above, sent to the lobby with the other lines.
 
 In multiplayer the host chooses on the create screen and, until the start, in the lobby. The
 lobby passes the choice on in `Lobby::setup`, the program's own bytes the session does not read, as

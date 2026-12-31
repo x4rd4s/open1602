@@ -2181,9 +2181,9 @@ std::uint32_t Engine::colony_ship_candidate(AiPlayer& p) {
 std::uint32_t Engine::city_room(const AiPlayer& p) const {
     // Merlin (2026-11-24): more cities than the limit only where the game's victory needs them.
     if (!rivals()) {
-        return city_limit();
+        return city_limit(false, p.player);
     }
-    const std::uint32_t limit = city_limit(aggressor(p));
+    const std::uint32_t limit = city_limit(aggressor(p), p.player);
     const VictoryConditions& v = m_sim.rules().victory;
     std::int32_t mission = 0;
     if (const MissionId m = player(p).mission; m < m_world.missions().size()) {
@@ -2202,7 +2202,7 @@ std::uint32_t Engine::goal_city_count(std::uint32_t islands, std::uint8_t percen
     return std::max(share, static_cast<std::uint32_t>(std::max(mission_min, 0)));
 }
 
-std::uint32_t Engine::city_limit(bool aggressor) const {
+std::uint32_t Engine::city_limit(bool aggressor, PlayerId player) const {
     if (m_sim.rules().computer_cities == ComputerCities::Original) {
         return kOriginalCityLimit;
     }
@@ -2215,9 +2215,9 @@ std::uint32_t Engine::city_limit(bool aggressor) const {
         players += (pl.role == PlayerRole::Human || pl.role == PlayerRole::Computer) && pl.active() ? 1U : 0U;
     }
     // Open1602: the aggressor settles on whatever the difficulty.
-    const std::uint32_t most = aggressor
-                                   ? kAggressorCityLimitMost
-                                   : kCityLimitMost[std::min<std::size_t>(difficulty(), kCityLimitMost.size() - 1)];
+    const std::uint32_t most =
+        aggressor ? kAggressorCityLimitMost
+                  : kCityLimitMost[std::min<std::size_t>(difficulty(player), kCityLimitMost.size() - 1)];
     return std::clamp(islands / std::max(players, 1U), kOriginalCityLimit, most);
 }
 

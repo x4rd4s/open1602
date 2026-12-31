@@ -39,11 +39,22 @@ constexpr Id kDisastersOriginal = 62;  // all of them as in the original
 constexpr Id kBalance = 63;            // the page of Open1602's balance changes
 constexpr Id kBalanceOriginal = 64;    // all of them off, as in the original
 constexpr Id kBalanceAll = 65;         // all of them on
-constexpr Id kItem = 100;              // + SetupItem
+constexpr Id kMatch = 66;              // the page of the match
+constexpr Id kMatchOn = 67;
+constexpr Id kMatchMoney = 68;
+constexpr Id kMatchUnlock = 69;
+constexpr Id kMatchTwo = 70;     // two teams
+constexpr Id kMatchAlone = 71;   // everyone for themselves
+constexpr Id kItem = 100;        // + SetupItem
+constexpr Id kSeatBanner = 300;  // + seat
+constexpr Id kSeatKind = 320;    // + seat
+constexpr Id kSeatTeam = 340;    // + seat
+constexpr Id kSeatLevel = 360;   // + seat
+static_assert(kItem + static_cast<Id>(kSetupItems) <= kSeatBanner && sim::kMaxPlayers <= 20);
 
 // The frame and the bottom row, as the multiplayer menu's.
 constexpr Rect kScreen{16, 16, 992, 736};
-constexpr Rect kHeading{40, 28, 760, 40};
+constexpr Rect kHeading{40, 28, 540, 40};
 constexpr std::int32_t kBottomY = 690;
 constexpr std::int32_t kHintY = 592;  ///< the hint's top when the groups end above it
 
@@ -127,6 +138,31 @@ constexpr std::int32_t kPreviewH = 320;
 constexpr std::int32_t kPreviewFrameH = 12 + kPreviewH + 8 + 26 + 8 + 44 + 12;
 /// The value beside a slider ("300 %").
 constexpr std::int32_t kSliderValueW = 80;
+/// The starting money the page of the match offers; before them "as the game".
+constexpr std::array<std::int32_t, 9> kStartMoney = {5'000,   10'000,  20'000,  30'000,   50'000,
+                                                     100'000, 250'000, 500'000, 1'000'000};
+
+/// The value after or before `value` of `count`, round about.
+std::size_t step(std::size_t value, std::size_t count, bool forward) {
+    return (value + (forward ? 1 : count - 1)) % count;
+}
+
+/// The banners of a new endless game's players, the human first (sim::start_new_game).
+std::vector<sim::BannerId> endless_banners(sim::BannerId human, std::size_t players) {
+    std::vector<sim::BannerId> banners{human};
+    for (sim::BannerId b = 0; banners.size() < std::min<std::size_t>(players, sim::kOriginalPlayers); ++b) {
+        // With a further colour the human leaves the first of the original's to a further player.
+        if (b != (human < sim::kOriginalPlayers ? human : 0)) {
+            banners.push_back(b);
+        }
+    }
+    for (std::size_t n = sim::kOriginalPlayers; n < players; ++n) {
+        const auto b = static_cast<sim::BannerId>(sim::kFirstExtraBanner + (n - sim::kOriginalPlayers));
+        banners.push_back(b == human ? sim::BannerId{0} : b);
+    }
+    return banners;
+}
+
 constexpr std::int32_t kCell = 2;  ///< design units of one cell of the picture
 
 /// The value of a slider item for its knob at `position` (0..1): the nearest step.
@@ -209,11 +245,14 @@ void GameSettingsMenu::update_preview() {
             m_preview_error = made.error().message;
         }
     }
-    if (!m_maker || m_page != Page::Islands) {
+    const bool made = m_scope == SetupScope::Endless || m_scope == SetupScope::MultiplayerEndless;
+    if (!m_maker || !made || (m_page != Page::Islands && m_page != Page::Match)) {
         return;
     }
     // The world follows from the world's settings, the seed and the level.
-    const std::string key = write_setup(m_setup) + std::to_string(m_setup.world_seed) + "/" + std::to_string(m_level) +
+    EndlessSetup world = m_setup;
+    world.match = {};  // the seats change nothing of it
+    const std::string key = write_setup(world) + std::to_string(m_setup.world_seed) + "/" + std::to_string(m_level) +
                             (m_setup.own_world ? "/own" : "/original");
     if (m_pending.valid()) {
         // One of settings since changed stops soon; the next one when it has.
@@ -311,7 +350,8 @@ void GameSettingsMenu::layout_preview(std::int32_t x, std::int32_t y) {
     }
     const std::int32_t text_y = area.y + area.h + 8;
     std::string status;
-    if (!m_maker) {
+    const bool made = m_scope == SetupScope::Endless || m_scope == SetupScope::MultiplayerEndless;
+    if (!m_maker && made) {
         status.clear();
     } else if (m_pending.valid()) {
         status = ui::tr("setup.preview.busy");
@@ -325,6 +365,9 @@ void GameSettingsMenu::layout_preview(std::int32_t x, std::int32_t y) {
     }
     f.label(Rect{x + 12, text_y, group_w - 24, 26}, status, Align::Left,
             m_preview_error.empty() ? Tone::Normal : Tone::Warning);
+    if (!made) {
+        return;  // a scenario's map
+    }
     const std::int32_t button_y = text_y + 34;
     // A multiplayer game's world number as its "world number" field shows it.
     char seed[24];
@@ -407,7 +450,11 @@ GameSettingsMenu::Result GameSettingsMenu::mouse(std::int32_t x, std::int32_t y,
         return Result::None;
     }
     const bool editable = m_mode != Mode::View;
-    if (*id >= kItem && *id < kItem + static_cast<Id>(kSetupItems)) {
+    if (*id == kMatch) {
+        open_match();
+    } else if (m_page == Page::Match && click_match(*id)) {
+        return Result::None;
+    } else if (*id >= kItem && *id < kItem + static_cast<Id>(kSetupItems)) {
         const auto item = static_cast<SetupItem>(*id - kItem);
         if (editable && setup_item_open(m_setup, m_scope, item)) {
             if (setup_item_slider(item)) {
@@ -464,6 +511,8 @@ GameSettingsMenu::Result GameSettingsMenu::mouse(std::int32_t x, std::int32_t y,
 EndlessSetup GameSettingsMenu::keep_decided(EndlessSetup preset) const {
     // The presets are rules; the victory conditions, the game's goal, stay as chosen.
     preset.rules.victory = m_setup.rules.victory;
+    preset.match = m_setup.match;
+    preset.match_banners = m_setup.match_banners;
     if (m_scope == SetupScope::MultiplayerEndless) {
         // The players are the lobby's, whatever the preset says.
         preset = multiplayer_setup(preset, m_setup.world.players);
@@ -479,6 +528,234 @@ EndlessSetup GameSettingsMenu::defaults() const {
     return keep_decided(setup);
 }
 
+std::vector<SetupSlot> GameSettingsMenu::slots() const {
+    std::vector<SetupSlot> out;
+    if (m_map && !m_map->slots.empty()) {
+        out = m_map->slots;
+    } else {
+        // A new endless game's: on the original's maps four, and the lobby's slots are its own to close.
+        const std::size_t players = m_setup.own_world ? m_setup.world.players : sim::kOriginalPlayers;
+        const bool alone = m_scope == SetupScope::Endless;
+        for (const sim::BannerId b : endless_banners(alone ? m_banner : sim::BannerId{0}, players)) {
+            out.push_back(SetupSlot{b, {}, alone && out.empty(), alone && !out.empty(), false});
+        }
+    }
+    out.resize(std::min(out.size(), sim::kMaxPlayers));
+    if (m_setup.match_banners.size() == out.size()) {
+        for (std::size_t k = 0; k < out.size(); ++k) {
+            out[k].banner = m_setup.match_banners[k];
+        }
+    }
+    return out;
+}
+
+std::size_t GameSettingsMenu::sides() const {
+    const std::vector<SetupSlot> rows = slots();
+    sim::MatchSetup match = m_setup.match;
+    for (std::size_t k = 0; k < rows.size(); ++k) {
+        match.seats[k].closed = rows[k].closed || (rows[k].closable && match.seats[k].closed);
+    }
+    return match_sides(match, rows.size());
+}
+
+void GameSettingsMenu::open_match() {
+    m_page = Page::Match;
+    if (!m_map && m_map_reader) {
+        m_map = m_map_reader();
+        if (m_map->preview) {
+            m_preview = std::move(m_map->preview);
+            m_preview_error.clear();
+            picture(*m_preview);
+        }
+    }
+    if (m_setup.world_seed == 0 && m_mode != Mode::View && m_scope == SetupScope::Endless) {
+        m_setup.world_seed = new_seed();  // the preview's world is the game's
+    }
+}
+
+bool GameSettingsMenu::click_match(Id id) {
+    const bool forward = m_form.clicked_with() != ui::MouseButton::Right;
+    sim::MatchSetup& match = m_setup.match;
+    if (m_mode == Mode::View) {
+        return false;
+    }
+    if (id == kMatchOn) {
+        set_match(m_setup, m_scope, !match.on);
+        return true;
+    }
+    if (id == kMatchMoney) {
+        // "As the game" first; a value none of these is steps from the nearest below it.
+        const auto above = std::upper_bound(kStartMoney.begin(), kStartMoney.end(), match.money.value_or(-1));
+        const std::size_t next =
+            step(static_cast<std::size_t>(above - kStartMoney.begin()), kStartMoney.size() + 1, forward);
+        match.money = next == 0 ? std::nullopt : std::optional(kStartMoney[next - 1]);
+        return true;
+    }
+    if (id == kMatchUnlock) {
+        const std::size_t next =
+            step(match.unlock ? std::size_t{*match.unlock} + 1 : 0, std::size_t{sim::kMaxUnlockStage} + 2, forward);
+        match.unlock = next == 0 ? std::nullopt : std::optional(static_cast<std::uint8_t>(next - 1));
+        return true;
+    }
+    if (id == kMatchTwo) {
+        const auto teams = sim::MatchSetup::every_other();
+        for (std::size_t k = 0; k < teams.size(); ++k) {
+            match.seats[k].team = teams[k].team;
+        }
+        return true;
+    }
+    if (id == kMatchAlone) {
+        for (std::size_t k = 0; k < match.seats.size(); ++k) {
+            match.seats[k].team = static_cast<std::uint8_t>(k + 1);
+        }
+        return true;
+    }
+    const std::vector<SetupSlot> rows = slots();
+    const auto seat = [&](Id first) -> std::optional<std::size_t> {
+        return id >= first && id < first + static_cast<Id>(rows.size())
+                   ? std::optional(static_cast<std::size_t>(id - first))
+                   : std::nullopt;
+    };
+    if (const auto k = seat(kSeatBanner)) {
+        // The next colour; the row that has it takes this one's.
+        std::vector<sim::BannerId> banners;
+        for (const SetupSlot& s : rows) {
+            banners.push_back(s.banner.value_or(0));
+        }
+        const sim::BannerId now = banners[*k];
+        const std::size_t at = now < sim::kOriginalPlayers ? now : now - sim::kFirstExtraBanner + sim::kOriginalPlayers;
+        const std::size_t next = step(at, sim::kMaxPlayers, forward);
+        const auto banner = static_cast<sim::BannerId>(
+            next < sim::kOriginalPlayers ? next : sim::kFirstExtraBanner + (next - sim::kOriginalPlayers));
+        std::ranges::replace(banners, banner, now);
+        banners[*k] = banner;
+        m_setup.match_banners = std::move(banners);
+    } else if (const auto kind = seat(kSeatKind)) {
+        match.seats[*kind].closed = !match.seats[*kind].closed;
+    } else if (const auto team = seat(kSeatTeam)) {
+        std::uint8_t& t = match.seats[*team].team;
+        t = static_cast<std::uint8_t>(step(std::min<std::size_t>(t, rows.size()), rows.size() + 1, forward));
+    } else if (const auto level = seat(kSeatLevel)) {
+        std::uint8_t& l = match.seats[*level].ai_level;
+        l = static_cast<std::uint8_t>(step(l, std::size_t{sim::Player::kAiLevels} + 1, forward));
+    } else {
+        return false;
+    }
+    return true;
+}
+
+void GameSettingsMenu::layout_match() {
+    ui::Form& f = m_form;
+    const sim::MatchSetup& match = m_setup.match;
+    const bool editable = m_mode != Mode::View;
+    const std::int32_t group_w = kGroupW + m_extra / 2;
+    const std::int32_t row_w = kRowW + m_extra / 2;
+    const std::int32_t x = kLeft + 12;
+    const auto tip = [&](Rect area, std::string_view key) { m_tips.push_back(Tip{area, std::string(key)}); };
+    f.label(kHeading, ui::tr("setup.title.match"), Align::Left, Tone::Heading);
+
+    // What every player starts with.
+    f.panel(Rect{kLeft, kTop, group_w, 8 + 3 * kRowH});
+    const auto setting = [&](std::int32_t row, Id id, std::string_view key, const std::string& value, bool enabled) {
+        const std::int32_t y = kTop + 4 + row * kRowH;
+        const std::int32_t label_w = row_w / 2;
+        tip(Rect{x, y, row_w, kRowH - 4}, key);
+        if (!editable) {
+            f.entry(Rect{x, y, row_w, kRowH - 4}, ui::tr(key), value, enabled ? Tone::Normal : Tone::Dim,
+                    enabled ? Tone::Normal : Tone::Dim);
+            return;
+        }
+        f.label(Rect{x, y, label_w, kRowH - 4}, ui::tr(key), Align::Left, enabled ? Tone::Normal : Tone::Dim);
+        f.cycle_button(id, Rect{x + label_w + 4, y, row_w - label_w - 4, kRowH - 6}, value, enabled);
+    };
+    const std::string as_given = ui::tr(m_scope == SetupScope::Scenario ? "setup.match.map" : "setup.match.game");
+    setting(0, kMatchOn, "setup.match.mode", ui::tr(match.on ? "setup.match" : "setup.match.off"), true);
+    setting(1, kMatchMoney, "setup.match.money", match.money ? std::to_string(*match.money) : as_given, match.on);
+    setting(2, kMatchUnlock, "setup.match.unlock",
+            match.unlock ? ui::tr("editor.players.unlock." + std::to_string(*match.unlock)) : as_given, match.on);
+
+    // The players: colour, who plays, team and strength.
+    const std::vector<SetupSlot> rows = slots();
+    const std::int32_t table_y = kTop + 8 + 3 * kRowH + kGap;
+    f.panel(Rect{kLeft, table_y, group_w, 40 + static_cast<std::int32_t>(rows.size()) * kRowH});
+    constexpr std::int32_t kTeamW = 86;
+    constexpr std::int32_t kLevelW = 130;
+    const std::int32_t who_x = x + 34;
+    const std::int32_t level_x = x + row_w - kLevelW;
+    const std::int32_t team_x = level_x - 4 - kTeamW;
+    const std::int32_t who_w = team_x - 4 - who_x;
+    f.label(Rect{x, table_y + 4, team_x - x, 30}, ui::tr("setup.match.players"), Align::Left, Tone::Heading);
+    f.label(Rect{team_x, table_y + 4, kTeamW, 30}, ui::tr("setup.match.team"), Align::Left, Tone::Heading);
+    f.label(Rect{level_x, table_y + 4, kLevelW, 30}, ui::tr("setup.match.level"), Align::Left, Tone::Heading);
+    tip(Rect{team_x, table_y + 4, kTeamW, 30}, "setup.match.team");
+    tip(Rect{level_x, table_y + 4, kLevelW, 30}, "setup.match.level");
+    for (std::size_t k = 0; k < rows.size(); ++k) {
+        const SetupSlot& slot = rows[k];
+        const sim::MatchSetup::Seat& seat = match.seats[k];
+        const bool closed = slot.closed || (slot.closable && seat.closed);
+        const bool on = match.on && !closed;
+        const Tone tone = on ? Tone::Normal : Tone::Dim;
+        const auto n = static_cast<Id>(k);
+        const std::int32_t y = table_y + 38 + static_cast<std::int32_t>(k) * kRowH;
+        const std::int32_t h = kRowH - 6;
+        // Alone everyone's colour is the player's to choose; in a lobby each has theirs.
+        if (slot.banner && editable && m_mode == Mode::Start) {
+            f.cycle_button(kSeatBanner + n, Rect{x, y, 30, h}, {}, on, false);
+        }
+        if (slot.banner) {
+            f.swatch(Rect{x + 4, y + 4, 22, h - 8},
+                     *slot.banner < m_banner_colours.size() ? m_banner_colours[*slot.banner] : 0);
+        }
+        const std::string who = closed               ? ui::tr("setup.match.closed")
+                                : !slot.name.empty() ? slot.name
+                                : slot.human         ? ui::tr("setup.match.you")
+                                : slot.closable || m_scope == SetupScope::Scenario
+                                    ? ui::tr("setup.match.computer")
+                                    : ui::tr("setup.match.player", {std::to_string(k + 1)});
+        const std::string team = seat.team == 0 ? ui::tr("setup.match.no_team") : std::to_string(seat.team);
+        const std::string level = seat.ai_level == 0                      ? ui::tr("setup.match.level.game")
+                                  : seat.ai_level <= m_level_names.size() ? m_level_names[seat.ai_level - 1U]
+                                                                          : std::to_string(seat.ai_level);
+        if (editable && slot.closable && !slot.human) {
+            f.button(kSeatKind + n, Rect{who_x, y, who_w, h}, who, match.on);
+        } else {
+            f.label(Rect{who_x, y, who_w, h}, who, Align::Left, tone);
+        }
+        if (editable) {
+            f.cycle_button(kSeatTeam + n, Rect{team_x, y, kTeamW, h}, team, on);
+        } else {
+            f.label(Rect{team_x, y, kTeamW, h}, team, Align::Left, tone);
+        }
+        if (slot.human) {
+            continue;
+        }
+        if (editable) {
+            f.cycle_button(kSeatLevel + n, Rect{level_x, y, kLevelW, h}, level, on);
+        } else {
+            f.label(Rect{level_x, y, kLevelW, h}, level, Align::Left, tone);
+        }
+    }
+    if (m_scope != SetupScope::Scenario || m_preview) {
+        layout_preview(kRight + m_extra / 2, kTop);
+    }
+    // What keeps the match from being one first, else the hint.
+    const char* problem = !match.on                       ? nullptr
+                          : m_setup.rules.bugs.classic_ai ? "setup.match.classic"
+                          : sides() < 2                   ? "setup.match.one_side"
+                                                          : nullptr;
+    f.paragraph(Rect{40, kHintY, 944 + m_extra, kBottomY - 4 - kHintY},
+                ui::tr(problem != nullptr ? problem : "setup.hint.match"),
+                problem != nullptr ? Tone::Warning : Tone::Dim);
+    f.button(kBack, Rect{40, kBottomY, 180, 44}, ui::tr("setup.back"));
+    if (!editable) {
+        return;
+    }
+    f.button(kMatchTwo, Rect{260 + m_extra / 3, kBottomY, 240, 44}, ui::tr("setup.match.two"), match.on);
+    f.button(kMatchAlone, Rect{520 + m_extra * 2 / 3, kBottomY, 240, 44}, ui::tr("setup.match.alone"), match.on);
+    f.button(kStart, Rect{804 + m_extra, kBottomY, 180, 44},
+             ui::tr(m_mode == Mode::Apply ? "setup.apply" : "setup.start"), true, true);
+}
+
 void GameSettingsMenu::layout() {
     ui::Form& f = m_form;
     f.clear();
@@ -489,6 +766,16 @@ void GameSettingsMenu::layout() {
     const auto column = [&](std::int32_t x) { return x == kRight ? kRight + m_extra / 2 : x; };
     const auto tip = [&](Rect area, std::string_view key) { m_tips.push_back(Tip{area, std::string(key)}); };
     f.panel(Rect{kScreen.x, kScreen.y, kScreen.w + m_extra, kScreen.h});
+    if (m_page == Page::Match) {
+        layout_match();
+        return;
+    }
+    if (m_page == Page::Settings && m_scope != SetupScope::Savegame) {
+        // The way to the page of the match, beside the heading: it changes what is played.
+        const Rect button{kScreen.x + kScreen.w + m_extra - 24 - 400, kHeading.y, 400, 38};
+        tip(button, "setup.match");
+        f.button(kMatch, button, ui::tr("setup.match.open", {match_summary(m_setup, sides())}), true, m_setup.match.on);
+    }
     const bool victory = m_page == Page::Victory;
     const bool bugs = m_page == Page::Bugs;
     const bool islands = m_page == Page::Islands;
@@ -518,7 +805,7 @@ void GameSettingsMenu::layout() {
             return items;  // on the islands' page
         }
         for (auto i = static_cast<std::int32_t>(g.first); i <= static_cast<std::int32_t>(g.last); ++i) {
-            if (setup_item_offered(m_scope, static_cast<SetupItem>(i))) {
+            if (setup_item_offered(m_scope, static_cast<SetupItem>(i), m_setup.match.on)) {
                 items.push_back(static_cast<SetupItem>(i));
             }
         }
@@ -526,7 +813,7 @@ void GameSettingsMenu::layout() {
     };
     // The labels' column as wide as the longest label of the page (all languages and packages),
     // the values the rest; without a font as wide as nine units a byte, as ui::Form counts then.
-    const bool victory_row = m_page == Page::Settings && victory_offered(m_scope);
+    const bool victory_row = m_page == Page::Settings && victory_offered(m_scope, m_setup.match.on);
     // The way to the islands' page, below the world's items.
     const bool islands_row = m_page == Page::Settings && islands_page;
     // The way to the disasters' page, below the nature's items.

@@ -727,7 +727,7 @@ void Engine::tick(std::uint32_t dt_ms) {
         }
     } leave{*this};
     island_controller();
-    if (rivals() && !sees_all()) {
+    if (rivals() && std::ranges::any_of(m_state.players, [&](const AiPlayer& p) { return !sees_all(p.player); })) {
         watch_fights();
     }
     if (logging() && rivals()) {

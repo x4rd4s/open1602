@@ -3837,7 +3837,7 @@ bool Engine::luxury(AiPlayer& p, std::uint32_t n, bool exclusive) {
     if (p.score >= 2 && view(p).fertility(c->island, ware::kOre).value_or(0) >= 64 &&
         !ore_in_store_waits(!classic(), home->stock(ware::kOre), 10 * kTon)) {
         static constexpr std::array<std::uint32_t, 4> kMines{1, 2, 2, 3};
-        if (need_iron_mine(p, kMines[std::min<std::uint32_t>(difficulty(), 3)])) {
+        if (need_iron_mine(p, kMines[std::min<std::uint32_t>(difficulty(p.player), 3)])) {
             return true;
         }
     }

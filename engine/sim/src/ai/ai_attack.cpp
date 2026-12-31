@@ -123,7 +123,7 @@ bool Engine::attack_ok(AiPlayer& p, const City& t, std::size_t& convoy) {
     // (plan_landing), so it starts none there: the original's 10 here sent ships that turned home.
     // Against an enemy team no such end (attack_most).
     const bool ends = !rivals() || !team_enemies(m_world, p.player, t.owner);
-    if (home == nullptr || (ends && soldiers_on_island(p.player, t.island) >= (rivals() ? landing_most() : 10U))) {
+    if (home == nullptr || (ends && soldiers_on_island(p.player, t.island) >= (rivals() ? landing_most(p) : 10U))) {
         return false;
     }
     // An enemy team is beaten only without a city, so its smallest outposts are targets too.
@@ -226,7 +226,7 @@ bool Engine::attack_ok(AiPlayer& p, const City& t, std::size_t& convoy) {
                 if (cv.needs == SIZE_MAX && cv.has == 0) {
                     return false;  // no ship free
                 }
-                if (cv.needs <= landing_most() || team_enemies(m_world, p.player, t.owner)) {
+                if (cv.needs <= landing_most(p) || team_enemies(m_world, p.player, t.owner)) {
                     note_war_party(p, t, cv);
                 }
                 if (logged == m_guards_logged.end()) {

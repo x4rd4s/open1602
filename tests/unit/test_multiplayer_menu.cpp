@@ -697,6 +697,12 @@ TEST_CASE("multiplayer menu: only a new endless game blocks slots") {
         CHECK(events[0].seat_kind == net::LobbySeat::Kind::Computer);
     }
 
+    // Played as a match, a scenario's slots can be blocked too.
+    app::EndlessSetup match = app::EndlessSetup::defaults(app::SetupScope::Scenario);
+    match.match.on = true;
+    lobby.setup = app::lobby_setup(match, app::SetupScope::Scenario);
+    CHECK(app::may_block_seats(lobby));
+
     lobby.setup = app::lobby_setup(app::EndlessSetup::defaults(app::SetupScope::MultiplayerEndless),
                                    app::SetupScope::MultiplayerEndless);
     CHECK(app::may_block_seats(lobby));
@@ -1237,6 +1243,42 @@ TEST_CASE("multiplayer menu: in the lobby the host changes the settings, the oth
     CHECK(!find_text(menu, model, "Apply").has_value());
     CHECK(click(menu, model, ui::tr("setup.back")).empty());
     CHECK(menu.screen() == MultiplayerMenu::Screen::Lobby);
+}
+
+TEST_CASE("multiplayer menu: the lobby of a match shows the teams, which the host changes") {
+    annokit::net::LoopbackNetwork network;
+    app::EndlessSetup setup = app::EndlessSetup::defaults(app::SetupScope::MultiplayerEndless);
+    app::set_match(setup, app::SetupScope::MultiplayerEndless, true);
+    setup.match.seats[4].team = 3;  // slot 7: the factions' between are no seats
+    setup.match.seats[1].closed = true;
+    net::Lobby lobby;
+    lobby.title = "Abend";
+    lobby.seats = app::endless_seats(5);
+    lobby.setup = app::lobby_setup(app::multiplayer_setup(setup, 5), app::SetupScope::MultiplayerEndless);
+    net::HostSession host(network.listen(), lobby, 0, "Anna", 1);
+    host.update(0);
+
+    MultiplayerMenu menu(ui::FormStyle{});
+    app::MultiplayerModel model;
+    model.name = "Anna";
+    model.session = &host;
+    model.hosting = true;
+    menu.show_lobby();
+    CHECK(find_text(menu, model, "Team 2").has_value());  // the lobby closes its slots, not the match
+    auto events = click(menu, model, "Team 3");
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].kind == MultiplayerEvent::Kind::Settings);
+    CHECK(events[0].setup.settings.match.seats[4].team == 4);
+    CHECK(events[0].setup.settings.match.seats[0].team == 1);
+    CHECK(events[0].setup.settings.rules.victory.eliminate);
+
+    // The page of the match has the lobby's players; everyone else only looks.
+    model.hosting = false;
+    CHECK(click(menu, model, "Team 3").empty());
+    (void)click(menu, model, "Show game settings");
+    (void)click(menu, model, ui::tr("setup.match.open", {ui::tr("setup.match.sides", {"3"})}));
+    CHECK(find_text(menu, model, "Anna").has_value());
+    CHECK(!find_text(menu, model, ui::tr("setup.match.two")).has_value());
 }
 
 TEST_CASE("multiplayer menu: while the game starts, everyone in it with how far they are, scrolled when many") {

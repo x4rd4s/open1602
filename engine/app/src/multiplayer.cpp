@@ -19,6 +19,7 @@
 
 #include "o1602/assets/game_content.hpp"
 #include "o1602/assets/text_table.hpp"
+#include "o1602/sim/match.hpp"
 #include "o1602/ui/localization.hpp"
 
 namespace o1602::app {
@@ -1029,6 +1030,9 @@ annokit::core::Status MapViewer::start_hosted_game() {
     } else {
         return annokit::core::make_error(annokit::core::ErrorCode::NotFound, "the game of the lobby is gone");
     }
+    if (setup.kind != HostSetup::Kind::Savegame) {
+        sim::apply_match(*world, settings.match, (mods ? mods->buildings : m_buildings).infra_levels());
+    }
     // The slots as the lobby has them. Nobody plays an open slot yet: the computer plays it, and
     // when people may come into the running game, the host hands it to whoever comes.
     std::vector<std::string> colour_names;  // PLAYCOL: the computers of an endless game are named by colour
@@ -1066,9 +1070,11 @@ annokit::core::Status MapViewer::start_hosted_game() {
                 }
                 break;
             case net::LobbySeat::Kind::Closed: {
-                // Nobody plays it: no ship of it sails (a slot with no city and no ship is absent).
-                p->status = sim::PlayerStatus::Absent;
-                std::erase_if(world->ships(), [s](const sim::Ship& ship) { return ship.owner == s; });
+                // Nobody plays it: no ship of it sails. One with a city on the map the computer plays.
+                if (!sim::close_player(*world, static_cast<sim::PlayerId>(s)) &&
+                    p->status != sim::PlayerStatus::Absent) {
+                    p->role = sim::PlayerRole::Computer;
+                }
                 break;
             }
             case net::LobbySeat::Kind::Reserved:

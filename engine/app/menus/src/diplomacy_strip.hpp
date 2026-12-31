@@ -81,6 +81,8 @@ struct Offer {
 };
 /// The open offers of the partners, by player number.
 [[nodiscard]] std::vector<Offer> open_offers(const sim::World& world, sim::PlayerId local);
+/// The player's fixed team after a name, " (Team 1)"; empty without one.
+[[nodiscard]] std::string team_text(const sim::Player& player);
 
 /// The other humans and computers still playing that `player` has no signed peace with (war, or
 /// a peace offered and not yet answered), by player number; then the pirates and the natives, if

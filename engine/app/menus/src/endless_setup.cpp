@@ -324,7 +324,7 @@ bool operator==(const EndlessSetup& a, const EndlessSetup& b) noexcept {
     return a.rules == b.rules && a.own_world == b.own_world && a.auto_size == b.auto_size && x.width == y.width &&
            x.height == y.height && x.players == y.players && x.islands == y.islands && x.sizes == y.sizes &&
            x.natives == y.natives && x.volcanoes == y.volcanoes && x.gold_islands == y.gold_islands &&
-           x.starts == y.starts && x.shapes == y.shapes && x.landscape == y.landscape;
+           x.starts == y.starts && x.shapes == y.shapes && x.landscape == y.landscape && a.match == b.match;
 }
 
 namespace {
@@ -1042,8 +1042,40 @@ bool setup_item_used(const EndlessSetup& setup, SetupItem item) noexcept {
     }
 }
 
-bool victory_offered(SetupScope scope) noexcept {
-    return scope != SetupScope::Scenario;
+bool victory_offered(SetupScope scope, bool match) noexcept {
+    return scope != SetupScope::Scenario || match;
+}
+
+void set_match(EndlessSetup& setup, SetupScope scope, bool on) noexcept {
+    sim::VictoryConditions& v = setup.rules.victory;
+    sim::VictoryConditions to_the_death;
+    to_the_death.eliminate = true;
+    if (on && !v.active()) {
+        v = to_the_death;
+    } else if (!on && (v == to_the_death || !victory_offered(scope))) {
+        v = {};
+    }
+    setup.match.on = on;
+}
+
+std::size_t match_sides(const sim::MatchSetup& match, std::size_t seats) noexcept {
+    std::uint32_t teams = 0;
+    std::size_t alone = 0;
+    for (std::size_t k = 0; k < std::min(seats, match.seats.size()); ++k) {
+        if (match.seats[k].closed) {
+            continue;
+        }
+        if (match.seats[k].team == 0) {
+            ++alone;
+        } else {
+            teams |= 1U << std::min<std::uint32_t>(match.seats[k].team, 31);
+        }
+    }
+    return alone + static_cast<std::size_t>(std::popcount(teams));
+}
+
+std::string match_summary(const EndlessSetup& setup, std::size_t sides) {
+    return setup.match.on ? ui::tr("setup.match.sides", {std::to_string(sides)}) : ui::tr("setup.match.off");
 }
 
 std::size_t victory_count(const sim::VictoryConditions& v) noexcept {
@@ -1192,9 +1224,9 @@ std::string victory_text(const sim::VictoryConditions& v) {
     return ui::tr("setup.victory.text", {parts});
 }
 
-bool setup_item_offered(SetupScope scope, SetupItem item) noexcept {
+bool setup_item_offered(SetupScope scope, SetupItem item, bool match) noexcept {
     if (victory_item(item)) {
-        return victory_offered(scope);
+        return victory_offered(scope, match);
     }
     switch (scope) {
         case SetupScope::Endless:
@@ -1259,7 +1291,7 @@ bool setup_item_offered(SetupScope scope, SetupItem item) noexcept {
 }
 
 bool setup_item_open(const EndlessSetup& setup, SetupScope scope, SetupItem item) noexcept {
-    if (scope == SetupScope::Savegame || !setup_item_offered(scope, item)) {
+    if (scope == SetupScope::Savegame || !setup_item_offered(scope, item, setup.match.on)) {
         return false;
     }
     if (scope == SetupScope::MultiplayerEndless) {
@@ -1289,6 +1321,9 @@ EndlessSetup multiplayer_setup(EndlessSetup setup, std::uint8_t players) {
     setup.world.players = static_cast<std::uint8_t>(std::clamp<std::size_t>(players, 1, sim::kMaxPlayers));
     if (setup.world.players > sim::kOriginalPlayers) {
         setup.own_world = true;
+    }
+    for (sim::MatchSetup::Seat& seat : setup.match.seats) {
+        seat.closed = false;  // the lobby closes its slots
     }
     // Every computer runs every tick in step with the slowest: no more than the dialog offers (LC-8);
     // a computer too slow for it lets the game run slower. A game alone may go faster through settings.cfg.
@@ -1750,12 +1785,74 @@ std::string setup_value(const EndlessSetup& setup, SetupItem item) {
     return setup_value(item, setup_choice(setup, item));
 }
 
+namespace {
+
+/// The "match.*" lines; false for a key that is none of them.
+bool read_match_line(sim::MatchSetup& m, std::string_view key, std::string_view value) {
+    const auto n = parse_number(value);
+    // A list "1 2 1 ...", a number per seat; what it leaves out or does not say keeps the setting.
+    const auto each = [&](std::uint32_t most, auto&& set) {
+        std::string_view rest = value;
+        for (sim::MatchSetup::Seat& seat : m.seats) {
+            const std::size_t end = rest.find(' ');
+            if (const auto v = parse_number(rest.substr(0, end)); v && *v <= most) {
+                set(seat, static_cast<std::uint8_t>(*v));
+            }
+            if (end == std::string_view::npos) {
+                break;
+            }
+            rest.remove_prefix(end + 1);
+        }
+    };
+    if (key == "on") {
+        if (value == "on" || value == "off") {
+            m.on = value == "on";
+        }
+    } else if (key == "money") {
+        if (value == "game") {
+            m.money.reset();
+        } else if (n && *n <= static_cast<std::uint32_t>(sim::MatchSetup::kMaxMoney)) {
+            m.money = static_cast<std::int32_t>(*n);
+        }
+    } else if (key == "unlock") {
+        if (value == "game") {
+            m.unlock.reset();
+        } else if (n && *n <= sim::kMaxUnlockStage) {
+            m.unlock = static_cast<std::uint8_t>(*n);
+        }
+    } else if (key == "teams") {
+        each(sim::kMaxPlayers, [](sim::MatchSetup::Seat& s, std::uint8_t v) { s.team = v; });
+    } else if (key == "levels") {
+        each(sim::Player::kAiLevels, [](sim::MatchSetup::Seat& s, std::uint8_t v) { s.ai_level = v; });
+    } else if (key == "closed") {
+        each(1, [](sim::MatchSetup::Seat& s, std::uint8_t v) { s.closed = v != 0; });
+    } else {
+        return false;
+    }
+    return true;
+}
+
+/// A list of the match's lines: what `value` says of every seat.
+template <class Value>
+std::string seat_list(const sim::MatchSetup& m, Value&& value) {
+    std::string out;
+    for (const sim::MatchSetup::Seat& s : m.seats) {
+        out += (out.empty() ? "" : " ") + std::to_string(static_cast<unsigned>(value(s)));
+    }
+    return out;
+}
+
+}  // namespace
+
 bool read_setup_line(EndlessSetup& setup, std::string_view key, std::string_view value) {
     sim::Rules& r = setup.rules;
     sim::WorldSettings& w = setup.world;
     const auto n = parse_number(value);
     if (key.starts_with("victory.")) {
         return read_victory_line(r.victory, key.substr(8), value);
+    }
+    if (key.starts_with("match.")) {
+        return read_match_line(setup.match, key.substr(6), value);
     }
     if (key == "refund") {
         // 0: none, 100: full, else a share in percent.
@@ -2061,6 +2158,13 @@ std::string write_setup(const EndlessSetup& setup, std::string_view prefix) {
     line("victory.minutes", std::to_string(v.time_limit_minutes));
     line("victory.combine", v.all ? "all" : "any");
     line("victory.computers", on_off(v.computers));
+    const sim::MatchSetup& m = setup.match;
+    line("match.on", on_off(m.on));
+    line("match.money", m.money ? std::to_string(*m.money) : "game");
+    line("match.unlock", m.unlock ? std::to_string(*m.unlock) : "game");
+    line("match.teams", seat_list(m, [](const sim::MatchSetup::Seat& s) { return s.team; }));
+    line("match.levels", seat_list(m, [](const sim::MatchSetup::Seat& s) { return s.ai_level; }));
+    line("match.closed", seat_list(m, [](const sim::MatchSetup::Seat& s) { return s.closed ? 1 : 0; }));
     return out;
 }
 

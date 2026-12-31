@@ -92,9 +92,9 @@ public:
     [[nodiscard]] const Sheet& sheet() const noexcept { return m_sheet; }
 
     /// How many cities a computer founds at most (Rules::computer_cities): four as in the original,
-    /// or the world's islands shared among its players, by the difficulty; for an `aggressor`
-    /// (Open1602) up to kAggressorCityLimitMost whatever the difficulty.
-    [[nodiscard]] std::uint32_t city_limit(bool aggressor = false) const;
+    /// or the world's islands shared among its players, by the difficulty (of `player`, none: the
+    /// game's); for an `aggressor` (Open1602) up to kAggressorCityLimitMost whatever the difficulty.
+    [[nodiscard]] std::uint32_t city_limit(bool aggressor = false, PlayerId player = kNoPlayer) const;
     /// Open1602: whether `p` is an improved computer with the aggressor's character; the
     /// original's computers have no character, whatever a state says (Rules::bugs.classic_ai).
     [[nodiscard]] bool aggressor(const AiPlayer& p) const;
@@ -139,7 +139,7 @@ public:
     [[nodiscard]] bool kontor_known(const AiPlayer& p, const City& c) const;
     /// What `c`'s Kontor offers of `w`: below the hardest level what its window shows (stock less
     /// what it keeps and what is reserved there, nothing under a ton), else stock less what it keeps.
-    [[nodiscard]] std::uint64_t kontor_offer(const City& c, std::uint8_t w) const;
+    [[nodiscard]] std::uint64_t kontor_offer(PlayerId viewer, const City& c, std::uint8_t w) const;
     /// Whether a city of the computer (of any computer for the original's) lies on an island that
     /// grows `crop` fully (ai_settle.cpp).
     /// The crop of field ware `field`, nullptr for ore, gold and what no plantation grows.
@@ -772,7 +772,12 @@ private:
     /// First producer of `ware` from `raw`: the table the original builds at AI_Init.
     [[nodiscard]] const assets::BuildingType* producer(std::uint8_t ware, std::uint8_t raw) const;
     [[nodiscard]] const assets::BuildingType* by_id(std::uint32_t id) const { return m_buildings.by_id(id); }
-    [[nodiscard]] std::uint8_t difficulty() const { return m_world.game_settings().difficulty; }
+    /// The level `player` plays at: its own (Player::ai_level), else the game's.
+    [[nodiscard]] std::uint8_t difficulty(PlayerId player) const {
+        const Player* p = m_world.player(player);
+        return p != nullptr && p->ai_level != 0 ? static_cast<std::uint8_t>(p->ai_level - 1)
+                                                : m_world.game_settings().difficulty;
+    }
     [[nodiscard]] std::uint64_t now_ms() const { return m_world.time_ms(); }
     [[nodiscard]] Random& rng() { return m_world.random(RandomStream::Ai); }
     /// Rules::bugs.classic_ai: the original's computer players with their bugs S-097 to S-099.
@@ -1612,7 +1617,7 @@ private:
     [[nodiscard]] bool stronger(const AiPlayer& p, PlayerId b) const;
     /// The original's computers and an improved one on the hardest level count every unit of
     /// another player; an improved one on the other levels only what a human in its place sees.
-    [[nodiscard]] bool sees_all() const;
+    [[nodiscard]] bool sees_all(PlayerId viewer) const;
     /// The weighted army of `owner` as `viewer` sees it: its own whole, of another player with
     /// sees_all() the whole, else the soldiers on islands the viewer discovered (not those in holds
     /// or castles).
@@ -1793,7 +1798,7 @@ private:
     [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> party_ashore(const AiPlayer& p,
                                                                                     std::uint16_t island) const;
     /// The most soldiers a computer has ashore for an attack (kLandingMost; the original's: 8).
-    [[nodiscard]] std::uint32_t landing_most() const;
+    [[nodiscard]] std::uint32_t landing_most(const AiPlayer& p) const;
     /// How many soldiers beside `home`'s Kontor may still board `s` for the attack on `param`.
     [[nodiscard]] std::uint32_t attack_room(AiPlayer& p, const Ship& s, const City& home, std::uint32_t param);
     /// The ships of the attack on `t` that have boarded sail to `beach` together once none boards any

@@ -421,7 +421,7 @@ bool Engine::behind(const AiPlayer& p) const {
         best_army = std::max(best_army, army_strength(static_cast<PlayerId>(h)));
     }
     std::uint32_t threshold = best_pop;
-    switch (difficulty()) {
+    switch (difficulty(p.player)) {
         case 0:
             threshold = best_pop - best_pop / 4;
             break;

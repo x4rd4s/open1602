@@ -343,7 +343,7 @@ void unlock_levels(World& world, const assets::BuildingTable& buildings, const C
     const auto& levels = buildings.infra_levels();
     for (std::size_t n = 1; n < levels.size() && n <= assets::kMaxUnlockLevel; ++n) {
         const auto level = static_cast<std::uint32_t>(n);
-        if (owner->unlocked(level)) {
+        if (owner->reached(level)) {
             continue;
         }
         // Inhabitants of the class and all higher ones, of this one city.
@@ -356,8 +356,12 @@ void unlock_levels(World& world, const assets::BuildingTable& buildings, const C
         }
         // The original posts the whole mask as a value, so two cities unlocking in the same tick
         // could undo each other for a while (M-009); Open1602 only adds the bit.
+        const bool given = owner->unlocked(level);  // open since the start of the match: no news
         owner->set_unlocked(level, true);
-        if (events != nullptr) {
+        if (level <= infra::kMaxLevel) {
+            owner->infra_given &= ~(1U << (level - 1));
+        }
+        if (events != nullptr && !given) {
             CityEvent e;
             e.kind = CityEvent::Kind::Unlocked;
             e.island = city.island;

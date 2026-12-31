@@ -417,6 +417,7 @@ Hud::Hud(SDL_Renderer* renderer, const assets::GameDirectory& game, const assets
         const std::uint8_t grey = ui::nearest_colour(palette, 128, 128, 128);
         m_multiplayer->set_banners(std::move(menu_banners), grey);
         m_banner_palette = banner_colours;
+        m_menu->set_banner_colours(banner_colours);
         m_other_banner_palette = grey;
         m_goods->set_banner_colours(banner_colours, grey);
         m_chat->set_banners(std::move(banner_colours), grey);

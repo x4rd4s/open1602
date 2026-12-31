@@ -68,7 +68,7 @@ void Engine::plan_landing(AiPlayer& p, Ship& s, ShipNote& n) {
         (building_count(*t) <= 3 && !team_enemies(m_world, p.player, t->owner)) ||
         m_world.diplomacy().relation(p.player, t->owner).peace == Treaty::Signed ||
         ((!rivals() || !team_enemies(m_world, p.player, t->owner)) &&
-         soldiers_on_island(p.player, t->island) >= landing_most())) {
+         soldiers_on_island(p.player, t->island) >= landing_most(p))) {
         mission_end(p, s, n);
         return;
     }
@@ -95,8 +95,8 @@ void Engine::plan_landing(AiPlayer& p, Ship& s, ShipNote& n) {
     ship_send(p, s, water_near(t->island, beach->first, beach->second), kMissionLanding, t->owner);
 }
 
-std::uint32_t Engine::landing_most() const {
-    return rivals() ? kLandingMost[std::min<std::size_t>(difficulty(), kLandingMost.size() - 1)] : 8U;
+std::uint32_t Engine::landing_most(const AiPlayer& p) const {
+    return rivals() ? kLandingMost[std::min<std::size_t>(difficulty(p.player), kLandingMost.size() - 1)] : 8U;
 }
 
 std::vector<std::pair<std::uint32_t, std::uint32_t>> Engine::party_ashore(const AiPlayer& p,
@@ -172,7 +172,7 @@ std::uint32_t Engine::attack_room(AiPlayer& p, const Ship& s, const City& home, 
 }
 
 std::size_t Engine::attack_most(const AiPlayer& p, const City& t) const {
-    return city_towers(p, t).empty() && !team_enemies(m_world, p.player, t.owner) ? landing_most() : SIZE_MAX;
+    return city_towers(p, t).empty() && !team_enemies(m_world, p.player, t.owner) ? landing_most(p) : SIZE_MAX;
 }
 
 std::vector<Soldier*> Engine::muster(const AiPlayer& p, const City& home) {

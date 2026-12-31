@@ -385,6 +385,8 @@ annokit::core::Status apply_decoded(World& world, Decoded& d) {
             p.first_island = from.first_island;
             p.first_island_number = from.first_island_number;
             p.team = from.team;
+            p.ai_level = from.ai_level;
+            p.infra_given = from.infra_given;
             if (d.player_switches) {
                 p.scenario = from.scenario;
             } else if (i < kept_switches.size()) {

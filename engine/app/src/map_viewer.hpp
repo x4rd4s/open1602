@@ -321,13 +321,13 @@ private:
     /// Writes a newly drawn player ID into settings.cfg, leaving the file's other lines as they are.
     static void remember_player_id(std::uint64_t id);
     /// Replaces the running game by a savegame (Open1602's own or the original's) while the
-    /// program runs (F9); the game goes on as it was if the file cannot be read. `rules`: the
-    /// settings chosen for a scenario (a savegame of Open1602 keeps its own).
+    /// program runs (F9); the game goes on as it was if the file cannot be read. `setup`: the
+    /// settings chosen for a scenario (a savegame of Open1602 keeps its own), with its match.
     /// `banner`: the human chose it on the colour screen (a scenario of the editor that lets the
     /// human choose, sim::ScenarioInfo::choose_banner); the player who had it takes the human's.
     /// `new_start`: the file is a scenario that starts anew (from the scenario list, a tutorial's
     /// chapter), not a game saved while played: it draws its random numbers anew (start_seed).
-    annokit::core::Status load_game(const std::filesystem::path& path, const sim::Rules* rules = nullptr,
+    annokit::core::Status load_game(const std::filesystem::path& path, const EndlessSetup* setup = nullptr,
                                     std::optional<sim::BannerId> banner = std::nullopt, bool new_start = false);
     /// A game loaded alone that does not know this person and has several human players: they
     /// choose which one to play before it starts (ask_choice); the human players to choose from,
@@ -336,6 +336,9 @@ private:
     /// The answer to that question: the game starts with the chosen player; the option after the
     /// players cancels, and what was there before goes on.
     void finish_pending_load(std::size_t option);
+    /// The players and the map of a scenario, for the start dialog's page of the match; nothing for a
+    /// file that cannot be read (the start says why).
+    [[nodiscard]] SetupMap scenario_map(const std::filesystem::path& file) const;
     /// A savegame or scenario as a world, not started.
     /// `warnings`: how many the loader gave (they are written to the log); the notes of the
     /// generator for islands made when the game starts are not among them (log_world_notes).
@@ -462,6 +465,8 @@ private:
     void record_progress();
     /// The game's identity, with the campaign and part of a scenario as the menu has them.
     [[nodiscard]] sim::GameIdentity game_identity() const;
+    /// Whether the game is a match of fixed teams without missions (sim/match.hpp).
+    [[nodiscard]] bool match_game() const;
     /// Humans that take part: more than one is a multiplayer game.
     [[nodiscard]] std::size_t humans() const;
     /// How the game stands for the local player now.
@@ -839,9 +844,9 @@ private:
     [[nodiscard]] std::vector<std::string> make_package_scenario(sim::World& world,
                                                                  const assets::PackageScenario& scenario) const;
     /// Starts the package scenario `id`: its map with its money and goals, its script with the
-    /// packages' (`rules`: of the start dialog, else the options'). As part `part` (from 0) of the
+    /// packages' (`setup`: of the start dialog, else the options' rules). As part `part` (from 0) of the
     /// package campaign `campaign`, if not empty, with what the part before left.
-    annokit::core::Status start_package_scenario(const std::string& id, const sim::Rules* rules,
+    annokit::core::Status start_package_scenario(const std::string& id, const EndlessSetup* setup,
                                                  const std::string& campaign = {}, std::uint8_t part = 0,
                                                  std::optional<sim::BannerId> banner = std::nullopt);
     /// A won part of a package's campaign: opens the next part in `progress` and keeps what it

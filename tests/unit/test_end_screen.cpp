@@ -345,3 +345,16 @@ TEST_CASE("end screen: the ranks are in the installation's language") {
     CHECK(has_text(items, "5."));
     ui::set_language(ui::kFallbackLanguage);
 }
+
+TEST_CASE("end screen: a defeated player goes back into the game only while the team plays on") {
+    ui::set_language(ui::kFallbackLanguage);
+    EndScreen screen = make_screen();
+    sim::EndScreenSummary s = summary({100, 300});
+    screen.open(s, false);
+    CHECK(!screen.back().has_value());
+    CHECK(!has_text(screen.draw(kNoFonts), "Esc: keep playing"));
+    s.team_plays = true;
+    screen.open(s, false);
+    CHECK(screen.back() == EndScreen::Choice::Resume);
+    CHECK(has_text(screen.draw(kNoFonts), "Esc: keep playing"));
+}

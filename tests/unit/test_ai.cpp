@@ -2309,13 +2309,13 @@ TEST_CASE("ai: below the hardest level a computer knows a partner's Kontor as a 
         CHECK(engine.kontor_known(p, *city) == hardest);
         g.world.island(1).discover(kComputer);
         CHECK(engine.kontor_known(p, *city));
-        CHECK(engine.kontor_offer(*city, kWare) == (hardest ? 20U : 16U) * kTon);
+        CHECK(engine.kontor_offer(kComputer, *city, kWare) == (hardest ? 20U : 16U) * kTon);
         // Less than a ton the window does not offer.
         city->reserved[kWare] = 20 * kTon - kTon / 2;
-        CHECK(engine.kontor_offer(*city, kWare) == (hardest ? 20U * kTon : 0U));
+        CHECK(engine.kontor_offer(kComputer, *city, kWare) == (hardest ? 20U * kTon : 0U));
         // What it does not sell it offers nowhere.
         city->trade[kWare].sell = false;
-        CHECK(engine.kontor_offer(*city, kWare) == 0U);
+        CHECK(engine.kontor_offer(kComputer, *city, kWare) == 0U);
     }
 }
 
@@ -6985,4 +6985,24 @@ TEST_CASE("ai: the soldiers a storm needs are found in whole numbers and never o
     CHECK(Engine::storm_party(640, 100, 1, kHuge, kHuge) == SIZE_MAX);
     CHECK(Engine::storm_party(kHuge * kHuge / 2 + 640, 1, 1, 1, 1) != 0);
     CHECK(Engine::storm_party(0, 1, 1, 1, 1) == SIZE_MAX);
+}
+
+TEST_CASE("ai: a computer with a strength of its own plays at that level, the others at the game's") {
+    Game g;
+    sim::World::GameSettings settings = g.world.game_settings();
+    settings.difficulty = 3;
+    g.world.set_game_settings(settings);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    // Only the hardest level knows the whole map.
+    const auto level = [&](sim::PlayerId id) {
+        sim::ai::AiPlayer p;
+        p.player = id;
+        return engine.view(p).omniscient_level();
+    };
+    CHECK(level(kComputer));
+    g.world.player(kComputer)->ai_level = 1;
+    CHECK(!level(kComputer));
+    CHECK(level(kHuman));
 }

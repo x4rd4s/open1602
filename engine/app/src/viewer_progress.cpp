@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // MapViewer: how the game stands: its end, the rating, high scores and campaigns.
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -57,11 +58,11 @@ void MapViewer::show_end_screen(sim::GameOutcome outcome, bool view_only, bool e
     if (!m_hud) {
         return;
     }
-    if (!view_only) {
-        m_events.end_screen_shown();
+    sim::EndScreenSummary summary = sim::end_screen_summary(m_state->world, m_buildings, m_local_player, outcome);
+    if (!view_only && !summary.team_plays) {
+        m_events.end_screen_shown();  // else another one follows when the team wins or loses
     }
-    m_hud->open_end_screen(sim::end_screen_summary(m_state->world, m_buildings, m_local_player, outcome), view_only,
-                           every_player);
+    m_hud->open_end_screen(std::move(summary), view_only, every_player);
 }
 
 bool MapViewer::live_rating() const {
@@ -89,8 +90,15 @@ sim::GameIdentity MapViewer::game_identity() const {
         game.ranking = m_campaign_part->part;
     }
     // A test game of the editor counts for no list either.
-    game.edited = game.edited || (m_test_play && m_test_play->running);
+    // Nor does a match, with money and buildings of its own.
+    game.edited = game.edited || (m_test_play && m_test_play->running) || match_game();
     return game;
+}
+
+bool MapViewer::match_game() const {
+    const std::vector<sim::Player>& players = m_state->world.players();
+    return std::ranges::any_of(players, [](const sim::Player& p) { return p.team != 0; }) &&
+           std::ranges::all_of(players, [](const sim::Player& p) { return p.mission == sim::kNoMission; });
 }
 
 void MapViewer::update_high_scores(sim::PlayerId defeated) {
@@ -142,7 +150,8 @@ void MapViewer::update_high_scores(sim::PlayerId defeated) {
 
 void MapViewer::record_progress() {
     const sim::Player* local = m_state->world.player(m_local_player);
-    if (local == nullptr || !local->won || humans() != 1) {
+    // A map played as a match (sim::apply_match) was not won by its mission.
+    if (local == nullptr || !local->won || humans() != 1 || match_game()) {
         return;
     }
     // Open1602 keeps it in its own file instead of Game.dat.

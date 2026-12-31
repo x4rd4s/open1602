@@ -109,6 +109,9 @@ struct Player {
     /// Unlocked levels a package added after the original's (33 to 255, levels.toml): bit
     /// (n - 33) % 32 of word (n - 33) / 32. The original has none.
     std::array<std::uint32_t, 7> infra_more{};
+    /// Open1602: the levels of infra_mask given at the start of a match (sim/match.hpp) that no city of
+    /// the player reached yet. They open buildings, but count for no growth (ship_step()).
+    std::uint32_t infra_given = 0;
     /// Buildings the player may build only once or by allowance (record Bauinfra SCHLOSS,
     /// KATHETRALE, TRIUMPH, DENKMAL).
     std::uint8_t castles_built = 0;
@@ -152,6 +155,10 @@ struct Player {
     /// Open1602: the player's fixed team, 0 for none. Between players who both have one the treaties
     /// are set and stay: allies in one team, at war in different ones (Diplomacy::set_teams).
     std::uint8_t team = 0;
+    /// Open1602: how strong the computer plays, 0 as the game's difficulty, else that of level
+    /// ai_level - 1 (0 easy .. 3 hard).
+    std::uint8_t ai_level = 0;
+    static constexpr std::uint8_t kAiLevels = 4;
     /// The player closed the gates of his cities (GateOrder): foreign soldiers cannot pass them.
     /// The original's gates have no state; any soldier walks through their middle.
     bool gates_closed = false;
@@ -206,11 +213,18 @@ struct Player {
         *word = on ? *word | bit : *word & ~bit;
     }
 
+    /// Whether a city of the player reached the level, or the map opened it: unlocked, and not only
+    /// given at the start of a match.
+    [[nodiscard]] bool reached(std::uint32_t level) const noexcept {
+        return unlocked(level) &&
+               (level == infra::kNone || level > infra::kMaxLevel || (infra_given >> (level - 1) & 1U) == 0);
+    }
+
     /// The step of infra::kShipSteps the player reached (0 below all): how large the pirates' and
     /// the computers' fleets grow.
     [[nodiscard]] std::uint32_t ship_step() const noexcept {
         for (const infra::ShipStep& s : infra::kShipSteps) {
-            if (unlocked(s.level)) {
+            if (reached(s.level)) {
                 return s.ships;
             }
         }

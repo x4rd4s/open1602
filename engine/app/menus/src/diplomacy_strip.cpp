@@ -115,6 +115,10 @@ std::string party_name(const sim::World& world, sim::PlayerId player) {
     return player_name(*p);
 }
 
+std::string team_text(const sim::Player& player) {
+    return player.team == 0 ? std::string() : " (" + ui::tr("setup.match.team_n", {std::to_string(player.team)}) + ")";
+}
+
 std::string wars_text(const sim::World& world, sim::PlayerId player) {
     const sim::Player* p = world.player(player);
     if (p == nullptr) {

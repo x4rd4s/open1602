@@ -33,7 +33,9 @@
 #include "o1602/assets/data_fixes.hpp"
 #include "o1602/assets/game_content.hpp"
 #include "o1602/assets/text_table.hpp"
+#include "o1602/editor/players.hpp"
 #include "o1602/render/world_renderer.hpp"
+#include "o1602/sim/match.hpp"
 #include "o1602/sim/new_game.hpp"
 #include "o1602/ui/localization.hpp"
 
@@ -83,6 +85,23 @@ void give_chosen_banner(sim::World& world, std::optional<sim::BannerId> banner) 
     if (world.player(human) != nullptr) {
         (void)sim::take_banner(world, human, *banner);
     }
+}
+
+/// The match of a new game alone (EndlessSetup::match) and the banners chosen for its seats.
+void give_match(sim::World& world, const EndlessSetup& setup, const assets::BuildingTable& buildings) {
+    if (!setup.match.on) {
+        return;
+    }
+    const sim::PlayerId human = sim::first_human_player(world);
+    (void)editor::test_as(world, human);  // a map for several people: the computer plays the others
+    if (const std::vector<sim::PlayerId> seats = sim::match_seats(world); seats.size() == setup.match_banners.size()) {
+        for (std::size_t k = 0; k < seats.size(); ++k) {
+            if (sim::Player* p = world.player(seats[k])) {
+                p->banner = setup.match_banners[k];
+            }
+        }
+    }
+    sim::apply_match(world, setup.match, buildings.infra_levels());
 }
 
 /// The world of a new endless game: from `seed`, the original's maps or one of its own.
@@ -408,8 +427,9 @@ void MapViewer::spare_battery() {
     }
 }
 
-annokit::core::Status MapViewer::load_game(const std::filesystem::path& path, const sim::Rules* rules,
+annokit::core::Status MapViewer::load_game(const std::filesystem::path& path, const EndlessSetup* setup,
                                            std::optional<sim::BannerId> banner, bool new_start) {
+    const sim::Rules* rules = setup != nullptr ? &setup->rules : nullptr;
     finish_save();  // "continue" right after an autosave loads the file it wrote
     if (m_session && m_session->ended()) {
         end_session();  // one that ended in its game stood only to show the game
@@ -447,6 +467,9 @@ annokit::core::Status MapViewer::load_game(const std::filesystem::path& path, co
     }
     sim::World* world = &loaded->world;
     give_chosen_banner(*world, banner);
+    if (new_start && setup != nullptr) {
+        give_match(*world, *setup, loaded->mods ? loaded->mods->buildings : m_buildings);
+    }
     m_pending_load.reset();
     if (std::vector<sim::PlayerId> players = player_choice(*world); !players.empty()) {
         // The game does not know this person: they choose their player first. The game behind the
@@ -539,7 +562,7 @@ void MapViewer::load_package_scenarios() {
     }
 }
 
-annokit::core::Status MapViewer::start_package_scenario(const std::string& id, const sim::Rules* rules,
+annokit::core::Status MapViewer::start_package_scenario(const std::string& id, const EndlessSetup* setup,
                                                         const std::string& campaign, std::uint8_t part,
                                                         std::optional<sim::BannerId> banner) {
     const assets::PackageScenario* scenario = assets::find_scenario(m_package_scenarios, id);
@@ -585,12 +608,16 @@ annokit::core::Status MapViewer::start_package_scenario(const std::string& id, c
         world->set_campaign_part(std::move(state));
     }
     give_chosen_banner(*world, banner);
+    if (setup != nullptr) {
+        give_match(*world, *setup, loaded->mods ? loaded->mods->buildings : m_buildings);
+    }
     // A game saved as the map: its scripts start anew, as in any new game.
     world->set_script_states({});
     for (const std::string& w : warnings) {
         std::fprintf(stderr, "warning: %s\n", w.c_str());
     }
-    if (auto replaced = replace_world(std::move(loaded->world), scenario->file, rules, std::move(loaded->mods));
+    if (auto replaced = replace_world(std::move(loaded->world), scenario->file,
+                                      setup != nullptr ? &setup->rules : nullptr, std::move(loaded->mods));
         !replaced) {
         return replaced;
     }
@@ -952,14 +979,35 @@ annokit::core::Status MapViewer::start_endless(std::uint8_t level, sim::BannerId
     log_world_notes(notes);
     if (further) {
         // A computer with that colour takes the human's, and the name of its new colour.
-        if (const auto other = sim::take_banner(*world, sim::first_human_player(*world), banner)) {
-            if (sim::Player* p = world->player(*other); p != nullptr && p->role == sim::PlayerRole::Computer) {
+        (void)sim::take_banner(*world, sim::first_human_player(*world), banner);
+    }
+    give_match(*world, setup, *mods ? (*mods)->buildings : m_buildings);
+    if (further || !setup.match_banners.empty()) {
+        for (const sim::PlayerId id : sim::match_seats(*world)) {
+            if (sim::Player* p = world->player(id); p != nullptr && p->role == sim::PlayerRole::Computer) {
                 p->name = colour_player_name(p->banner, texts->section("PLAYCOL"));
             }
         }
     }
     name_more_players(*world);
     return replace_world(std::move(world).value(), {}, &setup.rules, std::move(mods).value());
+}
+
+SetupMap MapViewer::scenario_map(const std::filesystem::path& file) const {
+    SetupMap map;
+    auto loaded = read_world(file, nullptr, start_seed());
+    if (!loaded) {
+        std::fprintf(stderr, "no players read from %s: %s\n", annokit::core::path_to_utf8(file).c_str(),
+                     loaded.error().message.c_str());
+        return map;
+    }
+    const sim::World& world = loaded->world;
+    const sim::PlayerId human = sim::first_human_player(world);
+    for (const sim::PlayerId id : sim::match_seats(world)) {
+        map.slots.push_back(SetupSlot{world.players()[id].banner, {}, id == human, sim::can_close(world, id), false});
+    }
+    map.preview = sim::preview_of(world, loaded->mods ? loaded->mods->buildings : m_buildings);
+    return map;
 }
 
 void MapViewer::quick_save() {
