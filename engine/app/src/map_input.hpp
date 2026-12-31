@@ -236,11 +236,18 @@ public:
     [[nodiscard]] TouchBarModel touch_bar(bool can_confirm) const;
     /// One of them was tapped.
     void touch_action(TouchBar::Action action);
-    /// A zoom button in a window: the next or previous island of the window "Warenbilanz", the next
-    /// larger or smaller amount of the exchange of goods.
+    /// A zoom button in a window: the next or previous island of the window "Warenbilanz", in the side
+    /// panel what its page sets (SelectionPanel::pad_turn).
     void pad_turn(bool forward);
-    /// The next or previous group of goods there; false elsewhere (the shoulder buttons turn the tabs).
-    bool pad_turn_group(bool forward);
+    /// A shoulder button in a window without tabs: the score sheet of the next or previous player, in the
+    /// side panel what its page goes through (SelectionPanel::pad_turn_group).
+    struct PadTurned {
+        bool done = false;                                        ///< else the shoulder buttons turn the tabs
+        std::optional<std::pair<std::int32_t, std::int32_t>> to;  ///< where the pointer goes on the screen
+    };
+    PadTurned pad_turn_group(bool forward);
+    /// The main menu, or a screen it leads to, is shown.
+    [[nodiscard]] bool in_menu() const noexcept { return m_hud != nullptr && m_hud->menu_active(); }
     /// Where the game is for the keys now (building, units selected, the editor or else).
     [[nodiscard]] ui::KeyContext key_context() const;
     [[nodiscard]] const ui::KeyBindings& keys() const noexcept { return m_keys; }

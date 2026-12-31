@@ -627,7 +627,8 @@ void GameSettingsMenu::layout() {
                 const std::size_t n = setup_choices(item);
                 const double position =
                     n > 1 ? static_cast<double>(setup_choice(m_setup, item)) / static_cast<double>(n - 1) : 0.0;
-                f.slider(id, Rect{value.x, value.y, value.w - kSliderValueW, value.h}, position, open);
+                f.slider(id, Rect{value.x, value.y, value.w - kSliderValueW, value.h}, position, open,
+                         n > 1 ? 1.0 / static_cast<double>(n - 1) : 0.0);
                 f.label(Rect{value.x + value.w - kSliderValueW, value.y, kSliderValueW, value.h}, shown, Align::Right,
                         used ? Tone::Normal : Tone::Dim);
             } else if (editable) {

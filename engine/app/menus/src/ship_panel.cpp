@@ -680,8 +680,45 @@ public:
         enter_exchange(*ship, k, k.own_kontor ? Page::Transfer : Page::Trade, c);
         return true;
     }
-    [[nodiscard]] bool exchanging() const override { return m_page == Page::Transfer || m_page == Page::Trade; }
-    void step_amount(bool more) override {
+    [[nodiscard]] std::uint32_t pad_page() const override {
+        return m_page == Page::Transfer || m_page == Page::Trade || m_page == Page::PickOwn ||
+                       m_page == Page::PickForeign
+                   ? static_cast<std::uint32_t>(m_page)
+                   : 0U;
+    }
+    [[nodiscard]] bool pad_target(std::int32_t id) const override {
+        const auto in = [id](std::int32_t first, std::int32_t count) { return id >= first && id < first + count; };
+        switch (m_page) {
+            case Page::Transfer:
+                return in(45031, 4) || in(45071, 8);  // the goods and the holds
+            case Page::Trade:
+                return in(33031, 8) || in(33071, 8);
+            case Page::PickOwn:
+                return m_stock.pad_target(id, true);
+            case Page::PickForeign:
+                return m_lists.ware_of(id).has_value();
+            default:
+                return true;
+        }
+    }
+    [[nodiscard]] std::int32_t pad_start() const override {
+        switch (m_page) {
+            case Page::Trade:
+                return 33031;
+            case Page::PickOwn:
+                return m_stock.first_frame();
+            case Page::PickForeign:
+                return m_lists.ware_of(TradeLists::kDemandFrame) ? TradeLists::kDemandFrame : TradeLists::kOfferFrame;
+            default:
+                return 45031;
+        }
+    }
+    /// The next larger or smaller amount per click.
+    void pad_turn(bool more, const Selection& /*s*/, const PanelContext& /*c*/,
+                  std::vector<sim::Command>& /*out*/) override {
+        if (m_page != Page::Trade && m_page != Page::Transfer) {
+            return;
+        }
         ui::Panel& p = m_page == Page::Trade ? m_trade : m_transfer;
         const std::int32_t first = m_page == Page::Trade ? 33003 : 45003;
         const auto last = static_cast<std::int32_t>(kSteps.size()) - 1;
@@ -694,16 +731,19 @@ public:
             p.set_selected(first + k, k == at);
         }
     }
-    void step_group(bool forward) override {
-        if (m_page != Page::Transfer) {
-            return;  // another's Kontor shows all it sells at once
+    /// The next or previous group of goods, round at the ends; another's Kontor shows all it sells at once.
+    std::optional<std::int32_t> pad_turn_group(bool forward, const Selection& /*s*/, const PanelContext& /*c*/,
+                                               std::vector<sim::Command>& /*out*/) override {
+        if (m_page == Page::PickOwn) {
+            m_stock.step_page(forward);
+        } else if (m_page == Page::Transfer) {
+            const std::int32_t next = (category() + (forward ? 1 : 3)) % 4;
+            for (std::int32_t k = 0; k < 4; ++k) {
+                m_transfer.set_selected(45141 + k, k == next);
+            }
         }
-        const std::int32_t next = (category() + (forward ? 1 : 3)) % 4;
-        for (std::int32_t k = 0; k < 4; ++k) {
-            m_transfer.set_selected(45141 + k, k == next);
-        }
+        return std::nullopt;
     }
-    [[nodiscard]] std::int32_t exchange_start() const override { return m_page == Page::Trade ? 33031 : 45031; }
     /// The mouse wheel over the trade route's list of stops: a page (four stops) per notch, as its
     /// arrows (Open1602).
     bool wheel(std::int32_t notches) override {

@@ -204,6 +204,12 @@ public:
     [[nodiscard]] std::optional<std::uint8_t> ware_of(std::int32_t id) const;
     /// A click on the page button turns to the next page (and from the last to the first).
     bool turn_page(std::int32_t id);
+    /// The next or previous page, round at the ends.
+    void step_page(bool forward) noexcept { m_page = (m_page + (forward ? 1 : m_pages - 1)) % m_pages; }
+    /// Whether the controller stops at a gadget: the goods, the page button and a picker's empty frame.
+    [[nodiscard]] bool pad_target(std::int32_t id, bool picker) const;
+    /// The frame of the first good, where the controller starts.
+    [[nodiscard]] static std::int32_t first_frame() noexcept;
     /// The page shown, from 0.
     [[nodiscard]] std::size_t page() const noexcept { return m_page; }
 

@@ -788,8 +788,96 @@ public:
     }
     bool back() override { return std::exchange(m_cart_pick, false); }
 
+    [[nodiscard]] std::uint32_t pad_page() const override {
+        constexpr std::uint32_t kPicker = 3;  // after the pages
+        return m_page == Page::Kontor && m_picker ? kPicker : static_cast<std::uint32_t>(m_page);
+    }
+    [[nodiscard]] bool pad_target(std::int32_t id) const override {
+        if (m_page == Page::Stock || m_picker) {
+            return m_lager.pad_target(id, m_picker);
+        }
+        // The sliders are the shoulder buttons'; the price's arrows are for a coin more or less.
+        return (id >= city_ids::kKFrame && id < city_ids::kKFrame + m_slots) ||
+               (m_chosen && (id == city_ids::kKStop || id == city_ids::kKPriceDown || id == city_ids::kKPriceUp));
+    }
+    [[nodiscard]] std::int32_t pad_start() const override {
+        return m_page == Page::Stock || m_picker ? StockList::first_frame() : city_ids::kKFrame;
+    }
+    bool pad_back() override {
+        if (m_page == Page::City) {
+            return back();
+        }
+        if (!std::exchange(m_picker, false)) {
+            m_page = Page::City;
+        }
+        return true;
+    }
+    /// The limit of the ware the controller is on.
+    void pad_turn(bool more, const Selection& s, const PanelContext& c, std::vector<sim::Command>& out) override {
+        const auto ware = pad_ware(s, c);
+        if (!ware) {
+            return;
+        }
+        const auto& [city, w, t] = *ware;
+        // Five tons at once, in a large stock a twentieth of it.
+        constexpr std::uint32_t kStep = 5 * sim::kStockUnitsPerTon;
+        const std::uint32_t step = kStep * std::max<std::uint32_t>(1, (city->capacity + 20 * kStep - 1) / (20 * kStep));
+        const std::uint32_t now = m_sell ? t->keep : t->limit;
+        const std::uint32_t next =
+            std::min(more ? (now / step + 1) * step : (std::max(now, 1U) - 1) / step * step, city->capacity);
+        if (next != now) {
+            sim::TradeSetting o = setting(*city, c, w, mode());
+            o.amount = next;
+            out.emplace_back(o);
+        }
+    }
+    /// Its price, by a twentieth of the range; in the stock and the picker the page.
+    std::optional<std::int32_t> pad_turn_group(bool forward, const Selection& s, const PanelContext& c,
+                                               std::vector<sim::Command>& out) override {
+        if (m_page == Page::Stock || m_picker) {
+            m_lager.step_page(forward);
+        } else if (const auto ware = pad_ware(s, c)) {
+            const auto& [city, w, t] = *ware;
+            const std::int32_t base = c.world().goods().price(w);
+            const std::int32_t min = base * 300 / 1024;
+            const std::int32_t now = m_sell ? t->sell_price : t->buy_price;
+            const std::int32_t step = std::max(1, (base - min + 10) / 20);
+            const std::int32_t next = std::clamp(now + (forward ? step : -step), min, base);
+            if (next != now) {
+                sim::TradeSetting o = setting(*city, c, w, mode());
+                o.price = static_cast<std::uint16_t>(next);
+                out.emplace_back(o);
+            }
+        }
+        return std::nullopt;
+    }
+
 private:
     enum class Page : std::uint8_t { City, Kontor, Stock };
+
+    struct ListedWare {
+        const sim::City* city;
+        std::uint8_t ware;
+        const sim::City::Trade* trade;
+    };
+    /// The ware of the list the controller is on, which becomes the chosen one; else the one chosen.
+    std::optional<ListedWare> pad_ware(const Selection& s, const PanelContext& c) {
+        const sim::City* city = city_at(s, c);
+        if (city == nullptr || m_page != Page::Kontor || m_picker) {
+            return std::nullopt;
+        }
+        const std::vector<std::uint8_t> list = wares(*city, c.world().goods());
+        const auto listed_slot = [&](std::int32_t k) { return k >= 0 && k < static_cast<std::int32_t>(list.size()); };
+        if (const auto on = m_kontor.hovered(); on && listed_slot(*on - city_ids::kKFrame)) {
+            m_slot = *on - city_ids::kKFrame;
+        }
+        if (!listed_slot(m_slot)) {
+            return std::nullopt;
+        }
+        const std::uint8_t w = list[static_cast<std::size_t>(m_slot)];
+        const sim::City::Trade* t = city->trade_of(w);
+        return t != nullptr ? std::optional(ListedWare{city, w, t}) : std::nullopt;
+    }
 
     /// The cart a click on the cart button jumps to: the one nearest to the selected building on
     /// the first click, the next nearest on each further click of the same selection, round.
@@ -885,7 +973,8 @@ private:
         const std::vector<std::uint8_t> list = wares(city, c.world().goods());
         const std::int32_t slots = slot_count(city, c);
         const auto cap = static_cast<std::int32_t>(std::max<std::uint32_t>(city.capacity, 1));
-        if (m_slot >= std::max<std::int32_t>(slots, static_cast<std::int32_t>(list.size()))) {
+        m_slots = std::min(std::max<std::int32_t>(slots, static_cast<std::int32_t>(list.size())), city_ids::kKSlots);
+        if (m_slot >= m_slots) {
             m_slot = 0;  // the list shrank
         }
         for (std::int32_t k = 0; k < city_ids::kKSlots; ++k) {
@@ -904,6 +993,7 @@ private:
             }
         }
         const bool chosen = m_slot < static_cast<std::int32_t>(list.size());
+        m_chosen = chosen;
         for (const std::int32_t id : {city_ids::kKName, city_ids::kKPrice}) {
             m_kontor.set_visible(id, chosen);
         }
@@ -962,6 +1052,8 @@ private:
     bool m_sell = true;
     bool m_picker = false;
     std::int32_t m_slot = 0;
+    std::int32_t m_slots = 0;  ///< places of the list shown
+    bool m_chosen = false;     ///< m_slot holds a ware
     SelectionPages m_pages;
     PendingSwitch m_material_lock;
 };

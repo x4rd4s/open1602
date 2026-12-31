@@ -475,15 +475,20 @@ public:
             m_goods->step_island(forward);
         }
     }
-    /// The controller trades: the selected ship's exchange of goods with the Kontor it lies at (only
-    /// with `city`, if given) opens in the side panel and takes the controller's input until it closes
-    /// or a mouse takes over (leave_exchange()). A click on a good loads it, one on a hold unloads it.
+    /// The controller works in a page of the side panel as in a window (SelectionPanel::pad_page), until
+    /// it closes or a mouse takes over.
+    [[nodiscard]] bool pad_in_panel() const noexcept { return m_in_panel; }
+    /// Every frame: whether the controller, not a mouse or a finger, moved the pointer last.
+    void set_pad(bool on) noexcept {
+        m_pad = on;
+        m_in_panel = m_in_panel && on;
+    }
+    /// Opens such a page: the selected ship's exchange of goods with the Kontor it lies at (only with
+    /// `city`, if given). There a click on a good loads it, one on a hold unloads it.
     bool open_exchange(const std::optional<SelectionPanel::CityKey>& city = std::nullopt);
-    [[nodiscard]] bool exchange_open() const noexcept { return m_exchange; }
-    void leave_exchange() noexcept { m_exchange = false; }
-    /// There: the next larger or smaller amount, the next or previous group of goods.
-    void step_exchange_amount(bool more);
-    void step_exchange_group(bool forward);
+    /// There: a trigger, and a shoulder button (which may send the pointer to a place on the screen).
+    void pad_turn(bool more);
+    std::optional<std::pair<std::int32_t, std::int32_t>> pad_turn_group(bool forward);
     /// The game lost the focus: a button held now may be let go elsewhere, so the windows
     /// over the map forget it (else it would keep the other button from clicking).
     void release_mouse() noexcept {
@@ -1003,7 +1008,13 @@ private:
     [[nodiscard]] ui::Rect chat_rect() const;
     std::unique_ptr<GoodsWindow> m_goods;
     bool m_goods_open = false;
-    bool m_exchange = false;                      ///< open_exchange
+    bool m_pad = false;              ///< set_pad
+    bool m_in_panel = false;         ///< pad_in_panel
+    std::uint32_t m_panel_page = 0;  ///< the page of the side panel for the controller, 0: none
+    void give_orders(std::vector<sim::Command> orders);
+    /// The middle of a gadget of the side panel on the screen, nothing if there is none.
+    [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> side_panel_middle(const ui::Panel& panel,
+                                                                                         std::int32_t id) const;
     std::vector<std::uint8_t> m_goods_parchment;  ///< its ground, RGBA (parchment.hpp)
     std::uint8_t m_goods_shadow = 0;
     bool m_goods_trend = true;

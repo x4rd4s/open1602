@@ -356,7 +356,10 @@ std::optional<std::pair<std::int32_t, std::int32_t>> pad_navigate(std::int32_t x
         }
         const Span beside = across(from);
         const Span side = across(r);
-        const std::int64_t aside = std::max<std::int64_t>({0, side.from - beside.to, beside.from - side.to});
+        std::int64_t aside = std::max<std::int64_t>({0, side.from - beside.to, beside.from - side.to});
+        if (vertical && aside > 0) {
+            aside += (here.to - here.from) / 2;  // the button right below rather than a row beside it
+        }
         const std::int64_t ahead = std::max<std::int64_t>(0, gap);
         const auto cx = r.x + r.w / 2;
         const auto cy = r.y + r.h / 2;

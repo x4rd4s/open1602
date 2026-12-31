@@ -167,7 +167,13 @@ static_assert(kLandShares.front() >= Landscape::kMinLand && kLandShares.back() <
 static_assert(kSmallest.front() >= sim::shapes::kMinSide && kLargest.back() <= sim::shapes::kMaxSide);
 /// Ore mountains and lakes: percent of what an island of its size has by default, the slider's
 /// steps.
-constexpr std::array<std::uint32_t, 13> kTerrainPercents = {0, 25, 50, 75, 100, 125, 150, 175, 200, 225, 250, 275, 300};
+constexpr auto kTerrainPercents = [] {
+    std::array<std::uint32_t, 31> percents{};
+    for (std::uint32_t i = 0; i < percents.size(); ++i) {
+        percents[i] = 10 * i;
+    }
+    return percents;
+}();
 static_assert(kTerrainPercents.back() <= Landscape::kMaxTerrain);  // mountains, lakes, veins
 
 /// A share of ore mountains or lakes as the dialog shows it: "None" or "<n> %".

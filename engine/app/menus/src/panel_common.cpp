@@ -176,8 +176,17 @@ bool StockList::turn_page(std::int32_t id) {
     if (id != kLPage || m_pages <= 1) {
         return false;
     }
-    m_page = (m_page + 1) % m_pages;
+    step_page(true);
     return true;
+}
+
+bool StockList::pad_target(std::int32_t id, bool picker) const {
+    const auto ware = ware_of(id);
+    return ware ? *ware != 0 || picker : id == kLPage && m_pages > 1;
+}
+
+std::int32_t StockList::first_frame() noexcept {
+    return kLFrame + kFirstTradeWare;
 }
 
 void set_city_plate(ui::Panel& panel, const sim::City& city, const PanelContext& c) {

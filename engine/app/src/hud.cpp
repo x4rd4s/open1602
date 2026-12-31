@@ -656,7 +656,7 @@ SelectionPanel* Hud::selection_panel(std::optional<PanelContext>& context) {
     context->sprite_size = [this](std::int32_t block, std::int32_t gfx) { return m_renderer->sprite_size(block, gfx); };
     context->wrecks = m_wrecks;
     context->plant_key = m_plant_key;
-    context->quick = m_exchange;
+    context->quick = m_in_panel;
     return m_selection_panels->panel_for(m_selection, *context);
 }
 
@@ -666,22 +666,44 @@ bool Hud::open_exchange(const std::optional<SelectionPanel::CityKey>& city) {
     }
     std::optional<PanelContext> context;
     SelectionPanel* p = selection_panel(context);
-    m_exchange = p != nullptr && p->open_exchange(m_selection, *context, city);
-    return m_exchange;
+    m_in_panel = p != nullptr && p->open_exchange(m_selection, *context, city);
+    m_panel_page = m_in_panel ? p->pad_page() : 0;
+    return m_in_panel;
 }
 
-void Hud::step_exchange_amount(bool more) {
+void Hud::pad_turn(bool more) {
     std::optional<PanelContext> context;
-    if (SelectionPanel* p = selection_panel(context); p != nullptr && m_exchange) {
-        p->step_amount(more);
+    if (SelectionPanel* p = selection_panel(context); p != nullptr && m_in_panel) {
+        std::vector<sim::Command> orders;
+        p->pad_turn(more, m_selection, *context, orders);
+        give_orders(std::move(orders));
     }
 }
 
-void Hud::step_exchange_group(bool forward) {
+std::optional<std::pair<std::int32_t, std::int32_t>> Hud::pad_turn_group(bool forward) {
     std::optional<PanelContext> context;
-    if (SelectionPanel* p = selection_panel(context); p != nullptr && m_exchange) {
-        p->step_group(forward);
+    SelectionPanel* p = selection_panel(context);
+    if (p == nullptr || !m_in_panel) {
+        return std::nullopt;
     }
+    std::vector<sim::Command> orders;
+    const auto to = p->pad_turn_group(forward, m_selection, *context, orders);
+    give_orders(std::move(orders));
+    return to ? side_panel_middle(p->panel(), *to) : std::nullopt;
+}
+
+void Hud::give_orders(std::vector<sim::Command> orders) {
+    if (m_local != sim::kNoPlayer) {  // a spectator only reads the windows
+        std::ranges::move(orders, std::back_inserter(m_commands));
+    }
+}
+
+std::optional<std::pair<std::int32_t, std::int32_t>> Hud::side_panel_middle(const ui::Panel& panel,
+                                                                            std::int32_t id) const {
+    const auto r = panel.rect_of(id);
+    return r ? std::optional(
+                   std::pair{m_regions.side_panel.x + r->x + r->w / 2, m_regions.side_panel.y + r->y + r->h / 2})
+             : std::nullopt;
 }
 
 bool Hud::picking() {
@@ -699,7 +721,7 @@ bool Hud::step_back() {
     }
     std::optional<PanelContext> context;
     SelectionPanel* p = selection_panel(context);
-    return p != nullptr && p->steps_back() && p->back();
+    return p != nullptr && (m_in_panel ? p->pad_back() : p->steps_back() && p->back());
 }
 
 bool Hud::panel_wheel(std::int32_t x, std::int32_t y, std::int32_t notches) {
@@ -843,7 +865,7 @@ bool Hud::back() {
          m_selection.kind == Selection::Kind::Diplomacy)) {
         // A page back (tribute -> treaties), else back to the player status.
         std::optional<PanelContext> context;
-        if (SelectionPanel* p = selection_panel(context); p != nullptr && p->back()) {
+        if (SelectionPanel* p = selection_panel(context); p != nullptr && (m_in_panel ? p->pad_back() : p->back())) {
             return true;
         }
         m_selection = Selection{};
@@ -851,7 +873,7 @@ bool Hud::back() {
     }
     std::optional<PanelContext> context;
     SelectionPanel* p = selection_panel(context);
-    return p != nullptr && p->back();
+    return p != nullptr && (m_in_panel ? p->pad_back() : p->back());
 }
 
 std::optional<Hud::Action> Hud::build_tool_action() {
@@ -880,7 +902,7 @@ std::optional<Hud::Action> Hud::build_tool_action() {
 void Hud::found_kontor(std::uint32_t ship, std::uint32_t kontor) {
     m_ctrl.set_selected(m_mode, false);
     m_mode = kModeBuild;
-    m_exchange = false;
+    m_in_panel = false;
     m_ctrl.set_selected(m_mode, true);
     if (m_build) {
         m_build->close_popup();
@@ -1004,9 +1026,10 @@ std::optional<Hud::Action> Hud::pick_quick_build() {
 
 std::uint32_t Hud::window_id() const noexcept {
     // From the top down, as mouse() asks them.
-    enum : std::uint32_t { kMap, kKeyboard, kHelp, kEnd, kKeys, kDisplay, kGoods, kRelations, kPopup, kExchange };
+    enum : std::uint32_t { kMap, kKeyboard, kHelp, kEnd, kKeys, kDisplay, kGoods, kRelations, kPopup };
     constexpr std::uint32_t kMultiplayer = 0x100;  // + its screen
     constexpr std::uint32_t kMenu = 0x200;         // + its screen
+    constexpr std::uint32_t kPanel = 0x300;        // + the side panel's page
     constexpr std::uint32_t kQuestion = 0x10000;   // + its number
     if (keyboard_shown()) {
         return kKeyboard;
@@ -1032,7 +1055,7 @@ std::uint32_t Hud::window_id() const noexcept {
     return m_goods_open          ? kGoods
            : m_relations_open    ? kRelations
            : quick_build_popup() ? kPopup
-           : m_exchange          ? kExchange
+           : m_in_panel          ? kPanel + m_panel_page
                                  : kMap;
 }
 
@@ -1131,7 +1154,7 @@ std::optional<Hud::Action> Hud::set_mode(std::int32_t mode) {
     if (mode == kModeBuild || mode == kModeOptions) {
         show_side_panel(true);
     }
-    m_exchange = false;  // the controller leaves the page with it
+    m_in_panel = false;  // the controller leaves the page with it
     m_ctrl.set_selected(m_mode, true);
     if (m_build) {
         m_build->close_popup();
@@ -1574,11 +1597,11 @@ std::optional<std::pair<std::int32_t, std::int32_t>> Hud::pad_first_target() {
             return std::pair{m_regions.side_panel.x + r->x + r->w / 2, m_regions.side_panel.y + r->y + r->h / 2};
         }
     }
-    if (m_exchange && !modal() && !keyboard_shown()) {
+    if (m_in_panel && !modal() && !keyboard_shown()) {
         std::optional<PanelContext> context;
         if (SelectionPanel* p = selection_panel(context)) {
-            if (const auto r = p->panel().rect_of(p->exchange_start())) {
-                return std::pair{m_regions.side_panel.x + r->x + r->w / 2, m_regions.side_panel.y + r->y + r->h / 2};
+            if (const auto to = side_panel_middle(p->panel(), p->pad_start())) {
+                return to;
             }
         }
     }
@@ -2516,7 +2539,10 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
                     m_commands.erase(m_commands.begin() + static_cast<std::ptrdiff_t>(orders_before), m_commands.end());
                 }
             };
-            for (const ui::PanelEvent& e : p->panel().mouse(x - panel.x, y - panel.y, down)) {
+            const auto steps_to =
+                m_in_panel ? std::function<bool(std::int32_t)>([p](std::int32_t id) { return p->pad_target(id); })
+                           : std::function<bool(std::int32_t)>();
+            for (const ui::PanelEvent& e : p->panel().mouse(x - panel.x, y - panel.y, down, steps_to)) {
                 // A click elsewhere in the window keeps the name being typed.
                 m_names.begin_click();
                 p->clicked(e, m_selection, *context, m_commands);
@@ -2568,8 +2594,13 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
         }
     }
     // The editor's column has no compass, zoom, modes or messages of the game.
-    const auto ctrl = m_editing ? decltype(m_ctrl.mouse(0, 0, false)){} : m_ctrl.mouse(x - panel.x, y - panel.y, down);
-    const auto leist = m_editing ? decltype(m_leist.mouse(0, 0, false)){} : m_leist.mouse(x - bar.x, y - bar.y, down);
+    // In a page of the side panel the controller stays there (B leaves it).
+    const auto beside = m_in_panel ? std::function<bool(std::int32_t)>([](std::int32_t) { return false; })
+                                   : std::function<bool(std::int32_t)>();
+    const auto ctrl =
+        m_editing ? decltype(m_ctrl.mouse(0, 0, false)){} : m_ctrl.mouse(x - panel.x, y - panel.y, down, beside);
+    const auto leist =
+        m_editing ? decltype(m_leist.mouse(0, 0, false)){} : m_leist.mouse(x - bar.x, y - bar.y, down, beside);
     for (const ui::PanelEvent& e : ctrl) {
         if (e.kind != ui::PanelEvent::Kind::Clicked) {
             continue;
@@ -2974,7 +3005,8 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
             p->refresh(m_selection, *context);
         }
         // Gone back, sailed off or deselected: the controller has the map again.
-        m_exchange = m_exchange && m_mode == kModeInfo && p != nullptr && p->exchanging();
+        m_panel_page = m_mode == kModeInfo && p != nullptr ? p->pad_page() : 0;
+        m_in_panel = m_panel_page != 0 && (m_in_panel || m_pad);
         if (p != nullptr) {
             m_renderer->draw(p->panel().draw(m_renderer->fonts(s)), m_regions.side_panel.x, m_regions.side_panel.y, s);
             if (const auto id = p->panel().hovered()) {

@@ -140,8 +140,12 @@ bool GamepadInput::handle(const SDL_Event& event, MapInput& input, SDL_Window* w
     }
     if (m_navigate_event != 0 && event.type == m_navigate_event + 1) {
         const bool forward = static_cast<PadDirection>(event.user.code) == PadDirection::Right;
-        if (!input.pad_turn_group(forward)) {
-            turn_tab(forward, window);
+        if (const MapInput::PadTurned turned = input.pad_turn_group(forward); !turned.done) {
+            if (const auto tab = ui::next_pointer_tab(forward)) {
+                drag(*tab, *tab, window);
+            }
+        } else if (turned.to) {
+            warp(turned.to->first, turned.to->second, window);
         }
         return true;
     }
@@ -158,6 +162,7 @@ bool GamepadInput::handle(const SDL_Event& event, MapInput& input, SDL_Window* w
             return false;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
             m_points = event.button.which == kPadDeviceId;
+            m_menu_started = m_menu_started || !m_points;
             // A finger is as inexact as the controller's pointer, and has no right button at hand either.
             // Only the controller's way through a window needs the button it is at marked.
             input.set_pad_points(m_points || from_finger(event.button.which), from_finger(event.button.which));
@@ -254,6 +259,13 @@ void GamepadInput::frame(std::uint32_t delta_ms, MapInput& input, SDL_Window* wi
     if (w <= 0 || h <= 0) {
         return;  // minimised: there is nowhere to point at
     }
+    if (!m_menu_started && input.in_menu() && SDL_GetKeyboardFocus() == window) {
+        // The first menu starts on its first button, wherever the pointer lies that nobody moved there.
+        m_menu_started = true;
+        m_points = true;
+        m_pointed = true;
+        m_first_in = kFramesToOpen;
+    }
     const PadPlace place = input.pad_place();
     follow_windows(input, window);
     // In a window without buttons the stick moves the pointer as over the map.
@@ -334,6 +346,14 @@ void GamepadInput::navigate(PadDirection direction, SDL_Window* window) {
         (!m_pointed && m_place == PadPlace::Window && !ui::pointer_target_at(x, y, ui::pointer_targets()))) {
         return;  // follow_windows() goes to the window's first button
     }
+    if (direction == PadDirection::Left || direction == PadDirection::Right) {
+        if (const auto to = ui::pointer_step_at(x, y, direction == PadDirection::Right)) {
+            if (*to != Place{x, y}) {
+                drag({x, y}, *to, window);  // a slider's knob
+            }
+            return;
+        }
+    }
     if (const auto to = pad_navigate(x, y, direction, ui::pointer_targets())) {
         warp(to->first, to->second, window);
     }
@@ -402,37 +422,35 @@ void GamepadInput::follow_windows(const MapInput& input, SDL_Window* window) {
     }
 }
 
-void GamepadInput::turn_tab(bool forward, SDL_Window* window) {
-    const auto to = ui::next_pointer_tab(forward);
-    if (!to) {
-        return;
-    }
+void GamepadInput::drag(Place from, Place to, SDL_Window* window) {
+    warp(to.first, to.second, window);
     const float density = std::max(SDL_GetWindowPixelDensity(window), 0.01F);
-    const float x = static_cast<float>(to->first) / density;
-    const float y = static_cast<float>(to->second) / density;
-    m_warped_ms = now_ms();
-    SDL_WarpMouseInWindow(window, x, y);
-    SDL_Event e{};
-    e.type = SDL_EVENT_MOUSE_MOTION;
-    e.motion.timestamp = SDL_GetTicksNS();
-    e.motion.windowID = SDL_GetWindowID(window);
-    e.motion.which = kPadDeviceId;
-    e.motion.x = x;
-    e.motion.y = y;
-    SDL_PushEvent(&e);
-    for (const bool down : {true, false}) {
-        SDL_Event click{};
-        click.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
-        click.button.timestamp = SDL_GetTicksNS();
-        click.button.windowID = SDL_GetWindowID(window);
-        click.button.which = kPadDeviceId;
-        click.button.button = SDL_BUTTON_LEFT;
-        click.button.down = down;
-        click.button.clicks = 1;
-        click.button.x = x;
-        click.button.y = y;
-        SDL_PushEvent(&click);
-    }
+    const auto push = [&](Uint32 type, Place at) {
+        const float x = static_cast<float>(at.first) / density;
+        const float y = static_cast<float>(at.second) / density;
+        SDL_Event e{};
+        e.type = type;
+        if (type == SDL_EVENT_MOUSE_MOTION) {
+            e.motion.timestamp = SDL_GetTicksNS();
+            e.motion.windowID = SDL_GetWindowID(window);
+            e.motion.which = kPadDeviceId;
+            e.motion.x = x;
+            e.motion.y = y;
+        } else {
+            e.button.timestamp = SDL_GetTicksNS();
+            e.button.windowID = SDL_GetWindowID(window);
+            e.button.which = kPadDeviceId;
+            e.button.button = SDL_BUTTON_LEFT;
+            e.button.down = type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+            e.button.clicks = 1;
+            e.button.x = x;
+            e.button.y = y;
+        }
+        SDL_PushEvent(&e);
+    };
+    push(SDL_EVENT_MOUSE_MOTION, from);
+    push(SDL_EVENT_MOUSE_BUTTON_DOWN, from);
+    push(SDL_EVENT_MOUSE_BUTTON_UP, to);
 }
 
 void GamepadInput::sync(const MapInput& input) {

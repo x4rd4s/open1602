@@ -139,7 +139,8 @@ public:
     /// A slider with its knob at `position` (0: left end, 1: right end). Pressed on it, the knob
     /// follows the mouse while the button is held; letting go, wherever, clicks it, and
     /// slid_to() tells where the knob was let go.
-    void slider(Id id, Rect r, double position, bool enabled = true);
+    /// The controller moves it by `step`.
+    void slider(Id id, Rect r, double position, bool enabled = true, double step = 0.05);
     /// A bar that fills from the left as something goes on: `done` of it (0..1), in the frame's
     /// gold inside a field's ground.
     void progress(Rect r, double done);
@@ -237,6 +238,7 @@ public:
         std::int32_t gfx = 0;            ///< icon: its sprite
         std::int32_t ink = -1;           ///< speech: the name's (a palette colour or ui::rgb_ink)
         std::int32_t line = 0;           ///< paragraph: line height
+        double step = 0.0;               ///< slider: how far the controller moves the knob at once
         double position = 0.0;           ///< slider: where the knob is; progress: how far (0..1)
         bool enabled = true;
         bool on = false;                                    ///< selected, checked, secret
