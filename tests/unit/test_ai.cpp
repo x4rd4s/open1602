@@ -1203,6 +1203,9 @@ namespace o1602::sim::ai {
 
 struct SupplyTest {
     static bool search_public(Engine& engine, AiPlayer& p) { return engine.search_public(p); }
+    static bool need(Engine& engine, AiPlayer& p, std::uint8_t slot, std::uint32_t n) {
+        return engine.need(p, slot, n);
+    }
     static bool timber_covers(const Engine& engine, const AiPlayer& p, const City& home) {
         return engine.timber_covers(p, home, p.plans.front());
     }
@@ -17221,6 +17224,60 @@ TEST_CASE("ai crop capacity: the Industrialist adds a workshop only for what its
     CHECK(t.asks(engine, true));
     t.home().inhabitants = {0};
     CHECK(!t.asks(engine, true));
+}
+
+TEST_CASE("ai crop capacity: a town plants cotton for the cloth its people use, not for its land") {
+    using namespace sim::ai;
+    constexpr std::uint8_t kWool = assets::ware::kWool;
+    constexpr std::uint8_t kCloth = assets::ware::kCloth;
+    for (const std::uint8_t who : {character::kSettler, character::kIndustrialist}) {
+        // The plantations of the fixture grow cotton, and its people live in the town beside them.
+        TobaccoColony t(0, 8, 4);
+        auto& farm = *t.g.buildings.by_id(t.kFarm);
+        farm.ware = kWool;
+        farm.raw_ware = assets::ware::kCottonField;
+        auto& shop = *t.g.buildings.by_id(t.kShop);
+        shop.ware = kCloth;
+        shop.raw_ware = kWool;
+        assets::ResidentClass dressed;
+        dressed.max_per_house = 6;
+        dressed.needs.push_back({kCloth, 6});
+        t.g.buildings.set_resident_classes({dressed});
+        t.g.world.island(t.island).header.fertility = 0xFFFF;
+        t.colony().inhabitants = {600};
+        t.colony().ensure_ware(kCloth);
+        t.colony().ensure_ware(kWool);
+        t.p.strategy.character = who;
+        auto& cotton = t.plan().slots[kSlotCotton];
+        cotton.count = 8;
+        t.plan().slots[kSlotWeberei].count = 4;
+        sim::Simulation s(t.g.world, t.g.buildings, t.g.figures);
+        State state;
+        Engine engine(s, state);
+        t.store();
+        const auto asks = [&] {
+            t.p.stack.clear();
+            cotton.attempts = 0;
+            return SupplyTest::need(engine, t.p, kSlotCotton, 11);
+        };
+        const std::uint32_t used = SupplyTest::demand(engine, t.colony(), kCloth);
+        REQUIRE(used > 60);
+        REQUIRE(used <= 120);
+        // At full speed eight make twice what the town uses: the order's other three only cost.
+        t.work(true, 60);
+        CHECK(!asks());
+        // At a third of the speed they do not cover it, whatever lies in store.
+        t.work(true, 20);
+        t.colony().goods[kCloth] = 60 * used;
+        CHECK(asks());
+        // Nor with too little to spare: new fields take long to yield.
+        t.work(true, 30);
+        CHECK(asks());
+        // The second farm comes ahead of the need.
+        t.work(true, 60);
+        cotton.count = 1;
+        CHECK(asks());
+    }
 }
 
 TEST_CASE("ai crop capacity: an Industrialist in lasting losses sheds its idle plantations down to the need") {

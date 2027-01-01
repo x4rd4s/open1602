@@ -1588,15 +1588,19 @@ private:
     [[nodiscard]] std::vector<LuxuryCrop> luxury_crops(const AiPlayer& p) const;
     /// What the plantations for `good` in all own cities can make of it, 1/32 t a minute; `worked`:
     /// no more than each city's workshops work up. One switched off or without room counts in full,
-    /// one that works with what it makes. `without` is left out.
+    /// one that works with what it makes. `without` is left out. With `only`, in that city alone.
     [[nodiscard]] std::uint64_t crop_capacity(const AiPlayer& p, std::uint8_t good, bool worked,
-                                              const Production* without = nullptr) const;
+                                              const Production* without = nullptr, const City* only = nullptr) const;
     /// What all own cities need of `good`, 1/32 t a minute: planned_use, the workshops that work it
     /// up and what they sell again and again for more than it costs to make.
-    [[nodiscard]] std::uint64_t crop_need(const AiPlayer& p, std::uint8_t good) const;
+    [[nodiscard]] std::uint64_t crop_need(const AiPlayer& p, std::uint8_t good, const City* only = nullptr) const;
     /// Whether another plantation (or, `worked`, workshop) for `good` would make it for nobody: no
     /// need of it, an hour's in the own stores, or capacity for it.
     [[nodiscard]] bool crop_covered(const AiPlayer& p, std::uint8_t good, bool worked) const;
+    /// Whether `b` is one more farm for wool, or weaver, than the cloth of the city and of all own
+    /// cities needs, with half as much to spare. Two farms and a weaver always count as needed.
+    [[nodiscard]] bool cloth_covered(const AiPlayer& p, const City& c, const CityPlan& r,
+                                     const assets::BuildingType& b) const;
     [[nodiscard]] static std::optional<std::int64_t> luxury_budget(const AiPlayer& p, std::int64_t net,
                                                                    std::int64_t money) noexcept;
     bool roads_if_mason(AiPlayer& p);

@@ -3013,6 +3013,9 @@ bool Engine::need(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool cov) {
     if (!classic() && s.count != 0 && stock_full(*c, b->ware)) {
         return false;
     }
+    if (cloth_covered(p, *c, *r, *b)) {
+        return false;
+    }
     // Nor one of a good the Industrialist's capital gets from its other cities (reclaim_industry).
     if (made_elsewhere(p, *c, b->ware)) {
         return false;
@@ -5858,8 +5861,8 @@ std::vector<Engine::ColonyBuild> Engine::colony_buildout(const AiPlayer& p, std:
     return out;
 }
 
-std::uint64_t Engine::crop_capacity(const AiPlayer& p, std::uint8_t good, bool worked,
-                                    const Production* without) const {
+std::uint64_t Engine::crop_capacity(const AiPlayer& p, std::uint8_t good, bool worked, const Production* without,
+                                    const City* only) const {
     std::uint64_t sum = 0;
     for (const Crop& crop : m_crops) {
         if (crop.good != good || crop.harvest == 0) {
@@ -5872,6 +5875,9 @@ std::uint64_t Engine::crop_capacity(const AiPlayer& p, std::uint8_t good, bool w
             continue;
         }
         for (const City* c : view(p).own_cities()) {
+            if (only != nullptr && c != only) {
+                continue;
+            }
             const IslandMap& map = island_of(c->island).map;
             std::uint64_t harvest = 0;
             std::uint64_t made = 0;
@@ -5917,9 +5923,12 @@ std::uint64_t Engine::crop_capacity(const AiPlayer& p, std::uint8_t good, bool w
     return sum;
 }
 
-std::uint64_t Engine::crop_need(const AiPlayer& p, std::uint8_t good) const {
+std::uint64_t Engine::crop_need(const AiPlayer& p, std::uint8_t good, const City* only) const {
     std::uint64_t need = 0;
     for (const City* c : view(p).own_cities()) {
+        if (only != nullptr && c != only) {
+            continue;
+        }
         need += planned_use(p, *c, good);
         const IslandMap& map = island_of(c->island).map;
         for (const Production& pr : productions_on(c->island)) {
@@ -5937,7 +5946,8 @@ std::uint64_t Engine::crop_need(const AiPlayer& p, std::uint8_t good) const {
     }
     // Its sales of the last two hours without their best quarter: one ship that emptied the store
     // once is no customer.
-    const std::vector<GoodsSample> past = goods_history(m_world, GoodsScope{p.player, std::nullopt}, good, true);
+    const GoodsScope scope{p.player, only != nullptr ? std::optional{only->island} : std::nullopt};
+    const std::vector<GoodsSample> past = goods_history(m_world, scope, good, true);
     const std::size_t n = std::min(past.size(), 2 * GoodsLedger::kMinutes / GoodsLedger::kQuarterMinutes);
     std::uint64_t sold = 0;
     std::uint64_t best = 0;
@@ -5976,6 +5986,34 @@ bool Engine::crop_covered(const AiPlayer& p, std::uint8_t good, bool worked) con
         stock += c->stock(good);
     }
     return need == 0 || stock >= need * kDemolishMinutes || crop_capacity(p, good, worked) >= need;
+}
+
+bool Engine::cloth_covered(const AiPlayer& p, const City& c, const CityPlan& r, const assets::BuildingType& b) const {
+    // The orders' number of sheep farms grows with the land, not with the people, and goes to cotton
+    // plantations where it grows: 11 of them and 6 weaving mills cost a town of 360 people 395 gold a
+    // minute, more than half its taxes, with 150 t of cloth in store.
+    if (!rivals() || p.pirates) {
+        return false;
+    }
+    const auto crop = std::ranges::find(m_crops, ware::kCottonField, &Crop::field);
+    if (crop == m_crops.end() || crop->good == crop->harvest) {
+        return false;
+    }
+    const bool farm = b.ware == crop->harvest;
+    if (!farm && (b.ware != crop->good || b.raw_ware != crop->harvest)) {
+        return false;
+    }
+    const auto count = [&](std::uint8_t one, std::uint8_t other) { return r.slots[one].count + r.slots[other].count; };
+    // A small town's second farm comes before its people need it: later the gold or the site is gone.
+    if (farm ? count(kSlotSheep, kSlotCotton) < 2 : count(kSlotWebstube, kSlotWeberei) == 0) {
+        return false;
+    }
+    // Half as much again as the need, since new fields take long to yield. In the city too: what
+    // another one has to spare may lack a ship.
+    const auto enough = [&](const City* only) {
+        return crop_capacity(p, crop->good, !farm, nullptr, only) * 2 >= crop_need(p, crop->good, only) * 3;
+    };
+    return enough(&c) && enough(nullptr);
 }
 
 bool Engine::luxury(AiPlayer& p, std::uint32_t n, bool exclusive) {
