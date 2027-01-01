@@ -121,6 +121,28 @@ cmake --build --preset release
 ctest --preset release
 ```
 
+### Toolchain in a container
+
+The [Dockerfile](../Dockerfile) holds the tools of CI's Linux jobs: GCC 13, Clang 18 with clang-format
+and clang-tidy, CMake, Ninja, GDB, gcovr and SDL 3. With it the game builds on any system with Docker.
+Formatting is checked with the version CI uses. The image contains neither the sources nor game data.
+The [Android app](../android/README.md) and the [online service](../online/README.md) need tools of their own.
+
+```sh
+docker build -t open1602-toolchain .
+docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/tmp/open1602" -w /tmp/open1602 open1602-toolchain
+```
+
+The second command opens a shell in the source folder, in which the presets and the commands in
+[tests/README.md](../tests/README.md) work as usual.
+
+An IDE can use the image as its toolchain. In CLion: Settings > Build, Execution, Deployment >
+Toolchains > + > Docker, choose the image `open1602-toolchain`, then select that toolchain in the
+CMake profile of a preset.
+
+A build folder belongs to the system that configured it: before changing between the container and the
+host, delete `build/<preset>`. A game built in the container needs SDL 3 on the host to run there.
+
 ### macOS
 
 With [Homebrew](https://brew.sh) (Apple Silicon and Intel):
