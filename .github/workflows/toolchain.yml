@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The toolchain image (Dockerfile): builds it, then builds and tests the game in it. The image is not
+# published; ci.yml's jobs install their tools on the runner as before.
+name: Toolchain image
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - Dockerfile
+      - .github/scripts/apt-install.sh
+      - .github/scripts/fetch-source.sh
+      - .github/workflows/toolchain.yml
+  pull_request:
+    paths: *paths
+  schedule:
+    - cron: '23 4 * * 1'  # Ubuntu's packages change without a change here
+  workflow_dispatch:
+
+# Actions are pinned to commit SHAs (the tag in the comment), as in ci.yml.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  image:
+    name: Toolchain image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Check the image has ci.yml's SDL 3
+        run: |
+          image=$(sed -n 's/^ARG SDL_VERSION=//p' Dockerfile)
+          test -n "$image"
+          others=$(sed -n 's/^ *SDL_VERSION: //p' .github/workflows/ci.yml | sort -u)
+          if [[ "$others" != "$image" ]]; then
+            echo "::error::Dockerfile has SDL $image, ci.yml $others"
+            exit 1
+          fi
+
+      - name: Build the image
+        run: docker build -t open1602-toolchain .
+
+      # As docs/install.md describes it: the source folder mounted, as the user who owns it.
+      - name: Build and test the game in the image
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/tmp/open1602" -w /tmp/open1602 \
+            open1602-toolchain bash -ec '
+              cmake --preset ci -DO1602_BUILD_GAME=ON
+              cmake --build --preset ci -- -k 0
+              ctest --preset ci
+              .github/workflows/start-game.sh build/ci/bin/open1602'
