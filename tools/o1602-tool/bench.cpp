@@ -586,7 +586,7 @@ int cmd_bench(const Args& args) {
             r.more_kontors = args.flag("--more-kontors");
             r = r.started();
             // --industrialists 0|1: a fresh game's pool without or with the industrialist, so one build
-            // measures the legacy pool against the new one (default: as started(), without).
+            // measures the legacy pool against the new one (default: as started(), on for improved).
             if (const auto industrialists = args.number("--industrialists")) {
                 r.industrialists = *industrialists != 0 && !r.bugs.classic_ai;
             }

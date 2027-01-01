@@ -1070,6 +1070,7 @@ TEST_CASE("construction: a saved world started anew takes the chosen rules, a lo
     auto loaded = sim::read_game(*bytes, buildings);
     REQUIRE(loaded.ok());
     const sim::Simulation continued(*loaded, buildings, figures, chosen.started());
+    CHECK(!continued.rules().industrialists);
     CHECK(!continued.rules().fertile_fields);
     CHECK(!loaded->fertile_fields());
 
@@ -1078,6 +1079,7 @@ TEST_CASE("construction: a saved world started anew takes the chosen rules, a lo
     sim::begin_new_start(*started, 7);
     CHECK(!started->saved_rules().has_value());
     const sim::Simulation fresh(*started, buildings, figures, chosen.started());
+    CHECK(fresh.rules().industrialists);
     CHECK(fresh.rules().fertile_fields);
     CHECK(started->fertile_fields());
     // The game saved of it keeps the rules it was started with.
@@ -1087,6 +1089,7 @@ TEST_CASE("construction: a saved world started anew takes the chosen rules, a lo
     REQUIRE(again.ok());
     REQUIRE(again->saved_rules().has_value());
     CHECK(again->saved_rules()->fertile_fields);
+    CHECK(again->saved_rules()->industrialists);
 }
 
 TEST_CASE("construction: a saved world started anew drops the balance values of its earlier rules") {

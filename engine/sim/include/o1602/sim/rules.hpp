@@ -409,8 +409,7 @@ struct Rules {
     /// that it goes on as it was. Off with the original's computers, which have no character.
     bool aggressors = true;
 
-    /// Open1602: improved computers can be dealt the industrialist (docs/industrialist.md). No new game
-    /// turns it on yet; o1602-tool bench --industrialists 1 does.
+    /// Enabled by started() for new Improved games. Legacy rules keep their pool until a new start.
     bool industrialists = false;
 
     /// Which towns are discovered from the start (players, natives, pirates) or only by ship.
@@ -492,11 +491,12 @@ struct Rules {
         return r;
     }
 
-    /// The rules a new game starts with (not a saved one, which keeps its own): the aggressor among
+    /// The rules a new game starts with (not a saved one, which keeps its own): aggressor and industrialist among
     /// the characters of improved computers, whatever preset the other settings came from.
     [[nodiscard]] constexpr Rules started() const noexcept {
         Rules r = *this;
         r.aggressors = !r.bugs.classic_ai;
+        r.industrialists = !r.bugs.classic_ai;
         return r;
     }
 

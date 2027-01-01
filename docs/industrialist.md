@@ -131,7 +131,7 @@ Without a war target an improved computer dismisses soldiers above its budget on
 
 ## Rules and savegames
 
-The rule key 69 enables the character, which no new game does yet ([o1602-save.md](formats/o1602-save.md)); a saved game without it keeps its characters. The versions of the computers' state are listed in [o1602-chunk.md](formats/o1602-chunk.md#simu): each is written only while what it adds is in use. An unfinished refresh round is one of them, so any game in which an improved computer has several towns can need it, and an older Open1602 then lets its computers look at the world anew.
+New improved games enable the character by the rule key 69 ([o1602-save.md](formats/o1602-save.md)); a saved game without it keeps its characters. The versions of the computers' state are listed in [o1602-chunk.md](formats/o1602-chunk.md#simu): each is written only while what it adds is in use. An unfinished refresh round is one of them, so any game in which an improved computer has several towns can need it, and an older Open1602 then lets its computers look at the world anew.
 
 ## Measuring a change
 

@@ -1534,7 +1534,7 @@ TEST_CASE("ai arena: character settings leave classic unchanged and turn on in n
     sim::Rules preset = sim::Rules::original();
     preset.bugs.classic_ai = false;
     CHECK(preset.started().aggressors);
-    CHECK(!preset.started().industrialists);
+    CHECK(preset.started().industrialists);
     CHECK(!sim::Rules::original().started().aggressors);
     CHECK(!sim::Rules::original().started().industrialists);
     sim::Rules classic;

@@ -719,8 +719,7 @@ humans. Improved computers each draw a character at the start of a game, with th
 random numbers, so that it is saved with the game and the same on every machine of a network
 game. Each computer draws from the eligible characters the fewest others have. Ties use
 ascending character IDs and a seeded draw. Seats with a character keep it across reloads.
-Fresh Improved games, including scenarios and multiplayer, deal the first four; the Industrialist
-is not dealt yet, only `o1602-tool bench --industrialists 1` turns it on. Saved games keep
+Fresh Improved games, including scenarios and multiplayer, deal all five. Saved games keep
 their pool even before the first draw. Aggressor and Industrialist have independent
 [saved rules](../formats/o1602-save.md). Classic computers draw no character.
 
