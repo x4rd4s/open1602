@@ -748,6 +748,10 @@ bool OptionsPanel::wheel(std::int32_t notches, const OptionsModel& model) {
     return false;
 }
 
+bool OptionsPanel::holding_quit() const {
+    return m_page == Page::Disk && m_disk.held() == kQuit && m_disk.hovered() == kQuit;
+}
+
 std::optional<std::string> OptionsPanel::help(const std::vector<std::string>& leiste, const OptionsModel& model) {
     const auto id = panel().hovered();
     if (m_then_quit && m_page == Page::Disk) {
@@ -786,6 +790,9 @@ std::optional<std::string> OptionsPanel::help(const std::vector<std::string>& le
             } else if (*id == kLoad) {
                 line = 172;
             } else if (*id == kQuit) {
+                if (model.quick_quit) {
+                    return ui::tr("display.quit_game.hint");
+                }
                 line = 174;
             } else if (*id >= kSlotHumans && *id < kSlotHumans + 12) {
                 line = 176;

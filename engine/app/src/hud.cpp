@@ -2913,9 +2913,27 @@ void Hud::shrink_minimap(const sim::World& world, std::int32_t w, std::int32_t h
     }
 }
 
+void Hud::step_quit_hold(std::uint64_t now_ms) {
+    const bool held =
+        !m_question && (m_display_open ? m_display && m_display->holding_quit()
+                                       : m_mode == kModeOptions && m_options && m_options->holding_quit());
+    if (!m_quit_hold.step(held, now_ms)) {
+        return;
+    }
+    if (m_display_open) {
+        m_display->cancel_press();
+        m_display_open = false;
+    } else {
+        m_options->drop_press();
+    }
+    m_question_form.ignore_press();  // the question may open under the mouse
+    m_option_events.push_back(OptionsEvent{OptionsEvent::Kind::Quit, 1});
+}
+
 void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, const render::BannerTable& banners,
                const std::array<std::pair<double, double>, 4>& view, std::uint64_t now_ms,
                const sim::PlayerFigures& figures, std::uint8_t colour) {
+    step_quit_hold(now_ms);
     const double s = m_regions.scale;
     if (!m_editing) {
         draw_resources();

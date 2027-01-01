@@ -31,6 +31,7 @@ struct DisplayModel {
     bool handheld = kHandheld;             ///< a phone: the row of the battery, and savegames for the folder
     bool in_game = false;                  ///< over a game (not the main menu or the editor): save, load and quit
     bool multiplayer = false;              ///< in a multiplayer game no game is loaded
+    bool quick_quit = false;               ///< OptionsModel::quick_quit
     std::string game_folder;               ///< the installation played with (UTF-8)
     bool folder_fixed = false;             ///< named by --game-dir or ANNO1602_DIR: not to be changed here
     std::string language;                  ///< of Open1602's texts ("de")
@@ -118,6 +119,8 @@ public:
     void set_style(const ui::FormStyle& style) { m_form.set_style(style); }
     /// A button held now may be let go elsewhere: forgotten without a click.
     void cancel_press() noexcept { m_form.cancel_press(); }
+    /// "Spiel beenden" is held down with the mouse on it (HoldPress).
+    [[nodiscard]] bool holding_quit() const noexcept;
     void set_scale(double scale) { m_form.set_scale(scale); }
     [[nodiscard]] double scale() const noexcept { return m_form.scale(); }
     /// The window opens again: the button the mouse was on when it closed is no longer highlighted.

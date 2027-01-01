@@ -91,6 +91,11 @@ public:
     void clear() { m_widgets.clear(); }
     /// Forgets the button held: its release clicks nothing (the widgets changed beneath it).
     void cancel_press() noexcept { m_pressed.reset(); }
+    /// The button is already held as the window opens: letting it go here clicks nothing.
+    void ignore_press() noexcept {
+        m_pressed = -1;  // pressed on nothing
+        m_pressed_with = MouseButton::Left;
+    }
     /// Forgets the mouse altogether (the window opens again): no button held or highlighted until it moves.
     void forget_mouse() noexcept {
         m_pressed.reset();
@@ -201,6 +206,8 @@ public:
     [[nodiscard]] MouseButton clicked_with() const noexcept { return m_clicked_with; }
     /// The widget under the mouse at the last call.
     [[nodiscard]] std::optional<Id> hovered() const noexcept { return m_hovered; }
+    /// The widget held down now, if any.
+    [[nodiscard]] std::optional<Id> pressed() const noexcept { return m_pressed; }
     /// Whether the last call let go of a press (on a widget or beside them), and not only moved
     /// the mouse: a click beside the fields ends typing, the mouse merely leaving one does not.
     [[nodiscard]] bool released() const noexcept { return m_released; }

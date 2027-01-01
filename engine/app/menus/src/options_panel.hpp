@@ -37,6 +37,7 @@ struct OptionsModel {
     bool fullscreen = false;      ///< the window fills the screen
     bool mission_window = false;  ///< "Auftrag ansehen"
     bool multiplayer = false;
+    bool quick_quit = false;  ///< a click on "Ende" quits without a question, holding it offers the other ways
 };
 
 /// What the settings ask of the viewer.
@@ -44,7 +45,7 @@ struct OptionsEvent {
     enum class Kind : std::uint8_t {
         Save,           ///< into slot `value`, named `text`
         Load,           ///< slot `value`
-        Quit,           ///< "Ende": leave the game
+        Quit,           ///< "Ende": leave the game (`value` 1: it was held, offer the ways to quit)
         Fullscreen,     ///< OptionsModel::fullscreen changed (`value` 1: on)
         Display,        ///< open the window "Einstellungen"
         Audio,          ///< OptionsModel::audio changed (`value` 1: a volume slider is still held,
@@ -84,6 +85,10 @@ public:
     void refresh(const OptionsModel& model);
     /// The mouse in pixels relative to the side panel.
     std::vector<OptionsEvent> mouse(std::int32_t x, std::int32_t y, bool down, OptionsModel& model);
+    /// "Ende" is held down with the mouse on it (HoldPress).
+    [[nodiscard]] bool holding_quit() const;
+    /// Forgets the button held: letting it go clicks nothing.
+    void drop_press() noexcept { panel().drop_press(); }
     [[nodiscard]] std::optional<std::string> help(const std::vector<std::string>& leiste, const OptionsModel& model);
     /// The mouse wheel over the panel (`notches` up positive): the savegames and the music titles
     /// scroll a row per notch (Open1602; the History Edition marks the savegame rows for it).

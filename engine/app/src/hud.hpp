@@ -27,6 +27,7 @@
 #include "editor_panel.hpp"
 #include "end_screen.hpp"
 #include "goods_window.hpp"
+#include "hold_press.hpp"
 #include "key_help.hpp"
 #include "keys_menu.hpp"
 #include "main_menu.hpp"
@@ -1060,6 +1061,9 @@ private:
     /// The window of the question (ask, ask_choice), built as Open1602's other windows (the
     /// settings of a game): a heading, a button per answer, a field of a banner's colour beside it.
     ui::Form m_question_form;
+    HoldPress m_quit_hold;  ///< "Ende", in the side panel or the window "Einstellungen"
+    /// Every frame: "Ende" held long enough asks how to quit.
+    void step_quit_hold(std::uint64_t now_ms);
     /// The banners' colours in the palette (by BannerId) for the options' fields; grey for others.
     std::vector<std::int32_t> m_banner_palette;  ///< the banners' colours (ui::rgb_ink)
     std::uint8_t m_other_banner_palette = 0;

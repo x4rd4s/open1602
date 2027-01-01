@@ -74,6 +74,7 @@ DisplayModel MapViewer::display_model() const {
     model.controller = m_gamepad.controller();
     model.in_game = m_hud && !m_hud->menu_active() && !m_hud->editing();
     model.multiplayer = m_session != nullptr;
+    model.quick_quit = quick_quit();
     model.game_folder = annokit::core::path_to_utf8(m_game.root());
     model.folder_fixed = m_options.game_folder_fixed;
     model.language = ui::current_language();
@@ -272,6 +273,7 @@ void MapViewer::apply_options() {
     }
     model.fullscreen = m_app_settings.display.fullscreen;
     model.multiplayer = m_session != nullptr;  // no "Laden" in a multiplayer game
+    model.quick_quit = quick_quit();
     if (const auto display = m_hud->take_display_change()) {
         apply_display(*display);
     }
@@ -322,9 +324,10 @@ void MapViewer::apply_options() {
                 break;
             }
             case OptionsEvent::Kind::Quit:
-                // The original leaves at once (M1 in the report); Open1602 asks first.
+                // A click leaves at once, as in the original; held, it offers the other ways.
                 m_quit_pending = true;
-                if (const bool test = m_test_play && m_test_play->running; !m_options.confirm) {
+                if (const bool test = m_test_play && m_test_play->running;
+                    test ? !m_options.confirm : quick_quit() && e.value == 0) {
                     Hud::Action yes{Hud::Action::Kind::Answer};
                     yes.step = test ? 1 : static_cast<std::int32_t>(QuitChoice::KeepAsLastGame);
                     apply_hud(yes);

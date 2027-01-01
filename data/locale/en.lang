@@ -1507,6 +1507,7 @@ display.back_to_game = Back to game
 display.save_game = Save game
 display.load_game = Load game
 display.quit_game = Quit game
+display.quit_game.hint = A click saves as “lastgame” and quits. Hold the button for other choices.
 
 # The window "Goods balance" (goods_window.cpp, docs/architecture/0012-goods-statistics.md) and the
 # button of the player status that opens it

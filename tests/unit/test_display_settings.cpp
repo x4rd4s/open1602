@@ -571,6 +571,13 @@ TEST_CASE("display menu: over a game the row of save, load and quit") {
     CHECK(click(100, row) == Menu::Result::Save);
     CHECK(click(Menu::kWidth / 2, row) == Menu::Result::Load);
     CHECK(click(Menu::kWidth - 100, row) == Menu::Result::Quit);
+    // Held, it offers the other ways to quit, as long as the mouse stays on it.
+    CHECK(menu.mouse(Menu::kWidth - 100, row, true, model) == Menu::Result::None);
+    CHECK(menu.holding_quit());
+    CHECK(menu.mouse(100, row, true, model) == Menu::Result::None);
+    CHECK(!menu.holding_quit());
+    menu.cancel_press();
+    CHECK(menu.mouse(Menu::kWidth - 100, row, false, model) == Menu::Result::None);
     // The bottom row moved down with the window.
     const std::int32_t bottom = Menu::height(model) - 34;
     CHECK(click(Menu::kWidth - 24 - 90, bottom) == Menu::Result::Close);

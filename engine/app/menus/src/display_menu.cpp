@@ -463,6 +463,10 @@ std::vector<ui::DrawItem> DisplayMenu::draw(const DisplayModel& model,
     return m_form.draw(fonts);
 }
 
+bool DisplayMenu::holding_quit() const noexcept {
+    return m_form.pressed() == kQuitButton && m_form.hovered() == kQuitButton;
+}
+
 DisplayMenu::Result DisplayMenu::mouse(std::int32_t x, std::int32_t y, bool down, DisplayModel& model,
                                        ui::MouseButton button) {
     layout(model);
@@ -618,15 +622,18 @@ void DisplayMenu::layout(const DisplayModel& model, const ui::Font* font) {
         f.cycle_button(id, value, value_text(model, item), used);
     }
     const std::int32_t below = kGroupY + kGroupH + 8;
+    const std::string below_rows = model.in_game && model.quick_quit && f.hovered() == kQuitButton
+                                       ? ui::tr("display.quit_game.hint")
+                                       : hint(model, m_page);
     if (m_page == Page::Game && !model.handheld) {
         // The installation's path in the last of the hint's three lines, which the hint leaves free.
         constexpr std::int32_t kLine = 22;
         constexpr std::int32_t kLineW = kWidth - 2 * kSide;
-        f.paragraph(Rect{kSide, below, kLineW, 2 * kLine}, hint(model, m_page), Tone::Dim, kLine);
+        f.paragraph(Rect{kSide, below, kLineW, 2 * kLine}, below_rows, Tone::Dim, kLine);
         f.label(Rect{kSide, below + 2 * kLine, kLineW, kLine},
                 folder_hint(font, model.game_folder, kLineW - 2 * ui::kTextPadding), Align::Left, Tone::Dim);
     } else {
-        f.paragraph(Rect{kSide, below, kWidth - 2 * kSide, kHeight - below - 60}, hint(model, m_page), Tone::Dim);
+        f.paragraph(Rect{kSide, below, kWidth - 2 * kSide, kHeight - below - 60}, below_rows, Tone::Dim);
     }
     if (model.in_game) {
         // The game's own row above the bottom one, as a modern game's menu on Escape.

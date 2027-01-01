@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "../test_framework.hpp"
+#include "hold_press.hpp"
 #include "options_panel.hpp"
 
 #include "o1602/assets/gad.hpp"
@@ -384,6 +385,32 @@ TEST_CASE("options panel: only a game saved right after \"Ende\" quits") {
         CHECK(o.click(button, model).size() == 1);
         CHECK(!save());
     }
+}
+
+TEST_CASE("options panel: \"Ende\" held offers the other ways to quit") {
+    app::HoldPress hold;
+    CHECK(!hold.step(true, 1000));
+    CHECK(!hold.step(true, 1499));
+    CHECK(!hold.step(false, 1500));  // let go in time: a click
+    CHECK(!hold.step(true, 1600));
+    CHECK(hold.step(true, 2100));
+
+    Options o;
+    OptionsModel model;
+    model.quick_quit = true;
+    o.panel.opened();
+    o.panel.open_savegames();
+    o.panel.refresh(model);
+    const auto at = o.panel.panel().rect_of(48013);
+    REQUIRE(at.has_value());
+    CHECK(o.panel.mouse(at->x + 2, at->y + 2, true, model).empty());
+    CHECK(o.panel.holding_quit());
+    CHECK(o.panel.help(std::vector<std::string>(256, "line"), model) == ui::tr("display.quit_game.hint"));
+    CHECK(o.panel.mouse(at->x + 500, at->y, true, model).empty());
+    CHECK(!o.panel.holding_quit());  // the mouse left it
+    (void)o.panel.mouse(at->x + 2, at->y + 2, true, model);
+    o.panel.drop_press();
+    CHECK(o.panel.mouse(at->x + 2, at->y + 2, false, model).empty());  // no click after the hold
 }
 
 TEST_CASE("options panel: the status bar says that saving quits only as long as it does") {

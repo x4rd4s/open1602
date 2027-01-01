@@ -268,6 +268,9 @@ private:
     /// The answers to "Ende", in the order of the question's buttons.
     enum class QuitChoice : std::uint8_t { KeepAsLastGame, SaveInSlot, Discard, Stay };
     void answer_quit_game(QuitChoice choice);
+    /// A click on "Ende" keeps the game as lastgame and quits. A multiplayer game asks first: a
+    /// wrong click would leave the others' game.
+    [[nodiscard]] bool quick_quit() const;
     /// Keeps the game as lastgame; if that fails, says so in the status bar and returns false.
     bool keep_last_game();
     /// The end of the game without saving: its score sheet, then the menu (or the program ends).

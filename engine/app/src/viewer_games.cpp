@@ -289,6 +289,10 @@ std::uint8_t MapViewer::human_players() const {
     return humans;
 }
 
+bool MapViewer::quick_quit() const {
+    return !(m_test_play && m_test_play->running) && (m_session == nullptr || !m_options.confirm);
+}
+
 void MapViewer::answer_quit_game(QuitChoice choice) {
     switch (choice) {
         case QuitChoice::KeepAsLastGame:
