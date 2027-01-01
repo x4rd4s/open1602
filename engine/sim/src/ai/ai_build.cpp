@@ -1079,8 +1079,13 @@ void Engine::task_claim_land(AiPlayer& p) {
     // new start, rather than searched again at once.
     log(p, "no market site towards %d,%d", s.target_x, s.target_y);
     // Open land no market gets nearer to, as past a ledge too narrow for one: a farm's town crosses
-    // the mountains as if they closed it in.
-    const bool crossed = farm && s.best <= 0 && cross_range(p);
+    // the mountains as if they closed it in, to land its fields bear on (claim_fields).
+    std::uint8_t field = 0;
+    if (const auto d = need_def(slots(), s.slot, m_world.balance().computer_producers); farm && d) {
+        const assets::BuildingType* b = d->fixed != 0 ? by_id(d->fixed) : producer(d->ware, d->raw);
+        field = b != nullptr ? b->raw_ware : d->field;
+    }
+    const bool crossed = farm && s.best <= 0 && cross_range(p, field);
     if (CityPlan* r = current_plan(p)) {
         r->slots[s.slot].attempts = crossed ? 0 : 2;
         r->slots[s.slot].fail_level = crossed ? 0 : 2;

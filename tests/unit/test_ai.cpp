@@ -793,7 +793,12 @@ struct LongCity {
         "  @Nummer: 14\n  Id: 20809\n  Kind: 14\n  Gfx: 40\n  Size: 2, 2\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 8\n  EndObj\n"
         "  @Nummer: 15\n  Id: 20990\n  Kind: 14\n  Gfx: 50\n  Size: 2, 2\n"
-        "  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Ware: 53\n  EndObj\n");
+        "  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Ware: 53\n  EndObj\n"
+        // Corn, ripe and withered: a crop, which not every ground bears.
+        "  @Nummer: 16\n  Id: 20652\n  Kind: 10\n  Gfx: 90\n  Size: 1, 1\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 9\n    Ware: 45\n  EndObj\n"
+        "  @Nummer: 17\n  Id: 20653\n  Kind: 10\n  Gfx: 91\n  Size: 1, 1\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 10\n    Doerrflg: 1\n  EndObj\n");
     assets::FigureTable figures = make_figures();
     sim::World world{120, 150};
 
@@ -6509,6 +6514,7 @@ struct Basin : LongCity {
         buildings.by_id(20809)->ware = assets::ware::kAll;
         buildings.by_id(20809)->radius = 16;
         buildings.by_id(20990)->kind = assets::kind::kRock;
+        world.island(0).header.fertility = 0xFFFF;  // every crop, where the ground is rich
         world.player(kComputer)->money = 30000;
         world.player(kComputer)->sales = 100 * 480;
         auto& map = world.island(0).map;
@@ -6706,6 +6712,34 @@ TEST_CASE("ai: a farm's town crosses the mountains when no market gets nearer to
         // The farm searches anew in the new land; without a crossing its slot rests.
         CHECK(plan.slots[c.slot].attempts == (c.crosses ? 0 : 2));
         CHECK(plan.slots[c.slot].fail_level == (c.crosses ? 0 : 2));
+    }
+}
+
+TEST_CASE("ai: a farm's town crosses the mountains only to land its crop bears on, with fertile fields to any") {
+    struct Case {
+        std::uint8_t growth;  // of the ground, 128 rich
+        bool fertile_fields;
+        bool crosses;
+    };
+    for (const Case& c : {Case{128, false, true}, Case{0, false, false}, Case{0, true, true}}) {
+        Basin g;
+        g.buildings.by_id(kGround)->edge_growth = c.growth;
+        sim::Rules rules;
+        rules.fertile_fields = c.fertile_fields;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        auto p = g.town();
+        const auto& plan = p.plans.front();
+        p.stack = {sim::ai::kClaimLand};
+        p.search.building = 20809;
+        p.search.slot = sim::ai::kSlotGrain;
+        p.search.target_x = 1;
+        p.search.target_y = 47;
+        engine.task_claim_land(p);
+        CHECK((plan.slots[sim::ai::kSlotMarket].count == 3) == c.crosses);
+        CHECK((g.roads_behind() > 0) == c.crosses);
+        CHECK(plan.slots[sim::ai::kSlotGrain].attempts == (c.crosses ? 0 : 2));
     }
 }
 
