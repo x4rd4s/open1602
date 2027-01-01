@@ -2404,6 +2404,7 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
         if (button == ui::MouseButton::Left) {
             bool taken = false;
             const std::optional<EditorTool> active = m_editor ? m_editor->active_tool(m_editor_model) : std::nullopt;
+            m_chrome_model.dialog = m_editor ? m_editor->dialog_area() : ui::Rect{};
             const EditorChrome::Result r = m_chrome->mouse(x, y, down, m_editor_model, m_chrome_model, active, taken);
             if (r.tool) {
                 editor_tool(*r.tool);
@@ -3192,6 +3193,7 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
             // Over the minimap, below an open menu of the bar.
             m_renderer->draw(m_editor->draw(m_editor_model, m_renderer->fonts(s)), m_regions.side_panel.x,
                              m_regions.side_panel.y, s);
+            chrome.dialog = m_editor->dialog_area();
         }
         m_renderer->draw(m_chrome->draw(m_editor_model, chrome, active, m_renderer->fonts(s)), 0, 0, s);
         draw_question();

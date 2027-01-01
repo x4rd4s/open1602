@@ -841,6 +841,8 @@ public:
     }
     /// Whether the page is a dialog over the map (it takes every click, Escape closes it).
     [[nodiscard]] bool dialog() const noexcept;
+    /// Where the dialog lies in the window, design units; empty if the page is none.
+    [[nodiscard]] ui::Rect dialog_area() const noexcept;
     /// The dialog's frame, design units from the column's top left (left of it: negative).
     [[nodiscard]] ui::Rect dialog_rect() const noexcept;
     /// Offers a tooltip for an area of the page being laid out: shown once the mouse rested on

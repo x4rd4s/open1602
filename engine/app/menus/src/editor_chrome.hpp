@@ -30,6 +30,7 @@ struct EditorChromeModel {
     /// Why the tool in hand would not place where the mouse is (Windows-1252), empty: it would.
     std::string hover;
     render::Season season = render::Season::Summer;  ///< the season the map is shown in
+    ui::Rect dialog{};  ///< the panel's open dialog (EditorPanel::dialog_area()), empty: none
 };
 
 class EditorChrome {

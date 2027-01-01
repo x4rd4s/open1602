@@ -30,6 +30,12 @@ constexpr std::int32_t kEntryH = 26;
 constexpr std::int32_t kMenuW = 250;
 constexpr std::int32_t kSeasonsY = 30;  ///< the seasons' buttons, one below the other beside the minimap
 
+/// Whether two areas share any room; an empty one shares none.
+constexpr bool overlap(const Rect& a, const Rect& b) noexcept {
+    return a.w > 0 && a.h > 0 && b.w > 0 && b.h > 0 && a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h &&
+           a.y + a.h > b.y;
+}
+
 constexpr std::array<const char*, EditorChrome::kMenus> kMenuTexts = {
     "editor.menu.file",    "editor.menu.edit",  "editor.menu.view",  "editor.menu.map",
     "editor.menu.players", "editor.menu.rules", "editor.menu.check", "editor.menu.help"};
@@ -343,11 +349,17 @@ void EditorChrome::layout(const EditorModel& model, const EditorChromeModel& chr
         y += kToolButton + (t.gap_after ? kGroupGap : kToolGap);
     }
     // The seasons in the column, between the minimap and the window's edge.
-    for (std::size_t s = 0; s < kSeasonTexts.size(); ++s) {
-        m_season_buttons[s] = Rect{m_width - 37, kSeasonsY + static_cast<std::int32_t>(s) * (kToolButton + kToolGap),
-                                   kToolButton, kToolButton};
-        f.button(kFirstSeason + static_cast<Id>(s), m_season_buttons[s], {}, true,
-                 static_cast<std::size_t>(chrome.season) == s);
+    // A dialog that reaches over them hides them all.
+    constexpr std::int32_t kSeasonsH = static_cast<std::int32_t>(kSeasonTexts.size()) * (kToolButton + kToolGap);
+    const Rect seasons{m_width - 37, kSeasonsY, kToolButton, kSeasonsH - kToolGap};
+    m_season_buttons = {};
+    if (!overlap(seasons, chrome.dialog)) {
+        for (std::size_t s = 0; s < kSeasonTexts.size(); ++s) {
+            m_season_buttons[s] = Rect{seasons.x, seasons.y + static_cast<std::int32_t>(s) * (kToolButton + kToolGap),
+                                       kToolButton, kToolButton};
+            f.button(kFirstSeason + static_cast<Id>(s), m_season_buttons[s], {}, true,
+                     static_cast<std::size_t>(chrome.season) == s);
+        }
     }
     // The status line: what the mouse points at or what happened, and where on the map it is.
     f.panel(Rect{0, bottom, map_w, kStatusH});
@@ -441,14 +453,13 @@ std::vector<ui::DrawItem> EditorChrome::draw(const EditorModel& model, const Edi
         const std::int32_t colour = !usable ? 1 : active == tool ? 15 : style.frame;
         // The menu open lies over the tool bar's top: no symbol through it.
         if (m_open) {
-            const Rect m = menu_rect();
-            if (r.x < m.x + m.w && r.x + r.w > m.x && r.y < m.y + m.h && r.y + r.h > m.y) {
+            if (overlap(r, menu_rect())) {
                 continue;
             }
         }
         draw_icon(items, kIcons[static_cast<std::size_t>(tool)], r, colour, m_scale);
     }
-    for (std::size_t s = 0; s < kSeasonIcons.size(); ++s) {
+    for (std::size_t s = 0; s < kSeasonIcons.size() && m_season_buttons[s].w > 0; ++s) {
         const std::int32_t colour = static_cast<std::size_t>(chrome.season) == s ? 15 : style.frame;
         draw_icon(items, kSeasonIcons[s], m_season_buttons[s], colour, m_scale);
     }

@@ -359,6 +359,15 @@ bool EditorPanel::dialog() const noexcept {
             m_page == P::Packages || m_page == P::PackageSave || m_page == P::Campaign);
 }
 
+ui::Rect EditorPanel::dialog_area() const noexcept {
+    if (!dialog()) {
+        return {};
+    }
+    Rect r = dialog_rect();
+    r.x += m_column_x;
+    return r;
+}
+
 ui::Rect EditorPanel::dialog_rect() const noexcept {
     using P = Page;
     const bool wide = m_page == P::Players || m_page == P::Relations || m_page == P::Neutrals ||

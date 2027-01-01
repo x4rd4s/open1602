@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The editor's frame (editor_chrome.hpp): its menu bar, tool bar and status line.
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <string>
@@ -205,6 +206,19 @@ TEST_CASE("editor chrome: the buttons beside the minimap choose the season the m
     CHECK(!r.tool.has_value());
     REQUIRE(r.season.has_value());
     CHECK(*r.season == render::Season::Winter);
+
+    // Under a dialog that reaches over them there are none, beside one they stay.
+    const auto shown = [&] {
+        chrome.layout(m, c, std::nullopt);
+        return std::ranges::count_if(chrome.form().widgets(),
+                                     [](const ui::Form::Widget& w) { return w.id >= 90 && w.id < 94; });
+    };
+    c.dialog = ui::Rect{50, 91, 966, 620};
+    CHECK(shown() == 0);
+    (void)click_at(chrome, m, c, x, y, taken);
+    CHECK(!taken);
+    c.dialog = ui::Rect{50, 91, 900, 620};
+    CHECK(shown() == 4);
 }
 
 TEST_CASE("editor chrome: the status line shows the notice and where the mouse is") {

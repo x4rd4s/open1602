@@ -598,24 +598,25 @@ void EditorPanel::layout_players_table(const EditorModel& model) {
     y += kButtonH + kGap + 4;
     // Every slot in a row: its number, then a button for each of its values.
     constexpr std::int32_t kNumber = 40;
-    // With packages' factions to choose, a column of them takes room from the name and the colour.
+    // Each column as wide as its values and its head need, the name what they leave; with packages'
+    // factions to choose, a column of them takes room from the name.
     const bool factions = model.slot_factions.size() > 1;
-    const std::array<std::int32_t, 8> shares = factions ? std::array<std::int32_t, 8>{18, 11, 10, 17, 10, 10, 12, 12}
-                                                        : std::array<std::int32_t, 8>{21, 11, 12, 19, 12, 12, 13, 0};
+    constexpr std::array<std::int32_t, 8> kWidths = {0, 104, 104, 130, 106, 66, 142, 100};
     constexpr std::array<const char*, 8> kHeads = {
         "editor.players.name",      "editor.players.role",   "editor.players.colour",       "editor.players.money",
         "editor.players.monuments", "editor.players.arches", "editor.players.unlock_short", "editor.players.faction"};
     const std::size_t columns = factions ? 8 : 7;
-    const std::int32_t room = m_w - kNumber - static_cast<std::int32_t>(columns) * kGap;
+    constexpr std::int32_t kColumnGap = 4;
     std::array<std::int32_t, 9> x{};
-    x[0] = m_x + kNumber + kGap;
-    for (std::size_t c = 0; c < columns; ++c) {
-        x[c + 1] = x[c] + room * shares[c] / 100 + kGap;
+    x[columns] = m_x + m_w + kColumnGap;
+    for (std::size_t c = columns; c-- > 1;) {
+        x[c] = x[c + 1] - kColumnGap - kWidths[c] * m_w / 930;
     }
+    x[0] = m_x + kNumber;
     for (std::size_t c = 0; c < columns; ++c) {
         // A saved game's players have their money now, not the money they start with.
         const char* head = c == 3 && model.savegame ? "editor.players.money_now" : kHeads[c];
-        f.label(Rect{x[c], y, x[c + 1] - x[c] - kGap, 18}, ui::tr(head), Align::Left, Tone::Dim);
+        f.label(Rect{x[c], y, x[c + 1] - x[c] - kColumnGap, 18}, ui::tr(head), Align::Left, Tone::Dim);
     }
     y += 20;
     // As many rows as fit above the note and the foot's buttons; the others on pages.
@@ -628,7 +629,7 @@ void EditorPanel::layout_players_table(const EditorModel& model) {
         const std::size_t i = m_first + row;
         const EditorPlayer& p = model.player_slots[i];
         const Id base = kPlayerTable + static_cast<Id>(row) * 8;
-        const auto cell = [&](std::size_t c) { return Rect{x[c], y, x[c + 1] - x[c] - kGap, kButtonH}; };
+        const auto cell = [&](std::size_t c) { return Rect{x[c], y, x[c + 1] - x[c] - kColumnGap, kButtonH}; };
         f.label(Rect{m_x, y, kNumber, kButtonH}, count(i + 1), Align::Right, Tone::Dim);
         f.button(base, cell(0), p.name, true, i == m_player);
         f.cycle_button(base + 1, cell(1), ui::tr(p.human ? "editor.players.human" : "editor.players.computer"));
@@ -642,6 +643,7 @@ void EditorPanel::layout_players_table(const EditorModel& model) {
         f.cycle_button(base + 5, cell(5), count(p.arches_allowed));
         f.cycle_button(kPlayerUnlockTable + static_cast<Id>(row), cell(6), unlock_text(p.unlock_stage));
         if (factions) {
+            offer_tip(cell(7), p.faction_name);  // a package names it, as long as it likes
             f.cycle_button(base + 6, cell(7), p.faction_name);
         }
         y += kRow;
