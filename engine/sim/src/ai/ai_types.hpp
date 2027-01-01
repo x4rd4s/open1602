@@ -61,6 +61,9 @@ inline constexpr std::size_t kWarShipHolds = 4;  ///< the holds of the smallest 
 inline constexpr std::size_t kLeastParty = 4;    ///< soldiers at home an attack starts with (attack_ok)
 inline constexpr std::uint32_t kExpedition = 4;  ///< standing party at the boarding port
 inline constexpr std::uint32_t kRaidParty = 2;   ///< enough against an exposed outpost
+/// Open1602 (raid_towers): two towers at the soldiers at most, what the four cannons of the first
+/// trade ship pay for.
+inline constexpr std::int32_t kRaidTowers = 2;
 
 /// What war_supplied's gold term and war_carried read.
 struct WarGold {
@@ -130,6 +133,9 @@ inline constexpr std::int32_t kWoodcutterReach = 16;
 /// Pushes a city visit allows: with fewer than three cities, and with more.
 inline constexpr std::int32_t kBudgetFew = 16;
 inline constexpr std::int32_t kBudgetMany = 8;
+inline constexpr std::int32_t visit_budget(const AiPlayer& p) noexcept {
+    return p.cities < 3 ? kBudgetFew : kBudgetMany;
+}
 inline constexpr std::size_t kMaxStack = 256;
 inline constexpr auto kTon = static_cast<std::int32_t>(kStockUnitsPerTon);
 
@@ -295,10 +301,38 @@ struct Extension {
 /// Open1602: the town zone of a city (Engine::town_zone()).
 struct TownZone {
     bool valid = false;
-    std::int32_t cx = 0;  ///< the middle: of the market nearest the Kontor, else of the Kontor
+    std::int32_t cx = 0;  ///< centre of the district currently growing
     std::int32_t cy = 0;
     std::int32_t radius = 0;  ///< houses within it, fields outside
+    bool district = false;
+    std::uint32_t house_sites = 0;
+    std::uint32_t without_chapel = 0;
+    std::uint32_t without_fire = 0;
+    std::vector<ServiceGrant> services{};  ///< service centres for prospective house sites
+    std::vector<Catchment> fields{};       ///< productive ground to keep clear
 };
+/// Open1602: ground the Industrialist's capital keeps for public buildings (Engine::service_areas()).
+struct ServiceArea {
+    std::int32_t x0 = 0;
+    std::int32_t y0 = 0;
+    std::int32_t x1 = 0;
+    std::int32_t y1 = 0;
+    assets::ServiceBits services = 0;  ///< the service that belongs there, 0 for the ground none may take
+    [[nodiscard]] bool overlaps(std::int32_t ax0, std::int32_t ay0, std::int32_t ax1, std::int32_t ay1) const noexcept {
+        return ax0 <= x1 && ax1 >= x0 && ay0 <= y1 && ay1 >= y0;
+    }
+};
+/// Open1602: the tools an improved computer's city keeps free: `base` for every district of
+/// kDistrictHouses houses it has begun. What its building sites hold comes on top (buy_settings
+/// counts the unreserved stock), never the ledger's construction totals, which older saves booked twice.
+[[nodiscard]] std::uint32_t tool_floor(std::uint32_t base, std::uint32_t houses) noexcept;
+/// Open1602: the link of the tool chain the Industrialist's growth capital adds while its tools
+/// fall short of the coming ascents, from its free `iron` and `ore`: a toolsmith while iron waits,
+/// a smelter while ore waits, else the ore mine.
+[[nodiscard]] std::uint8_t tool_link(std::uint32_t iron, std::uint32_t ore) noexcept;
+/// Open1602: the part of what a city's producers cost (`built`) that `batch` more houses need at
+/// its present mix of `houses` houses.
+[[nodiscard]] std::uint64_t producer_share(std::uint64_t built, std::uint32_t batch, std::uint32_t houses) noexcept;
 /// Whether tile (x, y) lies in circle `a`, as the circle's workers find their goals.
 [[nodiscard]] bool in_circle(const Catchment& a, std::int32_t x, std::int32_t y);
 /// Open1602 (PB.3): what the tiles of a computer's city are used for, derived from the state of
@@ -409,5 +443,10 @@ private:
     std::int32_t m_h;
     std::vector<std::int32_t> m_sum;
 };
+
+/// A ship's strength for a job against a city or another ship: health and cannons.
+[[nodiscard]] inline std::uint32_t ship_strength(std::uint32_t health128, std::uint32_t cannons) {
+    return health128 / 16 + 2U * cannons;
+}
 
 }  // namespace o1602::sim::ai

@@ -9,6 +9,7 @@
 
 #include "ai_engine.hpp"
 #include "ai_tables.hpp"
+#include "ai_view.hpp"
 
 #include "o1602/sim/consumption.hpp"
 #include "o1602/sim/goods_statistics.hpp"
@@ -38,6 +39,32 @@ Refusal Budget::refusal(const Commitment& c) const noexcept {
 
 bool Budget::allows(const Commitment& c) const noexcept {
     return refusal(c) == Refusal::None;
+}
+
+std::uint32_t growth_batch(const Budget& budget, const Commitment& plan) noexcept {
+    const std::int64_t spare = budget.at(plan, 0) - budget.cushion();
+    const std::int64_t income = budget.net - plan.upkeep;
+    if (spare < 1000 || income <= 0 || !budget.allows(plan)) {
+        return 0;
+    }
+    if (spare >= 8000 && income >= kGrowIncome) {
+        return 12;
+    }
+    return spare >= 3000 && income >= kGrowIncome / 2 ? 8 : 4;
+}
+
+std::uint32_t frontier_markets(const Budget& budget, const Commitment& plan, std::uint32_t land, std::uint32_t houses,
+                               std::uint32_t farms) noexcept {
+    // Keep a working float after the road, market and next building. A field producer takes
+    // roughly four houses' room. Even a wealthy player must fill out the existing districts.
+    const std::uint32_t batch = growth_batch(budget, plan);
+    if (land < kGrowFrom || batch == 0) {
+        return 0;
+    }
+    // A one/two/three-block batch corresponds to four/three/two blocks per market.
+    const std::uint32_t density = 20 - batch;
+    // Overlapping market circles may cover the whole island; demand and cash gate the rest.
+    return std::min(land / (kGrowLand / 4), (houses + 4U * farms) / density);
 }
 
 Budget Engine::gold_budget(const AiPlayer& p) const {
@@ -153,17 +180,18 @@ std::int64_t Engine::reserved(const AiPlayer& p) const {
     if (!rivals() || p.pirates) {
         return 0;
     }
+    if (timber_trip(p)) {
+        return timber_commitment().cost;  // its materials are aboard, the rest is the home city's
+    }
     // G4b: and from when the colony is planned (colony_plan); the aggressor's room colony while it
     // saves for it (room_saving).
-    return p.settle.active || p.settle.ship != 0 || p.settle.plan_crop != 0 || room_saving(p)
-               ? std::int64_t{colony_money(p)}
-               : 0;
+    return p.settle.active || p.settle.ship != 0 || p.settle.plan_crop != 0 || room_saving(p) ? planned_money(p) : 0;
 }
 
 std::int64_t Engine::planned_colony_gold(const AiPlayer& p) const {
     // As colony_plan weighs its candidates: the plan's gold is the colony's own, so is the gold the
     // aggressor saves for its room colony.
-    return rivals() && !p.pirates && (p.settle.plan_crop != 0 || room_saving(p)) ? std::int64_t{colony_money(p)} : 0;
+    return rivals() && !p.pirates && (p.settle.plan_crop != 0 || room_saving(p)) ? planned_money(p) : 0;
 }
 
 Budget Engine::spend_budget(const AiPlayer& p, Spend what, std::int64_t own) const {
@@ -252,9 +280,140 @@ std::int64_t Engine::gate_value(const AiPlayer& p, std::uint8_t good) const {
     return value;
 }
 
+std::int64_t Engine::tax_gain(const AiPlayer& p, std::uint8_t good) const {
+    // A player's reason for early alcohol (docs/industrialist.md): settlers with
+    // it pay 45 % instead of 33 %, which carries the plantation and keeps the balance above zero.
+    if (!rivals() || p.pirates || p.strategy.character != character::kIndustrialist || !p.home_valid || good == 0) {
+        return 0;
+    }
+    const City* home = city(p.home_island, p.home_city);
+    if (home == nullptr || home->owner != p.player || good >= home->supply.size()) {
+        return 0;
+    }
+    const auto& classes = m_buildings.resident_classes();
+    std::int64_t gain = 0;
+    for (std::size_t k = 0; k < classes.size() && k < home->inhabitants.size(); ++k) {
+        if (std::ranges::any_of(classes[k].needs, [&](const auto& n) { return n.ware == good; })) {
+            gain += m_sheet.tax(k, home->inhabitants[k], chosen_tax(*home, k, false, 0, good)) -
+                    m_sheet.tax(k, home->inhabitants[k], chosen_tax(*home, k, false, 0));
+        }
+    }
+    return gain;
+}
+
+bool Engine::gain_carries(std::int64_t gain, std::int64_t upkeep, std::int64_t net) noexcept {
+    return gain > upkeep && net + gain - upkeep > 0;
+}
+
 std::uint8_t Engine::crop_good(std::uint8_t field) const {
     const Crop* crop = crop_of(field);
     return crop != nullptr && crop->only_source ? crop->good : 0;
+}
+
+std::optional<Commitment> Engine::first_chain(const AiPlayer& p, std::uint8_t crop, std::uint32_t fields,
+                                              std::uint32_t shops) const {
+    const std::vector<std::pair<const assets::BuildingType*, std::uint32_t>> parts = colony_chain(p, crop).parts;
+    if (parts.empty() || std::ranges::any_of(parts, [](const auto& part) { return part.first == nullptr; })) {
+        return std::nullopt;
+    }
+    Commitment c;
+    const auto add = [&](const assets::BuildingType& b, std::uint32_t wanted, std::uint32_t built) {
+        const std::int64_t missing = wanted - std::min(wanted, built);
+        c.cost += missing * b.build_cost.money;
+        c.upkeep += missing * b.running_cost;
+    };
+    add(*parts.front().first, static_cast<std::uint32_t>(parts.size()), fields);
+    if (parts.size() > 1) {
+        add(*parts.back().first, 1, shops);
+    }
+    return c;
+}
+
+bool Engine::early_colony(const AiPlayer& p) const {
+    return rivals() && !p.pirates && p.strategy.character == character::kIndustrialist && settled_cities(p) == 1 &&
+           player(p).money < colony_money(p, 0);
+}
+
+std::optional<Commitment> Engine::gain_colony(const AiPlayer& p, std::uint8_t crop) const {
+    // The usual colony waits for 3,000 gold, which a home city that cannot grow the crop held only at
+    // minute 270 to 310 (seed 20); the player started one with 80 to 700.
+    const std::uint8_t good = crop_good(crop);
+    if (settled_cities(p) != 1 || good == 0) {
+        return std::nullopt;
+    }
+    const std::int64_t gain = tax_gain(p, good);
+    if (gain <= 0 || std::ranges::any_of(luxury_crops(p), [&](const LuxuryCrop& l) {
+            return l.good == good && view(p).grows(p.home_island, l.field);
+        })) {
+        return std::nullopt;
+    }
+    std::optional<Commitment> c = first_chain(p, crop, 0, 0);
+    if (!c) {
+        return std::nullopt;
+    }
+    if (const assets::BuildingType* b = by_id(id::kontor(1)); b != nullptr) {
+        c->cost += b->build_cost.money;
+        c->upkeep += b->running_cost;
+    }
+    // Once its ship loads or sails the colony stands by its plan: with the income's next dip it would
+    // cost a usual colony's gold and load again.
+    const bool under_way = crop == p.settle.plan_crop && (p.settle.active || p.settle.ship != 0);
+    if (!under_way && !gain_carries(gain, c->upkeep, earned_income(p))) {
+        return std::nullopt;
+    }
+    c->value = gain;
+    if (crop == p.settle.plan_crop) {
+        // The plan was made with an island for it. Asked again here, the search for the island weighs
+        // the goal's colony, that the gold set aside for the plan, and that this colony without end.
+        return c;
+    }
+    const std::size_t islands = m_world.islands().size();  // ai-view: Regel: the islands on the map
+    for (std::size_t i = 0; i < islands; ++i) {
+        const auto island = static_cast<std::uint16_t>(i);
+        if (island != p.home_island && island_allowed(p, island) &&
+            colony_island_open(p, island, crop, kColonyFloor, false, true)) {
+            return c;
+        }
+    }
+    return std::nullopt;
+}
+
+BuildBill Engine::colony_goods(const AiPlayer& p, std::uint8_t crop) const {
+    // An improved computer's colony ship waits for two thirds of the original's load; a small colony
+    // (gain_colony) needs only what its Kontor, fields and workshop are built of.
+    const std::uint32_t full = colony_full_load();
+    BuildBill load;
+    load.wood = load.tools = load.bricks = full;
+    if (!gain_colony(p, crop)) {
+        return load;
+    }
+    TimberBill bill;
+    if (const assets::BuildingType* b = by_id(id::kontor(1)); b != nullptr) {
+        bill.add(*b);
+    }
+    const auto parts = colony_chain(p, crop).parts;  // none is null: first_chain
+    bill.add(*parts.front().first, static_cast<std::uint32_t>(parts.size()));
+    if (parts.size() > 1) {
+        bill.add(*parts.back().first);
+    }
+    // load_colony_ship sets out with nine tenths, and a ship loads whole tons.
+    const auto spare = [&](std::uint32_t n) { return std::min((n * 10 / 9 / kTon + 1) * kTon, full); };
+    load.wood = spare(bill.goods.wood);
+    load.tools = spare(bill.goods.tools);
+    load.bricks = spare(bill.goods.bricks);
+    return load;
+}
+
+bool Engine::home_short_of_crop(const AiPlayer& p, std::uint8_t crop) const {
+    const City* home = p.home_valid ? city(p.home_island, p.home_city) : nullptr;
+    const std::uint8_t good = crop_good(crop);
+    return home != nullptr && good != 0 && demand(*home, good) > supply(*home, good);
+}
+
+bool Engine::home_wants_crop(const AiPlayer& p, std::uint8_t crop) const {
+    const City* home = p.home_valid ? city(p.home_island, p.home_city) : nullptr;
+    const std::uint8_t good = crop_good(crop);
+    return home != nullptr && good != 0 && demand_ahead(*home, good) > supply(*home, good);
 }
 
 Inflow Engine::colony_inflow(const City& home, std::uint8_t crop, const Commitment& c) const {
@@ -376,8 +535,12 @@ Commitment Engine::colony_commitment(const AiPlayer& p, std::uint8_t crop) const
     // A colony costs its gold now and, a minute, what one of the computer's colonies costs beyond
     // its taxes (at least its Kontor's running costs); it brings what its crop's good opens in the
     // home city (gate_value), once it delivers, half the horizon from now.
+    if (crop == ware::kOre && ore_outpost_due(p)) {
+        return ore_outpost_commitment();
+    }
     Commitment c;
-    c.cost = colony_money(p);
+    const std::optional<Commitment> small = gain_colony(p, crop);
+    c.cost = colony_money(p, crop);
     std::int64_t kontor = 0;
     if (const assets::BuildingType* b = by_id(id::kontor(1)); b != nullptr) {
         kontor = b->running_cost;
@@ -387,6 +550,11 @@ Commitment Engine::colony_commitment(const AiPlayer& p, std::uint8_t crop) const
     // Interim: half the horizon. When a colony delivers follows from its Kontor's and fields' build
     // time, the crop's cycle and the sail home, which are not known before the island is chosen.
     c.delay = m_world.balance().ai_budget_horizon_minutes / 2;
+    if (small) {
+        c.upkeep = small->upkeep;
+        c.delay = std::min(c.delay, kGainDelay);  // its upkeep, too, starts only with its buildings
+        c.value += small->value;
+    }
     return c;
 }
 

@@ -60,11 +60,13 @@ inline constexpr std::string_view kNumbers[] = {
     "--ai-phase",
     "--anim",
     "--army",
+    "--character",
     "--count",
     "--every",
     "--first",
     "--gold-islands",
     "--human-seat",
+    "--industrialists",
     "--island",
     "--level",
     "--minutes",
@@ -133,7 +135,7 @@ struct Args {
             const std::string_view arg = argv[i];
             if (!arg.starts_with("--")) {
                 positional.push_back(arg);
-            } else if (is_flag(arg)) {
+            } else if (is_flag(arg) || (arg == "--more-kontors" && std::string_view(argv[1]) == "bench")) {
                 options[arg] = std::string_view();
             } else if (i + 1 < argc && !std::string_view(argv[i + 1]).starts_with("--")) {
                 options[arg] = argv[++i];

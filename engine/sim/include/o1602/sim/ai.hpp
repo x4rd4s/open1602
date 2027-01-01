@@ -92,8 +92,8 @@ public:
         bool settling = false;
         bool settle_failed = false;
         std::vector<std::uint8_t> stack;
-        /// Improved computers: the character drawn (1 trader, 2 conqueror, 3 settler, 4 aggressor; 0 none yet)
-        /// and the goal (0 economy, 1 military, 2 gold, 3 land).
+        /// Improved computers: the character (0 none yet, 1 trader, 2 conqueror, 3 settler, 4 aggressor,
+        /// 5 industrialist) and the goal (0 economy, 1 military, 2 gold, 3 land).
         std::uint8_t character = 0;
         std::uint8_t goal = 0;
         struct City {
@@ -107,9 +107,10 @@ public:
         std::vector<City> plans;
     };
     [[nodiscard]] std::vector<View> view() const;
-    /// Open1602 (o1602-tool aggressor): gives the computer player `player` the character
-    /// `character` (as View::character, 1 up to 4); false for the pirates, a player without a
-    /// computer's state, or a character that is none.
+    /// Open1602 (o1602-tool aggressor, test fixtures): gives the computer player `player` the
+    /// character `character` (as View::character, 1 up to 5); false for the pirates, a player
+    /// without a computer's state, or a character that is none (0) or unknown (above 5). Leaving
+    /// the aggressor forgets its raid and appeasements.
     bool set_character(PlayerId player, std::uint8_t character);
 
     /// Open1602 (PB.3): how the land of an improved computer's city is used (o1602-tool state

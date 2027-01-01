@@ -76,6 +76,7 @@ enum RuleKey : std::uint16_t {
     kStrickenStay = 66,          // 1: burning and plague-struck buildings cannot be demolished (Rules::stricken_stay)
     kNoComputerWars = 67,        // 1: computers start no war on each other (Rules::computer_wars off)
     kWarshipTroops = 68,         // 1: a warship's hold takes two units (Rules::warship_troops)
+    kIndustrialists = 69,        // 1: improved computers can be dealt the industrialist (Rules::industrialists)
     // The victory conditions (VictoryConditions).
     kWinInhabitants = 11,
     kWinResidentClass = 12,
@@ -288,6 +289,9 @@ void write_rules(Writer& out, const Rules& r) {
     if (r.aggressors && !r.bugs.classic_ai) {
         values.emplace_back(kAggressors, 1U);
     }
+    if (r.industrialists && !r.bugs.classic_ai) {
+        values.emplace_back(kIndustrialists, 1U);
+    }
     // Rarer eruptions and outbreaks only when not the original's: the original's way keeps the
     // bytes.
     if (r.volcanoes == Volcanoes::Rare) {
@@ -488,6 +492,9 @@ Rules read_rules(Reader& in) {
                 break;
             case kAggressors:
                 r.aggressors = v != 0;
+                break;
+            case kIndustrialists:
+                r.industrialists = v != 0;
                 break;
             case kRareEruptions:
                 rare_eruptions = v != 0;

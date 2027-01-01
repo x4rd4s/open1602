@@ -717,7 +717,12 @@ plans.
 The original's computers have no strategy of their own: they build, and they arm against the
 humans. Improved computers each draw a character at the start of a game, with the computers'
 random numbers, so that it is saved with the game and the same on every machine of a network
-game. The characters are dealt out: each computer gets one the fewest others have.
+game. Each computer draws from the eligible characters the fewest others have. Ties use
+ascending character IDs and a seeded draw. Seats with a character keep it across reloads.
+Fresh Improved games, including scenarios and multiplayer, deal the first four; the Industrialist
+is not dealt yet, only `o1602-tool bench --industrialists 1` turns it on. Saved games keep
+their pool even before the first draw. Aggressor and Industrialist have independent
+[saved rules](../formats/o1602-save.md). Classic computers draw no character.
 
 - **Trader:** economy and diplomacy. A partner of everyone with a trade treaty it is not angry with;
   a smaller army (`trader_army_percent`).
@@ -747,7 +752,11 @@ game. The characters are dealt out: each computer gets one the fewest others hav
   while staging or raiding. Version 24 stores a cash-backed raid's deadline, including
   the remaining wait after a withdrawal. An older build that cannot read the version skips the AI state
   and lets its computers look at the world anew, as after loading a game of the original.
-  Made a trader, conqueror or settler again, it forgets the appeasements that wait.
+  Leaving the Aggressor character clears pending appeasements.
+- **Industrialist (5).** Concentrates housing in a large capital and seeks suppliers for its
+  industry. See the [Industrialist guide](../industrialist.md).
+  A game with an Industrialist requires computer state version 29, including
+  when another computer is raiding. The eligibility rule alone does not require version 29.
 
 Every minute on the easiest level, ten seconds sooner per level (`[computer_strategy]` in
 [balance.md](balance.md)), a computer looks at every rival, human or computer:

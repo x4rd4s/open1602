@@ -27,16 +27,6 @@ namespace o1602::sim::ai {
 
 namespace {
 
-/// Whether a ship lies within 16 tiles of the island's rectangle: farther out it reaches no beach
-/// tile of it (landing_beach's danger, and the ships off the island the landing log follows).
-bool near_island(const WorldIsland& isl, const Ship& o) {
-    const auto ix0 = static_cast<std::int32_t>(isl.x);
-    const auto iy0 = static_cast<std::int32_t>(isl.y);
-    const auto ix1 = ix0 + static_cast<std::int32_t>(isl.map.width()) - 1;
-    const auto iy1 = iy0 + static_cast<std::int32_t>(isl.map.height()) - 1;
-    return o.x >= ix0 - 16 && o.x <= ix1 + 16 && o.y >= iy0 - 16 && o.y <= iy1 + 16;
-}
-
 /// Counts one unit of `figure` in a list of figure and count (only the log).
 void tally(std::vector<std::pair<std::uint16_t, std::uint32_t>>& list, std::uint16_t figure) {
     auto it = std::ranges::find(list, figure, &std::pair<std::uint16_t, std::uint32_t>::first);
@@ -273,11 +263,23 @@ void Engine::convoy_sails(AiPlayer& p, Ship& s, ShipNote& n, const City& t,
     // Open1602 (issue 1210): the ships of one attack sail together, as those that storm towers do
     // (shell_towers), so that their soldiers fight side by side.
     const std::uint32_t param = city_param(t);
+    // docs/industrialist.md, landing: the Industrialist's ship joins those of its attack already
+    // under way at once (mission_send gives them the owner as parameter).
+    if (industrialist(p) && std::ranges::any_of(p.ships, [&](const ShipNote& o) {
+            return o.id != s.id && o.mission == kMissionLanding && o.param == t.owner;
+        })) {
+        ship_send(p, s, water_near(t.island, beach.first, beach.second), kMissionLanding, t.owner);
+        return;
+    }
     std::vector<Ship*> convoy;
     bool boarding = false;
     for (const ShipNote& o : p.ships) {
         Ship* os = m_world.ship(o.id);  // ai-view: eigen: its own ships
         if (os == nullptr || o.param != param) {
+            continue;
+        }
+        // Nor do the soldiers of its ship that cannot leave now count.
+        if (industrialist(p) && os != &s && o.mission == 6 && (os->held || os->repairing)) {
             continue;
         }
         const bool still = os == &s || !ship_moving(*os);
@@ -302,7 +304,8 @@ void Engine::convoy_sails(AiPlayer& p, Ship& s, ShipNote& n, const City& t,
     const std::size_t needs = attack_needs(p, t, {}, party,
                                            {2 * (static_cast<std::int32_t>(isl.x) + beach.first) + 1,
                                             2 * (static_cast<std::int32_t>(isl.y) + beach.second) + 1});
-    const bool enough = needs <= party.size();
+    // To soldiers ashore the Industrialist brings what it has.
+    const bool enough = needs <= party.size() || (industrialist(p) && soldiers_on_island(p.player, t.island) != 0);
     if (!enough || convoy.size() > 1) {
         log(p, "%zu ships of the attack on city %u/%u %s: %zu soldiers with those ashore, its guards take %zu",
             convoy.size(), t.island, t.index, enough ? "sail together" : "call it off", party.size(), needs);
@@ -379,10 +382,13 @@ std::vector<Engine::TowerCover> Engine::covering_towers(const AiPlayer& p, const
                                                         std::pair<std::int32_t, std::int32_t> beach) const {
     // The hostile towers of the island whose own reach (their fighter's cells within range8 / 4,
     // as they shoot and as the landing log counts them) covers the landing at `beach` or a cell of
-    // the way from it to the city; the nearest to the landing first.
+    // the way from it to the city; the nearest to the landing first. The Industrialist's plan counts
+    // those over every market and the Kontor too: ashore its party is sent at them, or away from them
+    // when it is too weak (attack_orders). Planned without, 4 landed for one tower where 9 were needed
+    // for three (docs/industrialist.md).
     const WorldIsland& isl = island_of(c.island);
     return towers_over_way(p, c, 2 * (static_cast<std::int32_t>(isl.x) + beach.first),
-                           2 * (static_cast<std::int32_t>(isl.y) + beach.second));
+                           2 * (static_cast<std::int32_t>(isl.y) + beach.second), industrialist(p));
 }
 
 // Logged with the towers a decision weighs: how many of them count only as their city has no
@@ -548,7 +554,7 @@ Engine::Shelling Engine::plan_shelling(const AiPlayer& p, const City& t, const s
         const std::uint64_t taken = fire_on_work / fire;  // 1/32 HP the fleet takes
         std::uint64_t spare = 0;
         for (std::size_t i = 0; i <= k; ++i) {
-            spare += hull_to_spare(*fleet[i]);
+            spare += hull_to_spare(p, *fleet[i]);
         }
         if (spare < taken) {
             continue;
@@ -647,6 +653,9 @@ void Engine::shell_towers(AiPlayer& p, Ship& s, ShipNote& n, const City& t, cons
     // With no warship free the troop ship shells them itself, as a breach does, its soldiers aboard
     // counted with its price.
     std::vector<Ship*> fleet = free_warships(p);
+    if (fleet.empty() && defends_home(p)) {
+        return;  // its warships are at an own island in danger: the troops wait for them
+    }
     if (fleet.empty() && s.cannons != 0 && healthy(s)) {
         fleet.push_back(&s);
     }
@@ -1089,6 +1098,10 @@ void Engine::breach(AiPlayer& p, Ship& s, ShipNote& n, const City& t) {
         shell(p, *best, at, param);
         return;
     }
+    if (n.counter != 0 && defends_home(p)) {
+        --n.counter;  // its warships are at an own island in danger: the troops wait for them
+        return;
+    }
     if (s.cannons == 0) {
         log(p, "ship %u finds the coast of city %u/%u walled and no ship with cannons to breach it", s.id, t.island,
             t.index);
@@ -1344,8 +1357,11 @@ bool Engine::takes_landing(const AiPlayer& p, const Ship& s, const ShipNote& n) 
     // Open1602: an improved computer's only when healthy. yard_service calls a badly damaged ship
     // to the yard even on a mission, and start_attack took it straight back for the next attack:
     // every 10 s, so that it never got repaired nor sailed (x3 o4-404-p0, 453 attack orders).
-    return s.id != p.settle.ship && !s.held && n.mission == 0 && !n.supply && s.cannons != 0 &&
-           free_berths(s) + soldiers_aboard(s) >= kLandingHolds && (classic() || healthy(s));
+    // The Industrialist's lie off an enemy's yard until a landing needs them, and none leaves with
+    // goods aboard.
+    return s.id != p.settle.ship && !s.held && (n.mission == 0 || stands_by(p, s, n)) && !n.supply && s.cannons != 0 &&
+           !(industrialist(p) && has_goods(s)) && free_berths(s) + soldiers_aboard(s) >= kLandingHolds &&
+           (classic() || healthy(s));
 }
 
 bool Engine::storms_alone(const AiPlayer& p, const Ship& s, PlayerId owner) {
@@ -1356,7 +1372,8 @@ bool Engine::storms_alone(const AiPlayer& p, const Ship& s, PlayerId owner) {
             continue;
         }
         const auto towers =
-            towers_over_way(p, c, 2 * static_cast<std::int32_t>(s.x) + 1, 2 * static_cast<std::int32_t>(s.y) + 1);
+            towers_over_way(p, c, 2 * static_cast<std::int32_t>(s.x) + 1, 2 * static_cast<std::int32_t>(s.y) + 1,
+                            industrialist(p));  // as covering_towers
         std::vector<std::pair<std::uint32_t, std::uint32_t>> party = party_ashore(p, c.island);
         for (const CargoSlot& h : s.cargo) {
             if (is_soldier_ware(h.ware)) {
@@ -1373,7 +1390,8 @@ bool Engine::storms_alone(const AiPlayer& p, const Ship& s, PlayerId owner) {
 bool Engine::carries_party(const AiPlayer& p, const Ship& s) const {
     const auto on = std::ranges::find(p.ships, s.id, &ShipNote::id);
     return on != p.ships.end() && on->mission == 0 && s.id != p.settle.ship && s.id != p.settle.plan_ship && !s.held &&
-           !s.repairing && healthy(s) && free_berths(s) + soldiers_aboard(s) >= kLandingHolds &&
+           !s.repairing && healthy(s) && !(industrialist(p) && has_goods(s)) &&
+           free_berths(s) + soldiers_aboard(s) >= kLandingHolds &&
            (!on->supply || (std::ranges::none_of(s.cargo, [](const CargoSlot& c) { return c.ware != 0; }) &&
                             !supply_run_urgent(p, s)));
 }
@@ -1441,6 +1459,10 @@ Engine::Convoy Engine::plan_convoy(const AiPlayer& p, const City& t, const City&
     Convoy out;
     std::uint32_t holds = 0;
     std::vector<std::pair<std::uint32_t, std::uint32_t>> aboard;
+    // The Industrialist's party ashore fights beside those who reinforce it.
+    if (industrialist(p)) {
+        aboard = party_ashore(p, t.island);
+    }
     const std::vector<Soldier*> near = muster(p, home);
     const std::size_t go = attack_goes(p, near.size(), ships);
     for (std::size_t k = 0; k < ships.size(); ++k) {
@@ -1454,6 +1476,7 @@ Engine::Convoy Engine::plan_convoy(const AiPlayer& p, const City& t, const City&
         for (std::size_t i = 0; i < go && i < holds; ++i) {
             party.emplace_back(near[i]->figure, near[i]->health);
         }
+        // Twice what the storm needs (attack_needs), more than the quarter the Industrialist adds in raid_strong.
         out.needs = attack_needs(p, t, towers, party, from, &out.plain, shelled);
         out.has = party.size();
         if (out.needs <= out.has) {
@@ -1528,6 +1551,24 @@ std::optional<Target> Engine::landing_shore(const AiPlayer& p, const Ship& s, co
         }
     }
     return std::nullopt;
+}
+
+bool Engine::boards_here(const AiPlayer& p, const Ship& s, std::uint16_t island,
+                         const std::vector<std::uint32_t>& soldiers) const {
+    // Whether the soldiers can walk to where they board the ship as it lies.
+    const WorldIsland& isl = island_of(island);
+    const auto w = static_cast<std::int32_t>(isl.map.width());
+    const std::vector<std::uint8_t> reach = land_reach(p.player, island, soldiers);
+    for (std::int32_t i = 0; i < std::ssize(reach); ++i) {
+        const std::int32_t cx = 2 * (static_cast<std::int32_t>(isl.x) + i % w);
+        const std::int32_t cy = 2 * (static_cast<std::int32_t>(isl.y) + i / w);
+        if (reach[static_cast<std::size_t>(i)] != 0 &&
+            (Military::boards_from(s, cx, cy) || Military::boards_from(s, cx + 1, cy) ||
+             Military::boards_from(s, cx, cy + 1) || Military::boards_from(s, cx + 1, cy + 1))) {
+            return true;
+        }
+    }
+    return false;
 }
 
 std::vector<std::uint32_t> Engine::reaching(const AiPlayer& p, const Ship& s, std::uint16_t island,

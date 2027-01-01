@@ -105,6 +105,13 @@ struct Budget {
     [[nodiscard]] Refusal refusal(const Commitment& c) const noexcept;
 };
 
+/// Houses to plan ahead for, after allowing for the next construction and cash reserves.
+[[nodiscard]] std::uint32_t growth_batch(const Budget& budget, const Commitment& plan) noexcept;
+
+/// Ceiling for discretionary markets. Essential stage and rescue orders use their own rules.
+[[nodiscard]] std::uint32_t frontier_markets(const Budget& budget, const Commitment& plan, std::uint32_t land,
+                                             std::uint32_t houses, std::uint32_t farms) noexcept;
+
 /// G4b: a crop a colony may be founded for, in the original's order of motives.
 struct ColonyCandidate {
     std::uint8_t crop = 0;

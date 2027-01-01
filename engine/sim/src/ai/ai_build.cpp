@@ -194,16 +194,69 @@ std::int32_t Engine::road_three(AiPlayer& p, std::int32_t x, std::int32_t y, std
     std::int32_t placed = road_line(p, x, y, back, static_cast<std::uint8_t>((dir + 2U) & 3U), true);
     placed += road_line(p, x, y, right, static_cast<std::uint8_t>((dir + 1U) & 3U), force);
     placed += road_line(p, x, y, left, static_cast<std::uint8_t>((dir + 3U) & 3U), force);
-    if (placed >= 7) {
+    roads_laid(p, placed);
+    return placed;
+}
+
+void Engine::roads_laid(AiPlayer& p, std::int32_t placed) {
+    if (placed >= kOpeningRoad) {
         if (CityPlan* r = current_plan(p)) {
             for (std::size_t i = 0; i < r->slots.size(); ++i) {
-                if (road_resets(!classic(), i, r->slots[i].fail_level)) {
+                if (road_resets(i == kSlotKapelle ? settling_district(p, *r) : !classic(), i, r->slots[i].fail_level)) {
                     r->slots[i].attempts = 0;
                 }
             }
             r->flags &= ~city_flag::kMarket;
         }
         push(p, kLayout, true);
+    }
+}
+
+std::int32_t Engine::pave_plot(AiPlayer& p, const ServicePlot& plot, const ServiceArea* site) {
+    const auto road = [&](std::int32_t x, std::int32_t y) {
+        const Tile t = tile(p.island, x, y);
+        return t.valid() && t.city == p.city && (t.kind == kind::kRoad || t.kind == kind::kBridge);
+    };
+    const auto ground = [&](std::int32_t x, std::int32_t y) {
+        const Tile t = tile(p.island, x, y);
+        return t.valid() && t.city == p.city &&
+               (t.kind == kind::kGround || t.kind == kind::kForest || t.kind == kind::kRuin);
+    };
+    std::int32_t placed = 0;
+    for (const ServiceArea& line : plot_lines(plot)) {
+        if (site != nullptr && !line.overlaps(site->x0 - 1, site->y0 - 1, site->x1 + 1, site->y1 + 1)) {
+            continue;
+        }
+        // Along the line both ways, from every tile that meets a road up to what stands in the way.
+        const std::int32_t dx = line.x1 > line.x0 ? 1 : 0;
+        const std::int32_t dy = 1 - dx;
+        const std::int32_t n = std::max(line.x1 - line.x0, line.y1 - line.y0) + 1;
+        std::vector<std::uint8_t> joined(static_cast<std::size_t>(n));
+        const auto walk = [&](std::int32_t from, std::int32_t to, std::int32_t step) {
+            bool on = false;
+            for (std::int32_t i = from; i != to; i += step) {
+                const std::int32_t x = line.x0 + dx * i;
+                const std::int32_t y = line.y0 + dy * i;
+                on = road(x, y) ||
+                     (ground(x, y) &&
+                      (on || std::ranges::any_of(kStep, [&](const auto& d) { return road(x + d[0], y + d[1]); })));
+                joined[static_cast<std::size_t>(i)] |= on ? 1 : 0;
+            }
+        };
+        walk(0, n, 1);
+        walk(n - 1, -1, -1);
+        std::vector<BuildItem> items;
+        for (std::int32_t i = 0; i < n; ++i) {
+            const std::int32_t x = line.x0 + dx * i;
+            const std::int32_t y = line.y0 + dy * i;
+            if (joined[static_cast<std::size_t>(i)] != 0 && !road(x, y)) {
+                items.push_back(BuildItem{id::kRoadDirt, x, y, 0, 0});
+            }
+        }
+        placed += static_cast<std::int32_t>(build(p, std::move(items), false));
+        if (site == nullptr && placed >= kOpeningRoad) {
+            break;
+        }
     }
     return placed;
 }
@@ -663,6 +716,7 @@ void Engine::task_farm(AiPlayer& p, std::uint8_t task) {
             }
             slot_ok(p, s.slot);
             slot_ok(p, kSlotMarket);
+            expand_frontier(p, s, *b, field);
             return;
         }
         // The build failed. The original counts no failure and searches the same site again at
@@ -714,6 +768,7 @@ void Engine::task_workshop(AiPlayer& p) {
             slot_built(p, s.slot);
             slot_ok(p, s.slot);
             slot_ok(p, kSlotMarket);
+            expand_frontier(p, s, *b, 0);
         } else if (!classic()) {
             // As for the farms: an improved computer counts a build that failed.
             log(p, "city %u/%u: building %u at %d,%d could not be built", p.island, p.city, b->id, s.best_x0,
@@ -723,14 +778,12 @@ void Engine::task_workshop(AiPlayer& p) {
         return;
     }
     log_no_site(p, b->id);
-    if (task == kStonemason || task == kHunter) {
-        if (slot_fail(p, s.slot) == 0 && task == kHunter) {
+    if (slot_fail(p, s.slot) == 0) {
+        if (task != kStonemason) {
             push(p, kRoads, true);
         }
-    } else if (slot_fail(p, s.slot) == 0) {
-        push(p, kRoads, true);
-    } else {
-        leave_basin(p);
+    } else if (task != kStonemason && task != kHunter && !leave_basin(p)) {
+        expand_frontier(p, s, *b, 0);
     }
 }
 
@@ -746,9 +799,45 @@ void Engine::task_houses(AiPlayer& p) {
         return;
     }
     if (s.best > 0) {
+        // Other houses may have upgraded while the road search was running.
+        const auto* plan = current_plan(p);
+        const auto* city = current_city(p);
+        if (plan && city && settling_district(p, *plan) && !keeps_upgrades(*city, b->build_cost)) {
+            return;
+        }
         const std::uint32_t variants = std::max<std::uint32_t>(b->rand_count, 1);
         const std::uint32_t pick = rng().below(variants);
         const assets::BuildingType* v = m_buildings.by_record(b->record + pick * b->rand_add);
+        // The Industrialist's way to a house off its roads first: without it, or on ground taken since the
+        // search, no house.
+        if (industrialist(p)) {
+            const std::int32_t w = s.best_x1 - s.best_x0 + 1;
+            const std::int32_t h = s.best_y1 - s.best_y0 + 1;
+            // No road for a house the town cannot pay for.
+            if (city == nullptr || !affordable(p, *city, *b) || !can_place(p, *b, s.best_x0, s.best_y0, w, h)) {
+                return;
+            }
+            // The missing side of the road around its block, with what the way to the middle takes besides.
+            const ServiceArea lot{s.best_x0, s.best_y0, s.best_x1, s.best_y1, 0};
+            if (auto block = house_block(p, lot);
+                block && block->takes(lot) && pays_block(p, *b, block->road(lot)) && !block->ring.empty()) {
+                const std::size_t want = block->ring.size();
+                if (build(p, std::move(block->ring), false) != want) {
+                    return;
+                }
+            }
+            std::vector<BuildItem> way;
+            const assets::BuildingType* dirt = by_id(id::kRoadDirt);
+            if (!join_path(p, s.best_x0, s.best_y0, w, h, way, false, true) ||
+                (dirt != nullptr &&
+                 player(p).money < std::int64_t{b->build_cost.money} +
+                                       std::int64_t{dirt->build_cost.money} * static_cast<std::int64_t>(way.size()))) {
+                return;
+            }
+            if (const std::size_t want = way.size(); want != 0 && build(p, std::move(way), false) != want) {
+                return;
+            }
+        }
         if (build(p, {BuildItem{(v != nullptr ? v : b)->id, s.best_x0, s.best_y0, 0, 0}}, true) == 0) {
             return;
         }
@@ -767,6 +856,9 @@ void Engine::task_houses(AiPlayer& p) {
             const assets::ServiceBits sv = house_services(p.island, s.best_x0, s.best_y0);
             if ((sv & (hs::kKapelle | hs::kKirche)) == 0) {
                 r->flags &= ~city_flag::kKapelle;
+                if (settling_district(p, *r) && m_buildings.first_house(1)) {
+                    slot_ok(p, kSlotKapelle);
+                }
             }
             if ((sv & (hs::kSchule | hs::kHochschule)) == 0) {
                 r->flags &= ~city_flag::kSchule;
@@ -784,13 +876,14 @@ void Engine::task_houses(AiPlayer& p) {
                 }
             }
         }
+        expand_frontier(p, s, *b, 0);
         return;
     }
     log_no_site(p, s.building);
     if (slot_fail(p, kSlotHouses) == 0) {
         push(p, kRoads, true);
-    } else {
-        leave_basin(p);
+    } else if (!leave_basin(p)) {
+        expand_frontier(p, s, *b, 0);
     }
 }
 
@@ -809,9 +902,38 @@ void Engine::task_public(AiPlayer& p, std::uint8_t task) {
     pop(p);
     refund(p);
     r->flags |= def->flag;
-    const Search s = p.search;
-    if (s.best < 1 || s.extra < def->min_houses) {
-        if (rivals() && def->slot == kSlotKlinik && doctor_swap(p, *def)) {
+    Search s = p.search;
+    const bool chapel = def->slot == kSlotKapelle && settling_district(p, *r) && m_buildings.first_house(1);
+    bool serves_pioneers = false;
+    if (chapel) {
+        const auto* b = by_id(def->id);
+        if (!b) {
+            return;
+        }
+        // Even a single isolated pioneer can occupy the city's only upgrade queue.
+        std::optional<BuildItem> fallback;
+        for (const auto& h : m_world.houses()) {  // ai-view: eigen: pioneers of this district
+            if (h.island != p.island || h.city != p.city || h.resident_class != 0 || (h.services & def->service)) {
+                continue;
+            }
+            if (s.best > 0 && reaches(s.best_x0, s.best_y0, s.rotation ? b->size_y : b->size_x,
+                                      s.rotation ? b->size_x : b->size_y, b->radius, h.x, h.y, 2, 2)) {
+                serves_pioneers = true;
+                break;
+            }
+            if (!fallback && s.extra < def->min_houses) {
+                fallback = chapel_site(p, *b, h.x, h.y);
+            }
+        }
+        if (!serves_pioneers && fallback) {
+            s.best_x0 = fallback->x;
+            s.best_y0 = fallback->y;
+            s.rotation = fallback->rotation;
+            serves_pioneers = true;
+        }
+    }
+    if (!serves_pioneers && (s.best < 1 || s.extra < def->min_houses)) {
+        if (rivals() && !p.pirates && (def->slot == kSlotKlinik || chapel) && service_swap(p, *def)) {
             return;
         }
         if (s.best == 0 && slot_fail(p, def->slot) == 0 && def->roads_on_fail) {
@@ -827,10 +949,37 @@ void Engine::task_public(AiPlayer& p, std::uint8_t task) {
         slot_built(p, def->slot);
         slot_ok(p, def->slot);
         slot_ok(p, kSlotMarket);
+        join_service(p, s.best_x0, s.best_y0);
     } else if (!classic()) {
         log(p, "city %u/%u: building %u at %d,%d could not be built", p.island, p.city, def->id, s.best_x0, s.best_y0);
         slot_fail(p, def->slot);
     }
+}
+
+void Engine::join_service(AiPlayer& p, std::int32_t x, std::int32_t y) {
+    if (!industrialist(p)) {
+        return;
+    }
+    const auto at = building_at(m_world, m_buildings, p.island, TilePos{x, y});
+    const auto& plots = current_plan(p)->plots;
+    const auto plot =
+        std::ranges::find_if(plots, [&](const ServicePlot& s) { return plot_area(s).overlaps(x, y, x, y); });
+    if (!at) {
+        return;
+    }
+    const auto w = static_cast<std::int32_t>(at->width);
+    const auto h = static_cast<std::int32_t>(at->height);
+    std::vector<BuildItem> way;
+    if (join_path(p, at->origin.x, at->origin.y, w, h, way, false, true)) {
+        build(p, std::move(way), false);
+    } else {
+        (void)join_roads(p, at->origin.x, at->origin.y, w, h);  // further than a short way
+    }
+    if (plot == plots.end()) {
+        return;
+    }
+    const ServiceArea site{at->origin.x, at->origin.y, at->origin.x + w - 1, at->origin.y + h - 1, 0};
+    roads_laid(p, pave_plot(p, *plot, &site));
 }
 
 bool Engine::road_resets(bool improved, std::size_t slot, std::uint16_t fail_level) noexcept {
@@ -843,7 +992,7 @@ bool Engine::road_resets(bool improved, std::size_t slot, std::uint16_t fail_lev
     if (slot == kSlotWoodTower || slot == kSlotStoneTower || slot == kSlotPirateTower) {
         return false;
     }
-    return !((slot == kSlotIronMine || slot == kSlotKlinik) && fail_level >= 2);
+    return !((slot == kSlotIronMine || slot == kSlotKlinik || slot == kSlotKapelle) && fail_level >= 2);
 }
 
 bool Engine::swap_pays(std::int32_t houses, std::uint64_t covered, std::uint32_t lost,
@@ -856,7 +1005,8 @@ bool Engine::swap_prefers(std::int32_t houses, std::uint32_t lost, std::int32_t 
     return houses > best_houses || (houses == best_houses && lost < best_lost);
 }
 
-bool Engine::doctor_swap(AiPlayer& p, const PublicTask& def) {
+bool Engine::service_swap(AiPlayer& p, const PublicTask& def) {
+    // A chapel can replace only a pioneer and serves by radius alone.
     // Open1602 (Merlin, 2026-11-25): with no site for a doctor that serves enough houses, an improved
     // computer pulls down one of its houses and builds the doctor in its place, where it covers the
     // most houses without one: a doctor is the size of a house, and the people lost are soon made
@@ -866,12 +1016,13 @@ bool Engine::doctor_swap(AiPlayer& p, const PublicTask& def) {
     // costs fewer people. In p49b, 560 doctor searches found no site and 1,201 too few houses.
     const assets::BuildingType* b = by_id(def.id);
     const City* c = current_city(p);
-    // Only what it can pay now: the house is not pulled down for a doctor it then cannot build.
+    // Only what it can pay now: the house is not pulled down for a service it then cannot build.
     if (b == nullptr || c == nullptr || !affordable(p, *c, *b)) {
         return false;
     }
     const IslandMap& map = island_of(p.island).map;
-    const auto& houses = m_world.houses();
+    const bool chapel = def.slot == kSlotKapelle;
+    const auto& houses = m_world.houses();  // ai-view: eigen: only this city's houses
     const std::vector<std::uint8_t>& circle = circle_table(b->radius);
     const auto radius = static_cast<std::int32_t>(b->radius);
     const auto gap = [](std::int32_t origin, std::int32_t size, std::int32_t house) {
@@ -956,7 +1107,7 @@ bool Engine::doctor_swap(AiPlayer& p, const PublicTask& def) {
         std::uint32_t lost = 0;
     } best;
     for (const House& cand : houses) {
-        if (cand.island != p.island || cand.city != p.city) {
+        if (cand.island != p.island || cand.city != p.city || (chapel && cand.resident_class != 0)) {
             continue;
         }
         const MapCell& cell = map.top(cand.x, cand.y);
@@ -974,7 +1125,9 @@ bool Engine::doctor_swap(AiPlayer& p, const PublicTask& def) {
         std::uint64_t covered = 0;
         bool flooded = false;
         for (const House& o : houses) {
-            if (&o == &cand || !lacks_doctor(o, *c)) {
+            if (&o == &cand || (chapel ? (o.island != p.island || o.city != p.city || o.resident_class != 0 ||
+                                          (o.services & def.service))
+                                       : !lacks_doctor(o, *c))) {
                 continue;
             }
             const std::int32_t dx = gap(x0, w, o.x);
@@ -982,11 +1135,11 @@ bool Engine::doctor_swap(AiPlayer& p, const PublicTask& def) {
             if (dy > radius || dx > circle[static_cast<std::size_t>(dy)]) {
                 continue;
             }
-            if (!flooded) {
+            if (!chapel && !flooded) {
                 flood(x0, y0);
                 flooded = true;
             }
-            if (walked_to(o)) {
+            if (chapel || walked_to(o)) {
                 ++count;
                 covered += o.inhabitants64;
             }
@@ -1004,8 +1157,8 @@ bool Engine::doctor_swap(AiPlayer& p, const PublicTask& def) {
     if (best.x < 0) {
         return false;
     }
-    log(p, "city %u/%u: pulls down the house at %d,%d for a doctor that reaches %d houses", p.island, p.city, best.x,
-        best.y, best.houses);
+    log(p, "city %u/%u: pulls down the house at %d,%d for a %s that reaches %d houses", p.island, p.city, best.x,
+        best.y, chapel ? "chapel" : "doctor", best.houses);
     // Pulling down and building are one step (the demolition clears the tiles at once): nothing
     // else spends the gold in between.
     if (demolish_tile(p, best.x, best.y) == 0) {
@@ -1013,10 +1166,10 @@ bool Engine::doctor_swap(AiPlayer& p, const PublicTask& def) {
     }
     if (!can_place(p, *b, best.x, best.y, w, h) || build(p, {BuildItem{def.id, best.x, best.y, 0, 0}}, false) == 0) {
         // An error, not a choice: no second house goes until the slot's searches start anew.
-        log(p, "error: city %u/%u: no doctor at %d,%d after its house was pulled down", p.island, p.city, best.x,
+        log(p, "error: city %u/%u: no service at %d,%d after its house was pulled down", p.island, p.city, best.x,
             best.y);
         if (CityPlan* r = current_plan(p)) {
-            r->slots[def.slot].attempts = 2;
+            r->slots[def.slot].attempts = chapel ? 3 : 2;
             r->slots[def.slot].fail_level = 2;
         }
         return true;
@@ -1233,6 +1386,12 @@ std::vector<Catchment> Engine::quarry_circles(const AiPlayer& p, std::uint8_t w)
 void Engine::task_mine(AiPlayer& p) {
     const assets::BuildingType* b = by_id(p.search.building);
     if (b == nullptr) {
+        pop(p);
+        refund(p);
+        return;
+    }
+    // Let the next plan reconsider an in-flight ore or gold search from an older save.
+    if (rivals() && (b->ware == ware::kOre || b->ware == ware::kGold)) {
         pop(p);
         refund(p);
         return;
@@ -1811,7 +1970,21 @@ void Engine::task_roads(AiPlayer& p) {
         return;
     }
     // Open1602: roads of the town style's length, so that towns have blocks of different sizes.
-    const std::int32_t block = classic() ? 7 : town_style_of(p).block;
+    // The Industrialist's lie seven tiles apart: blocks of 3 x 3 houses with a road on every side.
+    const std::int32_t block = classic() || plans_districts(p) ? 7 : town_style_of(p).block;
+    // Its roads stop before the plots of its public buildings, from the first plot on.
+    const bool planned = !service_areas(p).empty();
+    const auto clear_run = [&](std::int32_t x, std::int32_t y, std::uint8_t dir) {
+        std::int32_t n = free_run(p.island, p.city, x, y, dir);
+        if (planned && n != 0) {
+            std::int32_t i = 0;
+            while (i < std::min(n, block) && !on_plot(p, x + kStep[dir][0] * i, y + kStep[dir][1] * i)) {
+                ++i;
+            }
+            n = i >= std::min(n, block) ? n : i < 2 ? 0 : i;  // as free_run: none below two
+        }
+        return n;
+    };
     bool fields = false;
     if (const CityPlan* r = current_plan(p); r != nullptr && !classic() && !p.pirates) {
         const SlotState& houses = r->slots[kSlotHouses];
@@ -1819,6 +1992,17 @@ void Engine::task_roads(AiPlayer& p) {
             houses.attempts == 0 && houses.fail_level == 0 && std::ranges::any_of(kFieldSlots, [&](std::uint8_t k) {
                 return r->slots[k].attempts != 0 || r->slots[k].fail_level != 0;
             });
+    }
+    // The roads around its plots come before any other: a side at a time, as the town asks for roads.
+    if (planned && !fields) {
+        std::int32_t placed = 0;
+        for (const ServicePlot& s : current_plan(p)->plots) {
+            placed += placed < kOpeningRoad ? pave_plot(p, s) : 0;
+        }
+        roads_laid(p, placed);
+        if (placed >= kOpeningRoad) {
+            return;
+        }
     }
     std::int32_t best = -1;
     std::size_t best_index = 0;
@@ -1833,7 +2017,7 @@ void Engine::task_roads(AiPlayer& p) {
             continue;
         }
         const std::uint8_t out = static_cast<std::uint8_t>((g.dir + 2U) & 3U);
-        std::int32_t back = free_run(p.island, p.city, g.x0 + kStep[out][0], g.y0 + kStep[out][1], out);
+        std::int32_t back = clear_run(g.x0 + kStep[out][0], g.y0 + kStep[out][1], out);
         std::int32_t sx = g.x0;
         std::int32_t sy = g.y0;
         if (back != 0) {
@@ -1843,8 +2027,8 @@ void Engine::task_roads(AiPlayer& p) {
                 sy += kStep[out][1];
             }
         }
-        const std::int32_t right = free_run(p.island, p.city, sx, sy, static_cast<std::uint8_t>((g.dir + 1U) & 3U));
-        const std::int32_t left = free_run(p.island, p.city, sx, sy, static_cast<std::uint8_t>((g.dir + 3U) & 3U));
+        const std::int32_t right = clear_run(sx, sy, static_cast<std::uint8_t>((g.dir + 1U) & 3U));
+        const std::int32_t left = clear_run(sx, sy, static_cast<std::uint8_t>((g.dir + 3U) & 3U));
         std::int32_t score = (left + right) / 2 + 2 * back;
         // Open1602: an improved computer whose farms find no site while its houses do leads its
         // roads out where the land is open, a block ahead of the run's end. The runs alone counted
@@ -1876,6 +2060,13 @@ void Engine::task_roads(AiPlayer& p) {
                                            std::min(b_back, block), g.length > 3);
     if (placed == 0 && best_index < p.segments.size()) {
         p.segments[best_index].open = false;
+        // The runs count land no city holds yet, where no road can lie: the Industrialist's town goes on
+        // to its next best end. Such an end took every failed search's road, one after the other, until
+        // the last search built on its plots.
+        const assets::BuildingType* dirt = by_id(id::kRoadDirt);
+        if (industrialist(p) && dirt != nullptr && player(p).money >= dirt->build_cost.money) {
+            push(p, kRoads, true);
+        }
     }
 }
 
@@ -1932,9 +2123,10 @@ void Engine::task_survey(AiPlayer& p) {
         });
     }
     r->slots[kSlotKontor].count = static_cast<std::uint16_t>(kontor_level(*c));
-    if (!classic()) {
+    if (rivals() && !p.pirates) {
         rebuild_lost(p, *c, *r, houses_before, markets_before);
     }
+    join_town(p);
     // Cleanup: exhausted mines; sheep and small weavers where cotton grows.
     for (const auto& [x, y] : finds.starved_mines) {
         log(p, "city %u/%u: the vein of the mine at %d,%d ran out%s", r->island, r->city, x, y,
@@ -2222,6 +2414,148 @@ bool Engine::demolish_surplus(AiPlayer& p, const City& c, CityPlan& r, const Til
     return true;
 }
 
+bool Engine::spares_service(const House& h, assets::ServiceBits bit) const {
+    if (bit == house_service::kBrunnen) {
+        // Reopening the house search can put pioneers on the station's own plot.
+        return m_sim.rules().fires == Outbreaks::Off;
+    }
+    // In every class's needs that name the service another building it accepts is there.
+    bool asked = false;
+    for (std::size_t k = 0; k < m_buildings.resident_classes().size(); ++k) {
+        for (const assets::ServiceBits n : class_needs(m_buildings, static_cast<std::uint8_t>(k))) {
+            if ((n & bit) == 0) {
+                continue;
+            }
+            asked = true;
+            if ((n & ~bit & h.services) == 0) {
+                return false;
+            }
+        }
+    }
+    return asked;
+}
+
+bool Engine::service_replaced(const AiPlayer& p, const City& c, assets::ServiceBits bit) const {
+    if (!industrialist(p) || bit == 0) {
+        return false;
+    }
+    bool any = false;
+    for (const House& h : m_world.houses()) {  // ai-view: eigen: its own city's houses
+        if (h.island != c.island || h.city != c.index) {
+            continue;
+        }
+        any = true;
+        if (!spares_service(h, bit)) {
+            return false;
+        }
+    }
+    return any;
+}
+
+bool Engine::drop_replaced_service(AiPlayer& p, const City& c, CityPlan& r, const Tile& t, std::int32_t x,
+                                   std::int32_t y) {
+    if (!industrialist(p) || t.prod < prod::kPublicFirst || t.prod > prod::kPublicLast || t.type->destroyed) {
+        return false;
+    }
+    const assets::ServiceBits bit = service_of(*t.type);
+    if (bit == 0) {
+        return false;
+    }
+    // A chapel or school can go once every house in its own reach has the better building.
+    if (!service_replaced(p, c, bit)) {
+        if (bit == house_service::kBrunnen) {
+            return false;
+        }
+        std::uint32_t w = 0;
+        std::uint32_t h = 0;
+        rotated_size(*t.type,
+                     island_of(p.island).map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)).rotation,
+                     w, h);
+        bool serves = false;
+        for (const House& o : m_world.houses()) {  // ai-view: eigen: its own city's houses
+            if (o.island != c.island || o.city != c.index || !reaches(x, y, w, h, t.type->radius, o.x, o.y, 2, 2)) {
+                continue;
+            }
+            serves = true;
+            if (!spares_service(o, bit)) {
+                return false;
+            }
+        }
+        if (!serves) {
+            return false;
+        }
+    }
+    if (demolish_tile(p, x, y) == 0) {
+        return false;
+    }
+    log(p, "city %u/%u: public building %u at %d,%d replaced, its plot is house land", r.island, r.city, t.type->id, x,
+        y);
+    for (const ComputerSlot& k : slots()) {
+        if (k.kind == ComputerSlot::Kind::Public && k.building == t.type->id && r.slots[k.number].count != 0) {
+            --r.slots[k.number].count;
+        }
+    }
+    slot_ok(p, kSlotHouses);
+    return true;
+}
+
+bool Engine::made_elsewhere(const AiPlayer& p, const City& c, std::uint8_t ware) const {
+    // Not food: a capital that lives on its ships alone starves with them.
+    if (ware == 0 || ware == m_buildings.food_ware() || !industrialist(p) || &c != growth_capital(p)) {
+        return false;
+    }
+    const std::uint32_t use = demand(c, ware);
+    if (use == 0 || c.stock(ware) < std::uint64_t{use} * kFoodAheadMinutes) {
+        return false;
+    }
+    std::uint64_t spare = 0;
+    for (const City* o : view(p).own_cities()) {
+        if (o != &c) {
+            const std::uint32_t made = supply(*o, ware);
+            const std::uint32_t used = demand_ahead(*o, ware);
+            spare += made > used ? made - used : 0U;
+        }
+    }
+    if (spare < demand_ahead(c, ware)) {
+        return false;
+    }
+    // A full store and a surplus overseas prove no route: the stock may be old and the ships gone.
+    // Over the last hour own ships must have landed all the inhabitants asked for, less what they
+    // took away, with a landing in each half of it so that one big load does not pass for a route.
+    const FlowTotals hour = c.ledger.totals(ware, GoodsLedger::kMinutes);
+    const FlowTotals half = c.ledger.totals(ware, GoodsLedger::kMinutes / 2);
+    const std::uint64_t landed = hour.of(GoodsFlow::ShippedIn);
+    const std::uint64_t lately = half.of(GoodsFlow::ShippedIn);
+    return hour.minutes == GoodsLedger::kMinutes && lately != 0 && landed > lately &&
+           landed >= hour.of(GoodsFlow::ShippedOut) +
+                         std::max<std::uint64_t>(hour.of(GoodsFlow::Demand), std::uint64_t{use} * hour.minutes);
+}
+
+bool Engine::reclaim_industry(AiPlayer& p, const City& c, CityPlan& r, const Tile& t, std::int32_t x, std::int32_t y) {
+    if (t.prod < prod::kWorkshop || t.prod > prod::kFisher || !industrialist(p) || !settling_district(p, r) ||
+        r.slots[kSlotHouses].fail_level < kNoSiteLevel || heading_for_debt(p) || !made_elsewhere(p, c, t.ware)) {
+        return false;
+    }
+    // The store stays full although the city itself makes less than it uses: the ships bring the rest.
+    if (!stock_full(c, t.ware) || supply(c, t.ware) >= demand(c, t.ware) || !in_zone(town_zone(p), x, y)) {
+        return false;
+    }
+    if (demolish_tile(p, x, y) == 0) {
+        return false;
+    }
+    log(p, "city %u/%u: building %u at %d,%d makes room for houses, ware %u comes from the other cities", r.island,
+        r.city, t.type->id, x, y, unsigned{t.ware});
+    std::optional<std::uint8_t> slot = counted_slot(t.type->id, m_world.balance().computer_producers);
+    if (!slot) {
+        slot = producer_slot(slots(), t.ware, t.raw, t.type->id);
+    }
+    if (slot && *slot < r.slots.size() && r.slots[*slot].count != 0) {
+        --r.slots[*slot].count;
+    }
+    slot_ok(p, kSlotHouses);
+    return true;
+}
+
 bool Engine::move_farm_later(AiPlayer& p, const City& c, CityPlan& r, const Tile& t, std::int32_t x, std::int32_t y) {
     const Moving moving = m_sim.rules().moving;
     if (moving == Moving::Off || (moving == Moving::Rebuild && !affordable(p, c, *t.type))) {
@@ -2279,6 +2613,13 @@ bool Engine::relocate_farm(AiPlayer& p, const City& c, CityPlan& r) {
     return true;
 }
 
+namespace {
+
+/// The walls and gates one sweep orders at most.
+constexpr std::uint32_t kSweepWalls = 5;
+
+}  // namespace
+
 void Engine::sweep(AiPlayer& p) {
     CityPlan* r = current_plan(p);
     City* c = current_city(p);
@@ -2293,8 +2634,8 @@ void Engine::sweep(AiPlayer& p) {
     std::int32_t cleared = 0;
     std::vector<BuildItem> rebuild;
     // Walls: at war with a human, or at peace from the citizens' level on.
-    const bool war = at_war_with_a_human(p);
-    const bool walls = war || civ_level(p) > 1;
+    const bool war = at_war_with(p, PlayerRole::Human);
+    const bool walls = builds_walls(p, war);
     const auto y = static_cast<std::int32_t>(r->sweep_y);
     while (r->sweep_x < map.width() && seen < 16 && cleared < 20) {
         const auto x = static_cast<std::int32_t>(r->sweep_x);
@@ -2311,7 +2652,7 @@ void Engine::sweep(AiPlayer& p) {
             }
             continue;
         }
-        if (walls && rebuild.size() < 5) {
+        if (walls && rebuild.size() < kSweepWalls) {
             if (std::optional<BuildItem> wall = wall_item(p, *c, t, x, y, war)) {
                 rebuild.push_back(*wall);
                 if (t.kind == kind::kRoad) {
@@ -2350,7 +2691,8 @@ void Engine::sweep(AiPlayer& p) {
             }
             continue;
         }
-        if (!classic() && demolish_surplus(p, *c, *r, t, x, y)) {
+        if (!classic() && (demolish_surplus(p, *c, *r, t, x, y) || drop_replaced_service(p, *c, *r, t, x, y) ||
+                           reclaim_industry(p, *c, *r, t, x, y))) {
             ++cleared;
             continue;
         }
@@ -2438,16 +2780,39 @@ struct Border {
 
 }  // namespace
 
-bool Engine::at_war_with_a_human(const AiPlayer& p) const {
+bool Engine::at_war_with(const AiPlayer& p, PlayerRole role) const {
     const Diplomacy& d = m_world.diplomacy();
     for (std::size_t h = 0; h < m_world.players().size(); ++h) {
         const Player& other = m_world.players()[h];
-        if (other.role == PlayerRole::Human && other.status == PlayerStatus::Playing &&
+        if (h != p.player && other.role == role && other.status == PlayerStatus::Playing &&
+            (role == PlayerRole::Human || m_world.behaviour(other) == FactionBehaviour::Settlers) &&
             d.relation(p.player, static_cast<PlayerId>(h)).peace != Treaty::Signed) {
             return true;
         }
     }
     return false;
+}
+
+bool Engine::builds_walls(AiPlayer& p, bool war) {
+    if (war || civ_level(p) <= 1) {
+        return war;
+    }
+    const assets::BuildingType* wall = by_id(id::kWall);
+    if (!rivals() || p.pirates || wall == nullptr) {
+        return true;
+    }
+    // Without a sale's gold in the income: one large sale paid for 56 walls of a computer that was
+    // back in debt five minutes later (docs/industrialist.md).
+    Budget budget = gold_budget(p);
+    budget.reserved += yard_savings(p);
+    budget.net = std::min<std::int64_t>(budget.net, net_income(p));
+    // All that the sweep may order: its walls and gates are paid together at its end.
+    const assets::BuildingType* gate = by_id(id::kGate);
+    const std::int64_t each = std::max(wall->build_cost.money, gate != nullptr ? gate->build_cost.money : 0);
+    const Commitment plan{std::int64_t{kSweepWalls} * each, std::int64_t{kSweepWalls} * wall->running_cost};
+    // Defence does not wait for the budget. The pirates' war alone, which they have with everyone who
+    // does not pay, is no reason.
+    return budget.allows(plan) || at_war_with(p, PlayerRole::Computer) || threatened(p) || intruder_strength(p) != 0;
 }
 
 std::optional<BuildItem> Engine::wall_item(AiPlayer& p, const City& c, const Tile& t, std::int32_t x, std::int32_t y,

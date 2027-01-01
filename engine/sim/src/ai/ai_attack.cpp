@@ -249,7 +249,7 @@ bool Engine::attack_ok(AiPlayer& p, const City& t, std::size_t& convoy) {
             convoy = std::max(convoy, cv.ships);
         }
     }
-    return true;
+    return !industrialist(p) || !freight_waits(p);
 }
 
 std::uint32_t Engine::expedition_size(const AiPlayer& p, const City& port, bool include_incoming) {
@@ -480,7 +480,9 @@ void Engine::raid_outpost(AiPlayer& p, const City& t) {
     std::uint32_t best_score = 8;
     for (Ship* s : own_ships(p)) {
         const ShipNote& n = note(p, s->id);
-        if (s->id == p.settle.ship || s->held || n.mission != 0 || s->cannons == 0) {
+        if (s->id == p.settle.ship || s->held || (n.mission != 0 && !stands_by(p, *s, n)) || s->cannons == 0 ||
+            (industrialist(p) &&
+             (n.supply || soldiers_aboard(*s) != 0 || has_goods(*s) || !healthy(*s) || !shells_kontor(p, *s, t)))) {
             continue;
         }
         const std::uint32_t score = ship_strength(health128(*s), s->cannons);
@@ -507,6 +509,11 @@ void Engine::target_scan(AiPlayer& p) {
     }
     if (appeased_by(p, t.owner)) {
         return;  // Open1602: an appeased aggressor's peace offer stands (war_plan)
+    }
+    // The Industrialist attacks a settler player, a human too, only in a war of its own (war_plan): not
+    // for a declaration it leaves unanswered, nor while its peace offer waits. Its defence asks for none.
+    if (industrialist(p) && is_settler(t.owner) && p.strategy.war_target != t.owner) {
+        return;
     }
     const bool at_peace = m_world.diplomacy().relation(p.player, t.owner).peace == Treaty::Signed;
     bool ok = false;
@@ -542,6 +549,14 @@ void Engine::target_scan(AiPlayer& p) {
         ok = attack_ok(p, t, convoy);
     }
     if (!ok) {
+        if (industrialist(p) && !team_enemies(m_world, p.player, t.owner) && p.strategy.war_target == t.owner &&
+            !at_peace &&
+            std::ranges::none_of(p.ships, [](const ShipNote& n) { return n.mission >= 5 && n.mission <= 9; }) &&
+            !freight_waits(p)) {
+            // docs/industrialist.md, siege: a Kontor its ships reach, clear of towers, falls to
+            // them while no party can land.
+            raid_outpost(p, t);
+        }
         return;
     }
     const City* target = &t;
@@ -572,7 +587,10 @@ bool Engine::pirate_raid_pays(const AiPlayer& a, std::uint16_t island, PlayerId 
     // an island where it has a city of its own, once the pirates have done it harm lately (their
     // damage to it, which decays, Diplomacy::add_damage) and its soldiers there are enough to storm
     // the nest's towers (storm_needs) with a quarter to spare. It trades nothing with the pirates,
-    // so no trade is lost.
+    // so no trade is lost. The Industrialist leaves the nests be: it pays the pirates.
+    if (industrialist(a)) {
+        return false;
+    }
     const City* nest = nullptr;
     bool own = false;
     for (const City& c : m_world.cities()) {  // ai-view: gesehen: cities on an island it has a city on

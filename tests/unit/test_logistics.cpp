@@ -601,6 +601,32 @@ TEST_CASE("logistics: the simulation sends carriers when a workshop runs short")
     CHECK(town.city().goods[kBread] + town.production(8, 6).stock >= 8 * 32);
 }
 
+TEST_CASE("logistics: flour beyond the bakery catchment stays in storage until a market connects it") {
+    for (bool connected : {false, true}) {
+        Town town;
+        town.place(kKontor, 2, 3);
+        town.place(kBakery, 22, 6);
+        town.finish({{2, 3}, {22, 6}});
+        if (connected) {
+            auto& map = town.world.island(0).map;
+            REQUIRE(map.place(*town.buildings.by_id(kMarket), 17, 2, 0, 0, 0, 0).ok());
+            sim::Production market;
+            market.x = 17;
+            market.y = 2;
+            town.world.set_production(market);
+        }
+        town.city().goods.assign(16, 0);
+        town.city().goods[kFlour] = 10 * 32;
+        town.production(22, 6).countdown = 1;
+        sim::Simulation simulation(town.world, town.buildings, town.figures);
+        for (int second = 0; second < 120; ++second) {
+            simulation.advance(1000);
+        }
+        CHECK((simulation.logistics().stats().raw_delivered > 0) == connected);
+        CHECK((town.production(22, 6).produced > 0) == connected);
+    }
+}
+
 TEST_CASE("logistics: a robber waits in his house and robs a cart on its way home") {
     Town town;
     town.place(kKontor, 2, 3);

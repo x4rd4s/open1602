@@ -85,15 +85,17 @@ std::uint32_t View::full_crops(std::uint16_t island) const {
 }
 
 bool View::free_deposit(std::uint16_t island, std::uint8_t ware) const {
+    return free_deposits(island, ware) != 0;
+}
+
+std::uint32_t View::free_deposits(std::uint16_t island, std::uint8_t ware) const {
     if (island >= m_engine.m_world.islands().size() || !knows_crops(island)) {
-        return false;
+        return 0;
     }
-    for (const auto& d : m_engine.island_of(island).header.deposits) {
-        if (d.ware == ware && d.amount > 0 && m_engine.tile(island, d.x, d.y).city == MapCell::kNoCity) {
-            return true;
-        }
-    }
-    return false;
+    return static_cast<std::uint32_t>(
+        std::ranges::count_if(m_engine.island_of(island).header.deposits, [&](const auto& d) {
+            return d.ware == ware && d.amount > 0 && m_engine.tile(island, d.x, d.y).city == MapCell::kNoCity;
+        }));
 }
 
 std::uint32_t View::island_size(std::uint16_t island) const {

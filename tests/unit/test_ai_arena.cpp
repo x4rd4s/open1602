@@ -356,6 +356,30 @@ std::vector<std::uint8_t> saved(const sim::ComputerPlayers& ai) {
 
 }  // namespace
 
+TEST_CASE("ai arena: only successful construction charges the city wood ledger") {
+    Arena a;
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    std::uint64_t cost = 0;
+    for (int minute = 0; minute < 10; ++minute) {
+        run(s, 60'000);
+        for (const auto& event : s.take_construction_events()) {
+            // The founding ship pays for the Kontor.
+            if (event.kind == sim::ConstructionEvent::Kind::Placed && event.type && event.type->id != kKontor) {
+                cost += event.type->build_cost.wood;
+            }
+        }
+    }
+    const auto wood = a.buildings.materials().wood;
+    std::uint64_t booked = 0;
+    for (const auto& city : a.world.cities()) {
+        auto ledger = city.ledger;
+        ledger.close_minute(city.goods);
+        booked += ledger.totals(wood, 11).of(sim::GoodsFlow::Construction);
+    }
+    REQUIRE(cost > 0);
+    CHECK(booked == cost);
+}
+
 TEST_CASE("ai arena: two computers found their cities and build them up over half an hour") {
     Arena a;
     sim::Simulation s(a.world, a.buildings, a.figures);
@@ -614,6 +638,43 @@ TEST_CASE("ai arena: two runs of the same game stay the same, minute by minute")
     CHECK(a.built(kFirst) == b.built(kFirst));
 }
 
+TEST_CASE("ai arena: a game with an industrialist and 0.9.8's settings stays in step, also with who joins later") {
+    // As in multiplayer: each computer runs the same frames, and one that joins gets the game as a savegame.
+    sim::Rules rules;
+    rules.industrialists = true;
+    rules.stricken_stay = true;
+    rules.computer_wars = false;
+    rules.warship_troops = true;
+    Arena a;
+    Arena b;
+    sim::Simulation host(a.world, a.buildings, a.figures, rules);
+    sim::Simulation peer(b.world, b.buildings, b.figures, rules);
+    for (sim::Simulation* s : {&host, &peer}) {
+        run(*s, 60'000);
+        REQUIRE(s->computers().set_character(kSecond, sim::ai::character::kIndustrialist));
+    }
+    run(host, 4 * 60'000);
+    run(peer, 4 * 60'000);
+    const auto bytes = sim::write_game(a.world, a.buildings, &host, sim::SaveOptions{false});
+    REQUIRE(bytes.ok());
+    auto loaded = sim::read_game(*bytes, a.buildings, nullptr, &a.figures);
+    REQUIRE(loaded.ok());
+    sim::World world = std::move(loaded).value();
+    REQUIRE(world.saved_rules().has_value());
+    CHECK(*world.saved_rules() == rules);
+    sim::Simulation joined(world, a.buildings, a.figures, *world.saved_rules());
+    CHECK(!joined.state_damaged());
+    for (int minute = 0; minute < 10; ++minute) {
+        CHECK(peer.state_hash() == host.state_hash());
+        CHECK(joined.state_hash() == host.state_hash());
+        CHECK(saved(joined.computers()) == saved(host.computers()));
+        for (sim::Simulation* s : {&host, &peer, &joined}) {
+            run(*s, 60'000);
+        }
+    }
+    CHECK(host.computers().state_version() >= sim::ai::kStateWithIndustrialist);
+}
+
 TEST_CASE("ai arena: a game saved while the computers build goes on as if never saved") {
     for (const std::uint32_t at : {3 * 60'000U, 7 * 60'000U}) {
         Arena a;
@@ -642,7 +703,7 @@ TEST_CASE("ai arena: a game saved while the computers build goes on as if never 
     }
 }
 
-// The arena for an hour, the same on every platform (golden hash, DS-2): two computers with 150
+// The arena for an hour, the same on every platform (golden hash, DS-2): two computers with at least 100
 // houses each by then, through a savegame every ten minutes. O1602_DETERMINISM_MINUTES runs longer
 // or shorter (the golden value is for 60), O1602_HASH_OUT writes the hash of every minute to a file:
 // two platforms' files show the first minute they differ.
@@ -680,7 +741,7 @@ TEST_CASE("ai arena: an hour of two computers develops the same on every platfor
         CHECK(a.houses(kFirst) >= 100);
         CHECK(a.houses(kSecond) >= 100);
         if (minutes == 60) {
-            // Houses a fire took are built again: without that the cities fell to 158 and 144.
+            // Without rebuilding, fire left these districts with 115 and 104 houses.
             CHECK(a.houses(kFirst) >= 165);
             CHECK(a.houses(kSecond) >= 165);
         }
@@ -701,10 +762,14 @@ TEST_CASE("ai arena: an hour of two computers develops the same on every platfor
             // building task at a time: no second one takes over the search and reservation of the first (feedback 22).
             // With Rules::aggressors (its key in the rules) the aggressor dealt out among the characters; its
             // army against the strongest rival of either role, by level, and its staged raids.
+            // Construction is charged once, when a building goes up.
+            // Market districts favour fire coverage or gaps between unprotected houses.
             // Improved computers build again the houses and markets they lost, and a market for houses left without
             // one. The fingerprint holds the goods statistics of the running quarter of an hour only.
+            // The Industrialist branch's changes to all improved computers (carts, roads to mines, towers against
+            // raiders, supply, homes) on top of upstream's convoys, alliances and crops of the building table.
             test::check_golden(aggressors ? "arena after an hour" : "arena after an hour, three characters",
-                               s.state_hash(), aggressors ? 0x65df9406007f53ccULL : 0x9098d59186fc23f8ULL);
+                               s.state_hash(), aggressors ? 0x59ece53835d77059ULL : 0x2587633fe53d33beULL);
         }
     }
 }
@@ -1039,13 +1104,13 @@ TEST_CASE("ai arena: improved computers draw a character and keep it through a s
         Arena a;
         sim::Rules rules;
         rules.bugs.classic_ai = classic;
-        sim::Simulation s(a.world, a.buildings, a.figures, rules);
+        sim::Simulation s(a.world, a.buildings, a.figures, rules.started());
         run(s, 5 * 60'000);
         const auto view = s.computers().view();
         REQUIRE(view.size() == 2);
         for (const auto& v : view) {
             CHECK((v.character != 0) == !classic);
-            CHECK(v.character <= 4);
+            CHECK(v.character <= 5);
             CHECK(v.goal <= 3);
         }
         if (!classic) {
@@ -1064,13 +1129,347 @@ TEST_CASE("ai arena: improved computers draw a character and keep it through a s
     }
 }
 
+TEST_CASE("ai arena: legacy pools keep their exact draws by seed, never the industrialist") {
+    // Each seed's draws of both computers, with and without the aggressor dealt, and with the
+    // second computer given each character (0: none) before the first draws: digits as View::character.
+    std::string drawn;
+    for (const bool aggressors : {false, true}) {
+        for (const std::uint64_t seed : {1U, 2U, 3U, 4U, 5U, 6U}) {
+            for (std::uint8_t given = 0; given <= 4; ++given) {
+                Arena a;
+                a.world.reseed(seed);
+                sim::Rules rules;
+                rules.aggressors = aggressors;
+                sim::Simulation s(a.world, a.buildings, a.figures, rules);
+                if (given != 0) {
+                    REQUIRE(s.computers().set_character(kSecond, given));
+                }
+                run(s, 5 * 60'000);
+                for (const auto& v : s.computers().view()) {
+                    CHECK(v.character >= 1);
+                    CHECK((v.character <= (aggressors ? 4 : 3) || (v.player == kSecond && v.character == given)));
+                    drawn += static_cast<char>('0' + v.character);
+                }
+                drawn += ' ';
+            }
+            drawn += '\n';
+        }
+    }
+    // As drawn before the industrialist's id (p0mz0r/industrialist at 39416feb).
+    CHECK(drawn ==
+          "21 21 12 13 34 \n13 21 12 13 24 \n23 31 32 23 14 \n32 31 32 23 24 \n12 21 12 13 14 \n13 21 12 13 24 \n"
+          "34 41 42 43 34 \n23 31 32 23 24 \n12 21 12 13 14 \n23 31 32 23 24 \n13 21 12 13 14 \n24 31 32 23 24 \n");
+    // Beside a given industrialist the first still draws one it deals.
+    for (const bool aggressors : {false, true}) {
+        Arena a;
+        sim::Rules rules;
+        rules.aggressors = aggressors;
+        sim::Simulation s(a.world, a.buildings, a.figures, rules);
+        REQUIRE(s.computers().set_character(kSecond, 5));
+        run(s, 5 * 60'000);
+        for (const auto& v : s.computers().view()) {
+            CHECK((v.player == kSecond ? v.character == 5 : v.character >= 1 && v.character <= (aggressors ? 4 : 3)));
+        }
+    }
+}
+
+TEST_CASE("ai arena: all four character pools balance ten seats around an assigned settler") {
+    for (const bool aggressors : {false, true}) {
+        for (const bool industrialists : {false, true}) {
+            Arena a;
+            a.world.set_players(std::vector<sim::Player>(10, a.world.players()[kFirst]));
+            sim::Rules rules;
+            rules.aggressors = aggressors;
+            rules.industrialists = industrialists;
+            sim::Simulation s(a.world, a.buildings, a.figures, rules);
+            sim::ai::State state;
+            sim::ai::Engine engine(s, state);
+            REQUIRE(engine.set_character(kSecond, 3));
+            REQUIRE(state.players.size() == 10);
+            std::map<std::uint8_t, unsigned> counts{{1, 0}, {2, 0}, {3, 0}};
+            if (aggressors) {
+                counts[4] = 0;
+            }
+            if (industrialists) {
+                counts[5] = 0;
+            }
+            for (auto& seat : state.players) {
+                engine.plan_strategy_for(seat);
+                REQUIRE(counts.contains(seat.strategy.character));
+                ++counts.at(seat.strategy.character);
+            }
+            CHECK(state.players[kSecond].strategy.character == 3);
+            for (const auto& entry : counts) {
+                CHECK(entry.second >= state.players.size() / counts.size());
+                CHECK(entry.second <= (state.players.size() + counts.size() - 1) / counts.size());
+            }
+        }
+    }
+}
+
+TEST_CASE("ai arena: all four pools draw identically across a pre-draw save and keep their seats") {
+    for (const bool aggressors : {false, true}) {
+        for (const bool industrialists : {false, true}) {
+            Arena a;
+            sim::Rules rules;
+            rules.aggressors = aggressors;
+            rules.industrialists = industrialists;
+            sim::Simulation host(a.world, a.buildings, a.figures, rules);
+            const auto bytes = sim::write_game(a.world, a.buildings, &host, sim::SaveOptions{false});
+            REQUIRE(bytes.ok());
+            auto loaded = sim::read_game(*bytes, a.buildings, nullptr, &a.figures);
+            REQUIRE(loaded.ok());
+            sim::Simulation peer(*loaded, a.buildings, a.figures, sim::Rules{}.started());
+            CHECK(peer.rules() == rules);
+            run(host, 5 * 60'000);
+            run(peer, 5 * 60'000);
+            CHECK(host.state_hash() == peer.state_hash());
+            const auto seats = host.computers().view();
+            REQUIRE(seats.size() == 2);
+            CHECK(seats[0].character != seats[1].character);
+            const auto after = sim::write_game(a.world, a.buildings, &host, sim::SaveOptions{false});
+            REQUIRE(after.ok());
+            auto resumed = sim::read_game(*after, a.buildings, nullptr, &a.figures);
+            REQUIRE(resumed.ok());
+            sim::Simulation next(*resumed, a.buildings, a.figures);
+            run(next, 60'000);
+            for (const auto& seat : next.computers().view()) {
+                CHECK(seat.character == seats.at(seat.player).character);
+            }
+        }
+    }
+}
+
+TEST_CASE("ai arena: an industrialist goes through a save in a version of its own only while there is one") {
+    Arena a;
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    run(s, 60'000);
+    CHECK(!s.computers().set_character(kFirst, 0));
+    CHECK(!s.computers().set_character(kFirst, 6));  // no such character
+    REQUIRE(s.computers().set_character(kSecond, 3));
+    const std::uint16_t before = s.computers().state_version();
+    const std::vector<std::uint8_t> settler = saved(s.computers());
+    CHECK(before < 21);
+    // The game's computers' state, changed by `edit`, written in `version` and read into `into`.
+    const auto load_edited = [&](sim::ComputerPlayers& into, std::uint32_t version, const auto& edit) {
+        const std::vector<std::uint8_t> now = saved(s.computers());
+        annokit::core::ByteReader in(now);
+        sim::StateIn reader(in);
+        sim::ai::State state;
+        sim::ai::Loader loader(reader, s.computers().state_version());
+        loader(state);
+        REQUIRE(reader.ok());
+        for (sim::ai::AiPlayer& p : state.players) {
+            edit(p);
+        }
+        annokit::core::ByteWriter out;
+        sim::ai::Saver saver(out, version);
+        saver(state);
+        const std::vector<std::uint8_t> written = out.take();
+        annokit::core::ByteReader again(written);
+        return into.load(again, static_cast<std::uint16_t>(version)).ok();
+    };
+    const auto second = [&] {
+        sim::ai::Strategy st;
+        load_edited(s.computers(), sim::ComputerPlayers::max_state_version(), [&](const sim::ai::AiPlayer& p) {
+            if (p.player == kSecond) {
+                st = p.strategy;
+            }
+        });
+        return st;
+    };
+    // An aggressor that raids and waits on an appeasement, made an industrialist: all of it forgotten.
+    REQUIRE(s.computers().set_character(kSecond, 4));
+    REQUIRE(load_edited(s.computers(), sim::ComputerPlayers::max_state_version(), [](sim::ai::AiPlayer& p) {
+        if (p.player == kSecond) {
+            p.strategy.raid = true;
+            p.strategy.raid_until_ms = 1;
+            p.strategy.appeased = {kFirst};
+        }
+    }));
+    CHECK(second().raid);
+    CHECK(s.computers().state_version() == 24);  // the raid's deadline
+    REQUIRE(s.computers().set_character(kSecond, 5));
+    const sim::ai::Strategy industrialist = second();
+    CHECK(industrialist.character == 5);
+    CHECK(!industrialist.raid);
+    CHECK(industrialist.raid_until_ms == 0);
+    CHECK(industrialist.appeased.empty());
+    CHECK(s.computers().state_version() == sim::ai::kStateWithIndustrialist);
+    // Beside another computer's raid too (each newer version is checked before the older ones).
+    {
+        sim::ComputerPlayers mixed(s);
+        REQUIRE(load_edited(mixed, sim::ai::kStateWithIndustrialist, [](sim::ai::AiPlayer& p) {
+            if (p.player == kFirst) {
+                p.strategy.raid = true;
+                p.strategy.raid_until_ms = 1;
+            }
+        }));
+        CHECK(mixed.state_version() == sim::ai::kStateWithIndustrialist);
+    }
+    // Through a whole game's save: still an industrialist, and the game plays on with it.
+    const auto bytes = sim::write_game(a.world, a.buildings, &s, sim::SaveOptions{false});
+    REQUIRE(bytes.ok());
+    auto loaded = sim::read_game(*bytes, a.buildings, nullptr, &a.figures);
+    REQUIRE(loaded.ok());
+    sim::World world = std::move(loaded).value();
+    sim::Simulation back(world, a.buildings, a.figures);
+    CHECK(!back.state_damaged());
+    run(back, 60'000);
+    CHECK(back.computers().state_version() == sim::ai::kStateWithPlots);  // its first market brought its plan
+    CHECK(std::ranges::any_of(back.computers().view(),
+                              [](const auto& v) { return v.player == kSecond && v.character == 5; }));
+    // An industrialist in an older version, or a character above it in any, is damage.
+    const auto with = [&](std::uint8_t character, std::uint32_t version) {
+        sim::ComputerPlayers computers(s);
+        return load_edited(computers, version, [&](sim::ai::AiPlayer& p) {
+            if (p.player == kSecond) {
+                p.strategy.character = character;
+            }
+        });
+    };
+    CHECK(with(5, sim::ai::kStateWithIndustrialist));
+    CHECK(!with(5, sim::ai::kStateWithFleetDefense));
+    CHECK(!with(5, sim::ai::kStateWithAsksMade));
+    CHECK(!with(5, 21));
+    CHECK(with(4, 25));
+    CHECK(!with(6, sim::ai::kStateWithIndustrialist));
+    // A settler again: the version and the bytes from before the industrialist.
+    REQUIRE(s.computers().set_character(kSecond, 3));
+    CHECK(s.computers().state_version() == before);
+    CHECK(saved(s.computers()) == settler);
+}
+
+TEST_CASE("ai arena: asks made, fleet defense, an industrialist and its outpost each keep their state version") {
+    CHECK(sim::ai::kStateWithCrossing == 27);
+    CHECK(sim::ai::kStateWithAsksMade == 26);
+    CHECK(sim::ai::kStateWithFleetDefense == 28);
+    CHECK(sim::ai::kStateWithIndustrialist == 29);
+    CHECK(sim::ai::kStateWithTimber == 30);
+    CHECK(sim::ai::kStateWithGrievances == 31);
+    CHECK(sim::ai::kStateWithRefreshRound == 32);
+    CHECK(sim::ai::kStateWithPlots == 33);
+    CHECK(sim::ai::kMissionTakeover == 15);
+    CHECK(sim::ai::kMissionDefend == 16);
+    Arena a;
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    run(s, 60'000);
+    REQUIRE(s.computers().set_character(kSecond, 3));
+    sim::ai::State state;
+    {
+        const std::vector<std::uint8_t> now = saved(s.computers());
+        annokit::core::ByteReader in(now);
+        sim::StateIn reader(in);
+        sim::ai::Loader loader(reader, s.computers().state_version());
+        loader(state);
+        REQUIRE(reader.ok());
+        REQUIRE(state.players.size() == 2);
+    }
+    const auto written = [&](std::uint32_t version) {
+        annokit::core::ByteWriter out;
+        sim::ai::Saver saver(out, version);
+        saver(state);
+        return out.take();
+    };
+    // Each kind of state on top of the ones before: its own version, and all of them come back.
+    const auto keeps = [&](std::uint32_t version) {
+        const std::vector<std::uint8_t> bytes = written(version);
+        annokit::core::ByteReader in(bytes);
+        sim::ComputerPlayers computers(s);
+        REQUIRE(computers.load(in, static_cast<std::uint16_t>(version)).ok());
+        CHECK(computers.state_version() == version);
+        const std::vector<std::uint8_t> again = saved(computers);
+        CHECK(again == bytes);
+        annokit::core::ByteReader back(again);
+        sim::StateIn reader(back);
+        sim::ai::State loaded;
+        sim::ai::Loader loader(reader, version);
+        loader(loaded);
+        REQUIRE(reader.ok());
+        CHECK(loaded.players[0].strategy.asks_made == state.players[0].strategy.asks_made);
+        CHECK(loaded.players[1].strategy.grievances == state.players[1].strategy.grievances);
+        CHECK((state.players[1].plans.empty() ||
+               loaded.players[1].plans.back().crossing == state.players[1].plans.back().crossing));
+        CHECK((state.players[1].plans.empty() ||
+               loaded.players[1].plans.back().plots == state.players[1].plans.back().plots));
+    };
+    // The ally the second, the enemy the first.
+    state.players[0].strategy.asks_made.emplace_back(kSecond * sim::ai::kHelpKey + kFirst, 60'000);
+    keeps(sim::ai::kStateWithAsksMade);
+    sim::ai::ShipNote& n = state.players[0].ships.emplace_back();
+    n.id = 7;
+    n.mission = sim::ai::kMissionTakeover;
+    keeps(sim::ai::kStateWithAsksMade);  // a takeover needs no version of its own
+    n.mission = sim::ai::kMissionDefend;
+    keeps(sim::ai::kStateWithFleetDefense);
+    state.players[1].strategy.character = sim::ai::character::kIndustrialist;
+    keeps(sim::ai::kStateWithIndustrialist);
+    sim::ai::CityPlan outpost;
+    outpost.stage = sim::ai::stage::kTimber;
+    state.players[1].plans.push_back(outpost);
+    keeps(sim::ai::kStateWithTimber);
+    state.players[1].strategy.grievances = {kFirst};
+    keeps(sim::ai::kStateWithGrievances);
+    state.players[1].plans.back().refreshed = true;
+    keeps(sim::ai::kStateWithRefreshRound);
+    state.players[1].plans.back().refreshed = false;
+    {
+        // The industrialist's town plan: written while there is one, refused off the island, and
+        // forgotten with the character.
+        auto& plots = state.players[1].plans.back().plots;
+        plots = {{4, 5, true, true}, {11, 14, false, false}};
+        keeps(sim::ai::kStateWithPlots);
+        state.players[1].plans.back().crossing = true;
+        keeps(sim::ai::kStateWithPlots);
+        state.players[1].plans.back().crossing = false;
+        const std::vector<std::uint8_t> now = written(sim::ai::kStateWithPlots);
+        annokit::core::ByteReader in(now);
+        sim::ComputerPlayers changed(s);
+        REQUIRE(changed.load(in, sim::ai::kStateWithPlots).ok());
+        REQUIRE(changed.set_character(state.players[1].player, sim::ai::character::kSettler));
+        CHECK(changed.state_version() < sim::ai::kStateWithPlots);
+        plots[1].x = 60'000;
+        const std::vector<std::uint8_t> bad = written(sim::ai::kStateWithPlots);
+        annokit::core::ByteReader bad_in(bad);
+        CHECK(!changed.load(bad_in, sim::ai::kStateWithPlots).ok());
+        plots.clear();
+    }
+    {
+        // Written for version 30, the state loads without them.
+        const std::vector<std::uint8_t> bytes = written(sim::ai::kStateWithTimber);
+        annokit::core::ByteReader in(bytes);
+        sim::ComputerPlayers older(s);
+        REQUIRE(older.load(in, sim::ai::kStateWithTimber).ok());
+        CHECK(older.state_version() == sim::ai::kStateWithTimber);
+        // A grievance against itself or nobody is damage.
+        for (const sim::PlayerId wrong : {kSecond, sim::PlayerId{200}}) {
+            sim::ai::State good = state;
+            state.players[1].strategy.grievances = {wrong};
+            const std::vector<std::uint8_t> bad = written(sim::ai::kStateWithGrievances);
+            annokit::core::ByteReader bad_in(bad);
+            sim::ComputerPlayers computers(s);
+            CHECK(!computers.load(bad_in, sim::ai::kStateWithGrievances).ok());
+            state = std::move(good);
+        }
+        // Another character forgets them.
+        const std::vector<std::uint8_t> now = written(sim::ai::kStateWithGrievances);
+        annokit::core::ByteReader now_in(now);
+        sim::ComputerPlayers changed(s);
+        REQUIRE(changed.load(now_in, sim::ai::kStateWithGrievances).ok());
+        REQUIRE(changed.set_character(state.players[1].player, sim::ai::character::kIndustrialist));
+        CHECK(changed.state_version() == sim::ai::kStateWithGrievances);
+        REQUIRE(changed.set_character(state.players[1].player, sim::ai::character::kSettler));
+        CHECK(changed.state_version() < sim::ai::kStateWithGrievances);
+    }
+}
+
 TEST_CASE("ai arena: a computer made an aggressor (o1602-tool aggressor) stays one through a save") {
     Arena a;
     sim::Simulation s(a.world, a.buildings, a.figures);
     run(s, 60'000);
     CHECK(!s.computers().set_character(kFirst, 0));  // none is no character
-    CHECK(!s.computers().set_character(kFirst, 5));
-    CHECK(!s.computers().set_character(7, 4));  // no computer
+    CHECK(!s.computers().set_character(kFirst, 6));  // the industrialist (5) is the last
+    CHECK(!s.computers().set_character(7, 4));       // no computer
     REQUIRE(s.computers().set_character(kSecond, 4));
     // Written in a version the versions before the aggressor skip (their computers start anew).
     CHECK(s.computers().state_version() == 21);
@@ -1114,7 +1513,7 @@ TEST_CASE("ai arena: a computer made an aggressor (o1602-tool aggressor) stays o
     CHECK(std::ranges::none_of(sf.computers().view(), [](const auto& v) { return v.player == kSecond; }));
 }
 
-TEST_CASE("ai arena: the aggressor's setting changes nothing in a classic game, a new improved game turns it on") {
+TEST_CASE("ai arena: character settings leave classic unchanged and turn on in new improved games") {
     // A classic game started from the improved defaults (the setting on) keeps the bytes and the
     // hash of one from before the setting (legacy golden).
     std::uint64_t hashes[2] = {};
@@ -1123,6 +1522,7 @@ TEST_CASE("ai arena: the aggressor's setting changes nothing in a classic game, 
         sim::Rules rules;
         rules.bugs.classic_ai = true;
         rules.aggressors = aggressors;
+        rules.industrialists = aggressors;
         sim::Simulation s(a.world, a.buildings, a.figures, rules);
         run(s, 60'000);
         hashes[aggressors ? 1 : 0] = s.state_hash();
@@ -1134,10 +1534,13 @@ TEST_CASE("ai arena: the aggressor's setting changes nothing in a classic game, 
     sim::Rules preset = sim::Rules::original();
     preset.bugs.classic_ai = false;
     CHECK(preset.started().aggressors);
+    CHECK(!preset.started().industrialists);
     CHECK(!sim::Rules::original().started().aggressors);
+    CHECK(!sim::Rules::original().started().industrialists);
     sim::Rules classic;
     classic.bugs.classic_ai = true;
     CHECK(!classic.started().aggressors);
+    CHECK(!classic.started().industrialists);
 }
 
 TEST_CASE("ai arena: the computers' state of version 21 (944a9cb1) loads and saves the same bytes") {

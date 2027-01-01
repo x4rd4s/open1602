@@ -44,6 +44,7 @@
 
 #include "o1602/assets/building_table.hpp"
 #include "o1602/assets/figure_table.hpp"
+#include "o1602/assets/resident_classes.hpp"
 #include "o1602/sim/computer_orders.hpp"
 #include "o1602/sim/computer_slots.hpp"
 #include "o1602/sim/construction.hpp"
@@ -61,6 +62,13 @@
 #endif
 
 namespace o1602::sim::ai {
+
+/// The tiles of a plot of the Industrialist's town plan.
+[[nodiscard]] ServiceArea plot_area(const ServicePlot& s) noexcept;
+/// The four lines of the roads around it, their corners included.
+[[nodiscard]] std::array<ServiceArea, 4> plot_lines(const ServicePlot& s) noexcept;
+/// Tiles of new road from which a city's searches look for sites anew.
+inline constexpr std::int32_t kOpeningRoad = 7;
 
 class View;
 
@@ -98,10 +106,13 @@ public:
     /// Open1602: whether `p` is an improved computer with the aggressor's character; the
     /// original's computers have no character, whatever a state says (Rules::bugs.classic_ai).
     [[nodiscard]] bool aggressor(const AiPlayer& p) const;
+    /// Improved computers: the industrialist.
+    [[nodiscard]] bool industrialist(const AiPlayer& p) const;
     /// Open1602 (o1602-tool aggressor): gives the computer of seat `player` the `character`. A
     /// computer seat without a state yet (a person's seat in a game saved after the host left) is
     /// taken on first, as the next step would. False for the original's computers, the pirates, a
-    /// seat no computer plays (built_in: also a scripted faction's) and a character that is none.
+    /// seat no computer plays (built_in: also a scripted faction's) and a character that is none or
+    /// above character::kIndustrialist.
     bool set_character(PlayerId player, std::uint8_t character);
     /// Whether the computer plays seat `pl`: a computer's or the pirates', not a scripted faction's
     /// (Faction::scripted). Shared by reset and adopt_new_computers.
@@ -178,12 +189,6 @@ public:
     /// land (the nearest to the Kontor in free_x, free_y) or neither. Kept while no tile there changes.
     [[nodiscard]] DepositAccess deposit_access(const AiPlayer& p, const assets::IslandHeader::Deposit& d,
                                                std::int32_t& free_x, std::int32_t& free_y);
-    /// Where a ware for a city on `home_island` comes from. Improved computers weigh the way from
-    /// `to` (the home city when null), and with `ship` no port with a danger it does not outgun
-    /// (sails_safe).
-    std::optional<std::size_t> supply_source(AiPlayer& p, std::uint16_t home_island, std::uint8_t ware,
-                                             std::uint16_t* price, const City* to = nullptr,
-                                             const Ship* ship = nullptr);
     /// The city's straight pieces of road, which the site searches walk (ai_sites.cpp).
     void build_segments(AiPlayer& p);
     /// Searches the site of the quarry or mine on top of the stack and builds it with its road.
@@ -196,6 +201,12 @@ public:
     /// The same for the one placement with origin (x0, y0) and `rotation`.
     [[nodiscard]] bool mine_reached(const AiPlayer& p, const assets::BuildingType& mine, std::int32_t x0,
                                     std::int32_t y0, std::uint8_t rotation, std::span<const BuildItem> road) const;
+    /// Open1602, improved computers: one step towards the nearest reachable ore or gold deposit, by
+    /// the way over open ground from the city's roads: the mine, or a market (with its road) towards it.
+    bool develop_mine(AiPlayer& p, const assets::BuildingType& mine, std::uint8_t slot);
+    /// Open1602, improved computers: let the mine slots that develop_mine left waiting search again,
+    /// one short of supplies only once the city can pay for the building it lacked (refresh_city).
+    void rearm_mines(AiPlayer& p);
     /// Open1602 (F3r): the circles of the stonemasons of `p`'s city, which fetch the stone from the
     /// quarries' tiles inside them; empty without a mason.
     [[nodiscard]] std::vector<Catchment> mason_circles(const AiPlayer& p) const;
@@ -214,6 +225,27 @@ public:
     /// town style; nothing of `p` is written. The reference stays valid until the island's tiles
     /// change and land_use() is asked again for the city (the scans themselves stay in place).
     [[nodiscard]] const LandUse& land_use(const AiPlayer& p);
+    /// Scope of housing beyond basic stage orders in the current city. Supply: no houses, but the
+    /// Industrialist's capital may order what its people lack. Deficit: its capital's houses while the
+    /// taxes fall short of the costs (deficit_houses weighs the gold).
+    enum class Growth { District, Frontier, ScaledOrder, Supply, Deficit };
+    [[nodiscard]] bool district_growth_allowed(AiPlayer& p, Growth growth = Growth::District);
+    /// Improved Industrialist: the own city that opens the iron mine for a growth capital whose
+    /// island has no vein while it buys tools and its tool chain waits on ore (tool_link): the one
+    /// with a vein nearest to it by sea; none while one of its cities has an iron mine.
+    [[nodiscard]] const City* ore_supplier(const AiPlayer& p);
+    /// New lots, including their first ascent and shared services.
+    [[nodiscard]] std::uint64_t district_materials(const TownZone& zone, std::uint8_t ware,
+                                                   std::uint32_t minimum_sites = 0) const;
+    struct MaterialBudget {
+        assets::BuildingType::BuildCost forecast{};  ///< Purchases and production, up to a batch per class.
+        assets::BuildingType::BuildCost keep{};      ///< Only one imminent ascent per ware holds construction.
+    };
+    [[nodiscard]] MaterialBudget upgrade_materials(const City& c, std::uint32_t batch = 1) const;
+    [[nodiscard]] bool keeps_upgrades(const City& c, const assets::BuildingType::BuildCost& cost) const;
+    /// Add new lots and the present mix of producers to the existing houses' forecast.
+    [[nodiscard]] MaterialBudget growth_materials(const City& c, const CityPlan& r, const TownZone& zone,
+                                                  std::uint32_t batch) const;
     /// P2.8: a building of a raw-material colony's planned build-out, at the minute it enters.
     struct ColonyBuild {
         std::uint32_t minute = 0;
@@ -282,7 +314,7 @@ public:
     [[nodiscard]] std::vector<TilePos> market_middles(const AiPlayer& p) const;
     /// cross_range() for a town whose houses or workshops found no site, with no open land left on
     /// this side of the mountains.
-    void leave_basin(AiPlayer& p);
+    bool leave_basin(AiPlayer& p);
     /// Whether the current city has the goods and gold for one market of a crossing and its roads.
     [[nodiscard]] bool crossing_affordable(const AiPlayer& p) const;
     /// The next market of a crossing that waited for its goods or gold (CityPlan::crossing).
@@ -301,13 +333,18 @@ public:
     /// of `circles`; true without circles.
     [[nodiscard]] bool masons_reach(std::span<const Catchment> circles, const assets::BuildingType& quarry,
                                     std::int32_t x, std::int32_t y) const;
-    /// Open1602 (issue 950): whether the tile (rx, ry) is rock of a mountain with iron ore left in it.
-    [[nodiscard]] bool ore_mountain(const AiPlayer& p, std::int32_t rx, std::int32_t ry) const;
-    /// Open1602 (issue 950): whether the mountain of rock tile (rx, ry) keeps a place for an iron
-    /// mine when a quarry takes the slope at (x, y): an iron mine stands beside it already, or two
-    /// free slope tiles side by side lie beside it out of the quarry's reach.
-    [[nodiscard]] bool ore_face_left(const AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t rx,
-                                     std::int32_t ry) const;
+    /// Open1602 (issue 950): whether the tile (rx, ry) of `island` is rock of a mountain with iron
+    /// ore left in it.
+    [[nodiscard]] bool ore_mountain(std::uint16_t island, std::int32_t rx, std::int32_t ry) const;
+    /// Open1602 (issue 950): whether the mountain of rock tile (rx, ry) of `island` keeps a place
+    /// for an iron mine when a quarry takes the slope at (x, y): an iron mine stands beside it
+    /// already, or two free slope tiles side by side lie beside it out of the quarry's reach.
+    [[nodiscard]] bool ore_face_left(const AiPlayer& p, std::uint16_t island, std::int32_t x, std::int32_t y,
+                                     std::int32_t rx, std::int32_t ry) const;
+    /// A free slope beside a mountain without gold, with a second slope beside it, on an island
+    /// whose resources `p` knows: room for a quarry. On an ore mountain only while an iron mine
+    /// still fits beside it (ore_face_left, issue 950).
+    [[nodiscard]] bool quarry_slope(const AiPlayer& p, std::uint16_t island) const;
 
     // ai_military.cpp
     /// Open1602 (F5): when the cell where ship `s`'s soldiers would land at `p`'s city `c` is cut
@@ -325,11 +362,14 @@ public:
     /// Whether `p` would attack city `t` now (attack_ok); for tests.
     /// The strength `p` arms to (army_target); for tests.
     [[nodiscard]] std::uint32_t army_target_for(const AiPlayer& p) const { return army_target(p); }
+    /// The strategy review for tests (plan_strategy).
+    void plan_strategy_for(AiPlayer& p) { plan_strategy(p); }
     /// The war plan's step for tests (war_plan).
     void war_plan_for(AiPlayer& p) { war_plan(p, false); }
     [[nodiscard]] bool war_carried_for(const AiPlayer& p) const { return war_carried(p); }
     /// One recruitment step for tests.
     void recruit_for(AiPlayer& p) { recruit(p); }
+    void raid_towers_for(AiPlayer& p) { raid_towers(p); }
     /// Loading a colony ship from city `c` for tests (load_colony_ship).
     void load_colony_ship_for(AiPlayer& p, City& c, Ship& ship, bool food) { load_colony_ship(p, c, ship, food, 0); }
     /// The diplomacy step for tests (diplomacy).
@@ -339,15 +379,37 @@ public:
     [[nodiscard]] bool room_colony_for(AiPlayer& p) {
         return room_hold(p) == nullptr && want_colony(p, 0, false, colony_load_in_stock(p, true));
     }
+    [[nodiscard]] std::int64_t colony_rank_for(const AiPlayer& p, std::uint8_t crop) { return colony_rank(p, crop); }
+    [[nodiscard]] std::int64_t tax_gain_for(const AiPlayer& p, std::uint8_t good) const { return tax_gain(p, good); }
+    [[nodiscard]] BuildBill colony_goods_for(const AiPlayer& p, std::uint8_t crop) const {
+        return colony_goods(p, crop);
+    }
+    bool alcohol_first_for(AiPlayer& p) { return alcohol_first(p); }
+    [[nodiscard]] bool colony_stays_small_for(const AiPlayer& p, const CityPlan& r) const {
+        return colony_stays_small(p, r);
+    }
+    /// Industrialist: whether its tools bring gold when it has too little: it may sell them.
+    [[nodiscard]] bool tools_pay(const AiPlayer& p) const;
+    /// Whether iron for one toolsmith more waits: what came `in` over `minutes` and an eighth of the
+    /// `stock` cover `smiths` + 1 of them at `raw_use` a minute, so that the stock lasts two hours.
+    [[nodiscard]] static bool iron_waits(std::uint64_t stock, std::uint64_t in, std::uint32_t smiths,
+                                         std::uint64_t raw_use, std::uint32_t minutes) noexcept {
+        return raw_use != 0 && in + stock / 8 >= (std::uint64_t{smiths} + 1) * raw_use * minutes;
+    }
+    [[nodiscard]] static bool gain_carries_for(std::int64_t gain, std::int64_t upkeep, std::int64_t net) noexcept {
+        return gain_carries(gain, upkeep, net);
+    }
+    [[nodiscard]] bool ship_at_city_for(const Ship& s, const City& c) const { return ship_at_city(s, c); }
     [[nodiscard]] const char* room_hold_for(const AiPlayer& p) const { return room_hold(p); }
     /// A city's order asking for a colony (want_colony) and the logistics look's loading; for tests.
     bool want_colony_for(AiPlayer& p, std::uint8_t mode, bool food) { return want_colony(p, mode, false, food); }
     void continue_colony_load_for(AiPlayer& p) { continue_colony_load(p); }
     void logistics_for(AiPlayer& p) { logistics(p); }
+    /// The lines fleet_defense writes for its threats (counted with and without O1602_AI_LOG); for tests.
+    [[nodiscard]] std::uint32_t fleet_lines_for() const { return m_fleet_lines; }
     void settle_site_for(AiPlayer& p) { task_settle_site(p); }
     void end_settlement_for(AiPlayer& p) { end_settlement(p); }
     void abandon_for(AiPlayer& p) { task_abandon(p); }
-    void plan_strategy_for(AiPlayer& p) { plan_strategy(p); }
     void end_war_for(AiPlayer& p) { end_war(p, "test"); }
     void shipyard_for(AiPlayer& p) { task_shipyard(p); }
     [[nodiscard]] std::uint32_t good_per_farm_for(const AiPlayer& p, const City& c, std::uint8_t field) const {
@@ -357,6 +419,8 @@ public:
     void stop_ship_for(AiPlayer& p, Ship& s) { stop_ship(p, s); }
     /// send_to_city for tests.
     void send_to_city_for(AiPlayer& p, Ship& s, const City& c) { send_to_city(p, s, c); }
+    /// The budget's view of `p`'s gold (gold_budget); for tests.
+    [[nodiscard]] Budget gold_budget_for(const AiPlayer& p) const { return gold_budget(p); }
     /// The gold the budget keeps back (reserved); for tests.
     [[nodiscard]] std::int64_t reserved_for(const AiPlayer& p) const { return reserved(p); }
     /// free_land, cached per block of the map; for tests.
@@ -381,6 +445,26 @@ public:
     [[nodiscard]] bool attack_ok_for(AiPlayer& p, const City& t) {
         std::size_t convoy = 1;
         return attack_ok(p, t, convoy);
+    }
+    /// The ships attack_ok() would send against city `t`, 0 for no attack; for tests.
+    [[nodiscard]] std::size_t attack_convoy_for(AiPlayer& p, const City& t) {
+        std::size_t convoy = 1;
+        return attack_ok(p, t, convoy) ? convoy : 0;
+    }
+    /// The Industrialist's fleet rules (fights_on, hull_to_spare, update_fleet_target, order_ship); for tests.
+    [[nodiscard]] bool fights_on_for(const AiPlayer& p, const Ship& s) const { return fights_on(p, s); }
+    [[nodiscard]] std::uint32_t hull_to_spare_for(const AiPlayer& p, const Ship& s) const {
+        return hull_to_spare(p, s);
+    }
+    void update_fleet_target_for(AiPlayer& p) { update_fleet_target(p); }
+    void order_ship_for(AiPlayer& p) { order_ship(p); }
+    /// What keeps the Industrialist from an attack (freight_waits) and from a nest (pirate_raid_pays); for tests.
+    [[nodiscard]] bool freight_waits_for(const AiPlayer& p) { return freight_waits(p); }
+    /// What an attack still at home does about waiting goods; for tests.
+    [[nodiscard]] bool frees_for_freight_for(AiPlayer& p, const ShipNote& n) { return frees_for_freight(p, n); }
+    void fleet_defense_for(AiPlayer& p) { fleet_defense(p); }
+    [[nodiscard]] bool pirate_raid_pays_for(const AiPlayer& p, std::uint16_t island, PlayerId pirates) const {
+        return pirate_raid_pays(p, island, pirates);
     }
     /// Whether the warships `p` has free wreck the towers of `t` before they turn away; for tests.
     [[nodiscard]] bool fleet_wrecks_towers_for(AiPlayer& p, const City& t) {
@@ -409,6 +493,42 @@ public:
                                          std::int32_t net) noexcept;
     /// party_paid for `p`'s war party (war_party_lacking).
     [[nodiscard]] bool party_paid(const AiPlayer& p) const;
+    /// Open1602: a food producer for a city that makes too little food (food_short), on its own
+    /// island before anything else of its order: true if one was planned.
+    /// `ahead`: also for a city not yet short, which is to grow.
+    bool more_food(AiPlayer& p, const City& c, const CityPlan& r, bool ahead = false);
+    /// Before dispatch, mean sailing time across the available fleet.
+    [[nodiscard]] std::uint32_t freight_forecast(const AiPlayer& p, const City& from, const City& to);
+    bool home_supply_route(AiPlayer& p, Ship& s, City& home);
+    /// Sends the ship on a one-way run over `stops`.
+    void start_freight(AiPlayer& p, const Ship& s, std::span<const RouteStop> stops);
+    /// The Industrialist: an idle trade ship takes what the home Kontor offers of tools, alcohol and
+    /// bricks to the known partner's Kontor that pays most a minute for it; false when none does.
+    bool selling_trip(AiPlayer& p, const City& home);
+    /// Improved computers: the own city the next supply run goes to: the one that runs out of a
+    /// ware soonest, the home city when none does; none of `refused` but the home city, which stays
+    /// the answer when no other is left.
+    City* supply_destination(AiPlayer& p, City& home, std::span<const City* const> refused = {});
+    /// Improved computers: the urgency of the most urgent ware `c` lacks that no supply ship brings
+    /// it yet and that it can get (kNoUrgency for none); of `only` alone when given.
+    [[nodiscard]] std::uint64_t supply_need(AiPlayer& p, const City& c, std::uint8_t only = 0);
+    /// The Industrialist's: whether the people of `c` run out of `ware`, which they use, within
+    /// kHomeFirstMinutes. Building and raw materials never count.
+    [[nodiscard]] bool cargo_critical(const AiPlayer& p, const City& c, std::uint8_t ware) const;
+    /// Why a ware a city is critically short of (cargo_critical) does not reach it.
+    enum class CargoWait : std::uint8_t {
+        None,      ///< the city is not critically short of it
+        Sailing,   ///< a run brings it
+        Missing,   ///< no own city or ship holds any and no partner has a run of it to sell
+        Reserved,  ///< own cities hold some, but keep it for themselves or have too little beyond that
+        Booked,    ///< other runs load what is free
+        Capacity,  ///< cargo is free, no ship is
+        Danger,    ///< cargo and ships are free, none of these outguns a danger off the ports
+        Ready,     ///< the next run can take it
+        Aboard,    ///< only a ship without a run to the city has some, as one that turned from a danger
+    };
+    /// The Industrialist's diagnosis of `ware` for `to`; changes nothing.
+    [[nodiscard]] CargoWait cargo_wait(const AiPlayer& player, const City& to, std::uint8_t ware);
     /// What a route stop still loads of a ware: its `amount` less what is `aboard`, nothing at a
     /// stop a one-way run has `passed`.
     [[nodiscard]] static std::uint32_t still_loads(std::uint32_t amount, std::uint32_t aboard, bool passed) noexcept;
@@ -429,6 +549,9 @@ public:
     [[nodiscard]] static bool citizens_rise(bool citizens, bool gold, bool earning) noexcept;
     [[nodiscard]] static bool may_add_unit(bool below_core, std::int64_t money, std::int32_t next, std::int32_t civil,
                                            std::int32_t budget) noexcept;
+    /// content_without at tax rate `rate`.
+    [[nodiscard]] static bool content_at(const City& c, const assets::ResidentClass& rc, std::size_t missing,
+                                         std::uint8_t rate);
     /// Whether class `k` of `c` is fully content (satisfaction_of at its tax rate) with `missing`
     /// of its goods not supplied at all and the rest fully: a house rises only so.
     [[nodiscard]] static bool content_without(const City& c, const assets::ResidentClass& rc, std::size_t k,
@@ -537,7 +660,7 @@ public:
                                            std::uint32_t best_lost) noexcept;
     /// Whether a long new road (road_three) lets a slot search its sites again. Improved
     /// computers: not a tower, nor an iron mine or a doctor whose search failed through (a doctor
-    /// fails through after a house pulled down for it could not take it, doctor_swap).
+    /// fails through after a house pulled down for it could not take it, service_swap).
     [[nodiscard]] static bool road_resets(bool improved, std::size_t slot, std::uint16_t fail_level) noexcept;
     /// Whether the ore in store (stock, 1/32 t) holds the iron mine back: only the original's
     /// computers wait while it reaches limit.
@@ -634,6 +757,10 @@ public:
     /// Open1602 (feedback 22): sends `a`'s free ship nearest to `soldiers`, stranded on `island`, to
     /// fetch them (kMissionFetch), unless one is on its way.
     void fetch_stranded(AiPlayer& a, std::uint16_t island, const std::vector<std::uint32_t>& soldiers);
+    /// Whether one is on its way there, and whether `soldiers` can walk aboard `s` where it lies.
+    [[nodiscard]] bool fetches(const AiPlayer& a, std::uint16_t island) const;
+    [[nodiscard]] bool boards_here(const AiPlayer& p, const Ship& s, std::uint16_t island,
+                                   const std::vector<std::uint32_t>& soldiers) const;
     /// Has ships fetch the garrisons of quiet colonies, but for kColonyGuard, to the attack port.
     void fetch_garrisons(AiPlayer& p);
     /// The fetch at the water off them: orders them aboard, then frees the ship.
@@ -645,6 +772,7 @@ public:
     void open_way(AiPlayer& p, std::uint16_t island, const CastleEntry& e);
 
     friend class View;
+    friend struct SupplyTest;
 
 private:
     // ---- ai_core.cpp ----
@@ -711,6 +839,10 @@ private:
     /// whose wool comes from sheep too).
     [[nodiscard]] std::uint8_t crop_good(std::uint8_t field) const;
     [[nodiscard]] Inflow colony_inflow(const City& home, std::uint8_t crop, const Commitment& c) const;
+    /// Whether `crop`'s good is used in `p`'s home city beyond what it makes now.
+    [[nodiscard]] bool home_short_of_crop(const AiPlayer& p, std::uint8_t crop) const;
+    /// So too with what its people use once they rise to their next class (demand_ahead).
+    [[nodiscard]] bool home_wants_crop(const AiPlayer& p, std::uint8_t crop) const;
     /// P2.8: colony_inflow as the action list a colony is (colony_bundle), for the home city.
     [[nodiscard]] ColonyBundle colony_bundle(const City& home, std::uint8_t crop, Commitment& c) const;
     /// The computer log only: a report of each city every half hour of game time.
@@ -799,7 +931,7 @@ private:
     [[nodiscard]] std::uint32_t island_region(std::uint16_t island, std::uint32_t nests) const;
     /// Goods into or out of a city without a trade (building costs, subsidies).
     void add_goods(City& c, std::uint8_t ware, std::uint32_t amount);
-    std::uint32_t remove_goods(City& c, std::uint8_t ware, std::uint32_t amount);
+    std::uint32_t reserve_goods(const AiPlayer& p, City& c, std::uint8_t ware, std::uint32_t amount);
     /// Behind the leading human, threatened.
     [[nodiscard]] bool behind(const AiPlayer& p) const;
     [[nodiscard]] bool outmatched(const AiPlayer& p);
@@ -815,7 +947,62 @@ private:
     [[nodiscard]] std::uint32_t total_population(PlayerId owner) const;
 
     // ---- ai_settle.cpp ----
+    struct TimberBill {
+        BuildBill goods;
+        std::int64_t upkeep = 0;
+        void add(const assets::BuildingType& b, std::uint32_t n = 1) {
+            for (; n != 0; --n) {
+                goods.add(b.build_cost);
+                upkeep += b.running_cost;
+            }
+        }
+    };
     void pick_island(AiPlayer& p);
+    /// Industrialist: sends the ship that founded the home city on to found the timber outpost, with
+    /// the materials of its Kontor and foresters, while the home city keeps those of its opening and
+    /// the budget carries both. True once the ship is under way.
+    bool start_timber_trip(AiPlayer& p, City& c, const CityPlan& r);
+    /// One look of the timber trip at every look of a city's order, as want_colony gives a colony's
+    /// ship; true when a task of it comes first.
+    bool go_on_timber_trip(AiPlayer& p);
+    /// The timber outpost's gold, materials and running costs: its Kontor and kTimberForesters.
+    [[nodiscard]] TimberBill timber_bill() const;
+    [[nodiscard]] Commitment timber_commitment() const;
+    /// The Industrialist's next colony only replaces the ore of its capital's toolsmith (needs_ore_colony).
+    [[nodiscard]] bool ore_outpost_due(const AiPlayer& p) const;
+    /// The least such an outpost takes: Kontor, market and mine. The home city's goods count no gold.
+    [[nodiscard]] Commitment ore_outpost_commitment() const;
+    /// The gold kept for the planned colony: an ore outpost's own bill, else colony_money.
+    [[nodiscard]] std::int64_t planned_money(const AiPlayer& p) const;
+    /// Whether the timber outpost's ship reaches the island within kTimberSailSeconds of the home city.
+    [[nodiscard]] bool timber_near(AiPlayer& p, std::uint16_t island);
+    /// The home city builds no further forester: its timber outpost keeps it in wood.
+    [[nodiscard]] bool timber_covers(const AiPlayer& p, const City& home, const CityPlan& r) const;
+    /// The plan of the timber outpost (stage::kTimber), null without one.
+    [[nodiscard]] const CityPlan* timber_outpost(const AiPlayer& p) const;
+    /// The search for the timber outpost's island is under way (Settlement::crop is kTree).
+    [[nodiscard]] static bool timber_trip(const AiPlayer& p) { return p.settle.active && p.settle.crop == ware::kTree; }
+    /// Whether the timber outpost's island grows `crop`.
+    [[nodiscard]] bool timber_grows(const AiPlayer& p, std::uint8_t crop) const;
+    /// The cities of `p` without its timber outpost.
+    [[nodiscard]] std::uint32_t settled_cities(const AiPlayer& p) const;
+    /// Industrialist without a city: its ship looks on for a better first island than it knows.
+    [[nodiscard]] bool scouts_first_site(AiPlayer& p);
+    /// Industrialist: `island` still has room for a colony the search takes (colony_island_open).
+    [[nodiscard]] bool supplier_room(const AiPlayer& p, std::uint16_t island, std::uint8_t crop) const;
+    /// Industrialist: what the home city's people who use `good` would pay less one class down, by
+    /// the share its cities lack.
+    [[nodiscard]] std::int64_t shortage_value(const AiPlayer& p, const City& home, std::uint8_t good) const;
+    /// Open1602: an improved Industrialist without a city founds from its ship by first_site_order.
+    [[nodiscard]] bool ranks_first_site(AiPlayer& p);
+    /// The largest stretch of free land without a break on `island`, in tiles.
+    [[nodiscard]] std::uint32_t unbroken_land(std::uint16_t island);
+    /// Whether that is room for the Industrialist's first city, at a search for `need` tiles.
+    [[nodiscard]] bool first_site_room(std::uint16_t island, std::int32_t need);
+    /// The islands in the order the Industrialist's first search tries them: unbroken land first,
+    /// then a quarry slope and the number of ore veins as tie-breaks among those within
+    /// kFirstSiteBand of the most land.
+    [[nodiscard]] std::vector<std::uint16_t> first_site_order(AiPlayer& p, bool for_goal);
     /// Whether pick_island takes `island` for a colony growing `crop` (0: any) with `need` tiles of
     /// free land.
     [[nodiscard]] bool colony_island(AiPlayer& p, std::uint16_t island, std::uint8_t crop, std::int32_t need,
@@ -852,6 +1039,59 @@ private:
     void scout(AiPlayer& p);
     /// Open1602: sends an improved computer's ship without a job on patrol round its home island.
     void guard_idle_ship(AiPlayer& p, bool healthy);
+    /// Open1602 (step 6): free armed ships against a hostile fleet off an own island (kMissionDefend).
+    void fleet_defense(AiPlayer& p);
+    /// The strength (ship_strength, the seen cannons) of the armed ships of players at war with `p`
+    /// within `ring` tiles of the island, and the one nearest its middle (nullptr: none); for the
+    /// Industrialist the biggest warship, the nearest of equals. With `pirates` the pirates' ships
+    /// instead, but those at their nest. With `open_sea` that one only out of its towers' reach.
+    [[nodiscard]] std::pair<std::uint32_t, const Ship*> hostile_fleet(const AiPlayer& p, std::uint16_t island,
+                                                                      std::int32_t ring, bool pirates = false,
+                                                                      bool open_sea = false) const;
+    /// Whether a hostile tower on `island` reaches the half-tile cell, or comes within `beyond8` (1/8
+    /// tile) of reaching it.
+    [[nodiscard]] bool under_tower(const AiPlayer& p, std::uint16_t island, std::int32_t cx, std::int32_t cy,
+                                   std::int32_t beyond8 = 0) const;
+    /// Whether goods, not soldiers, are aboard.
+    [[nodiscard]] static bool has_goods(const Ship& s);
+    /// Industrialist: its warships against the enemy's fleet and yards in its own war (fleet_sweep).
+    void fleet_sweep(AiPlayer& p, bool threatened);
+    void sweep_order(AiPlayer& p, Ship& s, const Target& at, std::uint16_t island);
+    [[nodiscard]] std::optional<Target> yard_station(const AiPlayer& p, std::uint16_t island, PlayerId foe) const;
+    /// Whether the note is of a ship fleet_sweep sent, and whether that ship is free for other work: it
+    /// gathers or lies off a yard, with no ship to fight.
+    [[nodiscard]] bool sweeps(const AiPlayer& p, const ShipNote& n) const;
+    [[nodiscard]] bool stands_by(const AiPlayer& p, const Ship& s, const ShipNote& n) const;
+    /// Industrialist: whether a ship of its defends an own island (fleet_defense).
+    [[nodiscard]] bool defends_home(const AiPlayer& p) const;
+    /// Industrialist: whether the ship shells a settler player's city without a war of its own on it.
+    [[nodiscard]] bool shelling_over(const AiPlayer& p, const ShipNote& n);
+    /// Industrialist: whether an attack that has not left home yet, the shelling for it or that of a
+    /// Kontor gives its ships to waiting goods.
+    [[nodiscard]] bool frees_for_freight(AiPlayer& p, const ShipNote& n);
+    /// Adds the public buildings of `c` its residents need that no hostile tower reaches.
+    void exposed_services(const AiPlayer& a, const City& c,
+                          std::vector<std::pair<std::int32_t, std::int32_t>>& goals) const;
+    /// Adds the buildings of `c` that `party` gets to and razes out of the hostile towers' reach,
+    /// the nearest first; none on an island without a hostile tower.
+    void clear_of_towers(const AiPlayer& a, const City& c, const std::vector<std::uint32_t>& party,
+                         std::vector<std::pair<std::int32_t, std::int32_t>>& goals) const;
+    /// Whether `s` stays in a fight: healthy(), the Industrialist's until 28 % of its hull is left.
+    [[nodiscard]] bool fights_on(const AiPlayer& p, const Ship& s) const;
+    /// Industrialist: an enemy soldier inside a city of its own on `island` that the cannons of its
+    /// ships reach from open water.
+    [[nodiscard]] const Soldier* raider_in_reach(const AiPlayer& p, std::uint16_t island) const;
+    /// Whether `s` can shell the standing Kontor of `t` from water no hostile tower reaches.
+    [[nodiscard]] bool shells_kontor(const AiPlayer& p, const Ship& s, const City& t) const;
+    /// Industrialist: whether goods a city runs out of wait for a ship (cargo_wait); `without_ship`:
+    /// only those no free ship can take.
+    [[nodiscard]] bool freight_waits(const AiPlayer& p, bool without_ship = false);
+    /// Industrialist: its own war has soldiers at home and no ship, free, away on an attack or in
+    /// need of repair, to land them.
+    [[nodiscard]] bool landing_ship_missing(AiPlayer& p);
+    /// Industrialist: the cannons a supply run takes to its colony `to`, for the towers against a
+    /// raid (kRaidTowers), from what `home` holds beyond its own towers' (cannons_kept); 0: none.
+    [[nodiscard]] std::uint32_t outpost_cannons(AiPlayer& p, const City& home, const City& to);
     /// Whether a pirate ship lies near `s` (an improved computer's held ship waits for it).
     [[nodiscard]] bool pirate_near(const Ship& s) const;
     /// Open1602 (ship safety): the strength (ship_strength, the seen cannons) of the pirate ships and
@@ -961,6 +1201,33 @@ private:
     /// computer's cities lack now, with no free island for it, while it could settle the island
     /// its war frees (below its city limit, budget accepts the colony): a reason to conquer.
     [[nodiscard]] bool holds_wanted_crop(const AiPlayer& p, PlayerId b) const;
+    /// Whether an island of its own grows a crop that brings `good` (crop_available).
+    [[nodiscard]] bool good_grown(const AiPlayer& p, std::uint8_t good) const;
+    /// Whether it needs `island` itself: for the deposit its goal looks for, or for a crop whose good
+    /// its cities lack and none of its islands grows.
+    [[nodiscard]] bool needs_island(const AiPlayer& p, std::uint16_t island) const;
+    /// Whether `x` declared war on `a` at `since` or later (up to now) and the war goes on.
+    [[nodiscard]] bool war_declared_on(PlayerId a, PlayerId x, std::uint64_t since) const;
+    /// Industrialist (docs/industrialist.md): its reason to fight `b`, for the
+    /// log; nullptr without one. Retaliation for a war `b` declared since its own last war, land for
+    /// a crop it lacks, or land `b` holds on the capital's full island.
+    [[nodiscard]] const char* war_motive(const AiPlayer& p, PlayerId b) const;
+    /// Whether `b` declared war on it since its last war and the war is open, or `b` did while it fought
+    /// another (grievances, a signed peace or not) and does not offer peace now; and `b` has more than
+    /// one city it knows of: retaliation leaves a rival its last one.
+    [[nodiscard]] bool retaliates(const AiPlayer& p, PlayerId b) const;
+    /// Industrialist at war: remembers every other player that declared war on it meanwhile, or whose
+    /// declared war was open already (Strategy::grievances).
+    void remember_attackers(AiPlayer& p);
+    /// Whether an industrialist tolerates `b` on `island`: an ally or a partner in trade that did not
+    /// declare war on it lately, while the island has room for another city (room_beside).
+    [[nodiscard]] bool welcomes(const AiPlayer& p, PlayerId b, std::uint16_t island) const;
+    /// Whether `b` ended a trade treaty with `p` lately (while its mood remembers it), other than by a
+    /// declaration of war: the peace settles that.
+    [[nodiscard]] bool ended_trade(const AiPlayer& p, PlayerId b) const;
+    /// How `p` feels about `b` (Diplomacy::mood); the industrialist's does not mind the cities of a
+    /// `b` it welcomes on every island they share.
+    [[nodiscard]] std::int32_t regard(const AiPlayer& p, PlayerId b, bool tribute = true) const;
     /// The taxes a minute of `people` of class k in `city`, at its tax rate (consumption.hpp, tax_income).
     [[nodiscard]] std::int64_t class_taxes(const City& city, std::size_t k, std::uint64_t people) const;
     bool prepare_colony_ship(AiPlayer& p, std::uint8_t crop, bool food);
@@ -970,6 +1237,12 @@ private:
     void continue_colony_load(AiPlayer& p);
     /// Open1602: whether the current city holds a colony ship's whole load.
     [[nodiscard]] bool colony_load_in_stock(AiPlayer& p, bool food);
+    /// Improved computers: whether the planned colony will have no people (becomes_colony on the
+    /// island it is valued on, colony_island).
+    [[nodiscard]] bool plans_bare_colony(AiPlayer& p);
+    /// Improved computers: whether the planned colony, one without people, still waits for its load
+    /// of bricks, at most kColonyBricksMs from the plan on.
+    [[nodiscard]] bool colony_awaits_bricks(AiPlayer& p);
     /// Open1602: the food a city can give away and still last kFoodAheadMinutes at its shortfall.
     [[nodiscard]] std::uint32_t spare_food(const City& c) const;
     /// Open1602: whether the colony ship already holds part of its load.
@@ -985,14 +1258,22 @@ private:
     // ---- ai_planner.cpp ----
     void task_develop(AiPlayer& p);
     void refresh_city(AiPlayer& p);
+    /// Whether the current city may take the refresh that is due (improved computers: each city once
+    /// a round), and notes that it did.
+    bool refresh_turn(AiPlayer& p);
     /// Logs the fires and plagues of the city when they change (only the log).
     void log_disasters(const AiPlayer& p, const City& c);
     /// Open1602 (p48): opens the doctor again while a house the plague can break out in lacks one.
     void doctor_gaps(AiPlayer& p, const City& c, CityPlan& r);
-    void buy_settings(AiPlayer& p, City& c, CityPlan& r);
+    /// Opens the Industrialist's fire station again while as many houses as its site must newly cover
+    /// lack one. The order's stage and the costs still decide whether it is built (need_public).
+    void fire_gaps(AiPlayer& p, const City& c, CityPlan& r);
+    std::uint32_t tool_stock(const AiPlayer& p, const City& c, const CityPlan& r) const;
+    void buy_settings(AiPlayer& p, City& c, CityPlan& r, const MaterialBudget& materials);
     struct Want {
         std::uint8_t ware;
         std::uint32_t limit;
+        bool urgent = false;  ///< offered at the full price
     };
     /// Asks for a woodcutter where a city has neither one nor the wood for a market or, razed, its
     /// Kontor; whether the city's order waits for it or for that Kontor.
@@ -1003,12 +1284,31 @@ private:
     void set_buying(AiPlayer& p, const City& c, std::span<const Want> wanted);
     /// Whether the computer builds a razed Kontor again at any stage, with goods it buys.
     [[nodiscard]] bool restores_kontor(const AiPlayer& p) const;
-    void sell_settings(AiPlayer& p, City& c, CityPlan& r);
+    void sell_settings(AiPlayer& p, City& c, const assets::BuildingType::BuildCost& materials);
+    /// What a Kontor that sells `w`, a good of its residents, keeps of it for them, no loads counted.
+    [[nodiscard]] std::uint32_t resident_floor(const AiPlayer& p, const City& c, std::uint8_t w) const;
+    /// resident_floor; where keeps_booked holds, plus what own ships have still to load there, or for a
+    /// good its people do not use now the higher of the floor and those loads plus supply_reserve.
+    [[nodiscard]] std::uint32_t resident_keep(AiPlayer& p, const City& c, std::uint8_t w);
     void production_switches(AiPlayer& p, City& c);
+    /// By World::productions: which producers of its cities, running or idle, `p` needs now, down each
+    /// chain (production_switches): for what its people use, building material, weapons in war, and
+    /// exports that sell steadily and pay for themselves. Not what the stores still cover. `upkeep`:
+    /// what starting the idle ones among them costs a minute beyond standing idle.
+    [[nodiscard]] std::vector<bool> wanted_producers(const AiPlayer& p, std::int64_t& upkeep) const;
     /// heading_for_debt with the gold and net income of `p`.
     [[nodiscard]] bool heading_for_debt(const AiPlayer& p) const;
     /// Heading for debt: tears down the city's producers of wares none of the computer's cities needs.
     void shed_producers(AiPlayer& p, City& c);
+    /// The Industrialist (docs/industrialist.md): in lasting losses, one switched-off
+    /// plantation or workshop a minute that its cities' needs of the good leave over, never a city's
+    /// last chain.
+    void shed_crops(AiPlayer& p, City& c);
+    /// Whether the cities lost gold, trade and army counted, in each half of the last half hour.
+    [[nodiscard]] bool losing_gold(const AiPlayer& p) const;
+    /// Whether the gold was below kLeanMoney within the last hour and came back, as far as the cities'
+    /// books show it (docs/industrialist.md).
+    [[nodiscard]] bool sold_out_of_debt(const AiPlayer& p) const;
     void shed_public(AiPlayer& p, City& c);
     /// With `sales` also the wares its cities sold in the last hour (sold_wares): kept standing in
     /// debt (shed_producers), not kept running (production_switches).
@@ -1018,12 +1318,49 @@ private:
     void tax_rates(AiPlayer& p, City& c);
     /// Whether `p` is in debt and losing money, so that tax_rates taxes up to just content.
     [[nodiscard]] bool tax_broke(const AiPlayer& p) const;
-    /// The rate tax_rates sets for class `k` of city `c` (an improved computer's), with `money` gold.
-    [[nodiscard]] std::uint8_t chosen_tax(const City& c, std::size_t k, bool broke, std::int64_t money) const;
+    /// The rate tax_rates sets for class `k` of city `c` (an improved computer's), with `money` gold;
+    /// with `given` (a ware the class wants) as if that ware were fully supplied.
+    [[nodiscard]] std::uint8_t chosen_tax(const City& c, std::size_t k, bool broke, std::int64_t money,
+                                          std::uint8_t given = 0) const;
     /// Open1602: an improved computer keeps its houses from rising while the city lacks food or a
     /// good its upper classes want, as a player would.
     void material_lock(AiPlayer& p, City& c);
     void set_material_lock(AiPlayer& p, City& c, bool on);
+    /// Whether the Industrialist's capital is a few houses short of the people that unlock the deep ore
+    /// mine its toolsmith needs or the big shipyard: they rise although goods are short.
+    [[nodiscard]] bool rises_for_milestone(const AiPlayer& p, const City& c) const;
+    /// An Industrialist city whose top class lacks an imported good (material_lock), or whose next
+    /// rise would run out of food or a good (rise_unsupplied).
+    [[nodiscard]] bool supply_hold(const AiPlayer& p, const City& c) const;
+    /// How many classes' goods the next rise of the city's houses needs: those living there, and the
+    /// one above while a full supply is all that keeps a house from it.
+    [[nodiscard]] std::size_t rising_classes(const City& c) const;
+    /// What the city uses of `w` (1/32 t a minute) once half of each class rose, the risen houses
+    /// filled up: unlike demand_ahead also the food and goods of the people who move in.
+    [[nodiscard]] std::uint32_t rise_use(const City& c, std::uint8_t w) const;
+    /// demand_ahead, for an Industrialist's city from the citizens on at least rise_use.
+    [[nodiscard]] std::uint32_t planned_use(const AiPlayer& p, const City& c, std::uint8_t w) const;
+    /// What ships and traders reliably bring of `w`, 1/32 t a minute (the lower of two averages).
+    [[nodiscard]] static std::uint64_t reliable_imports(const City& c, std::uint8_t w);
+    /// The stock of `w` the city's rise waits for while production, reliable imports and the stock do
+    /// not carry the next one; 0 when they do.
+    [[nodiscard]] std::uint32_t rise_gap(const City& c, std::uint8_t w) const;
+    /// The wares with a rise_gap that hold the rise: food, and goods a class is not content without.
+    [[nodiscard]] std::vector<std::uint8_t> rise_lacks(const City& c) const;
+    /// What ships and bids fill an Industrialist's paused city up to with `w` while it holds the rise
+    /// and the gold lasts (heading_for_debt), else 0: at most half the Kontor.
+    [[nodiscard]] std::uint32_t pause_stock(const AiPlayer& p, const City& c, std::uint8_t w) const;
+    /// Whether own production, reliable imports and the stock do not carry the city's next rise.
+    [[nodiscard]] bool rise_unsupplied(const AiPlayer& p, const City& c) const;
+    /// Whether an Industrialist's solvent city must make more food for its next rise.
+    [[nodiscard]] bool rise_food_behind(const AiPlayer& p, const City& c) const;
+    /// Bricks and tools, and what is worked into them, that an Industrialist whose gold runs out can
+    /// stop making; not those it sold in the last hour.
+    [[nodiscard]] WareSet spare_materials(const AiPlayer& p) const;
+    /// Whether an Industrialist without inhabitants anywhere makes this colony its new capital.
+    [[nodiscard]] bool resettles(AiPlayer& p, const City& c, const CityPlan& r);
+    /// Whether this is all an Industrialist that once had a town has left to live from.
+    [[nodiscard]] bool last_town(AiPlayer& p, const City& c, const CityPlan& r);
     [[nodiscard]] std::int64_t stage_gold(std::uint32_t gold) const;
     void subsidy(AiPlayer& p, std::int32_t m);
     void set_stage(AiPlayer& p, CityPlan& r, std::uint8_t s);
@@ -1038,6 +1375,10 @@ private:
     /// improved computer that earns, grown from kGrowLand tiles of land on.
     [[nodiscard]] std::uint32_t houses_wanted(const City& c, const CityPlan& r, std::uint32_t n,
                                               bool home = false) const;
+    /// Industrialist (docs/industrialist.md): the houses of a merchants' or later order
+    /// of `n` while the taxes fall short of the costs: up to a district more for a supplied growth
+    /// capital whose gold carries the loss, else `n`.
+    [[nodiscard]] std::uint32_t deficit_houses(AiPlayer& p, const City& c, const CityPlan& r, std::uint32_t n);
     /// `grow`: with the numbers `grown` by the city's land (houses: `houses_wanted`).
     bool first_need(AiPlayer& p, const City& c, const CityPlan& r, std::int32_t money, std::span<const StageNeed> needs,
                     bool grow = false);
@@ -1058,10 +1399,6 @@ private:
     /// Open1602: how many workshops of slot `k` the producers of their raw material in a city keep
     /// busy (no limit for a slot without such producers).
     [[nodiscard]] std::uint32_t processors_fed(const City& c, const CityPlan& r, const ComputerSlot& k) const;
-    /// Open1602: a food producer for a city that makes too little food (food_short), on its own
-    /// island before anything else of its order: true if one was planned.
-    /// `ahead`: also for a city not yet short, which is to grow.
-    bool more_food(AiPlayer& p, const City& c, const CityPlan& r, bool ahead = false);
     /// Open1602: whether a city's own food comes in with a quarter to spare.
     [[nodiscard]] bool food_ahead(const City& c) const;
     /// Open1602: food_ahead, and every class living in the city is content and has its goods.
@@ -1122,7 +1459,8 @@ private:
     /// Open1602: a colony of an improved rival builds food or sheep farms for its home city's
     /// shortfall (home_shortfall).
     [[nodiscard]] bool grow_for_home(AiPlayer& p, const City& c, const CityPlan& r);
-    static constexpr std::uint32_t kColonySaveFrom = 300;  ///< inhabitants of the home city
+    static constexpr std::uint64_t kColonyBricksMs = 30ULL * 60 * 1000;  ///< colony_awaits_bricks
+    static constexpr std::uint32_t kColonySaveFrom = 300;                ///< inhabitants of the home city
     static constexpr std::uint32_t kSpareKeepMinutes = 10;
     static constexpr std::uint32_t kHomeFirstMinutes = 10;  ///< supply_destination
     /// Open1602: what class `k` of the city would use more of `w` once half the class below rose
@@ -1172,6 +1510,8 @@ private:
     }
     /// The slot of the package's Need that makes `w`, if any.
     [[nodiscard]] std::optional<std::uint8_t> package_slot(std::uint8_t w) const;
+    /// Orders one more woodcutter for `who` (the log), one for every four houses; whether it did.
+    bool another_woodcutter(AiPlayer& p, const CityPlan& r, const char* who);
     bool need_houses(AiPlayer& p, std::uint32_t n);
     bool need_market(AiPlayer& p, std::uint32_t n);
     bool need_kontor(AiPlayer& p, std::uint32_t level);
@@ -1179,19 +1519,56 @@ private:
     bool colony_kontor(AiPlayer& p, const City& c);
     bool need_stone_roads(AiPlayer& p);
     bool need_shipyard(AiPlayer& p);
+    /// Whether pirates without peace with `p` did it harm lately (Relation::damage, which decays) or
+    /// have an armed ship off an own island (hostile_fleet).
+    [[nodiscard]] bool pirates_press(const AiPlayer& p) const;
+    /// Industrialist: the big yard in place of the city's small one ahead of its houses while
+    /// pirates_press; true once the search for its site started.
+    bool yard_against_pirates(AiPlayer& p, const City& c, const CityPlan& r);
     bool need_tower(AiPlayer& p, std::uint8_t type, std::uint32_t n);
     bool need_denkmal(AiPlayer& p);
     bool need_castle(AiPlayer& p, bool priority = false);
     bool need_iron_mine(AiPlayer& p, std::uint32_t n);
     bool need_gold_mine(AiPlayer& p);
-    /// Whether the current city can mine deposit `d` from its land; one it could claim first
-    /// leaves its free slope in `free_x`, `free_y` unless an earlier one did.
-    bool reachable_deposit(AiPlayer& p, const assets::IslandHeader::Deposit& d, std::int32_t& free_x,
-                           std::int32_t& free_y);
+    /// Whether deposit `d` gives ware `w` to a mine `p` may build (deep ore once unlocked).
+    [[nodiscard]] bool mineable(const AiPlayer& p, const assets::IslandHeader::Deposit& d, std::uint8_t w) const;
     bool claim_land(AiPlayer& p, std::uint8_t slot, std::int32_t x, std::int32_t y);
     /// Open1602 (PB.7c): whether at least the slot's min_houses of the city's houses lack its
     /// service while their class or the next one needs it.
     [[nodiscard]] bool service_gap(const City& c, const ComputerSlot& def) const;
+    std::uint32_t pioneer_houses(const City& c) const;
+    static std::int64_t stock_change(const City& c, std::uint8_t ware, std::uint32_t minutes);
+    bool tool_capacity_short(const City& c, const CityPlan& r, std::uint8_t link, std::uint32_t target) const;
+    const assets::BuildingType* additional_smith(AiPlayer& p, const City& c, const CityPlan& r);
+    bool saving_for_smith(AiPlayer& p, const City& c, const CityPlan& r);
+    /// Industrialist: another toolsmith for the iron its smiths leave over (iron_waits), in a city of any
+    /// size: what it builds itself needs no purchase, and what is left sells. Else nullptr.
+    const assets::BuildingType* smith_for_iron(const AiPlayer& p, const City& c, const CityPlan& r) const;
+    /// Industrialist: the growth capital keeps its materials for its first ore mine while the mine
+    /// waits for supplies and neither iron nor ore waits (tool_link); so does ore_supplier's city.
+    /// Only while the mine comes within_reach.
+    [[nodiscard]] bool saving_for_mine(const AiPlayer& p, const City& c, const CityPlan& r);
+    /// Whether the city pays `cost` within kToolWaitMinutes at the rate gold and materials come in.
+    [[nodiscard]] bool within_reach(const AiPlayer& p, const City& c, const CityPlan& r,
+                                    const assets::BuildingType::BuildCost& cost) const;
+    /// Industrialist: the growth capital's ore mine, smelter and toolsmith before the rest of its
+    /// stage's list; true while the visit is theirs. Food comes first, houses and chapel go on. A city
+    /// without a stonemason gets its quarry and stonemason first when the chain lacks bricks and
+    /// rock lies in its land.
+    bool tools_first(AiPlayer& p, const City& c, const CityPlan& r, ComputerList order);
+    bool residents_ready(const City& c) const;
+    bool district_services(AiPlayer& p, const City& c, const CityPlan& r);
+    bool develop_district(AiPlayer& p, const City& c, const CityPlan& r);
+    [[nodiscard]] const City* growth_capital(const AiPlayer& p) const;
+    /// Whether a mountain slope beside rock, where a quarry goes, lies in the city's land.
+    [[nodiscard]] bool owns_rock_slope(const City& c) const;
+    [[nodiscard]] bool has_ore_vein(const AiPlayer& p, const City& c) const;
+    [[nodiscard]] const City* capital_needing_ore(const AiPlayer& p) const;
+    [[nodiscard]] bool has_iron_mine(const AiPlayer& p) const;
+    /// The capital's toolsmith stands and no own city mines ore any longer.
+    [[nodiscard]] bool smith_without_mine(const AiPlayer& p, const City& capital) const;
+    [[nodiscard]] bool needs_ore_colony(const AiPlayer& p) const;
+    bool settling_district(const AiPlayer& p, const CityPlan& r) const;
     bool need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool cov);
     bool processing(AiPlayer& p);
     /// Improved computers: a tailor where the cloth store is full and the people (or the next rise) wear clothes.
@@ -1209,6 +1586,17 @@ private:
         bool eligible;
     };
     [[nodiscard]] std::vector<LuxuryCrop> luxury_crops(const AiPlayer& p) const;
+    /// What the plantations for `good` in all own cities can make of it, 1/32 t a minute; `worked`:
+    /// no more than each city's workshops work up. One switched off or without room counts in full,
+    /// one that works with what it makes. `without` is left out.
+    [[nodiscard]] std::uint64_t crop_capacity(const AiPlayer& p, std::uint8_t good, bool worked,
+                                              const Production* without = nullptr) const;
+    /// What all own cities need of `good`, 1/32 t a minute: planned_use, the workshops that work it
+    /// up and what they sell again and again for more than it costs to make.
+    [[nodiscard]] std::uint64_t crop_need(const AiPlayer& p, std::uint8_t good) const;
+    /// Whether another plantation (or, `worked`, workshop) for `good` would make it for nobody: no
+    /// need of it, an hour's in the own stores, or capacity for it.
+    [[nodiscard]] bool crop_covered(const AiPlayer& p, std::uint8_t good, bool worked) const;
     [[nodiscard]] static std::optional<std::int64_t> luxury_budget(const AiPlayer& p, std::int64_t net,
                                                                    std::int64_t money) noexcept;
     bool roads_if_mason(AiPlayer& p);
@@ -1273,8 +1661,33 @@ private:
     /// its roads to a tile beside the building, up to kJoinPath tiles, goes to `road`. False when
     /// no such way exists; true with `road` empty when a road touches the building already. With
     /// `piers`, the way may also run along the beach as pier, as a player lays it to a fisher's hut.
+    /// With `town`, only town_roads() count: a road apart from them is ground the way may lead over,
+    /// and it is no longer than kOpeningRoad tiles.
     bool join_path(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t w, std::int32_t h,
-                   std::vector<BuildItem>& road, bool piers = false);
+                   std::vector<BuildItem>& road, bool piers = false, bool town = false);
+    /// The current city's road tiles, row by row over the island's map: 1 where one gets there from a
+    /// market or the Kontor along roads, side by side. All of them while none reaches either.
+    const std::vector<std::uint8_t>& town_roads(const AiPlayer& p);
+    /// Lays the missing road to every house and public building of the Industrialist's town that a short
+    /// way still reaches: the fire crew walks on roads alone, and into a building over its sides. Then the
+    /// roads by which the crew and the doctor get to the houses in their circle (response_road).
+    void join_town(AiPlayer& p);
+    /// The fire stations or doctors of an Industrialist's town, by their circle and ground, and the houses in
+    /// a circle that no figure of theirs gets to without leaving it.
+    struct Responses {
+        std::uint64_t revision = 0;
+        std::vector<std::pair<Catchment, ServiceArea>> stations;
+        std::vector<TilePos> cut_off;
+    };
+    /// Of the city of `p`, taken again when a tile of its island changed; empty for any other service or computer.
+    const Responses& responses(const AiPlayer& p, assets::ServiceBits bit);
+    /// Searches the ways of the figure of a fire station or doctor on `station`, standing or planned, to
+    /// every house of the city; response_reaches() then tells for the house at x, y.
+    void find_responses(const AiPlayer& p, const Catchment& area, const ServiceArea& station, assets::ServiceBits bit);
+    [[nodiscard]] bool response_reaches(std::int32_t x, std::int32_t y) const;
+    /// The fewest road tiles, at most kOpeningRoad, that bring a station's figure to one more house in its
+    /// circle. They lie in the circle, off the plots; none where the houses are reached or shut off.
+    std::vector<BuildItem> response_road(AiPlayer& p, assets::ServiceBits bit);
     /// Open1602: lays join_path's road for a building of the city; whether a road touches it then.
     bool join_roads(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t w, std::int32_t h);
     /// Open1602: join_roads for the shipyard just built at x, y (not with the original's computers).
@@ -1309,7 +1722,7 @@ private:
     /// Open1602: an improved computer claims open land for a farm's slot with a market (field_land).
     /// Open1602: a market at the edge of the city's land towards (x, y), with a road to it.
     /// With `foot` (the ways from there) the way counts instead of the straight line.
-    bool claim_by_path(AiPlayer& p, std::int32_t x, std::int32_t y, const FootMap* foot = nullptr);
+    bool claim_by_path(AiPlayer& p, std::int32_t x, std::int32_t y, const FootMap* foot = nullptr, bool local = false);
     /// Open1602: takes the city past a mountain range no road leads round. A market needs one full
     /// edge on the city's land and no road, so one goes up on the far side where a market's circle
     /// already took land there, with the first roads of a new part of the town; without such land,
@@ -1317,10 +1730,14 @@ private:
     /// is worth it (kGrowLand; with `field`, land that field bears on). While the city cannot pay for
     /// the next market, CityPlan::crossing is set.
     bool cross_range(AiPlayer& p, std::uint8_t field = 0);
+    void expand_frontier(AiPlayer& p, const Search& built, const assets::BuildingType& b, std::uint8_t field);
     /// Open1602: a walk over the city's open ground from its roads (walk_ground), for claim_by_path
     /// and farm_by_path.
     struct GroundWalk {
+        TilePos origin{};
         std::int32_t width = 0;
+        std::int32_t limit = 0;          ///< stop expanding after this many steps (0: no limit)
+        bool own_only = false;           ///< through_free: the city's own ground only after all
         std::vector<std::int32_t> prev;  ///< the tile before on the way, by y * width + x; -1 a road, -2 not reached
         std::vector<std::int32_t> dist;  ///< tiles from the nearest road
         /// Whether the way to `end` crosses the rectangle (x0, y0, w, h).
@@ -1329,8 +1746,11 @@ private:
         /// The road along the way to `end`, from the city's road on.
         [[nodiscard]] std::vector<BuildItem> road_to(std::int32_t end) const;
     };
+    /// With `through_free` also over land of nobody (a step there costs two) and past kClaimPath,
+    /// up to GroundWalk::limit (develop_mine).
     bool walk_ground(AiPlayer& p, GroundWalk& walk,
-                     const std::function<void(std::int32_t i, std::int32_t x, std::int32_t y)>& visit);
+                     const std::function<void(std::int32_t i, std::int32_t x, std::int32_t y)>& visit,
+                     bool through_free = false, std::optional<TilePos> target = std::nullopt);
     bool farm_by_path(AiPlayer& p, const assets::BuildingType& b, bool grain);
     bool claim_fields(AiPlayer& p, std::uint8_t slot, std::uint8_t field);
     /// Open1602: tiles of the city or of nobody within `r` of (x, y) that fields could take.
@@ -1434,8 +1854,8 @@ private:
     [[nodiscard]] const assets::FigureType* ship_type(const Ship& s) const;
     /// Health of a ship, 128 = undamaged.
     [[nodiscard]] std::uint32_t health128(const Ship& s) const;
-    /// Open1602 (3b): the hull (1/32) a ship can lose before healthy() no longer takes it.
-    [[nodiscard]] std::uint32_t hull_to_spare(const Ship& s) const;
+    /// Open1602 (3b): the hull (1/32) a ship can lose before it leaves a fight (fights_on).
+    [[nodiscard]] std::uint32_t hull_to_spare(const AiPlayer& p, const Ship& s) const;
     /// Whether the ship is healthy enough for a job (kHealthy, as the logistics picks ships).
     [[nodiscard]] bool healthy(const Ship& s) const;
     [[nodiscard]] bool ship_at_city(const Ship& s, const City& c) const;
@@ -1460,17 +1880,44 @@ private:
     Ship* pick_patrol_ship(AiPlayer& p, bool healthy);
     std::uint32_t patrols(AiPlayer& p, std::uint16_t island);
     void patrol_route(AiPlayer& p, Ship& s, std::uint16_t island);
-    bool home_supply_route(AiPlayer& p, Ship& s, City& home);
+    /// For an immediate pickup, report and require unbooked stock. Fleet and ascent forecasts
+    /// still count an own supplier whose current surplus is already on order. A pickup of tools a
+    /// city is out of (tools_critical), and the Industrialist's of what a city's people run out of
+    /// (cargo_critical), falls back to runs of `min_run` = kEmergencyRun.
+    std::optional<std::size_t> supply_source(AiPlayer& p, const City& to, std::uint8_t ware,
+                                             std::uint32_t* pickup = nullptr, const Ship* ship = nullptr,
+                                             const City* previous = nullptr, std::uint32_t min_run = kMinSupplyRun,
+                                             std::int64_t committed = 0);
+    /// Improved computers: whether `c` is a colony without people, without a farm yet and without the
+    /// bricks for one (kStarterRun). A supply ship brings it some, from own cities only.
+    [[nodiscard]] bool awaits_first_farm(const AiPlayer& p, const City& c) const;
+    /// What own ships under way bring a city of a ware: `total` with what they still load.
+    struct Inbound {
+        std::uint32_t aboard = 0;
+        std::uint32_t total = 0;
+    };
+    [[nodiscard]] Inbound inbound(const AiPlayer& p, const City& to, std::uint8_t ware);
+    /// The Industrialist: whether own ships bring `c` a good its people use `use` of a minute before
+    /// it runs out, and own cities can fill its store up to `wanted`, so that it needs no bid. Not for good: a stock
+    /// below what the runs fill up to for a quarter of an hour counts as not served.
+    [[nodiscard]] bool own_freight_covers(AiPlayer& p, const City& c, std::uint8_t ware, std::uint32_t use,
+                                          std::uint32_t wanted);
+    /// The Industrialist's colony without people and without a toolsmith: the tools it would bid for
+    /// (buy_settings), less what own ships bring. Ships fetch them from own cities only.
+    [[nodiscard]] std::uint32_t colony_tools_short(const AiPlayer& p, const City& c);
+    /// The tools `from` keeps from sale for such colonies a ship can reach.
+    [[nodiscard]] std::uint32_t tools_for_colonies(const AiPlayer& p, const City& from);
+    /// How much a city that wants `target` of a ware buys: a quarter more.
+    [[nodiscard]] static std::uint32_t buy_limit(std::uint32_t target) noexcept;
+    /// Improved computers: whether `c` holds less of tools `ware` than a full supply run brings.
+    [[nodiscard]] bool tools_critical(const City& c, std::uint8_t ware) const;
     /// Improved computers: how soon a city runs out of a ware a supply ship brings, the lower the
     /// sooner (stock_lasts); building materials under half the kept stock count as out.
     /// kNoUrgency for a ware it makes enough of or does not use.
     [[nodiscard]] std::uint64_t supply_urgency(const City& c, std::uint8_t ware, std::uint32_t target) const;
-    /// Improved computers: the urgency of the most urgent ware `c` lacks that no supply ship brings
-    /// it yet and that it can get (kNoUrgency for none); of `only` alone when given.
-    [[nodiscard]] std::uint64_t supply_need(AiPlayer& p, const City& c, std::uint8_t only = 0);
-    /// Improved computers: the own city the next supply run goes to: the one that runs out of a
-    /// ware soonest, the home city when none does.
-    City* supply_destination(AiPlayer& p, City& home);
+    /// supply_urgency, for the runs: also what holds an Industrialist city's rise (pause_stock).
+    [[nodiscard]] std::uint64_t run_urgency(const AiPlayer& p, const City& c, std::uint8_t w,
+                                            std::uint32_t target) const;
     /// Improved computers: whether one of the computer's cities runs out of food within
     /// kHomeFirstMinutes and a ship could bring it some (supply_need).
     [[nodiscard]] bool food_runs_out(AiPlayer& p);
@@ -1507,6 +1954,33 @@ private:
     /// What the home city gains a minute once it has `good`: the taxes of the inhabitants it lets
     /// rise, less the other goods they then buy.
     [[nodiscard]] std::int64_t gate_value(const AiPlayer& p, std::uint8_t good) const;
+    /// Industrialist: what the home city's people pay more a minute once `good`, which they want, is
+    /// fully supplied: content with more goods they bear a higher rate (chosen_tax). 0 for the others.
+    [[nodiscard]] std::int64_t tax_gain(const AiPlayer& p, std::uint8_t good) const;
+    /// Whether a producer or colony of that upkeep pays for itself by tax_gain and leaves the balance
+    /// `net` above zero.
+    [[nodiscard]] static bool gain_carries(std::int64_t gain, std::int64_t upkeep, std::int64_t net) noexcept;
+    /// What the first fields for `crop`, and the workshop for their harvest, still cost with `fields`
+    /// and `shops` of them standing: one field, or the two a workshop takes.
+    [[nodiscard]] std::optional<Commitment> first_chain(const AiPlayer& p, std::uint8_t crop, std::uint32_t fields,
+                                                        std::uint32_t shops) const;
+    /// Industrialist: its second city, small, for a crop its home island does not grow and whose good
+    /// pays for it by tax_gain: the Kontor and first_chain. Nothing without a known island for it.
+    [[nodiscard]] std::optional<Commitment> gain_colony(const AiPlayer& p, std::uint8_t crop) const;
+    /// The wood, tools and bricks an improved computer's ship founds a colony for `crop` with.
+    [[nodiscard]] BuildBill colony_goods(const AiPlayer& p, std::uint8_t crop) const;
+    /// Industrialist: with one city and less gold than a usual colony takes, only gain_colony founds one:
+    /// for its crop alone, and on an island of any size.
+    [[nodiscard]] bool early_colony(const AiPlayer& p) const;
+    /// Industrialist: its second city `r`, without people, grows a crop for tax_gain with gain_crop's few
+    /// buildings alone and waits with the rest of its order until there is the gold a usual colony takes.
+    [[nodiscard]] bool colony_stays_small(const AiPlayer& p, const CityPlan& r) const;
+    /// Industrialist: asks for gain_colony's alcohol at every look of the home city, ahead of its order.
+    /// True while that is under way or the city saves the materials for it.
+    bool alcohol_first(AiPlayer& p);
+    /// Industrialist: the first fields and workshop, in the current city, for a good none of its
+    /// cities makes and that pays for itself by tax_gain, ahead of the stage's order.
+    bool gain_crop(AiPlayer& p);
     /// A colony for `crop` as a plan of the budget (0: for room or ore, it opens no class).
     [[nodiscard]] Commitment colony_commitment(const AiPlayer& p, std::uint8_t crop) const;
     /// Improved computers: what one of their cities beyond the home city costs a minute beyond its
@@ -1522,22 +1996,67 @@ private:
     /// window "Warenbilanz" shows it.
     [[nodiscard]] WareView ware_view(const AiPlayer& p, std::uint8_t ware, std::uint32_t minutes,
                                      std::optional<std::uint16_t> island = std::nullopt) const;
-    [[nodiscard]] std::uint32_t own_spare(const City& c, std::uint8_t w, std::uint32_t reserve, bool home) const;
+    /// Below kMinSupplyRun a donor gives only tools it is not drawing down, beyond 20 t.
+    [[nodiscard]] std::uint32_t own_spare(const City& c, std::uint8_t w, std::uint32_t reserve, bool home,
+                                          std::uint32_t min_run = kMinSupplyRun) const;
+    /// own_spare, for an improved computer's wood, tools and bricks less what the city needs itself.
+    [[nodiscard]] std::uint32_t city_spare(AiPlayer& p, const City& c, std::uint8_t w, std::uint32_t reserve,
+                                           std::uint32_t min_run);
+    /// The Industrialist's: what an own city gives another that is critically short of consumer ware
+    /// `w` (cargo_critical): all beyond twice kSpareKeepMinutes of its own people's use, from
+    /// kEmergencyRun on; a home city that makes too little for itself gives nothing. `added`: with
+    /// that much more in its store.
+    [[nodiscard]] std::uint32_t relief_spare(const City& c, std::uint8_t w, bool home, std::uint32_t added = 0) const;
+    /// The Industrialist's strongest free ship, or guard with no danger by it, that outguns the
+    /// dangers by it and off `to` and is stronger than `than`; null for none.
+    [[nodiscard]] Ship* relief_ship(AiPlayer& p, const Ship& than, const City& to);
+    /// The Industrialist's: a supply run to `to` by `s`, or for a critical ware by a relief_ship.
+    bool relief_route(AiPlayer& p, Ship& s, City& to);
+    /// The Industrialist's: a supply ship that turned for a safe port (ships_midroute) hands what its
+    /// destination is critically short of to a relief_ship there.
+    void relay_cargo(AiPlayer& p);
+    /// relay_cargo's transfer: the `onward` cargo of `s` into `port`'s store as far as the run of
+    /// `relief` to `to` needs it there beside other runs' loads and the port's own reserve
+    /// (relief_spare); the rest, and all other cargo, stays aboard.
+    void hand_over(AiPlayer& p, Ship& s, City& port, Ship& relief, City& to,
+                   const std::function<bool(const CargoSlot&)>& onward);
+    /// Only the log: the changes of cargo_wait for each city with people.
+    void cargo_wait_logged(const AiPlayer& p);
+    /// Improved computers: the building materials ship `s` takes from `from` to `colony` on its way
+    /// to fetch goods there, as entries to load; none for a colony with people, which gets its own runs.
+    [[nodiscard]] std::vector<RouteEntry> colony_freight(AiPlayer& p, const Ship& s, const City& from,
+                                                         const City& colony);
     /// Whether `c` is the computer's home city.
     [[nodiscard]] bool is_home(const AiPlayer& p, const City& c) const {
         return p.home_valid && c.owner == p.player && c.island == p.home_island && c.index == p.home_city;
     }
     /// Improved computers: what is left to buy of `w` at a partner's city `c` (0 for nothing).
-    [[nodiscard]] std::uint32_t partner_spare(AiPlayer& p, const City& c, std::uint8_t w);
+    [[nodiscard]] std::uint32_t partner_spare(AiPlayer& p, const City& c, std::uint8_t w,
+                                              std::uint32_t min_run = kMinSupplyRun);
+    /// `spare` less what ships have still to load of it. `offered`: it is part of the Kontor's offer,
+    /// which may leave out the owner's own bookings already (keeps_booked).
+    [[nodiscard]] std::uint32_t unbooked(AiPlayer& p, const City& c, std::uint8_t w, std::uint64_t spare,
+                                         std::uint32_t min_run = kMinSupplyRun, bool offered = false);
+    /// What the ships whose routes `p` sees have still to load of `w` at `c`; `offered` as for unbooked.
+    [[nodiscard]] std::uint64_t booked(AiPlayer& p, const City& c, std::uint8_t w, bool offered = false);
+    /// Whether `c` is an Industrialist's town with people and `w` a good of residents, theirs or a
+    /// higher class's: its Kontor does not offer what own ships have booked there.
+    [[nodiscard]] bool keeps_booked(const AiPlayer& owner, const City& c, std::uint8_t w) const;
     /// Improved computers: what one supply run brings of a ware, by the computer's ships.
     [[nodiscard]] std::uint32_t supply_load(AiPlayer& p);
     /// Improved computers: how many supply runs bring ware `w` to `to` at a time from city `src`,
     /// `seconds` away, so that the city does not run short while they sail.
     [[nodiscard]] std::uint32_t supply_ships_for(AiPlayer& p, const City& to, std::uint8_t w, std::size_t src,
                                                  std::uint32_t seconds);
+    /// What a donor keeps of `w` whatever its people use: kMaterialReserve, 5 t of other goods.
+    [[nodiscard]] std::uint32_t supply_reserve(std::uint8_t w) const;
     static constexpr std::uint32_t kMaxRunsPerWare = 4;
     static constexpr std::uint32_t kMaxSupplyShips = 8;
-    static constexpr std::uint32_t kMinSupplyRun = 10 * kTon;  ///< the least a supply run loads
+    static constexpr std::uint32_t kMaterialReserve = 28 * kTon;  ///< wood, tools and bricks a donor keeps
+    static constexpr std::uint32_t kMinSupplyRun = 10 * kTon;     ///< the least a supply run loads
+    static constexpr std::uint32_t kEmergencyRun = 3 * kTon;      ///< the least a run for tools_critical loads
+    static constexpr std::uint32_t kGainDelay = 5;  ///< minutes from the founding to the first crop (gain_colony)
+    static constexpr std::uint32_t kStarterRun = 8 * kTon;  ///< a plantation's bricks (awaits_first_farm)
     static constexpr std::uint64_t kNoUrgency = std::numeric_limits<std::uint64_t>::max();
     /// The wares a supply run brings to `home`, and how much of each it keeps (`target`).
     [[nodiscard]] std::vector<std::uint8_t> supply_wares(const AiPlayer& p, const City& home,
@@ -1581,9 +2100,11 @@ private:
     /// The middle of an island, in world tiles.
     [[nodiscard]] static std::pair<std::int32_t, std::int32_t> island_point(const WorldIsland& isl) noexcept;
     /// Improved computers: the seconds a ship of the computer takes from (x0, y0) to (x1, y1), an
-    /// estimate from the distance and the speed of its first ship.
+    /// estimate from the distance and the assigned ship's speed (first ship for forecasts).
     [[nodiscard]] std::uint32_t sail_seconds(const AiPlayer& p, std::pair<std::int32_t, std::int32_t> from,
-                                             std::pair<std::int32_t, std::int32_t> to);
+                                             std::pair<std::int32_t, std::int32_t> to, const Ship* ship = nullptr);
+    /// Food already aboard for this port that should arrive before its stores run out.
+    [[nodiscard]] std::uint64_t food_inbound(const AiPlayer& p, const City& to);
     /// Improved computers: the stock a city keeps of a ware that a ship brings `seconds` away: the
     /// further, the more, so that it lasts until the ship is back.
     [[nodiscard]] static std::uint32_t supply_buffer(std::uint32_t target, std::uint32_t seconds);
@@ -1648,6 +2169,8 @@ private:
     [[nodiscard]] std::uint32_t soldiers_aboard(const Ship& s) const;
     /// Improved computers: a ship without a mission and with soldiers aboard takes them home.
     void troops_home(AiPlayer& p, ShipNote& n);
+    /// The holds without cargo, for goods.
+    [[nodiscard]] std::uint32_t free_holds(const Ship& s) const;
     /// The units that still fit aboard (sim::free_berths).
     [[nodiscard]] std::uint32_t free_berths(const Ship& s) const;
     /// sim::fit_aboard.
@@ -1664,6 +2187,10 @@ private:
     bool guard_post(AiPlayer& p, City& c, CityPlan& r, std::int32_t& x, std::int32_t& y, bool& at_yard);
     void guard(AiPlayer& p, City& c, std::int32_t x, std::int32_t y, std::uint32_t n, bool castle_island);
     bool market_tower(AiPlayer& p, City& c, std::int32_t mx, std::int32_t my);
+    /// Open1602: towers against enemy soldiers inside its cities, as a player builds them on the spot.
+    void raid_towers(AiPlayer& p);
+    /// Takes `want` (1/32 t) of cannons for `c` from the ships that lie at its Kontor; each keeps `leave`.
+    void unload_cannons(AiPlayer& p, City& c, std::uint32_t want, std::uint8_t leave);
     void recruit(AiPlayer& p);
     void buy_pirate_peace(AiPlayer& p);
     void ship_send(AiPlayer& p, Ship& s, const Target& t, std::uint8_t mission, std::uint32_t param);
@@ -1752,10 +2279,17 @@ private:
     /// Open1602 (3b): whether ship `s` can shell that building (shelling_water).
     [[nodiscard]] bool shells_from_water(const Ship& s, std::uint16_t island, std::uint32_t x, std::uint32_t y) const;
     /// Open1602: the healthy armed ships without a mission or troops, the strongest first.
-    std::vector<Ship*> free_warships(AiPlayer& p);
+    /// With `shelling` also the Industrialist's that shell a Kontor (raid_outpost), for the defence.
+    std::vector<Ship*> free_warships(AiPlayer& p, bool shelling = false);
+    /// The Industrialist's warships that shell towers or a wall for a landing, for the defence of an
+    /// own island the free ones are too weak for.
+    std::vector<Ship*> shelling_ships(AiPlayer& p);
     /// Open1602: the first of free_warships() (breach).
     Ship* free_warship(AiPlayer& p);
-    Ship* best_armed_ship(AiPlayer& p, const Target& ref, std::uint32_t max_same);
+    /// The strongest free armed ship that takes a party; with `near_city` (step 6: troops for a
+    /// colony) the one nearest that city's Kontor among those well armed enough.
+    Ship* best_armed_ship(AiPlayer& p, const Target& ref, std::uint32_t max_same, const City* near_city = nullptr,
+                          std::uint32_t at_least = 0);
     /// `convoy`: how many ships take the party (more than 1 where towers no fleet wrecks are stormed
     /// or soldiers guard the island).
     /// Open1602 (feedback 17, K2): the attacks `p` started on city `t` within kAttackTriesMs that
@@ -1828,6 +2362,14 @@ private:
     /// more) while `c` is of its target.
     void arm_for_storm(AiPlayer& a, const City& c, std::size_t lacking);
     void peacetime_orders(AiPlayer& a, std::uint16_t island);
+    /// Industrialist: whether a ship brings more soldiers to its party on `island`.
+    [[nodiscard]] bool reinforced(const AiPlayer& a, std::uint16_t island, const std::vector<PlayerId>& enemies);
+    /// Industrialist: whether its `party` ashore, half of it cannoneers or more, stands for an enemy
+    /// soldier walking towards its range.
+    [[nodiscard]] bool awaits_defenders(std::uint16_t island, const std::vector<std::uint32_t>& party,
+                                        const std::vector<PlayerId>& enemies) const;
+    /// Industrialist: at peace with every settler, whether its army is larger than it would raise again.
+    [[nodiscard]] bool army_excess(const AiPlayer& p) const;
     bool attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<PlayerId>& enemies);
     /// Open1602: the island tiles the soldiers can walk to from where they stand (closed gates of
     /// others count as walls), one flag per tile of the island map.
@@ -1890,6 +2432,8 @@ private:
     // Strategy (ai_strategy.cpp), improved computers only.
     /// Draws the character once, then looks at every rival: the stances and the goal.
     void plan_strategy(AiPlayer& p);
+    /// Draws the character of a computer without one.
+    void deal_character(AiPlayer& p);
     /// The war plan: starts a war on a rival it presses, looks every ten minutes whether it gets
     /// anywhere and makes peace when it does not.
     void war_plan(AiPlayer& p, bool broke);
@@ -1933,7 +2477,9 @@ private:
     [[nodiscard]] std::uint32_t threat_of(PlayerId viewer, PlayerId owner) const;
     [[nodiscard]] std::uint8_t stance_of(const AiPlayer& p, PlayerId other) const;
     /// The gold in hand an improved computer founds a colony with: less while it is after land.
+    /// For the colony planned (plan_crop), or for one for `crop`.
     [[nodiscard]] std::int32_t colony_money(const AiPlayer& p) const;
+    [[nodiscard]] std::int32_t colony_money(const AiPlayer& p, std::uint8_t crop) const;
     /// The share in percent of the army target the character and the goal ask for.
     [[nodiscard]] std::uint32_t army_percent(const AiPlayer& p) const;
     void pirate_step(AiPlayer& p);
@@ -1984,8 +2530,13 @@ private:
     /// Open1602: plans the search for a site to move the farm noted by move_farm_later to; true if
     /// it was planned.
     bool relocate_farm(AiPlayer& p, const City& c, CityPlan& r);
-    /// Some human still in the game has no peace treaty with the computer.
-    [[nodiscard]] bool at_war_with_a_human(const AiPlayer& p) const;
+    /// Some human still in the game (or, for `role` Computer, another computer that settles) has no
+    /// peace treaty with the computer.
+    [[nodiscard]] bool at_war_with(const AiPlayer& p, PlayerRole role) const;
+    /// Whether the sweep builds walls: at `war` with a human, or at peace from the citizens' level on.
+    /// Open1602: an improved computer at peace only while its budget, on its taxes without its sales,
+    /// carries them, or while another computer's war, an attack or enemy soldiers threaten it.
+    [[nodiscard]] bool builds_walls(AiPlayer& p, bool war);
     /// The wall or gate the sweep puts on tile (x, y) of the current city, if any. At war: walls
     /// on the border away from other cities and on the coast. At peace: walls on the border
     /// towards other cities and on the coast, gates where a wall crosses a road. A road under a
@@ -2026,10 +2577,10 @@ private:
     std::uint16_t slot_fail(AiPlayer& p, std::uint8_t slot);
     [[nodiscard]] std::int32_t slot_present(const AiPlayer& p, std::uint8_t slot) const;
     std::size_t demolish_tile(AiPlayer& p, std::int32_t x, std::int32_t y);  ///< buildings removed
-    /// Open1602: with no site for a doctor (task_public), pull down the city's house in whose place
-    /// it reaches the most houses without one, the doctor walking to them, and build it there;
-    /// true if it did.
-    bool doctor_swap(AiPlayer& p, const PublicTask& def);
+    std::optional<BuildItem> chapel_site(AiPlayer& p, const assets::BuildingType& chapel, std::int32_t hx,
+                                         std::int32_t hy);
+    /// Last resort for a doctor or chapel: replace one house if the service reaches enough others.
+    bool service_swap(AiPlayer& p, const PublicTask& def);
 
     Simulation& m_sim;
     World& m_world;
@@ -2060,6 +2611,24 @@ private:
     };
     [[nodiscard]] const Census* census() const;
     mutable Census m_census;
+    /// upgrade_materials' eligible ascents by class, counted once per city within an Improved tick
+    /// and dropped with the census.
+    struct UpgradeReady {
+        std::uint16_t island = 0;
+        std::uint8_t city = 0;
+        std::array<std::uint32_t, assets::kMaxResidentClasses> ready{};
+    };
+    mutable std::vector<UpgradeReady> m_upgrade_ready;
+    struct Supply {
+        std::uint16_t island;
+        std::uint8_t city;
+        std::uint8_t ware;
+        std::uint32_t rate;
+    };
+    /// Cleared at tick entry and before every forwarded command, even if rejected. Production
+    /// statistics advance outside the AI step. Only commands can change a producer or its
+    /// city during an Improved tick. Classic and out-of-tick queries always rescan.
+    mutable std::vector<Supply> m_supply;
     /// overview() by player: built from the cities' closed minutes only, for the minutes closed
     /// before `minute` and the cities in `cities`, so a saved game rebuilds the same one.
     struct OverviewCache {
@@ -2170,8 +2739,30 @@ private:
         std::uint32_t passes = 0;
     };
     std::vector<CartLogged> m_cart_logged;
+    /// cargo_wait of the Industrialist's cities as last logged (only the log).
+    struct CargoLogged {
+        PlayerId player = 0;
+        std::uint16_t island = 0;
+        std::uint8_t city = 0;
+        std::uint8_t ware = 0;
+        CargoWait wait = CargoWait::None;
+    };
+    std::vector<CargoLogged> m_cargo_logged;
     /// Player and city whose sealed beaches were logged (only the log).
     mutable std::vector<std::pair<PlayerId, std::uint32_t>> m_sealed_logged;
+    /// fleet_defense's threats as last logged, per player and island (only the log): a line when the
+    /// ships sent or the choice to meet change, and one with the passes when the threat is gone.
+    struct FleetLogged {
+        PlayerId player = 0;
+        std::uint16_t island = 0;
+        std::size_t ships = 0;
+        bool meet = false;
+        PlayerId nearest = 0;  ///< the owner of the hostile ship nearest the island
+        std::uint32_t passes = 0;
+        std::uint32_t idle = 0;  ///< passes with no ship to send
+    };
+    std::vector<FleetLogged> m_fleet_logged;
+    std::uint32_t m_fleet_lines = 0;
     /// The answers of open_sea_joined and wide_sea_joined for an island, at SeaMap::revision().
     struct OpenSea {
         std::uint64_t revision = 0;
@@ -2296,6 +2887,110 @@ private:
     /// free and town land; kept while the island's tiles stay the same, and found again from them
     /// alone after a game is loaded.
     const TownZone& town_zone(AiPlayer& p);
+    void choose_district(const AiPlayer& p, TownZone& z) const;
+    /// Open1602: whether the current town grows by the Industrialist's plan (shuts_in, roads seven
+    /// tiles apart, extend_district): from its first full district on. A young town stays close about
+    /// its market; only the plots of its public buildings are kept from the first market on.
+    [[nodiscard]] bool plans_districts(const AiPlayer& p) const;
+    /// Open1602 (docs/industrialist.md): the ground the Industrialist's capital keeps on the
+    /// plots of its town plan (CityPlan::plots), which its first market brings (plan_district): the
+    /// places of the services still to come, the room beside the first church for a cathedral, and the
+    /// lines of the roads around each plot. A place another building stands on, or whose service the
+    /// plot has already, is free for houses. Only a preference of the searches: where the land allows
+    /// no plot there is none, and a house takes reserved ground once no other is left. Kept while the
+    /// island's tiles and the plots stay the same, and found again from them after a game is loaded.
+    const std::vector<ServiceArea>& service_areas(AiPlayer& p);
+    /// The land about a tile that plots are fitted to.
+    struct PlotGround;
+    [[nodiscard]] PlotGround plot_ground(const AiPlayer& p, TilePos middle) const;
+    /// The first plots of a town about `market`: a centre of 8 x 6 tiles for church, bath house and
+    /// theatre, and across each of its four road crossings a block of 5 x 6 with a place for every
+    /// small service, each either way round, as far as they fit. None on cramped land.
+    void plan_district(const AiPlayer& p, CityPlan& r, TilePos market) const;
+    /// Another plot for the public building searched for, where one whose place reaches enough houses
+    /// without it finds room: a block, or a centre for church, bath house or theatre. From the first
+    /// full district on, and never for a chapel, whose reach is too short to lay a town out by.
+    bool extend_district(AiPlayer& p, const assets::BuildingType& b, std::int32_t least);
+    /// Whether a tile lies on a plot of the town, where no road goes.
+    [[nodiscard]] bool on_plot(AiPlayer& p, std::int32_t x, std::int32_t y);
+    /// Whether the search's best site stands on reserved ground and these tiles do not: they replace it,
+    /// whatever both score.
+    [[nodiscard]] bool frees_plot(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1);
+    /// Lays the roads around a plot side by side, those beside `site` alone if given, each from where
+    /// it meets the city's roads, until enough tiles for new sites (kOpeningRoad) lie; how many it laid.
+    std::int32_t pave_plot(AiPlayer& p, const ServicePlot& plot, const ServiceArea* site = nullptr);
+    /// Joins the Industrialist's public building at (x, y) to its town's roads, along the plot it
+    /// stands on if any.
+    void join_service(AiPlayer& p, std::int32_t x, std::int32_t y);
+    /// The new roads open the city's searches again when there are enough of them.
+    void roads_laid(AiPlayer& p, std::int32_t placed);
+    [[nodiscard]] bool on_service_land(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1);
+    /// Whether no other building may stand on these tiles yet: they are reserved, and more roads may
+    /// still open the search's slot another site. Its last search before it is given up may take them,
+    /// if it has found no other site. So too the opening of a block of houses (spoils_block).
+    [[nodiscard]] bool keeps_for_services(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1,
+                                          std::int32_t y1);
+    /// Whether the search's slot gets another search, with more roads, should this one find nothing.
+    [[nodiscard]] bool searches_again(AiPlayer& p);
+    /// The score of a house, workshop or farm site: nothing where keeps_for_services() holds, also for
+    /// the ground a farm's `reach` takes for its fields, and the least of all on reserved ground otherwise.
+    [[nodiscard]] std::int32_t spare_service_land(AiPlayer& p, std::int32_t score, std::int32_t x0, std::int32_t y0,
+                                                  std::int32_t x1, std::int32_t y1, std::int32_t reach = 0);
+    /// Whether a house (or a workshop of its size) at (x, y) would shut itself, a house beside it or a
+    /// free lot beside it off from every tile people walk on: the middle of a block of 3 x 3 lots
+    /// keeps one side open.
+    [[nodiscard]] bool shuts_in(const AiPlayer& p, std::int32_t x, std::int32_t y) const;
+    /// A block of 3 x 3 lots the Industrialist's town has begun: at least one house stands on a lot, and the
+    /// road around it lies but for one side at most (kOpeningRoad), which can still be laid.
+    struct HouseBlock {
+        std::int32_t x = 0;  ///< its first lot's tile
+        std::int32_t y = 0;
+        std::int32_t homes = 0;
+        std::vector<BuildItem> ring;    ///< the missing road around it
+        std::vector<ServiceArea> ways;  ///< the ways through a side lot to a middle lot without a road, two tiles each
+        std::vector<ServiceArea> lots;  ///< open for houses
+        std::int32_t spur = 0;          ///< tiles of road missing on the shortest of the ways
+        [[nodiscard]] ServiceArea middle() const { return {x + 2, y + 2, x + 3, y + 3, 0}; }
+        /// Whether a building here leaves the middle lot no way.
+        [[nodiscard]] bool shuts(const ServiceArea& a) const {
+            return !ways.empty() &&
+                   std::ranges::all_of(ways, [&](const ServiceArea& w) { return w.overlaps(a.x0, a.y0, a.x1, a.y1); });
+        }
+        [[nodiscard]] bool takes(const ServiceArea& a) const {
+            return std::ranges::any_of(lots, [&](const ServiceArea& l) { return l.x0 == a.x0 && l.y0 == a.y0; });
+        }
+        /// Whether a house here stands on one of the nine lots, not across them or the road around them.
+        [[nodiscard]] bool fits(const ServiceArea& a) const {
+            return a.x0 >= x && a.y0 >= y && a.x1 <= x + kOpeningRoad - 2 && a.y1 <= y + kOpeningRoad - 2 &&
+                   (a.x0 - x) % 2 == 0 && (a.y0 - y) % 2 == 0;
+        }
+        /// The road tiles a house on this lot brings: the missing side, and the way to the middle.
+        [[nodiscard]] std::size_t road(const ServiceArea& a) const {
+            return ring.size() + (a.x0 == x + 2 && a.y0 == y + 2 ? static_cast<std::size_t>(spur) : 0U);
+        }
+    };
+    /// The fullest block still to complete on whose lots or missing road these tiles lie. Read from the
+    /// tiles about them alone. None for other computers.
+    [[nodiscard]] std::optional<HouseBlock> house_block(AiPlayer& p, const ServiceArea& at);
+    /// Whether the gold pays `tiles` of road and the house after them, and what houses leave in hand (need_houses).
+    [[nodiscard]] bool pays_block(const AiPlayer& p, const assets::BuildingType& house, std::size_t tiles) const;
+    /// Whether a building other than a house would take the middle lot of such a block, its missing road or its
+    /// last opening.
+    [[nodiscard]] bool spoils_block(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1);
+    /// Whether house `h` does without service `bit`: another building in reach stands in for it (a
+    /// church for a chapel, a college for a school), or fires are disabled.
+    [[nodiscard]] bool spares_service(const House& h, assets::ServiceBits bit) const;
+    /// spares_service for every house of the Industrialist's city `c` (false for a city without any).
+    [[nodiscard]] bool service_replaced(const AiPlayer& p, const City& c, assets::ServiceBits bit) const;
+    /// The sweep's look at a public building: pulled down once every house it serves spares it.
+    bool drop_replaced_service(AiPlayer& p, const City& c, CityPlan& r, const Tile& t, std::int32_t x, std::int32_t y);
+    /// Whether the Industrialist's other cities make enough of consumer good `ware` beyond their own
+    /// use for its capital `c`, `c` has kFoodAheadMinutes of its use in store, and by its goods
+    /// ledger own ships kept landing all it uses through the last hour.
+    [[nodiscard]] bool made_elsewhere(const AiPlayer& p, const City& c, std::uint8_t ware) const;
+    /// The sweep's look at a producer on the capital's house land: pulled down for houses once no
+    /// other site is left and the good demonstrably comes from the other cities.
+    bool reclaim_industry(AiPlayer& p, const City& c, CityPlan& r, const Tile& t, std::int32_t x, std::int32_t y);
     /// The same; the town style is drawn into `draw` when it has none yet, and with no `draw` taken
     /// from p.town_seed as it is (land_use(), which asks only once it is drawn). A city's zone is
     /// kept for it whoever asks: its seed is the player's and does not change once drawn.
@@ -2318,6 +3013,13 @@ private:
         std::uint64_t land_revision = 0;
         bool land_seeded = false;
         LandUse land;
+        std::uint64_t areas_revision = 0;
+        std::uint64_t roads_revision = 0;
+        std::vector<std::uint8_t> roads;     ///< town_roads()
+        std::uint64_t joined_revision = 0;   ///< join_town() found nothing to join then
+        std::array<Responses, 2> responses;  ///< responses(): the fire stations', the doctors'
+        std::size_t areas_plots = 0;         ///< how many plots the city had then
+        std::vector<ServiceArea> areas;
         /// for_city_tiles(): per block its revision when looked through and whether it holds a tile
         /// of the city.
         std::vector<std::uint64_t> block_revisions;

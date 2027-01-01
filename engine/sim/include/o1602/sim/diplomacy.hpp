@@ -218,9 +218,11 @@ public:
     /// scenario gives a (Player::scenario), tribute and trade. `extra` is tribute being offered
     /// (scaled like the counter). Without `trade` the trade's share is left out (the aggressor's
     /// targets: trade alone does not spare a rival, tribute and gifts do); without `tribute` the
-    /// tribute's (alliances: gold buys none).
+    /// tribute's (alliances: gold buys none); without `territory` the penalty for b's cities on a's
+    /// small islands (a computer that tolerates a partner there).
     [[nodiscard]] std::int32_t mood(const World& world, PlayerId a, PlayerId b, std::uint32_t extra,
-                                    std::uint64_t now_ms, bool trade = true, bool tribute = true) const;
+                                    std::uint64_t now_ms, bool trade = true, bool tribute = true,
+                                    bool territory = true) const;
     /// The 5-second decay of the counters of player a: x 255/256.
     void decay(PlayerId a) noexcept;
     /// Open1602, every 5 seconds: the computers trust the settlers a little more whom they are at

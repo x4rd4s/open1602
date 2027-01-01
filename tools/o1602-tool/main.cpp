@@ -59,9 +59,11 @@ int usage() {
         "  o1602-tool set-rules <in.o1602> <out.o1602> --more-kontors on|off [--mods FOLDER]\n"
         "                       (a copy of a savegame with a game setting changed, otherwise as saved;\n"
         "                        out must not exist; needs ANNO1602_DIR; --mods: a game with packages)\n"
-        "  o1602-tool aggressor <in.o1602> [<out.o1602>] [--player N] [--overwrite] [--mods FOLDER]\n"
+        "  o1602-tool aggressor <in.o1602> [<out.o1602>] [--player N] [--character 1-5] [--overwrite]\n"
+        "                       [--mods FOLDER]\n"
         "                       (lists the computer players and their characters; with out, a copy of the\n"
-        "                        savegame with every computer, or player N, an aggressor; improved computers\n"
+        "                        savegame with every computer, or player N, an aggressor or --character N\n"
+        "                        (1 trader, 2 conqueror, 3 settler, 4 aggressor, 5 industrialist); improved computers\n"
         "                        only, not a scripted faction's; out must not exist unless --overwrite;\n"
         "                        needs ANNO1602_DIR)\n"
         "  o1602-tool new-world <out.gam|out.o1602> [--level 0-3] [--seed N] [--world WxH] [--players N]\n"
@@ -82,7 +84,7 @@ int usage() {
         "                       [--minutes M] [--period M] [--repeat N] [--wall] [--out file.o1602]\n"
         "                       [--mods FOLDER] [--computer-cities original|scaled] [--ai classic|open1602]\n"
         "                       [--per-player] [--reveal none|original|all] [--reveal-resources] [--ai-phase N]\n"
-        "                       [--ai-no-raw-colonies]\n"
+        "                       [--ai-no-raw-colonies] [--industrialists 0|1] [--more-kontors]\n"
         "                       [--reload-at M] [--reload-minutes N] [--reload-every T] [--human-seat P] [--army N]\n"
         "                       [--victory-islands N] [--victory-eliminate 0|1] [--victory-computers 0|1] "
         "[--victory-all 0|1]\n"
@@ -99,6 +101,9 @@ int usage() {
         "                        --reveal-resources: a new world's towns or every island's resources known;\n"
         "                        --ai-phase: each computer's first step N steps later, for tools/measure;\n"
         "                        --ai-no-raw-colonies: improved computers found no colony without houses (P2.9);\n"
+        "                        --more-kontors: a new world's cities may have further Kontors;\n"
+        "                        --industrialists: a new world's improved computers can draw the industrialist (1)\n"
+        "                        or not (0, the default);\n"
         "                        --human-seat: player P a human who gives no commands, to measure the\n"
         "                        computers against a human's city, army and ships (best from a savegame);\n"
         "                        --reload-at: at the end of minute M saves, loads and runs both games side by side\n"
@@ -195,15 +200,17 @@ constexpr Command kCommands[] = {
     {"savegames", cmd_savegames, ""},
     {"export", cmd_export, "--via-own "},
     {"set-rules", cmd_set_rules, "--mods --more-kontors "},
-    {"aggressor", cmd_aggressor, "--mods --overwrite --player "},
+    {"aggressor", cmd_aggressor, "--character --mods --overwrite --player "},
     {"new-world", cmd_new_world,
      "--gold-islands --island-coast --island-count --island-forest --island-gap --island-lakes --island-land "
      "--island-max --island-min --island-mountains --island-outline --island-preset --island-shapes --island-sizes "
      "--island-spread --island-veins --level --mods --players --seed --together --villages --volcano-islands "
      "--without-original --world "},
     {"bench", cmd_bench,
-     "--ai --ai-no-raw-colonies --ai-phase --army --computer-cities --human-seat --level --minutes --mods --out "
-     "--out-stages --per-player --period --players --reload-at --reload-every --reload-minutes --repeat --reveal "
+     "--ai --ai-no-raw-colonies --ai-phase --army --computer-cities --human-seat --industrialists --level --minutes "
+     "--mods "
+     "--more-kontors --out --out-stages --per-player --period --players --reload-at --reload-every --reload-minutes "
+     "--repeat --reveal "
      "--reveal-resources --seed --teams --victory-all --victory-computers --victory-eliminate --victory-islands --wall "
      "--world "},
     {"scenario", cmd_scenario, "--author --language --name --original-limits --stars "},

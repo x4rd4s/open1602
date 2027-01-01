@@ -409,6 +409,10 @@ struct Rules {
     /// that it goes on as it was. Off with the original's computers, which have no character.
     bool aggressors = true;
 
+    /// Open1602: improved computers can be dealt the industrialist (docs/industrialist.md). No new game
+    /// turns it on yet; o1602-tool bench --industrialists 1 does.
+    bool industrialists = false;
+
     /// Which towns are discovered from the start (players, natives, pirates) or only by ship.
     Reveal reveal = Reveal::Original;
 

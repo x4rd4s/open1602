@@ -26,6 +26,11 @@ namespace {
 /// Guard posts the original keeps per city; an improved computer keeps one for each of its markets.
 constexpr std::size_t kMaxPosts = 64;
 
+/// Open1602 (raid_towers): none for a colony with fewer people than 25 houses of pioneers.
+constexpr std::uint32_t kRaidTowerPeople = 50;
+/// How far past the distance the game demands from enemy soldiers a raid tower may stand, in tiles.
+constexpr std::int32_t kRaidTowerBeyond = 6;
+
 constexpr std::uint32_t kDisbandPaybackMinutes = 30;  // a soldier is disbanded only if its upkeep pays the cost back
 
 /// The index in figure::kUnitFamilies of a unit's family, for a unit of a package that of the
@@ -564,6 +569,14 @@ std::uint32_t Engine::soldiers_aboard(const Ship& s) const {
     return n;
 }
 
+std::uint32_t Engine::free_holds(const Ship& s) const {
+    std::uint32_t n = 0;
+    for (const CargoSlot& c : std::span<const CargoSlot>(s.cargo.data(), usable_holds(s, *m_sim.m_figures))) {
+        n += c.ware == 0 ? 1U : 0U;
+    }
+    return n;
+}
+
 std::uint32_t Engine::free_berths(const Ship& s) const {
     return static_cast<std::uint32_t>(sim::free_berths(s, *m_sim.m_figures));
 }
@@ -785,6 +798,146 @@ bool Engine::market_tower(AiPlayer& p, City& c, std::int32_t mx, std::int32_t my
     return build(p, {BuildItem{tower->id, bx, by, 0, 0}}, false) != 0;
 }
 
+void Engine::unload_cannons(AiPlayer& p, City& c, std::uint32_t want, std::uint8_t leave) {
+    const std::uint8_t cannons = m_buildings.materials().cannons;
+    for (Ship* s : own_ships(p)) {
+        if (s->sinking || ship_moving(*s) || !ship_at_city(*s, c)) {
+            continue;
+        }
+        const std::uint32_t before = s->cannons;
+        while (c.stock(cannons) < want && s->cannons > leave && c.free_space(cannons) >= kTon) {
+            c.ensure_ware(cannons);
+            --s->cannons;
+            c.goods[cannons] += kTon;
+            c.book(cannons, GoodsFlow::Returned, kTon);
+        }
+        if (s->cannons != before) {
+            log(p, "ship %u leaves %u cannons at city %u/%u for a tower (keeps %u)", s->id, before - s->cannons,
+                unsigned{c.island}, unsigned{c.index}, unsigned{s->cannons});
+        }
+    }
+}
+
+void Engine::raid_towers(AiPlayer& p) {
+    // Two to four soldiers razed cities that had none (docs/industrialist.md). A player
+    // keeps no army for that: a stone tower stands at once, near the soldiers, with buildings between, and
+    // trees around it that infantry must cut under its fire. Its cannons come from the trade ship.
+    const assets::BuildingType* tower = by_id(id::kStoneTower);
+    if (!rivals() || p.pirates || tower == nullptr || !unlocked(p, *tower) ||
+        (m_world.game_settings().flags & World::GameSettings::kNoMilitary) != 0) {
+        return;
+    }
+    const auto& m = m_buildings.materials();
+    const auto& cost = tower->build_cost;
+    // The game refuses a tower with an enemy soldier within its range and kTowerGraceTiles
+    // (OriginalBugs::towers_near_enemies), so it stands just beyond, inside the city the soldiers walk into.
+    const std::int32_t reach = std::int32_t{tower->radius} + kTowerGraceTiles + kRaidTowerBeyond;
+    for (const City& own : m_world.cities()) {
+        // The Industrialist tries to save every settlement, its outposts without people too.
+        if (own.owner != p.player || (population(own) < kRaidTowerPeople && !industrialist(p))) {
+            continue;
+        }
+        City& c = *m_world.city(own.island, own.index);  // ai-view: eigen: unload cannons at the own city above
+        const std::vector<PlayerId> enemies = island_enemies(p, c.island);
+        const Soldier* raider = nullptr;
+        bool infantry = true;                          // swordsmen and cavalry: they must reach the tower
+        for (const Soldier& s : m_world.soldiers()) {  // ai-view: gesehen: enemy soldiers inside its own city
+            if (s.island == c.island && !s.away() && !s.dying() &&
+                std::ranges::find(enemies, s.owner) != enemies.end() && in_city_of(p.player, s)) {
+                raider = raider == nullptr ? &s : raider;
+                infantry = infantry && family_index(m_sim.m_figures, s.figure) < 2;
+            }
+        }
+        // One tower's cannons ahead of a raid, while the ship keeps as many for the pirates.
+        unload_cannons(p, c, cost.cannons * (raider != nullptr ? std::uint32_t{kRaidTowers} : 1U),
+                       raider != nullptr ? std::uint8_t{0} : static_cast<std::uint8_t>(cost.cannons / kTon));
+        if (raider == nullptr) {
+            continue;
+        }
+        const WorldIsland& isl = island_of(c.island);
+        const std::int32_t rx = raider->cell_x() / 2 - static_cast<std::int32_t>(isl.x);
+        const std::int32_t ry = raider->cell_y() / 2 - static_cast<std::int32_t>(isl.y);
+        const auto near = std::ranges::count_if(m_world.towers(), [&](const Tower& t) {  // ai-view: eigen: own towers
+            return t.owner == p.player && t.island == c.island &&
+                   std::max(std::abs(std::int32_t{t.x} - rx), std::abs(std::int32_t{t.y} - ry)) <= reach;
+        });
+        // The gold in hand, not the building budget: the city is lost without it.
+        if (std::cmp_greater_equal(near, kRaidTowers) || player(p).money < std::int64_t{cost.money} ||
+            c.stock(m.cannons) < cost.cannons || c.stock(m.bricks) < cost.bricks || c.stock(m.tools) < cost.tools ||
+            c.stock(m.wood) < cost.wood) {
+            continue;
+        }
+        const auto saved = std::tuple{p.has_city, p.island, p.city};
+        std::tie(p.has_city, p.island, p.city) = std::tuple{true, c.island, c.index};
+        // ponytail: closed neighbour tiles stand in for the line of fire; trace it per soldier if
+        // musketeers still shoot the towers down.
+        const auto closed = [&](std::int32_t x, std::int32_t y) {
+            const Tile t = tile(c.island, x, y);
+            return !t.valid() || t.type->blocks_shots;
+        };
+        std::int32_t best = -1;
+        std::int32_t bx = 0;
+        std::int32_t by = 0;
+        rings(p, RingFilter::Own, rx, ry, rx, ry, reach,
+              [&](const Tile&, std::int32_t x, std::int32_t y, std::int32_t d) {
+                  if (d < 2) {
+                      return;  // out of the first blow's reach
+                  }
+                  // The nearest first; what stands around it decides between sites about as near.
+                  std::int32_t score = 4 * (reach - d);
+                  for (std::int32_t dy = -1; dy <= 1; ++dy) {
+                      for (std::int32_t dx = -1; dx <= 1; ++dx) {
+                          // Twice for the side the soldiers stand on.
+                          const bool facing = dx * (rx - x) + dy * (ry - y) > 0;
+                          score += (dx != 0 || dy != 0) && closed(x + dx, y + dy) ? (facing ? 2 : 1) : 0;
+                      }
+                  }
+                  if (score > best && can_place(p, *tower, x, y, 1, 1)) {
+                      best = score;
+                      bx = x;
+                      by = y;
+                  }
+              });
+        if (best >= 0 && build(p, {BuildItem{tower->id, bx, by, 0, 0}}, false) != 0) {
+            std::size_t trees = 0;
+            const assets::BuildingType* tree =
+                by_id(isl.header.climate == 0 ? id::kNorthForestFirst : id::island_shape::kForestSouth.front() - 1);
+            for (std::int32_t k = 0; infantry && tree != nullptr && k < 9; ++k) {
+                const std::int32_t x = bx + k % 3 - 1;
+                const std::int32_t y = by + k / 3 - 1;
+                const Tile t = tile(c.island, x, y);
+                if (t.valid() && (t.kind == kind::kGround || t.kind == kind::kRuin) &&
+                    can_place(p, *tree, x, y, 1, 1)) {
+                    trees += build(p, {BuildItem{tree->id, x, y, 0, 0}}, false);
+                }
+            }
+            log(p, "raid tower at %d,%d in city %u/%u against soldiers at %d,%d (score %d, %zu trees)", bx, by,
+                unsigned{c.island}, unsigned{c.index}, rx, ry, best, trees);
+        }
+        std::tie(p.has_city, p.island, p.city) = saved;
+    }
+}
+
+bool Engine::army_excess(const AiPlayer& p) const {
+    // docs/industrialist.md: the Industrialist keeps no war's army in peace. What
+    // it keeps is what it would raise again (army_target), with a quarter to spare as the rivals'
+    // armies it is counted from move.
+    if (!industrialist(p) || p.strategy.war_target != kNoPlayer || p.strategy.war_arming || intruder_strength(p) != 0) {
+        return false;
+    }
+    const auto& players = m_world.players();  // ai-view: Regel: public role, status and faction
+    for (std::size_t i = 0; i < players.size(); ++i) {
+        const Player& pl = players[i];
+        if (i != p.player && pl.status == PlayerStatus::Playing &&
+            m_world.behaviour(pl) == FactionBehaviour::Settlers &&
+            m_world.diplomacy().relation(p.player, static_cast<PlayerId>(i)).peace != Treaty::Signed) {
+            return false;
+        }
+    }
+    const std::uint32_t target = army_target(p);
+    return weighted_army(p.player) > target + target / 4 + std::ranges::max(unit_weights());
+}
+
 void Engine::recruit(AiPlayer& p) {
     // One own city per call.
     const auto& cities = m_world.cities();
@@ -793,20 +946,28 @@ void Engine::recruit(AiPlayer& p) {
     }
     // Open1602: an improved computer deep in debt with its gold still falling disbands a soldier
     // every few seconds, as a player cuts the army's upkeep, down to half its inhabitants' army;
-    // not while a war or a threat is worth the debt. An army beyond its budget otherwise only
-    // stops growing: disbanding costs gold, and the budget moves with the goal. A scenario's fixed
-    // army (army_target) stays whole; it only adds nothing while in debt.
+    // not while a war or a threat is worth the debt. Without a war of its own it does so before the
+    // gold is gone, while the army costs more than its budget and the gold falls with its trade
+    // counted: a threat that lasts would else eat it all (docs/industrialist.md); not
+    // with enemy soldiers inside its cities. A scenario's fixed army (army_target) stays whole; it
+    // only adds nothing while in debt.
     const std::int32_t upkeep = rivals() ? military_cost(p) : 0;
     const std::int32_t budget = upkeep != 0 ? army_budget(p) : 0;
     // Open1602 (issue 1210): also with an army beyond its budget and gold gone within the half hour a
     // soldier's disbanding pays back. Attacks that no longer throw soldiers away left armies that ran
     // it into debt, and then nearly all of them went at once.
     const std::int32_t net = rivals() ? net_income(p) : 0;
-    const bool in_debt = player(p).money < -1000;
-    const bool broke =
-        in_debt || (upkeep > budget &&
-                    player(p).money + (std::int64_t{net} + trade_balance(player(p))) * kDisbandPaybackMinutes < 0);
-    if (net < 0 && broke && !war_economy(p)) {
+    const bool falling = net < 0;
+    const bool in_debt = falling && player(p).money < -1000 && !war_economy(p);
+    const bool before_debt =
+        falling && !in_debt && upkeep > budget && !war_economy(p) &&
+        player(p).money + (std::int64_t{net} + trade_balance(player(p))) * kDisbandPaybackMinutes < 0;
+    // A threat is worth a small debt, not one beyond it (short_of_gold).
+    const bool lends = player(p).money < 0 && !short_of_gold(p);
+    const bool over_budget = falling && !lends && !p.pirates && p.strategy.war_target == kNoPlayer && upkeep > budget &&
+                             earned_income(p) < 0 && intruder_strength(p) == 0;
+    const bool excess = !in_debt && !before_debt && !over_budget && army_excess(p);
+    if (in_debt || before_debt || over_budget || excess) {
         const auto counts = army_counts(p.player);
         const std::uint32_t units = counts[0] + counts[1] + counts[2] + counts[3];
         const Balance& bal = m_world.balance();
@@ -823,21 +984,33 @@ void Engine::recruit(AiPlayer& p) {
             const std::uint32_t keep_cost = f->unit_upkeep(type->kind);
             return keep_cost != 0 && keep_cost * kDisbandPaybackMinutes >= f->unit_cost(type->kind);
         };
+        // An army too large for peace shrinks where most of it stands, not at an outpost's only guard.
+        std::uint32_t most_on_island = 0;
+        for (std::size_t i = 0; excess && i < m_world.islands().size(); ++i) {  // ai-view: Regel: the map's frame
+            most_on_island = std::max(most_on_island, soldiers_on_island(p.player, static_cast<std::uint16_t>(i)));
+        }
         if (units > keep && !player(p).scenario.has(scenario_flag::kFixedArmy)) {
             for (const Soldier& s : m_world.soldiers()) {
-                if (s.owner == p.player && !s.away() && !s.dying() && pays_back(s)) {
+                if (s.owner == p.player && !s.away() && !s.dying() && pays_back(s) &&
+                    (!excess || soldiers_on_island(p.player, s.island) == most_on_island)) {
                     SoldierCommand cmd;
                     cmd.player = p.player;
                     cmd.soldier = s.id;
                     cmd.op = SoldierCommand::Op::Disband;
                     execute(cmd);
                     log(p, "disbands a soldier %s (%u left, gold %d, upkeep %d of %d)",
-                        in_debt ? "in debt" : "before its debt", units - 1, player(p).money, upkeep, budget);
-                    break;
+                        in_debt       ? "in debt"
+                        : before_debt ? "before its debt"
+                        : over_budget ? "over budget"
+                                      : "after the war",
+                        units - 1, player(p).money, upkeep, budget);
+                    return;
                 }
             }
         }
-        return;
+        if (in_debt || before_debt) {
+            return;
+        }
     }
     City* c = nullptr;
     for (std::size_t n = 0; n < cities.size(); ++n) {
@@ -981,10 +1154,15 @@ void Engine::recruit(AiPlayer& p) {
                                                                             civil_income(p), army_budget(p)))));
     // A tower beside the market (cannons from the city: 2 t in the home city, 1 t elsewhere).
     const bool home = p.home_valid && p.home_island == c->island && p.home_city == c->index;
-    const std::uint32_t cannons_needed = home ? 0x41U : 0x20U;
+    // A supplier can become home at the hourly review with exactly the two tons shipped to it.
+    // Let affordable check the actual price for its first defense, without the extra home reserve.
+    const auto cannons = m_buildings.materials().cannons;
+    const bool delivered = home && rivals() && r.slots[kSlotStoneTower].count == 0 &&
+                           soldiers_on_island(p.player, c->island) == 0 &&
+                           c->ledger.totals(cannons, GoodsLedger::kMinutes).of(GoodsFlow::ShippedIn) != 0;
+    const std::uint32_t cannons_needed = home && !delivered ? 0x41U : 0x20U;
     const assets::BuildingType* tower = by_id(id::kStoneTower);
-    if (can_add && post && !at_yard && tower != nullptr &&
-        c->stock(m_buildings.materials().cannons) >= cannons_needed && unlocked(p, *tower) &&
+    if (can_add && post && !at_yard && tower != nullptr && c->stock(cannons) >= cannons_needed && unlocked(p, *tower) &&
         affordable(p, *c, *tower)) {
         const bool own_city = p.has_city && p.island == c->island && p.city == c->index;
         const bool saved = p.has_city;
@@ -1060,10 +1238,15 @@ void Engine::recruit(AiPlayer& p) {
                     }
                 }
             };
+            // The Industrialist's landings are of cannoneers (docs/industrialist.md, landing).
+            const bool gunners = industrialist(p) && (p.strategy.war_target != kNoPlayer || p.strategy.war_arming);
+            if (gunners && armed(kSlotCannons, figure::kUnitFamilies[3]) && cannons_to_spare(*c)) {
+                order(figure::kUnitFamilies[3]);
+            }
             if (armed(kSlotMuskets, figure::kUnitFamilies[2]) && c->stock(ware::kMuskets) > 31) {
                 order(figure::kUnitFamilies[2]);
             }
-            if (armed(kSlotCannons, figure::kUnitFamilies[3]) && cannons_to_spare(*c)) {
+            if (!gunners && armed(kSlotCannons, figure::kUnitFamilies[3]) && cannons_to_spare(*c)) {
                 order(figure::kUnitFamilies[3]);
             }
             const bool cavalry = armed(kSlotSwords, figure::kUnitFamilies[1]);
@@ -1091,6 +1274,9 @@ void Engine::recruit(AiPlayer& p) {
         guard(p, *c, px, py, static_cast<std::uint32_t>(r.posts.size()), false);
     }
     City* home_c = home_city(p);
+    // What the troop ship must outgun on its way: the fleet at war off the colony (rivals() only).
+    const std::uint32_t trip =
+        home_c != nullptr && home_c != c && rivals() ? hostile_fleet(p, c->island, kNearIsland).first : 0;
     if (home_c != nullptr && home_c != c && !classic()) {
         // Open1602: a colony with enemy soldiers on its island and fewer of its own than they have
         // gets troops from home at once; the original sends them only by the size of its army.
@@ -1098,7 +1284,8 @@ void Engine::recruit(AiPlayer& p) {
         // Open1602: home keeps its own defence (home_keeps) besides the four that go.
         const std::uint32_t keeps = threat != 0 ? home_keeps(p, *home_c) : 0;
         if (threat != 0 && k < threat + threat / 4 + 1 && soldiers_near(p.player, *home_c, 8, 16).size() >= 4 + keeps) {
-            if (Ship* ship = best_armed_ship(p, Target::city_of(home_c->island, home_c->index), 1)) {
+            if (Ship* ship = best_armed_ship(p, Target::city_of(home_c->island, home_c->index), 1,
+                                             rivals() ? home_c : nullptr, trip)) {
                 ship_send(p, *ship, Target::city_of(home_c->island, home_c->index), 1, city_param(*c));
                 return;
             }
@@ -1111,7 +1298,8 @@ void Engine::recruit(AiPlayer& p) {
         // Pressing an enemy team, colonies get a guard only: the army is wanted for the attacks.
         const bool guarded = k >= kColonyGuard && presses_team_enemy(p);
         if (!guarded && std::uint64_t{k} * 1000U < f && soldiers_near(p.player, *home_c, 8, 16).size() >= 8) {
-            if (Ship* ship = best_armed_ship(p, Target::city_of(home_c->island, home_c->index), 1)) {
+            if (Ship* ship = best_armed_ship(p, Target::city_of(home_c->island, home_c->index), 1,
+                                             rivals() ? home_c : nullptr, trip)) {
                 ship_send(p, *ship, Target::city_of(home_c->island, home_c->index), 1, city_param(*c));
             }
         }

@@ -33,6 +33,7 @@
 #include "o1602/assets/text_table.hpp"
 #include "o1602/sim/climates.hpp"
 #include "o1602/sim/computer_orders.hpp"
+#include "o1602/sim/growth.hpp"
 #include "o1602/sim/houses.hpp"
 #include "o1602/sim/island_map.hpp"
 #include "o1602/sim/new_game.hpp"
@@ -505,6 +506,14 @@ void city_metrics(const sim::World& world, const assets::BuildingTable& building
             houses.size(), people, on_road, no_market,
             with_market != 0 ? static_cast<double>(distance) / static_cast<double>(with_market) : 0.0,
             people != 0 ? static_cast<double>(town_tiles) / static_cast<double>(people) : 0.0);
+        // A reservation is not a build. Report the last hour from closed minutes, without quarter rounding.
+        const auto& materials = buildings.materials();
+        for (const auto ware : {materials.wood, materials.tools, materials.bricks}) {
+            const auto used = c.ledger.totals(ware, sim::GoodsLedger::kMinutes);
+            std::printf("  construction ware %u: %llu units in %u closed minutes, %u free\n", unsigned{ware},
+                        static_cast<unsigned long long>(used.of(sim::GoodsFlow::Construction)), used.minutes,
+                        c.available(ware));
+        }
         // 2. Buildings that reach houses (a radius and no production cycle): reach and houses each.
         std::map<std::uint32_t, std::vector<const Instance*>> reach_types;
         for (const Instance& in : instances) {
@@ -601,7 +610,12 @@ void city_metrics(const sim::World& world, const assets::BuildingTable& building
                     }
                     if (grown(*t)) {
                         ++one.land;
-                        if (t->ware == b.raw_ware) {
+                        // A growing or withered field counts as the ripe crop, as the computers see it.
+                        const assets::BuildingType* ripe = t;
+                        if (t->prod_kind == prod::kGrowing) {
+                            ripe = t->withered ? sim::ripe_of_withered(buildings, *t) : sim::ripe_record(buildings, *t);
+                        }
+                        if ((ripe != nullptr ? ripe : t)->ware == b.raw_ware) {
                             ++one.fields;
                         } else {
                             ++one.by_producers;
@@ -959,6 +973,12 @@ int cmd_aggressor(const Args& args) {
         (args.options.contains("--player") && !args.number("--player"))) {
         return usage();
     }
+    // --character N: the character dealt (1 trader .. 5 industrialist), the aggressor without it.
+    const std::size_t dealt = args.options.contains("--character") ? args.number("--character").value_or(0) : 4;
+    if (dealt < 1 || dealt > 5) {
+        std::fprintf(stderr, "error: --character takes 1 (trader) to 5 (industrialist)\n");
+        return 1;
+    }
     const fs::path in(args.positional[0]);
     const bool write = args.positional.size() == 2;
     const fs::path out = write ? fs::path(args.positional[1]) : fs::path();
@@ -1004,9 +1024,9 @@ int cmd_aggressor(const Args& args) {
         std::fprintf(stderr, "error: the running game's state in %s could not be read\n", in.string().c_str());
         return 1;
     }
-    static constexpr std::array<std::string_view, 5> kCharacters = {"none yet", "trader", "conqueror", "settler",
-                                                                    "aggressor"};
-    constexpr std::uint8_t kAggressor = 4;  // ai::character::kAggressor
+    static constexpr std::array<std::string_view, 6> kCharacters = {"none yet", "trader",    "conqueror",
+                                                                    "settler",  "aggressor", "industrialist"};
+    const auto chosen = static_cast<std::uint8_t>(dealt);  // ai::character values
     const auto character = [&](sim::PlayerId player) -> std::optional<std::uint8_t> {
         for (const sim::ComputerPlayers::View& v : simulation.computers().view()) {
             if (v.player == player) {
@@ -1037,18 +1057,18 @@ int cmd_aggressor(const Args& args) {
             continue;
         }
         const std::optional<std::uint8_t> was = character(id);
-        const bool pick = write && (!only || *only == i) && was != kAggressor;
+        const bool pick = write && (!only || *only == i) && was != chosen;
         if (pick) {
             // A seat without a state is taken on first, as the computers' next step would.
-            if (!simulation.computers().set_character(id, kAggressor)) {
-                std::fprintf(stderr, "error: player %zu could not be made an aggressor\n", i);
+            if (!simulation.computers().set_character(id, chosen)) {
+                std::fprintf(stderr, "error: player %zu could not be made %s\n", i, kCharacters[chosen].data());
                 return 1;
             }
             ++switched;
         }
-        std::printf("player %zu: %s%s\n", i,
+        std::printf("player %zu: %s%s%s\n", i,
                     was ? kCharacters[std::min<std::size_t>(*was, kCharacters.size() - 1)].data() : "no state yet",
-                    pick ? " -> aggressor" : "");
+                    pick ? " -> " : "", pick ? kCharacters[chosen].data() : "");
     }
     if (!write) {
         return 0;
@@ -1064,7 +1084,7 @@ int cmd_aggressor(const Args& args) {
                      args.flag("--overwrite") ? "" : "; pass --overwrite to replace it");
         return 1;
     }
-    std::printf("%s: %zu computer players made aggressors\n", out.string().c_str(), switched);
+    std::printf("%s: %zu computer players made %s\n", out.string().c_str(), switched, kCharacters[chosen].data());
     return 0;
 }
 

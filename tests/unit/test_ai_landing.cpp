@@ -4,7 +4,9 @@
 // a beach near the target's market and puts the troops ashore there.
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -40,15 +42,25 @@ constexpr std::uint32_t kTower = 22601;
 constexpr std::uint32_t kCastle = 22521;
 constexpr std::uint32_t kPier = 21073;
 constexpr std::uint32_t kKontorDestroyed = 22121;
+constexpr std::uint32_t kCostly = 20899;
 constexpr std::uint16_t kSword = 1;
 constexpr std::uint16_t kShipFigure = 21;
 
 constexpr sim::PlayerId kHuman = 0;
 constexpr sim::PlayerId kComputer = 1;
 
-/// `food`: the global Nahrung (what an inhabitant eats), none without. With `kontor_cost` a Kontor
-/// takes wood and tools, and a razed one still trades, as in the game data.
-assets::BuildingTable make_buildings(const std::string& food = "", bool kontor_cost = false) {
+/// A record of a building that makes `ware` of `raw`; `kind`: its HAUS_PRODTYP, 2 a farm, 3 a workshop.
+std::string producer(int number, int kind, std::uint8_t ware, std::uint8_t raw) {
+    return "  @Nummer: " + std::to_string(number) + "\n  Id: " + std::to_string(21600 + number) +
+           "\n  Kind: 14\n  Gfx: 180\n  Size: 2, 2\n  Objekt: HAUS_PRODTYP\n    Kind: " + std::to_string(kind) +
+           "\n    Ware: " + std::to_string(ware) + "\n    Rohstoff: " + std::to_string(raw) +
+           "\n    Rohmenge: 1\n    Prodmenge: 1\n    Interval: 20\n    Radius: 3\n  EndObj\n";
+}
+
+/// `food`: the global Nahrung (what an inhabitant eats), none without; `woodcutter`: one to order. With
+/// `kontor_cost` a Kontor takes wood and tools, and a razed one still trades, as in the game data.
+assets::BuildingTable make_buildings(const std::string& food = "", bool kontor_cost = false, bool woodcutter = false,
+                                     bool vineyard = false) {
     const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}, {"BGRUPPE", 5}};
     const auto doc = assets::cod::parse(
         (food.empty() ? std::string() : "Nahrung: " + food + "\n") +
@@ -64,7 +76,7 @@ assets::BuildingTable make_buildings(const std::string& food = "", bool kontor_c
             "  @Nummer: +1\n  Id: 20809\n  Kind: 14\n  Gfx: 40\n  Size: 4, 3\n  Maxenergy: 20\n  NoShotFlg: 1\n"
             "  Ruinenr: 255\n"
             "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 16\n  EndObj\n"
-            "  @Nummer: +1\n  Id: 20605\n  Kind: 14\n  Gfx: 140\n  Size: 2, 2\n  Maxenergy: 20\n  NoShotFlg: 1\n"
+            "  @Nummer: +1\n  Id: 20605\n  Kind: 14\n  Gfx: 190\n  Size: 2, 2\n  Maxenergy: 20\n  NoShotFlg: 1\n"
             "  Ruinenr: 255\n"
             "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 0\n    Radius: 6\n  EndObj\n"
             "  @Nummer: +1\n  Id: 22501\n  Kind: 4\n  Gfx: 60\n  Size: 1, 1\n  Maxenergy: 6\n  NoShotFlg: 1\n"
@@ -81,7 +93,33 @@ assets::BuildingTable make_buildings(const std::string& food = "", bool kontor_c
             (kontor_cost ? "  Objekt: HAUS_PRODTYP\n    Kind: 8\n    Maxlager: 20\n    Maxware: 1, 3\n    Radius: 14\n"
                            "  EndObj\n"
                          : "") +
-            "EndObj\n",
+            "  @Nummer: +1\n  Id: 20305\n  Kind: 6\n  Gfx: 140\n  Size: 1, 1\n  Maxenergy: 55\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 16\n  EndObj\n"
+            "  Objekt: HAUS_BAUKOST\n    Kanon: 2\n    Money: 300\n  EndObj\n"
+            "  @Nummer: +1\n  Id: 20102\n  Kind: 11\n  Gfx: 141\n  Size: 1, 1\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 9\n    Ware: 52\n  EndObj\n"
+            "  @Nummer: +1\n  Id: 20899\n  Kind: 14\n  Gfx: 142\n  Size: 1, 1\n"  // costs 70 a minute
+            "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 1\n    Kosten: 70, 70\n  EndObj\n" +
+            (woodcutter ? "  @Nummer: +1\n  Id: 22001\n  Kind: 14\n  Gfx: 143\n  Size: 2, 2\n"
+                          "  Objekt: HAUS_PRODTYP\n    Kind: 2\n    Ware: 23\n    Rohstoff: 53\n    Rohmenge: 1\n"
+                          "    Prodmenge: 1\n    Radius: 3\n  EndObj\n"
+                          "  Objekt: HAUS_BAUKOST\n    Money: 50\n  EndObj\n"
+                        : "") +
+            "  @Nummer: 90\n  Id: 20820\n  Kind: 14\n  Gfx: 160\n  Size: 4, 4\n"  // a large shipyard
+            "  Objekt: HAUS_PRODTYP\n    Kind: 14\n    Radius: 3\n  EndObj\n"
+            "  @Nummer: +1\n  Id: 20821\n  Kind: 14\n  Gfx: 176\n  Size: 2, 2\n  Maxenergy: 20\n  NoShotFlg: 1\n"
+            "  Ruinenr: 255\n"  // a school
+            "  Objekt: HAUS_PRODTYP\n    Kind: 23\n    Radius: 3\n  EndObj\n" +
+            (vineyard ? "  @Nummer: +1\n  Id: 21517\n  Kind: 14\n  Gfx: 144\n  Size: 2, 2\n"
+                        "  Objekt: HAUS_PRODTYP\n    Kind: 2\n    Ware: 18\n    Rohstoff: 50\n    Rohmenge: 1\n"
+                        "    Prodmenge: 1\n    Interval: 20\n    Radius: 3\n    Kosten: 35, 35\n  EndObj\n"
+                        "  Objekt: HAUS_BAUKOST\n    Money: 300\n  EndObj\n"
+                      : "") +
+            // What each crop is for (ai_crops.hpp): spices, tobacco goods and alcohol.
+            producer(110, 2, sim::ware::kSpices, sim::ware::kSpiceField) +
+            producer(111, 2, sim::ware::kTobacco, sim::ware::kTobaccoField) +
+            producer(112, 3, sim::ware::kTobaccoGoods, sim::ware::kTobacco) +
+            producer(113, 2, sim::ware::kAlcohol, sim::ware::kWineField) + "EndObj\n",
         types);
     auto table = assets::BuildingTable::from_cod(doc);
     REQUIRE(table.ok());
@@ -132,8 +170,8 @@ struct Coast {
     /// water across the human's island, -1 for none; `food`: what an inhabitant eats (make_buildings);
     /// `second_x`: where the second island begins (44 leaves a channel of four tiles).
     explicit Coast(std::int32_t human_beach = 0, std::int32_t human_river = -1, const std::string& food = "",
-                   std::uint32_t second_x = 60)
-        : buildings(make_buildings(food)) {
+                   std::uint32_t second_x = 60, bool woodcutter = false)
+        : buildings(make_buildings(food, false, woodcutter)) {
         std::vector<sim::Player> players(2);
         players[kHuman].role = sim::PlayerRole::Human;
         players[kComputer].role = sim::PlayerRole::Computer;
@@ -2003,6 +2041,79 @@ TEST_CASE("ai settle: an improved computer's colony asked for bricks takes food 
     }
 }
 
+TEST_CASE("ai settle: a colony without people waits for its bricks, then sails with what its home has") {
+    struct Asked {
+        bool called = false;
+        std::uint32_t food = 0;    // aboard, t
+        std::uint32_t bricks = 0;  // aboard, t
+    };
+    const auto ask = [](bool bare, std::uint32_t bricks, std::uint32_t minutes) {
+        Coast a(0, -1, "1.3");
+        sim::Balance balance = a.world.balance();
+        balance.ai_colony_below_land = bare ? 1'000'000 : 0;
+        a.world.set_balance(balance);
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        sim::Ship ship = sim::make_ship("Ship", 41, 25, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        a.world.add_ship(ship);
+        a.world.island(1).explore(kComputer);  // its land is known
+        a.world.island(1).discover(kComputer);
+        a.world.island(1).header.template_number = 1;
+        a.world.island(1).header.template_size = 2;
+        a.world.set_time_ms(3'600'000);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::City& home = *a.world.city(0, 0);
+        const auto& m = a.buildings.materials();
+        const std::uint8_t food = a.buildings.food_ware();
+        for (const std::uint8_t w : {m.wood, m.tools, m.bricks, food}) {
+            home.ensure_ware(w);
+            home.goods[w] = 40 * 32;
+        }
+        home.goods[m.bricks] = bricks * 32;
+        home.inhabitants.assign(1, 0);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = p.has_city = true;
+        p.cities = 1;
+        p.max_stage = sim::ai::stage::kCitizens;
+        p.strategy.character = sim::ai::character::kSettler;
+        Asked r;
+        r.called = engine.want_colony_for(p, 3, true);  // the order asks for food
+        if (!r.called) {
+            const std::uint64_t planned = p.settle.plan_ms;
+            REQUIRE(planned != 0);
+            p.settle.plan_crop =
+                p.settle.plan_crop == sim::ware::kWineField ? sim::ware::kSpiceField : sim::ware::kWineField;
+            a.world.set_time_ms(a.world.time_ms() + minutes * 60'000ULL);
+            r.called = engine.want_colony_for(p, 3, true);
+            CHECK(p.settle.plan_ms == planned);  // though the plan took another crop
+        }
+        sim::Ship& called = *a.world.ship(a.world.ships().front().id);
+        called.target = {};
+        called.motion = {};
+        engine.continue_colony_load_for(p);
+        r.food = called.load(food) / 32;
+        r.bricks = called.load(m.bricks) / 32;
+        return r;
+    };
+    const Asked peopled = ask(false, 5, 0);
+    CHECK(peopled.called);
+    CHECK(peopled.food != 0);
+    CHECK(peopled.bricks == 0);
+    const Asked stocked = ask(true, 40, 0);  // bricks instead of the food asked for
+    CHECK(stocked.called);
+    CHECK(stocked.food == 0);
+    CHECK(stocked.bricks == 20);
+    CHECK(!ask(true, 5, 20).called);
+    const Asked late = ask(true, 5, 31);
+    CHECK(late.called);
+    CHECK(late.food != 0);
+    CHECK(late.bricks == 5);
+}
+
 TEST_CASE("ai budget: an aggressor whose room colony waits for gold alone keeps its gold back for it") {
     // Gap B, lever 2: its houses and workshops spent the gold as it came; the room colonies were
     // refused for the gold in hand. The saved gold is the colony's own when the colony is weighed.
@@ -2391,6 +2502,1061 @@ TEST_CASE("ai war plan: an aggressor in debt gets no look of grace for a war tha
     p.strategy.war_measure = 0;
     engine.war_plan_for(p);
     CHECK(p.strategy.war_target == sim::kNoPlayer);
+}
+
+TEST_CASE("ai strategy: an industrialist seeks land only with gold to spare and few cities, as every computer") {
+    // docs/industrialist.md: the settler takes the goal of land whenever it
+    // has room for another city; the industrialist founds its colonies for its needs.
+    namespace ai = sim::ai;
+    const auto goal_of = [](std::uint8_t character, std::int32_t money, std::uint32_t cities) {
+        Coast a;
+        a.world.player(kComputer)->money = money;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        ai::State state;
+        ai::Engine engine(s, state);
+        ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = cities;
+        p.max_stage = ai::stage::kMain2;
+        p.strategy.character = character;
+        engine.plan_strategy_for(p);
+        return p.strategy.goal;
+    };
+    CHECK(goal_of(ai::character::kSettler, 5000, 1) == ai::goal::kLand);
+    CHECK(goal_of(ai::character::kIndustrialist, 5000, 1) == ai::goal::kEconomy);
+    CHECK(goal_of(ai::character::kSettler, 8000, 2) == ai::goal::kLand);
+    CHECK(goal_of(ai::character::kIndustrialist, 8000, 2) == ai::goal::kLand);
+}
+
+TEST_CASE("ai war plan: an industrialist arms against a pressed rival only for a reason, on any level") {
+    // Slice A2: the settler arms from the third level on against a weaker rival it presses; the
+    // industrialist only when that rival holds an island growing a crop it lacks (holds_wanted_crop),
+    // on the hardest level too (docs/industrialist.md).
+    namespace ai = sim::ai;
+    const auto arms = [](std::uint8_t character, bool wants_spices, std::uint8_t level = 2,
+                         std::uint8_t home_stage = sim::ai::stage::kMain) {
+        Coast a;
+        sim::World::GameSettings settings = a.world.game_settings();
+        settings.difficulty = level;
+        a.world.set_game_settings(settings);
+        if (wants_spices) {
+            assets::ResidentClass settlers;
+            settlers.max_per_house = 8;
+            settlers.needs.push_back({assets::ware::kSpices, 100});
+            a.buildings.set_resident_classes({settlers});
+        }
+        a.world.island(1).header.fertility = 0xFFFFFFFFU;  // the rival's island grows every crop fully
+        a.world.island(1).explore(kComputer);
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kKontor, 4, 14, kHuman, 1);
+        a.world.city(0, 0)->inhabitants.assign(1, 400);
+        a.add(kComputer, 40, 28, 0);  // stronger than the rival, short of a war's army
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        ai::State state;
+        ai::Engine engine(s, state);
+        ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 1;
+        p.max_stage = ai::stage::kMain;
+        p.plans.emplace_back().stage = home_stage;
+        p.strategy.character = character;
+        p.strategy.stances.resize(a.world.players().size());
+        p.strategy.stances[kHuman] = ai::stance::kPressure;
+        engine.war_plan_for(p);
+        return p.strategy.war_arming;
+    };
+    CHECK(arms(ai::character::kSettler, false));
+    CHECK(!arms(ai::character::kIndustrialist, false));
+    CHECK(arms(ai::character::kSettler, true));
+    CHECK(arms(ai::character::kIndustrialist, true));
+    CHECK(arms(ai::character::kSettler, false, 3));
+    CHECK(!arms(ai::character::kIndustrialist, false, 3));
+    CHECK(arms(ai::character::kIndustrialist, true, 3));
+    // With a new capital still to be built up after the old one fell, no revenge.
+    CHECK(!arms(ai::character::kIndustrialist, true, 3, ai::stage::kSettlers));
+    CHECK(arms(ai::character::kSettler, true, 3, ai::stage::kSettlers));
+}
+
+TEST_CASE("ai strategy: an industrialist counts a trade treaty as partnership, as the trader does") {
+    // Slice A3: with a signed trade treaty and the mood at 0 the trader and the industrialist take
+    // the other as a partner; the settler stays neutral.
+    namespace ai = sim::ai;
+    const auto stance = [](std::uint8_t character) {
+        Coast a;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kKontor, 4, 14, kHuman, 1);
+        REQUIRE(a.world.diplomacy().set_trade(a.world, kComputer, kHuman, sim::Treaty::Signed, a.world.time_ms()));
+        REQUIRE(a.world.diplomacy().mood(a.world, kComputer, kHuman, 0, a.world.time_ms()) == 0);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        ai::State state;
+        ai::Engine engine(s, state);
+        ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 1;
+        p.max_stage = ai::stage::kMain;
+        p.strategy.character = character;
+        engine.plan_strategy_for(p);
+        return p.strategy.stances[kHuman];
+    };
+    CHECK(stance(ai::character::kTrader) == ai::stance::kPartner);
+    CHECK(stance(ai::character::kIndustrialist) == ai::stance::kPartner);
+    CHECK(stance(ai::character::kSettler) == ai::stance::kNeutral);
+}
+
+TEST_CASE("ai colony plan: an industrialist at a negative net plans only a colony for a shortage it has") {
+    // Slice B1 (docs/industrialist.md, "delay discretionary expeditions"): with gold above
+    // the colony's but the operating income negative, the settler plans its colony as before; the
+    // industrialist only one whose crop covers a good its home city lacks now.
+    namespace ai = sim::ai;
+    const auto plans = [](std::uint8_t character, bool short_of_alcohol, bool buys_tools = false) {
+        Coast a(0, -1, "1.3");
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        a.figures = make_figures(false, nullptr, false, "25");  // soldiers' upkeep: the net below 0
+        for (std::int32_t k = 0; k < 8; ++k) {
+            a.add(kComputer, 2 * (10 + 26) + k, 2 * (10 + 20), 0);
+        }
+        if (short_of_alcohol) {
+            assets::ResidentClass settlers;
+            settlers.max_per_house = 8;
+            settlers.needs.push_back({assets::ware::kAlcohol, 100});
+            a.buildings.set_resident_classes({settlers});
+            a.world.city(0, 0)->inhabitants.assign(1, 400);
+        }
+        a.world.island(1).header.fertility = 0xFFFFFFFFU;  // a free island grows every crop fully
+        a.world.island(1).explore(kComputer);
+        sim::Ship ship = sim::make_ship("Ship", 41, 25, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        a.world.add_ship(ship);
+        a.world.island(1).discover(kComputer);
+        a.world.island(1).header.template_number = 1;
+        a.world.island(1).header.template_size = 2;
+        a.world.set_time_ms(3'600'000);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::City& home = *a.world.city(0, 0);
+        const auto& m = a.buildings.materials();
+        for (const std::uint8_t w : {m.wood, m.tools, m.bricks, a.buildings.food_ware()}) {
+            if (home.goods.size() <= w) {
+                home.goods.resize(std::size_t{w} + 1, 0);
+            }
+            home.goods[w] = 40 * 32;
+        }
+        ai::State state;
+        ai::Engine engine(s, state);
+        ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 1;
+        p.max_stage = ai::stage::kCitizens;
+        p.strategy.character = character;
+        if (!short_of_alcohol) {
+            home.inhabitants.assign(1, 100);
+            home.trade.resize(m.tools + 1U);
+            home.trade[m.tools].buy = buys_tools;
+            p.max_stage = ai::stage::kMain;
+            p.plans.emplace_back().island = 0;
+            assets::IslandHeader::Deposit vein;
+            vein.ware = assets::ware::kOre;
+            vein.kind = 1;
+            vein.amount = 80 * 32;
+            a.world.island(1).header.deposits.push_back(vein);
+        }
+        const ai::Budget b = engine.gold_budget_for(p);
+        REQUIRE(b.net < 0);
+        REQUIRE(b.cash > 3000);  // above colony_money without the land goal
+        engine.want_colony_for(p, 0, true);
+        return p.settle.plan_crop;
+    };
+    CHECK(plans(ai::character::kSettler, false, true) != assets::ware::kOre);
+    CHECK(plans(ai::character::kIndustrialist, false, true) == assets::ware::kOre);
+    CHECK(plans(ai::character::kSettler, false) != 0);
+    CHECK(plans(ai::character::kIndustrialist, false) == 0);
+    const std::uint8_t settler = plans(ai::character::kSettler, true);
+    const std::uint8_t industrialist = plans(ai::character::kIndustrialist, true);
+    CHECK(settler != 0);
+    CHECK((industrialist == sim::ware::kSugarField || industrialist == sim::ware::kWineField));
+}
+
+TEST_CASE("ai colony plan: an industrialist weighs the taxes a good adds, and founds a small colony for them") {
+    // docs/industrialist.md: settlers with alcohol bear a higher rate; the player starts a
+    // plantation for it with little gold, on a second island if the home grows none.
+    namespace ai = sim::ai;
+    struct Result {
+        std::int64_t gain;
+        std::uint8_t crop;
+        std::uint32_t bricks;  // the colony's load
+        bool small;            // founded there, it builds the plantation alone, whatever its land
+        bool saves;            // the home keeps its materials for that load, for a while
+        bool saves_on;         // and half an hour later
+    };
+    const auto weigh = [](std::uint8_t character, std::uint8_t alcohol, bool grows, bool timber = false) {
+        Coast a(0, -1, "1.3");
+        a.buildings = make_buildings("1.3", false, false, true);
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        assets::ResidentClass settlers;
+        settlers.share = 128 * 90 / 100;
+        settlers.max_per_house = 8;
+        settlers.tax = 32;
+        settlers.needs.push_back({assets::ware::kCloth, 100});
+        settlers.needs.push_back({assets::ware::kAlcohol, 100});
+        a.buildings.set_resident_classes({settlers});
+        sim::City& home = *a.world.city(0, 0);
+        home.inhabitants.assign(1, 400);
+        home.supply.resize(256);
+        home.supply[assets::ware::kCloth].ratio = 128;
+        home.supply[assets::ware::kAlcohol].ratio = alcohol;
+        home.supply[assets::ware::kAlcohol].demand = 1000;
+        a.world.island(0).header.fertility = 0;
+        a.world.island(1).header.fertility = grows ? 0xFFFFFFFFU : 0U;
+        a.world.island(1).explore(kComputer);
+        a.world.island(1).discover(kComputer);
+        a.world.island(1).header.template_number = 1;
+        a.world.island(1).header.template_size = 1;  // too small for a usual first colony
+        sim::Ship ship = sim::make_ship("Ship", 41, 25, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        a.world.add_ship(ship);
+        a.world.player(kComputer)->money = 1500;
+        a.world.set_time_ms(3'600'000);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        ai::State state;
+        ai::Engine engine(s, state);
+        ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 1;
+        if (timber) {  // a timber outpost beside the home is no settled city
+            p.cities = 2;
+            ai::CityPlan outpost;
+            outpost.stage = ai::stage::kTimber;
+            p.plans.push_back(outpost);
+        }
+        p.max_stage = ai::stage::kMain;
+        p.strategy.character = character;
+        const std::int64_t gain = engine.tax_gain_for(p, assets::ware::kAlcohol);
+        engine.want_colony_for(p, 0, true);
+        const std::uint8_t crop = p.settle.plan_crop;
+        const bool saves = engine.alcohol_first_for(p);
+        a.world.set_time_ms(3'600'000 + 30 * 60'000);
+        const bool saves_on = engine.alcohol_first_for(p);
+        const std::uint32_t bricks = engine.colony_goods_for(p, sim::ware::kWineField).bricks;
+        ai::CityPlan colony;
+        colony.island = 1;
+        colony.land = 2000;
+        ++p.cities;
+        return Result{gain, crop, bricks, engine.colony_stays_small_for(p, colony), saves, saves_on};
+    };
+    const Result player = weigh(ai::character::kIndustrialist, 0, true);
+    CHECK(player.gain > 0);
+    CHECK(player.crop == sim::ware::kWineField);
+    CHECK(player.bricks < 20 * sim::kStockUnitsPerTon);
+    CHECK(player.small);
+    CHECK(player.saves);  // alcohol before the ore mine
+    CHECK(!player.saves_on);
+    CHECK(weigh(ai::character::kIndustrialist, 0, true, true).crop == sim::ware::kWineField);
+    CHECK(weigh(ai::character::kSettler, 0, true).gain == 0);
+    CHECK(weigh(ai::character::kSettler, 0, true).crop == 0);
+    const Result supplied = weigh(ai::character::kIndustrialist, 128, true);
+    CHECK(supplied.gain == 0);
+    CHECK(supplied.crop == 0);
+    CHECK(supplied.bricks == 20 * sim::kStockUnitsPerTon);
+    CHECK(!supplied.small);
+    CHECK(!supplied.saves);
+    CHECK(weigh(ai::character::kIndustrialist, 0, false).crop == 0);  // no island known to grow it
+    CHECK(ai::Engine::gain_carries_for(60, 50, 0));
+    CHECK(!ai::Engine::gain_carries_for(50, 50, 100));  // earns nothing
+    CHECK(!ai::Engine::gain_carries_for(60, 50, -10));  // the balance stays at a loss
+}
+
+TEST_CASE("ai colony plan: a home short of the load's wood orders a woodcutter for a colony whose crop it wants") {
+    // docs/industrialist.md: one woodcutter fed the smelter to the last ton, and a city
+    // with 46,000 gold waited five hours for the 20 t of wood its cocoa colony sails with.
+    namespace ai = sim::ai;
+    struct Asked {
+        std::uint8_t plan = 0;
+        bool woodcutter = false;
+        bool called = false;  // the ship goes home to load
+    };
+    const auto ask = [](std::int32_t money, bool wants_alcohol, std::uint32_t wood) {
+        Coast a(0, -1, "1.3", 60, true);
+        a.world.player(kComputer)->money = money;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        assets::ResidentClass pioneers;
+        pioneers.max_per_house = 8;
+        if (wants_alcohol) {
+            pioneers.needs.push_back({assets::ware::kAlcohol, 100});
+        }
+        a.buildings.set_resident_classes({pioneers});
+        a.world.city(0, 0)->inhabitants.assign(1, 400);
+        a.world.island(1).header.fertility = 0xFFFFFFFFU;  // a free island grows every crop fully
+        a.world.island(1).explore(kComputer);
+        a.world.island(1).discover(kComputer);
+        a.world.island(1).header.template_number = 1;
+        a.world.island(1).header.template_size = 2;
+        sim::Ship ship = sim::make_ship("Ship", 41, 25, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        a.world.add_ship(ship);
+        a.world.set_time_ms(3'600'000);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::City& home = *a.world.city(0, 0);
+        const auto& m = a.buildings.materials();
+        for (const std::uint8_t w : {m.wood, m.tools, m.bricks, a.buildings.food_ware()}) {
+            home.ensure_ware(w);
+            home.goods[w] = 40 * 32;
+        }
+        home.goods[m.wood] = wood * 32;
+        ai::State state;
+        ai::Engine engine(s, state);
+        ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.cities = 1;
+        p.max_stage = ai::stage::kMain2;
+        p.strategy.character = ai::character::kIndustrialist;
+        p.has_city = true;  // the home city's order asks
+        p.has_plan = true;
+        p.budget = 14;  // of its visit
+        ai::CityPlan& r = p.plans.emplace_back();
+        r.slots[ai::kSlotWoodcutter].count = 1;
+        r.slots[ai::kSlotHouses].count = 30;
+        engine.want_colony_for(p, 3, true);
+        return Asked{p.settle.plan_crop, !p.stack.empty(), p.settle.ship != 0};
+    };
+    const Asked rich = ask(20'000, true, 1);
+    CHECK((rich.plan == sim::ware::kSugarField || rich.plan == sim::ware::kWineField));
+    CHECK(rich.woodcutter);
+    CHECK(!rich.called);
+    const Asked poor = ask(500, true, 1);  // its budget carries no colony
+    CHECK(poor.plan == 0);
+    CHECK(!poor.woodcutter);
+    CHECK(!ask(20'000, false, 1).woodcutter);  // a crop nobody there uses
+    const Asked stocked = ask(20'000, true, 40);
+    CHECK(!stocked.woodcutter);
+    CHECK(stocked.called);
+}
+
+TEST_CASE("ai colony plan: the industrialist's timber outpost becomes the colony for a crop its home needs") {
+    namespace ai = sim::ai;
+    struct Result {
+        std::uint8_t stage = 0;
+        std::uint8_t plan = 0;
+        bool available = false;  // the outpost's island counted as growing the crop before
+    };
+    const auto ask = [](bool wants_alcohol, bool fertile, std::uint8_t character, int gold = 20000) {
+        Coast a(0, -1, "1.3", 60, true);
+        a.world.player(kComputer)->money = gold;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        a.build(kKontor, 0, 14, kComputer, 1);
+        assets::ResidentClass settlers;
+        settlers.max_per_house = 8;
+        settlers.tax = 0;  // Test affordability from cash alone.
+        if (wants_alcohol) {
+            settlers.needs.push_back({assets::ware::kAlcohol, 100});
+        }
+        a.buildings.set_resident_classes({settlers});
+        a.world.city(0, 0)->inhabitants.assign(1, 400);
+        a.world.island(1).header.fertility = fertile ? 0xFFFFFFFFU : 0U;
+        for (const std::uint16_t i : {std::uint16_t{0}, std::uint16_t{1}}) {
+            a.world.island(i).explore(kComputer);
+            a.world.island(i).discover(kComputer);
+        }
+        a.world.set_time_ms(3'600'000);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        ai::State state;
+        ai::Engine engine(s, state);
+        ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.cities = 2;
+        p.max_stage = ai::stage::kMain2;
+        p.strategy.character = character;
+        p.plans.emplace_back();
+        ai::CityPlan& outpost = p.plans.emplace_back();
+        outpost.island = 1;
+        outpost.city = 1;
+        outpost.stage = ai::stage::kTimber;
+        Result r;
+        r.available = engine.crop_available(p, sim::ware::kWineField);
+        engine.want_colony_for(p, 3, true);
+        r.stage = p.plans[1].stage;
+        r.plan = p.settle.plan_crop;
+        return r;
+    };
+    const Result needed = ask(true, true, ai::character::kIndustrialist);
+    CHECK(!needed.available);
+    CHECK(needed.stage == ai::stage::kColony);
+    CHECK(needed.plan == 0);
+    // At low income 8,000 carries the plantations, but not another Kontor as well.
+    CHECK(ask(true, true, ai::character::kIndustrialist, 8000).stage == ai::stage::kColony);
+    CHECK(ask(true, true, ai::character::kIndustrialist, 500).stage == ai::stage::kTimber);
+    // No need, or land that grows nothing: it goes on with its wood.
+    CHECK(ask(false, true, ai::character::kIndustrialist).stage == ai::stage::kTimber);
+    CHECK(ask(true, false, ai::character::kIndustrialist).stage == ai::stage::kTimber);
+    CHECK(ask(true, true, ai::character::kSettler).available);
+}
+
+TEST_CASE("ai colony plan: the industrialist founds no plantation it could not run, a settler as before") {
+    namespace ai = sim::ai;
+    const auto plan = [](std::uint8_t character, std::int32_t money) {
+        Coast a(0, -1, "1.3");
+        a.world.player(kComputer)->money = money;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        assets::ResidentClass settlers;  // who pay no taxes: a net income of 0
+        settlers.max_per_house = 8;
+        settlers.needs.push_back({assets::ware::kAlcohol, 100});
+        a.buildings.set_resident_classes({settlers});
+        a.world.city(0, 0)->inhabitants.assign(1, 400);
+        a.world.island(1).header.fertility = 0xFFFFFFFFU;
+        a.world.island(1).explore(kComputer);
+        a.world.island(1).discover(kComputer);
+        a.world.island(1).header.template_number = 1;
+        a.world.island(1).header.template_size = 2;
+        a.world.set_time_ms(3'600'000);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        ai::State state;
+        ai::Engine engine(s, state);
+        ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.cities = 1;
+        p.max_stage = ai::stage::kMain2;
+        p.strategy.character = character;
+        engine.want_colony_for(p, 3, true);
+        return p.settle.plan_crop;
+    };
+    CHECK(plan(ai::character::kSettler, 9000) != 0);
+    CHECK(plan(ai::character::kIndustrialist, 9000) == 0);  // 6,000 gold left: luxury_budget plants nothing
+    CHECK(plan(ai::character::kIndustrialist, 20'000) != 0);
+}
+
+TEST_CASE("ai colony plan: the industrialist's ship for a crop takes the nearest island with room, not the largest") {
+    // The free land the search starts with: the settler's falls from the largest on.
+    const auto start = [](std::uint8_t character) {
+        Coast a(0, -1, "1.3");
+        a.world.player(kComputer)->money = 50'000;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        assets::ResidentClass settlers;
+        settlers.max_per_house = 8;
+        settlers.needs.push_back({assets::ware::kAlcohol, 100});
+        a.buildings.set_resident_classes({settlers});
+        a.world.city(0, 0)->inhabitants.assign(1, 400);
+        sim::Ship ship = sim::make_ship("Ship", 41, 25, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        a.world.add_ship(ship);
+        a.world.island(1).header.fertility = 0xFFFFFFFFU;
+        a.world.island(1).explore(kComputer);
+        a.world.island(1).discover(kComputer);
+        a.world.island(1).header.template_number = 1;
+        a.world.island(1).header.template_size = 2;
+        a.world.set_time_ms(3'600'000);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::City& home = *a.world.city(0, 0);
+        const auto& m = a.buildings.materials();
+        for (const std::uint8_t w : {m.wood, m.tools, m.bricks, a.buildings.food_ware()}) {
+            home.ensure_ware(w);
+            home.goods[w] = 40 * 32;
+        }
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = p.has_city = true;
+        p.cities = 1;
+        p.max_stage = sim::ai::stage::kCitizens;
+        p.strategy.character = character;
+        REQUIRE(engine.want_colony_for(p, 3, true));
+        sim::Ship& called = *a.world.ship(a.world.ships().front().id);
+        called.target = {};
+        called.motion = {};
+        engine.continue_colony_load_for(p);  // loads
+        engine.continue_colony_load_for(p);  // sets out
+        REQUIRE(p.settle.active);
+        REQUIRE(p.settle.crop != 0);
+        return p.settle.need;
+    };
+    const std::int32_t settler = start(sim::ai::character::kSettler);
+    const std::int32_t industrialist = start(sim::ai::character::kIndustrialist);
+    CHECK(industrialist == static_cast<std::int32_t>(sim::Balance{}.ai_colony_below_land));
+    CHECK(industrialist < settler);
+}
+
+TEST_CASE("ai colony plan: a good the industrialist's home goes without counts where an island with room grows it") {
+    namespace ai = sim::ai;
+    // The rank of a tobacco colony for a home city with `citizens`, who use tobacco goods.
+    const auto rank = [](std::uint32_t citizens, bool grows, bool full = false,
+                         std::uint8_t character = ai::character::kIndustrialist) {
+        Coast a(0, -1, "1.3");
+        a.build(kKontor, 28, 14, kComputer, 0);
+        assets::ResidentClass pioneers;
+        pioneers.max_per_house = 8;
+        pioneers.tax = 1;
+        assets::ResidentClass users = pioneers;
+        users.tax = 3;
+        users.needs.push_back({assets::ware::kTobaccoGoods, 100});
+        a.buildings.set_resident_classes({pioneers, users});
+        a.world.city(0, 0)->inhabitants = {0, citizens};
+        a.world.island(0).header.fertility = 0;
+        a.world.island(1).header.fertility = grows ? 0xFFFFFFFFU : 0U;
+        a.world.island(1).header.template_number = 1;
+        a.world.island(1).header.template_size = 2;
+        // Three cities: the computer founds beside a human with more than two, where there is room.
+        for (const std::int32_t k : {1, 2, 3}) {
+            a.build(kKontor, 0, 7 * k, kHuman, 1, k);
+        }
+        if (full) {  // the human's land leaves under 300 tiles
+            sim::IslandMap& map = a.world.island(1).map;
+            for (std::uint32_t y = 0; y < 30; ++y) {
+                for (std::uint32_t x = 0; x < 25; ++x) {
+                    map.set_city(x, y, 1, kHuman);
+                }
+            }
+        }
+        for (const std::uint16_t i : {std::uint16_t{0}, std::uint16_t{1}}) {
+            a.world.island(i).explore(kComputer);
+            a.world.island(i).discover(kComputer);
+        }
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        ai::State state;
+        ai::Engine engine(s, state);
+        ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.cities = 1;
+        p.max_stage = ai::stage::kCitizens;
+        p.strategy.character = character;
+        return engine.colony_rank_for(p, sim::ware::kTobaccoField);
+    };
+    const std::int64_t none = rank(0, true);
+    CHECK(rank(400, true) > none);
+    CHECK(rank(800, true) > rank(400, true));
+    CHECK(rank(400, false) == none);       // no island grows it
+    CHECK(rank(400, true, true) == none);  // one that does has no room
+    CHECK(rank(400, true, false, ai::character::kSettler) == rank(0, true, false, ai::character::kSettler));
+}
+
+TEST_CASE("ai war plan: an industrialist's crop war ends at the look once the rival holds no crop it lacks") {
+    // Slice B2: below the hardest level the industrialist wars only for a crop (A2); once the
+    // rival's island no longer grows a crop it lacks, it offers peace at the next look. The settler's
+    // war goes on, and so does the industrialist's while the motive holds, or when the rival declared
+    // the war on it and it took the war up (it fights when attacked).
+    namespace ai = sim::ai;
+    const auto war_left = [](std::uint8_t character, bool wants_spices, bool rival_declared = false,
+                             bool second_city = false) {
+        Coast a;
+        sim::World::GameSettings settings = a.world.game_settings();
+        settings.difficulty = 2;
+        a.world.set_game_settings(settings);
+        if (wants_spices) {
+            assets::ResidentClass settlers;
+            settlers.max_per_house = 8;
+            settlers.needs.push_back({assets::ware::kSpices, 100});
+            a.buildings.set_resident_classes({settlers});
+        }
+        a.world.island(1).header.fertility = 0xFFFFFFFFU;
+        a.world.island(1).explore(kComputer);
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kKontor, 4, 14, kHuman, 1);
+        if (second_city) {
+            a.world.island(1).discover(kComputer);
+            a.build(kKontor, 4, 22, kHuman, 1, 2);
+        }
+        a.world.city(0, 0)->inhabitants.assign(1, 400);
+        // set_peace(a, b, None): a declares war on b.
+        const sim::PlayerId by = rival_declared ? kHuman : kComputer;
+        const sim::PlayerId on = rival_declared ? kComputer : kHuman;
+        REQUIRE(a.world.diplomacy().set_peace(a.world, by, on, sim::Treaty::None, a.world.time_ms()));
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        ai::State state;
+        ai::Engine engine(s, state);
+        ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 1;
+        p.max_stage = ai::stage::kMain;
+        p.strategy.character = character;
+        p.strategy.war_target = kHuman;
+        p.strategy.war_check_ms = 0;        // a look is due
+        p.strategy.war_measure = 1U << 30;  // the target lost much: progress
+        engine.war_plan_for(p);
+        return p.strategy.war_target == kHuman;
+    };
+    CHECK(war_left(ai::character::kIndustrialist, true));  // the motive holds
+    CHECK(!war_left(ai::character::kIndustrialist, false));
+    CHECK(war_left(ai::character::kSettler, false));
+    CHECK(war_left(ai::character::kSettler, true));
+    CHECK(war_left(ai::character::kIndustrialist, false, true, true));    // declared on it, taken up: goes on
+    CHECK(!war_left(ai::character::kIndustrialist, false, false, true));  // its own war, no reason left
+    CHECK(!war_left(ai::character::kIndustrialist, false, true));         // the rival keeps its last city
+    CHECK(war_left(ai::character::kSettler, false, true));
+}
+
+namespace {
+
+/// A computer at home on island 0 and a human on island 1, for the industrialist's treaties and wars
+/// (docs/industrialist.md).
+struct Treaties : Coast {
+    sim::ai::AiPlayer p;
+
+    explicit Treaties(std::uint8_t character, std::uint8_t level = 2) {
+        sim::World::GameSettings settings = world.game_settings();
+        settings.difficulty = level;
+        world.set_game_settings(settings);
+        world.island(0).discover(kComputer);
+        world.island(1).discover(kComputer);
+        world.island(1).explore(kComputer);
+        build(kKontor, 28, 14, kComputer, 0);
+        build(kKontor, 4, 14, kHuman, 1);
+        world.city(0, 0)->inhabitants.assign(1, 400);
+        add(kComputer, 40, 28, 0);  // stronger than the rival, short of a war's army
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 1;
+        p.max_stage = sim::ai::stage::kMain;
+        p.strategy.character = character;
+        p.strategy.stances.resize(world.players().size());
+        sim::ai::CityPlan plan;
+        plan.island = 0;
+        plan.city = 0;
+        plan.stage = p.max_stage;
+        p.plans.push_back(plan);
+    }
+
+    template <typename F>
+    void run(F&& f) {
+        sim::Simulation s(world, buildings, figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        f(engine);
+    }
+
+    void war(sim::PlayerId by, sim::PlayerId on) {
+        REQUIRE(world.diplomacy().set_peace(world, by, on, sim::Treaty::None, world.time_ms()));
+    }
+
+    void trade() {
+        REQUIRE(world.diplomacy().set_trade(world, kHuman, kComputer, sim::Treaty::Signed, world.time_ms()));
+    }
+
+    [[nodiscard]] const sim::Relation& towards_human() { return world.diplomacy().relation(kComputer, kHuman); }
+
+    /// Water over the west of island 0, so that too little land is free for another city.
+    void fill_home() {
+        for (std::int32_t y = 0; y < 30; ++y) {
+            for (std::int32_t x = 0; x < 22; ++x) {
+                if (world.island(0).map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)).city ==
+                    sim::MapCell::kNoCity) {
+                    REQUIRE(world.island(0).map.place(*buildings.by_id(kWater), x, y, 0, 0).ok());
+                }
+            }
+        }
+    }
+};
+
+}  // namespace
+
+TEST_CASE("ai war plan: an industrialist answers a declared war, on any level, but leaves a rival its last city") {
+    namespace ai = sim::ai;
+    struct Case {
+        std::uint8_t character = ai::character::kIndustrialist;
+        sim::PlayerId by = kHuman;   // who declared the war
+        std::uint32_t cities = 2;    // the rival's
+        std::uint64_t ended_ms = 0;  // its last war
+        std::int32_t money = 20'000;
+        std::uint8_t level = 1;
+    };
+    const auto arms = [](const Case& c) {
+        Treaties a(c.character, c.level);
+        a.world.player(kComputer)->money = c.money;
+        if (c.cities > 1) {
+            a.build(kKontor, 4, 22, kHuman, 1, 2);
+        }
+        a.war(c.by, c.by == kHuman ? kComputer : kHuman);
+        a.p.strategy.war_ended_ms = c.ended_ms;
+        a.run([&](ai::Engine& engine) { engine.war_plan_for(a.p); });
+        return a.p.strategy.war_arming;
+    };
+    CHECK(arms({}));
+    CHECK(!arms({.character = ai::character::kSettler}));
+    CHECK(!arms({.by = kComputer}));  // its own war is no attack on it
+    CHECK(!arms({.cities = 1}));      // no rival is wiped out in revenge
+    CHECK(!arms({.ended_ms = 1}));    // answered before: the war ended after the declaration
+    CHECK(!arms({.money = 0}));       // solvent first
+    CHECK(!arms({.level = 0}));       // the easiest level spares a human, as for every computer
+}
+
+TEST_CASE("ai war plan: an industrialist lets an attacker off that offers peace, however angry it is") {
+    namespace ai = sim::ai;
+    const auto peace = [](std::uint8_t character) {
+        Treaties a(character);
+        a.build(kKontor, 4, 22, kHuman, 1, 2);
+        a.war(kHuman, kComputer);
+        a.world.diplomacy().relation(kComputer, kHuman).damage = 400;  // a mood below -100
+        a.p.strategy.war_target = kHuman;
+        a.p.strategy.war_check_ms = ~std::uint64_t{0};  // no look due
+        a.run([&](ai::Engine& engine) {
+            engine.war_plan_for(a.p);
+            CHECK(a.p.strategy.war_target == kHuman);  // no offer yet
+            REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::Offered, 0));
+            engine.war_plan_for(a.p);
+            engine.diplomacy_for(a.p);
+            engine.diplomacy_for(a.p);  // and no new war from the mood that is left
+        });
+        return a.towards_human().peace;
+    };
+    CHECK(peace(ai::character::kIndustrialist) == sim::Treaty::Signed);
+    CHECK(peace(ai::character::kSettler) == sim::Treaty::Received);
+}
+
+TEST_CASE("ai war plan: an industrialist at war asks a second attacker for peace and settles with it later") {
+    namespace ai = sim::ai;
+    constexpr sim::PlayerId kFirst = 2;  // whom it fights when the human (or a computer) attacks it too
+    constexpr std::uint64_t kMinute = 60'000;
+    enum class Answer : std::uint8_t { None, Signs, SignsAndAllies, SignsAndAttacks, Asks };
+    struct Case {
+        std::uint8_t character = ai::character::kIndustrialist;
+        sim::PlayerRole role = sim::PlayerRole::Human;  // the second attacker's
+        bool declares = true;                           // it attacks, else the computer began that war
+        bool before = false;                            // it attacked before the first war began
+        Answer answer = Answer::None;                   // to the peace offered
+        std::uint32_t cities = 2;                       // its cities
+        std::int32_t money = 20'000;                    // when the rest is over
+        bool wars = true;                               // Rules::computer_wars
+        std::uint8_t level = 2;
+        std::uint64_t rest = 31;  // minutes since the first war
+    };
+    struct Result {
+        sim::Treaty offer;    // towards the second attacker during the first war
+        bool remembered;      // after the first war
+        bool fights;          // after the rest
+        bool settled = true;  // forgotten once that war is over too
+    };
+    const auto play = [&](const Case& c) {
+        Treaties a(c.character, c.level);
+        std::vector<sim::Player> players = a.world.players();
+        players[kHuman].role = c.role;
+        players.push_back(players[kComputer]);
+        a.world.set_players(players);
+        a.p.strategy.stances.resize(players.size());
+        sim::Balance balance = a.world.balance();
+        balance.ai_war_units = 1;
+        a.world.set_balance(balance);
+        a.build(kKontor, 4, 26, kFirst, 1, 3);
+        // A city its soldiers and a ship could take (war_target_in_reach).
+        a.build(kMarket, 10, 14, kHuman, 1);
+        for (std::int32_t k = 0; k < 4; ++k) {
+            a.build(kHouse, 12 + 3 * k, 20, kHuman, 1);
+        }
+        for (std::int32_t k = 0; k < 6; ++k) {
+            a.add(kComputer, 2 * (10 + 23) + k, 2 * (10 + 18), 0);
+        }
+        sim::Ship ship = sim::make_ship("Ship", 41, 15, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        ship.cannons = 4;
+        a.world.add_ship(ship);
+        if (c.cities > 1) {
+            a.build(kKontor, 4, 22, kHuman, 1, 2);
+        }
+        sim::Rules rules;
+        rules.computer_wars = c.wars;
+        sim::Simulation s(a.world, a.buildings, a.figures, rules);
+        ai::State state;
+        ai::Engine engine(s, state);
+        sim::Diplomacy& d = a.world.diplomacy();
+        ai::Strategy& st = a.p.strategy;
+        const auto treaty = [&](sim::Treaty v) {
+            REQUIRE(d.set_peace(a.world, kHuman, kComputer, v, a.world.time_ms()));
+        };
+        const auto second_war = [&] {
+            c.declares ? a.war(kHuman, kComputer) : a.war(kComputer, kHuman);
+            d.relation(kComputer, kHuman).damage = 400;  // a mood below -100
+        };
+        a.world.set_time_ms(60 * kMinute);
+        if (c.before) {
+            second_war();
+        }
+        a.world.set_time_ms(61 * kMinute);
+        a.war(kFirst, kComputer);
+        st.war_target = kFirst;
+        st.war_since_ms = a.world.time_ms();
+        st.war_check_ms = ~std::uint64_t{0};
+        a.world.set_time_ms(62 * kMinute);
+        if (!c.before) {
+            second_war();
+        }
+        engine.diplomacy_for(a.p);
+        engine.war_plan_for(a.p);
+        Result r{a.towards_human().peace, false, false};
+        CHECK(st.war_target == kFirst);  // one war at a time
+        CHECK(d.relation(kComputer, kFirst).peace == sim::Treaty::None);
+        const bool signs = c.answer != Answer::None && c.answer != Answer::Asks;
+        if (signs) {
+            treaty(sim::Treaty::Signed);
+            engine.diplomacy_for(a.p);
+            engine.war_plan_for(a.p);
+            CHECK(a.towards_human().peace == sim::Treaty::Signed);  // it holds during the first war
+            CHECK(st.war_target == kFirst);
+        }
+        a.world.set_time_ms(120 * kMinute);
+        engine.end_war_for(a.p);
+        r.remembered = st.grievances == std::vector<sim::PlayerId>{kHuman};
+        CHECK((r.remembered || st.grievances.empty()));
+        if (c.answer == Answer::Asks) {
+            treaty(sim::Treaty::None);
+            treaty(sim::Treaty::Offered);
+        } else if (c.answer == Answer::SignsAndAllies) {
+            d.relation(kComputer, kHuman).alliance = sim::Treaty::Signed;
+            d.relation(kHuman, kComputer).alliance = sim::Treaty::Signed;
+        } else if (c.answer == Answer::SignsAndAttacks) {
+            treaty(sim::Treaty::None);
+        }
+        a.world.set_time_ms((120 + c.rest) * kMinute);
+        a.world.player(kComputer)->money = c.money;
+        engine.war_plan_for(a.p);
+        r.fights = st.war_target == kHuman;
+        CHECK((r.fights || (st.war_target == sim::kNoPlayer && !st.war_arming)));
+        if (signs && !r.fights) {  // not ready: no word broken
+            CHECK(a.towards_human().peace == sim::Treaty::Signed);
+        }
+        if (r.fights) {
+            CHECK(a.towards_human().peace == sim::Treaty::None);
+            engine.end_war_for(a.p);
+            r.settled = st.grievances.empty();
+            a.world.set_time_ms(a.world.time_ms() + 31 * kMinute);
+            engine.war_plan_for(a.p);
+            CHECK(st.war_target == sim::kNoPlayer);  // once is enough
+        }
+        return r;
+    };
+    const auto check = [&](const Case& c, sim::Treaty offer, bool remembered, bool fights) {
+        const Result r = play(c);
+        CHECK(r.offer == offer);
+        CHECK(r.remembered == remembered);
+        CHECK(r.fights == fights);
+        CHECK(r.settled);
+    };
+    constexpr auto kOffered = sim::Treaty::Offered;
+    for (const auto role : {sim::PlayerRole::Human, sim::PlayerRole::Computer}) {
+        check({.role = role}, kOffered, true, true);
+        check({.role = role, .before = true}, kOffered, true, true);  // two attackers from the start
+        check({.character = ai::character::kSettler, .role = role}, sim::Treaty::None, false, false);
+        // It asks for peace in a war it began as well, but has nothing to settle.
+        check({.role = role, .declares = false}, kOffered, false, false);
+        // A signed peace holds only until it is ready to fight again; an ally is left alone.
+        check({.role = role, .answer = Answer::Signs}, kOffered, true, true);
+        check({.role = role, .answer = Answer::Signs, .rest = 29}, kOffered, true, false);
+        check({.role = role, .answer = Answer::Signs, .cities = 1}, kOffered, true, false);
+        check({.role = role, .answer = Answer::Signs, .money = 0}, kOffered, true, false);
+        check({.role = role, .answer = Answer::SignsAndAllies}, kOffered, true, false);
+        check({.role = role, .answer = Answer::SignsAndAttacks}, kOffered, true, true);
+        check({.role = role, .answer = Answer::Asks}, kOffered, true, false);  // let off
+        check({.role = role, .rest = 29}, kOffered, true, false);              // no second war at once
+        check({.role = role, .cities = 1}, kOffered, true, false);             // nobody loses the last city
+        check({.role = role, .money = 0}, kOffered, true, false);              // solvent first
+    }
+    // The rule and the easiest level keep their word.
+    check({.role = sim::PlayerRole::Computer, .wars = false}, kOffered, true, false);
+    check({.role = sim::PlayerRole::Computer, .answer = Answer::Signs, .wars = false}, kOffered, true, false);
+    check({.answer = Answer::Signs, .level = 0}, kOffered, true, false);
+    check({.wars = false}, kOffered, true, true);
+    check({.level = 0}, kOffered, true, false);
+    check({.role = sim::PlayerRole::Computer, .level = 0}, kOffered, true, true);
+}
+
+TEST_CASE("ai diplomacy: an industrialist declares no war from its mood and keeps its trade") {
+    namespace ai = sim::ai;
+    const auto after = [](std::uint8_t character) {
+        Treaties a(character);
+        a.trade();
+        a.world.diplomacy().relation(kComputer, kHuman).damage = 400;
+        a.run([&](ai::Engine& engine) { engine.diplomacy_for(a.p); });
+        return std::pair{a.towards_human().peace, a.towards_human().trade};
+    };
+    CHECK(after(ai::character::kIndustrialist) == std::pair(sim::Treaty::Signed, sim::Treaty::Signed));
+    CHECK(after(ai::character::kSettler) == std::pair(sim::Treaty::None, sim::Treaty::None));
+}
+
+TEST_CASE("ai diplomacy: an industrialist reopens trade once peace is signed, not after a cancelled treaty") {
+    namespace ai = sim::ai;
+    enum class Ended : std::uint8_t { Never, ByWar, ByPartner };
+    const auto trade = [](std::uint8_t character, Ended ended) {
+        Treaties a(character);
+        a.world.city(1, 1)->inhabitants.assign(1, 20);  // too small a partner for the other computers
+        sim::Diplomacy& d = a.world.diplomacy();
+        if (ended != Ended::Never) {
+            a.trade();
+        }
+        if (ended == Ended::ByWar) {
+            a.war(kHuman, kComputer);
+            REQUIRE(d.set_peace(a.world, kHuman, kComputer, sim::Treaty::Offered, 0));
+            REQUIRE(d.set_peace(a.world, kComputer, kHuman, sim::Treaty::Signed, 0));
+        } else if (ended == Ended::ByPartner) {
+            REQUIRE(d.set_trade(a.world, kHuman, kComputer, sim::Treaty::None, 0));
+        }
+        a.run([&](ai::Engine& engine) { engine.diplomacy_for(a.p); });
+        return a.towards_human().trade;
+    };
+    CHECK(trade(ai::character::kIndustrialist, Ended::Never) == sim::Treaty::Offered);
+    CHECK(trade(ai::character::kIndustrialist, Ended::ByWar) == sim::Treaty::Offered);
+    CHECK(trade(ai::character::kIndustrialist, Ended::ByPartner) == sim::Treaty::None);
+    CHECK(trade(ai::character::kSettler, Ended::Never) == sim::Treaty::None);
+    CHECK(trade(ai::character::kSettler, Ended::ByWar) == sim::Treaty::None);
+}
+
+TEST_CASE("ai strategy: an industrialist shares its island with a trading partner while there is room") {
+    namespace ai = sim::ai;
+    struct Case {
+        std::uint8_t character = ai::character::kIndustrialist;
+        bool trade = true;
+        bool full = false;
+        bool attacked = false;
+    };
+    struct Result {
+        std::uint8_t stance;
+        bool arms;
+        sim::DiplomacyNotice::Kind answer;
+    };
+    const auto look = [](const Case& c) {
+        Treaties a(c.character);
+        a.build(kKontor, 28, 22, kHuman, 0, 1);  // a second city on the small home island
+        sim::Diplomacy& d = a.world.diplomacy();
+        if (c.attacked) {
+            a.war(kHuman, kComputer);
+            REQUIRE(d.set_peace(a.world, kHuman, kComputer, sim::Treaty::Offered, 0));
+            REQUIRE(d.set_peace(a.world, kComputer, kHuman, sim::Treaty::Signed, 0));
+        }
+        if (c.trade) {
+            a.trade();
+        }
+        if (c.full) {
+            a.fill_home();
+        }
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        ai::State state;
+        state.players.push_back(a.p);
+        ai::Engine engine(s, state);
+        const std::uint64_t before = d.notices().total();
+        engine.founding_query(kHuman, 0);
+        const auto notices = d.notices().since(before);
+        REQUIRE(notices.size() == 1);
+        engine.plan_strategy_for(a.p);
+        return Result{a.p.strategy.stances[kHuman], a.p.strategy.war_arming, notices.front().kind};
+    };
+    using Kind = sim::DiplomacyNotice::Kind;
+    const Result partner = look({});
+    CHECK(partner.stance == ai::stance::kPartner);
+    CHECK(!partner.arms);
+    CHECK(partner.answer == Kind::FoundingTolerated);
+    const Result stranger = look({.trade = false});
+    CHECK(stranger.stance == ai::stance::kHostile);
+    CHECK(!stranger.arms);  // room is left: no reason for a war
+    CHECK(stranger.answer == Kind::FoundingProtest);
+    CHECK(look({.attacked = true}).answer == Kind::FoundingProtest);  // it remembers the attack
+    const Result crowded = look({.full = true});
+    CHECK(crowded.stance == ai::stance::kHostile);
+    CHECK(crowded.arms);  // its capital needs the land
+    CHECK(crowded.answer == Kind::FoundingProtest);
+    const Result settler = look({.character = ai::character::kSettler});
+    CHECK(settler.stance == ai::stance::kHostile);
+    CHECK(settler.answer == Kind::FoundingProtest);
+    CHECK(!look({.character = ai::character::kSettler, .full = true}).arms);
+}
+
+TEST_CASE("ai war plan: an ally's war neither starts nor prolongs an industrialist's, only its own reason does") {
+    namespace ai = sim::ai;
+    constexpr sim::PlayerId kAlly = 2;
+    struct Case {
+        std::uint8_t character = ai::character::kIndustrialist;
+        bool reason = false;      // the human holds land on the capital's full island
+        bool asked = true;        // the ally fights the human and asked for help
+        bool at_war = false;      // the computer fights the human already, and a look is due
+        std::uint32_t units = 1;  // what a war's army takes
+    };
+    const auto fights = [](const Case& c) {
+        Treaties a(c.character);
+        std::vector<sim::Player> players = a.world.players();
+        players.push_back(players[kComputer]);
+        a.world.set_players(players);
+        sim::Balance balance = a.world.balance();
+        balance.ai_war_units = c.units;
+        a.world.set_balance(balance);
+        if (c.reason) {
+            a.build(kKontor, 28, 22, kHuman, 0, 1);
+            a.fill_home();
+        }
+        sim::Diplomacy& d = a.world.diplomacy();
+        d.relation(kComputer, kAlly).alliance = sim::Treaty::Signed;
+        d.relation(kAlly, kComputer).alliance = sim::Treaty::Signed;
+        d.relation(kComputer, kAlly).trust = sim::kTrustMax;  // an alliance without trust ends
+        if (c.asked) {
+            a.war(kHuman, kAlly);
+            a.p.strategy.help_asks.emplace_back(std::uint32_t{kAlly} * ai::kHelpKey + kHuman, 0);
+        }
+        if (c.at_war) {
+            a.war(kComputer, kHuman);
+            a.p.strategy.war_target = kHuman;
+            a.p.strategy.war_measure = 1U << 30;  // the target lost much: progress
+        }
+        a.run([&](ai::Engine& engine) { engine.plan_strategy_for(a.p); });
+        REQUIRE(d.allied(kComputer, kAlly));
+        CHECK((a.towards_human().peace == sim::Treaty::None) == (a.p.strategy.war_target == kHuman));
+        return a.p.strategy.war_target == kHuman;
+    };
+    for (const bool at_war : {false, true}) {
+        CHECK(!fights({.at_war = at_war}));
+        CHECK(fights({.character = ai::character::kSettler, .at_war = at_war}));
+        CHECK(fights({.character = ai::character::kConqueror, .at_war = at_war}));
+        // With a reason of its own it fights, asked or not.
+        CHECK(fights({.reason = true, .at_war = at_war}));
+        CHECK(fights({.reason = true, .asked = false, .at_war = at_war}));
+    }
+    CHECK(!fights({.reason = true, .units = 20}));  // the ask does not replace its army
+}
+
+TEST_CASE("ai war plan: an industrialist counts a freed island as its war's gain only when it needs it") {
+    namespace ai = sim::ai;
+    const auto gains = [](std::uint8_t character, bool wants_spices) {
+        Treaties a(character);
+        if (wants_spices) {
+            assets::ResidentClass settlers;
+            settlers.max_per_house = 8;
+            settlers.needs.push_back({assets::ware::kSpices, 100});
+            a.buildings.set_resident_classes({settlers});
+        }
+        a.world.island(1).header.fertility = 0xFFFFFFFFU;
+        a.add(kComputer, 2 * (60 + 15), 2 * (10 + 15), 1);  // its soldiers razed the city there
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        ai::State state;
+        state.players.push_back(a.p);
+        ai::Engine engine(s, state);
+        engine.land_freed(1);
+        return !state.players.front().strategy.freed_islands.empty();
+    };
+    CHECK(!gains(ai::character::kIndustrialist, false));
+    CHECK(gains(ai::character::kIndustrialist, true));
+    CHECK(gains(ai::character::kSettler, false));
+    CHECK(gains(ai::character::kConqueror, false));
 }
 
 TEST_CASE("ai war plan: an aggressor whose home was taken ends its war at the next look") {
@@ -3454,7 +4620,7 @@ TEST_CASE("ai settle: an improved computer loads its colony ship from the home's
 }
 
 TEST_CASE("ai defense: a colony short of soldiers against a landing gets troops from home, home not stripped") {
-    // Two enemy soldiers land on the computer's colony island. Troops come
+    // Step 6 (shared tactics): two enemy soldiers land on the computer's colony island. Troops come
     // from home by an armed ship only while the colony has fewer than a quarter more than they
     // are; not on a ship that is damaged or on a supply run, and not while home is threatened too.
     struct Case {
@@ -3509,6 +4675,115 @@ TEST_CASE("ai defense: a colony short of soldiers against a landing gets troops 
     CHECK(!sends({.home_threat = true}));
 }
 
+TEST_CASE("ai defense: a supplier chosen as home can spend its last two tons on its first tower") {
+    const auto builds = [](bool classic, int money, bool delivered = true) {
+        Coast a(0, -1, "1.3");
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        a.build(kKontor, 0, 14, kComputer, 1);
+        a.build(kMarket, 10, 14, kComputer, 1);
+        REQUIRE(a.world.island(1).map.place(*a.buildings.by_id(20102), 9, 14, 0, 0, kComputer, 1).ok());
+        auto& capital = *a.world.city(0, 0);
+        auto& colony = *a.world.city(1, 1);
+        capital.inhabitants = {300};
+        colony.inhabitants = {120};
+        const auto food = a.buildings.food_ware();
+        colony.book(food, sim::GoodsFlow::ShippedOut, 320);
+        capital.book(food, sim::GoodsFlow::ShippedIn, 320);
+        const auto guns = a.buildings.materials().cannons;
+        colony.ensure_ware(guns);
+        colony.book(guns, delivered ? sim::GoodsFlow::ShippedIn : sim::GoodsFlow::Produced, 64);
+        colony.ledger.close_minute(colony.goods);
+        colony.goods[guns] = 64;
+        a.world.player(kComputer)->money = money;
+        a.world.add_ship(sim::make_ship("Rival", 56, 20, kShipFigure, kHuman, 2));
+        sim::Rules rules;
+        rules.bugs.classic_ai = classic;
+        sim::Simulation s(a.world, a.buildings, a.figures, rules);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 1;
+        p.home_city = 1;
+        engine.recruit_for(p);
+        const bool built = a.buildings.by_sprite(a.world.island(1).map.top(9, 14).sprite)->id == 20305;
+        CHECK(a.world.player(kComputer)->money == money - (built ? 300 : 0));
+        CHECK(colony.stock(guns) == (built ? 0U : 64U));
+        return built;
+    };
+    CHECK(builds(false, 20'000));
+    CHECK(!builds(false, 20'000, false));
+    CHECK(!builds(false, -100));
+    CHECK(!builds(true, 20'000));
+}
+
+TEST_CASE("ai defense: soldiers in a city without any meet a tower paid with the trade ship's cannons") {
+    struct Result {
+        std::size_t towers = 0;
+        std::uint32_t ship = 0;
+        std::uint32_t stock = 0;
+    };
+    const auto after = [](bool classic, bool raid, std::uint8_t character = sim::ai::character::kNone,
+                          std::uint32_t people = 300) {
+        Coast a(0, -1, "1.3");
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        auto& c = *a.world.city(0, 0);
+        c.inhabitants = {people};
+        a.buildings.by_id(20305)->radius = 8;
+        for (std::int32_t y = 5; y < 13; ++y) {  // the city's land
+            for (std::int32_t x = 12; x < 25; ++x) {
+                REQUIRE(a.world.island(0).map.place(*a.buildings.by_id(20102), x, y, 0, 0, kComputer, 0).ok());
+            }
+        }
+        a.world.player(kComputer)->money = 1000;
+        auto ship = sim::make_ship("Trader", 10 + 30, 10 + 14, kShipFigure, kComputer, 2);
+        ship.cannons = 4;
+        a.world.add_ship(ship);
+        if (raid) {
+            REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+            a.add(kHuman, 2 * (10 + 13), 2 * (10 + 6), 0);  // the game refuses a tower within 10 tiles
+        }
+        sim::Rules rules;
+        rules.bugs.classic_ai = classic;
+        sim::Simulation s(a.world, a.buildings, a.figures, rules);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.strategy.character = character;
+        engine.raid_towers_for(p);
+        Result r;
+        const auto& map = a.world.island(0).map;
+        for (std::uint32_t y = 0; y < map.height(); ++y) {
+            for (std::uint32_t x = 0; x < map.width(); ++x) {
+                const auto* b = a.buildings.by_sprite(map.top(x, y).sprite);
+                r.towers += b != nullptr && b->id == 20305 ? 1U : 0U;
+            }
+        }
+        r.ship = a.world.ships().front().cannons;
+        r.stock = a.world.city(0, 0)->stock(a.buildings.materials().cannons);
+        return r;
+    };
+    const Result calm = after(false, false);  // one tower's cannons ashore, the rest for the pirates
+    CHECK(calm.towers == 0);
+    CHECK(calm.ship == 2);
+    CHECK(calm.stock == 64);
+    const Result raid = after(false, true);
+    CHECK(raid.towers == 1);
+    CHECK(raid.ship == 0);
+    CHECK(raid.stock == 64);  // for the second one
+    CHECK(after(true, true).towers == 0);
+    CHECK(after(true, true).ship == 4);
+    // An outpost of a few people: the Industrialist defends it too, in calm times with cannons ashore.
+    CHECK(after(false, true, sim::ai::character::kIndustrialist, 10).towers == 1);
+    CHECK(after(false, false, sim::ai::character::kIndustrialist, 10).stock == 64);
+    CHECK(after(false, true, sim::ai::character::kSettler, 10).towers == 0);
+    CHECK(after(false, true, sim::ai::character::kSettler, 10).ship == 4);
+}
+
 TEST_CASE("ai defense: a computer in debt disbands soldiers, not a scenario's fixed army") {
     const auto left = [](bool fixed, bool arms = false, bool teams = false) {
         Coast a;
@@ -3537,6 +4812,94 @@ TEST_CASE("ai defense: a computer in debt disbands soldiers, not a scenario's fi
     // A stronger enemy nearby is worth a debt for a while; between fixed teams it never goes away.
     CHECK(left(false, true) == 4);
     CHECK(left(false, true, true) == 3);
+}
+
+TEST_CASE("ai defense: an army over budget shrinks before the gold is gone, but not in a war of its own") {
+    struct Case {
+        std::int32_t money = 5000;
+        bool war = false;
+        bool intruder = false;
+        bool classic = false;
+        bool fixed = false;
+        std::int32_t inhabitants = 0;
+    };
+    const auto left = [](const Case& c) {
+        Coast a;
+        a.figures = make_figures(false, nullptr, false, "50");  // four soldiers: 200 a minute
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.world.city(0, 0)->inhabitants.assign(1, static_cast<std::uint32_t>(c.inhabitants));
+        for (std::int32_t k = 0; k < 4; ++k) {
+            a.add(kComputer, 2 * (10 + 26) + k, 2 * (10 + 20), 0);
+        }
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        if (c.intruder) {
+            a.add(kHuman, 2 * (10 + 28), 2 * (10 + 14), 0);
+        }
+        a.world.player(kComputer)->money = c.money;
+        if (c.fixed) {
+            a.world.player(kComputer)->scenario.flags = sim::scenario_flag::kFixedArmy;
+        }
+        sim::Rules rules;
+        rules.bugs.classic_ai = c.classic;
+        sim::Simulation s(a.world, a.buildings, a.figures, rules);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.strategy.goal = sim::ai::goal::kMilitary;  // a threat
+        if (c.war) {
+            p.strategy.war_target = kHuman;
+        }
+        engine.recruit_for(p);
+        return a.soldiers_on(kComputer, 0);
+    };
+    CHECK(left({}) == 3);
+    CHECK(left({.money = 50'000}) == 4);  // its gold still pays for the army under threat
+    CHECK(left({.money = -1'500}) == 4);  // a threat is worth a small debt, not a larger one
+    CHECK(left({.money = -3'000}) == 3);
+    CHECK(left({.war = true}) == 4);
+    CHECK(left({.intruder = true}) == 4);
+    CHECK(left({.classic = true}) == 4);
+    CHECK(left({.fixed = true}) == 4);
+    CHECK(left({.inhabitants = 2000}) == 4);  // half its inhabitants' army stays
+}
+
+TEST_CASE("ai debt: a colony nobody lives in is given up below a quarter of the deficit, an inhabited one not") {
+    const auto given_up = [](std::uint32_t inhabitants, bool classic = false) {
+        Coast a;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kKontor, 4, 14, kComputer, 1);
+        for (std::int32_t k = 0; k < 6; ++k) {
+            a.build(kCostly, 10 + 2 * k, 10, kComputer, 0);
+        }
+        a.build(kCostly, 10, 10, kComputer, 1);
+        a.world.city(0, 0)->inhabitants.assign(1, 20);  // the home city and the largest
+        a.world.city(1, 1)->inhabitants.assign(1, inhabitants);
+        a.world.player(kComputer)->money = -6000;
+        a.world.set_time_ms(3'600'000);
+        sim::Rules rules;
+        rules.bugs.classic_ai = classic;
+        sim::Simulation s(a.world, a.buildings, a.figures, rules);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 2;
+        for (std::uint8_t i = 0; i < 2; ++i) {
+            sim::ai::CityPlan& r = p.plans.emplace_back();
+            r.island = i;
+            r.city = i;
+        }
+        engine.plan_strategy_for(p);
+        CHECK((p.plans[0].flags & sim::ai::city_flag::kAbandon) == 0);
+        return (p.plans[1].flags & sim::ai::city_flag::kAbandon) != 0;
+    };
+    CHECK(given_up(0));
+    CHECK(!given_up(4));
+    CHECK(!given_up(0, true));
 }
 
 TEST_CASE("ai defense: after peace a ship shelling an outpost is free for freight again") {
@@ -3575,6 +4938,553 @@ TEST_CASE("ai defense: after peace a ship shelling an outpost is free for freigh
     };
     CHECK(mission_after(false) == 3);  // at war it shells on
     CHECK(mission_after(true) == 0);
+}
+
+namespace {
+
+/// Fleet tasking: `own` armed ships of the computer lie at its Kontor (island 0), `enemies` armed
+/// ships of the human stand off its coast, at war. Played for `ms`.
+struct FleetFight {
+    std::uint32_t own_lost = 0;          // computer's ships sunk
+    std::uint32_t enemy_lost = 0;        // human's ships sunk
+    std::uint64_t clear_ms = 0;          // when no human ship was left near island 0, 0 for never
+    std::uint32_t own_damage = 0;        // hull the computer's ships lost (1/32)
+    std::uint32_t first_hit_damage = 0;  // the computer's hull lost before its first hit on the enemy
+};
+
+FleetFight fleet_fight(std::uint32_t own, std::uint32_t enemies, std::uint32_t ms, bool peace_at = false) {
+    Coast a;
+    a.figures = make_figures(true);
+    a.build(kKontor, 28, 14, kComputer, 0);
+    a.build(kMarket, 18, 14, kComputer, 0);
+    std::vector<std::uint32_t> mine;
+    std::vector<std::uint32_t> theirs;
+    for (std::uint32_t k = 0; k < own; ++k) {
+        sim::Ship ship = sim::make_ship("Ship", 41, 18 + 3 * k, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        ship.cannons = 6;
+        ship.health = 50 * 32;
+        a.world.add_ship(ship);
+        mine.push_back(a.world.ships().back().id);
+    }
+    for (std::uint32_t k = 0; k < enemies; ++k) {
+        sim::Ship ship = sim::make_ship("Enemy", 48, 34 + 2 * k, kShipFigure, kHuman, 2);
+        ship.cargo.resize(4);
+        ship.cannons = 6;
+        ship.health = 50 * 32;
+        a.world.add_ship(ship);
+        theirs.push_back(a.world.ships().back().id);
+    }
+    REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    FleetFight out;
+    const auto alive = [&](std::uint32_t id) {
+        const sim::Ship* sh = a.world.ship(id);
+        return sh != nullptr && !sh->sinking;
+    };
+    const auto hull = [&](const std::vector<std::uint32_t>& ids) {
+        std::uint32_t lost = 0;
+        for (const std::uint32_t id : ids) {
+            const sim::Ship* sh = a.world.ship(id);
+            lost += sh == nullptr || sh->sinking ? 50 * 32 : 50 * 32 - std::min<std::uint32_t>(sh->health, 50 * 32);
+        }
+        return lost;
+    };
+    bool hit = false;
+    for (std::uint32_t t = 0; t < ms; t += 1000) {
+        run(s, 1000);
+        if (!hit && hull(theirs) != 0) {
+            hit = true;
+            out.first_hit_damage = hull(mine);
+        }
+        if (peace_at && t == ms / 2) {
+            REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::Signed, a.world.time_ms()));
+        }
+        const bool near = std::ranges::any_of(theirs, [&](std::uint32_t id) {
+            const sim::Ship* sh = a.world.ship(id);
+            return alive(id) && sh->x <= 55 && sh->y <= 55;
+        });
+        if (!near && out.clear_ms == 0) {
+            out.clear_ms = t + 1000;
+        }
+    }
+    out.own_lost =
+        static_cast<std::uint32_t>(std::ranges::count_if(mine, [&](std::uint32_t id) { return !alive(id); }));
+    out.enemy_lost =
+        static_cast<std::uint32_t>(std::ranges::count_if(theirs, [&](std::uint32_t id) { return !alive(id); }));
+    out.own_damage = hull(mine);
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("ai defense: free armed ships meet a small hostile fleet together") {
+    // Before fleet_defense the three ships met the one enemy one by one on patrol: it was never
+    // sunk in five minutes and they lost 1280 of 4800 hull, 128 of it before their first hit.
+    const FleetFight f = fleet_fight(3, 1, 300'000);
+    CHECK(f.enemy_lost == 1);
+    CHECK(f.own_lost == 0);
+    CHECK(f.clear_ms != 0);
+    CHECK(f.clear_ms <= 60'000);  // 38 s
+    CHECK(f.own_damage <= 640);
+}
+
+TEST_CASE("ai defense: against a fleet it cannot beat, the ships lie at the Kontor") {
+    // Before, the patrols sailed past the stronger fleet and were sunk: one of one against three,
+    // two of two against four.
+    CHECK(fleet_fight(1, 3, 300'000).own_lost == 0);
+    CHECK(fleet_fight(2, 4, 300'000).own_lost == 0);
+}
+
+TEST_CASE("ai defense: fleet defense keeps another island's defender and ends with the threat") {
+    Coast a;
+    a.figures = make_figures(true);
+    a.build(kKontor, 28, 14, kComputer, 0);
+    a.build(kMarket, 18, 14, kComputer, 0);
+    a.build(kKontor, 2, 14, kComputer, 1);
+    a.build(kMarket, 10, 14, kComputer, 1);
+    const auto add_ship = [&](sim::PlayerId owner, std::uint32_t x, std::uint32_t y, std::uint32_t health = 50 * 32) {
+        sim::Ship ship = sim::make_ship("Ship", x, y, kShipFigure, owner, 2);
+        ship.cargo.resize(4);
+        ship.cannons = 6;
+        ship.health = health;
+        a.world.add_ship(ship);
+        return a.world.ships().back().id;
+    };
+    const std::uint32_t near0 = add_ship(kComputer, 41, 18);
+    const std::uint32_t near0b = add_ship(kComputer, 41, 21);
+    const std::uint32_t guard1 = add_ship(kComputer, 75, 42);
+    const std::uint32_t enemy0 = add_ship(kHuman, 42, 45);
+    add_ship(kHuman, 76, 46, 50 * 16);  // off island 1 only, half sunk: weaker than its defender
+    REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p;
+    p.player = kComputer;
+    p.home_valid = true;
+    p.home_island = 0;
+    p.home_city = 0;
+    p.cities = 2;
+    for (const std::uint32_t id : {near0, near0b, guard1}) {
+        p.ships.emplace_back().id = id;
+    }
+    p.ships.back().mission = sim::ai::kMissionDefend;
+    p.ships.back().param = 1;
+    engine.logistics_for(p);
+    const auto mission = [&](std::uint32_t id) {
+        return std::ranges::find(p.ships, id, &sim::ai::ShipNote::id)->mission;
+    };
+    CHECK(mission(guard1) == sim::ai::kMissionDefend);
+    CHECK(std::ranges::find(p.ships, guard1, &sim::ai::ShipNote::id)->param == 1);
+    const bool meets = std::ranges::any_of(std::array{near0, near0b}, [&](std::uint32_t id) {
+        return mission(id) == sim::ai::kMissionDefend && a.world.ship(id)->order == sim::Target::other_ship(enemy0);
+    });
+    CHECK(meets);
+    REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::Signed, a.world.time_ms()));
+    for (int k = 0; k <= 24; ++k) {  // the hold at the Kontor (kFleetHold), then free
+        engine.logistics_for(p);
+    }
+    CHECK(
+        std::ranges::none_of(p.ships, [](const sim::ai::ShipNote& n) { return n.mission == sim::ai::kMissionDefend; }));
+}
+
+namespace {
+
+/// Fleet defense in one logistics pass at a time: the computer's Kontor on island 0, armed ships
+/// of both players (6 cannons, whole hull) placed with own() and enemy(), then start().
+struct FleetBoard {
+    Coast a;
+    std::unique_ptr<sim::Simulation> s;
+    sim::ai::State state;
+    std::unique_ptr<sim::ai::Engine> engine;
+    sim::ai::AiPlayer p;
+
+    FleetBoard() {
+        a.figures = make_figures(true, "1.0");
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+    }
+    std::uint32_t ship(sim::PlayerId owner, std::uint32_t x, std::uint32_t y) {
+        sim::Ship sh = sim::make_ship("Ship", x, y, kShipFigure, owner, 2);
+        sh.cargo.resize(4);
+        sh.cannons = 6;
+        sh.health = 50 * 32;
+        a.world.add_ship(sh);
+        const std::uint32_t id = a.world.ships().back().id;
+        if (owner == kComputer) {
+            p.ships.emplace_back().id = id;
+        }
+        return id;
+    }
+    void tower(std::int32_t x, std::int32_t y) {
+        REQUIRE(a.world.island(0).map.place(*a.buildings.by_id(kTower), x, y, 0, 0, kComputer, 0).ok());
+        sim::Tower tw;
+        tw.island = 0;
+        tw.x = static_cast<std::uint16_t>(x);
+        tw.y = static_cast<std::uint16_t>(y);
+        tw.owner = kComputer;
+        tw.figure = 38;  // KANONTURM
+        a.world.towers().push_back(tw);
+    }
+    /// `peace`: the treaty the computer holds towards the human (Offered: it offered peace after
+    /// its war, as end_war does).
+    void start(sim::Treaty peace = sim::Treaty::None) {
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        if (peace != sim::Treaty::None) {  // Received: the human offered it
+            const bool own = peace == sim::Treaty::Offered;
+            REQUIRE(a.world.diplomacy().set_peace(a.world, own ? kComputer : kHuman, own ? kHuman : kComputer,
+                                                  sim::Treaty::Offered, a.world.time_ms()));
+        }
+        s = std::make_unique<sim::Simulation>(a.world, a.buildings, a.figures);
+        engine = std::make_unique<sim::ai::Engine>(*s, state);
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 1;
+    }
+    sim::ai::ShipNote& note(std::uint32_t id) { return *std::ranges::find(p.ships, id, &sim::ai::ShipNote::id); }
+    void move(std::uint32_t id, std::uint32_t x, std::uint32_t y) { a.world.ship(id)->place(x, y); }
+    void pass() { engine->logistics_for(p); }
+};
+
+}  // namespace
+
+TEST_CASE("ai defense: fleet defense meets only a player at war, not a former enemy whose peace is pending") {
+    // Naval bench g11: 84 % of the fleet passes came after the war ended. end_war only offers peace,
+    // hostile() stays true until it is signed, and the defenders chased the former enemy's ships.
+    const auto defends = [](sim::Treaty peace) {
+        FleetBoard b;
+        const std::uint32_t own0 = b.ship(kComputer, 41, 18);
+        const std::uint32_t own1 = b.ship(kComputer, 41, 21);
+        b.ship(kHuman, 48, 34);
+        b.start(peace);
+        b.pass();
+        return b.note(own0).mission == sim::ai::kMissionDefend || b.note(own1).mission == sim::ai::kMissionDefend;
+    };
+    CHECK(defends(sim::Treaty::None));
+    CHECK(!defends(sim::Treaty::Offered));   // its own offer after the war
+    CHECK(!defends(sim::Treaty::Received));  // the former enemy's offer
+}
+
+TEST_CASE("ai defense: a defender stays while the enemy lingers just outside the ring, and is freed once it is far") {
+    // Naval bench g11: a hostile ship along the 16-tile ring around an island made its defender end
+    // "clear", go back to freight, and be sent again 110 to 650 s later (26 flips for one player).
+    FleetBoard b;
+    const std::uint32_t own = b.ship(kComputer, 41, 18);
+    const std::uint32_t enemy = b.ship(kHuman, 48, 34);  // within 16 tiles of island 0 (10..39)
+    b.start();
+    b.pass();
+    REQUIRE(b.note(own).mission == sim::ai::kMissionDefend);
+    b.move(enemy, 58, 45);  // 19 tiles east of the island: outside the ring, not clearly away
+    b.pass();
+    CHECK(b.note(own).mission == sim::ai::kMissionDefend);
+    b.move(enemy, 70, 45);           // 31 tiles away
+    for (int k = 0; k <= 24; ++k) {  // the hold at the Kontor (kFleetHold), then free
+        b.pass();
+    }
+    CHECK(b.note(own).mission != sim::ai::kMissionDefend);
+    b.move(enemy, 58, 45);  // back near, still outside the ring: no new defense
+    b.pass();
+    CHECK(b.note(own).mission != sim::ai::kMissionDefend);
+}
+
+TEST_CASE("ai defense: after a threat clears the defenders hold at the Kontor, and recommit only after the hold") {
+    // Naval bench s5/g11 (fleet fixes): freed defenders were sent again 10 to 250 s after a clear
+    // (median 110 s, 20 returns), as the chased ship came back. The hold is 24 passes (240 s).
+    constexpr int kHold = 24;
+    const auto kontor = sim::Target::city_of(0, 0);
+    {  // back inside the hold: they stay at the Kontor
+        FleetBoard b;
+        const std::uint32_t own = b.ship(kComputer, 41, 18);
+        b.ship(kComputer, 41, 21);  // two against one: they meet it
+        const std::uint32_t enemy = b.ship(kHuman, 48, 34);
+        b.start();
+        b.pass();
+        REQUIRE(b.a.world.ship(own)->order == sim::Target::other_ship(enemy));
+        b.move(enemy, 90, 45);
+        b.pass();
+        CHECK(b.note(own).mission == sim::ai::kMissionDefend);
+        CHECK(b.a.world.ship(own)->order == kontor);
+        b.move(enemy, 48, 34);
+        for (int k = 0; k < kHold - 2; ++k) {
+            b.pass();
+            CHECK(b.note(own).mission == sim::ai::kMissionDefend);
+            CHECK(b.a.world.ship(own)->order == kontor);
+        }
+    }
+    {  // back after the hold: freed first, then sent again
+        FleetBoard b;
+        const std::uint32_t own = b.ship(kComputer, 41, 18);
+        b.ship(kComputer, 41, 21);  // two against one: they meet it
+        const std::uint32_t enemy = b.ship(kHuman, 48, 34);
+        b.start();
+        b.pass();
+        b.move(enemy, 90, 45);
+        for (int k = 0; k < kHold; ++k) {
+            b.pass();
+            CHECK(b.note(own).mission == sim::ai::kMissionDefend);
+        }
+        b.pass();
+        CHECK(b.note(own).mission != sim::ai::kMissionDefend);
+        b.move(enemy, 48, 34);
+        b.pass();
+        CHECK(b.note(own).mission == sim::ai::kMissionDefend);
+        CHECK(b.a.world.ship(own)->order == sim::Target::other_ship(enemy));
+    }
+}
+
+TEST_CASE("ai defense: against an equal fleet a defender engages under its Kontor or towers, elsewhere it waits") {
+    // Naval bench s11: one warship against one equal one waited at the Kontor (own > strength was
+    // strict), was damaged there anyway and the island fell.
+    const auto engages = [](std::uint32_t x, std::uint32_t y, bool tower) {
+        FleetBoard b;
+        const std::uint32_t own = b.ship(kComputer, x, y);
+        const std::uint32_t enemy = b.ship(kHuman, 48, 34);
+        if (tower) {
+            b.tower(29, 29);  // the south-east corner of the beach, world (39, 39)
+        }
+        b.start();
+        b.pass();
+        REQUIRE(b.note(own).mission == sim::ai::kMissionDefend);
+        return b.a.world.ship(own)->order == sim::Target::other_ship(enemy);
+    };
+    CHECK(engages(41, 25, false));   // at its Kontor
+    CHECK(!engages(41, 45, false));  // off the island's south, nothing of its own to cover it
+    CHECK(engages(41, 45, true));    // within the tower's range
+}
+
+TEST_CASE("ai defense: a fleet with no ship to send against it is logged once, and once when it is gone") {
+    // Naval bench g11: "fleet off island ... 0 ships lie at the Kontor" every 10 s, 921 lines.
+    FleetBoard b;
+    const std::uint32_t enemy = b.ship(kHuman, 48, 34);
+    b.start();
+    for (int k = 0; k < 5; ++k) {
+        b.pass();
+    }
+    CHECK(b.engine->fleet_lines_for() == 1);
+    b.move(enemy, 90, 45);
+    b.pass();
+    b.pass();
+    CHECK(b.engine->fleet_lines_for() == 2);  // the threat's end with its passes
+    b.move(enemy, 48, 34);
+    b.pass();
+    CHECK(b.engine->fleet_lines_for() == 3);  // a new threat
+}
+
+TEST_CASE("ai defense: troops for a colony go on the nearest well armed free ship, not the strongest far away") {
+    // Step 6 (rest): best_armed_ship sent the strongest free ship, wherever it lay, while a ship
+    // at the home's Kontor could take the troops at once.
+    const auto sent = [](std::uint8_t near_cannons, bool enemy_ship) {
+        Coast a;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        a.build(kKontor, 2, 14, kComputer, 1);
+        a.build(kMarket, 10, 14, kComputer, 1);
+        for (std::int32_t k = 0; k < 6; ++k) {
+            a.add(kComputer, 2 * (10 + 26) + k, 2 * (10 + 20), 0);
+        }
+        a.add(kHuman, 2 * (60 + 20), 2 * (10 + 25), 1);
+        a.add(kHuman, 2 * (60 + 21), 2 * (10 + 25), 1);
+        const auto add_ship = [&](std::uint32_t x, std::uint32_t y, std::uint8_t cannons) {
+            sim::Ship ship = sim::make_ship("Ship", x, y, kShipFigure, kComputer, 2);
+            ship.cargo.resize(4);
+            ship.cannons = cannons;
+            ship.health = 50 * 32;
+            a.world.add_ship(ship);
+            return a.world.ships().back().id;
+        };
+        const std::uint32_t far = add_ship(50, 46, 6);              // the strongest, 20 tiles out
+        const std::uint32_t near = add_ship(41, 25, near_cannons);  // at the home's Kontor
+        if (enemy_ship) {  // off the colony, at war: 16 against the near ship's 10 and the far one's 20
+            sim::Ship ship = sim::make_ship("Enemy", 75, 44, kShipFigure, kHuman, 2);
+            ship.cargo.resize(4);
+            ship.cannons = 4;
+            ship.health = 50 * 32;
+            a.world.add_ship(ship);
+        }
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.recruit_cursor = 0;  // the next city is the colony
+        p.ships.emplace_back().id = far;
+        p.ships.emplace_back().id = near;
+        engine.recruit_for(p);
+        const auto mission = [&](std::uint32_t id) {
+            return std::ranges::find(p.ships, id, &sim::ai::ShipNote::id)->mission;
+        };
+        return mission(near) == 1 ? 'n' : mission(far) == 1 ? 'f' : '-';
+    };
+    CHECK(sent(4, false) == 'n');
+    CHECK(sent(1, false) == 'n');  // nothing on the way: any healthy armed ship will do
+    CHECK(sent(1, true) == 'f');   // too weak for the enemy off the colony: the strong one goes
+}
+
+TEST_CASE("ai defense: under a fleet threat a ship bringing food home keeps on, not drafted to fight") {
+    // Step 6 (rest): "protect civilian supply". With a fleet off the home island that the free
+    // warship and the armed ship with food together would outgun, the ship with food is never
+    // counted for the defense: it sails on, berths and its food reaches the city. `routed`: a
+    // supply run on its one-way route (food relief); else a ship the logistics sent home with
+    // goods aboard (send_to_city), which has no route and so no supply mark.
+    const auto run_home = [](bool routed) {
+        Coast a(0, -1, "1.3");
+        a.figures = make_figures(true);
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        const std::uint8_t food = a.buildings.food_ware();
+        const auto add_ship = [&](sim::PlayerId owner, std::uint32_t x, std::uint32_t y) {
+            sim::Ship ship = sim::make_ship("Ship", x, y, kShipFigure, owner, 2);
+            ship.cargo.resize(4);
+            ship.cannons = 6;
+            ship.health = 50 * 32;
+            a.world.add_ship(ship);
+            return a.world.ships().back().id;
+        };
+        const std::uint32_t warship = add_ship(kComputer, 41, 18);
+        const std::uint32_t carrier = add_ship(kComputer, 41, 46);
+        sim::Ship& c = *a.world.ship(carrier);
+        c.cargo[0].ware = food;
+        c.cargo[0].amount = 10 * 32;  // what the city's Kontor holds
+        if (routed) {
+            c.route.stops[0].target = sim::Target::city_of(0, 0);
+            c.route.stops[0].entries[0] = sim::RouteEntry{food, true, 10 * 32};
+            c.route.one_way = true;
+            c.route.active = true;
+            c.target = sim::Target::city_of(0, 0);  // as RouteEdit Start sets it
+        }
+        const std::uint32_t enemy = add_ship(kHuman, 48, 34);
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        REQUIRE(a.world.city(0, 0)->stock(food) == 0);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        // Only this test's engine plays the computer: the simulation's own leaves a human's seat alone.
+        a.world.player(kComputer)->role = sim::PlayerRole::Human;
+        if (!routed) {  // sent home with its goods, as send_to_city does
+            sim::ShipOrder home;
+            home.player = kComputer;
+            home.ship = carrier;
+            home.target = sim::Target::city_of(0, 0);
+            REQUIRE(s.execute(home).accepted);
+        }
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 1;
+        p.ships.emplace_back().id = warship;
+        p.ships.emplace_back().id = carrier;
+        p.ships.back().supply = routed;
+        bool drafted = false;
+        bool threatened = false;
+        std::uint32_t delivered_s = 0;
+        for (std::uint32_t t = 0; t < 180 && delivered_s == 0; t += 10) {
+            engine.logistics_for(p);
+            const sim::ai::ShipNote& n = *std::ranges::find(p.ships, carrier, &sim::ai::ShipNote::id);
+            // An empty ship may fight; one with the food still aboard may not.
+            drafted = drafted || (n.mission == sim::ai::kMissionDefend && a.world.ship(carrier)->load(food) != 0);
+            const sim::Ship* e = a.world.ship(enemy);
+            threatened = threatened || (e != nullptr && !e->sinking);
+            run(s, 10'000);
+            if (a.world.city(0, 0)->stock(food) >= 10 * 32) {
+                delivered_s = t + 10;
+            }
+        }
+        CHECK(threatened);
+        CHECK(!drafted);
+        return delivered_s;
+    };
+    CHECK(run_home(true) != 0);
+    CHECK(run_home(false) != 0);
+    CHECK(run_home(false) <= 30);  // drafted, it berthed only after the fight, at 50 s
+}
+
+TEST_CASE("ai ships: a ship sails goods home past an armed enemy at war only if it outguns it") {
+    // Naval bench (round 2): a warship on a supply run and an unarmed one taking soldiers home were
+    // sunk on the way. A ship with goods for home and an armed enemy at war off the home Kontor: an
+    // unarmed one waits, an armed one that outguns the enemy sails, and so does any once the war ends.
+    const auto sent = [](std::uint8_t cannons, sim::Treaty peace) {
+        FleetBoard b;
+        const std::uint32_t carrier = b.ship(kComputer, 41, 46);
+        sim::Ship& c = *b.a.world.ship(carrier);
+        c.cannons = cannons;
+        c.cargo[0].ware = b.a.buildings.food_ware();
+        c.cargo[0].amount = 10 * 32;
+        b.ship(kComputer, 95, 47);  // armed, far off: the computer guesses others' guns by its own
+        sim::Ship& e = *b.a.world.ship(b.ship(kHuman, 48, 34));
+        e.health = 50 * 16;  // half sunk
+        b.start(peace);
+        b.pass();
+        return b.a.world.ship(carrier)->order == sim::Target::city_of(0, 0);
+    };
+    CHECK(!sent(0, sim::Treaty::None));
+    CHECK(sent(6, sim::Treaty::None));
+    CHECK(sent(0, sim::Treaty::Offered));  // the war is over: its offer of peace is pending
+}
+
+TEST_CASE("ai ships: soldiers aboard an unarmed ship wait for home while an armed enemy at war lies off it") {
+    const auto sent = [](sim::Treaty peace) {
+        FleetBoard b;
+        const std::uint32_t ship = b.ship(kComputer, 41, 46);
+        sim::Ship& s = *b.a.world.ship(ship);
+        s.cannons = 0;
+        for (std::size_t k = 0; k < 2; ++k) {
+            s.cargo[k].ware = assets::unit_ware(kSword);
+            s.cargo[k].amount = sim::kHoldCapacity;
+        }
+        b.ship(kComputer, 95, 47);  // armed, far off: the computer guesses others' guns by its own
+        b.a.world.ship(b.ship(kHuman, 48, 34))->health = 50 * 16;
+        b.start(peace);
+        b.pass();
+        return b.a.world.ship(ship)->order == sim::Target::city_of(0, 0);
+    };
+    CHECK(!sent(sim::Treaty::None));
+    CHECK(sent(sim::Treaty::Offered));
+}
+
+TEST_CASE("ai ships: soldiers aboard an unarmed ship beside an armed enemy at war sail home, they do not wait there") {
+    // Waiting beside the enemy sinks the ship; home, far from the enemy, is safe.
+    FleetBoard b;
+    const std::uint32_t ship = b.ship(kComputer, 5, 45);
+    sim::Ship& s = *b.a.world.ship(ship);
+    s.cannons = 0;
+    for (std::size_t k = 0; k < 2; ++k) {
+        s.cargo[k].ware = assets::unit_ware(kSword);
+        s.cargo[k].amount = sim::kHoldCapacity;
+    }
+    b.ship(kComputer, 95, 47);  // armed, far off: the computer guesses others' guns by its own
+    b.ship(kHuman, 5, 49);      // beside the ship, 33 tiles off the home Kontor
+    b.start();
+    b.pass();
+    CHECK(b.a.world.ship(ship)->order == sim::Target::city_of(0, 0));
+}
+
+TEST_CASE("ai ships: a damaged ship whose job ends beside an enemy at war turns for home, it does not stop there") {
+    // Naval bench (round 2): two armed trade ships ended their fleet defense damaged and sank 26 s
+    // and 8 s later where they had stopped, beside the enemy, waiting for the yard to call them.
+    const auto order_after = [](bool enemy_near) {
+        FleetBoard b;
+        const std::uint32_t own = b.ship(kComputer, 41, 25);
+        b.ship(kHuman, enemy_near ? 48 : 95, enemy_near ? 34 : 47);
+        b.start();
+        sim::ai::ShipNote& n = b.note(own);
+        n.mission = sim::ai::kMissionDefend;
+        n.param = enemy_near ? 0 : 1;          // without an enemy: a defense of another island that ends
+        b.a.world.ship(own)->health = 50 * 8;  // a quarter of its hull: not healthy
+        b.pass();
+        REQUIRE(b.note(own).mission != sim::ai::kMissionDefend);
+        return b.a.world.ship(own)->order;
+    };
+    CHECK(order_after(true) == sim::Target::city_of(0, 0));  // no yard: the home Kontor
+    CHECK(order_after(false).empty());                       // nothing near: it waits for the yard, as before
 }
 
 TEST_CASE("ai defense: troops for a colony leave home's own defence behind when they board") {
@@ -3675,82 +5585,6 @@ struct SeaBoard {
 };
 
 }  // namespace
-
-TEST_CASE("ai ships: a ship sails goods home past an armed enemy at war only if it outguns it") {
-    // Naval bench (round 2): a warship on a supply run and an unarmed one taking soldiers home were
-    // sunk on the way. A ship with goods for home and an armed enemy at war off the home Kontor: an
-    // unarmed one waits, an armed one that outguns the enemy sails, and so does any once the war ends.
-    const auto sent = [](std::uint8_t cannons, sim::Treaty peace) {
-        SeaBoard b;
-        const std::uint32_t carrier = b.ship(kComputer, 41, 46);
-        sim::Ship& c = *b.a.world.ship(carrier);
-        c.cannons = cannons;
-        c.cargo[0].ware = b.a.buildings.food_ware();
-        c.cargo[0].amount = 10 * 32;
-        b.ship(kComputer, 95, 47);  // armed, far off: the computer guesses others' guns by its own
-        b.a.world.ship(b.ship(kHuman, 48, 34))->health = 50 * 16;  // half sunk
-        b.war(peace);
-        b.pass();
-        return b.a.world.ship(carrier)->order == sim::Target::city_of(0, 0);
-    };
-    CHECK(!sent(0, sim::Treaty::None));
-    CHECK(sent(6, sim::Treaty::None));
-    CHECK(sent(0, sim::Treaty::Offered));  // the war is over: its offer of peace is pending
-}
-
-TEST_CASE("ai ships: soldiers aboard an unarmed ship wait for home while an armed enemy at war lies off it") {
-    const auto sent = [](sim::Treaty peace) {
-        SeaBoard b;
-        const std::uint32_t ship = b.ship(kComputer, 41, 46);
-        sim::Ship& s = *b.a.world.ship(ship);
-        s.cannons = 0;
-        for (std::size_t k = 0; k < 2; ++k) {
-            s.cargo[k].ware = assets::unit_ware(kSword);
-            s.cargo[k].amount = sim::kHoldCapacity;
-        }
-        b.ship(kComputer, 95, 47);  // armed, far off: the computer guesses others' guns by its own
-        b.a.world.ship(b.ship(kHuman, 48, 34))->health = 50 * 16;
-        b.war(peace);
-        b.pass();
-        return b.a.world.ship(ship)->order == sim::Target::city_of(0, 0);
-    };
-    CHECK(!sent(sim::Treaty::None));
-    CHECK(sent(sim::Treaty::Offered));
-}
-
-TEST_CASE("ai ships: soldiers aboard an unarmed ship beside an armed enemy at war sail home, they do not wait there") {
-    // Waiting beside the enemy sinks the ship; home, far from the enemy, is safe.
-    SeaBoard b;
-    const std::uint32_t ship = b.ship(kComputer, 5, 45);
-    sim::Ship& s = *b.a.world.ship(ship);
-    s.cannons = 0;
-    for (std::size_t k = 0; k < 2; ++k) {
-        s.cargo[k].ware = assets::unit_ware(kSword);
-        s.cargo[k].amount = sim::kHoldCapacity;
-    }
-    b.ship(kComputer, 95, 47);  // armed, far off: the computer guesses others' guns by its own
-    b.ship(kHuman, 5, 49);      // beside the ship, 33 tiles off the home Kontor
-    b.war();
-    b.pass();
-    CHECK(b.a.world.ship(ship)->order == sim::Target::city_of(0, 0));
-}
-
-TEST_CASE("ai ships: a damaged ship whose job ends beside an enemy at war turns for home, it does not stop there") {
-    // Naval bench (round 2): two armed trade ships whose job ended damaged sank 26 s and 8 s later
-    // where they had stopped, beside the enemy, waiting for the yard to call them. A worn patrol's
-    // job ends in stop_ship.
-    const auto order_after = [](bool enemy_near) {
-        SeaBoard b;
-        const std::uint32_t own = b.ship(kComputer, 41, 25);
-        b.ship(kHuman, enemy_near ? 48 : 95, enemy_near ? 34 : 47);
-        b.war();
-        b.a.world.ship(own)->health = 50 * 8;  // a quarter of its hull: not healthy
-        b.pass(own);
-        return b.a.world.ship(own)->order;
-    };
-    CHECK(order_after(true) == sim::Target::city_of(0, 0));  // no yard: the home Kontor
-    CHECK(order_after(false).empty());                       // nothing near: it waits for the yard, as before
-}
 
 TEST_CASE("ai ships: an unarmed ship sent home past an enemy at war it does not outgun makes for a safe own port") {
     // send_to_city, the common way home (a new ship from the yard, a worn patrol): an armed enemy at
@@ -3903,6 +5737,1178 @@ TEST_CASE("ai: an improved computer buys the wood and tools for a razed Kontor a
     CHECK(!razed());
 }
 
+namespace {
+
+namespace who = sim::ai::character;
+
+/// Swordsmen (1), musketeers (9) and cannoneers (13), a merchant ship (21), the two warships (25, 27) and a
+/// tower's figure; an upkeep that pays a disbanded soldier back.
+assets::FigureTable war_figures() {
+    const assets::CodPredefinedSymbol types[] = {{"FIGUR", 1}};
+    const std::string unit =
+        "  Gfx: 0\n  Blocknr: 1\n  Speed: 260\n  Maxstepcnt: 1\n  Rohmenge: 3\n  Worktime: 0.8\n"
+        "  Shottime: 0.6\n  Maxenergy: 20\n  Hitpoint: 1.0\n";
+    const std::string ship =
+        "  Gfx: 0\n  Blocknr: 2\n  Rotate: 1\n  Speed: 500\n  Drehtime: 0.13\n  Hitpoint: 2.0\n  Rohstoff: 23\n"
+        "  Rohmenge: 25\n  Shotradius: 7\n  Shottime: 1.0\n  Worktime: 5.0\n  Maxkanon: 6\n  Maxware: 4\n";
+    const auto doc = assets::cod::parse(
+        "Soldat: 1, 5\nObjekt: FIGUR\n"
+        "  Nummer: 1\n  Kind: 1\n  Rohstoff: 11\n  Shotradius: 0.75\n" +
+            unit + "  Nummer: 9\n  Kind: 3\n  Rohstoff: 12\n  Shotradius: 5\n" + unit +
+            "  Nummer: 13\n  Kind: 4\n  Rohstoff: 13\n  Shotradius: 7\n" + unit +
+            "  Nummer: 21\n  Maxenergy: 50\n  Preis: 1000\n" + ship + "  Nummer: 23\n  Maxenergy: 60\n  Preis: 1200\n" +
+            ship + "  Nummer: 25\n  Maxenergy: 65\n  Preis: 1500\n" + ship +
+            "  Nummer: 27\n  Maxenergy: 100\n  Preis: 2500\n" + ship +
+            "  Nummer: 38\n  Gfx: 0\n  Blocknr: 3\n  Maxenergy: 55\n  Hitpoint: 1.0\n  Worktime: 3.0\n"
+            "  Shotradius: 7.5\nEndObj\n",
+        types);
+    auto table = assets::FigureTable::from_cod(doc);
+    REQUIRE(table.ok());
+    return std::move(table).value();
+}
+
+/// The computer's home city on island 0 and a city of the human's on island 1 (Kontor, market, four
+/// houses), at war, with the human's island known. Ships and soldiers are placed before start().
+struct WarBoard {
+    Coast a;
+    std::unique_ptr<sim::Simulation> s;
+    sim::ai::State state;
+    std::unique_ptr<sim::ai::Engine> engine;
+    sim::ai::AiPlayer p;
+
+    explicit WarBoard(std::uint8_t character, bool pirates = false) {
+        a.figures = war_figures();
+        if (pirates) {
+            std::vector<sim::Player> players = a.world.players();
+            players.push_back(sim::Player{});
+            sim::make_neutral(players.back(), sim::faction::kPirates);
+            a.world.set_players(players);
+        }
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        a.build(kKontor, 0, 14, kHuman, 1);
+        a.build(kMarket, 10, 14, kHuman, 1);
+        for (std::int32_t k = 0; k < 4; ++k) {
+            a.build(kHouse, 12 + 3 * k, 20, kHuman, 1);
+        }
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 1;
+        p.strategy.character = character;
+    }
+    std::uint32_t ship(sim::PlayerId owner, std::uint32_t x, std::uint32_t y, std::uint16_t figure = kShipFigure,
+                       std::uint8_t cannons = 6) {
+        sim::Ship sh = sim::make_ship("Ship", x, y, figure, owner, 2);
+        sh.cargo.resize(4);
+        sh.cannons = cannons;
+        sh.health = a.figures.get(figure)->ship.max_health;
+        a.world.add_ship(sh);
+        const std::uint32_t id = a.world.ships().back().id;
+        if (owner == kComputer) {
+            p.ships.emplace_back().id = id;
+        }
+        return id;
+    }
+    void soldiers(sim::PlayerId owner, std::uint16_t island, std::int32_t x, std::int32_t y, std::int32_t n,
+                  std::uint16_t figure = kSword) {
+        for (std::int32_t k = 0; k < n; ++k) {
+            a.add(owner, 2 * ((island == 0 ? 10 : 60) + x) + k % 4, 2 * (10 + y) + k / 4, island);
+            a.world.soldiers().back().figure = figure;
+        }
+    }
+    void tower(std::uint16_t island, std::int32_t x, std::int32_t y, sim::PlayerId owner) {
+        const auto city = static_cast<std::uint8_t>(island);
+        REQUIRE(a.world.island(island).map.place(*a.buildings.by_id(kTower), x, y, 0, 0, owner, city).ok());
+        sim::Tower tw;
+        tw.island = island;
+        tw.x = static_cast<std::uint16_t>(x);
+        tw.y = static_cast<std::uint16_t>(y);
+        tw.owner = owner;
+        tw.figure = 38;  // KANONTURM
+        a.world.towers().push_back(tw);
+    }
+    void start(sim::Treaty peace = sim::Treaty::None) {
+        if (peace != sim::Treaty::Signed) {
+            REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        }
+        if (peace == sim::Treaty::Offered) {
+            REQUIRE(a.world.diplomacy().set_peace(a.world, kComputer, kHuman, peace, a.world.time_ms()));
+        }
+        a.world.island(1).discover(kComputer);
+        s = std::make_unique<sim::Simulation>(a.world, a.buildings, a.figures);
+        engine = std::make_unique<sim::ai::Engine>(*s, state);
+    }
+    sim::ai::ShipNote& note(std::uint32_t id) { return *std::ranges::find(p.ships, id, &sim::ai::ShipNote::id); }
+    [[nodiscard]] const sim::City& target() const { return *std::as_const(a.world).city(1, 1); }
+};
+
+}  // namespace
+
+TEST_CASE("ai military: the Industrialist's ship fights until 28 % of its hull is left, and joins only healthy") {
+    // docs/industrialist.md, fleet. 463 of 1600 is 37 of 128, one step above the line.
+    struct Look {
+        bool stays = false;  // a defender with that hull goes on
+        bool joins = false;  // a free ship with that hull is sent
+        std::uint32_t spare = 0;
+    };
+    const auto look = [](std::uint8_t character, std::uint32_t health) {
+        WarBoard b(character);
+        const std::uint32_t defender = b.ship(kComputer, 42, 24);
+        const std::uint32_t free_ship = b.ship(kComputer, 42, 27);
+        b.ship(kComputer, 42, 30);  // healthy: together they outgun the enemy
+        b.ship(kHuman, 50, 40, kShipFigure, 1);
+        b.a.world.ship(defender)->health = b.a.world.ship(free_ship)->health = health;
+        b.start();
+        b.note(defender).mission = sim::ai::kMissionDefend;
+        b.engine->logistics_for(b.p);
+        Look out;
+        out.stays = b.note(defender).mission == sim::ai::kMissionDefend;
+        out.joins = b.note(free_ship).mission == sim::ai::kMissionDefend;
+        out.spare = b.engine->hull_to_spare_for(b.p, *b.a.world.ship(defender));
+        CHECK(b.engine->fights_on_for(b.p, *b.a.world.ship(defender)) == out.stays);
+        return out;
+    };
+    const Look above = look(who::kIndustrialist, 463);
+    CHECK(above.stays);
+    CHECK(!above.joins);  // it goes to the yard first
+    CHECK(above.spare <= 1);
+    const Look at = look(who::kIndustrialist, 462);
+    CHECK(!at.stays);
+    CHECK(at.spare == 0);
+    CHECK(look(who::kIndustrialist, 1600).spare == 1600 - 462);
+    CHECK(look(who::kIndustrialist, 1600).joins);
+    CHECK(!look(who::kSettler, 463).stays);  // every other computer leaves at three quarters
+    CHECK(look(who::kSettler, 1250).stays);
+    CHECK(look(who::kSettler, 1600).spare == 1600 - 1200);
+}
+
+TEST_CASE("ai military: the Industrialist's ships fire at the biggest warship first, others at the nearest ship") {
+    const auto first = [](std::uint8_t character, bool warship) {
+        WarBoard b(character);
+        for (std::uint32_t k = 0; k < 4; ++k) {
+            b.ship(kComputer, 42, 18 + 3 * k);
+        }
+        const std::uint32_t near = b.ship(kHuman, 45, 30, kShipFigure, 2);
+        const std::uint32_t far = b.ship(kHuman, 48, 46, warship ? 27 : kShipFigure, 2);
+        b.start();
+        b.engine->logistics_for(b.p);
+        std::size_t at_near = 0;
+        std::size_t at_far = 0;
+        for (const sim::Ship& ship : b.a.world.ships()) {
+            at_near += ship.owner == kComputer && ship.order == sim::Target::other_ship(near) ? 1U : 0U;
+            at_far += ship.owner == kComputer && ship.order == sim::Target::other_ship(far) ? 1U : 0U;
+        }
+        CHECK((at_near == 0) != (at_far == 0));  // all at the same one
+        CHECK(at_near + at_far >= 3);
+        return at_far != 0;
+    };
+    CHECK(first(who::kIndustrialist, true));
+    CHECK(!first(who::kIndustrialist, false));
+    CHECK(!first(who::kSettler, true));
+}
+
+TEST_CASE("ai military: the Industrialist's nearest warship fires at soldiers inside its city") {
+    // Which ship is sent at them: 'n'ear, 'f'ar, 'b'oth or none.
+    const auto sent = [](std::uint8_t character, std::int32_t x, bool goods = false) {
+        WarBoard b(character);
+        const std::uint32_t far = b.ship(kComputer, 44, 45);
+        const std::uint32_t near = b.ship(kComputer, 42, 28);
+        if (goods) {
+            b.a.world.ship(near)->cargo[0] = {assets::ware::kFood, 10 * 32};
+        }
+        b.soldiers(kHuman, 0, x, 14, 1);
+        b.start();
+        const auto raider = sim::Target::soldier(b.a.world.soldiers().front().id);
+        b.engine->logistics_for(b.p);
+        const auto at = [&](std::uint32_t id) {
+            return b.note(id).mission == sim::ai::kMissionDefend && b.a.world.ship(id)->order == raider;
+        };
+        return at(near) ? at(far) ? 'b' : 'n' : at(far) ? 'f' : '-';
+    };
+    CHECK(sent(who::kIndustrialist, 28) == 'n');
+    CHECK(sent(who::kIndustrialist, 18) == '-');        // inland, out of the cannons' reach
+    CHECK(sent(who::kIndustrialist, 28, true) == 'f');  // a ship with goods keeps its trip
+    CHECK(sent(who::kSettler, 28) == '-');
+}
+
+TEST_CASE("ai military: the Industrialist sinks a pirate off its coast only where it outguns it") {
+    const auto meets = [](std::uint8_t character, std::uint32_t pirates, bool peace = false) {
+        constexpr sim::PlayerId kPirates = 2;
+        WarBoard b(character, true);
+        const std::uint32_t own = b.ship(kComputer, 42, 24);
+        b.ship(kComputer, 42, 27);  // it expects of others the cannons its own ships carry
+        for (std::uint32_t k = 0; k < pirates; ++k) {
+            b.ship(kPirates, 48, 40 + 2 * k, kShipFigure, 3);
+        }
+        for (const auto& [x, y] : {std::pair{kPirates, kComputer}, std::pair{kComputer, kPirates}}) {
+            b.a.world.diplomacy().relation(x, y).peace = peace ? sim::Treaty::Signed : sim::Treaty::None;
+        }
+        b.start(sim::Treaty::Signed);
+        b.engine->logistics_for(b.p);
+        return b.note(own).mission == sim::ai::kMissionDefend;
+    };
+    CHECK(meets(who::kIndustrialist, 1));
+    CHECK(!meets(who::kIndustrialist, 2));        // the white flag's rules go on
+    CHECK(!meets(who::kIndustrialist, 1, true));  // paid
+    CHECK(!meets(who::kSettler, 1));
+}
+
+TEST_CASE("ai military: the Industrialist leaves a pirates' nest that harmed it standing") {
+    const auto raids = [](std::uint8_t character, std::uint32_t damage) {
+        constexpr sim::PlayerId kPirates = 2;
+        WarBoard b(character, true);
+        b.a.build(kKontor, 0, 4, kPirates, 0, 1);
+        b.soldiers(kComputer, 0, 12, 8, 4);
+        b.a.world.diplomacy().add_damage(kComputer, kPirates, damage);
+        b.start();
+        return b.engine->pirate_raid_pays_for(b.p, 0, kPirates);
+    };
+    CHECK(raids(who::kSettler, 10'000));
+    CHECK(!raids(who::kSettler, 0));
+    CHECK(!raids(who::kIndustrialist, 10'000));
+}
+
+TEST_CASE("ai military: the Industrialist sizes its landing to the soldiers on the island") {
+    struct Case {
+        std::uint8_t character = who::kIndustrialist;
+        std::int32_t own = 12;
+        std::int32_t defenders = 0;
+        std::uint32_t ships = 3;
+    };
+    const auto convoy = [](const Case& c, std::uint16_t* lacking = nullptr) {
+        WarBoard b(c.character);
+        b.soldiers(kComputer, 0, 24, 18, c.own);
+        b.soldiers(kHuman, 1, 14, 18, c.defenders);
+        for (std::uint32_t k = 0; k < c.ships; ++k) {
+            b.ship(kComputer, 42, 20 + 3 * k);
+        }
+        b.start();
+        b.p.strategy.war_target = kHuman;
+        const std::size_t n = b.engine->attack_convoy_for(b.p, b.target());
+        if (lacking != nullptr) {
+            *lacking = b.p.strategy.war_party;
+        }
+        return n;
+    };
+    CHECK(convoy({}) == 1);  // one shipload against an undefended city
+    CHECK(convoy({.defenders = 5}) >= 2);
+    std::uint16_t lacking = 0;
+    CHECK(convoy({.own = 4, .defenders = 6}, &lacking) == 0);
+    CHECK(lacking != 0);  // its war arms for them
+    CHECK(convoy({.defenders = 5, .ships = 1}) == 0);
+    // Issue 1210: the other improved computers size theirs too.
+    CHECK(convoy({.character = who::kSettler, .own = 4, .defenders = 6}) == 0);
+}
+
+TEST_CASE("ai military: the Industrialist's troop ships leave together, enough for the defenders") {
+    // One ship has its four soldiers aboard; the other of its attack still boards, or has boarded.
+    const auto mission = [](std::uint8_t character, bool boarding, std::int32_t defenders, std::int32_t ashore = 0) {
+        WarBoard b(character);
+        const std::uint32_t first = b.ship(kComputer, 42, 24);
+        const std::uint32_t other = b.ship(kComputer, 42, 27);
+        for (const std::uint32_t id : {first, other}) {
+            for (std::size_t k = 0; k < (id == first || !boarding ? 4U : 0U); ++k) {
+                b.a.world.ship(id)->cargo[k] = {sim::unit_ware(kSword), 1};
+            }
+            b.a.world.ship(id)->order = sim::Target::city_of(0, 0);
+        }
+        b.soldiers(kComputer, 0, 24, 18, boarding ? 4 : 0);
+        b.soldiers(kHuman, 1, 14, 18, defenders);
+        b.soldiers(kComputer, 1, 4, 24, ashore);
+        b.start();
+        for (const std::uint32_t id : {first, other}) {
+            b.note(id).mission = id == first || !boarding ? 6 : 5;
+            b.note(id).param = 1U << 8 | 1U;
+            b.note(id).counter = 40;
+        }
+        b.engine->logistics_for(b.p);
+        return b.note(first).mission;
+    };
+    CHECK(mission(who::kIndustrialist, true, 0) == 6);  // it waits
+    CHECK(mission(who::kSettler, true, 0) == 6);        // as all improved computers (issue 1210)
+    CHECK(mission(who::kIndustrialist, false, 3) == sim::ai::kMissionLanding);
+    CHECK(mission(who::kIndustrialist, false, 12) == 2);                            // home again
+    CHECK(mission(who::kIndustrialist, false, 12, 3) == sim::ai::kMissionLanding);  // to its own ashore
+    CHECK(mission(who::kSettler, false, 12) == 2);
+    CHECK(mission(who::kSettler, false, 12, 3) == 2);  // eleven soldiers in all are too few for twelve
+}
+
+TEST_CASE("ai military: the Industrialist's party goes home once its war is over and the peace only waits") {
+    const auto after = [](std::uint8_t character, sim::Treaty peace) {
+        WarBoard b(character);
+        const std::uint32_t ship = b.ship(kComputer, 56, 20);
+        b.soldiers(kComputer, 1, 4, 20, 4);
+        b.start(peace);
+        const bool ordered = b.engine->attack_orders_for(b.p, 1, {kHuman});
+        return std::pair{ordered, b.note(ship).mission == sim::ai::kMissionFetch};
+    };
+    CHECK((after(who::kIndustrialist, sim::Treaty::Offered) == std::pair{false, true}));
+    CHECK((after(who::kIndustrialist, sim::Treaty::None) == std::pair{true, false}));
+    CHECK((after(who::kSettler, sim::Treaty::Offered) == std::pair{true, false}));
+}
+
+TEST_CASE("ai military: the Industrialist's cannoneers ashore stand while a defender walks up to their range") {
+    // The defender `tiles` away, walking or not; whether the party gets an order `ms` into the war.
+    const auto ordered = [](std::uint8_t character, std::int32_t tiles, bool walks, std::uint16_t figure = 13,
+                            std::uint64_t ms = 0) {
+        WarBoard b(character);
+        b.soldiers(kComputer, 1, 4, 24, 4, figure);
+        b.soldiers(kHuman, 1, 4 + tiles, 24, 1);
+        if (walks) {
+            b.a.world.soldiers().back().motion.phase = sim::SoldierMotion::Phase::Run;
+        }
+        b.start();
+        b.a.world.set_time_ms(b.a.world.time_ms() + ms);
+        return b.engine->attack_orders_for(b.p, 1, {kHuman});
+    };
+    CHECK(!ordered(who::kIndustrialist, 11, true));
+    CHECK(!ordered(who::kIndustrialist, 11, true, 13, 59'000));
+    CHECK(ordered(who::kIndustrialist, 11, true, 13, 60'000));  // one that walks on for good holds them no longer
+    CHECK(ordered(who::kIndustrialist, 11, true, 13, 119'000));
+    CHECK(ordered(who::kIndustrialist, 11, false));         // it stands: they go on
+    CHECK(ordered(who::kIndustrialist, 20, true));          // too far to wait for
+    CHECK(ordered(who::kIndustrialist, 4, true));           // inside their range already
+    CHECK(ordered(who::kIndustrialist, 11, true, kSword));  // swordsmen gain nothing by standing
+    CHECK(ordered(who::kSettler, 11, true));
+}
+
+TEST_CASE("ai military: after its war the Industrialist disbands what it would not raise again") {
+    struct Case {
+        std::uint8_t character = who::kIndustrialist;
+        sim::Treaty peace = sim::Treaty::Signed;
+        bool arming = false;
+        std::uint32_t people = 0;
+    };
+    const auto left = [](const Case& c) {
+        WarBoard b(c.character);
+        b.a.world.city(0, 0)->inhabitants.assign(1, c.people);
+        b.soldiers(kComputer, 1, 4, 24, 1);  // the only guard there, the first in the list
+        b.soldiers(kComputer, 0, 24, 18, 8);
+        b.a.world.player(kComputer)->money = 50'000;
+        b.start(c.peace);
+        b.p.strategy.war_arming = c.arming;
+        b.engine->recruit_for(b.p);
+        CHECK(b.a.soldiers_on(kComputer, 1) == 1);
+        return b.a.soldiers_on(kComputer, 0);
+    };
+    CHECK(left({}) == 7);
+    CHECK(left({.peace = sim::Treaty::None}) == 8);
+    CHECK(left({.peace = sim::Treaty::Offered}) == 8);
+    CHECK(left({.arming = true}) == 8);
+    CHECK(left({.people = 5000}) == 8);  // its inhabitants call for that many
+    CHECK(left({.character = who::kSettler}) == 8);
+}
+
+TEST_CASE("ai military: the Industrialist's ship shells a Kontor it reaches in its war while no party can land") {
+    const auto shells = [](std::uint8_t character, bool own_war, bool tower = false, std::uint32_t health = 1600) {
+        WarBoard b(character);
+        const std::uint32_t ship = b.ship(kComputer, 50, 24);
+        b.a.world.ship(ship)->health = health;
+        if (tower) {
+            b.tower(1, 2, 12, kHuman);
+        }
+        b.start();
+        b.p.strategy.war_target = own_war ? kHuman : sim::kNoPlayer;
+        b.p.target_cursor = 0;  // the next city is the human's
+        b.engine->target_scan_for(b.p);
+        return b.note(ship).mission == 3;
+    };
+    CHECK(shells(who::kIndustrialist, true));
+    CHECK(!shells(who::kIndustrialist, false));
+    CHECK(!shells(who::kIndustrialist, true, true));         // under a tower's fire
+    CHECK(!shells(who::kIndustrialist, true, false, 1000));  // not fit for it
+    CHECK(!shells(who::kSettler, true));
+}
+
+TEST_CASE("ai military: the Industrialist attacks a human or a computer only in a war of its own") {
+    struct Case {
+        std::uint8_t character = who::kIndustrialist;
+        bool own_war = false;
+        sim::Treaty peace = sim::Treaty::None;
+        std::uint8_t level = 2;
+        sim::PlayerRole role = sim::PlayerRole::Human;
+    };
+    const auto attacks = [](const Case& c) {
+        WarBoard b(c.character);
+        b.a.world.player(kHuman)->role = c.role;
+        sim::World::GameSettings settings = b.a.world.game_settings();
+        settings.difficulty = c.level;
+        b.a.world.set_game_settings(settings);
+        const std::uint32_t ship = b.ship(kComputer, 41, 15);
+        b.soldiers(kComputer, 0, 23, 18, 6);
+        b.start(c.peace);
+        b.p.strategy.war_target = c.own_war ? kHuman : sim::kNoPlayer;
+        b.p.target_cursor = 0;  // the next city is the other player's only one
+        b.engine->target_scan_for(b.p);
+        return b.note(ship).mission == 5;
+    };
+    for (const auto role : {sim::PlayerRole::Human, sim::PlayerRole::Computer}) {
+        CHECK(attacks({.own_war = true, .role = role}));
+        CHECK(!attacks({.role = role}));  // a declaration it leaves unanswered
+        CHECK(!attacks({.peace = sim::Treaty::Offered, .role = role}));
+        CHECK(!attacks({.level = 0, .role = role}));
+    }
+    for (const auto other : {who::kSettler, sim::ai::character::kTrader, sim::ai::character::kConqueror}) {
+        CHECK(attacks({.character = other}));
+        CHECK(attacks({.character = other, .peace = sim::Treaty::Offered}));
+    }
+}
+
+TEST_CASE("ai military: the Industrialist's ships shell a city no longer than its own war on the owner") {
+    // The mission left after one look, sailing up or lying there, `war` still on or the peace on offer.
+    const auto left = [](std::uint8_t character, std::uint8_t mission, bool war, sim::Treaty peace, bool sails) {
+        WarBoard b(character);
+        const std::uint32_t ship = b.ship(kComputer, 50, 24);
+        b.start(peace);
+        b.p.strategy.war_target = war ? kHuman : sim::kNoPlayer;
+        b.note(ship).mission = mission;
+        b.note(ship).param = 1U << 8 | 1U;
+        b.note(ship).counter = 40;
+        b.a.world.ship(ship)->order = sim::Target::building(1, 0, 14);
+        if (sails) {
+            b.a.world.ship(ship)->motion.phase = sim::ShipMotion::Phase::Run;
+        }
+        b.engine->missions_for(b.p);
+        return b.note(ship).mission;
+    };
+    constexpr auto kShell = sim::ai::kMissionShell;
+    constexpr auto kBreach = sim::ai::kMissionBreach;
+    for (const bool sails : {false, true}) {
+        CHECK(left(who::kIndustrialist, kShell, true, sim::Treaty::None, sails) == kShell);
+        CHECK(left(who::kIndustrialist, kShell, false, sim::Treaty::None, sails) == 0);
+        CHECK(left(who::kIndustrialist, kShell, false, sim::Treaty::Offered, sails) == 0);
+        CHECK(left(who::kSettler, kShell, false, sim::Treaty::Offered, sails) == kShell);
+    }
+    CHECK(left(who::kIndustrialist, kBreach, true, sim::Treaty::None, true) == kBreach);
+    CHECK(left(who::kIndustrialist, kBreach, false, sim::Treaty::Offered, true) == 2);  // home
+    CHECK(left(who::kSettler, kBreach, false, sim::Treaty::Offered, true) == kBreach);
+}
+
+TEST_CASE("ai military: the Industrialist's ship leaves a Kontor it shells for its own island in danger") {
+    enum class Danger : std::uint8_t { None, Soldier, Fleet };
+    const auto after = [](std::uint8_t character, Danger danger) {
+        WarBoard b(character);
+        const std::uint32_t ship = b.ship(kComputer, 50, 24);
+        if (danger == Danger::Soldier) {
+            b.soldiers(kHuman, 0, 28, 14, 1);
+        } else if (danger == Danger::Fleet) {
+            b.ship(kHuman, 42, 28, kShipFigure, 1);
+        }
+        b.start();
+        b.p.strategy.war_target = kHuman;
+        b.note(ship).mission = sim::ai::kMissionShell;
+        b.note(ship).param = 1U << 8 | 1U;
+        b.a.world.ship(ship)->order = sim::Target::building(1, 0, 14);
+        b.engine->logistics_for(b.p);
+        return b.note(ship).mission;
+    };
+    CHECK(after(who::kIndustrialist, Danger::None) == sim::ai::kMissionShell);
+    CHECK(after(who::kIndustrialist, Danger::Soldier) == sim::ai::kMissionDefend);
+    CHECK(after(who::kIndustrialist, Danger::Fleet) == sim::ai::kMissionDefend);
+    CHECK(after(who::kSettler, Danger::Soldier) == sim::ai::kMissionShell);
+    CHECK(after(who::kSettler, Danger::Fleet) == sim::ai::kMissionShell);
+}
+
+TEST_CASE("ai military: the Industrialist's landing counts only the soldiers that sail with it") {
+    // Two ships with four soldiers each, the wait of the first over: the other still boards, lies at
+    // the yard, or is ready with its own wait left. The missions of both after two looks.
+    enum class Other : std::uint8_t { Boards, Repairs, Ready, UnderWay };
+    const auto after = [](Other other, std::int32_t defenders) {
+        WarBoard b(who::kIndustrialist);
+        const std::uint32_t first = b.ship(kComputer, 42, 24);
+        const std::uint32_t second = b.ship(kComputer, 42, 27);
+        for (const std::uint32_t id : {first, second}) {
+            for (std::size_t k = 0; k < 4; ++k) {
+                b.a.world.ship(id)->cargo[k] = {sim::unit_ware(kSword), 1};
+            }
+            b.a.world.ship(id)->order = sim::Target::city_of(0, 0);
+        }
+        b.a.world.ship(second)->repairing = other == Other::Repairs;
+        b.soldiers(kHuman, 1, 14, 18, defenders);
+        b.start();
+        b.p.strategy.war_target = kHuman;
+        for (const std::uint32_t id : {first, second}) {
+            b.note(id).mission = 6;
+            b.note(id).param = 1U << 8 | 1U;
+            b.note(id).counter = id == first ? 0 : 40;
+        }
+        if (other == Other::Boards) {
+            b.note(second).mission = 5;
+            b.a.world.ship(second)->motion.phase = sim::ShipMotion::Phase::Run;  // not there yet
+        } else if (other == Other::UnderWay) {
+            b.note(second).mission = sim::ai::kMissionLanding;
+            b.note(second).param = kHuman;
+            b.a.world.ship(second)->motion.phase = sim::ShipMotion::Phase::Run;
+        }
+        b.engine->missions_for(b.p);
+        b.engine->missions_for(b.p);
+        return std::pair{int{b.note(first).mission}, int{b.note(second).mission}};
+    };
+    constexpr int kSails = sim::ai::kMissionLanding;
+    CHECK((after(Other::Ready, 5) == std::pair{kSails, kSails}));
+    CHECK((after(Other::Boards, 5).first == 2));
+    CHECK((after(Other::Repairs, 5) == std::pair{2, 6}));
+    CHECK((after(Other::Boards, 1) == std::pair{kSails, 5}));         // enough without the other
+    CHECK((after(Other::UnderWay, 5) == std::pair{kSails, kSails}));  // the other left: it joins at once
+}
+
+TEST_CASE("ai military: the Industrialist's war orders one ship when none can land its soldiers") {
+    struct Case {
+        std::uint8_t character = who::kIndustrialist;
+        bool war = true;
+        std::int32_t soldiers = 4;
+        std::uint8_t cannons = 0;
+        std::uint16_t figure = kShipFigure;
+        std::int32_t money = 20'000;
+    };
+    // The target after two looks, less the ships there are.
+    const auto more = [](const Case& c) {
+        WarBoard b(c.character);
+        b.ship(kComputer, 42, 24, c.figure, c.cannons);
+        b.soldiers(kComputer, 0, 24, 18, c.soldiers);
+        b.a.world.player(kComputer)->money = c.money;
+        b.start();
+        b.p.strategy.war_target = c.war ? kHuman : sim::kNoPlayer;
+        b.engine->update_fleet_target_for(b.p);
+        const std::int32_t first = b.p.fleet_target;
+        b.engine->update_fleet_target_for(b.p);
+        CHECK(b.p.fleet_target == first);
+        // With that ship built and still unarmed the target asks for no other.
+        if (first == 2) {
+            b.ship(kComputer, 42, 27, 27, 0);
+            b.engine->update_fleet_target_for(b.p);
+            CHECK(b.p.fleet_target <= first);
+        }
+        return first - 1;
+    };
+    CHECK(more({}) == 1);
+    CHECK(more({.war = false}) == 0);
+    CHECK(more({.soldiers = 3}) == 0);               // nobody to land yet
+    CHECK(more({.cannons = 6}) == 0);                // the ship it has takes them
+    CHECK(more({.cannons = 0, .figure = 27}) == 0);  // a warship that only waits for its cannons
+    CHECK(more({.money = -10}) == 0);
+    CHECK(more({.character = who::kSettler}) == 0);
+}
+
+TEST_CASE("ai military: the Industrialist's large yard builds the large warship when the gold allows it") {
+    const auto ordered = [](std::uint8_t character, std::int32_t money, std::uint32_t skip) {
+        WarBoard b(character);
+        b.a.build(20820, 24, 4, kComputer, 0);
+        b.a.world.add_cost_building(sim::CostBuilding{sim::CostBuilding::Kind::Shipyard, 0, 24, 4, true});
+        b.a.world.player(kComputer)->money = money;
+        b.start();
+        b.p.yard_valid = true;
+        b.p.yard_x = 24;
+        b.p.yard_y = 4;
+        for (std::uint32_t k = 0; k < skip; ++k) {
+            (void)b.a.world.random(sim::RandomStream::Ai).next();
+        }
+        b.engine->order_ship_for(b.p);
+        for (const sim::CostBuilding& y : b.a.world.cost_buildings()) {
+            if (y.kind == sim::CostBuilding::Kind::Shipyard) {
+                return static_cast<int>(y.order);
+            }
+        }
+        return -1;
+    };
+    bool merchant = false;
+    for (std::uint32_t skip = 0; skip < 8; ++skip) {
+        CHECK(ordered(who::kIndustrialist, 50'000, skip) == 3);
+        merchant = merchant || ordered(who::kSettler, 50'000, skip) == 1;
+        CHECK(ordered(who::kIndustrialist, 2'400, skip) != 3);  // less than its price
+    }
+    CHECK(merchant);  // the draw of every other computer
+}
+
+TEST_CASE("ai military: the Industrialist's castle trains cannoneers first for its war") {
+    const auto trained = [](std::uint8_t character, bool war, std::uint32_t cannons = 10) {
+        WarBoard b(character);
+        b.a.build(kCastle, 8, 4, kComputer, 0);
+        sim::CostBuilding castle;
+        castle.kind = sim::CostBuilding::Kind::Castle;
+        castle.island = 0;
+        castle.x = 8;
+        castle.y = 4;
+        castle.weapons = {0, 320, 320};
+        b.a.world.add_cost_building(castle);
+        sim::City& home = *b.a.world.city(0, 0);
+        home.inhabitants = {2000};
+        home.ensure_ware(assets::ware::kCannons);
+        home.goods[assets::ware::kMuskets] = 10 * 32;
+        home.goods[assets::ware::kCannons] = cannons * 32;
+        b.a.world.player(kComputer)->money = 90'000;
+        b.soldiers(kHuman, 0, 28, 14, 2);  // in its city: it trains beyond the budget
+        b.start();
+        b.p.strategy.war_target = war ? kHuman : sim::kNoPlayer;
+        b.engine->recruit_for(b.p);
+        for (const sim::CostBuilding& c : b.a.world.cost_buildings()) {
+            if (c.kind == sim::CostBuilding::Kind::Castle && !c.slots.empty()) {
+                return static_cast<int>(c.slots.front().figure);
+            }
+        }
+        return 0;
+    };
+    CHECK(trained(who::kIndustrialist, true) == 13);
+    CHECK(trained(who::kIndustrialist, false) == 9);
+    CHECK(trained(who::kIndustrialist, true, 3) == 9);  // the last cannons are for towers and ships
+    CHECK(trained(who::kSettler, true) == 9);
+}
+
+namespace {
+
+/// The ships of the computer sent to the enemy's island (kMissionDefend there), by what they are told.
+struct Sweep {
+    std::size_t at_ship = 0;
+    std::size_t at_home = 0;
+    std::size_t off_yard = 0;
+    bool operator==(const Sweep&) const = default;
+};
+
+Sweep sweep_of(const WarBoard& b) {
+    Sweep out;
+    for (const sim::ai::ShipNote& n : b.p.ships) {
+        if (n.mission == sim::ai::kMissionDefend && n.param == 1) {
+            const sim::Target& at = std::as_const(b.a.world).ship(n.id)->order;
+            out.at_ship += at.kind == sim::Target::Kind::Ship ? 1U : 0U;
+            out.at_home += at.kind == sim::Target::Kind::City ? 1U : 0U;
+            out.off_yard += at.kind == sim::Target::Kind::Position ? 1U : 0U;
+        }
+    }
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("ai military: the Industrialist's warships go together against a fleet out of its towers' reach") {
+    struct Case {
+        std::uint8_t character = who::kIndustrialist;
+        std::uint32_t enemies = 1;
+        bool tower = false;
+        bool far = false;     // one of the three ships is not at home
+        bool threat = false;  // a further enemy ship off its own island
+        bool goods = false;   // one of the three has goods aboard
+        bool war = true;
+        sim::Treaty peace = sim::Treaty::None;
+        bool known = true;
+    };
+    const auto sent = [](const Case& c) {
+        WarBoard b(c.character);
+        b.ship(kComputer, 42, 24);
+        const std::uint32_t second = b.ship(kComputer, 42, 26);
+        b.ship(kComputer, c.far ? 20 : 42, c.far ? 4 : 22);
+        if (c.goods) {
+            b.a.world.ship(second)->cargo[0] = {assets::ware::kFood, 10 * 32};
+        }
+        for (std::uint32_t k = 0; k < c.enemies; ++k) {
+            b.ship(kHuman, 78 + 3 * k, 46);
+        }
+        if (c.threat) {
+            b.ship(kHuman, 50, 40);
+        }
+        if (c.tower) {
+            b.tower(1, 18, 28, kHuman);
+        }
+        b.start(c.peace);
+        if (!c.known) {
+            b.a.world.island(1).discovered.clear();
+        }
+        b.p.strategy.war_target = c.war ? kHuman : sim::kNoPlayer;
+        b.engine->logistics_for(b.p);
+        return sweep_of(b);
+    };
+    CHECK((sent({}) == Sweep{3, 0, 0}));
+    CHECK((sent({.enemies = 2}) == Sweep{3, 0, 0}));
+    CHECK((sent({.enemies = 3}) == Sweep{}));        // no quarter to spare
+    CHECK((sent({.tower = true}) == Sweep{}));       // they would fight in its fire
+    CHECK((sent({.far = true}) == Sweep{0, 3, 0}));  // they gather first
+    CHECK((sent({.threat = true}) == Sweep{}));      // its own island comes first
+    CHECK((sent({.goods = true}) == Sweep{2, 0, 0}));
+    CHECK((sent({.war = false}) == Sweep{}));
+    CHECK((sent({.peace = sim::Treaty::Offered}) == Sweep{}));
+    CHECK((sent({.known = false}) == Sweep{}));
+    CHECK((sent({.character = who::kSettler}) == Sweep{}));
+}
+
+TEST_CASE("ai military: the Industrialist's gathering fleet leaves without a ship that does not come") {
+    WarBoard b(who::kIndustrialist);
+    b.ship(kComputer, 42, 24);
+    b.ship(kComputer, 42, 26);
+    b.ship(kComputer, 20, 4);  // it does not move: no time passes
+    b.ship(kHuman, 78, 46, kShipFigure, 1);
+    b.start();
+    b.p.strategy.war_target = kHuman;
+    int passes = 0;
+    while (sweep_of(b).at_ship == 0 && passes < 60) {
+        b.engine->logistics_for(b.p);
+        ++passes;
+    }
+    CHECK(sweep_of(b).at_ship == 2);
+    CHECK(passes > 10);
+    CHECK(passes < 30);
+    // Under way it takes no latecomer, and the peace ends it.
+    b.engine->logistics_for(b.p);
+    CHECK((sweep_of(b) == Sweep{2, 0, 0}));
+    REQUIRE(b.a.world.diplomacy().set_peace(b.a.world, kComputer, kHuman, sim::Treaty::Offered, b.a.world.time_ms()));
+    b.engine->logistics_for(b.p);
+    CHECK((sweep_of(b) == Sweep{}));
+}
+
+TEST_CASE("ai military: the Industrialist's warships lie off an enemy yard and meet what it launches") {
+    const auto board = [](std::uint32_t ships, bool yard, bool tower = false,
+                          std::uint8_t character = who::kIndustrialist) {
+        auto b = std::make_unique<WarBoard>(character);
+        for (std::uint32_t k = 0; k < ships; ++k) {
+            b->ship(kComputer, 42 + 2 * (k / 3), 22 + 2 * (k % 3));  // all at the Kontor
+        }
+        if (yard) {
+            b->a.build(20820, 24, 24, kHuman, 1);
+            b->a.world.add_cost_building(sim::CostBuilding{sim::CostBuilding::Kind::Shipyard, 1, 24, 24, true});
+        }
+        if (tower) {
+            b->tower(1, 28, 22, kHuman);
+        }
+        b->start();
+        b->p.strategy.war_target = kHuman;
+        b->engine->logistics_for(b->p);
+        return b;
+    };
+    CHECK((sweep_of(*board(4, true)) == Sweep{0, 0, 3}));
+    CHECK((sweep_of(*board(2, true)) == Sweep{0, 0, 2}));
+    CHECK((sweep_of(*board(1, true)) == Sweep{}));
+    CHECK((sweep_of(*board(4, false)) == Sweep{}));
+    CHECK((sweep_of(*board(4, true, false, who::kSettler)) == Sweep{}));
+    // Out of a tower's reach (7.5 tiles) beside the yard.
+    const auto covered = board(3, true, true);
+    REQUIRE((sweep_of(*covered) == Sweep{0, 0, 3}));
+    const sim::Target at = covered->a.world.ship(covered->p.ships.front().id)->order;
+    const auto dx = static_cast<std::int32_t>(at.x) - (60 + 28);
+    const auto dy = static_cast<std::int32_t>(at.y) - (10 + 22);
+    CHECK(std::max(std::abs(dx), std::abs(dy)) >= 6);
+    CHECK(dx * dx + dy * dy >= 49);
+    // They sail there and stay, their orders as given.
+    const auto there = board(3, true);
+    const sim::Rules fleet_rules = sim::Rules::open1602();
+    sim::Fleet fleet(there->a.world, there->a.buildings, there->a.figures, fleet_rules);
+    for (std::uint32_t ms = 0; ms < 180'000; ms += sim::Simulation::kTickMs) {
+        there->a.world.set_time_ms(there->a.world.time_ms() + sim::Simulation::kTickMs);
+        fleet.tick(sim::Simulation::kTickMs);
+        if (ms % 10'000 == 0) {
+            there->engine->logistics_for(there->p);
+        }
+    }
+    CHECK((sweep_of(*there) == Sweep{0, 0, 3}));
+    for (const sim::Ship& ship : there->a.world.ships()) {
+        CHECK(std::abs(static_cast<std::int32_t>(ship.x) - static_cast<std::int32_t>(ship.order.x)) <= 3);
+        CHECK(std::abs(static_cast<std::int32_t>(ship.y) - static_cast<std::int32_t>(ship.order.y)) <= 3);
+    }
+    // A new ship is met; the water off the yard is left for a landing.
+    const auto b = board(3, true);
+    b->ship(kHuman, 94, 40);
+    b->engine->logistics_for(b->p);
+    CHECK((sweep_of(*b) == Sweep{3, 0, 0}));
+    const auto l = board(2, true);
+    l->soldiers(kComputer, 0, 24, 18, 6);
+    CHECK(l->engine->attack_convoy_for(l->p, l->target()) == 1);
+}
+
+TEST_CASE("ai military: the Industrialist's party razes exposed services before houses once no defender is left") {
+    const auto at_school = [](std::uint8_t character, bool defender = false, bool tower = false) {
+        WarBoard b(character);
+        b.a.build(20821, 4, 24, kHuman, 1);
+        b.soldiers(kComputer, 1, 4, 20, 12);
+        if (defender) {
+            b.soldiers(kHuman, 1, 26, 26, 1);
+        }
+        if (tower) {
+            b.tower(1, 8, 28, kHuman);
+        }
+        b.start();
+        CHECK(b.engine->attack_orders_for(b.p, 1, {kHuman}));
+        std::size_t n = 0;
+        for (const sim::Soldier& s : b.a.world.soldiers()) {
+            n += s.owner == kComputer && s.target == sim::Target::building(1, 4, 24) ? 1U : 0U;
+        }
+        return n;
+    };
+    CHECK(at_school(who::kIndustrialist) == 2);  // the Kontor and the market come first
+    CHECK(at_school(who::kIndustrialist, true) == 0);
+    CHECK(at_school(who::kIndustrialist, false, true) == 0);
+    CHECK(at_school(who::kSettler) == 0);
+}
+
+TEST_CASE("ai military: the Industrialist's party razes what stands far from a tower before it storms the tower") {
+    // docs/industrialist.md, siege. The tower stands over the market in the west, the party
+    // in the east beside the houses.
+    struct Look {
+        std::size_t tower = 0;
+        std::size_t other = 0;
+    };
+    struct Setup {
+        std::int32_t x = 27;  // the party
+        bool house = true;    // the houses beside it are out of the tower's reach
+        bool war = true;      // the war is its own
+        bool defender = false;
+        bool own_city = false;
+    };
+    const auto look = [](std::uint8_t character, const Setup& set) {
+        WarBoard b(character);
+        b.tower(1, 4, 10, kHuman);
+        if (set.own_city) {
+            b.a.build(kKontor, 27, 2, kComputer, 1, 2);
+        }
+        b.soldiers(kComputer, 1, set.x, 24, 12);
+        if (set.defender) {
+            b.soldiers(kHuman, 1, 8, 8, 1);
+        }
+        if (!set.house) {                       // none out of its reach
+            b.a.world.towers().front().x = 14;  // the tower reaches the houses too
+            REQUIRE(b.a.world.island(1).map.place(*b.a.buildings.by_id(kTower), 14, 10, 0, 0, kHuman, 1).ok());
+        }
+        b.start();
+        b.p.strategy.war_target = set.war ? kHuman : sim::kNoPlayer;
+        b.engine->attack_orders_for(b.p, 1, {kHuman});
+        Look out;
+        for (const sim::Soldier& s : b.a.world.soldiers()) {
+            if (s.owner == kComputer && s.target.kind == sim::Target::Kind::Building) {
+                (s.target.y == 10 ? out.tower : out.other) += 1U;
+            }
+        }
+        return out;
+    };
+    const Look far = look(who::kIndustrialist, {});
+    CHECK(far.other != 0);
+    CHECK(far.tower == 0);
+    const Look shared = look(who::kIndustrialist, {.own_city = true});
+    CHECK(shared.other != 0);
+    CHECK(shared.tower == 0);
+    CHECK(look(who::kIndustrialist, {.x = 5}).tower == 12);          // it landed at the tower
+    CHECK(look(who::kIndustrialist, {.house = false}).tower == 12);  // nothing out of its reach
+    CHECK(look(who::kIndustrialist, {.war = false}).tower == 12);
+    CHECK(look(who::kIndustrialist, {.defender = true}).tower == 12);
+    CHECK(look(who::kSettler, {}).tower == 12);
+}
+
+TEST_CASE("ai military: the Industrialist's small party waits for the ship that reinforces it") {
+    const auto ordered = [](std::uint8_t character, std::uint8_t mission, std::int32_t defenders) {
+        WarBoard b(character);
+        const std::uint32_t ship = b.ship(kComputer, 42, 24);
+        b.soldiers(kComputer, 1, 4, 20, 4);
+        b.soldiers(kHuman, 1, 8, 20, defenders);
+        b.start();
+        b.note(ship).mission = mission;
+        b.note(ship).param = mission == sim::ai::kMissionLanding ? kHuman : 1U << 8 | 1U;
+        return b.engine->attack_orders_for(b.p, 1, {kHuman});
+    };
+    CHECK(!ordered(who::kIndustrialist, 5, 6));
+    CHECK(!ordered(who::kIndustrialist, sim::ai::kMissionLanding, 6));
+    CHECK(!ordered(who::kIndustrialist, 4, 6));  // outnumbered even when nobody can come yet
+    CHECK(!ordered(who::kIndustrialist, 5, 4));  // wait for the extra margin when a ship is coming
+    CHECK(ordered(who::kIndustrialist, 4, 4));
+    CHECK(ordered(who::kIndustrialist, 5, 2));  // enough of them
+    CHECK(ordered(who::kSettler, 5, 6));
+    // Those ashore count for the party that joins them.
+    const auto convoy = [](std::int32_t ashore) {
+        WarBoard b(who::kIndustrialist);
+        b.ship(kComputer, 42, 24);
+        b.soldiers(kComputer, 0, 24, 18, 4);
+        b.soldiers(kComputer, 1, 4, 24, ashore);
+        b.soldiers(kHuman, 1, 14, 18, 6);
+        b.start();
+        return b.engine->attack_convoy_for(b.p, b.target());
+    };
+    CHECK(convoy(0) == 0);
+    CHECK(convoy(6) == 1);
+}
+
+TEST_CASE("ai military: the Industrialist's ship with goods aboard joins no attack") {
+    const auto convoy = [](std::uint8_t character, bool goods) {
+        WarBoard b(character);
+        const std::uint32_t ship = b.ship(kComputer, 42, 24);
+        b.soldiers(kComputer, 0, 24, 18, 6);
+        if (goods) {
+            b.a.world.ship(ship)->cargo[0] = {assets::ware::kFood, 10 * 32};
+        }
+        b.start();
+        b.engine->start_attack_for(b.p, b.target(), 2);
+        return b.note(ship).mission == 5;
+    };
+    CHECK(convoy(who::kIndustrialist, false));
+    CHECK(!convoy(who::kIndustrialist, true));
+    CHECK(convoy(who::kSettler, true));
+}
+
+TEST_CASE(
+    "ai military: against an enemy team the Industrialist's unarmed ships sail along, but not with goods aboard") {
+    const auto sails = [](std::uint8_t character, bool goods) {
+        WarBoard b(character);
+        b.ship(kComputer, 42, 24);
+        const std::uint32_t unarmed = b.ship(kComputer, 42, 28);
+        b.a.world.ship(unarmed)->cannons = 0;
+        if (goods) {
+            b.a.world.ship(unarmed)->cargo[0] = {assets::ware::kFood, 10 * 32};
+        }
+        b.start();
+        b.a.world.player(kHuman)->team = 1;
+        b.a.world.player(kComputer)->team = 2;
+        b.p.strategy.stances.resize(b.a.world.players().size());
+        b.p.strategy.stances[kHuman] = sim::ai::stance::kPressure;
+        return std::ranges::count(b.engine->landing_ship_ids(b.p), unarmed) != 0;
+    };
+    CHECK(sails(who::kIndustrialist, false));
+    CHECK(!sails(who::kIndustrialist, true));
+    CHECK(sails(who::kSettler, true));
+}
+
+TEST_CASE("ai military: beside its own city the Industrialist razes only the city of its war target") {
+    // Its city and four soldiers on the human's island. What they are ordered against after one look:
+    // the human's city, a soldier or nothing.
+    struct Look {
+        std::size_t city = 0;
+        std::size_t soldier = 0;
+    };
+    struct Setup {
+        bool war = false;
+        sim::Treaty peace = sim::Treaty::None;
+        std::int32_t enemy_x = -1;  // an enemy soldier there
+        bool razing = false;        // the four already fire at the human's market
+    };
+    const auto look = [](std::uint8_t character, const Setup& set) {
+        WarBoard b(character);
+        b.a.build(kKontor, 27, 4, kComputer, 1, 2);
+        b.soldiers(kComputer, 1, 24, 5, 4);
+        if (set.razing) {
+            for (sim::Soldier& s : b.a.world.soldiers()) {
+                s.target = sim::Target::building(1, 10, 14);
+            }
+        }
+        if (set.enemy_x >= 0) {
+            b.soldiers(kHuman, 1, set.enemy_x, 10, 1);
+        }
+        b.start(set.peace);
+        b.p.strategy.war_target = set.war ? kHuman : sim::kNoPlayer;
+        b.engine->attack_orders_for(b.p, 1, {kHuman});
+        Look out;
+        for (const sim::Soldier& s : b.a.world.soldiers()) {
+            out.city += s.owner == kComputer && s.target.kind == sim::Target::Kind::Building ? 1U : 0U;
+            out.soldier += s.owner == kComputer && s.target.kind == sim::Target::Kind::Soldier ? 1U : 0U;
+        }
+        return out;
+    };
+    constexpr auto kOffered = sim::Treaty::Offered;
+    CHECK(look(who::kIndustrialist, {.war = true}).city == 4);
+    CHECK(look(who::kIndustrialist, {}).city == 0);
+    CHECK(look(who::kIndustrialist, {.peace = kOffered}).city == 0);
+    CHECK(look(who::kIndustrialist, {.razing = true}).city == 0);  // called off
+    CHECK(look(who::kIndustrialist, {.war = true, .razing = true}).city == 4);
+    // A hostile soldier in the open is met still, not one whose peace is pending.
+    CHECK(look(who::kIndustrialist, {.enemy_x = 22}).soldier != 0);
+    CHECK(look(who::kIndustrialist, {.peace = kOffered, .enemy_x = 22}).soldier == 0);
+    // The others keep to the shared rule.
+    CHECK(look(who::kSettler, {}).city == 4);
+    CHECK(look(who::kSettler, {.peace = kOffered}).city == 4);
+    CHECK(look(who::kSettler, {.razing = true}).city == 4);
+}
+
+TEST_CASE("ai military: the Industrialist's ships shelling towers come home when the free ones are too weak") {
+    struct Setup {
+        std::uint32_t enemies = 0;  // ships off its island, as strong as one of its own
+        bool raider = false;        // a soldier in its city
+        std::uint32_t idle = 0;     // free warships at home
+        bool troops = false;        // soldiers aboard those that shell
+    };
+    // How many of the two that shell still do after one look.
+    const auto shelling = [](std::uint8_t character, const Setup& set) {
+        WarBoard b(character);
+        const std::array ships{b.ship(kComputer, 50, 24), b.ship(kComputer, 50, 27)};
+        for (std::uint32_t k = 0; k < set.idle; ++k) {
+            b.ship(kComputer, 42, 18 + 3 * k);
+        }
+        for (std::uint32_t k = 0; k < set.enemies; ++k) {
+            b.ship(kHuman, 42, 30 + 3 * k);
+        }
+        if (set.raider) {
+            b.soldiers(kHuman, 0, 28, 14, 1);
+        }
+        b.tower(1, 4, 14, kHuman);
+        b.start();
+        b.p.strategy.war_target = kHuman;
+        for (const std::uint32_t id : ships) {
+            b.note(id).mission = sim::ai::kMissionBreach;
+            b.note(id).param = 1U << 8 | 1U;
+            b.note(id).counter = 40;
+            b.a.world.ship(id)->order = sim::Target::building(1, 4, 14);
+            if (set.troops) {
+                b.a.world.ship(id)->cargo[0] = {sim::unit_ware(kSword), 1};
+            }
+        }
+        b.engine->fleet_defense_for(b.p);
+        return std::ranges::count(ships, sim::ai::kMissionBreach, [&](std::uint32_t id) { return b.note(id).mission; });
+    };
+    CHECK(shelling(who::kIndustrialist, {}) == 2);
+    CHECK(shelling(who::kIndustrialist, {.enemies = 1}) == 0);
+    CHECK(shelling(who::kIndustrialist, {.enemies = 1, .idle = 2}) == 2);  // those at home are enough
+    CHECK(shelling(who::kIndustrialist, {.enemies = 4}) == 2);             // too few with them too
+    CHECK(shelling(who::kIndustrialist, {.raider = true}) == 1);           // one against soldiers
+    CHECK(shelling(who::kIndustrialist, {.raider = true, .idle = 1}) == 2);
+    CHECK(shelling(who::kIndustrialist, {.enemies = 1, .troops = true}) == 2);
+    CHECK(shelling(who::kSettler, {.enemies = 1}) == 2);
+    CHECK(shelling(who::kSettler, {.raider = true}) == 2);
+}
+
+TEST_CASE("ai military: the Industrialist's troops wait while its warships defend an own island") {
+    // A troop ship ready to sail, a tower over the only beach, the other warship away.
+    const auto mission = [](std::uint8_t character, bool defends) {
+        WarBoard b(character);
+        const std::uint32_t troops = b.ship(kComputer, 42, 24);
+        const std::uint32_t other = b.ship(kComputer, 42, 27);
+        b.a.world.ship(troops)->cargo[0] = {sim::unit_ware(kSword), 1};
+        for (std::int32_t y = 2; y < 30; y += 6) {
+            b.tower(1, 3, y, kHuman);
+        }
+        b.start();
+        b.p.strategy.war_target = kHuman;
+        b.note(troops).mission = 6;
+        b.note(troops).param = 1U << 8 | 1U;
+        b.note(troops).counter = 5;
+        b.a.world.ship(troops)->order = sim::Target::city_of(0, 0);
+        b.note(other).mission = defends ? sim::ai::kMissionDefend : std::uint8_t{4};
+        b.engine->missions_for(b.p);
+        return b.note(troops).mission;
+    };
+    CHECK(mission(who::kIndustrialist, true) == 6);
+    CHECK(mission(who::kIndustrialist, false) != 6);
+    CHECK(mission(who::kSettler, true) != 6);
+}
+
+TEST_CASE("ai military: the Industrialist's outnumbered party holds even without a reinforcement ship") {
+    struct Setup {
+        std::int32_t party = 4;
+        std::int32_t defenders = 6;
+        std::int32_t home = 0;      // soldiers at the Kontor
+        std::uint32_t ship_x = 50;  // 0: no ship
+        bool tower = false;         // over the water off the party
+    };
+    struct Look {
+        bool ordered = false;
+        bool fetched = false;
+        std::size_t razing = 0;
+    };
+    const auto look = [](std::uint8_t character, const Setup& set) {
+        WarBoard b(character);
+        const std::uint32_t ship = set.ship_x != 0 ? b.ship(kComputer, set.ship_x, 30) : 0;
+        b.soldiers(kComputer, 1, 2, 20, set.party);
+        b.a.world.soldiers().back().target = sim::Target::building(1, 10, 14);
+        b.soldiers(kHuman, 1, 26, 26, set.defenders);
+        if (set.home != 0) {
+            b.soldiers(kComputer, 0, 24, 18, set.home);
+        }
+        if (set.tower) {
+            for (std::int32_t y = 2; y < 30; y += 6) {
+                b.tower(1, 3, y, kHuman);
+            }
+        }
+        b.start();
+        b.p.strategy.war_target = kHuman;
+        Look out;
+        out.ordered = b.engine->attack_orders_for(b.p, 1, {kHuman});
+        if (!out.ordered) {
+            b.engine->attack_orders_for(b.p, 1, {kHuman});  // still holds on the next visit
+        }
+        out.fetched = set.ship_x != 0 && b.note(ship).mission == sim::ai::kMissionFetch;
+        for (const sim::Soldier& s : b.a.world.soldiers()) {
+            out.razing += s.owner == kComputer && s.target.kind == sim::Target::Kind::Building ? 1U : 0U;
+        }
+        return out;
+    };
+    for (const Setup set : {Setup{}, Setup{.ship_x = 57}, Setup{.home = 6}, Setup{.tower = true}, Setup{.ship_x = 0}}) {
+        const Look held = look(who::kIndustrialist, set);
+        CHECK(!held.ordered);
+        CHECK(!held.fetched);
+        CHECK(held.razing == 0);
+    }
+    CHECK(look(who::kIndustrialist, {.party = 8}).ordered);
+    const Look other = look(who::kSettler, {});
+    CHECK(other.ordered);
+    CHECK(!other.fetched);
+}
+
+TEST_CASE("ai military: the Industrialist's party boards the ship and gets off at home after a peace offer") {
+    WarBoard b(who::kIndustrialist);
+    const std::uint32_t ship = b.ship(kComputer, 57, 30);
+    b.soldiers(kComputer, 1, 1, 20, 4);
+    b.soldiers(kHuman, 1, 26, 26, 6);
+    b.start(sim::Treaty::Offered);
+    b.p.strategy.war_target = sim::kNoPlayer;
+    // Until all four stand on its own island: the simulation's own computer player may board them again.
+    std::ptrdiff_t aboard = 0;
+    std::ptrdiff_t home = 0;
+    for (std::int32_t k = 0; k < 12 && home < 4; ++k) {
+        b.engine->attack_orders_for(b.p, 1, {kHuman});
+        b.engine->missions_for(b.p);
+        for (std::uint32_t ms = 0; ms < 10'000; ms += sim::Simulation::kTickMs) {
+            b.s->tick();
+        }
+        aboard = std::max(aboard, std::ranges::count_if(b.a.world.ship(ship)->cargo, [](const sim::CargoSlot& c) {
+                              return sim::is_soldier_ware(c.ware);
+                          }));
+        home = std::ranges::count_if(b.a.world.soldiers(), [](const sim::Soldier& s) {
+            return s.owner == kComputer && s.island == 0 && !s.away();
+        });
+    }
+    CHECK(aboard == 4);
+    CHECK(home == 4);
+}
+
+TEST_CASE("ai military: the Industrialist sizes its landing to the towers over every market") {
+    // The way from the beach to the first market is free; three inland towers guard the second.
+    const auto board = [](std::uint8_t character, std::int32_t soldiers, bool towers) {
+        auto b = std::make_unique<WarBoard>(character);
+        b->a.build(kMarket, 20, 13, kHuman, 1);
+        if (towers) {
+            for (std::int32_t k = 0; k < 3; ++k) {
+                b->tower(1, 20 + k, 16, kHuman);
+            }
+        }
+        for (std::uint32_t k = 0; k < 4; ++k) {
+            b->ship(kComputer, 42, 18 + 3 * k);
+        }
+        b->soldiers(kComputer, 0, 24, 18, soldiers, 13);
+        b->start();
+        b->p.strategy.war_target = kHuman;
+        return b;
+    };
+    const auto convoy = [&](std::uint8_t character, std::int32_t soldiers, bool tower) {
+        const auto b = board(character, soldiers, tower);
+        return b->engine->attack_convoy_for(b->p, b->target());
+    };
+    CHECK(convoy(who::kIndustrialist, 4, false) == 1);
+    const std::size_t few = convoy(who::kIndustrialist, 4, true);
+    const std::size_t many = convoy(who::kIndustrialist, 16, true);
+    CHECK(few == 0);  // the war arms for the rest (note_war_party)
+    CHECK(many > 1);
+    CHECK(convoy(who::kSettler, 4, true) == 0);  // as all improved computers (issue 1210)
+    CHECK(convoy(who::kSettler, 16, true) > 1);
+    // A ship ready with too few for it does not sail either.
+    const auto sails = [&](std::uint8_t character, bool tower) {
+        const auto b = board(character, 0, tower);
+        const std::uint32_t ship = b->p.ships[2].id;  // at the Kontor
+        for (std::size_t hold = 0; hold < 2; ++hold) {
+            b->a.world.ship(ship)->cargo[hold] = {sim::unit_ware(13), 1};
+        }
+        b->a.world.ship(ship)->order = sim::Target::city_of(0, 0);
+        b->note(ship).mission = 6;
+        b->note(ship).param = 1U << 8 | 1U;
+        b->note(ship).counter = 5;
+        b->engine->missions_for(b->p);
+        return b->note(ship).mission == 7;
+    };
+    CHECK(sails(who::kIndustrialist, false));
+    CHECK(!sails(who::kIndustrialist, true));
+    CHECK(!sails(who::kSettler, true));
+}
+
 TEST_CASE("ai war plan: a war that ends calls back every ship on its way against the enemy") {
     // Ships shelling a wall, gathering and landing by surprise went on, and broke the peace.
     Coast a;
@@ -3938,6 +6944,56 @@ TEST_CASE("ai war plan: a war that ends calls back every ship on its way against
     engine.end_war_for(p);
     for (std::size_t k = 0; k < p.ships.size(); ++k) {
         CHECK((p.ships[k].mission != 0) == (k >= 6));  // against another player, or no attack at all
+    }
+}
+
+TEST_CASE("ai diplomacy: signing peace recalls the attacks on that player, not a ship at the island of its number") {
+    // A mission's parameter is a player, a city or an island: here the player is 0, as is the computer's island.
+    REQUIRE(kHuman == 0);
+    const std::uint32_t city = 1U << 8U | 1U;         // the human's
+    const std::uint32_t unknown = 1U << 8U | kHuman;  // no such city: its index is no player either
+    const std::uint32_t surprise = std::uint32_t{kHuman} << 24U | city;
+    struct Case {
+        std::uint8_t mission;
+        std::uint32_t param;
+        bool recalled;
+    };
+    const Case cases[] = {{sim::ai::kMissionDefend, 0, false},
+                          {sim::ai::kMissionFetch, 0, false},
+                          {10, 0, false},  // a scout
+                          {1, 0, false},   // troops from its own city
+                          {sim::ai::kMissionBreach, unknown, false},
+                          {sim::ai::kMissionLanding, kHuman + 2U, false},  // another player's
+                          {sim::ai::kMissionShell, city, true},
+                          {5, city, true},
+                          {6, city, true},
+                          {sim::ai::kMissionLanding, kHuman, true},
+                          {8, kHuman, true},
+                          {9, kHuman, true},
+                          {sim::ai::kMissionBreach, city, true},
+                          {sim::ai::kMissionStage, surprise, true},
+                          {sim::ai::kMissionSurprise, surprise, true},
+                          {sim::ai::kMissionTakeover, city, true}};
+    Treaties a(sim::ai::character::kIndustrialist);
+    std::uint32_t y = 12;
+    for (const Case& c : cases) {
+        a.world.add_ship(sim::make_ship("Ship", 45, y++, kShipFigure, kComputer, 2));
+        sim::ai::ShipNote& n = a.p.ships.emplace_back();
+        n.id = a.world.ships().back().id;
+        n.mission = c.mission;
+        n.param = c.param;
+    }
+    a.war(kHuman, kComputer);
+    REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::Offered, 0));
+    a.run([&](sim::ai::Engine& engine) { engine.diplomacy_for(a.p); });
+    REQUIRE(a.towards_human().peace == sim::Treaty::Signed);
+    for (std::size_t k = 0; k < std::size(cases); ++k) {
+        const sim::ai::ShipNote& n = a.p.ships[k];
+        const bool kept = n.mission == cases[k].mission && n.param == cases[k].param;
+        if (kept == cases[k].recalled) {
+            std::printf("mission %d, parameter %u\n", int{cases[k].mission}, cases[k].param);
+        }
+        CHECK(kept != cases[k].recalled);
     }
 }
 
@@ -3997,40 +7053,44 @@ TEST_CASE("ai war plan: computers start no war on each other with the rule off (
 
 TEST_CASE(
     "ai war plan: a computer of a fixed team fights the other team, whatever its character, and offers no peace") {
-    for (const bool teams : {true, false}) {
-        Coast a;
-        a.world.player(kHuman)->role = sim::PlayerRole::Computer;
-        a.world.player(kComputer)->money = 100'000;
-        if (teams) {
-            a.world.player(kHuman)->team = 1;
-            a.world.player(kComputer)->team = 2;
-        }
-        auto settings = a.world.game_settings();
-        settings.difficulty = 2;
-        a.world.set_game_settings(settings);
-        a.build(kKontor, 28, 14, kComputer, 0);
-        a.build(kKontor, 0, 14, kHuman, 1);
-        a.add(kComputer, 68, 56, 0);
-        sim::Rules rules;
-        rules.computer_wars = false;  // asks for no war of the computer's own, but the teams are at war
-        sim::Simulation s(a.world, a.buildings, a.figures, rules);
-        sim::ai::State state;
-        sim::ai::Engine engine(s, state);
-        sim::ai::AiPlayer p;
-        p.player = kComputer;
-        p.cities = 1;
-        p.home_valid = true;
-        p.max_stage = sim::ai::stage::kMain;
-        p.strategy.character = sim::ai::character::kTrader;
-        p.strategy.stances.resize(a.world.players().size());
-        p.strategy.stances[kHuman] = sim::ai::stance::kPressure;
-        a.world.set_time_ms(3'600'000);
-        engine.war_plan_for(p);
-        CHECK(p.strategy.war_arming == teams);
-        if (teams) {
-            p.strategy.war_target = kHuman;
-            engine.end_war_for(p);
-            CHECK(a.world.diplomacy().relation(kComputer, kHuman).peace == sim::Treaty::None);
+    for (const auto who : {sim::ai::character::kTrader, sim::ai::character::kIndustrialist}) {
+        for (const bool teams : {true, false}) {
+            Coast a;
+            a.world.player(kHuman)->role = sim::PlayerRole::Computer;
+            a.world.player(kComputer)->money = 100'000;
+            if (teams) {
+                a.world.player(kHuman)->team = 1;
+                a.world.player(kComputer)->team = 2;
+            }
+            auto settings = a.world.game_settings();
+            settings.difficulty = 2;
+            a.world.set_game_settings(settings);
+            a.build(kKontor, 28, 14, kComputer, 0);
+            a.build(kKontor, 0, 14, kHuman, 1);
+            a.add(kComputer, 68, 56, 0);
+            sim::Rules rules;
+            rules.computer_wars = false;  // asks for no war of the computer's own, but the teams are at war
+            sim::Simulation s(a.world, a.buildings, a.figures, rules);
+            sim::ai::State state;
+            sim::ai::Engine engine(s, state);
+            sim::ai::AiPlayer p;
+            p.player = kComputer;
+            p.cities = 1;
+            p.home_valid = true;
+            p.max_stage = sim::ai::stage::kMain;
+            p.strategy.character = who;
+            sim::ai::CityPlan& plan = p.plans.emplace_back();
+            plan.stage = sim::ai::stage::kMain;
+            p.strategy.stances.resize(a.world.players().size());
+            p.strategy.stances[kHuman] = sim::ai::stance::kPressure;
+            a.world.set_time_ms(3'600'000);
+            engine.war_plan_for(p);
+            CHECK(p.strategy.war_arming == teams);
+            if (teams) {
+                p.strategy.war_target = kHuman;
+                engine.end_war_for(p);
+                CHECK(a.world.diplomacy().relation(kComputer, kHuman).peace == sim::Treaty::None);
+            }
         }
     }
 }

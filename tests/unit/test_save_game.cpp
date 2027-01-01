@@ -860,6 +860,33 @@ TEST_CASE("save game: a game with further Kontors is refused by an Open1602 with
     }
 }
 
+TEST_CASE("save game: the industrialist's rule has a key apart from those of 0.9.8's settings") {
+    const auto buildings = make_buildings();
+    const assets::FigureTable figures;
+    sim::World world = make_world(buildings);
+    // Each rule on alone (computer_wars off alone): the others come back as they were.
+    for (const int on : {0, 1, 2, 3}) {
+        sim::Rules rules;
+        rules.stricken_stay = on == 0;
+        rules.computer_wars = on != 1;
+        rules.warship_troops = on == 2;
+        rules.industrialists = on == 3;
+        sim::Simulation simulation(world, buildings, figures, rules);
+        const auto bytes = sim::write_game(world, buildings, &simulation, sim::SaveOptions{false});
+        REQUIRE(bytes.ok());
+        const std::string_view text(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+        const std::size_t at = text.find("RULE", 32);
+        REQUIRE(at != std::string_view::npos);
+        // The pair (u16 key, u32 1) of the one rule that is on, 66 to 69 in this order.
+        const std::string pair{static_cast<char>(66 + on), 0, 1, 0, 0, 0};
+        CHECK(text.find(pair, at) != std::string_view::npos);
+        const auto loaded = sim::read_game(*bytes, buildings, nullptr, &figures);
+        REQUIRE(loaded.ok());
+        REQUIRE(loaded->saved_rules().has_value());
+        CHECK(*loaded->saved_rules() == rules);
+    }
+}
+
 TEST_CASE("save game: a part of the state from a later Open1602 is skipped if optional, else refused (DS-3)") {
     const auto buildings = make_buildings();
     const assets::FigureTable figures;

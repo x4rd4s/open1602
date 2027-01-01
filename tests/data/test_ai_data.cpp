@@ -467,8 +467,8 @@ TEST_CASE(
                     for (const auto& [dx, dy] :
                          {std::pair{-1, 0}, std::pair{1, 0}, std::pair{0, -1}, std::pair{0, 1}}) {
                         // A quarry far away: whether the mountain has a free place or a mine at all.
-                        n += engine.ore_mountain(p, x + dx, y + dy) &&
-                                     !engine.ore_face_left(p, -100, -100, x + dx, y + dy)
+                        n += engine.ore_mountain(p.island, x + dx, y + dy) &&
+                                     !engine.ore_face_left(p, p.island, -100, -100, x + dx, y + dy)
                                  ? 1U
                                  : 0U;
                     }

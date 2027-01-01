@@ -122,6 +122,14 @@ std::uint32_t Engine::demand(const City& c, std::uint8_t w) const {
 }
 
 std::uint32_t Engine::supply(const City& c, std::uint8_t ware) const {
+    const bool reuse = m_in_tick && rivals();
+    if (reuse) {
+        for (const Supply& entry : m_supply) {
+            if (entry.island == c.island && entry.city == c.index && entry.ware == ware) {
+                return entry.rate;
+            }
+        }
+    }
     const IslandMap& map = island_of(c.island).map;
     std::uint64_t sum = 0;
     // ai::View answers for a rival's city before it comes here.
@@ -145,7 +153,11 @@ std::uint32_t Engine::supply(const City& c, std::uint8_t ware) const {
             sum += m_sheet.producer(*b)->output / 2;  // TODO(P2.4): half the full rate, a guess
         }
     }
-    return static_cast<std::uint32_t>(std::min<std::uint64_t>(sum, 0xFFFFFFFFU));
+    const auto rate = static_cast<std::uint32_t>(std::min<std::uint64_t>(sum, 0xFFFFFFFFU));
+    if (reuse) {
+        m_supply.push_back({c.island, c.index, ware, rate});
+    }
+    return rate;
 }
 
 bool Engine::food_short(const City& c) const {
@@ -387,11 +399,14 @@ void Engine::add_goods(City& c, std::uint8_t w, std::uint32_t amount) {
     c.goods[w] += std::min(amount, room);
 }
 
-std::uint32_t Engine::remove_goods(City& c, std::uint8_t w, std::uint32_t amount) {
+std::uint32_t Engine::reserve_goods(const AiPlayer& p, City& c, std::uint8_t w, std::uint32_t amount) {
     c.ensure_ware(w);
     const std::uint32_t taken = std::min(amount, c.goods[w]);
     c.goods[w] -= taken;
-    c.book(w, GoodsFlow::Construction, taken);
+    // Successful builds book their own cost. Preserve the old reservation charge for classic and pirates.
+    if (!rivals() || p.pirates) {
+        c.book(w, GoodsFlow::Construction, taken);
+    }
     return taken;
 }
 

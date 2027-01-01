@@ -505,6 +505,9 @@ public:
     [[nodiscard]] const SeaMap& sea() const noexcept { return m_sea; }
     /// Speed of a ship in tiles per second times 1000 (for the display).
     [[nodiscard]] std::uint32_t speed_milli(const Ship& ship) const;
+    /// One-way freight with distinct wares per stop. Assumes successful transfers and clear water.
+    /// No estimate when a leg extends past the local course search.
+    [[nodiscard]] std::optional<std::uint32_t> freight_seconds(Ship ship, std::span<const RouteStop> stops) const;
 
     [[nodiscard]] std::vector<ShipEvent> take_events() {
         std::vector<ShipEvent> e;
@@ -533,6 +536,9 @@ public:
         return r;
     }
 
+    /// The gold available to buy goods from a free trader or on a ship's route.
+    [[nodiscard]] std::int64_t trade_money(const Player& p) const;
+
     /// The highest version load() reads, the section FLET of the running game's state (DS-3).
     static constexpr std::uint16_t kMaxStateVersion = 5;
     /// The version save() writes: 5 with the free traders' choices of Rules::trader_reach, else 4,
@@ -559,6 +565,7 @@ private:
     [[nodiscard]] bool ship_ahead(const Ship& ship) const;
     void start_wait(Ship& ship, std::uint32_t ms);
     bool start_next_run(Ship& ship);
+    [[nodiscard]] SeaCourse probe_course(const Ship& ship, const Target& target) const;
     /// What planning a course found: a way (or the ship is there), none, none only because of
     /// ships under way nearby, or none only because of the ships nearby.
     enum class Planned : std::uint8_t { Way, NoWay, ShipsPassing, ShipsInWay };
@@ -616,8 +623,8 @@ private:
     [[nodiscard]] std::size_t holds(const Ship& ship) const;
     [[nodiscard]] std::uint32_t space_for(const Ship& ship, std::uint8_t ware, std::uint8_t hold = 0xFF) const;
     [[nodiscard]] std::uint32_t run_us(const Ship& ship, std::uint8_t direction, std::uint8_t tiles) const;
-    void add_cargo(Ship& ship, std::uint8_t ware, std::uint32_t amount, std::uint16_t price);
-    std::uint32_t remove_cargo(Ship& ship, std::uint8_t ware, std::uint32_t amount, std::uint8_t hold);
+    void add_cargo(Ship& ship, std::uint8_t ware, std::uint32_t amount, std::uint16_t price) const;
+    std::uint32_t remove_cargo(Ship& ship, std::uint8_t ware, std::uint32_t amount, std::uint8_t hold) const;
     /// The same within the holds `order`, in its order.
     [[nodiscard]] std::uint32_t space_in(const Ship& ship, std::uint8_t ware,
                                          std::span<const std::uint8_t> order) const;
@@ -659,9 +666,6 @@ private:
     [[nodiscard]] std::uint32_t trader_buy_amount(const Ship& ship, const City& city, std::uint8_t ware) const;
     [[nodiscard]] std::uint32_t trader_sell_amount(const Ship& ship, const City& city, std::uint8_t ware) const;
     void spawn_trader();
-    /// The gold `p` may pay for goods bought from the free trader or with its own ships: an
-    /// improved computer's less kComputerTradeReserve.
-    [[nodiscard]] std::int64_t trade_money(const Player& p) const;
 
     // Shipyards (shipyards.cpp)
     void yards_tick(std::uint32_t dt_ms);
@@ -679,6 +683,7 @@ private:
     const Rules* m_rules;
     SeaMap m_sea;
     SeaPlanner m_planner;
+    mutable SeaPlanner m_probe;  ///< freight_seconds()'s searches, apart from the ships' own
     PathFinder m_cart_paths;
     // Ships by squares of kSquareTiles tiles, built at the start of a tick (TB-4): index into
     // World::ships(). Ships move less than kSquareSlack tiles in a tick; ships added since are

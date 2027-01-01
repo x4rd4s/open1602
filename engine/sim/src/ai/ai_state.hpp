@@ -4,6 +4,7 @@
 // Open1602 saves it with the game and rebuilds it only for games of the original.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <limits>
@@ -14,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "o1602/assets/game_data.hpp"
 #include "o1602/assets/resident_classes.hpp"
 #include "o1602/sim/player.hpp"
 
@@ -89,7 +91,25 @@ inline constexpr std::uint32_t kStateWithAsksMade = kStateWithWidePostCursor + 1
 /// Version 27: whether a city walled in by mountains waits for the means to cross them
 /// (CityPlan::crossing), written only while one waits.
 inline constexpr std::uint32_t kStateWithCrossing = kStateWithAsksMade + 1;
-inline constexpr std::uint32_t kStateVersion = kStateWithCrossing;
+/// Version 28: a ship on fleet defense (kMissionDefend).
+inline constexpr std::uint32_t kStateWithFleetDefense = kStateWithCrossing + 1;
+/// Version 29: the industrialist (character::kIndustrialist), as version 21 the aggressor: written
+/// only while a computer has it; an older version that holds it loads nothing.
+inline constexpr std::uint32_t kStateWithIndustrialist = kStateWithFleetDefense + 1;
+/// Version 30: the industrialist's timber outpost (stage::kTimber) or the trip that founds it; written
+/// only while there is one, so that an older Open1602 skips the computers' state (the part is
+/// optional) instead of holding a city at a stage it does not know.
+inline constexpr std::uint32_t kStateWithTimber = kStateWithIndustrialist + 1;
+/// Version 31: the attackers an industrialist has yet to settle with (Strategy::grievances); written
+/// only while it has some.
+inline constexpr std::uint32_t kStateWithGrievances = kStateWithTimber + 1;
+/// Version 32: the towns an improved computer refreshed in the round under way (CityPlan::refreshed);
+/// written only while a round is under way.
+inline constexpr std::uint32_t kStateWithRefreshRound = kStateWithGrievances + 1;
+/// Version 33: the plots of an industrialist's town plan (CityPlan::plots); written only while a town
+/// has one. An older state has none, and its towns plan anew on the ground they find.
+inline constexpr std::uint32_t kStateWithPlots = kStateWithRefreshRound + 1;
+inline constexpr std::uint32_t kStateVersion = kStateWithPlots;
 /// A help ask's key: the ally times this plus the enemy, one byte each (PlayerId).
 inline constexpr std::uint32_t kHelpKey = 256;
 inline constexpr std::uint32_t kFirstStateVersion = 1;
@@ -259,6 +279,9 @@ static_assert(13 + assets::kMaxOwnServices <= 63);
 namespace stage {
 inline constexpr std::uint8_t kFounded = 0x00;
 inline constexpr std::uint8_t kColony = 0x01;  ///< a city that grows raw materials (terminal)
+/// Open1602: the industrialist's timber outpost, foresters only (start_timber_trip), until its island
+/// takes a crop the home city needs (colony_plan makes it kColony).
+inline constexpr std::uint8_t kTimber = 0x02;
 inline constexpr std::uint8_t kPioneers = 0x14;
 inline constexpr std::uint8_t kSettlers = 0x15;
 inline constexpr std::uint8_t kSecond = 0x16;  ///< a smaller city next to the main one
@@ -278,6 +301,10 @@ inline constexpr std::uint8_t kAristocrats2 = 0x33;
 
 struct SlotState {
     std::uint16_t count = 0;
+    /// Searches tried while below the order's NeedDef::attempts (a std::uint8_t). Improved
+    /// computers' ore and gold mine slots (develop_mine) also use it past that: 255 after a failed
+    /// search, or the id of the building (above 255) the city could not pay for, which
+    /// rearm_mines() waits for. Saved as 16 bits, so the id survives a reload.
     std::uint16_t attempts = 0;
     std::uint16_t fail_level = 0;
     friend bool operator==(const SlotState&, const SlotState&) = default;
@@ -287,6 +314,16 @@ struct SlotState {
 struct GuardPost {
     std::uint16_t x = 0;
     std::uint16_t y = 0;
+};
+
+/// Open1602: a plot of the Industrialist's town plan (Engine::service_areas()). It stays where it was
+/// planned, whatever is built on it or pulled down.
+struct ServicePlot {
+    std::uint16_t x = 0;  ///< its first tile
+    std::uint16_t y = 0;
+    bool centre = false;  ///< for church, bath house and theatre; else a block for the small services
+    bool turned = false;  ///< the longer side of a centre runs along y, that of a block along x
+    friend bool operator==(const ServicePlot&, const ServicePlot&) = default;
 };
 
 /// What the computer knows and wants of one of its cities.
@@ -310,6 +347,8 @@ struct CityPlan {
     /// its next building (relocate_farm), its tile; -1 none.
     std::int32_t move_x = -1;
     std::int32_t move_y = -1;
+    bool refreshed = false;          ///< Open1602: had its refresh in the round under way (refresh_turn)
+    std::vector<ServicePlot> plots;  ///< Open1602: the Industrialist's town plan, in the order planned
     /// Open1602: the city found land worth a crossing behind a mountain range but lacked the goods or
     /// gold for the next market (cross_range); it tries again at its surveys once it has them.
     bool crossing = false;
@@ -409,7 +448,7 @@ struct Settlement {
     /// Open1602 (G4b): the crop of the colony an improved computer plans (colony_plan), 0 none;
     /// kAnyCrop for one that grows food or cloth for its home city.
     std::uint8_t plan_crop = 0;
-    std::uint64_t plan_ms = 0;    ///< game time the plan was made
+    std::uint64_t plan_ms = 0;    ///< game time the plan was made; a change of crop keeps it
     std::uint32_t plan_ship = 0;  ///< the ship kept for it (no supply runs), 0 none yet
 };
 
@@ -449,6 +488,7 @@ struct AttackPlan {
 /// What a computer player has its ship doing: mission, parameter or cooldown, counter (saved in
 /// SHIP4 +0x24, +0x3E, +0x40).
 /// Open1602: ship missions by name where improved computers' code needs them (ShipNote::mission).
+inline constexpr std::uint8_t kMissionShell = 3;    ///< shelling a Kontor (raid_outpost)
 inline constexpr std::uint8_t kMissionLanding = 7;  ///< troops aboard, sailing to the beach
 inline constexpr std::uint8_t kMissionBreach = 11;  ///< shooting a gap into a walled coast
 inline constexpr std::uint8_t kMissionFetch = 12;   ///< fetching soldiers stranded on an island (param)
@@ -456,6 +496,8 @@ inline constexpr std::uint8_t kMissionFetch = 12;   ///< fetching soldiers stran
 inline constexpr std::uint8_t kMissionStage = 13;
 inline constexpr std::uint8_t kMissionSurprise = 14;
 inline constexpr std::uint8_t kMissionTakeover = 15;  ///< a Kontor on the ruin of a razed city (city_param)
+/// Meeting a hostile fleet off an own island (param), or lying at its Kontor while it cannot be beaten.
+inline constexpr std::uint8_t kMissionDefend = 16;
 /// An attack sails with more soldiers aboard than this, else it is called off.
 inline constexpr std::uint32_t kFewSoldiers = 3;
 /// The soldiers a colony keeps while its garrison goes to a war on an enemy team.
@@ -467,7 +509,8 @@ struct ShipNote {
     std::uint32_t id = 0;       ///< Ship::id
     std::uint8_t mission = 0;   ///< 0 idle, 1 fetch troops, 2 go home, 3 shell an outpost, 5..9 attack,
                                 ///< 10 explore an island, 11 breach a walled coast, 12 fetch stranded
-                                ///< soldiers, 15 take a razed city over (improved computers)
+                                ///< soldiers, 13/14 surprise attack, 15 take a razed city over,
+                                ///< 16 fleet defense (improved computers)
     std::uint32_t param = 0;    ///< mission parameter (target city, owner)
     std::uint8_t counter = 0;   ///< tries left, or patrol stops left
     std::uint8_t cooldown = 0;  ///< logistics passes before the next job
@@ -504,7 +547,15 @@ inline constexpr std::uint8_t kTrader = 1;     ///< economy and diplomacy
 inline constexpr std::uint8_t kConqueror = 2;  ///< military might
 inline constexpr std::uint8_t kSettler = 3;    ///< land and colonies
 inline constexpr std::uint8_t kAggressor = 4;  ///< many colonies and surprise wars (ai_tables.hpp)
-inline constexpr std::uint8_t kCount = kAggressor;
+/// A capital of many residents (docs/industrialist.md). The highest character a save or a seat may hold.
+inline constexpr std::uint8_t kIndustrialist = 5;
+
+/// The character whose decisions `c` takes: the industrialist the settler's until it has its own,
+/// as the settler too may grow every city (docs/industrialist.md). Never the
+/// aggressor's: its state and decisions stay with kAggressor (Engine::aggressor).
+constexpr std::uint8_t decides_as(std::uint8_t c) noexcept {
+    return c == kIndustrialist ? kSettler : c;
+}
 }  // namespace character
 
 namespace goal {
@@ -562,6 +613,10 @@ struct Strategy {
     /// Open1602: the players that appeased the aggressor, while the peace it offered each is not
     /// signed yet: no new attack on them meanwhile, and a computer signs that offer (state 22).
     std::vector<PlayerId> appeased;
+    /// Industrialist: the players that declared war on it while it fought another, until a war of its
+    /// own with them ends. The event of the declaration does not serve: it counts only since the last
+    /// war ended (retaliates), and newer events push it out (state 31).
+    std::vector<PlayerId> grievances;
 };
 
 struct AiPlayer {
@@ -638,6 +693,13 @@ struct AiPlayer {
     /// Open1602, improved computers: the strategy planner's choices (state 10).
     Strategy strategy;
 };
+
+/// Whether `p` has a timber outpost (stage::kTimber) or its founding trip under way: what an older
+/// version does not know (kStateWithTimber).
+[[nodiscard]] inline bool holds_timber(const AiPlayer& p) {
+    return (p.settle.active && p.settle.crop == assets::ware::kTree) ||
+           std::ranges::any_of(p.plans, [](const CityPlan& r) { return r.stage == stage::kTimber; });
+}
 
 /// Everything of all computer players.
 struct State {

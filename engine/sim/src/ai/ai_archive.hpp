@@ -178,6 +178,14 @@ void io(A& a, GuardPost& g) {
 }
 
 template <class A>
+void io(A& a, ServicePlot& s) {
+    a(s.x);
+    a(s.y);
+    a(s.centre);
+    a(s.turned);
+}
+
+template <class A>
 void io(A& a, CityPlan& r) {
     a(r.island);
     a(r.city);
@@ -208,6 +216,12 @@ void io(A& a, CityPlan& r) {
     }
     if (a.version() >= kStateWithCrossing) {
         a(r.crossing);
+    }
+    if (a.version() >= kStateWithRefreshRound) {
+        a(r.refreshed);
+    }
+    if (a.version() >= kStateWithPlots) {
+        a(r.plots);
     }
 }
 
@@ -465,6 +479,9 @@ void io(A& a, AiPlayer& p) {
     }
     if (a.version() >= kStateWithAsksMade) {
         a(p.strategy.asks_made);
+    }
+    if (a.version() >= kStateWithGrievances) {
+        a(p.strategy.grievances);
     }
 }
 

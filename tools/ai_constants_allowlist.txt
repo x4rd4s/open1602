@@ -25,6 +25,7 @@ kMissionBreach | engine/sim/src/ai/ai_state.hpp | derived from: the next free sh
 11 | engine/sim/src/ai/ai_state.hpp | derived from: kMissionBreach, the next free ship mission number after 10 (explore)
 kMissionFetch | engine/sim/src/ai/ai_state.hpp | derived from: the next free ship mission number after kMissionBreach = 11, for fetching stranded soldiers
 12 | engine/sim/src/ai/ai_state.hpp | derived from: kMissionFetch, the next free ship mission number after kMissionBreach = 11
+kMissionDefend | engine/sim/src/ai/ai_state.hpp | derived from: the next free ship mission number after kMissionSurprise = 14, for fleet defense
 kFewSoldiers | engine/sim/src/ai/ai_state.hpp | derived from: the existing attack threshold of case 5 (aboard > 3, else "too few soldiers"), named
 2 | engine/sim/src/ai/ai_logistics.cpp | derived from: need_tower's and need_castle's limit of two attempts per slot (s.attempts >= 2), which cannons_kept mirrors
 kLandingHolds | engine/sim/src/ai/ai_types.hpp | derived from: best_armed_ship's test of a ship that takes a landing party (free holds plus soldiers aboard at least 3), now shared with landing_ship_cost
@@ -165,14 +166,124 @@ kExpedition | engine/sim/src/ai/ai_types.hpp | derived from: standing complement
 16 | engine/sim/src/ai/ai_missions.cpp | derived from: boarders considers the first sixteen soldiers in boarding range at the Kontor
 1000 | engine/sim/src/ai/ai_strategy.cpp | derived from: milliseconds per second to bound staging by kNearSeconds
 kStateWithWidePostCursor | engine/sim/src/ai/ai_state.hpp | derived from: next AIST version after 24 (kStateWithRaidDeadline + 1), for the 32-bit guard post cursor
+kStateWithFleetDefense | engine/sim/src/ai/ai_state.hpp | derived from: AIST version 28 (kStateWithCrossing + 1), for a ship on fleet defense (kMissionDefend)
 kCartInside | engine/sim/src/ai/ai_engine.hpp | derived from: the bit of a cart area tile inside the market's circle (the former per-market inside mask)
 kCartReached | engine/sim/src/ai/ai_engine.hpp | derived from: the bit of a cart area tile the market's carts reach on roads (the former per-market reach mask)
+kTried | engine/sim/src/ai/ai_sites.cpp | derived from: the largest std::uint8_t NeedDef::attempts, so a mine search that failed blocks the slot past any computer order's attempts (develop_mine)
+2 | engine/sim/src/ai/ai_sites.cpp | derived from: GroundWalk's existing -2 sentinel for a tile not reached; a step on land of nobody costing two, one for the ground and one for the market that must claim it (develop_mine's walk); and the near search reaching twice the first stop's cost plus kClaimPath
+4 | engine/sim/src/ai/ai_sites.cpp | derived from: the four orthogonal orientations of a mine against its rock (kStep), and the four-house frontier block per farm or growth check
+8000 | engine/sim/src/ai/ai_planner.cpp | derived from: the stage orders' existing Gold8000 (stage_gold(8000)), also used to open the first local mine after urgent needs (run_stage)
+kEmergencyRun | engine/sim/src/ai/ai_engine.hpp | derived from: the sprawl branch's 9 Gigantes case (8 giants without tools while their donors held 23 to 29 t over the 20 t floor own_spare keeps): the least of those spares, 3 t
+
+# District placement.
+kDistrictHouses | engine/sim/src/ai/ai_tables.hpp | derived from: the largest default housing order, before scaling by land
+48 | engine/sim/src/ai/ai_tables.hpp | derived from: houses(48) in the default computer orders
+12 | engine/sim/src/ai/ai_sites.cpp | derived from: kZoneSpareHouses, the largest batch to keep together
+24 | engine/sim/src/ai/ai_sites.cpp | derived from: two overlapping road positions per two-tile house in a batch of twelve
+3 | engine/sim/src/ai/ai_planner.cpp | derived from: two ordinary public site attempts and one interior chapel search for blocked pioneers
+3 | engine/sim/src/ai/ai_build.cpp | derived from: mark all three chapel searches exhausted after a failed house replacement
+3 | engine/sim/src/ai/ai_sites.cpp | derived from: sprawl's three frontage positions per existing home and three-tile central reserve for public buildings, and the first stride above one coprime to eight compass directions
+
+# Settler frontier markets and growth batches.
+1000 | engine/sim/src/ai/ai_budget.cpp | derived from: the house order's 1000 gold float, kept after paying for a frontier market and its road
+3000 | engine/sim/src/ai/ai_budget.cpp | derived from: the planner's kUnlockMoney threshold for resuming construction
+8000 | engine/sim/src/ai/ai_budget.cpp | derived from: kColonyKontorMoney, the cash threshold for expanding a colony's storage
+2 | engine/sim/src/ai/ai_budget.cpp | derived from: half kGrowIncome for the intermediate tier
+4 | engine/sim/src/ai/ai_budget.cpp | derived from: one farm and its fields count as a block of four houses for frontier demand, and four frontier markets per kGrowLand tiles (overlapping circles)
+8 | engine/sim/src/ai/ai_budget.cpp | derived from: two four-house blocks in an intermediate growth batch
+12 | engine/sim/src/ai/ai_budget.cpp | derived from: three four-house blocks in a thriving growth batch
+20 | engine/sim/src/ai/ai_budget.cpp | derived from: one to three blocks of growth plus four to two blocks per market, five blocks of four houses in total
+7 | engine/sim/src/ai/ai_sites.cpp | derived from: seven tenths approximates the diagonal component 1/sqrt(2) of a unit step
+8 | engine/sim/src/ai/ai_sites.cpp | derived from: the eight compass directions and frontier_markets' minimum of eight house equivalents per market
+10 | engine/sim/src/ai/ai_sites.cpp | derived from: first probe at a quarter of kClaimPath and the denominator of the diagonal approximation 7/10
+16 | engine/sim/src/ai/ai_sites.cpp | derived from: second probe one kOpenLandRange beyond the first at 10 tiles
+22 | engine/sim/src/ai/ai_sites.cpp | derived from: third probe one kOpenLandRange beyond the second at 16 tiles
+12 | engine/sim/src/ai/ai_core.cpp | derived from: one more search step per kZoneSpareHouses road segments, as in sprawl
+kNearIsland | engine/sim/src/ai/ai_war.hpp | derived from: near_island's 16 tiles around an island's rectangle, the ring within which a ship reaches a beach tile of it (landing_beach's danger), now named
+kFleetGoneRing | engine/sim/src/ai/ai_missions.cpp | derived from: kNearIsland plus half of it, the hysteresis of fleet_defense: a fleet already met counts as gone only that far out
+kFleetHold | engine/sim/src/ai/ai_missions.cpp | derived from: naval bench (fleet fixes, s5/g11) return delays after a clear, 10 to 250 s, median 110 s: 24 logistics passes of 10 s hold 18 of the 20 returns
+kIndustrialist | engine/sim/src/ai/ai_state.hpp | derived from: the next character number after kAggressor = 4, appended for the Industrialist (docs/industrialist.md)
+5 | engine/sim/src/ai/ai_state.hpp | derived from: kIndustrialist, the next character number after kAggressor = 4
+kStateWithIndustrialist | engine/sim/src/ai/ai_state.hpp | derived from: AIST version 29 (kStateWithFleetDefense + 1), written while a computer is an industrialist
+4 | engine/sim/src/ai/ai_planner.cpp | derived from: three quarters of rated output in the last ledger quarter before adding a toolsmith
+8 | engine/sim/src/ai/ai_planner.cpp | derived from: the existing one-in-eight pioneer limit in houses_wanted, also used for rolling district housing
+kHouseTiles | engine/sim/src/ai/ai_planner.cpp | derived from: a 2 by 2 residential lot contributes four tiles of established housing to the growth capital ranking
+kDistrictTiles | engine/sim/src/ai/ai_planner.cpp | derived from: kDistrictHouses lots of kHouseTiles tiles, one district core of difference before changing the stable map ID preference
+kFirstSiteBand | engine/sim/src/ai/ai_settle.cpp | derived from: the user's decision (2026-12-22) to break ties within a band of the most free land, starting at 80 %; unmeasured, tune from the mechanism run
+80 | engine/sim/src/ai/ai_settle.cpp | derived from: kFirstSiteBand, the user's starting band of 80 % of the most free land for the Industrialist's first site; unmeasured, tune from the mechanism run
 ai_alliance_trust | engine/sim/include/o1602/sim/balance.hpp | derived from: the trust of an ally, one point per minute at peace with trade: about the 20 minutes a first trade treaty takes to show it holds (issue #1110); measured over 16 games of 300 minutes, no fewer alliances
 ai_alliance_trust_level | engine/sim/include/o1602/sim/balance.hpp | derived from: half of ai_alliance_trust more per difficulty level, so that the hardest asks for 50 of 100 points; measured with ai_alliance_trust
 20 | engine/sim/include/o1602/sim/balance.hpp | derived from: ai_alliance_trust
 kBalanceWithTrust | engine/sim/include/o1602/sim/balance.hpp | derived from: the name of the next BALA version, which saves ai_alliance_trust and ai_alliance_trust_level
 100 | engine/sim/include/o1602/sim/balance.hpp | derived from: the full scale of trust (kTrustMax / kTrustPoint), the upper bound of both values
 91 | engine/sim/include/o1602/sim/balance.hpp | derived from: the size of kBalanceFields, two entries more
+kRaidTowerPeople | engine/sim/src/ai/ai_military.cpp | derived from: 25 houses of pioneers, two in each
+kRaidTowerBeyond | engine/sim/src/ai/ai_military.cpp | derived from: a little less than a stone tower's range of 8, so that soldiers coming nearer walk into it
+9 | engine/sim/src/ai/ai_military.cpp | derived from: the 3 x 3 tiles around a raid tower
+kColonyBricksMs | engine/sim/src/ai/ai_engine.hpp | derived from: the budget's horizon of 30 minutes, the longest a planned colony waits for its bricks; measured over 64 games (docs/industrialist.md)
+30 | engine/sim/src/ai/ai_engine.hpp | derived from: kColonyBricksMs, 30 minutes
+60 | engine/sim/src/ai/ai_engine.hpp | derived from: kColonyBricksMs, the seconds of a minute
+kMaterialReserve | engine/sim/src/ai/ai_engine.hpp | derived from: the 28 t of wood, tools and bricks a donor kept in supply_source before, now named
+kStarterRun | engine/sim/src/ai/ai_engine.hpp | derived from: the 8 t of bricks a plantation costs in the original's data
+8 | engine/sim/src/ai/ai_engine.hpp | derived from: kStarterRun
+5 | engine/sim/src/ai/ai_logistics.cpp | derived from: the 5 t of consumer goods an own city keeps in supply_source (relief_spare, cargo_wait)
+256 | engine/sim/src/ai/ai_logistics.cpp | derived from: supply_urgency's 1/256 minutes, as in supply_destination's kHomeFirstMinutes test (cargo_critical)
+kTimberForesters | engine/sim/src/ai/ai_tables.hpp | derived from: the five foresters of the player's wood colony (docs/industrialist.md, founding 3); three measured no better (docs/industrialist.md)
+kTimberSailSeconds | engine/sim/src/ai/ai_tables.hpp | derived from: "nearby", a round trip of three minutes; seeds 17 to 19 found an island within it (docs/industrialist.md)
+kTimberMinutes | engine/sim/src/ai/ai_tables.hpp | derived from: the ten minutes the archived wood colony's home city waited for its wood (docs/industrialist.md)
+kFirstScoutMinutes | engine/sim/src/ai/ai_tables.hpp | derived from: the player's second island by minute 5 (docs/industrialist.md)
+kStateWithTimber | engine/sim/src/ai/ai_state.hpp | derived from: AIST version 30 (kStateWithIndustrialist + 1)
+kStateWithGrievances | engine/sim/src/ai/ai_state.hpp | derived from: the next state version, one above kStateWithTimber, for Strategy::grievances
+kStateWithRefreshRound | engine/sim/src/ai/ai_state.hpp | derived from: the next state version, one above kStateWithGrievances, for CityPlan::refreshed
+kTimber | engine/sim/src/ai/ai_state.hpp | derived from: a stage number no city stage has, between 0x01 and 0x14
+0x02 | engine/sim/src/ai/ai_state.hpp | derived from: kTimber
+5 | engine/sim/src/ai/ai_tables.hpp | derived from: kTimberForesters and kFirstScoutMinutes
+90 | engine/sim/src/ai/ai_tables.hpp | derived from: kTimberSailSeconds
+kCoreDepth | engine/sim/src/ai/ai_sites.cpp | derived from: half the length of the 8 x 6 tiles the player keeps for the church, bath house and theatre (docs/industrialist.md, residential growth)
+kCoreWidth | engine/sim/src/ai/ai_sites.cpp | derived from: the width of the same 8 x 6 tiles, the length of a cathedral and of a corner of 5 x 6
+6 | engine/sim/src/ai/ai_sites.cpp | derived from: kCoreWidth
+kCornerDepth | engine/sim/src/ai/ai_sites.cpp | derived from: the 5 x 6 tiles of a corner site in the same table
+5 | engine/sim/src/ai/ai_sites.cpp | derived from: kCornerDepth
+kCorners | engine/sim/src/ai/ai_sites.cpp | derived from: the four corner sites in the same table
+kFullGrain | engine/sim/src/ai/ai_sites.cpp | derived from: the 12 tiles around a grain farm in its reach less one for the road (the player's 11 fields)
+11 | engine/sim/src/ai/ai_sites.cpp | derived from: kFullGrain
+kFullPlantation | engine/sim/src/ai/ai_sites.cpp | derived from: the 28 tiles around a plantation in its reach less two for the road (the player's 26 fields)
+26 | engine/sim/src/ai/ai_sites.cpp | derived from: kFullPlantation
+32 | engine/sim/src/ai/ai_sites.cpp | derived from: the weight of a raw producer near a workshop and of a house in reach of a public building, now also of a field in FieldFit
+kCoreDistance | engine/sim/src/ai/ai_sites.cpp | derived from: a block of roads and houses (7 to 10 tiles, TownStyle::block) between the market and the centre; right beside the market the first 24 houses stood a third further out (test_ai.cpp)
+10 | engine/sim/src/ai/ai_sites.cpp | derived from: kCoreDistance
+kCloseRoom | engine/sim/src/ai/ai_sites.cpp | derived from: the 6 tiles a house of the closest town style takes (town_style, TownStyle::room)
+kWithdraw | engine/sim/src/ai/ai_logistics.cpp | derived from: the player's withdrawal of damaged ships at 25-30 % health (docs/industrialist.md, fleet)
+36 | engine/sim/src/ai/ai_logistics.cpp | derived from: kWithdraw, 28 % of health128's 128, above the quarter (32) at which the yard calls a ship from its job
+kLargeWarship | engine/sim/src/ai/ai_logistics.cpp | derived from: the last of the game's four ships (figure::kShips), the large warship
+kRaidTowers | engine/sim/src/ai/ai_types.hpp | derived from: the four cannons of the first trade ship over the two a stone tower costs, also the cannons an outpost gets
+8 | engine/sim/src/ai/ai_logistics.cpp | derived from: the 8 tiles around the home Kontor within which a troop ship boards (missions, case 5), as in attack_ok
+9 | engine/sim/src/ai/ai_logistics.cpp | derived from: ship missions 5 to 9 are an attack's, as target_scan and landing_ships read them
+kSweepShips | engine/sim/src/ai/ai_missions.cpp | derived from: the player's five to eight ships against a larger fleet (docs/industrialist.md, fleet)
+8 | engine/sim/src/ai/ai_military.cpp | derived from: kSweepShips, the player's five to eight ships against a larger fleet
+kYardShips | engine/sim/src/ai/ai_missions.cpp | derived from: the player's two or three large warships near an enemy yard (docs/industrialist.md, fleet)
+3 | engine/sim/src/ai/ai_missions.cpp | derived from: kYardShips, the player's two or three ships near a yard
+kYardShipsLeast | engine/sim/src/ai/ai_missions.cpp | derived from: the player's two or three large warships near an enemy yard (docs/industrialist.md, fleet)
+kHoldFireMs | engine/sim/src/ai/ai_ground_war.cpp | derived from: kLandingLogMs, one minute: over twice the 25 s a soldier (Speed 260 on open ground) walks from twice a cannoneer's range to its range
+kMissionShell | engine/sim/src/ai/ai_state.hpp | derived from: the existing ship mission 3 (shelling a Kontor) that raid_outpost sends, named
+3 | engine/sim/src/ai/ai_state.hpp | derived from: kMissionShell, the existing ship mission 3 (shelling a Kontor) that raid_outpost sends
+kToolWaitMinutes | engine/sim/src/ai/ai_tables.hpp | derived from: the 20-minute forecast window for missing gold and materials in docs/industrialist.md
+kToolGrowthMinutes | engine/sim/src/ai/ai_tables.hpp | derived from: the 40-minute stage limit on waiting for mine access or income in docs/industrialist.md
+60'000 | engine/sim/src/ai/ai_planner.cpp | derived from: milliseconds per minute for the two tool-chain waits
+kTowerLure8 | engine/sim/src/ai/ai_ground_war.cpp | derived from: the 8 tiles beyond a soldier's own range within which Military::decide chases a tower by itself
+64 | engine/sim/src/ai/ai_ground_war.cpp | derived from: kTowerLure8, 8 tiles in 1/8 tiles
+kNearMilestone | engine/sim/src/ai/ai_planner.cpp | derived from: the player's "just enough houses" for a milestone; seed 17 stood at 405 of the 450 citizens, a tenth short, and a fifth leaves that a margin (docs/industrialist.md)
+5 | engine/sim/src/ai/ai_planner.cpp | derived from: kNearMilestone, the last fifth of a milestone's people
+10 | engine/sim/src/ai/ai_tables.hpp | derived from: kFirstScoutMinutes, the player's capital on seed 20 stood between minutes 6 and 11 (docs/industrialist.md)
+2 | engine/sim/src/ai/ai_settle.cpp | derived from: half of kColonyNeed, the least land for which the Industrialist's first ship stops exploring once its scouting time is up
+kGainDelay | engine/sim/src/ai/ai_engine.hpp | derived from: the logged colony on seed 20, whose vineyard delivered within 11 minutes of its founding
+10 | engine/sim/src/ai/ai_budget.cpp | derived from: the nine tenths load_colony_ship sets out with (colony_goods)
+9 | engine/sim/src/ai/ai_budget.cpp | derived from: the nine tenths load_colony_ship sets out with (colony_goods)
+5 | engine/sim/src/ai/ai_engine.hpp | derived from: kGainDelay
+10 | engine/sim/src/ai/ai_planner.cpp | derived from: the church's 7 t of wood and a house's 3 t, left to buildings before a smelter burns it (docs/industrialist.md)
+40 | engine/sim/src/ai/ai_planner.cpp | derived from: the 40 t of tools at which production_switches stops every other computer's toolmakers
+3 | engine/sim/src/ai/ai_logistics.cpp | derived from: the three goods the player sells by ship, tools, alcohol and bricks (docs/industrialist.md)
+2 | engine/sim/src/ai/ai_sites.cpp | derived from: twice the maximum path length around a building in join_path
 kStateWithAsksMade | engine/sim/src/ai/ai_state.hpp | derived from: next AIST version after 25 (kStateWithWidePostCursor + 1), for Strategy::asks_made
 kHelpedTrust | engine/sim/src/ai/ai_strategy.cpp | derived from: 20 minutes of peace with trade (one point each), as much as ai_alliance_trust asks for at first: who fights beside a computer has proved as much
 20 | engine/sim/src/ai/ai_strategy.cpp | derived from: kHelpedTrust
@@ -209,8 +320,38 @@ kMissionTakeover | engine/sim/src/ai/ai_state.hpp | derived from: next free ship
 kTakeoverTries | engine/sim/src/ai/ai_ground_war.cpp | derived from: measured on a 16-player save (issue 1235): the successful takeovers took 178 to 397 s, the way there included; 30 looks of 10 s wait 5 minutes at the most for the goods
 30 | engine/sim/src/ai/ai_ground_war.cpp | derived from: kTakeoverTries
 0x2A | engine/sim/src/ai/ai_state.hpp | derived from: kSlotStorehouse = 0x2A, the one slot number of a city record the original leaves unused
-kAround | engine/sim/src/ai/ai_sites.cpp | derived from: 2 * kJoinPath + 1, the tiles around a building from which a road of kJoinPath tiles can meet another way of kJoinPath tiles to a tile beside it; the answer is the same as with the whole island
-2 | engine/sim/src/ai/ai_sites.cpp | derived from: kAround, twice kJoinPath
+2 | engine/sim/src/ai/ai_core.cpp | derived from: population class 2 (settlers) of has_population, for a city that has left the pioneers
+2 | engine/sim/src/ai/ai_ground_war.cpp | derived from: half tiles per tile (2 * tile + 1, a tile's middle), kHoldFireMs of every two, and half of a party being cannoneers
+2 | engine/sim/src/ai/ai_missions.cpp | derived from: half tiles per tile (2 * tile + 1, a tile's middle), half of kNearIsland in kFleetGoneRing, and kYardShipsLeast
+3 | engine/sim/src/ai/ai_military.cpp | derived from: the 3 x 3 tiles around a raid tower, and the index of the cannoneers in figure::kUnitFamilies
+3 | engine/sim/src/ai/ai_engine.hpp | derived from: kEmergencyRun, the least of the spares measured for it (its own entry)
+3 | engine/sim/src/ai/ai_tables.hpp | derived from: three quarters of the food eaten, from which feeds_batch counts on the store for the rest
+4 | engine/sim/src/ai/ai_ground_war.cpp | derived from: a Shotradius in 1/8 tile over half-tile cells, range8 / 4 as danger_over_road compares it
+4 | engine/sim/src/ai/ai_missions.cpp | derived from: a Shotradius in 1/8 tile over half-tile cells, range8 / 4 as danger_over_road compares it, and the quarter to spare of raid_strong
+4 | engine/sim/src/ai/ai_military.cpp | derived from: the quarter to spare of raid_strong, and a raid tower's distance before the up to eight tiles around it
+5 | engine/sim/src/ai/ai_attack.cpp | derived from: ship missions 5 to 9 are an attack's, as target_scan and landing_ships read them
+9 | engine/sim/src/ai/ai_attack.cpp | derived from: ship missions 5 to 9 are an attack's, as target_scan and landing_ships read them
+9 | engine/sim/src/ai/ai_missions.cpp | derived from: ship missions 5 to 9 are an attack's, as target_scan and landing_ships read them
+5 | engine/sim/src/ai/ai_ground_war.cpp | derived from: ShipNote::mission 5, an attack's ship taking troops on board at home
+6 | engine/sim/src/ai/ai_ground_war.cpp | derived from: ShipNote::mission 6, an attack's ship with its troops aboard planning the landing
+6 | engine/sim/src/ai/ai_missions.cpp | derived from: ShipNote::mission 6, an attack's ship with its troops aboard planning the landing
+5 | engine/sim/src/ai/ai_settle.cpp | derived from: the least 5 t of each material the original's colony ship sets out with
+6 | engine/sim/src/ai/ai_military.cpp | derived from: kRaidTowerBeyond, a little less than a stone tower's range of 8
+60'000 | engine/sim/src/ai/ai_ground_war.cpp | derived from: kHoldFireMs, one minute as kLandingLogMs
+9 | engine/sim/src/ai/ai_diplomacy.cpp | derived from: ship missions 7 to 9 are an attack's landing, whose parameter is the player, as end_war reads them
+kBatch | engine/sim/src/ai/ai_planner.cpp | derived from: 4, the smallest batch growth_batch gives, for the houses of deficit_houses
+kTradeMinutes | engine/sim/src/ai/ai_planner.cpp | derived from: the trade statistics fade by 1/180 every 5 s (Player::sales), 1/15 a minute
+15 | engine/sim/src/ai/ai_planner.cpp | derived from: kTradeMinutes, the trade statistics fade by 1/15 a minute (Player::sales)
+kSweepWalls | engine/sim/src/ai/ai_build.cpp | derived from: 5, the walls and gates one sweep of the original orders at most (sweep), named because the budget is asked for all of them
+kOpeningRoad | engine/sim/src/ai/ai_engine.hpp | derived from: 7, one side of the Industrialist's block of 6 x 6 tiles and the crossing (task_roads)
+4 | engine/sim/src/ai/ai_engine.hpp | derived from: the four sides of a rectangle (plot_lines)
+kBlockPlaces | engine/sim/src/ai/ai_sites.cpp | derived from: the player's packing of the seven small public buildings, whose sizes fill 5 x 6 tiles exactly
+kCentrePlaces | engine/sim/src/ai/ai_sites.cpp | derived from: the player's 8 x 6 centre: church, bath house and theatre at their sizes, and the room beside the church for a cathedral
+kApart | engine/sim/src/ai/ai_sites.cpp | derived from: a mark for roads not reached yet, apart from 0 (none) and 1 (reached) in town_roads
+kStateWithPlots | engine/sim/src/ai/ai_state.hpp | derived from: the save version after kStateWithRefreshRound
+kBlockFirst | engine/sim/src/ai/ai_sites.cpp | derived from: 16 of kZoneTier, twice the eight tiers search_houses can add to an ordinary site
+1000 | engine/sim/src/ai/ai_sites.cpp | derived from: need_houses's stage_gold(1000), the gold houses leave in hand, which the roads of a block leave too (pays_block)
+kYardRecall | engine/sim/src/ai/ai_logistics.cpp | derived from: 32, the quarter of its hull below which yard_service calls a ship off its route, named because own_freight_covers asks for it too
 kFootLimit | engine/sim/src/ai/ai_tables.hpp | derived from: field_land's score (4 for each open tile, 8 less for each tile of the way), spent at half the tiles within kOpenLandRange
 3 | engine/sim/src/ai/ai_sites.cpp | derived from: the four directions of kStep (& 3, + 3 a turn the other way), and the half tiles of a diagonal step in foot_map as tile_distance counts it
 kStateWithCrossing | engine/sim/src/ai/ai_state.hpp | derived from: next AIST version after 26 (kStateWithAsksMade + 1), for CityPlan::crossing

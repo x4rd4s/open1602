@@ -4,10 +4,12 @@
 // computer, keep their state through a savegame and ignore the players that are not theirs.
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <set>
 #include <span>
@@ -18,6 +20,7 @@
 
 #include "../../engine/sim/src/ai/ai_archive.hpp"
 #include "../../engine/sim/src/ai/ai_engine.hpp"
+#include "../../engine/sim/src/ai/ai_tables.hpp"
 #include "../../engine/sim/src/ai/ai_view.hpp"
 #include "../test_framework.hpp"
 
@@ -62,10 +65,11 @@ constexpr sim::PlayerId kNatives = 3;
 
 /// `extra` are further HAUS records, numbered on from the Kontor; `kontor` further lines of the
 /// Kontor's HAUS_PRODTYP.
-assets::BuildingTable make_buildings(const std::string& extra = {}, const std::string& kontor = "    Maxlager: 30\n") {
-    const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
+assets::BuildingTable make_buildings(const std::string& extra = {}, const std::string& kontor = "    Maxlager: 30\n",
+                                     const std::string& globals = {}) {
+    const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}, {"BGRUPPE", 5}};
     const auto doc = assets::cod::parse(
-        std::string("Objekt: HAUS\n") +
+        globals + "Objekt: HAUS\n" +
             "  @Nummer: 0\n  Id: 20101\n  Kind: 11\n  Gfx: 0\n  Size: 1, 1\n"  // ground, growing as the game's
             "  Objekt: HAUS_PRODTYP\n    Kind: 10\n  EndObj\n"
             "  @Nummer: 1\n  Id: 21201\n  Kind: 19\n  Gfx: 1\n  Size: 1, 1\n"                   // sea
@@ -206,6 +210,19 @@ struct Game {
         island.header.fertility = 0xFFFFFFFFU;
         REQUIRE(world.add_island(std::move(island)).ok());
         return index;
+    }
+
+    void food_port(std::uint16_t island, std::uint16_t x, unsigned residents) {
+        sim::City c;
+        c.owner = kComputer;
+        c.island = island;
+        c.index = 0;
+        c.warehouse_x = x;
+        c.warehouse_y = 10;
+        c.inhabitants = {residents};
+        c.ensure_ware(assets::ware::kFood);
+        world.add_city(c);
+        REQUIRE(world.island(island).map.place(*buildings.by_id(kKontor), x, 10, 0, 0, kComputer, 0).ok());
     }
 
     sim::Ship& add_ship(sim::PlayerId owner, std::uint32_t x, std::uint32_t y) {
@@ -538,6 +555,280 @@ TEST_CASE("ai: a first island chosen that cannot take a city, or drawn at random
     }
 }
 
+namespace {
+
+/// A new game nobody gave its computer a character in, and what it was dealt before its first city.
+struct FreshStart {
+    std::uint64_t seed = 0;
+    bool industrialists = true;
+    std::uint8_t dealt = 0;
+    bool reloads = false;  // its state goes through a save with the character, before the city
+};
+
+enum class CapitalCrop { BothFertile, OnlyFirstFertile, RequireSpice };
+
+/// The island the computer of `character` founds its first city on from its ship, in a world of
+/// 200 x 120 tiles of sea with two coast islands 100 rows high at (10, 10) and (100, 10), `widths`
+/// wide. Each has two mountains (3 x 3 rock, three slopes south of it) a quarry takes; `ore` puts
+/// an ore vein into the first mountain of the island with that index.
+/// With `fresh` the game deals the character itself.
+std::uint16_t first_city_island(std::uint8_t character, std::array<std::int32_t, 2> widths, std::uint16_t ore,
+                                FreshStart* fresh = nullptr, CapitalCrop crop = CapitalCrop::BothFertile) {
+    Game g;
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 22201\n  Kind: 15\n  Gfx: 40\n  Size: 3, 3\n"
+        "  @Nummer: 14\n  Id: 22302\n  Kind: 31\n  Gfx: 50\n  Size: 1, 1\n");
+    const std::vector<sim::Player> players = g.world.players();
+    g.world = sim::World{200, 120};
+    g.world.set_players(players);
+    g.add_ship(kComputer, 195, 60);
+    for (const std::uint32_t x : {10U, 100U}) {
+        const std::uint16_t i = g.add_coast_island(x, 10, widths[x == 10 ? 0 : 1], 100);
+        sim::IslandMap& map = g.world.island(i).map;
+        for (const std::int32_t my : {10, 30}) {
+            REQUIRE(map.place(*g.buildings.by_id(22201), 0, my, 0, 0).ok());
+            for (std::int32_t sx = 0; sx <= 2; ++sx) {
+                REQUIRE(map.place(*g.buildings.by_id(22302), sx, my + 3, 0, 0).ok());
+            }
+        }
+        if (i == ore) {
+            assets::IslandHeader::Deposit vein;
+            vein.ware = assets::ware::kOre;
+            vein.x = 0;
+            vein.y = 10;
+            vein.amount = 100;
+            g.world.island(i).header.deposits.push_back(vein);
+        }
+    }
+    if (crop != CapitalCrop::BothFertile) {
+        g.world.island(1).header.fertility = 0;
+    }
+    if (crop == CapitalCrop::RequireSpice) {
+        auto balance = g.world.balance();
+        const auto first = sim::default_order(sim::ComputerList::FirstCrops);
+        balance.computer_orders = {{sim::ComputerList::FirstCrops, {first[kComputer]}}};
+        g.world.set_balance(balance);
+    }
+    sim::Rules rules;
+    rules.bugs.classic_ai = false;
+    rules.reveal_resources = true;
+    if (fresh != nullptr) {
+        rules.industrialists = fresh->industrialists;
+        g.world.reseed(fresh->seed);
+    }
+    sim::Simulation s(g.world, g.buildings, g.figures, rules);
+    const auto dealt = [&] {
+        for (const auto& v : s.computers().view()) {
+            if (v.player == kComputer) {
+                return v.character;
+            }
+        }
+        return std::uint8_t{0};
+    };
+    if (fresh == nullptr) {
+        REQUIRE(s.computers().set_character(kComputer, character));
+    } else if (run_until(s, 600'000, [&] { return dealt() != 0 || g.cities_of(kComputer) != 0; }) &&
+               g.cities_of(kComputer) == 0) {
+        fresh->dealt = dealt();
+        annokit::core::ByteWriter w;
+        s.computers().save(w);
+        const std::vector<std::uint8_t> bytes = w.take();
+        sim::ComputerPlayers copy(s);
+        annokit::core::ByteReader in(bytes);
+        REQUIRE(copy.load(in, s.computers().state_version()).ok());
+        annokit::core::ByteWriter again;
+        copy.save(again);
+        fresh->reloads = again.take() == bytes;
+    }
+    REQUIRE(run_until(s, 600'000, [&] { return g.cities_of(kComputer) != 0; }));
+    if (fresh != nullptr && fresh->dealt != 0) {
+        CHECK(dealt() == fresh->dealt);  // dealt once
+    }
+    for (const sim::City& c : g.world.cities()) {
+        if (c.owner == kComputer) {
+            return c.island;
+        }
+    }
+    return sim::World::kSea;
+}
+
+}  // namespace
+
+TEST_CASE(
+    "ai: the industrialist's first city from a ship takes the ore island among equal land, the settler as before") {
+    // Equal land; the search's order reaches island 0 first, the vein lies on island 1.
+    CHECK(first_city_island(sim::ai::character::kSettler, {30, 30}, 1) == 0);
+    CHECK(first_city_island(sim::ai::character::kIndustrialist, {30, 30}, 1) == 1);
+}
+
+TEST_CASE("ai: the industrialist's first city from a ship leaves a much smaller ore island for more land") {
+    // The ore island (26 columns of land) has about 76 % of the other's (34 columns), below the band;
+    // the search's order reaches it first.
+    CHECK(first_city_island(sim::ai::character::kSettler, {30, 38}, 0) == 0);
+    CHECK(first_city_island(sim::ai::character::kIndustrialist, {30, 38}, 0) == 1);
+}
+
+TEST_CASE("ai: the Industrialist prefers capital land over its default crop but respects explicit orders") {
+    using namespace sim::ai;
+    CHECK(first_city_island(character::kIndustrialist, {30, 38}, 1, nullptr, CapitalCrop::OnlyFirstFertile) == 1);
+    CHECK(first_city_island(character::kSettler, {30, 38}, 1, nullptr, CapitalCrop::OnlyFirstFertile) == 0);
+    CHECK(first_city_island(character::kIndustrialist, {30, 38}, 1, nullptr, CapitalCrop::RequireSpice) == 0);
+}
+
+TEST_CASE("ai: a new game deals the characters before the first island, so the industrialist ranks it") {
+    using namespace sim::ai;
+    // Equal land, the vein on island 1, which only the industrialist's ranking puts first.
+    unsigned industrialists = 0;
+    unsigned others = 0;
+    for (std::uint64_t seed = 1; seed <= 24; ++seed) {
+        FreshStart fresh{seed};
+        const std::uint16_t island = first_city_island(character::kNone, {30, 30}, 1, &fresh);
+        REQUIRE(fresh.dealt != character::kNone);
+        CHECK(fresh.reloads);
+        FreshStart again{seed};
+        CHECK(first_city_island(character::kNone, {30, 30}, 1, &again) == island);
+        CHECK(again.dealt == fresh.dealt);
+        if (fresh.dealt == character::kIndustrialist) {
+            ++industrialists;
+            CHECK(island == 1);
+            CHECK(first_city_island(character::kIndustrialist, {30, 30}, 1) == island);
+        } else {
+            ++others;
+        }
+        // Without Industrialists in the game the character comes with the first strategy, as before.
+        FreshStart without{seed, false};
+        (void)first_city_island(character::kNone, {30, 30}, 1, &without);
+        CHECK(without.dealt == character::kNone);
+    }
+    CHECK(industrialists != 0);
+    CHECK(others != 0);
+}
+
+namespace {
+
+struct TimberStart {
+    std::uint8_t character = sim::ai::character::kIndustrialist;
+    std::uint32_t forester_tools = 2;
+    std::int32_t money = 10'000;
+    std::uint32_t second_x = 100;
+    bool forbidden = false;
+};
+
+struct TimberResult {
+    std::size_t cities = 0;
+    std::uint32_t home = 0;     // foresters
+    std::uint32_t outpost = 0;  // of the other island
+    std::uint16_t version = 0;
+    bool reloads = false;
+    bool reloads_older = false;
+};
+
+/// The first ten minutes of a computer with one ship and two wooded islands.
+TimberResult timber_start(const TimberStart& start) {
+    Game g{false, start.money};
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 22001\n  Kind: 14\n  Gfx: 40\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 2\n    Ware: 23\n    Rohstoff: 53\n    Rohmenge: 1\n    Prodmenge: 1\n"
+        "    Interval: 20\n    Radius: 3\n    Kosten: 5, 5\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Werkzeug: " +
+            std::to_string(start.forester_tools) +
+            "\n    Money: 50\n  EndObj\n"
+            "  @Nummer: 14\n  Id: 20605\n  Kind: 14\n  Gfx: 50\n  Size: 2, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 0\n    Radius: 6\n  EndObj\n"
+            "  Objekt: HAUS_BAUKOST\n    Holz: 3\n  EndObj\n",
+        "    Maxlager: 100\n");
+    g.buildings.by_id(kKontor)->ware = sim::ware::kAll;
+    const std::vector<sim::Player> players = g.world.players();
+    g.world = sim::World{500, 120};
+    g.world.set_players(players);
+    if (start.forbidden) {
+        g.world.player(kComputer)->scenario.flags |= sim::scenario_flag::kNoColonies;
+    }
+    g.add_ship(kComputer, 60, 60);
+    g.add_coast_island(10, 10, 40, 100);
+    g.add_coast_island(start.second_x, 10, 36, 100);  // the smaller one: the home is island 0
+    sim::Rules rules;
+    rules.bugs.classic_ai = false;
+    rules.reveal_resources = true;
+    sim::Simulation s(g.world, g.buildings, g.figures, rules);
+    REQUIRE(s.computers().set_character(kComputer, start.character));
+    REQUIRE(run_until(s, 600'000, [&] { return g.cities_of(kComputer) != 0; }));
+    const std::uint16_t home = g.world.cities().front().island;
+    TimberResult out;
+    run(s, 480'000);
+    const auto foresters = [&](std::uint16_t island) {
+        const sim::IslandMap& map = g.world.island(island).map;
+        std::uint32_t tiles = 0;
+        for (std::uint32_t y = 0; y < map.height(); ++y) {
+            for (std::uint32_t x = 0; x < map.width(); ++x) {
+                const assets::BuildingType* b = g.buildings.by_sprite(map.top(x, y).sprite);
+                tiles += b != nullptr && b->id == 22001 ? 1U : 0U;
+            }
+        }
+        return tiles / 4;  // 2 x 2 tiles each
+    };
+    out.cities = g.cities_of(kComputer);
+    out.home = foresters(home);
+    out.outpost = foresters(static_cast<std::uint16_t>(1 - home));
+    out.version = s.computers().state_version();
+    annokit::core::ByteWriter w;
+    s.computers().save(w);
+    const std::vector<std::uint8_t> bytes = w.take();
+    const auto loads = [&](std::uint16_t version) {
+        sim::ComputerPlayers copy(s);
+        annokit::core::ByteReader in(bytes);
+        if (!copy.load(in, version).ok()) {
+            return false;
+        }
+        annokit::core::ByteWriter again;
+        copy.save(again);
+        return again.take() == bytes;
+    };
+    out.reloads = loads(out.version);
+    out.reloads_older = loads(27);
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("ai: the industrialist's first ship goes on to found a timber outpost, the settler's does not") {
+    const TimberResult r = timber_start({});
+    CHECK(r.cities == 2);
+    CHECK(r.outpost > 1);  // as many as this small island has sites for
+    CHECK(r.outpost <= sim::ai::kTimberForesters);
+    CHECK(r.home <= 1);  // one of its own at most while the outpost's wood is on its way
+    // The stage no older version knows goes through a save, and none of theirs holds it.
+    CHECK(r.version == sim::ai::kStateWithTimber);
+    CHECK(r.reloads);
+    CHECK(!r.reloads_older);
+    for (const std::uint8_t other : {sim::ai::character::kSettler, sim::ai::character::kTrader}) {
+        TimberStart start;
+        start.character = other;
+        const TimberResult o = timber_start(start);
+        CHECK(o.cities == 1);
+        CHECK(o.home != 0);
+        CHECK(o.version < 27);
+        CHECK(o.reloads);
+    }
+}
+
+TEST_CASE("ai: an industrialist without the means for two cities, or no island near, keeps its home") {
+    TimberStart scarce;
+    scarce.forester_tools = 12;  // five take more than the ship brought
+    TimberStart poor;
+    poor.money = 1000;  // the running costs of the budget's 30 minutes take more
+    TimberStart far;
+    far.second_x = 400;
+    TimberStart forbidden;
+    forbidden.forbidden = true;
+    for (const TimberStart& start : {scarce, poor, far, forbidden}) {
+        const TimberResult r = timber_start(start);
+        CHECK(r.cities == 1);
+        CHECK(r.home != 0);
+        CHECK(r.version == sim::ai::kStateWithIndustrialist);
+    }
+}
+
 TEST_CASE("ai: an improved computer sails out to explore before it founds, the original's knows every island") {
     // Nothing is discovered at the start. The improved computer's ship sails into the rectangle of
     // an island, discovers it and explores its crops (the first city wants one); the original's
@@ -794,10 +1085,41 @@ struct LongCity {
         "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 8\n  EndObj\n"
         "  @Nummer: 15\n  Id: 20990\n  Kind: 14\n  Gfx: 50\n  Size: 2, 2\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Ware: 53\n  EndObj\n"
+        "  @Nummer: 16\n  Id: 20803\n  Kind: 14\n  Gfx: 60\n  Size: 2, 1\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 18\n    Radius: 8\n  EndObj\n"
+        "  @Nummer: 17\n  Id: 20605\n  Kind: 14\n  Gfx: 70\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 0\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Holz: 2\n  EndObj\n"
+        "  @Nummer: 18\n  Id: 20621\n  Kind: 14\n  Gfx: 80\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 1\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Holz: 3\n    Werkzeug: 1\n  EndObj\n"
+        "  @Nummer: 19\n  Id: 20701\n  Kind: 14\n  Gfx: 90\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 2\n    Ware: 23\n    Rohstoff: 53\n    Rohmenge: 1\n"
+        "    Prodmenge: 1\n    Maxlager: 4\n    Interval: 20\n    Radius: 5\n  EndObj\n"
+        "  @Nummer: 20\n  Id: 20805\n  Kind: 14\n  Gfx: 400\n  Size: 4, 3\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 19\n    Radius: 21\n  EndObj\n"
+        "  @Nummer: 21\n  Id: 20807\n  Kind: 14\n  Gfx: 1000\n  Size: 2, 3\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 17\n    Radius: 12\n  EndObj\n"
+        "  @Nummer: 22\n  Id: 20821\n  Kind: 14\n  Gfx: 1100\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 23\n    Radius: 12\n  EndObj\n"
+        "  @Nummer: 23\n  Id: 20817\n  Kind: 14\n  Gfx: 1200\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 22\n    Radius: 16\n  EndObj\n"
+        "  @Nummer: 24\n  Id: 20811\n  Kind: 14\n  Gfx: 1300\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 26\n    Radius: 15\n  EndObj\n"
+        "  @Nummer: 25\n  Id: 20819\n  Kind: 14\n  Gfx: 1400\n  Size: 3, 3\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 24\n    Radius: 15\n  EndObj\n"
+        "  @Nummer: 26\n  Id: 20841\n  Kind: 14\n  Gfx: 1500\n  Size: 1, 1\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 25\n    Radius: 16\n  EndObj\n"
+        "  @Nummer: 27\n  Id: 20813\n  Kind: 14\n  Gfx: 1600\n  Size: 4, 3\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 20\n    Radius: 20\n  EndObj\n"
+        "  @Nummer: 28\n  Id: 20815\n  Kind: 14\n  Gfx: 1700\n  Size: 3, 3\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 21\n    Radius: 20\n  EndObj\n"
+        "  @Nummer: 29\n  Id: 20801\n  Kind: 14\n  Gfx: 1800\n  Size: 6, 4\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 19\n    Radius: 24\n  EndObj\n"
         // Corn, ripe and withered: a crop, which not every ground bears.
-        "  @Nummer: 16\n  Id: 20652\n  Kind: 10\n  Gfx: 90\n  Size: 1, 1\n"
+        "  @Nummer: 30\n  Id: 20652\n  Kind: 10\n  Gfx: 2000\n  Size: 1, 1\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 9\n    Ware: 45\n  EndObj\n"
-        "  @Nummer: 17\n  Id: 20653\n  Kind: 10\n  Gfx: 91\n  Size: 1, 1\n"
+        "  @Nummer: 31\n  Id: 20653\n  Kind: 10\n  Gfx: 2001\n  Size: 1, 1\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 10\n    Doerrflg: 1\n  EndObj\n");
     assets::FigureTable figures = make_figures();
     sim::World world{120, 150};
@@ -846,6 +1168,24 @@ struct LongCity {
     void place(std::uint32_t id, std::int32_t x, std::int32_t y, std::uint8_t rotation = 0) {
         REQUIRE(world.island(0).map.place(*buildings.by_id(id), x, y, rotation, 0, kComputer, 0).ok());
     }
+    void prepare_district(unsigned houses = sim::ai::kDistrictHouses) {
+        for (int x = 16; x <= 34; ++x) {
+            place(20411, x, 82);
+            place(20411, x, 87);
+        }
+        sim::Production market;
+        market.x = 32;
+        market.y = 88;
+        world.set_production(market);
+        for (std::uint16_t i = 0; i < houses; ++i) {
+            sim::House h;
+            h.x = 2 * (i % 8);
+            h.y = static_cast<std::uint16_t>(20 + 2 * (i / 8));
+            h.city = 0;
+            place(20605, h.x, h.y);
+            world.add_house(h);
+        }
+    }
     sim::ai::AiPlayer player() const {
         sim::ai::AiPlayer p;
         p.player = kComputer;
@@ -858,6 +1198,6110 @@ struct LongCity {
 };
 
 }  // namespace
+
+namespace o1602::sim::ai {
+
+struct SupplyTest {
+    static bool search_public(Engine& engine, AiPlayer& p) { return engine.search_public(p); }
+    static bool timber_covers(const Engine& engine, const AiPlayer& p, const City& home) {
+        return engine.timber_covers(p, home, p.plans.front());
+    }
+    static void check(Engine& engine, World& world, std::uint8_t ware) {
+        const auto rate = [&] { return engine.supply(*world.city(0, 0), ware); };
+        engine.m_in_tick = true;
+        CHECK(rate() == 5);
+        CHECK(rate() == 5);
+        CHECK(engine.m_supply.size() == 1);
+        // Even a rejected command must discard the previous reading.
+        (void)engine.execute(ShipOrder{});
+        CHECK(engine.m_supply.empty());
+        world.productions().back().produced = 7;
+        CHECK(rate() == 7);
+        engine.m_in_tick = false;
+        world.productions().back().produced = 9;
+        CHECK(rate() == 9);
+        engine.tick(50);
+        CHECK(engine.m_supply.empty());
+    }
+    static bool saving_for_mine(Engine& engine, const AiPlayer& p, const City& c, const CityPlan& r) {
+        return engine.saving_for_mine(p, c, r);
+    }
+    static void material_lock(Engine& engine, AiPlayer& p, City& c) { engine.material_lock(p, c); }
+    static bool tools_first(Engine& engine, AiPlayer& p, const City& c, const CityPlan& r) {
+        return engine.tools_first(p, c, r, ComputerList::Main);
+    }
+    static Commitment colony_bill(const Engine& engine, const AiPlayer& p, std::uint8_t crop) {
+        return engine.colony_commitment(p, crop);
+    }
+    static bool plants(Engine& engine, AiPlayer& p) { return engine.luxury(p, 1, false); }
+    static bool develop_district(Engine& engine, AiPlayer& p, const City& c, const CityPlan& r) {
+        return engine.develop_district(p, c, r);
+    }
+    static bool need_station(Engine& engine, AiPlayer& p, std::uint8_t slot) {
+        return engine.need_public(p, slot, 1, true);
+    }
+    static bool need_chapel(Engine& engine, AiPlayer& p) { return engine.need_public(p, kSlotKapelle, 0, true); }
+    static const City* growth_capital(const Engine& engine, const AiPlayer& p) { return engine.growth_capital(p); }
+    static std::vector<ServiceArea> areas(Engine& engine, AiPlayer& p) { return engine.service_areas(p); }
+    /// The plots of the current city's town plan: the centre first, then its blocks.
+    static std::vector<ServiceArea> plots(Engine& engine, AiPlayer& p) {
+        std::vector<ServiceArea> out;
+        if (!engine.service_areas(p).empty()) {
+            std::ranges::transform(engine.current_plan(p)->plots, std::back_inserter(out), plot_area);
+        }
+        return out;
+    }
+    static void only_block(Engine& engine, AiPlayer& p, std::uint16_t x, std::uint16_t y, bool turned) {
+        engine.current_plan(p)->plots = {{x, y, false, turned}};
+    }
+    static void join_town(Engine& engine, AiPlayer& p) { engine.join_town(p); }
+    static std::uint32_t building(const Engine& engine, std::uint8_t slot) {
+        return computer_slot(engine.slots(), slot)->building;
+    }
+    static std::uint8_t task(const Engine& engine, std::uint8_t slot) {
+        return computer_slot(engine.slots(), slot)->task;
+    }
+    static bool shuts_in(const Engine& engine, const AiPlayer& p, std::int32_t x, std::int32_t y) {
+        return engine.shuts_in(p, x, y);
+    }
+    static bool drop_service(Engine& engine, AiPlayer& p, std::int32_t x, std::int32_t y) {
+        return engine.drop_replaced_service(p, *engine.current_city(p), *engine.current_plan(p),
+                                            engine.tile(p.island, x, y), x, y);
+    }
+    static bool reclaim(Engine& engine, AiPlayer& p, std::int32_t x, std::int32_t y) {
+        return engine.reclaim_industry(p, *engine.current_city(p), *engine.current_plan(p), engine.tile(p.island, x, y),
+                                       x, y);
+    }
+    static bool made_elsewhere(const Engine& engine, const AiPlayer& p, std::uint8_t ware) {
+        return engine.made_elsewhere(p, *engine.city(p.island, p.city), ware);
+    }
+    static std::uint32_t rise_use(const Engine& engine, const City& c, std::uint8_t w) { return engine.rise_use(c, w); }
+    static std::uint32_t demand(const Engine& engine, const City& c, std::uint8_t w) { return engine.demand(c, w); }
+    static std::uint32_t planned_use(const Engine& engine, const AiPlayer& p, const City& c, std::uint8_t w) {
+        return engine.planned_use(p, c, w);
+    }
+    static std::uint32_t demand_ahead(const Engine& engine, const City& c, std::uint8_t w) {
+        return engine.demand_ahead(c, w);
+    }
+    static bool rise_food_behind(const Engine& engine, const AiPlayer& p, const City& c) {
+        return engine.rise_food_behind(p, c);
+    }
+    static void buy_settings(Engine& engine, AiPlayer& p, City& c, CityPlan& r, std::uint32_t materials = 0,
+                             std::uint32_t next_tools = 0) {
+        Engine::MaterialBudget budget;
+        budget.keep.tools = next_tools;
+        budget.forecast.tools = budget.forecast.bricks = materials;
+        engine.buy_settings(p, c, r, budget);
+    }
+    static std::uint32_t partner_spare(Engine& engine, AiPlayer& p, const City& c, std::uint8_t w) {
+        return engine.partner_spare(p, c, w);
+    }
+    static void sell_tools(Engine& engine, AiPlayer& p, City& c, std::uint32_t tools) {
+        assets::BuildingType::BuildCost forecast;
+        forecast.tools = tools;
+        engine.sell_settings(p, c, forecast);
+    }
+    static std::int32_t net_income(const Engine& engine, const AiPlayer& p) { return engine.net_income(p); }
+    static void production_switches(Engine& engine, AiPlayer& p, City& c) { engine.production_switches(p, c); }
+    /// The tiles of the current city the sweep would put a wall or gate on now.
+    static std::size_t wall_sites(Engine& engine, AiPlayer& p) {
+        const City& c = *engine.current_city(p);
+        const IslandMap& map = engine.island_of(p.island).map;
+        const bool war = engine.at_war_with(p, PlayerRole::Human);
+        if (!engine.builds_walls(p, war)) {
+            return 0;
+        }
+        std::size_t n = 0;
+        for (std::int32_t y = 0; y < static_cast<std::int32_t>(map.height()); ++y) {
+            for (std::int32_t x = 0; x < static_cast<std::int32_t>(map.width()); ++x) {
+                const Tile t = engine.tile(p.island, x, y);
+                n += t.city == p.city && t.origin && engine.wall_item(p, c, t, x, y, war) ? 1U : 0U;
+            }
+        }
+        return n;
+    }
+    static void refresh_city(Engine& engine, AiPlayer& p) { engine.refresh_city(p); }
+    static void shed_producers(Engine& engine, AiPlayer& p, City& c) { engine.shed_producers(p, c); }
+    static bool processing(Engine& engine, AiPlayer& p) { return engine.processing(p); }
+    static bool colony_luxury(Engine& engine, AiPlayer& p, const City& c, const CityPlan& r) {
+        return engine.colony_luxury(p, c, r, 128);
+    }
+    static void run_stage(Engine& engine, AiPlayer& p, City& c, CityPlan& r) { engine.run_stage(p, c, r); }
+    /// The visit's second pass over an order that asks for `houses` houses.
+    static bool grow_houses(Engine& engine, AiPlayer& p, const City& c, const CityPlan& r, std::uint16_t houses) {
+        const std::array<StageNeed, 1> order{{{StageNeed::Kind::Houses, 0, houses}}};
+        return engine.first_need(p, c, r, engine.player(p).money, order, true);
+    }
+    static const char* war_supply_gap(Engine& engine, AiPlayer& p) { return engine.war_supply_gap(p); }
+    static bool ships_ore(const Engine& engine, const AiPlayer& p, const City& to) {
+        std::uint32_t target = 0;
+        return std::ranges::count(engine.supply_wares(p, to, &target), assets::ware::kOre) != 0;
+    }
+    static std::vector<std::uint16_t> first_sites(Engine& engine, AiPlayer& p) {
+        return engine.first_site_order(p, false);
+    }
+    /// What `from` gives the supply runs of `w`, and whether a run brings it to `to` from there.
+    static std::uint32_t spare(Engine& engine, AiPlayer& p, const City& from, std::uint8_t w) {
+        return engine.city_spare(p, from, w, Engine::kMaterialReserve, Engine::kMinSupplyRun);
+    }
+    static std::optional<std::size_t> source(Engine& engine, AiPlayer& p, const City& to, std::uint8_t w) {
+        std::uint32_t pickup = 0;
+        return engine.supply_source(p, to, w, &pickup);
+    }
+    static std::int32_t fleet(Engine& engine, AiPlayer& p) {
+        p.fleet_target = 0;
+        engine.update_fleet_target(p);
+        return p.fleet_target;
+    }
+    static bool scouts(Engine& engine, AiPlayer& p) { return engine.scouts_first_site(p); }
+    static bool takes(Engine& engine, AiPlayer& p, std::uint16_t island, std::uint8_t crop) {
+        return engine.colony_island(p, island, crop, kColonyFloor, false);
+    }
+};
+
+}  // namespace o1602::sim::ai
+
+TEST_CASE("ai: supply expires before a forwarded command and on the next tick") {
+    LongCity g;
+    g.world.player(kComputer)->role = sim::PlayerRole::Human;
+    g.place(20701, 20, 20);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::Production shop;
+    shop.x = shop.y = 20;
+    shop.elapsed = 60;
+    shop.produced = 5;
+    g.world.set_production(shop);
+    sim::ai::State state;
+    state.initialised = true;
+    sim::ai::Engine engine(s, state);
+    sim::ai::SupplyTest::check(engine, g.world, g.buildings.materials().wood);
+}
+
+TEST_CASE("ai: an Industrialist capital without a vein gets its iron mine from an own city with one") {
+    using namespace sim::ai;
+    Game g;
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 22401\n  Kind: 34\n  Gfx: 42\n  Size: 1, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 2\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Werkzeug: 10\n  EndObj\n");
+    const std::uint16_t capital = 1;
+    const auto colony = g.add_coast_island(40, 72, 50, 17);
+    g.food_port(capital, 45, 200);
+    g.food_port(colony, 45, 100);
+    assets::IslandHeader::Deposit vein;
+    vein.ware = assets::ware::kOre;
+    vein.x = 10;
+    vein.y = 5;
+    vein.kind = 1;
+    vein.amount = 200 * kTon;
+    g.world.island(colony).header.deposits.push_back(vein);
+    const auto tools = g.buildings.materials().tools;
+    auto& home = *g.world.city(capital, 0);
+    home.ensure_ware(assets::ware::kOre);
+    home.trade.resize(tools + 1U);
+    home.trade[tools].buy = true;  // its growth wants tools (buy_settings)
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    AiPlayer p;
+    p.player = kComputer;
+    for (const auto island : {capital, colony}) {
+        auto& plan = p.plans.emplace_back();
+        plan.island = island;
+        plan.land = engine.free_land_for(island, 0, nullptr);
+        plan.stage = stage::kColony;
+    }
+    const sim::City* ore_city = g.world.city(colony, 0);
+    // The Settler, as before: no mine in the colony for the capital.
+    p.strategy.character = character::kSettler;
+    CHECK(engine.ore_supplier(p) == nullptr);
+
+    p.strategy.character = character::kIndustrialist;
+    CHECK(engine.ore_supplier(p) == ore_city);
+    home.trade[tools].buy = false;
+    CHECK(engine.ore_supplier(p) == nullptr);
+    home.trade[tools].buy = true;
+    // Ore waiting in the capital goes to its smelter (tool_link) first.
+    home.goods[assets::ware::kOre] = 20 * kTon;
+    CHECK(engine.ore_supplier(p) == nullptr);
+    home.goods[assets::ware::kOre] = 0;
+    // While the colony's mine waits for supplies (develop_mine), the colony keeps its materials for
+    // it; the capital, without a mine to wait for, does not. The Settler saves for none.
+    const auto saving = [&](std::size_t plan) {
+        return SupplyTest::saving_for_mine(engine, p, *g.world.city(p.plans[plan].island, 0), p.plans[plan]);
+    };
+    CHECK(!saving(1));
+    p.plans[1].slots[kSlotIronMine].attempts = 22401;
+    CHECK(saving(1));
+    CHECK(!saving(0));
+    // New at its stage the colony has had no time to get anything. Later it saves only while what
+    // it lacks comes in: nothing did, so the mine is out of reach.
+    p.plans[1].stage_ms = 0;
+    g.world.set_time_ms(kToolWaitMinutes * 60'000 - 1);
+    CHECK(saving(1));
+    g.world.set_time_ms(kToolWaitMinutes * 60'000);
+    CHECK(!saving(1));
+    auto& site = *g.world.city(colony, 0);
+    const auto tons = [&](std::uint32_t in) {
+        for (std::size_t i = 0; i < sim::GoodsLedger::kQuarterMinutes; ++i) {
+            site.ledger.add(tools, sim::GoodsFlow::Bought, i == 0 ? in * kTon : 0);
+            site.ledger.close_minute(site.goods);
+        }
+    };
+    site.ensure_ware(tools);
+    site.goods[tools] = 0;
+    tons(7);  // 10 t take 21 minutes at 7 t a quarter
+    site.inhabitants = {1};
+    CHECK(!saving(1));
+    tons(8);
+    CHECK(saving(1));
+    // Without people it waits as long as anything it lacks still comes in.
+    site.inhabitants.clear();
+    tons(1);
+    CHECK(saving(1));
+    p.strategy.character = character::kSettler;
+    CHECK(!saving(1));
+    p.strategy.character = character::kIndustrialist;
+    // Nor does an unpeopled city's lock outlast its hold.
+    p.island = colony;
+    p.has_city = true;
+    SupplyTest::material_lock(engine, p, site);
+    CHECK(site.material_lock);
+    tons(0);
+    SupplyTest::material_lock(engine, p, site);
+    CHECK(!site.material_lock);
+    // As a timber outpost it buys and gets nothing: it becomes a colony once the gold pays the mine.
+    p.home_valid = true;
+    p.home_island = capital;
+    auto outpost = p.plans[1];
+    outpost.stage = stage::kTimber;
+    std::swap(p.plans[1], outpost);
+    auto& gold = g.world.player(kComputer)->money;
+    const auto purse = std::exchange(gold, -1);
+    SupplyTest::run_stage(engine, p, site, p.plans[1]);
+    CHECK(p.plans[1].stage == stage::kTimber);
+    gold = purse;
+    SupplyTest::run_stage(engine, p, site, p.plans[1]);
+    CHECK(p.plans[1].stage == stage::kColony);
+    std::swap(p.plans[1], outpost);
+    p.stack.clear();
+    g.world.set_time_ms(0);
+    p.strategy.character = character::kSettler;
+    CHECK(!saving(1));
+    p.strategy.character = character::kIndustrialist;
+    p.plans[1].slots[kSlotIronMine].attempts = 0;
+    // One mine is enough; the supply runs bring its ore, before the capital's stage lists ore too.
+    CHECK(!SupplyTest::ships_ore(engine, p, home));
+    p.plans[1].slots[kSlotIronMine].count = 1;
+    CHECK(engine.ore_supplier(p) == nullptr);
+    CHECK(SupplyTest::ships_ore(engine, p, home));
+    CHECK(!SupplyTest::ships_ore(engine, p, *ore_city));
+    p.strategy.character = character::kSettler;
+    CHECK(!SupplyTest::ships_ore(engine, p, home));
+    p.strategy.character = character::kIndustrialist;
+    p.plans[1].slots[kSlotIronMine].count = 0;
+    // A vein of its own: the capital's tool chain opens its own mine, as before.
+    g.world.island(capital).header.deposits.push_back(vein);
+    CHECK(engine.ore_supplier(p) == nullptr);
+    g.world.island(capital).header.deposits.clear();
+    // Before Citizens the Industrialist asks for a colony only once no own city can supply ore.
+    p.max_stage = stage::kMain;
+    CHECK(engine.goal_crop(p) != assets::ware::kOre);
+    g.world.island(colony).header.deposits.clear();
+    CHECK(engine.ore_supplier(p) == nullptr);
+    CHECK(engine.goal_crop(p) == assets::ware::kOre);
+    p.strategy.character = character::kSettler;
+    CHECK(engine.goal_crop(p) != assets::ware::kOre);
+    p.strategy.character = character::kIndustrialist;
+    g.world.player(kComputer)->money = 0;
+    CHECK(engine.goal_crop(p) == 0);
+}
+
+TEST_CASE("ai: an Industrialist's worked-out ore vein is replaced while the iron in store lasts") {
+    using namespace sim::ai;
+    Game g;
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 22401\n  Kind: 34\n  Gfx: 42\n  Size: 1, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 2\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Werkzeug: 10\n  EndObj\n"
+        "  @Nummer: 14\n  Id: 20605\n  Kind: 14\n  Gfx: 50\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 0\n  EndObj\n",
+        "    Maxlager: 30\n", "Nahrung: 1.3\n");
+    assets::ResidentClass payers;
+    payers.max_per_house = 4;
+    payers.tax = 160;
+    g.buildings.set_resident_classes({payers, payers});
+    const std::uint16_t capital = 1;
+    const auto colony = g.add_coast_island(40, 72, 50, 17);
+    g.food_port(capital, 45, 200);
+    g.food_port(colony, 45, 100);
+    assets::IslandHeader::Deposit vein;
+    vein.ware = assets::ware::kOre;
+    vein.x = 10;
+    vein.y = 5;
+    vein.kind = 1;
+    vein.amount = 200 * kTon;
+    auto& own_veins = g.world.island(capital).header.deposits;
+    auto& colony_veins = g.world.island(colony).header.deposits;
+    own_veins.push_back(vein);
+    colony_veins.push_back(vein);
+    const auto tools = g.buildings.materials().tools;
+    auto& home = *g.world.city(capital, 0);
+    home.inhabitants = {0, 120};
+    home.ensure_ware(tools);
+    home.goods[g.buildings.food_ware()] = 60 * kTon;
+    home.goods[assets::ware::kIron] = 30 * kTon;
+    home.trade.resize(tools + 1U);
+    home.trade[tools].buy = false;  // the smith covers its needs (buy_settings)
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    g.world.player(kComputer)->money = 100'000;
+    State state;
+    Engine engine(s, state);
+    AiPlayer p;
+    p.player = kComputer;
+    p.island = p.home_island = capital;
+    p.has_city = p.home_valid = true;
+    p.budget = 10;
+    p.max_stage = stage::kMain;
+    p.strategy.character = character::kIndustrialist;
+    for (const auto island : {capital, colony}) {
+        auto& plan = p.plans.emplace_back();
+        plan.island = island;
+        plan.land = 3000;
+        plan.stage = island == capital ? stage::kCitizens : stage::kTimber;
+    }
+    auto& main = p.plans[0];
+    auto& outpost = p.plans[1];
+    main.slots[kSlotHouses].count = kDistrictHouses;
+    main.slots[kSlotSmelter].count = main.slots[kSlotToolsmith].count = 1;
+    const sim::City* ore_city = g.world.city(colony, 0);
+
+    // The capital's mine still works its vein.
+    main.slots[kSlotIronMine].count = 1;
+    CHECK(engine.ore_supplier(p) == nullptr);
+    // Mine and vein are gone: the outpost becomes the source, with 30 t of iron left and no tool bid.
+    own_veins.clear();
+    main.slots[kSlotIronMine].count = 0;
+    CHECK(engine.ore_supplier(p) == ore_city);
+    // Without a toolsmith the iron needs no replacement.
+    main.slots[kSlotToolsmith].count = 0;
+    CHECK(engine.ore_supplier(p) == nullptr);
+    main.slots[kSlotToolsmith].count = 1;
+    for (const auto other : {character::kTrader, character::kConqueror, character::kSettler, character::kAggressor}) {
+        p.strategy.character = other;
+        CHECK(engine.ore_supplier(p) == nullptr);
+        CHECK(engine.goal_crop(p) != assets::ware::kOre);
+    }
+    p.strategy.character = character::kIndustrialist;
+    // The vein in the outpost is enough: no further colony. Without it one is wanted.
+    CHECK(engine.goal_crop(p) != assets::ware::kOre);
+    colony_veins.clear();
+    CHECK(engine.ore_supplier(p) == nullptr);
+    CHECK(engine.goal_crop(p) == assets::ware::kOre);
+    colony_veins.push_back(vein);
+    p.island = colony;
+    SupplyTest::run_stage(engine, p, *g.world.city(colony, 0), outpost);
+    CHECK(outpost.stage == stage::kColony);
+    // Its mine stands: nothing more is asked for.
+    outpost.slots[kSlotIronMine].count = 1;
+    CHECK(engine.ore_supplier(p) == nullptr);
+    CHECK(engine.goal_crop(p) != assets::ware::kOre);
+    outpost.slots[kSlotIronMine].count = 0;
+
+    // A second vein of the capital comes first: its mine waits for the tools it lacks.
+    own_veins.push_back(vein);
+    p.island = capital;
+    CHECK(engine.ore_supplier(p) == nullptr);
+    const auto asks = [&](std::uint8_t character, bool mined) {
+        p.strategy.character = character;
+        p.stack.clear();
+        p.budget = 10;
+        main.slots[kSlotIronMine] = {};
+        outpost.slots[kSlotIronMine].count = mined ? 1 : 0;
+        (void)SupplyTest::develop_district(engine, p, home, main);
+        return main.slots[kSlotIronMine].attempts != 0;
+    };
+    CHECK(asks(character::kIndustrialist, false));
+    CHECK(!asks(character::kIndustrialist, true));  // the colony's mine supplies it
+    CHECK(!asks(character::kAggressor, false));
+}
+
+TEST_CASE("ai: an Industrialist's ore outpost is weighed with its own bill, not an average colony's") {
+    using namespace sim::ai;
+    constexpr std::uint8_t kPlantation = 14;
+    Game g;
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 22401\n  Kind: 34\n  Gfx: 42\n  Size: 1, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 2\n    Kosten: 60, 20\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Money: 1000\n  EndObj\n"
+        "  @Nummer: 14\n  Id: 21507\n  Kind: 14\n  Gfx: 50\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 2\n    Ware: " +
+            std::to_string(assets::ware::kSpices) + "\n    Rohstoff: " + std::to_string(assets::ware::kSpiceField) +
+            "\n    Kosten: 1, 1\n    Radius: 5\n    Interval: 30\n    Prodmenge: 1\n    Rohmenge: 1\n  EndObj\n",
+        "    Maxlager: 30\n", "Nahrung: 1.3\n");
+    REQUIRE(g.buildings.by_id(21507)->kind == kPlantation);
+    const std::uint16_t capital = 1;
+    const auto colony = g.add_coast_island(40, 72, 50, 17);
+    g.food_port(capital, 45, 200);
+    g.food_port(colony, 45, 100);
+    g.world.island(colony).header.fertility = 0xFFFFFFFFU;
+    g.world.island(colony).explore(kComputer);
+    g.world.island(colony).discover(kComputer);
+    auto& home = *g.world.city(capital, 0);
+    home.inhabitants = {0, 120};
+    home.ensure_ware(assets::ware::kSpices);
+    home.ensure_ware(assets::ware::kIron);
+    home.goods[g.buildings.food_ware()] = 60 * kTon;
+    home.goods[assets::ware::kIron] = 30 * kTon;
+    assets::ResidentClass payers;
+    payers.max_per_house = 4;
+    payers.tax = 1600;
+    payers.needs.push_back({assets::ware::kSpices, 100});  // somebody the plantation is for
+    g.buildings.set_resident_classes({payers, payers});
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    home.capacity = 80 * kTon;  // the simulation recounts it from production records
+    State state;
+    Engine engine(s, state);
+    AiPlayer p;
+    p.player = kComputer;
+    p.home_island = capital;
+    p.has_city = p.home_valid = true;
+    p.budget = 10;
+    p.cities = 2;
+    p.max_stage = stage::kMain;
+    p.strategy.character = character::kIndustrialist;
+    for (const auto island : {capital, colony}) {
+        auto& plan = p.plans.emplace_back();
+        plan.island = island;
+        plan.land = 3000;
+        plan.stage = island == capital ? stage::kMain : stage::kColony;
+    }
+    auto& smith = p.plans.front().slots[kSlotToolsmith].count;
+    smith = 1;
+    const auto& table = g.buildings;
+    std::int64_t gold = 0;
+    std::int64_t upkeep = 0;
+    for (const std::uint32_t id : {assets::id::kKontor1, assets::id::kMarket, 22401U}) {
+        if (const auto* b = table.by_id(id)) {
+            gold += b->build_cost.money;
+            upkeep += b->running_cost;
+        }
+    }
+    REQUIRE(gold >= 1000);
+    REQUIRE(upkeep >= 60);
+    const auto bill = [&](std::uint8_t crop) { return SupplyTest::colony_bill(engine, p, crop); };
+    CHECK(bill(assets::ware::kOre).cost == gold);
+    CHECK(bill(assets::ware::kOre).upkeep == upkeep);
+    CHECK(bill(assets::ware::kOre).value == 0);  // no sale assumed
+    CHECK(bill(assets::ware::kSpiceField).cost == 3000);
+    // The first chain, a mine at work and the other characters keep the average colony's.
+    smith = 0;
+    CHECK(bill(assets::ware::kOre).cost == 3000);
+    smith = 1;
+    p.plans.back().slots[kSlotIronMine].count = 1;
+    CHECK(bill(assets::ware::kOre).cost == 3000);
+    p.plans.back().slots[kSlotIronMine].count = 0;
+    for (const auto other : {character::kTrader, character::kConqueror, character::kSettler, character::kAggressor}) {
+        p.strategy.character = other;
+        CHECK(bill(assets::ware::kOre).cost == bill(assets::ware::kSpiceField).cost);
+    }
+    p.strategy.character = character::kIndustrialist;
+
+    // Wanted with the gold for that bill, not below it.
+    auto& money = g.world.player(kComputer)->money;
+    money = static_cast<std::int32_t>(gold + 500);
+    CHECK(engine.goal_crop(p) == assets::ware::kOre);
+    p.strategy.goal = goal::kGold;
+    CHECK(engine.goal_crop(p) == assets::ware::kOre);
+    smith = 0;
+    CHECK(engine.goal_crop(p) == 0);
+    smith = 1;
+    p.strategy.goal = goal::kEconomy;
+    money = static_cast<std::int32_t>(gold - 1);
+    CHECK(engine.goal_crop(p) == 0);
+    // Its ship under way keeps its crop, however low the purse is meanwhile.
+    p.settle.active = true;
+    p.settle.crop = assets::ware::kOre;
+    CHECK(engine.goal_crop(p) == assets::ware::kOre);
+    p.strategy.character = character::kSettler;
+    CHECK(engine.goal_crop(p) == 0);
+    p.strategy.character = character::kIndustrialist;
+    p.settle.active = false;
+
+    // The planned colony's own gold is set aside, and no plantation takes it.
+    p.settle.plan_crop = assets::ware::kOre;
+    CHECK(engine.gold_budget_for(p).reserved == gold);
+    p.settle.plan_crop = assets::ware::kSpiceField;
+    CHECK(engine.gold_budget_for(p).reserved == 3000);
+    money = 100'000;
+    p.island = colony;
+    CHECK(SupplyTest::plants(engine, p));
+    p.stack.clear();
+    p.settle.plan_crop = assets::ware::kOre;
+    CHECK(!SupplyTest::plants(engine, p));
+    p.strategy.character = character::kSettler;
+    CHECK(SupplyTest::plants(engine, p));
+}
+
+TEST_CASE("ai: the industrialist's first site counts the largest unbroken land, not land cut up by a river") {
+    using namespace sim::ai;
+    // Island 0 has a few more free tiles than island 1, in two halves.
+    Game g;
+    const std::vector<sim::Player> players = g.world.players();
+    g.world = sim::World{200, 120};
+    g.world.set_players(players);
+    const auto split = g.add_coast_island(10, 10, 48, 100);
+    const auto whole = g.add_coast_island(100, 10, 42, 100);
+    for (std::int32_t x = 0; x <= 43; ++x) {
+        REQUIRE(g.world.island(split).map.place(*g.buildings.by_id(kSea), x, 50, 0, 0).ok());
+    }
+    g.add_ship(kComputer, 195, 60);
+    sim::Rules rules;
+    rules.reveal_resources = true;
+    sim::Simulation s(g.world, g.buildings, g.figures, rules);
+    State state;
+    Engine engine(s, state);
+    AiPlayer p;
+    p.player = kComputer;
+    p.settle.need = kColonyNeed;
+    p.strategy.character = character::kIndustrialist;
+    for (const std::uint16_t i : {split, whole}) {
+        g.world.island(i).explore(kComputer);
+        g.world.island(i).discover(kComputer);
+    }
+    REQUIRE(engine.free_land_for(split, sim::MapCell::kNoCity, nullptr) >
+            engine.free_land_for(whole, sim::MapCell::kNoCity, nullptr));
+    CHECK(SupplyTest::first_sites(engine, p).front() == whole);
+}
+
+TEST_CASE("ai: the industrialist's first site prefers more ore veins, then more land, and scouts past cut up land") {
+    // docs/industrialist.md, founding: flat land, two veins rather than one.
+    using namespace sim::ai;
+    Game g;
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 22201\n  Kind: 15\n  Gfx: 40\n  Size: 3, 3\n"
+        "  @Nummer: 14\n  Id: 22302\n  Kind: 31\n  Gfx: 50\n  Size: 1, 1\n");
+    const std::vector<sim::Player> players = g.world.players();
+    g.world = sim::World{260, 120};
+    g.world.set_players(players);
+    const auto add = [&](std::uint32_t x, std::int32_t width, int veins) {
+        const std::uint16_t i = g.add_coast_island(x, 10, width, 100);
+        for (const std::int32_t my : {10, 30, 50}) {  // two for the veins, one for the quarry
+            REQUIRE(g.world.island(i).map.place(*g.buildings.by_id(22201), 0, my, 0, 0).ok());
+            for (std::int32_t sx = 0; sx <= 2; ++sx) {
+                REQUIRE(g.world.island(i).map.place(*g.buildings.by_id(22302), sx, my + 3, 0, 0).ok());
+            }
+        }
+        for (int v = 0; v < veins; ++v) {
+            assets::IslandHeader::Deposit vein;
+            vein.ware = assets::ware::kOre;
+            vein.x = 0;
+            vein.y = static_cast<std::uint16_t>(10 + 20 * v);
+            vein.amount = 100;
+            g.world.island(i).header.deposits.push_back(vein);
+        }
+        return i;
+    };
+    const auto far = add(5, 42, 2);
+    const auto one = add(60, 44, 1);
+    const auto near = add(120, 40, 2);
+    const auto small = add(180, 26, 2);
+    g.add_ship(kComputer, 170, 60);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    AiPlayer p;
+    p.player = kComputer;
+    p.settle.need = kColonyNeed;
+    p.strategy.character = character::kIndustrialist;
+    const auto know = [&](std::uint16_t i) {
+        g.world.island(i).explore(kComputer);
+        g.world.island(i).discover(kComputer);
+    };
+    for (const std::uint16_t i : {far, one, near, small}) {
+        know(i);
+    }
+    CHECK((SupplyTest::first_sites(engine, p) == std::vector<std::uint16_t>{far, near, one, small}));
+    CHECK(!SupplyTest::scouts(engine, p));
+
+    // Three rivers leave no part of 1,440 tiles: more land than it asks for, but not in one piece.
+    for (const std::uint16_t i : {far, one, near, small}) {
+        for (const std::int32_t y : {28, 56, 84}) {
+            for (std::int32_t x = 0; x < static_cast<std::int32_t>(g.world.island(i).map.width()) - 4; ++x) {
+                REQUIRE(g.world.island(i).map.place(*g.buildings.by_id(kSea), x, y, 0, 0).ok());
+            }
+        }
+    }
+    Engine again(s, state);
+    CHECK(again.free_land_for(one, sim::MapCell::kNoCity, nullptr) > static_cast<std::uint32_t>(kColonyNeed));
+    CHECK(SupplyTest::scouts(again, p));
+}
+
+TEST_CASE("ai: the industrialist's search without a crop takes only land for a town, unless its home lacks cloth") {
+    using namespace sim::ai;
+    const auto takes = [](std::uint8_t character, bool town, bool bare) {
+        Game g;
+        const std::uint16_t capital = 1;
+        const auto other = g.add_coast_island(40, 72, 50, 17);
+        g.food_port(capital, 45, 200);
+        assets::ResidentClass pioneers;
+        pioneers.max_per_house = 2;
+        pioneers.needs.push_back({assets::ware::kCloth, 100});
+        g.buildings.set_resident_classes({pioneers});
+        g.world.city(capital, 0)->inhabitants.assign(1, 400);
+        sim::Balance balance = g.world.balance();
+        balance.ai_colony_below_land = town ? 0 : 1'000'000;
+        g.world.set_balance(balance);
+        g.world.island(other).explore(kComputer);
+        g.world.island(other).discover(kComputer);
+        g.world.island(other).header.template_number = 1;
+        g.world.island(other).header.template_size = 2;
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        Engine engine(s, state);
+        AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = capital;
+        p.cities = 1;
+        p.strategy.character = character;
+        CityPlan& home = p.plans.emplace_back();
+        home.island = capital;
+        home.slots[kSlotSheep].fail_level = bare ? 2 : 0;  // no pasture has a site left
+        return SupplyTest::takes(engine, p, other, 0);
+    };
+    CHECK(takes(character::kSettler, false, false));
+    CHECK(!takes(character::kIndustrialist, false, false));
+    CHECK(takes(character::kIndustrialist, true, false));
+    CHECK(takes(character::kIndustrialist, false, true));
+}
+
+TEST_CASE("ai: a timber outpost must deliver to keep the capital from ordering foresters") {
+    using namespace sim::ai;
+    Game g;
+    g.buildings = make_buildings(
+        "  @Nummer: 14\n  Id: 20605\n  Kind: 14\n  Gfx: 50\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 0\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Holz: 3\n  EndObj\n");
+    const auto wooded = g.add_coast_island(40, 72, 50, 17);
+    g.food_port(1, 45, 200);
+    g.food_port(wooded, 45, 0);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    AiPlayer p;
+    p.player = kComputer;
+    p.strategy.character = character::kIndustrialist;
+    p.plans.emplace_back().island = 1;
+    auto& outpost = p.plans.emplace_back();
+    outpost.island = wooded;
+    outpost.stage = stage::kTimber;
+    auto& home = *g.world.city(1, 0);
+    const auto wood = g.buildings.materials().wood;
+    home.ensure_ware(wood);
+    home.goods[wood] = 4 * kTon;
+    CHECK(SupplyTest::timber_covers(engine, p, home));
+    home.reserved.resize(wood + 1U);
+    home.reserved[wood] = 4 * kTon;
+    CHECK(!SupplyTest::timber_covers(engine, p, home));
+    home.reserved.clear();
+    g.world.set_time_ms(kTimberMinutes * 60'000);
+    CHECK(!SupplyTest::timber_covers(engine, p, home));
+    home.book(wood, sim::GoodsFlow::ShippedIn, 10 * kTon);
+    home.ledger.close_minute(home.goods);
+    CHECK(SupplyTest::timber_covers(engine, p, home));
+    for (std::size_t i = 0; i < kTimberMinutes; ++i) {
+        home.ledger.close_minute(home.goods);
+    }
+    CHECK(!SupplyTest::timber_covers(engine, p, home));
+}
+
+TEST_CASE("ai: the supply runs take a timber outpost's wood down to nothing, a colony's only beyond its reserve") {
+    using namespace sim::ai;
+    Game g;
+    const std::uint16_t capital = 1;
+    const auto wooded = g.add_coast_island(40, 72, 50, 17);
+    g.food_port(capital, 45, 200);
+    g.food_port(wooded, 45, 0);
+    const auto wood = g.buildings.materials().wood;
+    const auto tools = g.buildings.materials().tools;
+    sim::City& outpost = *g.world.city(wooded, 0);
+    for (const std::uint8_t w : {wood, tools}) {
+        outpost.ensure_ware(w);
+        outpost.goods[w] = 12 * kTon;
+    }
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    AiPlayer p;
+    p.player = kComputer;
+    p.home_valid = true;
+    p.home_island = capital;
+    p.cities = 2;
+    p.strategy.character = character::kIndustrialist;
+    for (const auto island : {capital, wooded}) {
+        p.plans.emplace_back().island = island;
+    }
+    const sim::City& home = *g.world.city(capital, 0);
+    const auto is_outpost = [&](std::optional<std::size_t> i) { return i && &g.world.cities()[*i] == &outpost; };
+
+    p.plans[1].stage = stage::kColony;
+    const std::int32_t guarded = SupplyTest::fleet(engine, p);
+    CHECK(SupplyTest::spare(engine, p, outpost, wood) == 0);
+    CHECK(!SupplyTest::source(engine, p, home, wood));
+
+    p.plans[1].stage = stage::kTimber;
+    CHECK(SupplyTest::fleet(engine, p) == guarded);  // no guard for it, but a ship for its wood
+    CHECK(SupplyTest::spare(engine, p, outpost, wood) == 12 * kTon);
+    CHECK(is_outpost(SupplyTest::source(engine, p, home, wood)));
+    CHECK(SupplyTest::spare(engine, p, outpost, tools) == 0);  // its tools as any city's
+    outpost.goods[wood] = 9 * kTon;                            // less than the least run
+    CHECK(SupplyTest::spare(engine, p, outpost, wood) == 0);
+    outpost.goods[wood] = 12 * kTon;
+    outpost.reserved.resize(wood + 1U);
+    outpost.reserved[wood] = 11 * kTon;  // committed
+    CHECK(SupplyTest::spare(engine, p, outpost, wood) == kTon);
+    outpost.reserved.clear();
+    p.strategy.character = character::kSettler;
+    CHECK(SupplyTest::spare(engine, p, outpost, wood) == 0);
+    p.strategy.character = character::kIndustrialist;
+    p.plans[1].stage = stage::kColony;  // it took a crop: the reserve again
+    CHECK(SupplyTest::spare(engine, p, outpost, wood) == 0);
+    outpost.goods[wood] = 40 * kTon;
+    CHECK(SupplyTest::spare(engine, p, outpost, wood) == 12 * kTon);
+}
+
+TEST_CASE("ai: only the industrialist's first ship looks on while no island it knows has ore and a quarry") {
+    using namespace sim::ai;
+    Game g;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    AiPlayer p;
+    p.player = kComputer;
+    p.strategy.character = character::kSettler;
+    CHECK(!SupplyTest::scouts(engine, p));
+    p.strategy.character = character::kIndustrialist;
+    CHECK(SupplyTest::scouts(engine, p));
+    p.settle.last_ms = 1;  // it had a city: it founds where it can at once
+    CHECK(!SupplyTest::scouts(engine, p));
+    p.settle.last_ms = 0;
+    g.world.player(kComputer)->money = 0;
+    CHECK(!SupplyTest::scouts(engine, p));
+    g.world.player(kComputer)->money = 1000;
+    g.world.set_time_ms(kFirstScoutMinutes * 60'000);
+    CHECK(!SupplyTest::scouts(engine, p));
+}
+
+TEST_CASE("ai: a road edit across a block boundary changes the next layout") {
+    LongCity g;
+    for (int x = 12; x <= 20; ++x) {
+        g.place(20401, x, 80);
+    }
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    state.initialised = true;
+    auto& p = state.players.emplace_back(g.player());
+    p.cities = p.surveyed = 1;
+    sim::ai::Engine engine(s, state);
+    const auto layout = [&] {
+        p.stack = {sim::ai::kLayout};
+        engine.tick(50);
+    };
+    layout();
+    REQUIRE(p.segments.size() == 1);
+    CHECK(p.segments.front().length == 8);
+    p.segments.front().open = false;
+    g.place(20605, 14, 82);
+    layout();
+    REQUIRE(p.segments.size() == 1);
+    CHECK(p.segments.front().open);
+    g.world.island(0).map.restore_ground(16, 80);
+    layout();
+    REQUIRE(p.segments.size() == 2);
+    CHECK(p.segments[0].length == 3);
+    CHECK(p.segments[1].length == 3);
+}
+
+TEST_CASE("ai: a district can cover an isolated pioneer after the chapel road search fails") {
+    for (const auto character : {sim::ai::character::kTrader, sim::ai::character::kAggressor}) {
+        for (const bool classic : {false, true}) {
+            LongCity g;
+            g.place(20605, 26, 88);
+            sim::House home;
+            home.x = 26;
+            home.y = 88;
+            home.city = 0;
+            home.inhabitants64 = 128;
+            g.world.add_house(home);
+            g.world.city(0, 0)->inhabitants = {2, 6};
+            sim::Rules rules;
+            rules.bugs.classic_ai = classic;
+            sim::Simulation s(g.world, g.buildings, g.figures, rules);
+            sim::ai::State state;
+            state.initialised = true;
+            auto& p = state.players.emplace_back(g.player());
+            p.strategy.character = character;
+            p.cities = p.surveyed = 1;
+            auto& plan = p.plans.emplace_back();
+            plan.stage = sim::ai::stage::kCitizens;
+            plan.slots[sim::ai::kSlotHouses].count = 48;
+            p.stack = {sim::ai::kKapelle};
+            p.search.slot = sim::ai::kSlotKapelle;
+            p.search.building = 20803;
+            sim::ai::Engine engine(s, state);
+            engine.tick(50);
+            sim::update_services(g.world, g.buildings);
+            const auto* h = g.world.house(0, 26, 88);
+            REQUIRE(h != nullptr);
+            CHECK(((h->services & sim::house_service::kKapelle) != 0) == !classic);
+            CHECK(plan.slots[sim::ai::kSlotKapelle].count == (classic ? 0 : 1));
+        }
+    }
+}
+
+TEST_CASE("ai: an Industrialist city holds ascents while its class's imported cloth runs short") {
+    using namespace sim::ai;
+    Game g;
+    const std::uint16_t capital = 1;
+    g.food_port(capital, 45, 0);
+    const auto colony = g.add_coast_island(40, 72, 50, 17);
+    g.food_port(colony, 45, 10);
+    const auto food = g.buildings.food_ware();
+    const auto cloth = assets::ware::kCloth;
+    assets::ResidentClass pioneers;
+    assets::ResidentClass citizens;
+    citizens.needs.push_back({food, 100});
+    citizens.needs.push_back({cloth, 100});
+    g.buildings.set_resident_classes({pioneers, citizens, citizens});
+    auto& c = *g.world.city(capital, 0);
+    c.inhabitants = {0, 50, 100};
+    c.goods[food] = 60 * kTon;
+    c.ensure_ware(cloth);
+    c.supply.resize(cloth + 1U);
+    // A quarter of cloth that ships brought, a third of it missing; the city makes a little.
+    for (std::size_t i = 0; i < sim::GoodsLedger::kQuarterMinutes; ++i) {
+        c.book(cloth, sim::GoodsFlow::Demand, 3 * kTon);
+        c.book(cloth, sim::GoodsFlow::Residents, 2 * kTon);
+        c.book(cloth, sim::GoodsFlow::ShippedIn, 2 * kTon);
+        c.book(cloth, sim::GoodsFlow::Produced, kTon / 2);
+        c.ledger.close_minute(c.goods);
+    }
+    c.supply[cloth].ratio = 85;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    AiPlayer p;
+    p.player = kComputer;
+    auto& plan = p.plans.emplace_back();
+    plan.island = capital;
+    plan.stage = stage::kCitizens;
+    // A colony with more land is the growth capital; the home with the short cloth holds still.
+    auto& far = p.plans.emplace_back();
+    far.island = colony;
+    far.land = 4000;
+    REQUIRE(SupplyTest::growth_capital(engine, p) == g.world.city(colony, 0));
+    REQUIRE(g.world.player(kComputer)->money >= 3000);  // profitable: no debt lock
+
+    p.strategy.character = character::kSettler;
+    SupplyTest::material_lock(engine, p, c);
+    CHECK(!c.material_lock);
+    p.strategy.character = character::kIndustrialist;
+    SupplyTest::material_lock(engine, p, c);
+    CHECK(c.material_lock);
+    // Settlers on top: their ascents build the first workshops, no hold.
+    c.inhabitants = {0, 150, 0};
+    SupplyTest::material_lock(engine, p, c);
+    CHECK(!c.material_lock);
+    c.inhabitants = {0, 50, 100};
+    SupplyTest::material_lock(engine, p, c);
+    CHECK(c.material_lock);
+    // One delivery that fills the ratio for a moment frees nothing; a quarter of full
+    // deliveries clears the lock.
+    c.supply[cloth].ratio = 128;
+    SupplyTest::material_lock(engine, p, c);
+    CHECK(c.material_lock);
+    for (std::size_t i = 0; i < sim::GoodsLedger::kQuarterMinutes; ++i) {
+        c.book(cloth, sim::GoodsFlow::Demand, 3 * kTon);
+        c.book(cloth, sim::GoodsFlow::Residents, 3 * kTon);
+        c.book(cloth, sim::GoodsFlow::ShippedIn, 3 * kTon);
+        c.ledger.close_minute(c.goods);
+    }
+    SupplyTest::material_lock(engine, p, c);
+    CHECK(!c.material_lock);
+    // Cloth its own weavers make is no hold, short or not.
+    c.supply[cloth].ratio = 85;
+    for (std::size_t i = 0; i < sim::GoodsLedger::kQuarterMinutes; ++i) {
+        c.book(cloth, sim::GoodsFlow::Demand, 3 * kTon);
+        c.book(cloth, sim::GoodsFlow::Residents, 2 * kTon);
+        c.book(cloth, sim::GoodsFlow::Produced, 4 * kTon);
+        c.ledger.close_minute(c.goods);
+    }
+    SupplyTest::material_lock(engine, p, c);
+    CHECK(!c.material_lock);
+    // Nor is cloth that nothing brings.
+    for (std::size_t i = 0; i < sim::GoodsLedger::kQuarterMinutes; ++i) {
+        c.book(cloth, sim::GoodsFlow::Demand, 3 * kTon);
+        c.ledger.close_minute(c.goods);
+    }
+    SupplyTest::material_lock(engine, p, c);
+    CHECK(!c.material_lock);
+}
+
+namespace {
+
+/// A city of `kComputer` on the large island whose settlers can rise to citizens and, once a house
+/// has its bath, citizens to merchants, who also want cocoa.
+struct RiseCity {
+    static constexpr std::uint32_t kTon = assets::kStockUnitsPerTon;
+    static constexpr std::uint16_t kIsland = 1;
+    static constexpr std::uint8_t kCocoa = assets::ware::kCocoa;
+    Game g;
+    sim::ai::AiPlayer p;
+
+    explicit RiseCity(const std::string& extra = {}) {
+        g.buildings = make_buildings(extra, "    Maxlager: 1000\n    Maxware: 4, 4\n", "Nahrung: 1.3\n");
+        g.food_port(kIsland, 45, 0);
+        assets::ResidentClass k;
+        k.public_needs.emplace();
+        k.share = 90;  // content with three of four goods, as the original's citizens
+        std::vector<assets::ResidentClass> classes;
+        for (const std::uint32_t people : {2U, 6U, 15U, 25U}) {
+            k.max_per_house = people;
+            classes.push_back(k);
+        }
+        classes[3].needs.push_back({kCocoa, 200});
+        classes[3].public_needs->push_back(sim::house_service::kBadehaus);
+        g.buildings.set_resident_classes(std::move(classes));
+        auto& c = city();
+        c.inhabitants = {0, 120, 600, 0};
+        c.satisfaction = {128, 128, 128, 128};
+        c.ensure_ware(kCocoa);
+        sim::House h;
+        h.island = kIsland;
+        h.city = 0;
+        h.resident_class = 2;
+        h.inhabitants64 = 15 * 64;
+        g.world.add_house(h);
+        p.player = kComputer;
+        p.island = kIsland;
+        p.has_city = p.home_valid = true;
+        p.home_island = kIsland;
+        p.strategy.character = sim::ai::character::kIndustrialist;
+        auto& plan = p.plans.emplace_back();
+        plan.island = kIsland;
+        plan.stage = sim::ai::stage::kCitizens;
+    }
+    sim::City& city() { return *g.world.city(kIsland, 0); }
+    [[nodiscard]] std::uint8_t food() const { return g.buildings.food_ware(); }
+    /// `n` game minutes, in each of them `amount` of `ware` brought by ship.
+    void minutes(std::size_t n, std::uint8_t ware = 0, std::uint32_t amount = 0) {
+        for (std::size_t i = 0; i < n; ++i) {
+            if (amount != 0) {
+                city().book(ware, sim::GoodsFlow::ShippedIn, amount);
+            }
+            city().ledger.close_minute(city().goods);
+        }
+    }
+};
+
+}  // namespace
+
+TEST_CASE("ai: an Industrialist city pauses its rise before the food runs out and goes on with a surplus") {
+    using namespace sim::ai;
+    RiseCity t;
+    auto& c = t.city();
+    sim::Simulation s(t.g.world, t.g.buildings, t.g.figures);
+    State state;
+    Engine engine(s, state);
+    c.capacity = 1000 * RiseCity::kTon;  // the simulation set it from the Kontor's
+    const auto food = t.food();
+    const auto locked = [&] {
+        SupplyTest::material_lock(engine, t.p, c);
+        return c.material_lock;
+    };
+    // Sixty settlers rising fill 25 houses' worth of citizens: 150 people where 60 were.
+    const auto now = SupplyTest::demand(engine, c, food);
+    const auto use = SupplyTest::rise_use(engine, c, food);
+    REQUIRE(now > 0);
+    CHECK(use > now);
+    CHECK(use < 2 * now);
+    // Nothing is known of a city younger than a quarter of an hour.
+    CHECK(!locked());
+    // Nobody goes short yet: a stock for less than a quarter of an hour stops the rise.
+    c.goods[food] = use * 14;
+    t.minutes(15);
+    t.p.strategy.character = character::kSettler;
+    CHECK(!locked());
+    t.p.strategy.character = character::kIndustrialist;
+    CHECK(locked());
+    // On again only with stock for half an hour.
+    c.goods[food] = use * 29;
+    CHECK(locked());
+    c.goods[food] = use * 30;
+    CHECK(!locked());
+    // Or with a quarter of an hour's, once the stock grows: the city makes more than it eats.
+    c.goods[food] = use * 14;
+    CHECK(locked());
+    t.minutes(1);
+    c.goods[food] = use * 16;
+    t.minutes(1, food, 1);
+    CHECK(!locked());
+    t.minutes(16);
+    // A stock between the two starts no pause, and neither does a small one that grows.
+    c.goods[food] = use * 16;
+    CHECK(!locked());
+    c.goods[food] = use * 2;
+    t.minutes(16, food, 1);
+    c.goods[food] = use * 5;
+    t.minutes(1);
+    CHECK(!locked());
+    // A quarter of a small Kontor is enough to go on rising, half of it to start again.
+    c.capacity = 100 * RiseCity::kTon;
+    c.goods[food] = 25 * RiseCity::kTon;
+    t.minutes(16);
+    CHECK(!locked());
+    c.goods[food] = 24 * RiseCity::kTon;
+    CHECK(locked());
+    c.goods[food] = 49 * RiseCity::kTon;
+    CHECK(locked());
+    c.goods[food] = 50 * RiseCity::kTon;
+    CHECK(!locked());
+    // Settlers on top: their rise builds the first workshops, no pause.
+    c.goods[food] = 0;
+    t.minutes(16);
+    CHECK(locked());
+    c.inhabitants = {0, 720, 0, 0};
+    CHECK(!locked());
+}
+
+TEST_CASE("ai: the Industrialist's capital lets a few houses rise for the deep ore mine and the big shipyard") {
+    // docs/industrialist.md: short of cloth it holds its ascents, but not the last houses to a milestone.
+    using namespace sim::ai;
+    struct Setup {
+        std::uint8_t character = character::kIndustrialist;
+        std::uint32_t citizens = 27;  // houses of 15
+        std::uint32_t merchants = 0;  // houses of 25
+        bool smith = true;
+        bool mine = false;
+        std::uint8_t vein = 0;  // 1: a small one, mined without the deep mine
+        std::uint16_t yard = 0;
+        std::int64_t money = 1000;
+        bool fed = true;
+        bool unlocked = false;
+    };
+    const auto locked = [](const Setup& set) {
+        RiseCity t(
+            "  @Nummer: 13\n  Id: 22403\n  Kind: 34\n  Gfx: 42\n  Size: 1, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 2\n    Bauinfra: 28\n  EndObj\n"
+            "  @Nummer: 14\n  Id: 22111\n  Kind: 14\n  Gfx: 44\n  Size: 1, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 14\n    Bauinfra: 31\n  EndObj\n");
+        auto& c = t.city();
+        const std::uint8_t cloth = assets::ware::kCloth;
+        auto classes = t.g.buildings.resident_classes();
+        classes[2].needs.push_back({cloth, 100});
+        classes[3].needs.push_back({cloth, 100});
+        t.g.buildings.set_resident_classes(std::move(classes));
+        std::vector<assets::InfraLevel> levels(33);
+        levels[28] = {2, 450, {}, {}};
+        levels[31] = {3, 500, {}, {}};
+        t.g.buildings.set_infra_levels(std::move(levels));
+        for (std::uint32_t k = 1; k < set.citizens + set.merchants; ++k) {  // the fixture has the first
+            sim::House h;
+            h.island = RiseCity::kIsland;
+            h.city = 0;
+            h.x = static_cast<std::uint16_t>(k);
+            h.resident_class = k < set.citizens ? 2 : 3;
+            t.g.world.add_house(h);
+        }
+        c.inhabitants = {0, 120, set.citizens * 15, set.merchants * 25};
+        c.ensure_ware(cloth);
+        c.supply.resize(cloth + 1U);
+        c.supply[cloth].ratio = 40;
+        assets::IslandHeader::Deposit vein;
+        vein.ware = assets::ware::kOre;
+        vein.kind = set.vein;
+        vein.amount = 100 * kTon;
+        t.g.world.island(RiseCity::kIsland).header.deposits.push_back(vein);
+        sim::Player& owner = *t.g.world.player(kComputer);
+        owner.money = static_cast<decltype(owner.money)>(set.money);
+        owner.set_unlocked(28, set.unlocked);
+        owner.set_unlocked(31, false);
+        t.p.strategy.character = set.character;
+        auto& plan = t.p.plans.front();
+        plan.slots[kSlotToolsmith].count = set.smith ? 1 : 0;
+        plan.slots[kSlotIronMine].count = set.mine ? 1 : 0;
+        plan.slots[kSlotShipyard].count = set.yard;
+        sim::Simulation s(t.g.world, t.g.buildings, t.g.figures);
+        State state;
+        Engine engine(s, state);
+        c.capacity = 1000 * RiseCity::kTon;
+        c.goods[t.food()] = set.fed ? 900 * RiseCity::kTon : 0;
+        for (std::size_t i = 0; i < sim::GoodsLedger::kQuarterMinutes; ++i) {
+            c.book(cloth, sim::GoodsFlow::Demand, 3 * kTon);
+            c.book(cloth, sim::GoodsFlow::Residents, kTon);
+            c.book(cloth, sim::GoodsFlow::ShippedIn, kTon);
+            c.ledger.close_minute(c.goods);
+        }
+        c.material_lock = true;
+        SupplyTest::material_lock(engine, t.p, c);
+        return c.material_lock;
+    };
+    CHECK(!locked({}));                                               // 405 of 450 citizens housed: three houses more
+    CHECK(locked({.citizens = 30}));                                  // enough houses, they only have to fill
+    CHECK(locked({.citizens = 20}));                                  // 300: still far off
+    CHECK(locked({.unlocked = true}));                                // the mine is there to build
+    CHECK(locked({.smith = false}));                                  // no toolsmith to feed
+    CHECK(locked({.mine = true}));                                    // one still works
+    CHECK(locked({.vein = 1}));                                       // a vein to mine without it
+    CHECK(locked({.money = -1}));                                     // in debt
+    CHECK(locked({.fed = false}));                                    // no food for more people
+    CHECK(locked({.citizens = 5, .merchants = 18, .smith = false}));  // 450 of 500 merchants, no yard
+    CHECK(!locked({.citizens = 5, .merchants = 18, .smith = false, .yard = 1}));  // the small yard
+    CHECK(locked({.citizens = 5, .merchants = 18, .smith = false, .yard = 2}));   // the big one stands
+    CHECK(locked({.citizens = 5, .merchants = 20, .smith = false, .yard = 1}));   // enough houses
+}
+
+TEST_CASE("ai: the Industrialist builds the big shipyard ahead of its list while pirates press") {
+    // docs/industrialist.md: "The big shipyard becomes urgent when pirates do."
+    using namespace sim::ai;
+    constexpr sim::PlayerId kPirates = 4;
+    constexpr std::uint32_t kPrice = 2800;
+    enum class Sea { Quiet, Ship, FarShip, NestShip, Harm };
+    struct Setup {
+        Sea sea = Sea::Ship;
+        std::uint8_t character = character::kIndustrialist;
+        std::uint16_t yard = 1;
+        sim::Treaty peace = sim::Treaty::None;
+        bool unlocked = true;
+        std::int32_t money = 50'000;
+        std::uint32_t wood = 40;  // t
+        bool fed = true;
+        bool mine_waits = false;
+        std::uint16_t attempts = 0;
+    };
+    // The building searched first at a visit whose list asks for a hunter before the yard.
+    const auto first = [&](const Setup& set) -> std::uint32_t {
+        RiseCity t(
+            "  @Nummer: 13\n  Id: 22403\n  Kind: 34\n  Gfx: 42\n  Size: 1, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 2\n  EndObj\n"
+            "  Objekt: HAUS_BAUKOST\n    Werkzeug: 60\n  EndObj\n"
+            "  @Nummer: 14\n  Id: 22111\n  Kind: 36\n  Gfx: 50\n  Size: 4, 3\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 14\n    Bauinfra: 31\n  EndObj\n"
+            "  Objekt: HAUS_BAUKOST\n    Holz: 20\n    Money: " +
+            std::to_string(kPrice) +
+            "\n  EndObj\n"
+            "  @Nummer: 15\n  Id: 22990\n  Kind: 35\n  Gfx: 120\n  Size: 2, 3\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 8\n    Radius: 8\n    Maxware: 6\n    Maxlager: 30\n  EndObj\n"
+            "  @Nummer: 16\n  Id: 22003\n  Kind: 14\n  Gfx: 130\n  Size: 2, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 2\n    Ware: 24\n  EndObj\n");
+        auto& world = t.g.world;
+        add_pirates(t.g);
+        if (set.sea == Sea::Ship || set.sea == Sea::FarShip || set.sea == Sea::NestShip) {
+            // Off the east beach of the island, whose columns are 30 to 79, or more than sixteen tiles away.
+            t.g.add_ship(kPirates, set.sea == Sea::FarShip ? 2 : 78, 45).cannons = 6;
+        }
+        if (set.sea == Sea::NestShip) {
+            REQUIRE(world.island(1).map.build(*t.g.buildings.by_id(22990), 44, 25, 0, 0, kPirates, 1).ok());
+            sim::City nest;
+            nest.island = 1;
+            nest.index = 1;
+            nest.owner = kPirates;
+            nest.warehouse_x = 44;
+            nest.warehouse_y = 25;
+            world.add_city(nest);
+        }
+        if (set.sea == Sea::Harm) {
+            world.diplomacy().add_damage(kComputer, kPirates, 1000);
+        }
+        world.diplomacy().relation(kComputer, kPirates).peace = set.peace;
+        world.diplomacy().relation(kPirates, kComputer).peace = set.peace;
+        for (sim::Ship& s : world.ships()) {
+            s.cannons = 6;  // it expects of others the cannons its own ships carry
+        }
+        sim::Balance balance = world.balance();
+        balance.computer_orders = {
+            {sim::ComputerList::Merchants,
+             {{sim::ComputerNeed::Kind::Building, kSlotHunter, 1}, {sim::ComputerNeed::Kind::Shipyard}}}};
+        world.set_balance(balance);
+        sim::Player& owner = *world.player(kComputer);
+        owner.money = set.money;
+        owner.set_unlocked(31, set.unlocked);
+        sim::Simulation s(world, t.g.buildings, t.g.figures);
+        State state;
+        Engine engine(s, state);
+        auto& c = t.city();
+        c.capacity = 1000 * RiseCity::kTon;
+        c.goods[t.food()] = set.fed ? 900 * RiseCity::kTon : 0;
+        const auto& m = t.g.buildings.materials();
+        c.ensure_ware(m.wood);
+        c.ensure_ware(m.tools);
+        c.goods[m.wood] = set.wood * RiseCity::kTon;
+        c.goods[m.tools] = 40 * RiseCity::kTon;
+        t.p.cities = t.p.surveyed = 1;
+        t.p.budget = 10;
+        t.p.strategy.character = set.character;
+        auto& plan = t.p.plans.front();
+        plan.stage = stage::kMerchants;
+        plan.slots[kSlotWebstube].count = 1;
+        plan.slots[kSlotShipyard].count = set.yard;
+        plan.slots[kSlotShipyard].attempts = set.attempts;
+        if (set.mine_waits) {
+            plan.slots[kSlotIronMine].attempts = 22403;  // the building its slot waits for
+        }
+        SupplyTest::run_stage(engine, t.p, c, plan);
+        if (std::ranges::find(t.p.stack, kShipyard) != t.p.stack.end()) {
+            CHECK(t.p.search.building == 22111);
+            CHECK(t.p.reserved.money == kPrice);
+            CHECK(owner.money == set.money - static_cast<std::int32_t>(kPrice));
+        }
+        return t.p.stack.empty() ? 0 : t.p.search.building;
+    };
+    const auto urgent = [&](const Setup& set) { return first(set) == 22111; };
+    CHECK(urgent({}));                  // a pirate off its coast
+    CHECK(urgent({.sea = Sea::Harm}));  // harm done lately, wherever the ship is now
+    CHECK(!urgent({.sea = Sea::Quiet}));
+    CHECK(!urgent({.sea = Sea::FarShip}));
+    CHECK(!urgent({.sea = Sea::NestShip}));  // it hunts nobody
+    CHECK(!urgent({.peace = sim::Treaty::Signed}));
+    CHECK(!urgent({.sea = Sea::Harm, .peace = sim::Treaty::Signed}));  // paid
+    for (const std::uint8_t other :
+         {character::kSettler, character::kTrader, character::kConqueror, character::kAggressor}) {
+        CHECK(!urgent({.character = other}));
+        CHECK(!urgent({.sea = Sea::Harm, .character = other}));
+    }
+    CHECK(!urgent({.unlocked = false}));
+    CHECK(!urgent({.money = 2000}));
+    CHECK(!urgent({.wood = 10}));
+    CHECK(!urgent({.yard = 0}));  // the first yard keeps its own rules
+    CHECK(!urgent({.yard = 2}));  // it stands
+    CHECK(!urgent({.attempts = 4}));
+    CHECK(!urgent({.fed = false}));
+    CHECK(!urgent({.mine_waits = true}));
+    // Where the yard cannot be built the visit goes on with the list.
+    const std::uint32_t listed = first({.sea = Sea::Quiet});
+    CHECK(listed == 22003);
+    CHECK(first({.unlocked = false}) == listed);
+}
+
+TEST_CASE("ai: an Industrialist city counts on imports only while they are reliable") {
+    using namespace sim::ai;
+    const auto held = [](std::size_t steady, std::uint32_t last_tons_of_use, std::size_t silent) {
+        RiseCity t;
+        auto& c = t.city();
+        sim::Simulation s(t.g.world, t.g.buildings, t.g.figures);
+        State state;
+        Engine engine(s, state);
+        c.capacity = 1000 * RiseCity::kTon;  // the simulation set it from the Kontor's
+        const auto use = SupplyTest::rise_use(engine, c, t.food());
+        t.minutes(60 - steady - silent);
+        t.minutes(steady, t.food(), use);
+        if (last_tons_of_use != 0) {
+            t.minutes(1, t.food(), use * last_tons_of_use);
+        }
+        t.minutes(silent);
+        SupplyTest::material_lock(engine, t.p, c);
+        return c.material_lock;
+    };
+    CHECK(!held(60, 0, 0));  // an hour of full deliveries, nothing in store: no pause
+    CHECK(held(0, 30, 0));   // one large delivery in the hour
+    CHECK(held(30, 0, 30));  // the seller stopped half an hour ago
+    CHECK(held(0, 0, 0));
+}
+
+TEST_CASE("ai: an Industrialist city holds the next class back for its goods once its buildings stand") {
+    using namespace sim::ai;
+    RiseCity t;
+    auto& c = t.city();
+    sim::Simulation s(t.g.world, t.g.buildings, t.g.figures);
+    State state;
+    Engine engine(s, state);
+    c.capacity = 1000 * RiseCity::kTon;  // the simulation set it from the Kontor's
+    c.goods[t.food()] = 1000 * kTon;
+    const auto locked = [&] {
+        SupplyTest::material_lock(engine, t.p, c);
+        return c.material_lock;
+    };
+    t.minutes(15);
+    auto& house = t.g.world.houses().back();
+    CHECK(SupplyTest::rise_use(engine, c, RiseCity::kCocoa) == 0);
+    house.services = sim::house_service::kBadehaus;
+    const auto use = SupplyTest::rise_use(engine, c, RiseCity::kCocoa);
+    CHECK(use > 0);
+    // Nothing ever brought cocoa: no supply to protect (ascent_ready asks before the bath house).
+    CHECK(!locked());
+    // A little arrived within the hour, too little for the rise.
+    t.minutes(1, RiseCity::kCocoa, 1);
+    CHECK(locked());
+    house.services = 0;  // no house can rise so far: the goods in place do
+    CHECK(!locked());
+    house.services = sim::house_service::kBadehaus;
+    CHECK(locked());
+    c.goods[RiseCity::kCocoa] = 15 * use;  // nobody drinks it yet: no more to go on than to start
+    CHECK(!locked());
+    // Merchants content with three goods of four rise without the fourth, not without two.
+    auto classes = t.g.buildings.resident_classes();
+    classes[3].needs = {{RiseCity::kCocoa, 200}, {200, 0}, {201, 0}, {202, 0}};
+    c.goods[RiseCity::kCocoa] = 0;
+    t.g.buildings.set_resident_classes(classes);
+    {
+        Engine four(s, state);
+        SupplyTest::material_lock(four, t.p, c);
+        CHECK(!c.material_lock);
+        classes[3].needs[1] = {assets::ware::kSpices, 200};
+        t.g.buildings.set_resident_classes(classes);
+        t.minutes(1, assets::ware::kSpices, 1);
+        Engine two(s, state);
+        SupplyTest::material_lock(two, t.p, c);
+        CHECK(c.material_lock);
+        classes[3].needs = {{RiseCity::kCocoa, 200}};
+        t.g.buildings.set_resident_classes(classes);
+        c.material_lock = false;
+    }
+    // An hour after the last delivery the hold ends, however empty the store.
+    c.goods[RiseCity::kCocoa] = 0;
+    t.minutes(16);
+    CHECK(locked());
+    t.minutes(60);
+    CHECK(!locked());
+}
+
+TEST_CASE("ai: an Industrialist plans, buys and keeps food and goods for its next rise") {
+    using namespace sim::ai;
+    RiseCity t;
+    auto& c = t.city();
+    sim::Simulation s(t.g.world, t.g.buildings, t.g.figures);
+    State state;
+    Engine engine(s, state);
+    const auto food = t.food();
+    const auto now = SupplyTest::demand(engine, c, food);
+    const auto use = SupplyTest::rise_use(engine, c, food);
+    // The food the city bids for (a quarter above its target), as `character`, with `money`.
+    const auto bids = [&](std::uint8_t character, std::int32_t money) {
+        t.p.strategy.character = character;
+        t.g.world.player(kComputer)->money = money;
+        c.goods[food] = 0;
+        c.trade.clear();
+        SupplyTest::buy_settings(engine, t.p, c, t.p.plans.front());
+        const auto* trade = c.trade_of(food);
+        REQUIRE(trade != nullptr);
+        REQUIRE(trade->buy);
+        return trade->limit;
+    };
+    REQUIRE(8 * now > 8 * kTon);
+    const auto limit = [](std::uint32_t target) { return target + target / 4; };
+    CHECK(bids(character::kSettler, 10000) == limit(8 * now));
+    CHECK(bids(character::kIndustrialist, 10000) == limit(8 * use));
+    // What it keeps from sale and plans its farms by.
+    CHECK(SupplyTest::planned_use(engine, t.p, c, food) == use);
+    t.p.strategy.character = character::kSettler;
+    CHECK(SupplyTest::planned_use(engine, t.p, c, food) == SupplyTest::demand_ahead(engine, c, food));
+    // Before the citizens it plans as every character.
+    t.p.strategy.character = character::kIndustrialist;
+    c.inhabitants = {0, 720, 0, 0};
+    CHECK(SupplyTest::planned_use(engine, t.p, c, food) == SupplyTest::demand_ahead(engine, c, food));
+}
+
+TEST_CASE("ai: an Industrialist makes food for its next rise while its gold lasts") {
+    using namespace sim::ai;
+    RiseCity t;
+    auto& c = t.city();
+    auto classes = t.g.buildings.resident_classes();
+    for (auto& k : classes) {
+        k.tax = 160;
+    }
+    t.g.buildings.set_resident_classes(std::move(classes));
+    sim::Simulation s(t.g.world, t.g.buildings, t.g.figures);
+    State state;
+    Engine engine(s, state);
+    const auto use = SupplyTest::rise_use(engine, c, t.food());
+    const auto behind = [&] { return SupplyTest::rise_food_behind(engine, t.p, c); };
+    c.goods[t.food()] = 29 * use;
+    CHECK(behind());
+    c.goods[t.food()] = 30 * use;
+    CHECK(!behind());
+    c.goods[t.food()] = 0;
+    t.g.world.player(kComputer)->money = -1;
+    CHECK(!behind());
+    t.g.world.player(kComputer)->money = 10000;
+    t.p.strategy.character = character::kSettler;
+    CHECK(!behind());
+}
+
+TEST_CASE("ai: a food pause orders farms from an Industrialist's gold, not only from its income") {
+    using namespace sim::ai;
+    RiseCity t;
+    t.g.buildings.by_id(kKontor)->running_cost = 50;
+    sim::Production port;
+    port.island = RiseCity::kIsland;
+    port.x = 45;
+    port.y = 10;
+    port.enabled = true;
+    t.g.world.set_production(port);
+    auto& c = t.city();
+    sim::Simulation s(t.g.world, t.g.buildings, t.g.figures);
+    State state;
+    Engine engine(s, state);
+    c.capacity = 1000 * kTon;
+    c.goods[t.food()] = 14 * SupplyTest::rise_use(engine, c, t.food());
+    t.minutes(15);
+    REQUIRE(SupplyTest::net_income(engine, t.p) == -50);
+    const auto orders = [&](std::int32_t money) {
+        t.g.world.player(kComputer)->money = money;
+        SupplyTest::material_lock(engine, t.p, c);
+        CHECK(c.material_lock);  // the pause holds the houses that would pay the taxes
+        return SupplyTest::rise_food_behind(engine, t.p, c);
+    };
+    CHECK(orders(50000));
+    CHECK(orders(3000));
+    CHECK(!orders(2999));  // gone within the hour: only what its people eat now
+    CHECK(!orders(-1));
+}
+
+TEST_CASE("ai: an Industrialist buys what holds its rise up to the stock that ends the pause") {
+    using namespace sim::ai;
+    RiseCity t;
+    auto& c = t.city();
+    sim::Simulation s(t.g.world, t.g.buildings, t.g.figures);
+    State state;
+    Engine engine(s, state);
+    c.capacity = 1000 * kTon;
+    const auto food = t.food();
+    const auto use = SupplyTest::rise_use(engine, c, food);
+    t.minutes(16);
+    // The highest stock of `ware` the city bids for, 0 for no bid.
+    const auto bid = [&](std::uint8_t ware, std::uint32_t stock) {
+        c.goods[ware] = stock;
+        c.trade.clear();
+        SupplyTest::buy_settings(engine, t.p, c, t.p.plans.front());
+        const auto* trade = c.trade_of(ware);
+        return trade != nullptr && trade->buy ? trade->limit : 0U;
+    };
+    c.goods[food] = 0;
+    SupplyTest::material_lock(engine, t.p, c);
+    REQUIRE(c.material_lock);
+    CHECK(bid(food, 12 * use) >= 30 * use);
+    CHECK(bid(food, 29 * use) >= 30 * use);
+    CHECK(bid(food, 30 * use) == 0);
+    SupplyTest::material_lock(engine, t.p, c);
+    CHECK(!c.material_lock);  // the bid's level is the pause's
+    // A good of the next class that no other rule asks for.
+    c.goods[food] = 0;
+    auto classes = t.g.buildings.resident_classes();
+    classes[3].needs = {{assets::ware::kJewellery, 200}};
+    t.g.buildings.set_resident_classes(std::move(classes));
+    c.ensure_ware(assets::ware::kJewellery);
+    t.g.buildings.by_id(kKontor)->max_wares2 = 8;
+    t.g.world.houses().back().services = sim::house_service::kBadehaus;
+    Engine next(s, state);
+    const auto jewellery = [&](bool paused) {
+        c.material_lock = paused;
+        c.trade.clear();
+        SupplyTest::buy_settings(next, t.p, c, t.p.plans.front());
+        const auto* trade = c.trade_of(assets::ware::kJewellery);
+        return trade != nullptr && trade->buy;
+    };
+    CHECK(!jewellery(true));  // nothing ever brought it: no pause for it
+    t.minutes(1, assets::ware::kJewellery, 1);
+    CHECK(jewellery(true));
+    CHECK(!jewellery(false));
+    t.g.world.houses().back().services = 0;
+    // No pause, another character or gold that runs out: the usual ten minutes at most.
+    c.material_lock = false;
+    CHECK(bid(food, 12 * use) == 0);
+    c.material_lock = true;
+    t.p.strategy.character = character::kSettler;
+    CHECK(bid(food, 12 * use) == 0);
+    t.p.strategy.character = character::kIndustrialist;
+    t.g.world.player(kComputer)->money = 1000;
+    t.g.buildings.by_id(kKontor)->running_cost = 50;
+    sim::Production port;
+    port.island = RiseCity::kIsland;
+    port.x = 45;
+    port.y = 10;
+    port.enabled = true;
+    t.g.world.set_production(port);
+    REQUIRE(SupplyTest::net_income(engine, t.p) == -50);
+    CHECK(bid(food, 12 * use) == 0);
+}
+
+TEST_CASE("ai: an Industrialist whose gold runs out stops its full tool and brick makers, unless they sell") {
+    using namespace sim::ai;
+    LongCity g;
+    const auto tools = g.buildings.materials().tools;
+    const auto bricks = g.buildings.materials().bricks;
+    auto* shop = g.buildings.by_id(20701);
+    shop->ware = tools;
+    shop->raw_ware = assets::ware::kIron;
+    shop->max_idle_cycles = 5;
+    g.place(20701, 20, 20);
+    // Its market costs 100 gold a minute, whatever it switches off.
+    g.buildings.by_id(20809)->running_cost = 100;
+    sim::Production market;
+    market.x = 32;
+    market.y = 88;
+    market.enabled = true;
+    g.world.set_production(market);
+    sim::Production made;
+    made.x = made.y = 20;
+    made.enabled = true;
+    g.world.set_production(made);
+    auto& c = *g.world.city(0, 0);
+    c.capacity = 50 * kTon;
+    c.ensure_ware(std::max({tools, bricks, assets::ware::kIron}));
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    auto p = g.player();
+    const auto runs = [&](std::uint8_t character, std::int32_t money, std::uint32_t tons, bool on = true) {
+        p.strategy.character = character;
+        g.world.player(kComputer)->money = money;
+        c.goods[tools] = tons * kTon;
+        c.goods[assets::ware::kIron] = 10 * kTon;
+        const auto at = std::ranges::find_if(g.world.productions(),
+                                             [](const sim::Production& pr) { return pr.used && pr.y == 20; });
+        const auto index = static_cast<std::size_t>(at - g.world.productions().begin());
+        sim::Production pr = *at;
+        pr.enabled = on;
+        g.world.set_production(pr);
+        SupplyTest::production_switches(engine, p, c);
+        return g.world.productions()[index].enabled;
+    };
+    // 100 gold a minute: gone within the hour below 6,000, but not in debt.
+    CHECK(!runs(character::kIndustrialist, 3000, 10));
+    CHECK(runs(character::kSettler, 3000, 10));
+    CHECK(runs(character::kIndustrialist, 10000, 10));  // it can afford them
+    CHECK(runs(character::kIndustrialist, 3000, 9));    // its own building needs them
+    // Once off until the stock is down to 4 t.
+    CHECK(!runs(character::kIndustrialist, 3000, 4, false));
+    CHECK(runs(character::kIndustrialist, 3000, 3, false));
+    // Allowed to sell them, it keeps them running, in debt too; another character's stop all the same.
+    g.world.player(kComputer)->set_unlocked(assets::infra::kLevel2C, true);
+    CHECK(runs(character::kIndustrialist, 3000, 10));
+    CHECK(runs(character::kIndustrialist, -3000, 10));
+    CHECK(!runs(character::kSettler, -3000, 10));
+    g.world.player(kComputer)->set_unlocked(assets::infra::kLevel2C, false);
+    // Tools that sell bring the gold it lacks.
+    c.book(tools, sim::GoodsFlow::Sold, kTon);
+    c.ledger.close_minute(c.goods);
+    CHECK(runs(character::kIndustrialist, 3000, 10));
+}
+
+TEST_CASE("ai: the Industrialist stops buying tools while its smith can cover the gap") {
+    using namespace sim::ai;
+    LongCity g;
+    g.buildings.by_id(22103)->max_wares2 = 4;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    auto p = g.player();
+    p.strategy.character = character::kIndustrialist;
+    CityPlan plan;
+    plan.slots[kSlotToolsmith].count = 1;
+    auto& c = *g.world.city(0, 0);
+    const auto tools = g.buildings.materials().tools;
+    c.capacity = 100 * kTon;
+    const auto buys = [&](unsigned tons) {
+        c.goods[tools] = tons * kTon;
+        SupplyTest::buy_settings(engine, p, c, plan, 20 * kTon);
+        const auto* trade = c.trade_of(tools);
+        return trade && trade->buy;
+    };
+    c.ledger.add(tools, sim::GoodsFlow::Bought, 12 * kTon);
+    c.ledger.close_minute(c.goods);
+    CHECK(buys(15));
+    c.ledger.add(tools, sim::GoodsFlow::Produced, 12 * kTon);
+    c.ledger.add(tools, sim::GoodsFlow::Construction, 4 * kTon);
+    c.ledger.add(tools, sim::GoodsFlow::ShippedOut, 3 * kTon);
+    c.ledger.close_minute(c.goods);
+    CHECK(buys(15));  // no ore or iron left to keep making tools
+    c.goods[assets::ware::kIron] = 20 * kTon;
+    CHECK(!buys(15));
+    CHECK(buys(14));
+    p.strategy.character = character::kSettler;
+    CHECK(buys(15));
+    p.strategy.character = character::kIndustrialist;
+    c.ledger.add(tools, sim::GoodsFlow::Produced, 20 * kTon);
+    c.ledger.close_minute(c.goods);
+    CHECK(buys(2));
+    CHECK(!buys(15));
+    for (unsigned i = 0; i < sim::GoodsLedger::kQuarterMinutes; ++i) {
+        c.ledger.close_minute(c.goods);
+    }
+    CHECK(buys(15));
+}
+
+TEST_CASE("ai: the Industrialist adds a toolsmith for the iron its smiths leave over") {
+    // One smith left 80 to 150 t of iron lying for hours. A quarter's use of a smith here: 15 t.
+    using sim::ai::Engine;
+    constexpr std::uint32_t minutes = sim::GoodsLedger::kQuarterMinutes;
+    constexpr std::uint32_t kTon = RiseCity::kTon;
+    CHECK(Engine::iron_waits(120 * kTon, 15 * kTon, 1, kTon, minutes));
+    CHECK(!Engine::iron_waits(120 * kTon, 15 * kTon, 2, kTon, minutes));  // the mine feeds no third
+    CHECK(!Engine::iron_waits(100 * kTon, 0, 1, kTon, minutes));          // a stock alone runs out
+    CHECK(!Engine::iron_waits(20 * kTon, 15 * kTon, 1, kTon, minutes));
+    CHECK(!Engine::iron_waits(120 * kTon, 15 * kTon, 1, 0, minutes));
+}
+
+TEST_CASE("ai: the Industrialist's smelter leaves the last wood to its buildings while it has tools") {
+    using namespace sim::ai;
+    LongCity g;
+    const auto wood = g.buildings.materials().wood;
+    const auto tools = g.buildings.materials().tools;
+    auto* smelter = g.buildings.by_id(20701);
+    smelter->ware = assets::ware::kIron;
+    smelter->raw_ware = assets::ware::kOre;
+    smelter->raw2_ware = wood;
+    smelter->max_idle_cycles = 5;
+    g.place(20701, 20, 20);
+    sim::Production made;
+    made.x = made.y = 20;
+    made.enabled = true;
+    g.world.set_production(made);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    auto p = g.player();
+    auto& c = *g.world.city(0, 0);
+    c.capacity = 100 * kTon;
+    c.ensure_ware(std::max({wood, tools, assets::ware::kIron, assets::ware::kOre}));
+    c.goods[assets::ware::kOre] = 20 * kTon;
+    const auto runs = [&](std::uint8_t character, std::uint32_t wood_tons, std::uint32_t tool_tons) {
+        p.strategy.character = character;
+        c.goods[wood] = wood_tons * kTon;
+        c.goods[tools] = tool_tons * kTon;
+        SupplyTest::production_switches(engine, p, c);
+        return g.world.productions().back().enabled;
+    };
+    CHECK(runs(character::kIndustrialist, 9, 39));  // it needs the tools more
+    CHECK(!runs(character::kIndustrialist, 9, 40));
+    CHECK(!runs(character::kIndustrialist, 9, 60));  // it stays off
+    CHECK(runs(character::kIndustrialist, 10, 60));
+    CHECK(runs(character::kSettler, 0, 60));
+}
+
+TEST_CASE("ai: the Industrialist makes surplus tools above the reserve and protects booked freight") {
+    using namespace sim::ai;
+    LongCity g;
+    g.buildings.by_id(22103)->max_wares = 4;
+    auto* shop = g.buildings.by_id(20701);
+    shop->ware = g.buildings.materials().tools;
+    shop->raw_ware = assets::ware::kIron;
+    shop->max_idle_cycles = 5;
+    g.place(20701, 20, 20);
+    sim::Production smith;
+    smith.x = smith.y = 20;
+    smith.enabled = true;
+    g.world.set_production(smith);
+    auto* player = g.world.player(kComputer);
+    player->set_unlocked(assets::infra::kLevel2C, true);
+    player->set_unlocked(assets::infra::kLevel3C, true);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    auto p = g.player();
+    p.present[kSlotToolsmith] = true;
+    p.strategy.character = character::kIndustrialist;
+    auto& c = *g.world.city(0, 0);
+    const auto tools = g.buildings.materials().tools;
+    c.capacity = 100 * kTon;
+    c.goods[tools] = 40 * kTon;
+    const auto keep = [&](unsigned forecast) {
+        SupplyTest::sell_tools(engine, p, c, forecast * kTon);
+        const auto* trade = c.trade_of(tools);
+        return trade && trade->sell ? trade->keep : 0U;
+    };
+    c.goods[assets::ware::kIron] = 20 * kTon;
+    SupplyTest::production_switches(engine, p, c);
+    CHECK(g.world.productions().back().enabled);
+    c.goods[tools] = 55 * kTon;
+    SupplyTest::production_switches(engine, p, c);
+    CHECK(g.world.productions().back().enabled);
+    CHECK(keep(10) == 0);
+    c.ledger.add(tools, sim::GoodsFlow::Produced, 12 * kTon);
+    c.ledger.close_minute(c.goods);
+    CHECK(keep(10) == 45 * kTon);
+    CHECK(keep(46) == 46 * kTon);
+    CHECK(keep(50) == 0);
+    auto ship = sim::make_ship("Supply", 40, 45, kShipFigure, kComputer, 2);
+    ship.route.active = true;
+    ship.route.stops[0].target = sim::Target::city_of(0, 0);
+    ship.route.stops[0].entries[0] = {tools, false, 3 * kTon};
+    g.world.add_ship(ship);
+    CHECK(keep(10) == 0);
+    c.goods[tools] = 60 * kTon;
+    CHECK(keep(10) == 48 * kTon);
+    p.strategy.character = character::kSettler;
+    CHECK(keep(10) == 45 * kTon);
+    SupplyTest::production_switches(engine, p, c);
+    CHECK(!g.world.productions().back().enabled);
+}
+
+TEST_CASE("ai: the Industrialist offers its surplus from the start, above the reserve") {
+    using namespace sim::ai;
+    LongCity g;
+    g.buildings.by_id(22103)->max_wares = 4;
+    auto* player = g.world.player(kComputer);
+    player->set_unlocked(assets::infra::kLevel2C, false);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    auto p = g.player();
+    p.strategy.character = character::kIndustrialist;
+    auto& c = *g.world.city(0, 0);
+    c.capacity = 100 * kTon;
+    const std::uint8_t wood = g.buildings.materials().wood;
+    const auto kept = [&] {
+        SupplyTest::sell_tools(engine, p, c, 0);
+        const auto* trade = c.trade_of(wood);
+        return trade && trade->sell ? trade->keep : 0U;
+    };
+    // Little gold or much, only what lies above the reserve is for sale.
+    for (const std::int32_t gold : {500, 5000}) {
+        player->money = gold;
+        c.goods[wood] = 60 * kTon;
+        const auto reserve = kept();
+        CHECK(reserve >= 15 * kTon);
+        c.goods[wood] = reserve;
+        CHECK(kept() == 0);
+    }
+    c.goods[wood] = 60 * kTon;
+    p.strategy.character = character::kSettler;
+    CHECK(kept() == 0);
+    player->set_unlocked(assets::infra::kLevel2C, true);
+    CHECK(kept() != 0);
+}
+
+namespace {
+
+/// LongCity with 54 plantations and 27
+/// workshops for tobacco, all switched off, and people who smoke little. Running costs 30 and 20 a
+/// minute, idle 15 and 10: all of them started cost 1,080 more.
+struct RestartCity : LongCity {
+    static constexpr std::uint32_t kTon = assets::kStockUnitsPerTon;
+    static constexpr std::uint8_t kLeaves = assets::ware::kTobacco;
+    static constexpr std::uint8_t kGoods = assets::ware::kTobaccoGoods;
+    static constexpr std::uint32_t kPlantation = 20711;
+    static constexpr std::uint32_t kWorkshop = 20712;
+    static constexpr std::uint32_t kFisher = 20713;
+    static constexpr std::uint32_t kForester = 20714;
+    static constexpr std::uint32_t kSmith = 20715;
+    static constexpr std::uint32_t kSmelter = 20716;
+    static constexpr std::uint32_t kMine = 20717;
+    int placed = 0;
+
+    explicit RestartCity(bool shared = false, int tobacco = 81) {
+        std::string extra =
+            "  @Nummer: 13\n  Id: 22103\n  Kind: 35\n  Gfx: 30\n  Size: 2, 3\n  Strandflg: 1\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 8\n    Radius: 8\n    Maxlager: 30\n  EndObj\n"
+            "  @Nummer: 14\n  Id: 20809\n  Kind: 14\n  Gfx: 40\n  Size: 2, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 8\n  EndObj\n"
+            "  @Nummer: 15\n  Id: 20990\n  Kind: 14\n  Gfx: 50\n  Size: 2, 2\n";
+        for (std::uint32_t i = 0; i < 7; ++i) {
+            extra +=
+                "  @Nummer: " + std::to_string(16 + i) + "\n  Id: " + std::to_string(kPlantation + i) +
+                "\n  Kind: 14\n  Gfx: " + std::to_string(100 + 10 * i) +
+                "\n  Size: 2, 2\n  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Interval: 60\n    Maxlager: 4\n  EndObj\n";
+        }
+        buildings = make_buildings(extra, "    Maxlager: 30\n", "Nahrung: 1.3\n");
+        const auto& m = buildings.materials();
+        const auto type = [&](std::uint32_t id, std::int32_t kind, std::uint8_t ware, std::uint8_t raw,
+                              std::uint32_t running, std::uint32_t idle) {
+            auto* b = buildings.by_id(id);
+            b->prod_kind = kind;
+            b->ware = ware;
+            b->raw_ware = raw;
+            b->produce_amount = b->raw_amount = kTon;
+            b->max_idle_cycles = 5;
+            b->running_cost = running;
+            b->idle_cost = idle;
+        };
+        namespace pk = assets::prod;
+        type(kPlantation, pk::kFarm, kLeaves, assets::ware::kTobaccoField, 30, 15);
+        type(kWorkshop, pk::kWorkshop, kGoods, kLeaves, 20, 10);
+        type(kFisher, pk::kFisher, buildings.food_ware(), assets::ware::kFish, 5, 0);
+        type(kForester, pk::kFarm, m.wood, assets::ware::kTree, 5, 0);
+        type(kSmith, pk::kWorkshop, m.tools, assets::ware::kIron, 25, 10);
+        type(kSmelter, pk::kWorkshop, assets::ware::kIron, assets::ware::kOre, 25, 10);
+        buildings.by_id(kSmelter)->raw2_ware = m.wood;
+        buildings.by_id(kSmelter)->raw2_amount = kTon;
+        type(kMine, pk::kMine, assets::ware::kOre, assets::ware::kOreMountain, 60, 20);
+        assets::ResidentClass smokers;
+        smokers.share = 128;
+        smokers.max_per_house = 2;
+        smokers.needs = {{kGoods, 50}};
+        assets::ResidentClass payers = smokers;
+        payers.needs.clear();
+        payers.tax = 16;  // 3 gold a minute each
+        buildings.set_resident_classes({smokers, payers});
+        if (shared) {  // a second city on the island's lower half
+            for (std::uint32_t y = 55; y < 75; ++y) {
+                for (std::uint32_t x = 0; x <= 36; ++x) {
+                    world.island(0).map.set_city(x, y, 1, kComputer);
+                }
+            }
+            sim::City c = *world.city(0, 0);
+            c.index = 1;
+            world.add_city(c);
+        }
+        for (std::uint8_t i = 0; i < (shared ? 2 : 1); ++i) {
+            auto& c = *world.city(0, i);
+            c.inhabitants = {40, 0};
+            c.satisfaction = {128, 128};
+            c.tax_rate = {128, 128};
+            c.ensure_ware(assets::ware::kBricks);
+            for (const std::uint8_t w :
+                 {buildings.food_ware(), m.tools, m.wood, assets::ware::kIron, assets::ware::kOre, kLeaves, kGoods}) {
+                c.goods[w] = 50 * kTon;
+            }
+        }
+        // The market's costs stand for all the others of the empire.
+        sim::Production market;
+        market.x = 32;
+        market.y = 88;
+        market.enabled = true;
+        world.set_production(market);
+        for (int i = 0; i < tobacco; ++i) {
+            add(i % 3 == 2 ? kWorkshop : kPlantation, shared && i % 2 == 1);
+        }
+    }
+    void add(std::uint32_t id, bool second = false) {
+        const int x = 2 * (placed % 17);
+        const int y = 2 * (placed / 17) + (second ? 56 : 20);
+        ++placed;
+        REQUIRE(world.island(0).map.place(*buildings.by_id(id), x, y, 0, 0, kComputer, second ? 1 : 0).ok());
+        sim::Production pr;
+        pr.x = static_cast<std::uint16_t>(x);
+        pr.y = static_cast<std::uint16_t>(y);
+        pr.enabled = false;
+        world.set_production(pr);
+    }
+    /// The game minute's books: taxes, running costs, wood built with, and what a sale of `gold` just
+    /// now adds to the trade statistics, which then fade as the simulation has them.
+    void minute(std::int32_t taxes, std::int32_t costs, std::uint32_t built = 0) {
+        auto& c = *world.city(0, 0);
+        auto& pl = *world.player(kComputer);
+        for (int i = 0; i < 12; ++i) {
+            pl.sales = pl.sales * 179 / 180;
+        }
+        for (int i = 0; i < 6; ++i) {
+            c.sales = c.sales * 89 / 90;
+        }
+        sim::CitySample s;
+        s.set(sim::CityFigure::Taxes, taxes);
+        s.set(sim::CityFigure::RunningCosts, costs);
+        s.set(sim::CityFigure::Sales, c.sales / 480);
+        c.ledger.add(buildings.materials().wood, sim::GoodsFlow::Construction, built);
+        c.ledger.close_minute(c.goods);
+        c.history.close_minute(s);
+        pl.money += taxes - costs;
+    }
+    void sell(std::int32_t gold, bool ship = false) {
+        world.player(kComputer)->money += gold;
+        world.player(kComputer)->sales += 32 * std::int64_t{gold};
+        if (!ship) {
+            world.city(0, 0)->sales += 32 * std::int64_t{gold};
+        }
+    }
+    /// Books in which only a sale lifted a computer with little gold out of debt.
+    void after_debt() {
+        minute(0, 1080);
+        sell(10'000);
+    }
+    /// How many producers of record `id` run; of all but the market for 0.
+    std::uint32_t running(std::uint32_t id = 0) const {
+        std::uint32_t n = 0;
+        for (const sim::Production& pr : world.productions()) {
+            const auto* b = buildings.by_sprite(world.islands()[0].map.top(pr.x, pr.y).sprite);
+            n += pr.used && pr.enabled && b != nullptr && b->id != 20809 && (id == 0 || b->id == id) ? 1U : 0U;
+        }
+        return n;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("ai restarts: gold back out of debt does not start all of an Industrialist's idle producers") {
+    using namespace sim::ai;
+    for (const auto character : {character::kIndustrialist, character::kSettler}) {
+        RestartCity g;
+        g.buildings.by_id(20809)->running_cost = 0;
+        auto& c = *g.world.city(0, 0);
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        Engine engine(s, state);
+        c.capacity = 145 * kTon;
+        auto p = g.player();
+        p.strategy.character = character;
+        const bool industrialist = character == character::kIndustrialist;
+        REQUIRE(SupplyTest::demand(engine, c, RestartCity::kGoods) > 0);
+        REQUIRE(SupplyTest::net_income(engine, p) == -1080);
+        g.after_debt();
+        const auto visit = [&](std::int32_t money) {
+            g.world.player(kComputer)->money = money;
+            SupplyTest::production_switches(engine, p, c);
+            return g.running();
+        };
+        // A sale takes the gold past -1,000 and past 0. The store covers the city.
+        CHECK(visit(-3000) == 0);
+        CHECK(visit(-900) == (industrialist ? 0U : 81U));
+        for (int i = 0; i < 6; ++i) {
+            CHECK(visit(i % 2 == 0 ? 600 : -900) == (industrialist ? 0U : 81U));
+        }
+        // Used up, the goods are made again, by no more than the city needs, and no later visit
+        // adds to them or stops them, whichever side of the limits the gold is on.
+        c.goods[RestartCity::kGoods] = c.goods[RestartCity::kLeaves] = 2 * kTon;
+        const auto needed = visit(600);
+        if (industrialist) {
+            CHECK(g.running(RestartCity::kPlantation) > 0);
+            CHECK(g.running(RestartCity::kWorkshop) > 0);
+            CHECK(needed == 6);
+            for (const std::int32_t money : {-900, 600, -3000, -3000, 600, -900}) {
+                CHECK(visit(money) == needed);
+            }
+            CHECK(SupplyTest::net_income(engine, p) == -1080 - 3 * 15 - 3 * 10);
+        }
+        // Gold for hours carries all of them.
+        c.goods[RestartCity::kLeaves] = 50 * kTon;
+        CHECK(visit(1'000'000) == 81);
+    }
+}
+
+TEST_CASE("ai restarts: an Industrialist starts for exports only what steady sales pay for") {
+    using namespace sim::ai;
+    enum class Sales { None, Once, Cheap, Steady };
+    for (const auto sales : {Sales::None, Sales::Once, Sales::Cheap, Sales::Steady}) {
+        RestartCity g;
+        auto& c = *g.world.city(0, 0);
+        c.inhabitants = {0, 0};
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        Engine engine(s, state);
+        c.capacity = 145 * kTon;
+        c.goods[RestartCity::kGoods] = 5 * kTon;
+        auto p = g.player();
+        p.strategy.character = character::kIndustrialist;
+        const auto sell = [&](std::uint32_t tons, std::uint32_t gold) {
+            c.ledger.add(RestartCity::kGoods, sim::GoodsFlow::Sold, tons * kTon);
+            c.ledger.add(RestartCity::kGoods, sim::GoodsFlow::SoldValue, gold);
+        };
+        for (int minute = 0; minute < 60; ++minute) {
+            if (sales == Sales::Once && minute == 58) {
+                sell(52, 6208);
+            } else if (sales == Sales::Cheap || sales == Sales::Steady) {
+                sell(1, sales == Sales::Cheap ? 10 : 100);
+            }
+            c.ledger.close_minute(c.goods);
+        }
+        g.after_debt();
+        const auto before = SupplyTest::net_income(engine, p);
+        const auto visit = [&](std::int32_t money) {
+            g.world.player(kComputer)->money = money;
+            SupplyTest::production_switches(engine, p, c);
+            return g.running();
+        };
+        const auto started = visit(600);
+        CHECK((started != 0) == (sales == Sales::Steady));
+        CHECK(before - SupplyTest::net_income(engine, p) <= (sales == Sales::Steady ? 100 : 0));
+        // They earn their keep in debt too.
+        CHECK(visit(-3000) == started);
+        CHECK(visit(600) == started);
+    }
+}
+
+TEST_CASE("ai restarts: an Industrialist out of debt starts what its income carries, over all visits and cities") {
+    using namespace sim::ai;
+    RestartCity g(true);
+    g.buildings.by_id(20809)->running_cost = 0;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    for (std::uint8_t i = 0; i < 2; ++i) {
+        g.world.city(0, i)->capacity = 145 * kTon;
+    }
+    g.world.city(0, 0)->inhabitants[1] = 427;  // taxes for 1,281
+    auto p = g.player();
+    p.strategy.character = character::kIndustrialist;
+    const auto income = SupplyTest::net_income(engine, p);
+    REQUIRE(income > 100);
+    REQUIRE(income < 300);
+    g.after_debt();
+    const auto round = [&](std::int32_t money) {
+        for (std::uint8_t i = 0; i < 2; ++i) {
+            g.world.player(kComputer)->money = money;
+            SupplyTest::production_switches(engine, p, *g.world.city(0, i));
+        }
+        return g.running();
+    };
+    CHECK(round(-900) == 0);  // the surplus pays the debt first
+    const auto started = round(600);
+    CHECK(started > 0);
+    CHECK(SupplyTest::net_income(engine, p) >= 0);
+    CHECK(SupplyTest::net_income(engine, p) < 15);
+    for (int i = 0; i < 5; ++i) {
+        CHECK(round(600) == started);
+    }
+    // Better taxes start more of them.
+    g.world.city(0, 0)->inhabitants[1] += 100;
+    CHECK(round(600) > started);
+    CHECK(SupplyTest::net_income(engine, p) >= 0);
+}
+
+TEST_CASE("ai restarts: food, wood and the tools' whole chain start in debt") {
+    using namespace sim::ai;
+    for (const std::int32_t money : {-3000, -900, 600}) {
+        RestartCity g;
+        for (const auto id : {RestartCity::kFisher, RestartCity::kForester, RestartCity::kSmith, RestartCity::kSmelter,
+                              RestartCity::kMine}) {
+            g.add(id);
+        }
+        auto& c = *g.world.city(0, 0);
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        Engine engine(s, state);
+        c.capacity = 145 * kTon;
+        auto p = g.player();
+        p.strategy.character = character::kIndustrialist;
+        g.after_debt();
+        g.world.player(kComputer)->money = money;
+        const auto visit = [&] { SupplyTest::production_switches(engine, p, c); };
+        const auto& m = g.buildings.materials();
+        visit();
+        CHECK(g.running() == 0);  // the stores are full
+        for (const std::uint8_t w :
+             {g.buildings.food_ware(), m.wood, m.tools, assets::ware::kIron, assets::ware::kOre}) {
+            c.goods[w] = 0;
+        }
+        visit();
+        CHECK(g.running(RestartCity::kFisher) == 1);
+        CHECK(g.running(RestartCity::kForester) == 1);
+        CHECK(g.running(RestartCity::kMine) == 1);
+        CHECK(g.running(RestartCity::kSmelter) == 0);  // nothing to smelt yet
+        // Each link starts as its raw material arrives.
+        c.goods[assets::ware::kOre] = c.goods[m.wood] = 2 * kTon;
+        visit();
+        CHECK(g.running(RestartCity::kSmelter) == 1);
+        c.goods[assets::ware::kIron] = 2 * kTon;
+        visit();
+        CHECK(g.running(RestartCity::kSmith) == 1);
+        CHECK(g.running() == 5);  // and none of the tobacco
+    }
+}
+
+TEST_CASE("ai restarts: a stopped weaving mill starts in debt once its city has no cloth") {
+    using namespace sim::ai;
+    for (const bool shipped : {false, true}) {
+        for (const std::int32_t money : {-20000, -3000, -900, 600}) {
+            RestartCity g;
+            auto* mill = g.buildings.by_id(RestartCity::kWorkshop);
+            mill->ware = assets::ware::kCloth;
+            mill->raw_ware = assets::ware::kWool;
+            auto classes = g.buildings.resident_classes();
+            classes[0].needs = {{assets::ware::kCloth, 15}};
+            g.buildings.set_resident_classes(std::move(classes));
+            // Off, a mill keeps the statistics of its last good minutes.
+            for (sim::Production& pr : g.world.productions()) {
+                if (!pr.enabled) {
+                    pr.elapsed = 120;
+                    pr.produced = 2 * kTon;
+                }
+            }
+            auto& c = *g.world.city(0, 0);
+            c.ensure_ware(assets::ware::kCloth);
+            c.ensure_ware(assets::ware::kWool);
+            c.goods[assets::ware::kCloth] = 0;
+            c.goods[assets::ware::kWool] = 114 * kTon;
+            // What ships landed before is gone too.
+            for (int minute = 0; minute < 60; ++minute) {
+                c.ledger.add(assets::ware::kCloth, sim::GoodsFlow::ShippedIn, shipped ? kTon : 0);
+                c.ledger.close_minute(c.goods);
+            }
+            sim::Simulation s(g.world, g.buildings, g.figures);
+            State state;
+            Engine engine(s, state);
+            c.capacity = 145 * kTon;
+            auto p = g.player();
+            p.strategy.character = character::kIndustrialist;
+            g.after_debt();
+            g.world.player(kComputer)->money = money;
+            for (int visit = 0; visit < 3; ++visit) {
+                SupplyTest::production_switches(engine, p, c);
+                CHECK(g.running(RestartCity::kWorkshop) == 1);
+                CHECK(g.running() == 1);
+            }
+        }
+    }
+}
+
+TEST_CASE("ai restarts: a solvent new town starts its foresters and food as before") {
+    using namespace sim::ai;
+    // Seeds 3, 18 and 19 of docs/industrialist.md: costs above the taxes, gold in
+    // hand that would not last an hour, room in the stores.
+    enum class Books { None, Losses, Growth, Sales };
+    for (const auto books : {Books::None, Books::Losses, Books::Growth, Books::Sales}) {
+        RestartCity g(false, 0);
+        for (int i = 0; i < 4; ++i) {
+            g.add(RestartCity::kForester);
+        }
+        g.add(RestartCity::kFisher);
+        g.buildings.by_id(20809)->running_cost = 15;
+        auto& c = *g.world.city(0, 0);
+        c.goods[g.buildings.materials().wood] = c.goods[g.buildings.food_ware()] = 10 * kTon;
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        Engine engine(s, state);
+        c.capacity = 145 * kTon;
+        auto p = g.player();
+        p.strategy.character = character::kIndustrialist;
+        for (int k = 0; k < 40 && books != Books::None; ++k) {
+            // Growth: more came in than it has left, and went into houses.
+            g.minute(books == Books::Growth ? 100 : 0, 50, books == Books::Growth && k % 5 == 0 ? 3 * kTon : 0);
+            if (books == Books::Sales && k == 35) {
+                g.sell(1500);
+            }
+        }
+        g.world.player(kComputer)->money = 769;
+        REQUIRE(SupplyTest::net_income(engine, p) == -15);
+        SupplyTest::production_switches(engine, p, c);
+        CHECK(g.running(RestartCity::kForester) == 4);
+        CHECK(g.running(RestartCity::kFisher) == 1);
+    }
+}
+
+TEST_CASE("ai restarts: a sale that lifts the Grez case out of debt starts no more than its income carries") {
+    using namespace sim::ai;
+    // docs/industrialist.md, minutes 255 to 280: -2,605 gold, a loss of about 270 a minute with
+    // every plantation off, one sale of 6,208. It builds with the gold at once.
+    for (const std::uint32_t payers : {270U, 370U}) {  // 370: the taxes pay the idle costs
+        for (const bool ship : {false, true}) {
+            RestartCity g;
+            g.buildings.by_id(20809)->running_cost = 0;
+            auto& c = *g.world.city(0, 0);
+            c.inhabitants[1] = payers;
+            sim::Simulation s(g.world, g.buildings, g.figures);
+            State state;
+            Engine engine(s, state);
+            c.capacity = 145 * kTon;
+            auto p = g.player();
+            p.strategy.character = character::kIndustrialist;
+            const auto taxes = static_cast<std::int32_t>(3 * payers);
+            REQUIRE(SupplyTest::net_income(engine, p) == taxes - 1080);
+            auto& money = g.world.player(kComputer)->money;
+            money = -2605 - 20 * (taxes - 1080);
+            for (int k = 0; k < 20; ++k) {
+                g.minute(taxes, 1080);
+            }
+            REQUIRE(money == -2605);
+            g.sell(6208, ship);
+            // Seconds later, before the minute's books are closed, and after each further minute.
+            SupplyTest::production_switches(engine, p, c);
+            // An income of 30 pays for three workshops.
+            const std::uint32_t most = payers == 270 ? 0 : 3;
+            CHECK(g.running() <= most);
+            // The books hold the Kontors' sales for an hour, those of ships only while the average does.
+            for (int k = 0; k < (ship ? 6 : 38); ++k) {
+                g.minute(taxes, taxes - SupplyTest::net_income(engine, p), k == 0 && payers == 270 ? 3 * kTon : 0);
+                SupplyTest::production_switches(engine, p, c);
+                CHECK(g.running() <= most);
+            }
+        }
+    }
+}
+
+TEST_CASE("ai: an Industrialist near debt makes the tools and bricks it would else buy") {
+    using namespace sim::ai;
+    for (const bool brick : {false, true}) {
+        LongCity g;
+        const auto& m = g.buildings.materials();
+        const auto ware = brick ? m.bricks : m.tools;
+        auto* shop = g.buildings.by_id(20701);
+        shop->ware = ware;
+        shop->raw_ware = assets::ware::kIron;
+        shop->max_idle_cycles = 5;
+        g.place(20701, 20, 20);
+        g.buildings.by_id(20809)->running_cost = 100;
+        g.buildings.by_id(22103)->max_wares2 = 4;
+        for (const auto& [x, y] : {std::pair{32, 88}, std::pair{20, 20}}) {
+            sim::Production pr;
+            pr.x = static_cast<std::uint16_t>(x);
+            pr.y = static_cast<std::uint16_t>(y);
+            pr.enabled = true;
+            g.world.set_production(pr);
+        }
+        auto& c = *g.world.city(0, 0);
+        c.inhabitants = {100};
+        c.ensure_ware(std::max({ware, m.bricks, assets::ware::kFood, assets::ware::kIron}));
+        g.world.player(kComputer)->money = 3000;
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        Engine engine(s, state);
+        c.capacity = 100 * kTon;
+        auto p = g.player();
+        p.strategy.character = character::kIndustrialist;
+        CityPlan plan;
+        plan.stage = stage::kSettlers;
+        plan.slots[brick ? kSlotStonemason : kSlotToolsmith].count = 1;
+        // The city's own target, set as refresh_city does, then the switches: 0 off, 1 bids, 2 works, 3 both.
+        const auto refresh = [&](std::uint32_t tons) {
+            c.goods[ware] = tons * kTon;
+            c.goods[assets::ware::kIron] = 10 * kTon;
+            SupplyTest::buy_settings(engine, p, c, plan, 20 * kTon);
+            SupplyTest::production_switches(engine, p, c);
+            const auto at = std::ranges::find_if(g.world.productions(),
+                                                 [](const sim::Production& pr) { return pr.used && pr.y == 20; });
+            const auto* trade = c.trade_of(ware);
+            return (trade != nullptr && trade->buy ? 1 : 0) + (at->enabled ? 2 : 0);
+        };
+        CHECK(refresh(10) == 3);
+        CHECK(refresh(19) == 3);
+        CHECK(refresh(20) == 0);  // enough for its own use: the costs go
+        CHECK(refresh(19) == 3);  // and on again before it pays for them
+    }
+}
+
+TEST_CASE("ai: an Industrialist that lost its capital picks the best city left before it goes to war again") {
+    using namespace sim::ai;
+    for (const auto character : {character::kIndustrialist, character::kSettler}) {
+        Game g;
+        const std::uint16_t town = 1;
+        const auto colony = g.add_coast_island(40, 72, 50, 17);
+        g.food_port(town, 45, 60);
+        g.food_port(colony, 45, 0);
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        Engine engine(s, state);
+        AiPlayer p;
+        p.player = kComputer;
+        p.strategy.character = character;
+        p.has_city = p.home_valid = true;
+        p.island = colony;
+        p.home_island = 0;  // razed
+        for (const auto island : {colony, town}) {
+            auto& plan = p.plans.emplace_back();
+            plan.island = island;
+            plan.land = 1000;
+            plan.stage = island == town ? stage::kSettlers : stage::kColony;
+        }
+        SupplyTest::refresh_city(engine, p);
+        const bool industrialist = character == character::kIndustrialist;
+        CHECK((p.home_island == town) == industrialist);
+        p.home_island = town;
+        const auto rebuilt = [&] {
+            const char* gap = SupplyTest::war_supply_gap(engine, p);
+            return gap == nullptr || std::string_view(gap) != "home not rebuilt";
+        };
+        CHECK(rebuilt() != industrialist);
+        p.plans[1].stage = stage::kMain;
+        CHECK(rebuilt());
+    }
+}
+
+TEST_CASE("ai: the Industrialist's main city builds its tool chain before the rest of its list") {
+    using namespace sim::ai;
+    enum class Case {
+        Smelter,   // ore comes from its colony: the smelter now
+        Smith,     // a smelter stands
+        Wait,      // no tools yet, but they come in
+        Dry,       // no tools and none come in
+        Fresh,     // the same, new at its stage
+        Mine,      // tools for the mine, not for its workshops: it waits for those
+        Hungry,    // food short
+        Poor,      // running costs beyond its income, long at its stage
+        Growing,   // the same, new at its stage
+        Locked,    // toolsmith not unlocked
+        NoOre,     // neither ore nor a vein anywhere
+        Done,      // the whole chain stands
+        District,  // a mature city plans its chain in develop_district
+    };
+    const auto decide = [](std::uint8_t character, Case scenario, bool classic = false) {
+        Game g;
+        g.buildings = make_buildings(
+            "  @Nummer: 13\n  Id: 22401\n  Kind: 34\n  Gfx: 42\n  Size: 1, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 2\n    Kosten: 60, 20\n  EndObj\n"
+            "  Objekt: HAUS_BAUKOST\n    Werkzeug: 10\n    Money: 1000\n  EndObj\n"
+            "  @Nummer: 14\n  Id: 20521\n  Kind: 14\n  Gfx: 50\n  Size: 2, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Ware: 10\n    Rohstoff: 2\n    Kosten: 25, 10\n  EndObj\n"
+            "  Objekt: HAUS_BAUKOST\n    Werkzeug: 3\n    Money: 200\n  EndObj\n"
+            "  @Nummer: 15\n  Id: 20515\n  Kind: 14\n  Gfx: 60\n  Size: 2, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Ware: 22\n    Rohstoff: 10\n    Kosten: 25, 10\n  EndObj\n"
+            "  Objekt: HAUS_BAUKOST\n    Werkzeug: 3\n    Money: 150\n  EndObj\n",
+            "    Maxlager: 30\n", "Nahrung: 1.3\n");
+        REQUIRE(g.buildings.by_id(20521)->ware == assets::ware::kIron);
+        REQUIRE(g.buildings.by_id(20521)->raw_ware == assets::ware::kOre);
+        const std::uint16_t home = 1;
+        const auto colony = g.add_coast_island(40, 72, 50, 17);
+        g.food_port(home, 45, scenario == Case::Hungry ? 0 : 100);
+        g.food_port(colony, 45, 0);
+        auto& c = *g.world.city(home, 0);
+        c.inhabitants = {0, 120};
+        const auto tools = g.buildings.materials().tools;
+        c.ensure_ware(tools);
+        c.goods[g.buildings.food_ware()] = scenario == Case::Hungry ? 0 : 60 * kTon;
+        c.goods[tools] = (scenario == Case::Mine                                                       ? 12U
+                          : scenario == Case::Wait || scenario == Case::Dry || scenario == Case::Fresh ? 0U
+                                                                                                       : 20U) *
+                         kTon;
+        for (std::size_t i = 0; i < sim::GoodsLedger::kQuarterMinutes; ++i) {
+            const bool comes = scenario == Case::Wait || scenario == Case::Mine;
+            c.ledger.add(tools, sim::GoodsFlow::Bought, comes ? kTon : 0);
+            c.ledger.close_minute(c.goods);
+        }
+        if (scenario == Case::Locked) {
+            g.buildings.by_id(20515)->infra = 20;
+        }
+        if (scenario == Case::Mine) {
+            assets::IslandHeader::Deposit vein;
+            vein.ware = assets::ware::kOre;
+            vein.x = 10;
+            vein.y = 5;
+            vein.kind = 1;
+            vein.amount = 200 * kTon;
+            g.world.island(home).header.deposits.push_back(vein);
+        }
+        sim::Rules rules;
+        rules.bugs.classic_ai = classic;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        g.world.player(kComputer)->money = scenario == Case::Poor || scenario == Case::Growing ? 400 : 100'000;
+        const bool fresh = scenario == Case::Fresh || scenario == Case::Growing;
+        g.world.set_time_ms(fresh ? 60'000 : kToolGrowthMinutes * 60'000);
+        State state;
+        Engine engine(s, state);
+        AiPlayer p;
+        p.player = kComputer;
+        p.island = home;
+        p.has_city = p.home_valid = true;
+        p.home_island = home;
+        p.budget = 10;
+        p.strategy.character = character;
+        for (const auto island : {home, colony}) {
+            CityPlan plan;
+            plan.island = island;
+            plan.land = 1000;
+            plan.stage = island == home ? stage::kMain : stage::kColony;
+            const bool mined = scenario != Case::Mine && scenario != Case::NoOre;
+            plan.slots[kSlotIronMine].count = island == colony && mined ? 1 : 0;
+            p.plans.push_back(plan);
+        }
+        auto& plan = p.plans.front();
+        plan.slots[kSlotSmelter].count = scenario == Case::Smith || scenario == Case::Done ? 1 : 0;
+        plan.slots[kSlotToolsmith].count = scenario == Case::Done ? 1 : 0;
+        if (scenario == Case::District) {
+            plan.stage = stage::kCitizens;
+            plan.slots[kSlotHouses].count = kDistrictHouses;
+        }
+        const bool held = SupplyTest::tools_first(engine, p, c, plan);
+        CHECK(held || p.stack.empty());
+        return std::pair{held, p.stack.empty() ? std::uint8_t{0} : p.search.slot};
+    };
+    const auto check = [&](Case scenario, bool held, std::uint8_t slot = 0) {
+        const auto [holds, builds] = decide(character::kIndustrialist, scenario);
+        CHECK(holds == held);
+        CHECK(builds == slot);
+    };
+    check(Case::Smelter, true, kSlotSmelter);
+    check(Case::Smith, true, kSlotToolsmith);
+    check(Case::Wait, true);
+    check(Case::Dry, false);
+    check(Case::Fresh, true);
+    check(Case::Mine, true);
+    check(Case::Hungry, false);
+    check(Case::Poor, false);
+    check(Case::Growing, true);
+    check(Case::Locked, false);
+    check(Case::NoOre, false);
+    check(Case::Done, false);
+    check(Case::District, false);
+    for (const auto other : {character::kTrader, character::kConqueror, character::kSettler, character::kAggressor}) {
+        CHECK(!decide(other, Case::Smelter).first);
+    }
+    CHECK(!decide(character::kIndustrialist, Case::Smelter, true).first);  // the original's computers
+}
+
+TEST_CASE("ai: the Industrialist's main city gets a stonemason when its tool chain lacks bricks") {
+    // A rich city skips the order with the quarry and the next one asks for none.
+    using namespace sim::ai;
+    struct Town {
+        std::uint16_t quarries = 0;
+        std::uint16_t masons = 0;
+        std::uint32_t bricks = 0;       // tons
+        std::uint32_t tools = 20;       // tons
+        std::uint8_t quarry_tries = 0;  // searches that found no rock
+        std::uint8_t mason_tries = 0;
+        bool rock = true;  // a slope beside rock in its land
+        std::int32_t money = 20'000;
+        std::uint8_t locked = 0;  // 1 the quarry, 2 the toolsmith
+        std::uint8_t stage = stage::kMain2;
+    };
+    const auto decide = [](const Town& t, std::uint8_t character = character::kIndustrialist, bool classic = false) {
+        Game g;
+        const auto works = [](int n, int id, int kind, const char* size, const char* prod, const char* cost) {
+            return "  @Nummer: " + std::to_string(n) + "\n  Id: " + std::to_string(id) +
+                   "\n  Kind: " + std::to_string(kind) + "\n  Gfx: " + std::to_string(10 * n) + "\n  Size: " + size +
+                   "\n  Objekt: HAUS_PRODTYP\n" + prod + "  EndObj\n  Objekt: HAUS_BAUKOST\n" + cost + "  EndObj\n";
+        };
+        g.buildings = make_buildings(
+            works(13, 22401, 34, "1, 2", "    Kind: 3\n    Ware: 2\n    Kosten: 60, 20\n",
+                  "    Werkzeug: 10\n    Ziegel: 5\n    Money: 1000\n") +
+                works(14, 20521, 14, "2, 2", "    Kind: 1\n    Ware: 10\n    Rohstoff: 2\n    Kosten: 25, 10\n",
+                      "    Werkzeug: 3\n    Ziegel: 4\n    Money: 200\n") +
+                works(15, 20515, 14, "2, 2", "    Kind: 1\n    Ware: 22\n    Rohstoff: 10\n    Kosten: 25, 10\n",
+                      "    Werkzeug: 3\n    Ziegel: 5\n    Money: 150\n") +
+                works(16, 22407, 34, "1, 2", "    Kind: 11\n    Ware: 54\n", "    Werkzeug: 6\n    Money: 150\n") +
+                works(17, 20513, 14, "2, 2", "    Kind: 1\n    Ware: 24\n    Rohstoff: 54\n",
+                      "    Werkzeug: 5\n    Money: 100\n") +
+                "  @Nummer: 18\n  Id: 22201\n  Kind: 15\n  Gfx: 180\n  Size: 3, 3\n"
+                "  @Nummer: 19\n  Id: 22302\n  Kind: 31\n  Gfx: 190\n  Size: 1, 1\n",
+            "    Maxlager: 30\n", "Nahrung: 1.3\n");
+        if (t.locked != 0) {
+            g.buildings.by_id(t.locked == 1 ? 22407 : 20515)->infra = 20;
+        }
+        const std::uint16_t home = 1;
+        g.food_port(home, 45, 0);
+        auto& c = *g.world.city(home, 0);
+        c.inhabitants = {0, 120};
+        const auto& m = g.buildings.materials();
+        for (const auto& [ware, tons] : std::initializer_list<std::pair<std::uint8_t, std::uint32_t>>{
+                 {g.buildings.food_ware(), 60U}, {m.tools, t.tools}, {m.wood, 30U}, {m.bricks, t.bricks}}) {
+            c.ensure_ware(ware);
+            c.goods[ware] = tons * kTon;
+        }
+        // A mountain; its slope is in the town's land or just outside.
+        auto& map = g.world.island(home).map;
+        REQUIRE(map.place(*g.buildings.by_id(22201), 30, 20, 0, 0).ok());
+        REQUIRE(map.place(*g.buildings.by_id(22302), 33, 21, 0, 0).ok());
+        map.set_city(33, 21, t.rock ? c.index : sim::MapCell::kNoCity, kComputer);
+        assets::IslandHeader::Deposit vein;
+        vein.ware = assets::ware::kOre;
+        vein.x = 10;
+        vein.y = 5;
+        vein.kind = 1;
+        vein.amount = 200 * kTon;
+        g.world.island(home).header.deposits.push_back(vein);
+        sim::Rules rules;
+        rules.bugs.classic_ai = classic;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        g.world.player(kComputer)->money = t.money;
+        g.world.set_time_ms(kToolGrowthMinutes * 60'000);
+        State state;
+        Engine engine(s, state);
+        AiPlayer p;
+        p.player = kComputer;
+        p.island = home;
+        p.has_city = p.home_valid = true;
+        p.home_island = home;
+        p.budget = 10;
+        p.strategy.character = character;
+        auto& plan = p.plans.emplace_back();
+        plan.island = home;
+        plan.land = 1000;
+        plan.stage = t.stage;
+        plan.slots[kSlotQuarry].count = t.quarries;
+        plan.slots[kSlotQuarry].attempts = t.quarry_tries;
+        plan.slots[kSlotStonemason].count = t.masons;
+        plan.slots[kSlotStonemason].attempts = t.mason_tries;
+        const bool held = SupplyTest::tools_first(engine, p, c, plan);
+        CHECK(held == !p.stack.empty());  // it never holds the list without an order
+        return p.stack.empty() ? kNoSlot : p.search.slot;
+    };
+    CHECK(decide({}) == kSlotQuarry);
+    CHECK(decide({.stage = stage::kMain}) == kSlotQuarry);
+    CHECK(decide({.stage = stage::kCitizens}) == kSlotQuarry);
+    CHECK(decide({.quarries = 1}) == kSlotStonemason);
+    // Controls: nothing is ordered, and the list goes on.
+    CHECK(decide({.quarries = 1, .masons = 1}) == kNoSlot);
+    CHECK(decide({.quarry_tries = 1}) == kNoSlot);
+    CHECK(decide({.rock = false}) == kNoSlot);  // the one search waits for the rock
+    CHECK(decide({.quarries = 1, .mason_tries = 1}) == kNoSlot);
+    CHECK(decide({.tools = 5}) == kNoSlot);                 // the quarry takes 6 t
+    CHECK(decide({.quarries = 1, .tools = 4}) == kNoSlot);  // the stonemason 5 t
+    CHECK(decide({.money = 100}) == kNoSlot);
+    CHECK(decide({.locked = 1}) == kNoSlot);
+    CHECK(decide({.locked = 2}) == kNoSlot);
+    CHECK(decide({.bricks = 14}) == kNoSlot);  // enough for the whole chain (the mine has no site here)
+    CHECK(decide({.bricks = 13}) == kSlotQuarry);
+    for (const auto other : {character::kTrader, character::kConqueror, character::kSettler, character::kAggressor}) {
+        CHECK(decide({}, other) == kNoSlot);
+    }
+    CHECK(decide({}, character::kIndustrialist, true) == kNoSlot);  // the original's computers
+}
+
+TEST_CASE("ai: an Industrialist left with colonies alone settles its home colony") {
+    using namespace sim::ai;
+    Game g;
+    const std::uint16_t home = 1;
+    const auto other = g.add_coast_island(40, 72, 50, 17);
+    g.food_port(home, 45, 0);
+    g.food_port(other, 45, 0);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    AiPlayer p;
+    p.player = kComputer;
+    p.island = home;
+    p.has_city = p.home_valid = true;
+    p.home_island = home;
+    const auto stage_after = [&](std::uint8_t character, std::uint32_t land, bool at_home = true,
+                                 std::uint8_t initial = stage::kColony) {
+        p.strategy.character = character;
+        p.home_island = at_home ? home : other;
+        p.stack.clear();
+        p.budget = 10;
+        p.plans.clear();
+        CityPlan plan;
+        plan.island = home;
+        plan.land = land;
+        plan.stage = initial;
+        p.plans.push_back(plan);
+        SupplyTest::run_stage(engine, p, *g.world.city(home, 0), p.plans.front());
+        return p.plans.front().stage;
+    };
+    const auto land = g.world.balance().ai_colony_below_land;
+    CHECK(stage_after(character::kIndustrialist, land) == stage::kPioneers);
+    CHECK(stage_after(character::kIndustrialist, land, true, stage::kTimber) == stage::kFounded);
+    CHECK(stage_after(character::kIndustrialist, land - 1) == stage::kColony);  // too small to live on
+    CHECK(stage_after(character::kIndustrialist, land, false) == stage::kColony);
+    CHECK(stage_after(character::kSettler, land) == stage::kColony);
+    g.world.city(other, 0)->inhabitants = {30};  // people elsewhere: it stays a colony
+    CHECK(stage_after(character::kIndustrialist, land) == stage::kColony);
+}
+
+TEST_CASE("ai: an Industrialist never gives up the last colony it settles, other towns as before") {
+    using namespace sim::ai;
+    Game g;
+    const std::uint16_t home = 1;
+    const auto other = g.add_coast_island(40, 72, 50, 17);
+    g.food_port(home, 45, 0);
+    g.food_port(other, 45, 0);
+    g.world.set_time_ms(std::uint64_t{g.world.balance().ai_pioneers_abandon_seconds} * 1000);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    // Whether the home, empty and without a new house since time 0, is given up.
+    const auto left = [&](std::uint8_t character, std::uint8_t reached, std::uint16_t farms,
+                          std::uint8_t at = stage::kPioneers, unsigned elsewhere = 0) {
+        AiPlayer p;
+        p.player = kComputer;
+        p.island = home;
+        p.has_city = p.home_valid = true;
+        p.home_island = home;
+        p.budget = 10;
+        p.max_stage = reached;
+        p.strategy.character = character;
+        g.world.city(other, 0)->inhabitants = {elsewhere};
+        CityPlan plan;
+        plan.island = home;
+        plan.stage = at;
+        plan.land = g.world.balance().ai_colony_below_land;
+        plan.slots[kSlotSheep].count = farms;
+        p.plans.push_back(plan);
+        SupplyTest::run_stage(engine, p, *g.world.city(home, 0), p.plans.front());
+        return (p.plans.front().flags & city_flag::kAbandon) != 0;
+    };
+    CHECK(!left(character::kIndustrialist, stage::kCitizens, 1));
+    CHECK(left(character::kSettler, stage::kCitizens, 1));
+    CHECK(left(character::kIndustrialist, stage::kPioneers, 1));  // its first town, on a poor site
+    CHECK(left(character::kIndustrialist, stage::kCitizens, 0));  // nothing but a Kontor to lose
+    CHECK(left(character::kIndustrialist, stage::kCitizens, 1, stage::kPioneers, 30));  // people elsewhere
+}
+
+TEST_CASE("ai: Industrialist growth follows land and coverage independently of the saved home") {
+    using namespace sim::ai;
+    Game g;
+    const std::uint16_t large = 1;
+    const auto small = g.add_coast_island(40, 72, 50, 17);
+    g.food_port(large, 45, 200);
+    g.food_port(small, 45, 100);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    AiPlayer p;
+    p.player = kComputer;
+    p.strategy.character = character::kIndustrialist;
+    p.has_city = p.home_valid = true;
+    p.home_island = small;
+    for (const auto island : {small, large}) {
+        auto& plan = p.plans.emplace_back();
+        plan.island = island;
+        plan.land = engine.free_land_for(island, 0, nullptr);
+        plan.stage = stage::kCitizens;
+        plan.slots[kSlotHouses].count = kDistrictHouses;
+        g.world.city(island, 0)->goods[g.buildings.food_ware()] = 60 * 32;
+    }
+    const auto allowed = [&](std::uint16_t island) {
+        p.island = island;
+        return engine.district_growth_allowed(p);
+    };
+    CHECK(!allowed(small));
+    CHECK(allowed(large));
+    g.world.city(small, 0)->food_ratio = 127;
+    CHECK(allowed(large));
+    g.world.city(small, 0)->food_ratio = 128;
+    g.world.city(large, 0)->food_ratio = 127;
+    CHECK(!allowed(large));
+    CHECK(!allowed(small));
+    g.world.city(large, 0)->food_ratio = 128;
+
+    // A few disputed tiles either way and a different visit order must not move growth.
+    p.plans[0].land = p.plans[1].land + 1;
+    CHECK(allowed(large));
+    CHECK(!allowed(small));
+    std::swap(p.plans[0], p.plans[1]);
+    p.plans[1].land -= 2;
+    CHECK(!allowed(small));
+    CHECK(allowed(large));
+    p.plans[1].slots[kSlotHouses].count += 2 * kDistrictHouses;
+    CHECK(allowed(small));
+    CHECK(!allowed(large));
+    CHECK(p.home_island == small);
+    CHECK(p.home_city == 0);
+}
+
+TEST_CASE("ai: Industrialist concentrates districts until the capital runs out of sites") {
+    using namespace sim::ai;
+    LongCity g;
+    auto p = g.player();
+    p.home_valid = true;
+    p.home_island = p.island;
+    p.home_city = p.city;
+    const auto food = g.buildings.food_ware();
+    auto& home = *g.world.city(0, 0);
+    home.inhabitants = {2};
+    home.ensure_ware(food);
+    home.goods[food] = 60 * 32;
+    auto colony = home;
+    for (std::uint8_t i = 0; i < 3; ++i) {
+        if (i) {
+            colony.index = i;
+            g.world.add_city(colony);
+        }
+        auto& plan = p.plans.emplace_back();
+        plan.city = i;
+        plan.land = kGrowFrom;
+        plan.stage = stage::kCitizens;
+        plan.slots[kSlotHouses].count = kDistrictHouses;
+    }
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    const auto allowed = [&](std::uint8_t city) {
+        p.city = city;
+        return engine.district_growth_allowed(p);
+    };
+    p.strategy.character = character::kSettler;
+    CHECK(allowed(0));
+    CHECK(allowed(1));
+    CHECK(allowed(2));
+    p.strategy.character = character::kIndustrialist;
+    CHECK(allowed(0));
+    CHECK(engine.district_growth_allowed(p, Engine::Growth::Frontier));
+    CHECK(!allowed(1));
+    CHECK(!engine.district_growth_allowed(p, Engine::Growth::Frontier));
+    CHECK(!engine.district_growth_allowed(p, Engine::Growth::ScaledOrder));
+    p.plans.front().slots[kSlotHouses].fail_level = kNoSiteLevel;
+    CHECK(!allowed(1));
+    auto ship = sim::make_ship("Spare", 40, 45, kShipFigure, kComputer, 2);
+    ship.cargo.resize(4);
+    g.world.add_ship(ship);
+    CHECK(allowed(1));
+    CHECK(engine.district_growth_allowed(p, Engine::Growth::Frontier));
+    CHECK(!allowed(2));
+    g.world.ships().back().route.active = true;
+    CHECK(!allowed(1));
+    g.world.ships().back().route.active = false;
+    const auto wood = g.buildings.materials().wood;
+    g.world.city(0, 1)->goods[wood] = 0;
+    CHECK(!allowed(1));
+    g.world.city(0, 1)->goods[wood] = 20 * 32;
+    CHECK(allowed(1));
+    g.world.city(0, 1)->goods[food] = 0;
+    CHECK(!allowed(1));
+    g.world.city(0, 1)->goods[food] = 60 * 32;
+    g.world.city(0, 0)->food_ratio = 127;
+    CHECK(!allowed(1));
+    g.world.city(0, 0)->food_ratio = 128;
+    sim::Production workshop;
+    workshop.x = 30;
+    workshop.y = 94;
+    workshop.enabled = true;
+    g.world.set_production(workshop);
+    g.buildings.by_id(20990)->running_cost = 100;
+    CHECK(!allowed(1));
+    // A good its people lack holds the capital's houses, not the producers of that good.
+    const auto supply = [&](std::uint8_t city) {
+        p.city = city;
+        return engine.district_growth_allowed(p, Engine::Growth::Supply);
+    };
+    g.buildings.by_id(20990)->running_cost = 0;
+    CHECK(allowed(0));
+    std::vector<assets::ResidentClass> classes(1);
+    classes[0].needs = {{assets::ware::kCloth, 100}};
+    g.buildings.set_resident_classes(std::move(classes));
+    CHECK(!allowed(0));
+    CHECK(supply(0));
+    CHECK(!supply(1));
+    p.strategy.character = character::kSettler;
+    CHECK(!supply(0));
+}
+
+TEST_CASE("ai: an Industrialist's order grows its settlers' houses before their luxuries come") {
+    using namespace sim::ai;
+    LongCity g;
+    auto p = g.player();
+    p.home_valid = true;
+    p.home_island = p.island;
+    p.home_city = p.city;
+    const auto food = g.buildings.food_ware();
+    std::vector<assets::ResidentClass> classes(3);
+    classes[1].needs = {{assets::ware::kAlcohol, 100}};
+    classes[2].needs = {{assets::ware::kAlcohol, 100}};
+    g.buildings.set_resident_classes(std::move(classes));
+    auto& home = *g.world.city(0, 0);
+    home.inhabitants = {1, 2};
+    home.ensure_ware(food);
+    home.goods[food] = 60 * 32;
+    auto& plan = p.plans.emplace_back();
+    plan.city = p.city;
+    plan.land = kGrowFrom;
+    plan.stage = stage::kMain;
+    plan.slots[kSlotHouses].count = 32;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    using Growth = Engine::Growth;
+    p.strategy.character = character::kIndustrialist;
+    CHECK(engine.district_growth_allowed(p, Growth::ScaledOrder));
+    CHECK(!engine.district_growth_allowed(p));  // rolling districts still wait for every good
+    CHECK(!engine.district_growth_allowed(p, Growth::Frontier));
+    // With ore at hand the toolsmith comes first (tools_first).
+    assets::IslandHeader::Deposit vein;
+    vein.ware = assets::ware::kOre;
+    vein.kind = 1;
+    vein.amount = 200 * kTon;
+    g.world.island(0).header.deposits.push_back(vein);
+    CHECK(!engine.district_growth_allowed(p, Growth::ScaledOrder));
+    p.plans.front().slots[kSlotToolsmith].count = 1;
+    CHECK(engine.district_growth_allowed(p, Growth::ScaledOrder));
+    // Food and income hold the order as before.
+    g.world.city(0, 0)->food_ratio = 127;
+    CHECK(!engine.district_growth_allowed(p, Growth::ScaledOrder));
+    g.world.city(0, 0)->food_ratio = 128;
+    sim::Production workshop;
+    workshop.x = 30;
+    workshop.y = 94;
+    workshop.enabled = true;
+    g.world.set_production(workshop);
+    g.buildings.by_id(20990)->running_cost = 100;
+    CHECK(!engine.district_growth_allowed(p, Growth::ScaledOrder));
+    g.buildings.by_id(20990)->running_cost = 0;
+    CHECK(engine.district_growth_allowed(p, Growth::ScaledOrder));
+    // Citizens leave without their goods.
+    g.world.city(0, 0)->inhabitants = {1, 2, 1};
+    CHECK(!engine.district_growth_allowed(p, Growth::ScaledOrder));
+    for (const auto other : {character::kTrader, character::kConqueror, character::kSettler, character::kAggressor}) {
+        p.strategy.character = other;
+        CHECK(engine.district_growth_allowed(p, Growth::ScaledOrder));
+        g.world.city(0, 0)->inhabitants = {1, 2};
+        CHECK(engine.district_growth_allowed(p, Growth::ScaledOrder));
+        CHECK(engine.district_growth_allowed(p) == false);
+        g.world.city(0, 0)->inhabitants = {1, 2, 1};
+    }
+}
+
+TEST_CASE("ai: a rich, supplied Industrialist capital adds a bounded district of houses during a deficit") {
+    // docs/industrialist.md: Grez stood at the merchants' 40 houses with 40,127 gold and -846 a minute.
+    using namespace sim::ai;
+    struct Setup {
+        std::uint8_t character = character::kIndustrialist;
+        std::uint8_t at = stage::kMerchants;
+        std::uint32_t houses = 40;
+        std::uint32_t land = 8000;  // eight times the order: 320 houses
+        std::uint32_t pioneers = 0;
+        std::int32_t money = 40'127;
+        std::int32_t loss = 846;
+        std::uint32_t tax = 32;
+        std::uint8_t food_ratio = 128;
+        std::uint32_t food = 60 * kTon;
+        std::uint32_t cloth = 25 * kTon;
+        std::uint32_t wood = 20 * kTon;
+        std::uint8_t content = 128;
+        bool served = true;
+        bool vein = false;
+        bool mine_waits = false;
+        bool founding = false;
+        bool larger_city = false;
+    };
+    const auto builds = [](const Setup& set) {
+        LongCity g;
+        std::vector<assets::ResidentClass> classes(2);
+        classes[1].max_per_house = 6;
+        classes[1].tax = set.tax;
+        classes[1].needs = {{assets::ware::kCloth, 4}};
+        classes[1].public_needs = std::vector<assets::ServiceBits>{sim::house_service::kKapelle};
+        g.buildings.set_resident_classes(std::move(classes));
+        if (set.vein) {
+            assets::IslandHeader::Deposit vein;
+            vein.ware = assets::ware::kOre;
+            vein.kind = 1;
+            vein.amount = 200 * kTon;
+            g.world.island(0).header.deposits.push_back(vein);
+        }
+        auto& c = *g.world.city(0, 0);
+        c.inhabitants = {0, 160};
+        c.satisfaction = {128, set.content};
+        c.food_ratio = set.food_ratio;
+        c.supply.resize(256);
+        c.supply[assets::ware::kCloth].ratio = 128;
+        c.ensure_ware(assets::ware::kCloth);
+        c.ensure_ware(g.buildings.food_ware());
+        c.goods[g.buildings.food_ware()] = set.food;
+        c.goods[assets::ware::kCloth] = set.cloth;
+        c.goods[g.buildings.materials().wood] = set.wood;
+        sim::Production workshop;
+        workshop.x = 30;
+        workshop.y = 94;
+        workshop.enabled = true;
+        g.world.set_production(workshop);
+        g.buildings.by_id(20990)->running_cost = static_cast<std::uint16_t>(sim::tax_income(c, g.buildings) + set.loss);
+        auto p = g.player();
+        p.home_valid = true;
+        p.home_island = p.island;
+        p.home_city = p.city;
+        p.strategy.character = set.character;
+        p.settle.active = set.founding;
+        if (set.larger_city) {
+            auto other = c;
+            other.index = 1;
+            g.world.add_city(other);
+            auto& plan = p.plans.emplace_back();
+            plan.city = 1;
+            plan.land = 2 * set.land;
+            plan.stage = stage::kMerchants;
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        g.world.player(kComputer)->money = set.money;
+        // The simulation takes the services anew from the map, which has none.
+        for (std::uint32_t i = 0; i < set.houses; ++i) {
+            sim::House h;
+            h.x = static_cast<std::uint16_t>(2 * (i % 8));
+            h.y = static_cast<std::uint16_t>(20 + 2 * (i / 8));
+            h.city = 0;
+            h.resident_class = i < set.pioneers ? 0 : 1;
+            h.market = true;
+            h.inhabitants64 = 4 * 64;
+            h.services = set.served ? sim::house_service::kKapelle : assets::ServiceBits{};
+            g.world.add_house(h);
+        }
+        State state;
+        Engine engine(s, state);
+        CityPlan plan;
+        plan.stage = set.at;
+        plan.land = set.land;
+        plan.slots[kSlotHouses].count = static_cast<std::uint16_t>(set.houses);
+        plan.slots[kSlotIronMine].attempts = set.mine_waits ? 20990 : 0;  // any building's id
+        p.plans.insert(p.plans.begin(), plan);
+        if (!set.larger_city) {
+            CHECK(SupplyTest::net_income(engine, p) == -set.loss);
+        }
+        (void)SupplyTest::grow_houses(engine, p, *g.world.city(0, 0), p.plans.front(), 40);
+        CHECK(p.stack.size() <= 1);  // one house a visit
+        return !p.stack.empty() && p.search.slot == kSlotHouses;
+    };
+    CHECK(builds({}));
+    // A district past the order, not the 320 houses of the land; a small island adds none.
+    CHECK(builds({.houses = 40 + kDistrictHouses - 1}));
+    CHECK(!builds({.houses = 40 + kDistrictHouses}));
+    CHECK(!builds({.land = kGrowFrom}));
+    // The next houses once the last ones rose.
+    CHECK(builds({.pioneers = 3}));
+    CHECK(!builds({.pioneers = 4}));
+    // The gold lasts half an hour with the cushion, without what a founding keeps.
+    CHECK(builds({.money = 30'000}));
+    CHECK(!builds({.money = 29'000}));
+    CHECK(!builds({.money = 1000}));
+    CHECK(!builds({.money = 30'000, .founding = true}));
+    CHECK(!builds({.loss = 1300}));
+    // Food, cloth, content, services and houses that pay.
+    CHECK(!builds({.food_ratio = 127}));
+    CHECK(!builds({.food = 0}));
+    CHECK(!builds({.cloth = 0}));
+    // Half an hour's cloth for the people here is 14 t, with the newcomers 16 t.
+    CHECK(!builds({.cloth = 15 * kTon}));
+    CHECK(builds({.cloth = 17 * kTon}));
+    CHECK(!builds({.content = 0}));
+    CHECK(!builds({.served = false}));
+    CHECK(!builds({.tax = 0}));
+    // Materials, the mine and the toolsmith come first.
+    CHECK(!builds({.wood = 0}));
+    CHECK(!builds({.mine_waits = true}));
+    CHECK(!builds({.vein = true}));
+    // The merchants' and later orders of the growth capital only.
+    CHECK(builds({.at = stage::kAristocrats}));
+    CHECK(!builds({.at = stage::kCitizens2}));
+    CHECK(!builds({.larger_city = true}));
+    // With an income the land's own number holds as before.
+    CHECK(builds({.houses = 40 + kDistrictHouses, .loss = -100}));
+    // The other characters never waited for the income, and still do not.
+    for (const auto other : {character::kTrader, character::kConqueror, character::kSettler, character::kAggressor}) {
+        CHECK(builds({.character = other}));
+        CHECK(builds({.character = other, .houses = 40 + kDistrictHouses, .money = 1000}));
+    }
+}
+
+TEST_CASE("ai: district growth pauses for lost capital coverage and excludes other characters") {
+    LongCity g;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    auto p = g.player();
+    p.home_valid = true;
+    p.home_island = p.island;
+    p.home_city = p.city;
+    p.strategy.character = sim::ai::character::kSettler;
+    auto& home = *g.world.city(0, 0);
+    home.inhabitants = {2};
+    home.ensure_ware(g.buildings.food_ware());
+    home.goods[g.buildings.food_ware()] = 60 * 32;
+    REQUIRE(engine.district_growth_allowed(p));
+    sim::House h;
+    h.city = 0;
+    h.inhabitants64 = 2 * 64;
+    h.resident_class = 1;
+    h.market = true;
+    g.world.add_house(h);
+    CHECK(!engine.district_growth_allowed(p));
+    g.world.houses().back().services = sim::house_service::kKapelle;
+    REQUIRE(engine.district_growth_allowed(p));
+    sim::Production workshop;
+    workshop.x = 30;
+    workshop.y = 94;
+    workshop.enabled = true;
+    g.world.set_production(workshop);
+    g.buildings.by_id(20990)->running_cost = 100;
+    CHECK(!engine.district_growth_allowed(p));
+    g.buildings.by_id(20990)->running_cost = 0;
+    REQUIRE(engine.district_growth_allowed(p));
+    home.food_ratio = 127;
+    CHECK(!engine.district_growth_allowed(p));
+    home.food_ratio = 128;
+    p.strategy.character = sim::ai::character::kTrader;
+    CHECK(!engine.district_growth_allowed(p));
+    p.strategy.character = sim::ai::character::kSettler;
+    p.pirates = true;
+    CHECK(!engine.district_growth_allowed(p));
+    p.pirates = false;
+    CHECK(engine.district_growth_allowed(p));
+}
+
+namespace {
+
+void upgrade_classes(assets::BuildingTable& buildings, std::size_t count) {
+    std::vector<assets::ResidentClass> classes(count);
+    for (auto& tier : classes) {
+        tier.max_per_house = 4;
+        tier.public_needs = std::vector<assets::ServiceBits>{sim::house_service::kKapelle};
+    }
+    buildings.set_resident_classes(std::move(classes));
+}
+
+sim::House ready_house(std::uint8_t tier, std::uint16_t x = 4) {
+    sim::House h;
+    h.x = x;
+    h.y = 20;
+    h.city = 0;
+    h.resident_class = tier;
+    h.market = h.services_complete = true;
+    h.market_distance = 1;
+    h.services = sim::house_service::kKapelle;
+    h.inhabitants64 = 4 * 64;
+    return h;
+}
+
+}  // namespace
+
+TEST_CASE("ai: a chapel for pioneers without one waits for no citizens' goods with the Industrialist") {
+    using namespace sim::ai;
+    const auto builds = [](std::uint8_t character, bool served) {
+        LongCity g;
+        upgrade_classes(g.buildings, 3);
+        auto classes = g.buildings.resident_classes();
+        // As in the original a church serves settlers too, so only citizens cannot do without a chapel.
+        classes[1].public_needs = std::vector<assets::ServiceBits>{
+            static_cast<assets::ServiceBits>(sim::house_service::kKapelle | sim::house_service::kKirche)};
+        classes[2].needs.push_back({assets::ware::kAlcohol, 1000});
+        classes[2].share = 128;
+        g.buildings.set_resident_classes(std::move(classes));
+        auto& c = *g.world.city(0, 0);
+        c.inhabitants = {20, 100};
+        c.ensure_ware(g.buildings.food_ware());
+        c.goods[g.buildings.food_ware()] = 60 * 32;
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        c.capacity = 80 * 32;  // recounted from production records, which this map omits
+        auto pioneer = ready_house(0);
+        if (!served) {
+            pioneer.services = 0;
+        }
+        g.world.add_house(pioneer);
+        State state;
+        Engine engine(s, state);
+        auto p = g.player();
+        p.strategy.character = character;
+        auto& plan = p.plans.emplace_back();
+        plan.stage = stage::kMain;
+        plan.slots[kSlotHouses].count = 24;
+        plan.slots[kSlotKapelle].count = 1;
+        (void)SupplyTest::need_chapel(engine, p);
+        return !p.stack.empty() && p.search.slot == kSlotKapelle;
+    };
+    CHECK(builds(character::kIndustrialist, false));
+    CHECK(!builds(character::kIndustrialist, true));  // served: it would only lift citizens
+    CHECK(!builds(character::kSettler, false));
+}
+
+TEST_CASE("ai: upgrade budget uses each destination's costs and protects one rise per ware") {
+    using namespace sim::ai;
+    LongCity g;
+    // Include a package's sixth class, and a seventh without a house type.
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 20621\n  Kind: 14\n  Gfx: 30\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 1\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Holz: 5\n  EndObj\n"
+        "  @Nummer: 14\n  Id: 20641\n  Kind: 14\n  Gfx: 40\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 2\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Werkzeug: 1\n  EndObj\n"
+        "  @Nummer: 15\n  Id: 20661\n  Kind: 14\n  Gfx: 50\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 3\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Holz: 3\n    Werkzeug: 4\n    Ziegel: 2\n  EndObj\n"
+        "  @Nummer: 16\n  Id: 20681\n  Kind: 14\n  Gfx: 60\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 4\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Ziegel: 6\n  EndObj\n"
+        "  @Nummer: 17\n  Id: 20990\n  Kind: 14\n  Gfx: 70\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 5\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Kanon: 1\n  EndObj\n");
+    upgrade_classes(g.buildings, 7);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    auto& c = *g.world.city(0, 0);
+    c.capacity = 100 * kTon;
+    c.satisfaction.assign(7, 128);
+    for (std::uint8_t k = 0; k < 7; ++k) {
+        g.world.add_house(ready_house(k, 2 * k));
+    }
+    g.world.add_house(ready_house(2, 16));
+    g.world.add_house(ready_house(2, 18));
+    const auto budget = engine.upgrade_materials(c, 2);
+    CHECK(budget.forecast.wood == (5 + 2 * 3) * kTon);
+    CHECK(budget.forecast.tools == (1 + 2 * 4) * kTon);
+    CHECK(budget.forecast.bricks == (6 + 2 * 2) * kTon);
+    CHECK(budget.forecast.cannons == kTon);
+    CHECK(engine.upgrade_materials(c, 0).forecast.tools == (1 + 4) * kTon);
+    CHECK(budget.keep.wood == 5 * kTon);
+    CHECK(budget.keep.tools == 4 * kTon);
+    CHECK(budget.keep.bricks == 6 * kTon);
+    CHECK(budget.keep.cannons == kTon);
+    const auto& m = g.buildings.materials();
+    const auto check = [&](std::uint8_t w, auto field, std::uint32_t tons) {
+        assets::BuildingType::BuildCost spend{};
+        spend.*field = kTon;
+        c.ensure_ware(w);
+        c.goods[w] = (tons + 1) * kTon - 1;
+        CHECK(!engine.keeps_upgrades(c, spend));
+        ++c.goods[w];
+        CHECK(engine.keeps_upgrades(c, spend));
+        c.goods[w] = 0;
+    };
+    using Cost = assets::BuildingType::BuildCost;
+    check(m.wood, &Cost::wood, 5);
+    check(m.tools, &Cost::tools, 4);
+    check(m.bricks, &Cost::bricks, 6);
+    check(m.cannons, &Cost::cannons, 1);
+    c.capacity = 7 * kTon;
+    CHECK(engine.upgrade_materials(c, 2).forecast.wood == c.capacity);
+}
+
+TEST_CASE("ai: upgrade budget releases stock as soon as the house cannot rise") {
+    LongCity g;
+    upgrade_classes(g.buildings, 2);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    auto& c = *g.world.city(0, 0);
+    c.capacity = 100 * 32;
+    c.satisfaction = {128, 128};
+    g.world.add_house(ready_house(0));
+    auto& h = g.world.houses().back();
+    const auto held = [&] { return engine.upgrade_materials(c).keep.wood; };
+    REQUIRE(held() == 3 * 32);
+    h.services = 0;
+    CHECK(held() == 0);
+    h.services = sim::house_service::kKapelle;
+    --h.inhabitants64;
+    CHECK(held() == 0);
+    ++h.inhabitants64;
+    c.satisfaction[1] = 127;
+    CHECK(held() == 0);
+    c.satisfaction[1] = 128;
+    c.food_ratio = 127;
+    CHECK(held() == 0);
+    c.food_ratio = 128;
+    c.material_lock = true;
+    CHECK(held() == 0);
+    c.material_lock = false;
+    h.services_complete = false;
+    CHECK(held() == 0);
+    h.services_complete = true;
+    CHECK(held() == 3 * 32);
+    c.capacity = 2 * 32;
+    CHECK(held() == 0);
+    c.capacity = 100 * 32;
+    h.resident_class = 1;
+    CHECK(held() == 0);
+}
+
+TEST_CASE("ai: a district keeps one upgrade in stock and reopens chapel placement for a new pioneer") {
+    for (const auto character : {sim::ai::character::kTrader, sim::ai::character::kAggressor}) {
+        for (const auto& [wood, tools] : {std::pair{4U, 1U}, std::pair{5U, 0U}, std::pair{5U, 1U}}) {
+            LongCity g;
+            upgrade_classes(g.buildings, 2);
+            auto& city = *g.world.city(0, 0);
+            city.inhabitants = {20, 6};
+            const auto& m = g.buildings.materials();
+            city.goods[m.wood] = wood * 32;
+            city.goods[m.tools] = tools * 32;
+            sim::Simulation s(g.world, g.buildings, g.figures);
+            city.capacity = 80 * 32;
+            g.world.add_house(ready_house(0));
+            sim::ai::State state;
+            state.initialised = true;
+            auto& p = state.players.emplace_back(g.player());
+            p.strategy.character = character;
+            p.cities = p.surveyed = 1;
+            auto& plan = p.plans.emplace_back();
+            plan.stage = sim::ai::stage::kCitizens;
+            plan.slots[sim::ai::kSlotHouses].count = 48;
+            auto& chapel = plan.slots[sim::ai::kSlotKapelle];
+            chapel.fail_level = 2;
+            chapel.attempts = 2;
+            p.stack = {sim::ai::kHouses};
+            p.search.slot = sim::ai::kSlotHouses;
+            p.search.building = 20605;
+            p.search.best = 1;
+            p.search.best_x0 = 26;
+            p.search.best_y0 = 88;
+            sim::ai::Engine engine(s, state);
+            engine.tick(50);
+            const bool built = wood == 5;
+            CHECK((g.world.house(0, 26, 88) != nullptr) == built);
+            CHECK(chapel.fail_level == (built ? 0 : 2));
+            CHECK(chapel.attempts == (built ? 0 : 2));
+            CHECK(city.stock(m.wood) == (built ? 3 : wood) * 32);
+            CHECK(city.stock(m.tools) == tools * 32);
+        }
+    }
+}
+
+TEST_CASE("ai: a busy district saves for a second toolsmith and spends the last upgrade reserve") {
+    enum class Case { Save, Early, Stocked, Covered, Exports, Idle, Iron, NoSite, Poor, Timeout, Classic, Flat };
+    const auto check_smith = [](auto character, Case scenario) {
+        LongCity g;
+        upgrade_classes(g.buildings, 2);
+        auto& city = *g.world.city(0, 0);
+        const auto& m = g.buildings.materials();
+        auto& smith = *g.buildings.by_id(20990);
+        smith.ware = m.tools;
+        smith.raw_ware = assets::ware::kIron;
+        smith.interval = 60;
+        smith.raw_amount = smith.produce_amount = 32;
+        smith.build_cost.tools = 3 * 32;
+        smith.build_cost.money = 500;
+        // One busy smith makes 15 t a quarter. Vary only the ready ascent's tool bill.
+        const auto bill = scenario == Case::Stocked ? 1U : scenario == Case::Covered ? 16U : 30U;
+        g.buildings.by_id(20621)->build_cost.tools = bill * 32;
+        city.inhabitants = {20, 6};
+        city.ensure_ware(smith.raw_ware);
+        city.goods[smith.raw_ware] = 45 * 32;
+        city.goods[m.tools] = (scenario == Case::Save || scenario == Case::Timeout ? 2 : 3) * 32;
+        city.ensure_ware(g.buildings.food_ware());
+        city.goods[g.buildings.food_ware()] = 60 * 32;
+        sim::Rules rules;
+        const bool save = scenario == Case::Save;
+        const bool build = save || scenario == Case::Early;
+        // stock_change needs a closed minute before the quarter.
+        const auto minutes = scenario == Case::Timeout ? 25U : 16U;
+        // A smith only while the stock falls; a flat low stock is a city spending on upgrades.
+        const bool falls = scenario != Case::Flat;
+        const auto output = scenario == Case::Idle ? 8U : 32U;
+        const auto iron_draw = scenario == Case::Iron ? 3U * 32 : 32U;
+        const bool use = scenario != Case::Exports;
+        rules.bugs.classic_ai = scenario == Case::Classic;
+        city.material_lock = scenario == Case::NoSite || scenario == Case::Poor || scenario == Case::Timeout;
+        if (scenario == Case::Early || scenario == Case::Flat || scenario == Case::Stocked ||
+            scenario == Case::Covered) {
+            city.goods[m.tools] = 8 * 32;
+        }
+        if (falls) {
+            city.goods[m.tools] += minutes;
+        }
+        if (scenario == Case::Poor) {
+            g.world.player(kComputer)->money = 100;
+        }
+        for (unsigned i = 0; i < minutes; ++i) {
+            city.goods[m.tools] -= falls ? 1 : 0;
+            city.ledger.add(m.tools, sim::GoodsFlow::Produced, output);
+            city.ledger.add(m.tools, use ? sim::GoodsFlow::Construction : sim::GoodsFlow::Sold, 32);
+            city.ledger.add(smith.raw_ware, sim::GoodsFlow::Workshops, iron_draw);
+            city.ledger.close_minute(city.goods);
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        // Simulation recounts storage from production records, which this map fixture omits.
+        city.capacity = 80 * 32;
+        g.world.add_house(ready_house(0));
+        sim::ai::State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.strategy.character = character;
+        p.cities = p.surveyed = 1;
+        p.stack = {sim::ai::kDevelop};
+        auto& plan = p.plans.emplace_back();
+        plan.stage = sim::ai::stage::kCitizens;
+        plan.land = 3000;
+        plan.slots[sim::ai::kSlotHouses].count = 48;
+        plan.slots[sim::ai::kSlotToolsmith].count = 1;
+        plan.slots[sim::ai::kSlotToolsmith].fail_level = scenario == Case::NoSite ? 2 : 0;
+        sim::ai::Engine engine(s, state);
+        g.world.set_time_ms(6000);
+        engine.tick(50);
+        CHECK(!city.material_lock);
+        if (save) {
+            engine.tick(50);
+            CHECK(p.reserved.empty());
+            city.goods[m.tools] += 32;
+            p.stack = {sim::ai::kDevelop};
+        }
+        engine.tick(50);
+        CHECK((p.search.slot == sim::ai::kSlotToolsmith) == build);
+        if (build) {
+            CHECK(p.reserved.tools == 3 * 32);
+            CHECK(city.stock(m.tools) == (save ? 0U : 5U * 32));
+        }
+    };
+    for (const auto character :
+         {sim::ai::character::kTrader, sim::ai::character::kAggressor, sim::ai::character::kIndustrialist}) {
+        for (const auto scenario : {Case::Save, Case::Early, Case::Stocked, Case::Covered, Case::Exports, Case::Idle,
+                                    Case::Iron, Case::NoSite, Case::Poor, Case::Timeout, Case::Classic, Case::Flat}) {
+            check_smith(character, scenario);
+        }
+    }
+}
+
+TEST_CASE("ai: a mature city opens a district at the market with road frontage") {
+    LongCity g;
+    g.prepare_district();
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    auto p = g.player();
+    p.town_seed = 1;
+    const auto& zone = engine.land_use(p).zone;
+    REQUIRE(zone.district);
+    CHECK(zone.cy == 88);
+    CHECK(zone.cx == 32);
+    // Two road runs, six sites per side, with the market blocking the last two on one side.
+    CHECK(zone.house_sites == 22);
+
+    auto bytes = sim::write_game(g.world, g.buildings, &s);
+    REQUIRE(bytes.ok());
+    auto loaded = sim::read_game(*bytes, g.buildings);
+    REQUIRE(loaded.ok());
+    sim::Simulation resumed(*loaded, g.buildings, g.figures);
+    sim::ai::State fresh;
+    sim::ai::Engine after(resumed, fresh);
+    const auto& restored = after.land_use(p).zone;
+    REQUIRE(restored.district);
+    CHECK(restored.cx == zone.cx);
+    CHECK(restored.cy == zone.cy);
+    CHECK(restored.radius == zone.radius);
+    CHECK(restored.house_sites == zone.house_sites);
+    CHECK(restored.without_chapel == zone.without_chapel);
+    CHECK(restored.without_fire == zone.without_fire);
+}
+
+TEST_CASE("ai: below the district threshold the original town zone stays in use") {
+    LongCity g;
+    g.prepare_district(sim::ai::kDistrictHouses - 1);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    auto p = g.player();
+    p.town_seed = 1;
+    const auto& zone = engine.land_use(p).zone;
+    REQUIRE(zone.valid);
+    CHECK(!zone.district);
+    CHECK(zone.house_sites == 0);
+}
+
+TEST_CASE("ai: a district favours homes and services over industry at competing markets") {
+    for (bool west : {false, true}) {
+        LongCity g;
+        g.prepare_district();
+        g.place(20809, 16, 88);
+        sim::Production market;
+        market.x = 16;
+        market.y = 88;
+        g.world.set_production(market);
+        const auto town = west ? 16 : 32;
+        const auto industry = west ? 32 : 16;
+        g.place(20605, town, 91);
+        g.place(20803, town, 96);
+        g.place(20990, industry, 91);
+        g.place(20990, industry, 96);
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        auto p = g.player();
+        p.town_seed = 1;
+        const auto& zone = engine.land_use(p).zone;
+        REQUIRE(zone.district);
+        CHECK(zone.cx == town);
+    }
+}
+
+TEST_CASE("ai: a distant market with road frontage cannot move the town zone") {
+    LongCity g;
+    g.prepare_district();
+    g.place(20809, 28, 12);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    auto p = g.player();
+    p.town_seed = 1;
+    const auto& zone = engine.land_use(p).zone;
+    REQUIRE(zone.valid);
+    CHECK(!zone.district);
+    CHECK(zone.cy < 20);
+}
+
+TEST_CASE("ai: a district swaps only a pioneer for an affordable chapel") {
+    for (bool affordable : {false, true}) {
+        LongCity g;
+        g.buildings.by_id(20803)->size_y = 2;  // of a house's size
+        auto& city = *g.world.city(0, 0);
+        city.inhabitants = {8, 1};
+        g.buildings.by_id(20803)->build_cost.wood = 32;
+        if (!affordable) {
+            city.goods[g.buildings.materials().wood] = 0;
+        }
+        // No empty plot. The settler would cover four pioneers, any pioneer only three.
+        for (int x = 6; x <= 34; ++x) {
+            for (int y = 48; y <= 72; ++y) {
+                if (x < 16 || x >= 26 || y < 60 || y >= 62) {
+                    g.place(20411, x, y);
+                }
+            }
+        }
+        for (std::uint16_t x = 16; x < 26; x += 2) {
+            sim::House home;
+            home.x = x;
+            home.y = 60;
+            home.city = 0;
+            home.resident_class = x == 20 ? 1 : 0;
+            home.inhabitants64 = x == 20 ? 64 : 128;
+            g.place(x == 20 ? 20621 : 20605, x, 60);
+            g.world.add_house(home);
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        sim::ai::State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.cities = p.surveyed = 1;
+        auto& plan = p.plans.emplace_back();
+        plan.stage = sim::ai::stage::kCitizens;
+        plan.slots[sim::ai::kSlotHouses].count = sim::ai::kDistrictHouses;
+        p.stack = {sim::ai::kKapelle};
+        p.search.slot = sim::ai::kSlotKapelle;
+        p.search.building = 20803;
+        sim::ai::Engine engine(s, state);
+        engine.tick(50);
+        CHECK(g.world.house(0, 20, 60) != nullptr);
+        CHECK(g.world.houses().size() == (affordable ? 4 : 5));
+        CHECK(plan.slots[sim::ai::kSlotKapelle].count == (affordable ? 1 : 0));
+    }
+}
+
+TEST_CASE("ai: a district house needs room for a chapel and reopens its search") {
+    for (bool room : {false, true}) {
+        LongCity g;
+        g.prepare_district();
+        g.buildings.by_id(20809)->ware = 1;
+        g.buildings.by_id(20803)->radius = room ? 8 : 0;
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        sim::ai::State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.town_seed = 1;
+        p.cities = p.surveyed = 1;
+        auto& plan = p.plans.emplace_back();
+        plan.stage = sim::ai::stage::kCitizens;
+        plan.slots[sim::ai::kSlotHouses].count = sim::ai::kDistrictHouses;
+        auto& chapel = plan.slots[sim::ai::kSlotKapelle];
+        chapel.attempts = chapel.fail_level = 2;
+        p.stack = {sim::ai::kHouses};
+        p.segments = {{28, 87, 29, 87, 1, 0, 0, 1, false}};
+        p.search.slot = sim::ai::kSlotHouses;
+        p.search.building = 20605;
+        p.search.x = p.search.ref_x = 29;
+        p.search.y = p.search.ref_y = 87;
+        sim::ai::Engine engine(s, state);
+        engine.tick(50);
+        CHECK(g.world.houses().size() == sim::ai::kDistrictHouses + unsigned(room));
+        CHECK(chapel.fail_level == (room ? 0 : 2));
+        CHECK(chapel.attempts == (room ? 0 : 2));
+    }
+}
+
+TEST_CASE("ai: a workshop prefers clear ground but can use the last plot in a work circle") {
+    for (bool alternative : {false, true}) {
+        LongCity g;
+        g.prepare_district();
+        g.buildings.by_id(20809)->ware = 1;
+        g.place(20701, 24, 85);
+        sim::Production worker;
+        worker.x = 24;
+        worker.y = 85;
+        g.world.set_production(worker);
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        sim::ai::State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.town_seed = 1;
+        p.cities = p.surveyed = 1;
+        p.plans.emplace_back();
+        p.stack = {sim::ai::kToolsmith};
+        p.segments = {{26, 87, 27, 87, 1, 0, 0, 1, false}};
+        if (alternative) {
+            p.segments.push_back({31, 87, 32, 87, 1, 0, 0, 1, false});
+        }
+        p.search.slot = sim::ai::kSlotToolsmith;
+        p.search.building = 20990;
+        p.search.x = p.search.ref_x = 27;
+        p.search.y = p.search.ref_y = 87;
+        sim::ai::Engine engine(s, state);
+        REQUIRE(engine.land_use(p).zone.fields.size() == 1);
+        engine.tick(50);
+        REQUIRE(p.search.best > 0);
+        CHECK(p.search.best_x0 == 26);
+        if (alternative) {
+            const auto overlap = p.search.best;
+            engine.tick(50);
+            CHECK(p.search.best > overlap);
+            CHECK(p.search.best_x0 == 31);
+        }
+    }
+}
+
+TEST_CASE("ai: a small Industrialist town keeps houses and services off its farms' ground") {
+    using namespace sim::ai;
+    const auto best_site = [](std::uint8_t who, bool chapel, bool alternative, bool last = true) {
+        LongCity g;
+        g.prepare_district(24);
+        g.buildings.by_id(20803)->size_y = 2;
+        g.buildings.by_id(20809)->ware = 1;
+        g.place(20701, 28, 85);
+        sim::Production worker;
+        worker.x = 28;
+        worker.y = 85;
+        g.world.set_production(worker);
+        for (const std::uint16_t y : {std::uint16_t{78}, std::uint16_t{80}}) {
+            sim::House h;
+            h.x = 24;
+            h.y = y;
+            h.city = 0;
+            g.place(20605, h.x, h.y);
+            g.world.add_house(h);
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.strategy.character = who;
+        p.town_seed = 1;
+        p.cities = p.surveyed = 1;
+        auto& slot = p.plans.emplace_back().slots[chapel ? kSlotKapelle : kSlotHouses];
+        slot.fail_level = slot.attempts = last ? 1 : 0;
+        p.plans.back().plots = {{2, 20, false, false}};  // its town plan lies elsewhere
+        p.stack = {chapel ? kKapelle : kHouses};
+        p.segments = {{31, 87, 32, 87, 1, 0, 0, 1, false}};
+        if (alternative) {
+            p.segments.push_back({21, 87, 22, 87, 1, 0, 0, 1, false});
+        }
+        p.search.slot = chapel ? kSlotKapelle : kSlotHouses;
+        p.search.building = chapel ? 20803 : 20605;
+        p.search.remaining = 1;
+        p.search.service = chapel ? sim::service_of(*g.buildings.by_id(20803)) : assets::ServiceBits{0};
+        p.search.x = p.search.ref_x = 32;
+        p.search.y = p.search.ref_y = 87;
+        Engine engine(s, state);
+        CHECK(engine.land_use(p).zone.fields.size() == (who == character::kIndustrialist ? 1 : 0));
+        for (int step = 0; step < 6 && p.stack.size() == 1 && p.search.segment < static_cast<int>(p.segments.size());
+             ++step) {
+            engine.tick(50);
+        }
+        return p.search.best > 0 ? p.search.best_x0 : -1;
+    };
+    // Beside the market on the farm's ground, or further off on ground no farm works.
+    CHECK(best_site(character::kTrader, false, true) > 25);
+    CHECK(best_site(character::kIndustrialist, false, true) == 21);
+    CHECK(best_site(character::kIndustrialist, true, true) == 21);
+    // Roads past farms alone: a house waits for new ones first, then the last plot is still used.
+    CHECK(best_site(character::kIndustrialist, false, false, false) == -1);
+    CHECK(best_site(character::kIndustrialist, false, false) > 25);
+    CHECK(best_site(character::kIndustrialist, true, false) > 25);
+}
+
+TEST_CASE("ai: a district budgets shared buildings once and drops them as coverage arrives") {
+    LongCity g;
+    g.buildings.by_id(20809)->build_cost.bricks = 4 * 32;
+    g.buildings.by_id(20803)->build_cost.bricks = 3 * 32;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    const auto bricks = g.buildings.materials().bricks;
+    sim::ai::TownZone zone;
+    zone.house_sites = zone.without_chapel = 12;
+    CHECK(engine.district_materials(zone, bricks, 0) == 7 * 32);
+    zone.district = true;
+    CHECK(engine.district_materials(zone, bricks, 0) == 3 * 32);
+    zone.without_chapel = 0;
+    CHECK(engine.district_materials(zone, bricks, 0) == 0);
+}
+
+TEST_CASE("ai: a district woodcutter needs trees outside existing working land") {
+    for (const auto character : {sim::ai::character::kTrader, sim::ai::character::kAggressor}) {
+        LongCity g;
+        g.buildings.by_id(20809)->ware = 1;
+        g.buildings.by_id(20809)->radius = 16;
+        g.place(20809, 32, 12);
+        g.place(20701, 22, 82);
+        for (const auto& [x, y] : {std::pair{32, 12}, std::pair{32, 88}, std::pair{22, 82}}) {
+            sim::Production prod;
+            prod.x = static_cast<std::uint16_t>(x);
+            prod.y = static_cast<std::uint16_t>(y);
+            g.world.set_production(prod);
+        }
+        for (const int road : {87, 11}) {
+            for (int x = 22; x <= 33; ++x) {
+                g.place(20411, x, road);
+            }
+            for (int x = 24; x <= 27; ++x) {
+                for (int y = road - 5; y < road - 1; ++y) {
+                    g.place(kTree, x, y);
+                }
+            }
+        }
+        for (std::uint16_t i = 0; i < 48; ++i) {
+            sim::House h;
+            h.x = 2 * (i % 8);
+            h.y = static_cast<std::uint16_t>(30 + 2 * (i / 8));
+            h.city = 0;
+            g.world.add_house(h);
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        sim::ai::State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.strategy.character = character;
+        p.town_seed = 1;
+        p.cities = p.surveyed = 1;
+        auto& plan = p.plans.emplace_back();
+        plan.slots[sim::ai::kSlotHouses].count = 48;
+        plan.slots[sim::ai::kSlotWoodcutter].count = 1;
+        p.stack = {sim::ai::kWoodcutter};
+        p.segments = {{22, 87, 25, 87, 1, 0, 0, 3, false}, {22, 11, 25, 11, 1, 0, 0, 3, false}};
+        p.search.slot = sim::ai::kSlotWoodcutter;
+        p.search.building = 20701;
+        p.search.x = p.search.ref_x = 25;
+        p.search.y = p.search.ref_y = 87;
+        p.search.remaining = 3;
+        sim::ai::Engine engine(s, state);
+        REQUIRE(engine.land_use(p).zone.fields.size() == 1);
+        engine.tick(50);
+        CHECK(p.search.best == 0);
+        engine.tick(50);
+        REQUIRE(p.search.best > 0);
+        CHECK(p.search.best_y0 < 20);
+    }
+}
+
+TEST_CASE("ai: both rival characters prefer an existing chapel over an unserved district centre") {
+    for (const auto character : {sim::ai::character::kTrader, sim::ai::character::kAggressor}) {
+        LongCity g;
+        g.buildings.by_id(20809)->ware = 1;
+        g.buildings.by_id(20809)->radius = 16;
+        g.place(20803, 23, 81);
+        for (const auto& [x, y] : {std::pair{32, 88}, std::pair{23, 81}}) {
+            sim::Production prod;
+            prod.x = static_cast<std::uint16_t>(x);
+            prod.y = static_cast<std::uint16_t>(y);
+            g.world.set_production(prod);
+        }
+        for (int x = 16; x <= 34; ++x) {
+            g.place(20411, x, 87);
+        }
+        for (int x = 25; x <= 28; ++x) {
+            g.place(20411, x, 83);
+        }
+        for (std::uint16_t i = 0; i < 48; ++i) {
+            sim::House h;
+            h.x = 2 * (i % 8);
+            h.y = static_cast<std::uint16_t>(30 + 2 * (i / 8));
+            h.city = 0;
+            g.world.add_house(h);
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        sim::ai::State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.strategy.character = character;
+        p.town_seed = 1;
+        p.cities = p.surveyed = 1;
+        auto& plan = p.plans.emplace_back();
+        plan.stage = sim::ai::stage::kCitizens;
+        plan.slots[sim::ai::kSlotHouses].count = 48;
+        p.stack = {sim::ai::kHouses};
+        p.segments = {{28, 87, 31, 87, 1, 0, 0, 3, false}, {25, 83, 28, 83, 1, 0, 0, 3, false}};
+        p.search.slot = sim::ai::kSlotHouses;
+        p.search.building = 20605;
+        p.search.x = p.search.ref_x = 31;
+        p.search.y = p.search.ref_y = 87;
+        p.search.remaining = 3;
+        sim::ai::Engine engine(s, state);
+        REQUIRE(engine.land_use(p).zone.cy == 88);
+        for (int i = 0; i < 10 && !p.stack.empty(); ++i) {
+            engine.tick(50);
+        }
+        REQUIRE(g.world.houses().size() == 49);
+        sim::update_services(g.world, g.buildings);
+        const auto& home = g.world.houses().back();
+        CHECK(home.y < 85);
+        CHECK(sim::has_services(home, g.buildings, 1));
+    }
+}
+
+namespace {
+
+/// A building of the city with its production record, which the work and service circles read.
+void place_working(LongCity& g, std::uint32_t id, std::uint16_t x, std::uint16_t y) {
+    g.place(id, x, y);
+    sim::Production pr;
+    pr.x = x;
+    pr.y = y;
+    g.world.set_production(pr);
+}
+
+/// A plan of the city past its first full district, whose capital grows by the Industrialist's plan.
+void mature(LongCity& g, sim::ai::AiPlayer& p) {
+    g.world.city(0, 0)->inhabitants = {100};
+    auto& plan = p.plans.emplace_back();
+    plan.stage = sim::ai::stage::kCitizens;
+    plan.slots[sim::ai::kSlotHouses].count = sim::ai::kDistrictHouses;
+}
+
+}  // namespace
+
+namespace {
+
+/// The capital of a computer about its first market at (17, 60), on open land but for `land`'s doing.
+struct PlannedTown {
+    LongCity g;
+    sim::ai::State state;
+    std::unique_ptr<sim::Simulation> s;
+    std::unique_ptr<sim::ai::Engine> engine;
+
+    explicit PlannedTown(std::uint8_t character = sim::ai::character::kIndustrialist,
+                         const std::function<void(LongCity&)>& land = {},
+                         const sim::Rules& rules = sim::Rules::open1602()) {
+        g.world.player(kComputer)->money = 100000;
+        if (land) {
+            land(g);
+        }
+        place_working(g, 20809, 17, 60);
+        g.world.city(0, 0)->inhabitants = {10};
+        s = std::make_unique<sim::Simulation>(g.world, g.buildings, g.figures, rules);
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.strategy.character = character;
+        p.cities = p.surveyed = 1;
+        p.town_seed = 1;
+        p.plans.emplace_back();
+        engine = std::make_unique<sim::ai::Engine>(*s, state);
+    }
+    sim::ai::AiPlayer& p() { return state.players.front(); }
+    std::vector<sim::ai::ServiceArea> plots() { return sim::ai::SupplyTest::plots(*engine, p()); }
+    std::vector<sim::ai::ServiceArea> areas() { return sim::ai::SupplyTest::areas(*engine, p()); }
+    /// The places kept for a service, 0 for the cathedral's room and the roads around the plots.
+    std::vector<sim::ai::ServiceArea> places(assets::ServiceBits service) {
+        auto out = areas();
+        std::erase_if(out, [&](const sim::ai::ServiceArea& a) { return a.services != service; });
+        return out;
+    }
+    void mature() {
+        g.world.city(0, 0)->inhabitants = {100};
+        p().plans[0].stage = sim::ai::stage::kCitizens;
+        p().plans[0].slots[sim::ai::kSlotHouses].count = sim::ai::kDistrictHouses;
+    }
+    void house(std::int32_t x, std::int32_t y) {
+        sim::House h;
+        h.x = static_cast<std::uint16_t>(x);
+        h.y = static_cast<std::uint16_t>(y);
+        h.city = 0;
+        g.place(20605, x, y);
+        g.world.add_house(h);
+        sim::update_services(g.world, g.buildings);
+    }
+    void run(std::uint8_t task) {
+        p().stack = {task};
+        for (int i = 0; i < 200 && !p().stack.empty() && p().stack.back() == task; ++i) {
+            for (const std::uint8_t ware : {g.buildings.materials().tools, g.buildings.materials().wood}) {
+                g.world.city(0, 0)->goods[ware] = 20 * 32;
+            }
+            engine->tick(50);
+        }
+    }
+    /// The computer's task for the public building of a slot; the ground it was built on, if any.
+    std::optional<sim::ai::ServiceArea> build(std::uint8_t slot) {
+        const auto id = sim::ai::SupplyTest::building(*engine, slot);
+        const std::size_t before = standing(id).size();
+        p().segments.clear();
+        p().search = {};
+        p().search.slot = slot;
+        p().search.building = id;
+        run(sim::ai::SupplyTest::task(*engine, slot));
+        sim::update_services(g.world, g.buildings);
+        if (standing(id).size() == before) {
+            return std::nullopt;
+        }
+        const auto& f = p().search;
+        return sim::ai::ServiceArea{f.best_x0, f.best_y0, f.best_x1, f.best_y1, 0};
+    }
+    std::uint32_t id_at(std::int32_t x, std::int32_t y) {
+        const auto* b = g.buildings.by_sprite(
+            g.world.island(0).map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)).sprite);
+        return b != nullptr ? b->id : 0;
+    }
+    bool road(std::int32_t x, std::int32_t y) { return id_at(x, y) / 100 == 204; }
+    std::vector<sim::TilePos> standing(std::uint32_t id) {
+        std::vector<sim::TilePos> out;
+        for (const sim::Production& pr : g.world.productions()) {
+            if (pr.used && id_at(pr.x, pr.y) == id) {
+                out.push_back({pr.x, pr.y});
+            }
+        }
+        return out;
+    }
+};
+
+/// Water about the town but for the island's columns `west` to `east` and rows `north` to `south`.
+std::function<void(LongCity&)> strip(std::int32_t west, std::int32_t east, std::int32_t north = 30,
+                                     std::int32_t south = 95) {
+    return [=](LongCity& g) {
+        for (std::int32_t y = 30; y < 95; ++y) {
+            for (std::int32_t x = 0; x < 36; ++x) {
+                if (x < west || x > east || y < north || y > south) {
+                    (void)g.world.island(0).map.place(*g.buildings.by_id(kSea), x, y, 0, 0);
+                }
+            }
+        }
+    };
+}
+
+int width(const sim::ai::ServiceArea& a) {
+    return a.x1 - a.x0 + 1;
+}
+int height(const sim::ai::ServiceArea& a) {
+    return a.y1 - a.y0 + 1;
+}
+bool within(const sim::ai::ServiceArea& a, const sim::ai::ServiceArea& plot) {
+    return a.x0 >= plot.x0 && a.x1 <= plot.x1 && a.y0 >= plot.y0 && a.y1 <= plot.y1;
+}
+bool same_ground(const std::vector<sim::ai::ServiceArea>& a, const std::vector<sim::ai::ServiceArea>& b) {
+    return std::ranges::equal(a, b, [](const auto& m, const auto& n) {
+        return m.x0 == n.x0 && m.y0 == n.y0 && m.x1 == n.x1 && m.y1 == n.y1;
+    });
+}
+
+}  // namespace
+
+TEST_CASE("ai: the Industrialist plans its first district at its first market, before any house or chapel") {
+    using namespace sim::ai;
+    namespace hs = sim::house_service;
+    struct Land {
+        std::int32_t west, east, north, south;
+        bool turned;
+        std::size_t blocks;
+    };
+    // Strips that take the layout only with its centre one way round, and one too narrow for all of it.
+    for (const auto& [west, east, north, south, turned, blocks] :
+         {Land{0, 35, 45, 64, false, 4}, Land{8, 27, 30, 95, true, 4}, Land{8, 21, 30, 95, true, 2}}) {
+        PlannedTown t(character::kIndustrialist, strip(west, east, north, south));
+        const auto plots = t.plots();
+        REQUIRE(plots.size() == 1 + blocks);
+        CHECK(width(plots[0]) == (turned ? 6 : 8));
+        CHECK(height(plots[0]) == (turned ? 8 : 6));
+        for (std::size_t i = 1; i < plots.size(); ++i) {
+            CHECK(std::min(width(plots[i]), height(plots[i])) == 5);
+            CHECK(std::max(width(plots[i]), height(plots[i])) == 6);
+            // Across a crossing: one road between them and the centre both ways.
+            CHECK((plots[i].x0 == plots[0].x1 + 2 || plots[i].x1 == plots[0].x0 - 2));
+            CHECK((plots[i].y0 == plots[0].y1 + 2 || plots[i].y1 == plots[0].y0 - 2));
+            for (std::size_t j = 0; j < i; ++j) {
+                CHECK(!plots[i].overlaps(plots[j].x0, plots[j].y0, plots[j].x1, plots[j].y1));
+            }
+        }
+        for (const ServiceArea& a : plots) {
+            CHECK(!a.overlaps(16, 59, 19, 62));  // the market and the roads beside it
+        }
+        for (const auto bit :
+             {hs::kKapelle, hs::kWirtshaus, hs::kHochschule, hs::kSchule, hs::kKlinik, hs::kBrunnen, hs::kGalgen}) {
+            CHECK(t.places(bit).size() == blocks);
+        }
+        for (const auto bit : {hs::kKirche, hs::kBadehaus, hs::kTheater}) {
+            CHECK(t.places(bit).size() == 1);
+        }
+    }
+    for (const auto other : {character::kSettler, character::kTrader, character::kAggressor, character::kConqueror}) {
+        PlannedTown t(other);
+        CHECK(t.areas().empty());
+        CHECK(t.p().plans[0].plots.empty());
+    }
+}
+
+TEST_CASE("ai: one block of the Industrialist holds all seven small buildings in any order, each beside its road") {
+    using namespace sim::ai;
+    namespace hs = sim::house_service;
+    std::array<std::uint8_t, 7> order{kSlotGalgen, kSlotKapelle, kSlotBrunnen,   kSlotWirt,
+                                      kSlotSchule, kSlotKlinik,  kSlotHochschule};
+    for (const bool turned : {false, true}) {
+        // Each building goes first once and last twice.
+        for (std::size_t turn = 0; turn < 2 * order.size(); ++turn) {
+            if (turn == order.size()) {
+                std::ranges::reverse(order);
+            }
+            std::ranges::rotate(order, order.begin() + 1);
+            PlannedTown t;
+            for (int i = 0; i < 20; ++i) {
+                t.house(2 + 2 * (i % 10), i < 10 ? 72 : 75);
+            }
+            // The town asks for nothing its houses cannot reach yet: all in reach of the block.
+            SupplyTest::only_block(*t.engine, t.p(), 8, 65, turned);
+            const ServiceArea block = t.plots().front();
+            for (const std::uint8_t slot : order) {
+                auto site = t.build(slot);
+                if (!site && slot == kSlotSchule && !t.standing(20819).empty()) {
+                    // The college teaches the children too. The school's place is there all the same.
+                    site = t.places(hs::kSchule).front();
+                    CHECK((width(*site) == 2 && height(*site) == 2));
+                }
+                REQUIRE(site.has_value());
+                CHECK(within(*site, block));
+                CHECK((site->x0 == block.x0 || site->y0 == block.y0 || site->x1 == block.x1 || site->y1 == block.y1));
+            }
+            CHECK(t.p().plans[0].plots.size() == 1);
+        }
+    }
+}
+
+TEST_CASE("ai: the Industrialist's plots stay where they are, whatever is built on them, also through a save") {
+    using namespace sim::ai;
+    namespace hs = sim::house_service;
+    PlannedTown t;
+    const auto plots = t.plots();
+    REQUIRE(plots.size() == 5);
+    const auto colleges = t.places(hs::kHochschule);
+    const auto taverns = t.places(hs::kWirtshaus);
+    // A house on one block's tavern place, a gallows on another's, roads past the centre and houses all about.
+    t.house(taverns[0].x0, taverns[0].y0);
+    t.g.place(20841, taverns[1].x0, taverns[1].y0);
+    CHECK(t.places(hs::kWirtshaus).size() == taverns.size() - 2);
+    CHECK(same_ground(t.places(hs::kHochschule), colleges));
+    int homes = 1;
+    for (int y = 26; y < 108 && homes < 60; y += 2) {
+        for (int x = 0; x < 36 && homes < 60; x += 2) {
+            const bool free = t.id_at(x, y) == kGround && t.id_at(x + 1, y + 1) == kGround &&
+                              t.id_at(x + 1, y) == kGround && t.id_at(x, y + 1) == kGround;
+            const auto areas = t.areas();
+            if (free && !std::ranges::any_of(areas, [&](const auto& a) { return a.overlaps(x, y, x + 1, y + 1); })) {
+                t.house(x, y);
+                ++homes;
+            }
+        }
+    }
+    t.mature();
+    CHECK(same_ground(t.plots(), plots));
+    CHECK(same_ground(t.places(hs::kHochschule), colleges));
+    // The gallows goes, and its place is the tavern's again.
+    REQUIRE(t.g.world.island(0)
+                .map.place(*t.g.buildings.by_id(kGround), taverns[1].x0, taverns[1].y0, 0, 0, kComputer, 0)
+                .ok());
+    CHECK(t.places(hs::kWirtshaus).size() == taverns.size() - 1);
+
+    const auto areas = t.areas();
+    const auto saved_as = [&](std::uint32_t version) {
+        annokit::core::ByteWriter out;
+        Saver saver(out, version);
+        saver(t.state);
+        return out.take();
+    };
+    const auto loaded = [&](const std::vector<std::uint8_t>& bytes, std::uint32_t version) {
+        annokit::core::ByteReader in(bytes);
+        sim::StateIn reader(in);
+        State state;
+        Loader loader(reader, version);
+        loader(state);
+        REQUIRE(reader.ok());
+        return state;
+    };
+    State now = loaded(saved_as(kStateVersion), kStateVersion);
+    Engine after(*t.s, now);
+    CHECK(now.players[0].plans[0].plots == t.p().plans[0].plots);
+    CHECK(same_ground(SupplyTest::areas(after, now.players[0]), areas));
+    // A save of before has no plots: the town plans on the ground it finds, and every computer the same.
+    const auto old_bytes = saved_as(kStateWithRefreshRound);
+    State old = loaded(old_bytes, kStateWithRefreshRound);
+    CHECK(old.players[0].plans[0].plots.empty());
+    Engine older(*t.s, old);
+    State twin = loaded(old_bytes, kStateWithRefreshRound);
+    Engine other(*t.s, twin);
+    const auto found = SupplyTest::plots(older, old.players[0]);
+    CHECK(same_ground(found, SupplyTest::plots(other, twin.players[0])));
+    for (const ServiceArea& a : found) {
+        for (const sim::House& h : t.g.world.houses()) {
+            CHECK(!a.overlaps(h.x, h.y, h.x + 1, h.y + 1));
+        }
+    }
+}
+
+TEST_CASE("ai: the Industrialist's plots outlast the hourly new start of its computer, not the loss of the town") {
+    using namespace sim::ai;
+    PlannedTown t;
+    REQUIRE(t.plots().size() == 5);
+    t.p().plans[0].plots.push_back({2, 90, false, true});  // a block the town added later
+    const auto plan = t.p().plans[0].plots;
+    // What stands about the town by now would make for another plan.
+    place_working(t.g, 20809, 30, 30);
+    const auto kept = t.plots();
+    t.p().plans[0].slots[kSlotWoodcutter].fail_level = kNoSiteLevel;
+    for (int hour = 0; hour < 3; ++hour) {
+        t.engine->init_player(t.p());
+        REQUIRE(t.p().plans.size() == 1);
+        CHECK(t.p().plans[0].plots == plan);
+        CHECK(t.p().plans[0].slots[kSlotWoodcutter].fail_level == 0);  // the failed searches are forgotten
+        t.p().has_city = true;                                         // its next visit
+        CHECK(same_ground(t.plots(), kept));
+    }
+    // Another player's by now, and then its own again.
+    t.g.world.city(0, 0)->owner = kHuman;
+    t.engine->init_player(t.p());
+    CHECK(t.p().plans.empty());
+    t.g.world.city(0, 0)->owner = kComputer;
+    t.engine->init_player(t.p());
+    REQUIRE(t.p().plans.size() == 1);
+    CHECK(t.p().plans[0].plots.empty());
+    // Destroyed, and another town of the same number elsewhere on the island.
+    t.p().plans[0].plots = plan;
+    const sim::City again = *t.g.world.city(0, 0);
+    t.g.world.remove_city(0, 0);
+    t.engine->init_player(t.p());
+    CHECK(t.p().plans.empty());
+    t.g.world.add_city(again);
+    t.engine->init_player(t.p());
+    REQUIRE(t.p().plans.size() == 1);
+    CHECK(t.p().plans[0].plots.empty());
+}
+
+TEST_CASE("ai: the Industrialist's town goes on to its next road where the best one leads off its land") {
+    using namespace sim::ai;
+    // The road's west end looks over the longest open run, which no city holds yet: no road can lie there.
+    const auto laid = [](std::uint8_t character, std::int32_t gold) {
+        PlannedTown t(character, [](LongCity& g) {
+            strip(0, 30, 30, 75)(g);
+            for (std::uint32_t y = 0; y < 110; ++y) {
+                for (std::uint32_t x = 0; x < 10; ++x) {
+                    g.world.island(0).map.set_city(x, y, sim::MapCell::kNoCity, sim::kNoPlayer);
+                }
+            }
+            for (int x = 10; x <= 24; ++x) {
+                g.place(20411, x, 59);
+            }
+            for (int y = 60; y <= 66; ++y) {
+                g.place(20411, 24, y);  // its south end has less open land before it
+            }
+        });
+        if (character == character::kIndustrialist) {
+            t.p().plans[0].plots = {{12, 20, true, false}};  // no road leads there
+        }
+        const auto roads = [&] {
+            int n = 0;
+            for (int y = 0; y < 110; ++y) {
+                for (int x = 0; x < 36; ++x) {
+                    n += t.road(x, y) ? 1 : 0;
+                }
+            }
+            return n;
+        };
+        const int before = roads();
+        t.g.world.player(kComputer)->money = gold;
+        // Open at its west end, and the other at its south end.
+        t.p().segments = {{10, 59, 24, 59, 1, 0, 0, 14, true}, {24, 66, 24, 59, 0, -1, 3, 7, true}};
+        t.run(kRoads);
+        return roads() - before;
+    };
+    CHECK(laid(character::kIndustrialist, 100000) >= kOpeningRoad);
+    CHECK(laid(character::kIndustrialist, 0) == 0);  // no gold: nothing to try
+    CHECK(laid(character::kSettler, 100000) == 0);
+}
+
+TEST_CASE("ai: the Industrialist keeps room for a cathedral beside its first church and builds nothing twice") {
+    using namespace sim::ai;
+    namespace hs = sim::house_service;
+    for (const bool turned : {false, true}) {
+        PlannedTown t(character::kIndustrialist, turned ? strip(8, 27) : strip(0, 35, 45, 64));
+        REQUIRE(t.plots().size() == 5);
+        const ServiceArea centre = t.plots().front();
+        CHECK((width(centre) == 6) == turned);
+        int homes = 0;
+        const auto areas = t.areas();
+        for (int y = 40; y < 80 && homes < 20; y += 2) {
+            for (int x = 8; x < 27 && homes < 20; x += 2) {
+                if (t.id_at(x, y) == kGround && t.id_at(x + 1, y + 1) == kGround && t.id_at(x + 1, y) == kGround &&
+                    t.id_at(x, y + 1) == kGround &&
+                    !std::ranges::any_of(areas, [&](const auto& a) { return a.overlaps(x, y, x + 1, y + 1); })) {
+                    t.house(x, y);
+                    ++homes;
+                }
+            }
+        }
+        const auto church = t.build(kSlotKirche);
+        const auto bath = t.build(kSlotBadehaus);
+        const auto theatre = t.build(kSlotTheater);
+        REQUIRE((church && bath && theatre));
+        CHECK(within(*church, centre));
+        CHECK(within(*bath, centre));
+        CHECK(within(*theatre, centre));
+        t.mature();
+        CHECK(t.places(hs::kKirche).empty());
+        CHECK(t.places(hs::kBadehaus).empty());
+        // The church's half stays clear of houses, and a cathedral fits once the church is gone.
+        const auto room = t.places(0);
+        const auto beside = std::ranges::find_if(room, [&](const ServiceArea& a) { return within(a, centre); });
+        REQUIRE(beside != room.end());
+        const ServiceArea half{std::min(church->x0, beside->x0), std::min(church->y0, beside->y0),
+                               std::max(church->x1, beside->x1), std::max(church->y1, beside->y1), 0};
+        CHECK(std::min(width(half), height(half)) == 4);
+        CHECK(std::max(width(half), height(half)) == 6);
+        // All houses have the services: no other centre or block.
+        CHECK(t.build(kSlotKirche) == std::nullopt);
+        CHECK(t.build(kSlotTheater) == std::nullopt);
+        CHECK(t.p().plans[0].plots.size() == 5);
+    }
+}
+
+TEST_CASE("ai: the Industrialist adds a block or a centre for houses its plots do not reach") {
+    using namespace sim::ai;
+    namespace hs = sim::house_service;
+    // A first district whose theatre is still to come, and a second one 30 tiles south of it.
+    const auto town = [](std::uint8_t character, int far_houses) {
+        auto t = std::make_unique<PlannedTown>(character);
+        (void)t->plots();
+        for (int i = 0; i < 20; ++i) {
+            t->house(12 + 2 * (i % 5), 63 + 2 * (i / 5));
+        }
+        place_working(t->g, 20809, 17, 96);
+        for (int i = 0; i < far_houses; ++i) {
+            t->house(12 + 2 * (i % 6), 100 + 2 * (i / 6));
+        }
+        t->mature();
+        return t;
+    };
+    {
+        auto t = town(character::kIndustrialist, 18);
+        const auto first = t->plots();
+        REQUIRE(first.size() == 5);
+        REQUIRE(t->build(kSlotKirche).has_value());  // in the first centre, for the first district
+        CHECK(same_ground(t->plots(), first));
+        const auto church = t->build(kSlotKirche);
+        REQUIRE(church.has_value());
+        const auto plots = t->plots();
+        REQUIRE(plots.size() == 6);
+        CHECK(same_ground({plots.begin(), plots.begin() + 5}, first));
+        CHECK(std::max(width(plots[5]), height(plots[5])) == 8);
+        CHECK(within(*church, plots[5]));
+        // Beside the second church houses may stand; the first keeps its room.
+        const auto room = t->places(0);
+        CHECK(std::ranges::none_of(room, [&](const auto& a) { return within(a, plots[5]); }));
+        CHECK(std::ranges::any_of(room, [&](const auto& a) { return within(a, plots[0]); }));
+        CHECK(!t->places(hs::kTheater).empty());
+        // A tavern: one block, not a centre; the services after it use its places.
+        REQUIRE(t->build(kSlotWirt).has_value());
+        REQUIRE(t->build(kSlotWirt).has_value());
+        const auto more = t->plots();
+        REQUIRE(more.size() == 7);
+        CHECK(std::max(width(more[6]), height(more[6])) == 6);
+        CHECK(t->standing(20807).size() == 2);
+        REQUIRE(t->build(kSlotBrunnen).has_value());
+        REQUIRE(t->build(kSlotBrunnen).has_value());
+        CHECK(t->plots().size() == 7);
+        CHECK(t->build(kSlotWirt) == std::nullopt);
+        CHECK(t->plots().size() == 7);
+    }
+    {
+        // Too few houses for either.
+        auto t = town(character::kIndustrialist, 5);
+        (void)t->build(kSlotKirche);
+        (void)t->build(kSlotKirche);
+        (void)t->build(kSlotWirt);
+        (void)t->build(kSlotWirt);
+        CHECK(t->plots().size() == 5);
+    }
+    {
+        auto t = town(character::kSettler, 18);
+        CHECK(t->build(kSlotWirt) == std::nullopt);  // no road, no site
+        CHECK(t->p().plans[0].plots.empty());
+    }
+}
+
+TEST_CASE("ai: the Industrialist lays the roads round its plots a side at a time and never across them") {
+    using namespace sim::ai;
+    PlannedTown t(character::kIndustrialist, [](LongCity& g) {
+        for (int x = 10; x <= 24; ++x) {
+            g.place(20411, x, 59);
+        }
+    });
+    const auto plots = t.plots();
+    REQUIRE(plots.size() == 5);
+    const auto count = [&](bool on_plots) {
+        int n = 0;
+        for (int y = 0; y < 110; ++y) {
+            for (int x = 0; x < 36; ++x) {
+                const bool inside = std::ranges::any_of(plots, [&](const auto& a) { return a.overlaps(x, y, x, y); });
+                const bool ring = !inside && std::ranges::any_of(plots, [&](const auto& a) {
+                    return a.overlaps(x - 1, y - 1, x + 1, y + 1);
+                });
+                n += t.road(x, y) && (on_plots ? inside : ring) ? 1 : 0;
+            }
+        }
+        return n;
+    };
+    const int start = count(false);
+    for (int i = 0; i < 6; ++i) {
+        t.house(24 + 2 * (i % 3), 62 + 2 * (i / 3));
+    }
+    // Planning costs nothing, and a building lays the sides it stands at alone.
+    CHECK(count(false) == start);
+    const auto station = t.build(kSlotBrunnen);
+    REQUIRE(station.has_value());
+    const int beside = count(false);
+    CHECK(beside > start);
+    CHECK(beside < start + 24);
+    bool touched = false;
+    for (int x = station->x0; x <= station->x1; ++x) {
+        touched |= t.road(x, station->y0 - 1) || t.road(x, station->y1 + 1);
+    }
+    for (int y = station->y0; y <= station->y1; ++y) {
+        touched |= t.road(station->x0 - 1, y) || t.road(station->x1 + 1, y);
+    }
+    CHECK(touched);
+    int before = beside;
+    for (int i = 0; i < 30; ++i) {
+        t.run(kLayout);
+        t.run(kRoads);
+        CHECK(count(true) == 0);
+        CHECK(count(false) <= before + 20);
+        before = count(false);
+    }
+    // In the end every side of the centre lies.
+    for (int x = plots[0].x0 - 1; x <= plots[0].x1 + 1; ++x) {
+        CHECK(t.road(x, plots[0].y0 - 1));
+        CHECK(t.road(x, plots[0].y1 + 1));
+    }
+    for (int y = plots[0].y0; y <= plots[0].y1; ++y) {
+        CHECK(t.road(plots[0].x0 - 1, y));
+        CHECK(t.road(plots[0].x1 + 1, y));
+    }
+}
+
+namespace {
+
+/// Whether a figure of the building at `from` finds its way into the house at (x, y), as
+/// Logistics::find_disaster looks for it: the fire crew on roads alone, the doctor over open ground too.
+bool responds(PlannedTown& t, sim::TilePos from, std::int32_t x, std::int32_t y, sim::WalkClass walk) {
+    const auto at = sim::building_at(t.g.world, t.g.buildings, 0, from);
+    REQUIRE(at.has_value());
+    sim::PathFinder finder;
+    finder.begin(t.g.world.island(0).map, t.g.buildings, sim::catchment_of(*at->type, at->rotation, at->origin), walk,
+                 0);
+    finder.open_footprint(at->origin, at->width, at->height);
+    for (std::int32_t i = 0; i < 4; ++i) {
+        finder.set({x + i % 2, y + i / 2}, sim::PathFinder::Cell::Goal, 32);
+    }
+    return finder.search(at->origin, [](sim::TilePos) { return sim::PathFinder::Answer::Accept; }).has_value();
+}
+
+/// The roads one can walk to from the road tile (x, y), side by side.
+std::set<std::pair<std::int32_t, std::int32_t>> network(PlannedTown& t, std::int32_t x, std::int32_t y) {
+    std::set<std::pair<std::int32_t, std::int32_t>> seen;
+    std::vector<std::pair<std::int32_t, std::int32_t>> open{{x, y}};
+    while (!open.empty()) {
+        const auto [ox, oy] = open.back();
+        open.pop_back();
+        if (ox < 0 || oy < 0 || ox > 35 || oy > 109 || !t.road(ox, oy) || !seen.insert({ox, oy}).second) {
+            continue;
+        }
+        for (const auto& [dx, dy] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+            open.emplace_back(ox + dx, oy + dy);
+        }
+    }
+    return seen;
+}
+
+bool has_edge(const std::set<std::pair<std::int32_t, std::int32_t>>& roads, std::int32_t x, std::int32_t y) {
+    for (std::int32_t i = 0; i < 2; ++i) {
+        if (roads.contains({x + i, y - 1}) || roads.contains({x + i, y + 2}) || roads.contains({x - 1, y + i}) ||
+            roads.contains({x + 2, y + i})) {
+            return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
+TEST_CASE("ai: the Industrialist completes the road through a block's opening to the house in its middle") {
+    using namespace sim::ai;
+    enum class Gap { OneShort, Whole, Built, Isolated };
+    // A block of 3 x 3 lots inside its roads at (24, 66) to (31, 73), one side lot open, a fire station and a
+    // doctor across the road. True: the crew and the doctor get to the middle house.
+    const auto joined = [](std::uint8_t character, Gap gap, bool turned) {
+        PlannedTown t(character);
+        t.p().plans[0].plots = {{2, 20, true, false}};  // the town plan lies elsewhere
+        for (int i = 0; i < 8; ++i) {
+            for (const auto& [x, y] :
+                 {std::pair{24 + i, 66}, std::pair{24 + i, 73}, std::pair{24, 66 + i}, std::pair{31, 66 + i}}) {
+                if (!t.road(x, y)) {
+                    t.g.place(20411, x, y);
+                }
+            }
+        }
+        for (int x = 19; x < 24; ++x) {
+            t.g.place(20411, x, 66);
+        }
+        for (int y = 60; y < 66; ++y) {
+            t.g.place(20411, 19, y);  // to the market
+        }
+        const auto across = [&](int along, int deep) {
+            return turned ? std::pair{25 + along, 67 + deep} : std::pair{25 + deep, 67 + along};
+        };
+        for (int i = 0; i < 9; ++i) {
+            // The opening is the lot beyond the middle one.
+            const auto [x, y] = across(2 * (i % 3), 2 * (i / 3));
+            if (i != 7) {
+                t.house(x, y);
+            }
+        }
+        const auto near = across(2, 4);
+        const auto far = across(2, 5);
+        if (gap == Gap::OneShort) {
+            t.g.place(20411, far.first, far.second);
+        } else if (gap == Gap::Isolated) {
+            t.g.place(20411, near.first, near.second);  // beside the house, but not joined to the road
+        } else if (gap == Gap::Built) {
+            const auto lot = across(2, 4);
+            t.house(lot.first, lot.second);
+        }
+        place_working(t.g, 20811, 22, 67);
+        place_working(t.g, 20817, 22, 70);
+        const auto homes = t.g.world.houses().size();
+        CHECK(!responds(t, {22, 67}, 27, 69, sim::WalkClass::Roads));
+        for (int look = 0; look < 3; ++look) {
+            SupplyTest::join_town(*t.engine, t.p());
+        }
+        CHECK(t.g.world.houses().size() == homes);
+        for (const sim::House& h : t.g.world.houses()) {
+            if (h.x != 27 || h.y != 69) {
+                CHECK(has_edge(network(t, 24, 66), h.x, h.y));
+                CHECK(responds(t, {22, 67}, h.x, h.y, sim::WalkClass::Roads));
+            }
+        }
+        const bool edge = has_edge(network(t, 24, 66), 27, 69);
+        CHECK(responds(t, {22, 67}, 27, 69, sim::WalkClass::Roads) == edge);
+        CHECK(responds(t, {22, 70}, 27, 69, sim::WalkClass::Land) == (gap != Gap::Built));
+        return edge;
+    };
+    for (const bool turned : {false, true}) {
+        CHECK(joined(character::kIndustrialist, Gap::OneShort, turned));
+        CHECK(joined(character::kIndustrialist, Gap::Whole, turned));
+        CHECK(joined(character::kIndustrialist, Gap::Isolated, turned));
+        // Shut in on every side: it stays as it is, and no house is pulled down for it.
+        CHECK(!joined(character::kIndustrialist, Gap::Built, turned));
+        CHECK(!joined(character::kSettler, Gap::OneShort, turned));
+    }
+}
+
+TEST_CASE("ai: every house the Industrialist builds stands at a road of its town's network") {
+    using namespace sim::ai;
+    // The town's houses without a road side, and how many it built.
+    const auto grown = [](std::uint8_t character, bool settled, bool cramped) {
+        PlannedTown t(character, [&](LongCity& g) {
+            g.buildings.by_id(20809)->ware = 1;
+            g.buildings.by_id(20809)->radius = 16;
+            if (cramped) {
+                strip(10, 26, 50, 72)(g);
+            }
+            for (int x = 12; x <= 24; ++x) {
+                g.place(20411, x, 59);
+            }
+        });
+        if (settled) {
+            t.mature();
+        }
+        std::size_t homes = 0;
+        for (int tries = 0; tries < 200 && homes < 40; ++tries) {
+            t.run(kLayout);
+            if (t.p().segments.empty()) {
+                continue;
+            }
+            const Segment& g = t.p().segments.front();
+            t.p().search = {};
+            t.p().search.slot = kSlotHouses;
+            t.p().search.building = 20605;
+            t.p().search.x = t.p().search.ref_x = g.x1;
+            t.p().search.y = t.p().search.ref_y = g.y1;
+            t.p().search.remaining = g.length;
+            t.p().stack = {kHouses};
+            for (int i = 0; i < 400 && !t.p().stack.empty(); ++i) {
+                for (const std::uint8_t ware : {t.g.buildings.materials().tools, t.g.buildings.materials().wood}) {
+                    t.g.world.city(0, 0)->goods[ware] = 20 * 32;
+                }
+                t.engine->tick(50);
+            }
+            homes = t.g.world.houses().size();
+        }
+        const auto roads = network(t, 17, 59);
+        std::size_t without = 0;
+        for (const sim::House& h : t.g.world.houses()) {
+            without += has_edge(roads, h.x, h.y) ? 0U : 1U;
+        }
+        return std::pair{without, homes};
+    };
+    for (const bool settled : {false, true}) {
+        const auto [without, homes] = grown(character::kIndustrialist, settled, false);
+        CHECK(without == 0);
+        CHECK(homes == 40);
+    }
+    // Cramped land: no house without a road, and nearly as many as a town that does not mind.
+    const auto [without, homes] = grown(character::kIndustrialist, false, true);
+    const auto [others, control] = grown(character::kSettler, false, true);
+    CHECK(without == 0);
+    CHECK(others != 0);
+    CHECK(homes * 4 >= control * 3);
+}
+
+namespace {
+
+/// A town below 48 houses with a block of 3 x 3 lots inside its roads at (24, 66) to (31, 73): the road along
+/// one side is missing, the lot in the middle of that side is open, and the middle lot is free. The street by
+/// the market has room for any number of other houses.
+struct BlockTown {
+    PlannedTown t;
+    int open;  ///< the side without its road: 0 east, 1 south, 2 west, 3 north
+
+    /// The tile `along` the open side and `deep` tiles in from the road across from it, both 0 to 7.
+    [[nodiscard]] std::pair<int, int> at(int along, int deep) const {
+        switch (open) {
+            case 0:
+                return {24 + deep, 66 + along};
+            case 1:
+                return {24 + along, 66 + deep};
+            case 2:
+                return {31 - deep, 73 - along};
+            default:
+                return {31 - along, 73 - deep};
+        }
+    }
+    /// The lot in this column and row of the block, counted the same way.
+    [[nodiscard]] std::pair<int, int> lot(int column, int row) const {
+        const auto a = at(1 + 2 * column, 1 + 2 * row);
+        const auto b = at(2 + 2 * column, 2 + 2 * row);
+        return {std::min(a.first, b.first), std::min(a.second, b.second)};
+    }
+
+    BlockTown(std::uint8_t character, int side, int homes, bool closed = false)
+        : t(character,
+            [](LongCity& g) {
+                g.buildings.by_id(20809)->ware = 1;
+                g.buildings.by_id(20809)->radius = 16;
+                for (int x = 4; x <= 19; ++x) {
+                    g.place(20411, x, 59);
+                }
+            }),
+          open(side) {
+        t.p().plans[0].plots = {{2, 20, true, false}};  // the town plan lies elsewhere
+        const auto pave = [&](int x, int y) {
+            if (!t.road(x, y)) {
+                t.g.place(20411, x, y);
+            }
+        };
+        for (int i = 0; i < 8; ++i) {
+            for (const auto& [x, y] : {at(i, 0), at(0, i), at(7, i)}) {
+                pave(x, y);
+            }
+            if (closed) {
+                pave(at(i, 7).first, at(i, 7).second);
+            }
+        }
+        for (int y = 60; y <= 66; ++y) {
+            pave(19, y);
+        }
+        for (int x = 19; x <= 24; ++x) {
+            pave(x, 66);  // from the market
+        }
+        const std::array<std::pair<int, int>, 7> lots{{{0, 0}, {1, 0}, {2, 0}, {0, 1}, {2, 1}, {0, 2}, {2, 2}}};
+        for (int i = 0; i < homes; ++i) {
+            const auto [x, y] = lot(lots[static_cast<std::size_t>(i)].first, lots[static_cast<std::size_t>(i)].second);
+            t.house(x, y);
+        }
+        place_working(t.g, 20811, 22, 67);
+        place_working(t.g, 20817, 22, 70);
+        t.p().plans[0].slots[sim::ai::kSlotHouses].count = static_cast<std::uint16_t>(homes);
+    }
+    /// One search for a house over all roads, with `wood` in store.
+    void settle(std::uint32_t wood = 20 * 32) {
+        t.run(sim::ai::kLayout);
+        REQUIRE(!t.p().segments.empty());
+        const auto& g = t.p().segments.front();
+        t.p().search = {};
+        t.p().search.slot = sim::ai::kSlotHouses;
+        t.p().search.building = 20605;
+        t.p().search.x = t.p().search.ref_x = g.x1;
+        t.p().search.y = t.p().search.ref_y = g.y1;
+        t.p().search.remaining = g.length;
+        t.p().stack = {sim::ai::kHouses};
+        for (int i = 0; i < 400 && !t.p().stack.empty() && t.p().stack.back() == sim::ai::kHouses; ++i) {
+            t.g.world.city(0, 0)->goods[t.g.buildings.materials().tools] = 20 * 32;
+            t.g.world.city(0, 0)->goods[t.g.buildings.materials().wood] = wood;
+            t.engine->tick(50);
+        }
+    }
+    bool home(std::pair<int, int> a) {
+        return t.g.world.house(0, static_cast<std::uint16_t>(a.first), static_cast<std::uint16_t>(a.second)) != nullptr;
+    }
+    int roads() {
+        int n = 0;
+        for (int y = 0; y < 110; ++y) {
+            for (int x = 0; x < 36; ++x) {
+                n += t.road(x, y) ? 1 : 0;
+            }
+        }
+        return n;
+    }
+    bool closed() {
+        bool all = true;
+        for (int i = 0; i < 8; ++i) {
+            all = all && t.road(at(i, 7).first, at(i, 7).second);
+        }
+        return all;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("ai: a small Industrialist town completes its block of houses before it builds elsewhere") {
+    using namespace sim::ai;
+    // A block of a town with 39 houses: seven stand, the middle one and a road are missing.
+    for (int side = 0; side < 4; ++side) {
+        BlockTown b(character::kIndustrialist, side, 7);
+        const int before = b.roads();
+        b.settle();
+        CHECK(b.t.g.world.houses().size() == 8);
+        CHECK(b.home(b.lot(1, 1)));
+        CHECK(b.closed());
+        CHECK(b.roads() - before == 8);  // six for the side, two through the opening
+        for (const sim::House& h : b.t.g.world.houses()) {
+            CHECK(has_edge(network(b.t, 24, 66), h.x, h.y));
+            CHECK(responds(b.t, {22, 67}, h.x, h.y, sim::WalkClass::Roads));
+            CHECK(responds(b.t, {22, 70}, h.x, h.y, sim::WalkClass::Land));
+        }
+        // It is full then: the next house stands elsewhere.
+        b.settle();
+        CHECK(b.t.g.world.houses().size() == 9);
+        CHECK(!b.home(b.lot(1, 2)));
+    }
+}
+
+TEST_CASE("ai: the Industrialist fills a block it has begun to eight houses, each at a road") {
+    using namespace sim::ai;
+    for (int side = 0; side < 4; ++side) {
+        BlockTown b(character::kIndustrialist, side, 1);
+        for (int i = 0; i < 7; ++i) {
+            b.settle();
+        }
+        REQUIRE(b.t.g.world.houses().size() == 8);
+        for (const sim::House& h : b.t.g.world.houses()) {
+            CHECK((h.x >= 25 && h.x <= 29 && h.y >= 67 && h.y <= 71));
+            CHECK(has_edge(network(b.t, 24, 66), h.x, h.y));
+            CHECK(responds(b.t, {22, 67}, h.x, h.y, sim::WalkClass::Roads));
+        }
+        CHECK(b.home(b.lot(1, 1)));
+        CHECK(b.closed());
+    }
+}
+
+TEST_CASE("ai: the Industrialist lays no road for a block it cannot complete and builds elsewhere") {
+    using namespace sim::ai;
+    // The houses, and the new road tiles, after one search.
+    const auto after = [](BlockTown& b, std::uint32_t wood = 20 * 32) {
+        const int before = b.roads();
+        b.settle(wood);
+        CHECK(!b.home(b.lot(1, 1)));
+        return std::pair{b.t.g.world.houses().size(), b.roads() - before};
+    };
+    {
+        BlockTown b(character::kIndustrialist, 1, 7);
+        CHECK((after(b, 32) == std::pair{std::size_t{7}, 0}));  // a ton of wood is no house
+    }
+    {
+        BlockTown b(character::kIndustrialist, 1, 7);
+        b.t.g.world.player(kComputer)->money = 200;
+        CHECK((after(b) == std::pair{std::size_t{8}, 0}));
+        for (int more = 0; more < 12; ++more) {
+            b.settle();
+        }
+        // Nor does a house take the ground the block still needs.
+        for (const sim::House& h : b.t.g.world.houses()) {
+            CHECK((h.y + 1 < 73 || h.y > 73 || h.x > 30 || h.x + 1 < 25));
+        }
+        CHECK(!b.home(b.lot(1, 2)));
+    }
+    for (const std::uint32_t id : {kSea, 20990U}) {
+        BlockTown b(character::kIndustrialist, 1, 7);
+        b.t.g.place(id, 27, 73);
+        CHECK((after(b) == std::pair{std::size_t{8}, 0}));
+    }
+    {
+        BlockTown b(character::kIndustrialist, 1, 7);
+        b.t.p().plans[0].plots.push_back({26, 73, false, false});
+        CHECK((after(b) == std::pair{std::size_t{8}, 0}));
+    }
+    {
+        BlockTown b(character::kIndustrialist, 1, 7);
+        for (int i = 0; i < 12; ++i) {
+            b.t.house(2 + 2 * i, 90);  // a town keeps its farms' ground from its first dozen houses on
+        }
+        place_working(b.t.g, 20701, 27, 77);  // works the ground of the missing road
+        CHECK((after(b) == std::pair{std::size_t{20}, 0}));
+    }
+    for (const auto other : {character::kSettler, character::kTrader, character::kAggressor, character::kConqueror}) {
+        BlockTown b(other, 1, 7);
+        const int before = b.roads();
+        b.settle();
+        CHECK(b.t.g.world.houses().size() == 8);
+        CHECK(b.roads() == before);
+    }
+}
+
+TEST_CASE("ai: a small Industrialist town keeps the opening of its block free") {
+    using namespace sim::ai;
+    // Whether a building of a search along the open side alone went into the opening.
+    const auto taken = [](std::uint8_t character, std::uint8_t slot, std::uint32_t id, std::uint8_t task,
+                          bool last = false) {
+        BlockTown b(character, 1, 7, true);
+        if (last) {
+            b.t.p().plans[0].slots[slot].fail_level = kNoSiteLevel - 1;
+            b.t.p().plans[0].slots[slot].attempts = 1;
+        }
+        place_working(b.t.g, 20809, 32, 67);  // a workshop wants one nearer
+        auto& p = b.t.p();
+        p.segments = {{25, 73, 30, 73, 1, 0, 0, 5, false}};
+        // What stands across the road leaves the opening as the only place.
+        for (int x = 23; x <= 32; ++x) {
+            for (int y = 74; y <= 77; ++y) {
+                b.t.g.place(kSea, x, y);
+            }
+        }
+        p.search = {};
+        p.search.slot = slot;
+        p.search.building = id;
+        p.search.service = 0;
+        p.search.x = p.search.ref_x = 30;
+        p.search.y = p.search.ref_y = 73;
+        p.search.remaining = 5;
+        b.t.run(task);
+        const auto lot = b.lot(1, 2);
+        return p.search.best > 0 && p.search.best_x0 == lot.first && p.search.best_y0 == lot.second;
+    };
+    CHECK(!taken(character::kIndustrialist, kSlotTobaccoGoods, 20701, kTobaccoGoods));
+    CHECK(taken(character::kSettler, kSlotTobaccoGoods, 20701, kTobaccoGoods));
+    CHECK(taken(character::kIndustrialist, kSlotTobaccoGoods, 20701, kTobaccoGoods, true));  // before it gives up
+    CHECK(!taken(character::kIndustrialist, kSlotBrunnen, 20811, kBrunnen));
+    CHECK(!taken(character::kIndustrialist, kSlotHouses, 20605, kHouses));
+}
+
+TEST_CASE("ai: the Industrialist orders another fire station once enough houses lack one, on small land too") {
+    using namespace sim::ai;
+    struct Town {
+        std::uint8_t character = character::kIndustrialist;
+        int outside = 6;  ///< houses out of the first station's reach
+        sim::Outbreaks fires = sim::Outbreaks::Original;
+        std::uint16_t fail_level = 0;
+        std::int32_t gold = 100000;
+        bool classic = false;
+    };
+    // Whether a visit's refresh opens the slot, the citizens' order asks for a station, and how many stand then.
+    const auto ordered = [](const Town& town) {
+        sim::Rules rules = sim::Rules::open1602();
+        rules.fires = town.fires;
+        rules.bugs.classic_ai = town.classic;
+        const auto land = [](LongCity& g) {
+            g.buildings.by_id(20811)->build_cost.money = 150;
+            for (int x = 1; x <= 30; ++x) {
+                g.place(20411, x, 62);
+                g.place(20411, x, 92);
+            }
+            for (int y = 63; y < 92; ++y) {
+                g.place(20411, 30, y);
+            }
+        };
+        PlannedTown t(town.character, land, rules);
+        t.mature();
+        CityPlan& r = t.p().plans[0];
+        r.land = 1763;                     // below kGrowFrom, so that develop_district() stays out of it
+        r.plots = {{2, 20, true, false}};  // the town plan lies elsewhere
+        r.slots[kSlotHouses].count = kDistrictHouses - 11;
+        place_working(t.g, 20811, 12, 63);
+        for (int i = 0; i < 6; ++i) {
+            t.house(2 + 2 * i, 60);
+        }
+        for (int i = 0; i < town.outside; ++i) {
+            t.house(4 + 2 * i, 90);
+        }
+        t.g.world.player(kComputer)->money = town.gold;
+        r.flags |= city_flag::kBrunnen;  // as task_public() leaves it once it has built the first
+        r.slots[kSlotBrunnen].count = 1;
+        r.slots[kSlotBrunnen].fail_level = town.fail_level;
+        SupplyTest::refresh_city(*t.engine, t.p());
+        const bool open = (t.p().plans[0].flags & city_flag::kBrunnen) == 0;
+        t.p().stack.clear();
+        t.run(kLayout);
+        const bool asked = SupplyTest::need_station(*t.engine, t.p(), kSlotBrunnen);
+        if (asked) {
+            t.run(t.p().stack.back());
+            sim::update_services(t.g.world, t.g.buildings);
+            CHECK((t.p().plans[0].flags & city_flag::kBrunnen) != 0);
+            SupplyTest::refresh_city(*t.engine, t.p());
+            CHECK((t.p().plans[0].flags & city_flag::kBrunnen) != 0);  // no third one
+        }
+        return std::tuple{open, asked, t.standing(20811).size()};
+    };
+    CHECK((ordered({}) == std::tuple{true, true, 2U}));
+    CHECK((ordered({.outside = 5}) == std::tuple{false, false, 1U}));
+    CHECK((ordered({.fires = sim::Outbreaks::Rare}) == std::tuple{true, true, 2U}));
+    CHECK((ordered({.fires = sim::Outbreaks::Off}) == std::tuple{false, false, 1U}));
+    CHECK((ordered({.fail_level = kNoSiteLevel}) == std::tuple{false, false, 1U}));
+    CHECK((ordered({.gold = 0}) == std::tuple{true, false, 1U}));
+    for (const auto other : {character::kSettler, character::kTrader, character::kAggressor, character::kConqueror}) {
+        CHECK((ordered({.character = other}) == std::tuple{false, false, 1U}));
+    }
+    CHECK((ordered({.classic = true}) == std::tuple{false, false, 1U}));
+}
+
+TEST_CASE("ai: the Industrialist lays the short road by which its fire crew and doctor get to a house in their reach") {
+    using namespace sim::ai;
+    enum class Gap { Trees, Open, Laid, Sea, Plot };
+    struct Town {
+        std::uint8_t character = character::kIndustrialist;
+        Gap gap = Gap::Trees;
+        std::int32_t gold = 100000;
+    };
+    // As the houses at 440,66 of the game: a house at the rim of the stations' circles, its road just outside them
+    // and one tile between it and the street inside. The new road tiles, and whether the crew and the doctor come.
+    const auto laid = [](const Town& town) {
+        PlannedTown t(town.character);
+        t.p().plans[0].plots = {{2, 20, true, false}};  // the town plan lies elsewhere
+        for (int x = 1; x <= 29; ++x) {
+            t.g.place(20411, x, 62);
+        }
+        for (int y = 63; y <= 66; ++y) {
+            t.g.place(20411, 29, y);
+        }
+        place_working(t.g, 20811, 12, 60);
+        place_working(t.g, 20817, 11, 63);
+        t.house(27, 64);
+        t.house(5, 63);  // beside the street
+        const std::uint32_t around = town.gap == Gap::Open ? kGround : town.gap == Gap::Sea ? kSea : kTree;
+        for (const auto& [x, y] : {std::pair{25, 63},
+                                   {26, 63},
+                                   {27, 63},
+                                   {28, 63},
+                                   {25, 64},
+                                   {26, 64},
+                                   {25, 65},
+                                   {26, 65},
+                                   {25, 66},
+                                   {26, 66},
+                                   {27, 66},
+                                   {28, 66}}) {
+            t.g.place(around, x, y);
+        }
+        if (town.gap == Gap::Laid) {
+            t.g.place(20411, 27, 63);
+        } else if (town.gap == Gap::Plot) {
+            t.p().plans[0].plots.push_back({26, 63, false, false});
+        }
+        const auto roads = [&] {
+            int n = 0;
+            for (int y = 0; y < 110; ++y) {
+                for (int x = 0; x < 36; ++x) {
+                    n += t.road(x, y) ? 1 : 0;
+                }
+            }
+            return n;
+        };
+        const int before = roads();
+        CHECK(has_edge(network(t, 17, 62), 27, 64));  // on the town's roads all the same
+        CHECK(responds(t, {12, 60}, 27, 64, sim::WalkClass::Roads) == (town.gap == Gap::Laid));
+        CHECK(responds(t, {11, 63}, 27, 64, sim::WalkClass::Land) == (town.gap == Gap::Laid || town.gap == Gap::Open));
+        t.g.world.player(kComputer)->money = town.gold;
+        for (int look = 0; look < 4; ++look) {
+            SupplyTest::join_town(*t.engine, t.p());
+        }
+        CHECK(responds(t, {12, 60}, 5, 63, sim::WalkClass::Roads));
+        return std::tuple{roads() - before, responds(t, {12, 60}, 27, 64, sim::WalkClass::Roads),
+                          responds(t, {11, 63}, 27, 64, sim::WalkClass::Land)};
+    };
+    CHECK((laid({}) == std::tuple{1, true, true}));  // one tile for both, and none after it
+    CHECK((laid({.gap = Gap::Open}) == std::tuple{1, true, true}));
+    CHECK((laid({.gap = Gap::Laid}) == std::tuple{0, true, true}));
+    CHECK((laid({.gap = Gap::Sea}) == std::tuple{0, false, false}));
+    CHECK((laid({.gap = Gap::Plot}) == std::tuple{0, false, false}));
+    CHECK((laid({.gold = 0}) == std::tuple{0, false, false}));
+    for (const auto other : {character::kSettler, character::kTrader, character::kAggressor, character::kConqueror}) {
+        CHECK((laid({.character = other}) == std::tuple{0, false, false}));
+    }
+}
+
+TEST_CASE("ai: the Industrialist counts a house its crew cannot get to as one without a station") {
+    using namespace sim::ai;
+    struct Town {
+        std::uint8_t character = character::kIndustrialist;
+        std::uint8_t slot = kSlotBrunnen;
+        int houses = 6;
+        std::uint8_t resident_class = 1;
+        bool bridge = false;  ///< a way over the water inside the station's circle
+        bool room = true;     ///< ground for a station on the houses' side
+    };
+    // Houses in the circle of a station across water; the road round it leaves the circle. Whether the slot opens,
+    // how many stations stand in the end, and how many houses one of them gets to.
+    const auto planned = [](const Town& town) {
+        const bool fire = town.slot == kSlotBrunnen;
+        const std::uint32_t id = fire ? 20811 : 20817;
+        const auto walk = fire ? sim::WalkClass::Roads : sim::WalkClass::Land;
+        PlannedTown t(town.character, [&](LongCity& g) {
+            for (int x = 0; x < 36; ++x) {
+                if (x != 33 && (x != 10 || !town.bridge)) {
+                    g.place(kSea, x, 70);
+                }
+                for (int y = 72; y < 74; ++y) {
+                    if (x > 32 || !town.room) {
+                        g.place(kSea, x, y);
+                    }
+                }
+                g.place(kSea, x, 74);
+            }
+            for (int x = 0; x <= 33; ++x) {
+                g.place(20411, x, 62);
+                g.place(20411, x, 71);
+            }
+            for (int y = 63; y < 71; ++y) {
+                g.place(20411, 33, y);
+                if (town.bridge) {
+                    g.place(20411, 10, y);
+                }
+            }
+        });
+        t.mature();
+        CityPlan& r = t.p().plans[0];
+        r.plots = {{2, 20, true, false}};  // the town plan lies elsewhere
+        r.slots[kSlotHouses].count = static_cast<std::uint16_t>(town.houses);
+        place_working(t.g, id, 8, 60);
+        for (int i = 0; i < town.houses; ++i) {
+            const int x = 2 + 2 * i;
+            if (!town.room) {
+                for (int k = 0; k < 4; ++k) {
+                    t.g.place(kGround, x + k % 2, 72 + k / 2);
+                }
+            }
+            t.house(x, 72);
+            t.g.world.house(0, static_cast<std::uint16_t>(x), 72)->resident_class = town.resident_class;
+        }
+        const auto answered = [&] {
+            int n = 0;
+            for (int i = 0; i < town.houses; ++i) {
+                n += std::ranges::any_of(t.standing(id),
+                                         [&](const sim::TilePos& at) { return responds(t, at, 2 + 2 * i, 72, walk); });
+            }
+            return n;
+        };
+        const auto bit = fire ? sim::house_service::kBrunnen : sim::house_service::kKlinik;
+        const auto flag = fire ? city_flag::kBrunnen : city_flag::kKlinik;
+        for (const sim::House& h : t.g.world.houses()) {
+            CHECK((h.services & bit) != 0);  // all in its circle
+        }
+        CHECK(answered() == (town.bridge ? town.houses : 0));
+        const auto refresh = [&] {
+            SupplyTest::join_town(*t.engine, t.p());
+            t.p().plans[0].flags |= flag;
+            SupplyTest::refresh_city(*t.engine, t.p());
+            t.p().stack.clear();
+            return (t.p().plans[0].flags & flag) == 0;
+        };
+        const bool open = refresh();
+        for (int visit = 0; visit < 6 && refresh(); ++visit) {
+            t.run(kLayout);
+            if (SupplyTest::need_station(*t.engine, t.p(), town.slot) && !t.p().stack.empty()) {
+                t.run(t.p().stack.back());
+                sim::update_services(t.g.world, t.g.buildings);
+            }
+        }
+        return std::tuple{open, t.standing(id).size(), answered()};
+    };
+    CHECK((planned({}) == std::tuple{true, 2U, 6}));
+    CHECK((planned({.houses = 5}) == std::tuple{false, 1U, 0}));
+    CHECK((planned({.bridge = true}) == std::tuple{false, 1U, 6}));
+    CHECK((planned({.room = false}) == std::tuple{true, 1U, 0}));  // none where the crew gets to them no better
+    CHECK((planned({.character = character::kSettler}) == std::tuple{false, 1U, 0}));
+    // The doctor's rule stays: eight houses the plague can break out in.
+    CHECK((planned({.slot = kSlotKlinik, .houses = 8, .resident_class = 2}) == std::tuple{true, 2U, 8}));
+    CHECK((planned({.slot = kSlotKlinik, .houses = 7, .resident_class = 2}) == std::tuple{false, 1U, 0}));
+    CHECK((planned({.slot = kSlotKlinik, .houses = 8, .resident_class = 1}) == std::tuple{false, 1U, 0}));
+    CHECK((planned({.character = character::kSettler, .slot = kSlotKlinik, .houses = 8, .resident_class = 2}) ==
+           std::tuple{false, 1U, 0}));
+}
+
+TEST_CASE("ai: the middle house of the Industrialist's block counts as served only where the crew gets through") {
+    using namespace sim::ai;
+    // A block of 3 x 3 lots inside its roads, its east side lot open for the way to the middle house. The road
+    // past the opening lies in the circle of a station nearby, but beyond that of one three tiles further off. Five
+    // more houses lack a station: with the middle one they are as many as one more must cover.
+    const auto opens = [](std::uint16_t station) {
+        PlannedTown t;
+        t.mature();
+        t.p().plans[0].plots = {{2, 20, true, false}};  // the town plan lies elsewhere
+        t.p().plans[0].slots[kSlotHouses].count = 13;
+        for (int i = 0; i < 8; ++i) {
+            for (const auto& [x, y] :
+                 {std::pair{24 + i, 66}, std::pair{24 + i, 73}, std::pair{24, 66 + i}, std::pair{31, 66 + i}}) {
+                if (!t.road(x, y)) {
+                    t.g.place(20411, x, y);
+                }
+            }
+        }
+        for (int x = 12; x < 24; ++x) {
+            t.g.place(20411, x, 66);
+        }
+        for (int y = 60; y < 66; ++y) {
+            t.g.place(20411, 19, y);  // to the market
+        }
+        for (int i = 0; i < 9; ++i) {
+            if (i != 5) {
+                t.house(25 + 2 * (i % 3), 67 + 2 * (i / 3));
+            }
+        }
+        place_working(t.g, 20811, station, 67);
+        for (int x = 1; x <= 12; ++x) {
+            t.g.place(20411, x, 92);
+        }
+        for (int i = 0; i < 5; ++i) {
+            t.house(2 + 2 * i, 90);
+        }
+        for (int look = 0; look < 6; ++look) {
+            SupplyTest::join_town(*t.engine, t.p());
+        }
+        CHECK(has_edge(network(t, 24, 66), 27, 69));  // its road lies
+        CHECK(responds(t, {station, 67}, 27, 69, sim::WalkClass::Roads) == (station == 16));
+        CHECK((t.g.world.house(0, 27, 69)->services & sim::house_service::kBrunnen) != 0);
+        t.p().plans[0].flags |= city_flag::kBrunnen;
+        SupplyTest::refresh_city(*t.engine, t.p());
+        return (t.p().plans[0].flags & city_flag::kBrunnen) == 0;
+    };
+    CHECK(opens(13));
+    CHECK(!opens(16));
+}
+
+TEST_CASE("ai: the Industrialist's capital keeps a centre and corners for its public buildings") {
+    using namespace sim::ai;
+    namespace hs = sim::house_service;
+    const auto plots = [](std::uint8_t character, bool crowded, bool served, sim::Outbreaks fires) {
+        LongCity g;
+        place_working(g, 20809, 17, 60);
+        if (crowded) {
+            // Roads every four tiles leave no room for any plot.
+            for (int y = 30; y < 88; ++y) {
+                for (int x = 0; x < 36; ++x) {
+                    if ((x % 4 == 0 || y % 4 == 0) && (x < 17 || x > 18 || y < 60 || y > 61)) {
+                        g.place(20411, x, y);
+                    }
+                }
+            }
+        }
+        if (served) {
+            for (const auto& [id, prod, x] :
+                 {std::tuple{20803U, assets::prod::kKirche, 14}, std::tuple{20990U, assets::prod::kBadehaus, 20},
+                  std::tuple{20701U, assets::prod::kTheater, 23}}) {
+                g.buildings.by_id(id)->prod_kind = prod;
+                g.buildings.by_id(id)->ware = g.buildings.by_id(id)->raw_ware = 0;
+                g.buildings.by_id(id)->radius = 40;
+                place_working(g, id, static_cast<std::uint16_t>(x), 60);
+            }
+        }
+        sim::Rules rules;
+        rules.fires = fires;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        State state;
+        Engine engine(s, state);
+        auto p = g.player();
+        p.strategy.character = character;
+        mature(g, p);
+        const auto areas = SupplyTest::areas(engine, p);
+        // The same map gives the same plots to a computer that starts afresh, as after loading.
+        State again;
+        Engine fresh(s, again);
+        p.plans[0].plots.clear();
+        const auto second = SupplyTest::areas(fresh, p);
+        REQUIRE(second.size() == areas.size());
+        for (std::size_t i = 0; i < areas.size(); ++i) {
+            CHECK(second[i].x0 == areas[i].x0);
+            CHECK(second[i].y0 == areas[i].y0);
+        }
+        return areas;
+    };
+    const auto areas = plots(character::kIndustrialist, false, false, sim::Outbreaks::Original);
+    const auto kept = [](const std::vector<ServiceArea>& from, assets::ServiceBits service) {
+        return std::ranges::count(from, service, &ServiceArea::services);
+    };
+    for (const auto bit : {hs::kKapelle, hs::kWirtshaus, hs::kHochschule, hs::kKlinik, hs::kBrunnen}) {
+        CHECK(kept(areas, bit) == 4);
+    }
+    CHECK(kept(areas, hs::kKirche) == 1);
+    // Without fires no place for a station; the other services keep theirs.
+    const auto calm = plots(character::kIndustrialist, false, false, sim::Outbreaks::Off);
+    CHECK(kept(calm, hs::kBrunnen) == 0);
+    CHECK(kept(calm, hs::kWirtshaus) == 4);
+    // No room: no plot.
+    CHECK(plots(character::kIndustrialist, true, false, sim::Outbreaks::Original).empty());
+    // A served town keeps no place for what its plots have.
+    const auto left = plots(character::kIndustrialist, false, true, sim::Outbreaks::Off);
+    for (const auto bit : {hs::kKirche, hs::kBadehaus, hs::kTheater}) {
+        CHECK(kept(left, bit) == 0);
+    }
+    CHECK(kept(left, hs::kWirtshaus) != 0);
+    for (const auto other : {character::kSettler, character::kTrader, character::kAggressor, character::kConqueror}) {
+        CHECK(plots(other, false, false, sim::Outbreaks::Original).empty());
+    }
+}
+
+TEST_CASE("ai: the Industrialist's roads, houses and chapel respect the reserved plots") {
+    using namespace sim::ai;
+    for (const auto character : {character::kIndustrialist, character::kSettler}) {
+        LongCity g;
+        g.buildings.by_id(20809)->ware = 1;
+        g.buildings.by_id(20809)->radius = 16;
+        g.world.player(kComputer)->money = 30000;
+        place_working(g, 20809, 17, 60);
+        // A road past the market on its way through the best place for the centre.
+        for (int x = 10; x <= 20; ++x) {
+            g.place(20411, x, 59);
+        }
+        for (const int x : {4, 6, 8, 10}) {
+            sim::House h;
+            h.x = static_cast<std::uint16_t>(x);
+            h.y = 62;
+            h.city = 0;
+            g.place(20605, x, 62);
+            g.world.add_house(h);
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.strategy.character = character;
+        p.cities = p.surveyed = 1;
+        mature(g, p);
+        Engine engine(s, state);
+        State plan_state;
+        Engine planner(s, plan_state);
+        auto twin = g.player();
+        twin.strategy.character = character::kIndustrialist;
+        mature(g, twin);
+        const auto areas = SupplyTest::plots(planner, twin);
+        REQUIRE(areas.size() == 5);
+        const auto reserved = [&](std::int32_t x, std::int32_t y) {
+            return std::ranges::any_of(areas, [&](const ServiceArea& a) { return a.overlaps(x, y, x, y); });
+        };
+        const auto run = [&](std::uint8_t task) {
+            p.stack = {task};
+            for (int i = 0; i < 60 && !p.stack.empty() && p.stack.back() == task; ++i) {
+                engine.tick(50);
+            }
+        };
+        const auto roads_inside = [&] {
+            std::size_t n = 0;
+            for (std::uint32_t y = 0; y < 110; ++y) {
+                for (std::uint32_t x = 0; x < 36; ++x) {
+                    const auto* b = g.buildings.by_sprite(g.world.island(0).map.top(x, y).sprite);
+                    n += b != nullptr && b->kind == 1 &&
+                                 reserved(static_cast<std::int32_t>(x), static_cast<std::int32_t>(y))
+                             ? 1U
+                             : 0U;
+                }
+            }
+            return n;
+        };
+        // The chapel first.
+        p.segments = {{10, 59, 20, 59, 1, 0, 0, 10, true}};
+        p.search.slot = kSlotKapelle;
+        p.search.building = 20803;
+        p.search.x = p.search.ref_x = 20;
+        p.search.y = p.search.ref_y = 59;
+        p.search.remaining = 10;
+        run(kKapelle);
+        const auto& prods = g.world.productions();
+        const auto chapel = std::ranges::find_if(prods, [&](const sim::Production& pr) {
+            return pr.used && g.buildings.by_sprite(g.world.island(0).map.top(pr.x, pr.y).sprite)->id == 20803;
+        });
+        REQUIRE(chapel != prods.end());
+        if (character == character::kIndustrialist) {
+            // At a place of its own, or by the road off every plot where it reaches more houses there.
+            const auto kept = SupplyTest::areas(planner, twin);
+            CHECK((!reserved(chapel->x, chapel->y) || std::ranges::any_of(kept, [&](const ServiceArea& a) {
+                return a.services == sim::house_service::kKapelle && a.x0 == chapel->x && a.y0 == chapel->y;
+            })));
+        }
+        // Then roads: the Industrialist's stop before the plots its centre has now.
+        const auto now = SupplyTest::areas(engine, p);
+        CHECK(now.empty() == (character != character::kIndustrialist));
+        for (int i = 0; i < 4; ++i) {
+            run(kRoads);
+            run(kLayout);
+        }
+        if (character == character::kIndustrialist) {
+            CHECK(roads_inside() == 0);
+        }
+    }
+}
+
+TEST_CASE("ai: the Industrialist's young capital grows round its plots and builds its church there") {
+    using namespace sim::ai;
+    struct Town {
+        std::size_t homes = 0;
+        std::size_t on_plot = 0;    ///< houses and roads on the centre's tiles as first reserved
+        std::int32_t distance = 0;  ///< of the first 24 houses from the market, in tenths of a tile
+        bool moved = false;         ///< the plot changed while the houses went up
+        bool church_on_plot = false;
+        std::size_t plots = 0;
+        int searches = 0;  ///< for the houses
+    };
+    const auto grow = [](std::uint8_t character, std::int32_t west, std::int32_t north, std::int32_t south,
+                         int wanted) {
+        LongCity g;
+        g.buildings.by_id(20809)->ware = 1;
+        g.buildings.by_id(20809)->radius = 16;
+        g.world.player(kComputer)->money = 30000;
+        auto& map = g.world.island(0).map;
+        for (std::uint32_t y = 0; y < 110; ++y) {
+            for (std::uint32_t x = 0; x < 36; ++x) {
+                const auto ix = static_cast<std::int32_t>(x);
+                const auto iy = static_cast<std::int32_t>(y);
+                if (iy > 12 && (ix < west || iy < north || iy > south)) {
+                    map.set_city(x, y, sim::MapCell::kNoCity, sim::kNoPlayer);
+                }
+            }
+        }
+        place_working(g, 20809, 17, 60);
+        for (int x = 12; x <= 24; ++x) {
+            g.place(20411, x, 59);
+        }
+        place_working(g, 20803, 20, 60);
+        g.world.city(0, 0)->inhabitants = {10};
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.strategy.character = character;
+        p.cities = p.surveyed = 1;
+        p.town_seed = 1;
+        p.plans.emplace_back();
+        Engine engine(s, state);
+        const auto first = SupplyTest::plots(engine, p);
+        Town town;
+        town.plots = first.size();
+        const auto run = [&] {
+            for (int i = 0; i < 400 && !p.stack.empty(); ++i) {
+                g.world.city(0, 0)->goods[g.buildings.materials().wood] = 20 * 32;
+                g.world.city(0, 0)->goods[g.buildings.materials().tools] = 20 * 32;
+                engine.tick(50);
+            }
+        };
+        const auto search = [&](std::uint8_t task, std::uint8_t slot, std::uint32_t building) {
+            p.stack = {kLayout};
+            run();
+            if (p.segments.empty()) {
+                return;
+            }
+            p.stack = {task};
+            p.search = {};
+            p.search.slot = slot;
+            p.search.building = building;
+            p.search.x = p.search.ref_x = p.segments[0].x1;
+            p.search.y = p.search.ref_y = p.segments[0].y1;
+            p.search.remaining = p.segments[0].length;
+            run();
+        };
+        std::int32_t sum = 0;
+        for (int tries = 0; tries < 160 && town.homes < static_cast<std::size_t>(wanted); ++tries) {
+            search(kHouses, kSlotHouses, 20605);
+            ++town.searches;
+            if (g.world.houses().size() > town.homes) {
+                town.homes = g.world.houses().size();
+                const sim::House& h = g.world.houses().back();
+                if (town.homes <= 24) {
+                    sum += std::abs(h.x - 17) + std::abs(h.y - 60);
+                }
+            }
+            const auto now = SupplyTest::plots(engine, p);
+            town.moved |= now.size() != first.size() ||
+                          !std::ranges::equal(now, first, [](const ServiceArea& a, const ServiceArea& b) {
+                              return a.x0 == b.x0 && a.y0 == b.y0 && a.x1 == b.x1 && a.y1 == b.y1;
+                          });
+        }
+        town.distance =
+            town.homes == 0 ? 0 : sum * 10 / static_cast<std::int32_t>(std::min<std::size_t>(town.homes, 24));
+        for (const ServiceArea& a : first) {
+            for (std::int32_t y = a.y0; y <= a.y1; ++y) {
+                for (std::int32_t x = a.x0; x <= a.x1; ++x) {
+                    const auto* b = g.buildings.by_sprite(
+                        map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)).sprite);
+                    town.on_plot += b != nullptr && b->id != kGround && b->id != 20803 ? 1U : 0U;
+                }
+            }
+        }
+        if (west == 0 && character == character::kIndustrialist) {
+            // A market built later and nearer the Kontor leaves the plot where it is, and so do the
+            // corners that join it once the first district is full.
+            const auto same = [&](const std::vector<ServiceArea>& now) {
+                return now.size() >= 2 && now[0].x0 == first[0].x0 && now[0].y0 == first[0].y0 &&
+                       now[1].x0 == first[1].x0 && now[1].y0 == first[1].y0;
+            };
+            place_working(g, 20809, 30, 30);
+            town.moved |= !same(SupplyTest::plots(engine, p));
+            const auto stage = p.plans[0].stage;
+            g.world.city(0, 0)->inhabitants = {100};
+            p.plans[0].stage = stage::kCitizens;
+            p.plans[0].slots[kSlotHouses].count = kDistrictHouses;
+            const auto grown = SupplyTest::plots(engine, p);
+            CHECK(grown.size() > 2);
+            town.moved |= !same(grown);
+            p.plans[0].stage = stage;
+            g.world.city(0, 0)->inhabitants = {10};
+        }
+        // The use: the search for a church.
+        search(kKirche, kSlotKirche, 20805);
+        for (const sim::Production& pr : g.world.productions()) {
+            const auto* b = pr.used ? g.buildings.by_sprite(map.top(pr.x, pr.y).sprite) : nullptr;
+            town.church_on_plot |=
+                b != nullptr && b->id == 20805 && !first.empty() && first[0].overlaps(pr.x, pr.y, pr.x + 1, pr.y + 1);
+        }
+        return town;
+    };
+    // Open land: 40 houses go up and the plots stay the ground first reserved.
+    const Town open = grow(character::kIndustrialist, 0, 13, 110, 40);
+    CHECK(open.plots == 5);
+    CHECK(open.homes == 40);
+    CHECK(open.searches <= 45);  // 50 while a lot off the roads waited for the last search
+    CHECK(open.on_plot == 0);
+    CHECK(!open.moved);
+    CHECK(open.church_on_plot);
+    // Its first houses stand further from the market than those of a town that reserves nothing, but
+    // in its carts' reach.
+    const Town control = grow(character::kSettler, 0, 13, 110, 40);
+    CHECK(control.plots == 0);
+    CHECK(control.homes == 40);
+    CHECK(open.distance > control.distance);
+    CHECK(open.distance < 160);
+    // Cramped land that still takes the plot: the houses use it once roads open no other site.
+    const Town cramped = grow(character::kIndustrialist, 10, 53, 68, 60);
+    const Town cramped_control = grow(character::kSettler, 10, 53, 68, 60);
+    CHECK(cramped.plots == 2);
+    CHECK(cramped.on_plot != 0);
+    CHECK(cramped.homes + 4 >= cramped_control.homes);
+    // No room for it at all: no plot, and the control's town but for the ground the ways to its houses take.
+    const Town narrow = grow(character::kIndustrialist, 14, 57, 63, 60);
+    const Town narrow_control = grow(character::kSettler, 14, 57, 63, 60);
+    CHECK(narrow.plots == 0);
+    CHECK(narrow.homes + 2 >= narrow_control.homes);
+    CHECK(narrow.distance == narrow_control.distance);
+}
+
+TEST_CASE("ai: farms and markets leave the Industrialist's reserved centre alone while they find other ground") {
+    using namespace sim::ai;
+    enum class What { Farm, Market, Forester, ForesterBeside };
+    // The best site of one search along a road right below the centre's plot, and one further off.
+    const auto taken = [](std::uint8_t character, What what, bool other_road, bool last_try) {
+        LongCity g;
+        auto& farm = *g.buildings.by_id(20990);
+        farm.prod_kind = assets::prod::kFarm;
+        farm.ware = assets::ware::kTobacco;
+        farm.raw_ware = assets::ware::kTobaccoField;
+        farm.radius = 2;
+        g.buildings.by_id(20809)->ware = 1;
+        g.buildings.by_id(20809)->radius = 16;
+        g.buildings.by_id(kGround)->ware = assets::ware::kGrass;
+        place_working(g, 20809, 17, 60);
+        auto& map = g.world.island(0).map;
+        for (std::uint32_t y = 12; y < 48; ++y) {
+            for (std::uint32_t x = 0; x < 36; ++x) {
+                map.set_city(x, y, sim::MapCell::kNoCity, sim::kNoPlayer);  // for a market to claim
+            }
+        }
+        for (int x = 1; x <= 19; ++x) {
+            g.place(20411, x, 54);
+        }
+        for (int y = 55; y <= 61; ++y) {
+            g.place(20411, 16, y);  // the market's carts reach both ends
+        }
+        const bool beside = what == What::ForesterBeside;  // its hut off the plot, the trees on it
+        if (what == What::Forester || beside) {
+            g.buildings.by_id(20701)->radius = 3;
+            for (int y = 48; y <= 53; ++y) {
+                for (int x = 13; x <= 20; ++x) {
+                    g.place(kTree, x, y);  // the only wood; the rest is open ground
+                }
+            }
+        }
+        place_working(g, 20803, 20, 60);
+        g.world.city(0, 0)->inhabitants = {10};
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.strategy.character = character;
+        p.cities = p.surveyed = 1;
+        p.town_seed = 1;
+        p.plans.emplace_back();
+        Engine engine(s, state);
+        const std::uint8_t slot = what == What::Farm     ? kSlotTobacco
+                                  : what == What::Market ? kSlotMarket
+                                                         : kSlotWoodcutter;
+        const std::uint8_t task = what == What::Farm ? kTobacco : what == What::Market ? kMarket : kWoodcutter;
+        if (last_try) {
+            p.plans[0].slots[slot].fail_level = kNoSiteLevel - 1;
+            p.plans[0].slots[slot].attempts = 1;
+        }
+        if (character == character::kIndustrialist) {
+            p.plans[0].plots = {{13, 48, true, false}};
+        }
+        const std::int32_t road = beside ? 57 : 54;
+        if (beside) {
+            for (int x = 10; x <= 19; ++x) {
+                g.place(20411, x, road);
+                if (x != 16) {
+                    g.place(kTree, x, road - 1);
+                }
+            }
+        }
+        const std::int32_t end = beside ? 17 : 19;  // clear of the road to the market
+        p.segments = {{end - 5, road, end, road, 1, 0, 0, 5, false}};
+        if (other_road) {
+            p.segments.push_back({1, 54, 6, 54, 1, 0, 0, 5, false});
+        }
+        p.stack = {task};
+        p.search.slot = slot;
+        p.search.building = what == What::Farm ? 20990 : what == What::Market ? 20809 : 20701;
+        p.search.x = p.search.ref_x = end;
+        p.search.y = p.search.ref_y = road;
+        p.search.remaining = 5;
+        for (int i = 0; i < 80 && !p.stack.empty() && p.stack.back() == task; ++i) {
+            engine.tick(50);
+        }
+        const Search& f = p.search;
+        // A farm's fields count too.
+        const std::int32_t reach = what == What::Farm ? 2 : what == What::Market ? 0 : 3;
+        return f.best <= 0                                                                                        ? -1
+               : f.best_x0 - reach <= 20 && f.best_x1 + reach >= 13 && f.best_y0 - reach <= 53 && f.best_y1 >= 48 ? 1
+                                                                                                                  : 0;
+    };
+    constexpr auto kInd = character::kIndustrialist;
+    constexpr auto kSettler = character::kSettler;
+    CHECK(taken(kInd, What::Farm, true, false) == 0);
+    CHECK(taken(kSettler, What::Farm, false, false) == 1);
+    CHECK(taken(kInd, What::Farm, false, false) != 1);
+    CHECK(taken(kInd, What::Farm, false, true) == 1);  // before the slot is given up
+    CHECK(taken(kInd, What::Market, false, false) != 1);
+    CHECK(taken(kSettler, What::Market, false, false) == 1);
+    CHECK(taken(kInd, What::Market, false, true) == 1);
+    // Even the last search takes other ground first: a forester plants its trees on open land.
+    CHECK(taken(kInd, What::Farm, true, true) == 0);
+    CHECK(taken(kInd, What::Market, true, true) == 0);
+    CHECK(taken(kInd, What::Forester, false, false) == -1);
+    CHECK(taken(kInd, What::Forester, true, false) == -1);  // more roads first
+    CHECK(taken(kInd, What::Forester, true, true) == 0);
+    CHECK(taken(kInd, What::Forester, false, true) == 1);
+    CHECK(taken(kSettler, What::Forester, true, true) == 1);
+    // Trees may stand on the plot until something is built there: a hut beside it needs no last search.
+    CHECK(taken(kInd, What::ForesterBeside, false, false) == 1);
+}
+
+TEST_CASE("ai: a workshop's last search takes a poor site before the Industrialist's reserved centre") {
+    using namespace sim::ai;
+    // The road below the plot, and with `poor_road` one between two shipyards, where every site scores below 0.
+    const auto on_plot = [](std::uint8_t character, bool poor_road, bool last_try) {
+        LongCity g;
+        auto& yard = *g.buildings.by_id(20990);
+        yard.prod_kind = assets::prod::kShipyard;
+        g.buildings.by_id(20809)->ware = 1;
+        place_working(g, 20809, 17, 60);
+        for (int x = 14; x <= 27; ++x) {
+            g.place(20411, x, 54);
+        }
+        place_working(g, 20990, 24, 50);
+        place_working(g, 20990, 24, 57);
+        place_working(g, 20803, 20, 60);
+        g.world.city(0, 0)->inhabitants = {10};
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.strategy.character = character;
+        p.cities = p.surveyed = 1;
+        p.town_seed = 1;
+        p.plans.emplace_back();
+        Engine engine(s, state);
+        if (last_try) {
+            p.plans[0].slots[kSlotTobaccoGoods].fail_level = kNoSiteLevel - 1;
+            p.plans[0].slots[kSlotTobaccoGoods].attempts = 1;
+        }
+        if (character == character::kIndustrialist) {
+            p.plans[0].plots = {{13, 48, true, false}};
+        }
+        // Only the side above the first road is free: the market's own side would score.
+        for (int x = 13; x <= 20; ++x) {
+            g.place(20411, x, 55);
+        }
+        p.segments = {{14, 54, 19, 54, 1, 0, 0, 5, false}};
+        if (poor_road) {
+            p.segments.push_back({23, 54, 26, 54, 1, 0, 0, 3, false});
+        }
+        p.stack = {kTobaccoGoods};
+        p.search.slot = kSlotTobaccoGoods;
+        p.search.building = 20701;
+        p.search.x = p.search.ref_x = 19;
+        p.search.y = p.search.ref_y = 54;
+        p.search.remaining = 5;
+        for (int i = 0; i < 80 && !p.stack.empty() && p.stack.back() == kTobaccoGoods; ++i) {
+            engine.tick(50);
+        }
+        const Search& f = p.search;
+        return f.best <= 0 ? -1 : f.best_x0 <= 20 && f.best_x1 >= 13 && f.best_y0 <= 53 && f.best_y1 >= 48 ? 1 : 0;
+    };
+    constexpr auto kInd = character::kIndustrialist;
+    CHECK(on_plot(kInd, true, false) == -1);  // roads first
+    CHECK(on_plot(kInd, true, true) == 0);
+    CHECK(on_plot(kInd, false, true) == 1);  // no other site: before the slot is given up
+    CHECK(on_plot(character::kSettler, true, true) == 1);
+}
+
+TEST_CASE("ai: the Industrialist's monument stays off the ground kept for the church") {
+    using namespace sim::ai;
+    // One road below the plot with most houses in reach, one further off.
+    const auto on_plot = [](std::uint8_t character) {
+        LongCity g;
+        g.buildings.by_id(20809)->ware = 1;
+        place_working(g, 20809, 17, 60);
+        for (int x = 14; x <= 27; ++x) {
+            g.place(20411, x, 54);
+        }
+        place_working(g, 20803, 20, 60);
+        g.place(20605, 14, 57);
+        g.place(20605, 20, 57);
+        g.buildings.by_id(20990)->size_x = g.buildings.by_id(20990)->size_y = 1;  // the monument
+        g.world.city(0, 0)->inhabitants = {10};
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.strategy.character = character;
+        p.cities = p.surveyed = 1;
+        p.town_seed = 1;
+        p.plans.emplace_back();
+        Engine engine(s, state);
+        if (character == character::kIndustrialist) {
+            p.plans[0].plots = {{13, 48, true, false}};
+        }
+        for (int x = 13; x <= 20; ++x) {
+            g.place(20411, x, 55);
+        }
+        p.segments = {{14, 54, 19, 54, 1, 0, 0, 5, false}, {23, 54, 26, 54, 1, 0, 0, 3, false}};
+        p.stack = {kDenkmal};
+        p.search.slot = kSlotDenkmal;
+        p.search.building = 20990;
+        p.search.x = p.search.ref_x = 19;
+        p.search.y = p.search.ref_y = 54;
+        p.search.remaining = 5;
+        for (int i = 0; i < 80 && !p.stack.empty() && p.stack.back() == kDenkmal; ++i) {
+            engine.tick(50);
+        }
+        const Search& f = p.search;
+        REQUIRE(f.best > 0);
+        return f.best_x0 >= 13 && f.best_x0 <= 20 && f.best_y0 >= 48 && f.best_y0 <= 53;
+    };
+    CHECK(on_plot(character::kSettler));
+    CHECK(!on_plot(character::kIndustrialist));
+}
+
+TEST_CASE("ai: the Industrialist leaves one side of a block of houses open") {
+    using namespace sim::ai;
+    for (const auto character : {character::kIndustrialist, character::kSettler}) {
+        LongCity g;
+        g.buildings.by_id(20809)->ware = 1;
+        auto& map = g.world.island(0).map;
+        // Only the block of 6 x 6 tiles, the roads around it and a market belong to the city.
+        for (std::uint32_t y = 12; y < 110; ++y) {
+            for (std::uint32_t x = 0; x < 36; ++x) {
+                if (x < 15 || x > 22 || y < 59 || y > 66) {
+                    map.set_city(x, y, sim::MapCell::kNoCity, sim::kNoPlayer);
+                }
+            }
+        }
+        for (int i = 0; i < 8; ++i) {
+            for (const auto& [x, y] :
+                 {std::pair{15 + i, 59}, std::pair{15 + i, 66}, std::pair{15, 59 + i}, std::pair{22, 59 + i}}) {
+                if (g.buildings.by_sprite(map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)).sprite)
+                        ->kind != 1) {
+                    g.place(20411, x, y);
+                }
+            }
+        }
+        place_working(g, 20809, 23, 60);
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.strategy.character = character;
+        p.cities = p.surveyed = 1;
+        mature(g, p);
+        Engine engine(s, state);
+        for (int house = 0; house < 10; ++house) {
+            p.segments = {{16, 59, 21, 59, 1, 0, 0, 5, false}, {16, 66, 21, 66, 1, 0, 0, 5, false}};
+            p.stack = {kHouses};
+            p.search = {};
+            p.search.slot = kSlotHouses;
+            p.search.building = 20605;
+            p.search.x = p.search.ref_x = 21;
+            p.search.y = p.search.ref_y = 59;
+            p.search.remaining = 5;
+            p.plans[0].slots[kSlotHouses] = {};
+            p.plans[0].slots[kSlotHouses].count = kDistrictHouses;
+            // The last search before the slot is given up: no roads can be laid here first.
+            p.plans[0].slots[kSlotHouses].attempts = 1;
+            p.plans[0].slots[kSlotHouses].fail_level = kNoSiteLevel - 1;
+            for (int i = 0; i < 40 && !p.stack.empty() && p.stack.back() == kHouses; ++i) {
+                engine.tick(50);
+            }
+        }
+        std::size_t homes = 0;
+        for (const sim::House& h : g.world.houses()) {
+            homes += h.x >= 16 && h.x <= 21 && h.y >= 60 && h.y <= 65 ? 1U : 0U;
+        }
+        CHECK(homes == (character == character::kIndustrialist ? 8U : 9U));
+    }
+    // The last side of the ring, with a house or a free lot in the middle; a corner shuts nobody in.
+    for (const bool centre : {false, true}) {
+        LongCity g;
+        for (const auto& [x, y] : {std::pair{16, 60}, std::pair{18, 60}, std::pair{20, 60}, std::pair{16, 62},
+                                   std::pair{16, 64}, std::pair{18, 64}}) {
+            g.place(20605, x, y);
+        }
+        if (centre) {
+            g.place(20605, 18, 62);
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        Engine engine(s, state);
+        const auto p = g.player();
+        CHECK(SupplyTest::shuts_in(engine, p, 20, 62));
+        CHECK(!SupplyTest::shuts_in(engine, p, 20, 64));
+        CHECK(!SupplyTest::shuts_in(engine, p, 26, 62));
+    }
+}
+
+TEST_CASE("ai: a farm's fields reach into the Industrialist's reserved centre only on the last search or a move") {
+    using namespace sim::ai;
+    enum class Try { First, Last, Move };
+    // The score of the best site along a road whose farms stand off the plot and work into it, and
+    // with `other_road` along one further off too.
+    const auto best = [](std::uint8_t character, Try which, bool other_road) {
+        LongCity g;
+        auto& farm = *g.buildings.by_id(20990);
+        farm.prod_kind = assets::prod::kFarm;
+        farm.ware = assets::ware::kTobacco;
+        farm.raw_ware = assets::ware::kTobaccoField;
+        farm.radius = 3;
+        g.buildings.by_id(20809)->ware = 1;
+        g.buildings.by_id(20809)->radius = 16;
+        g.buildings.by_id(kGround)->ware = assets::ware::kGrass;
+        place_working(g, 20809, 17, 60);
+        for (int y = 57; y <= 59; ++y) {
+            for (int x = 2; x <= 30; ++x) {
+                g.place(20411, x, y);
+            }
+        }
+        place_working(g, 20803, 20, 60);
+        g.world.city(0, 0)->inhabitants = {10};
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.strategy.character = character;
+        p.cities = p.surveyed = 1;
+        p.town_seed = 1;
+        p.plans.emplace_back();
+        Engine engine(s, state);
+        if (which == Try::Last) {
+            p.plans[0].slots[kSlotTobacco].fail_level = kNoSiteLevel - 1;
+            p.plans[0].slots[kSlotTobacco].attempts = 1;
+        }
+        if (character == character::kIndustrialist) {
+            p.plans[0].plots = {{13, 48, true, false}};
+        }
+        p.segments = {{14, 57, 19, 57, 1, 0, 0, 5, false}};
+        if (other_road) {
+            p.segments.push_back({2, 57, 7, 57, 1, 0, 0, 5, false});
+        }
+        p.stack = {kTobacco};
+        p.search.slot = kSlotTobacco;
+        p.search.building = 20990;
+        p.search.x = p.search.ref_x = 19;
+        p.search.y = p.search.ref_y = 57;
+        p.search.remaining = 5;
+        if (which == Try::Move) {
+            p.search.move_x = p.search.move_y = 100;
+        }
+        for (int i = 0; i < 80 && !p.stack.empty() && p.stack.back() == kTobacco; ++i) {
+            engine.tick(50);
+        }
+        return p.search.best;
+    };
+    constexpr auto kInd = character::kIndustrialist;
+    CHECK(best(kInd, Try::First, false) == 0);  // more roads first
+    CHECK(best(kInd, Try::First, true) > 1);
+    CHECK(best(kInd, Try::Last, false) == 1);  // before the slot is given up
+    CHECK(best(kInd, Try::Move, false) == 1);  // without a site the farm would be pulled down
+    CHECK(best(character::kSettler, Try::First, false) > 1);
+}
+
+TEST_CASE("ai: a workshop takes the opening of the Industrialist's block only on its last search") {
+    using namespace sim::ai;
+    // Eight houses about the lot at 18,60; the ground across the road is another's.
+    const auto best = [](std::uint8_t character, bool last_try) {
+        LongCity g;
+        g.buildings.by_id(20809)->ware = 1;
+        auto& map = g.world.island(0).map;
+        for (std::uint32_t y = 12; y < 110; ++y) {
+            for (std::uint32_t x = 0; x < 36; ++x) {
+                if (x < 15 || x > 24 || y < 59 || y > 66) {
+                    map.set_city(x, y, sim::MapCell::kNoCity, sim::kNoPlayer);
+                }
+            }
+        }
+        for (int x = 15; x <= 22; ++x) {
+            g.place(20411, x, 59);
+        }
+        for (const auto& [x, y] : {std::pair{16, 60}, std::pair{20, 60}, std::pair{16, 62}, std::pair{18, 62},
+                                   std::pair{20, 62}, std::pair{16, 64}, std::pair{18, 64}, std::pair{20, 64}}) {
+            g.place(20605, x, y);
+        }
+        place_working(g, 20809, 23, 60);
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.strategy.character = character;
+        p.cities = p.surveyed = 1;
+        mature(g, p);
+        Engine engine(s, state);
+        if (last_try) {
+            p.plans[0].slots[kSlotTobaccoGoods].fail_level = kNoSiteLevel - 1;
+            p.plans[0].slots[kSlotTobaccoGoods].attempts = 1;
+        }
+        p.segments = {{16, 59, 21, 59, 1, 0, 0, 5, false}};
+        p.stack = {kTobaccoGoods};
+        p.search.slot = kSlotTobaccoGoods;
+        p.search.building = 20701;
+        p.search.x = p.search.ref_x = 21;
+        p.search.y = p.search.ref_y = 59;
+        p.search.remaining = 5;
+        for (int i = 0; i < 80 && !p.stack.empty() && p.stack.back() == kTobaccoGoods; ++i) {
+            engine.tick(50);
+        }
+        if (p.search.best > 0) {
+            CHECK(p.search.best_x0 == 18);
+            CHECK(p.search.best_y0 == 60);
+        }
+        return p.search.best;
+    };
+    CHECK(best(character::kIndustrialist, false) == 0);  // more roads first
+    CHECK(best(character::kIndustrialist, true) == 1);   // before the slot is given up
+    CHECK(best(character::kSettler, false) > 0);
+}
+
+TEST_CASE("ai: the Industrialist's last search puts a church at a bend of the road") {
+    using namespace sim::ai;
+    enum class Road { Bend, CornerOnly };
+    // Runs of two tiles: no side of a church lies along one.
+    const auto built = [](std::uint8_t character, bool last_try, int houses, Road road) {
+        LongCity g;
+        g.place(20411, 20, 59);
+        if (road == Road::Bend) {
+            g.place(20411, 21, 59);
+            g.place(20411, 21, 60);
+        } else {
+            // Water on the road's four sides: a church fits only corner to corner with it.
+            for (const auto& [x, y] : {std::pair{19, 59}, {21, 59}, {20, 58}, {20, 60}}) {
+                REQUIRE(g.world.island(0).map.place(*g.buildings.by_id(kSea), x, y, 0, 0).ok());
+            }
+        }
+        for (int i = 0; i < houses; ++i) {
+            sim::House h;
+            h.x = static_cast<std::uint16_t>(12 + 2 * (i % 9));
+            h.y = static_cast<std::uint16_t>(66 + 2 * (i / 9));
+            h.city = 0;
+            g.place(20605, h.x, h.y);
+            g.world.add_house(h);
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.strategy.character = character;
+        p.cities = p.surveyed = 1;
+        p.plans.emplace_back();
+        Engine engine(s, state);
+        if (last_try) {
+            p.plans[0].slots[kSlotKirche].fail_level = kNoSiteLevel - 1;
+            p.plans[0].slots[kSlotKirche].attempts = 1;
+        }
+        if (road == Road::Bend) {
+            p.segments = {{20, 59, 21, 59, 1, 0, 0, 1, false}, {21, 59, 21, 60, 0, 1, 1, 1, false}};
+        }
+        p.stack = {kKirche};
+        p.search.slot = kSlotKirche;
+        p.search.building = 20805;
+        p.search.x = p.search.ref_x = 21;
+        p.search.y = p.search.ref_y = 59;
+        p.search.remaining = road == Road::Bend ? 1 : 0;
+        for (int i = 0; i < 80 && !p.stack.empty() && p.stack.back() == kKirche; ++i) {
+            engine.tick(50);
+        }
+        CHECK((p.stack.empty() || p.stack.back() != kKirche));
+        const auto& map = g.world.island(0).map;
+        const auto& prods = g.world.productions();
+        const auto church = std::ranges::find_if(prods, [&](const sim::Production& pr) {
+            return pr.used && g.buildings.by_sprite(map.top(pr.x, pr.y).sprite)->id == 20805;
+        });
+        if (church != prods.end()) {
+            // A side of it touches a road tile, not only a corner.
+            const Search& c = p.search;
+            const auto touches = [&](int x, int y) {
+                const bool column = x >= c.best_x0 && x <= c.best_x1;
+                const bool row = y >= c.best_y0 && y <= c.best_y1;
+                return (column && (y == c.best_y0 - 1 || y == c.best_y1 + 1)) ||
+                       (row && (x == c.best_x0 - 1 || x == c.best_x1 + 1));
+            };
+            CHECK((touches(20, 59) || touches(21, 59) || touches(21, 60)));
+        }
+        return church != prods.end();
+    };
+    CHECK(!built(character::kIndustrialist, false, 18, Road::Bend));  // more roads first
+    CHECK(built(character::kIndustrialist, true, 18, Road::Bend));
+    CHECK(!built(character::kIndustrialist, true, 15, Road::Bend));  // too few houses for a church
+    CHECK(!built(character::kSettler, true, 18, Road::Bend));
+    CHECK(!built(character::kIndustrialist, true, 18, Road::CornerOnly));
+}
+
+TEST_CASE("ai: the church's search beside the roads goes a few tiles a step and ends without a site") {
+    using namespace sim::ai;
+    // Steps beside the roads until the search ends; `most` tiles were passed in the longest one.
+    const auto search = [](int houses, int& steps, int& most) {
+        LongCity g;
+        for (int y = 15; y < 80; ++y) {
+            g.place(20411, 20, y);
+        }
+        // Two groups too far apart for one church.
+        for (int i = 0; i < houses; ++i) {
+            sim::House h;
+            h.x = static_cast<std::uint16_t>(2 * (i / 2));
+            h.y = static_cast<std::uint16_t>(i % 2 == 0 ? 10 : 90);
+            h.city = 0;
+            g.place(20605, h.x, h.y);
+            g.world.add_house(h);
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.strategy.character = character::kIndustrialist;
+        p.cities = p.surveyed = 1;
+        p.plans.emplace_back();
+        p.plans[0].slots[kSlotKirche].fail_level = kNoSiteLevel;
+        Engine engine(s, state);
+        p.search.slot = kSlotKirche;
+        p.search.building = 20805;
+        steps = most = 0;
+        REQUIRE(!SupplyTest::search_public(engine, p));  // no runs: on to the roads' sides
+        REQUIRE(p.search.phase == 1);
+        const int width = static_cast<int>(g.world.island(0).map.width());
+        for (bool done = false; !done && steps < 1000; ++steps) {
+            const int from = (p.search.phase - 1) * width + p.search.x;
+            done = SupplyTest::search_public(engine, p);
+            most = std::max(most, (p.search.phase - 1) * width + p.search.x - from);
+        }
+        CHECK(p.search.best == 0);
+    };
+    int steps = 0;
+    int most = 0;
+    search(18, steps, most);
+    CHECK(steps > 4);
+    CHECK(steps < 1000);
+    CHECK(most <= 1024 + 40);  // the columns past the city's reach count too
+    search(15, steps, most);   // no place can reach 16: nothing is looked at
+    CHECK(steps == 1);
+    CHECK(most == 0);
+}
+
+TEST_CASE("ai: the Industrialist's farm prefers ground of its own and a processor in reach") {
+    using namespace sim::ai;
+    enum class Better { None, Processor, OwnGround };
+    const auto row = [](std::uint8_t character, Better better) {
+        LongCity g(2, 100);
+        auto& farm = *g.buildings.by_id(20990);
+        farm.prod_kind = assets::prod::kFarm;
+        farm.ware = assets::ware::kTobacco;
+        farm.raw_ware = assets::ware::kTobaccoField;
+        farm.radius = 2;
+        auto& shop = *g.buildings.by_id(20621);
+        shop.prod_kind = assets::prod::kWorkshop;
+        shop.ware = assets::ware::kTobaccoGoods;
+        shop.raw_ware = assets::ware::kTobacco;
+        shop.radius = 8;
+        g.buildings.by_id(20809)->ware = 1;
+        g.buildings.by_id(20809)->radius = 16;
+        g.buildings.by_id(kGround)->ware = assets::ware::kGrass;
+        // Two like roads, each with a market; the search looks along the northern one first.
+        for (const int y : {30, 70}) {
+            for (int x = 10; x <= 24; ++x) {
+                g.place(20411, x, y);
+            }
+            place_working(g, 20809, 25, static_cast<std::uint16_t>(y));
+        }
+        if (better == Better::Processor) {
+            place_working(g, 20621, 14, 76);
+        } else if (better == Better::OwnGround) {
+            // A woodcutter's circle over the northern sites.
+            g.buildings.by_id(20701)->radius = 12;
+            place_working(g, 20701, 16, 40);
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.strategy.character = character;
+        p.cities = p.surveyed = 1;
+        p.plans.emplace_back();
+        p.segments = {{10, 30, 24, 30, 1, 0, 0, 14, false}, {10, 70, 24, 70, 1, 0, 0, 14, false}};
+        p.stack = {kTobacco};
+        p.search.slot = kSlotTobacco;
+        p.search.building = 20990;
+        p.search.x = p.search.ref_x = 24;
+        p.search.y = p.search.ref_y = 30;
+        p.search.remaining = 14;
+        Engine engine(s, state);
+        for (int i = 0; i < 80 && !p.stack.empty() && p.stack.back() == kTobacco; ++i) {
+            engine.tick(50);
+        }
+        REQUIRE(p.search.best > 0);
+        return p.search.best_y0;
+    };
+    CHECK(row(character::kIndustrialist, Better::None) < 50);
+    CHECK(row(character::kIndustrialist, Better::Processor) > 50);
+    CHECK(row(character::kIndustrialist, Better::OwnGround) > 50);
+    for (const auto other : {character::kSettler, character::kTrader}) {
+        CHECK(row(other, Better::Processor) < 50);
+        CHECK(row(other, Better::OwnGround) < 50);
+    }
+}
+
+TEST_CASE("ai: the Industrialist clears a chapel, a school or a fire station its houses no longer need") {
+    using namespace sim::ai;
+    namespace hs = sim::house_service;
+    const auto drops = [](std::uint8_t character, std::int32_t prod, assets::ServiceBits first,
+                          assets::ServiceBits second, std::uint8_t tier, sim::Outbreaks fires) {
+        LongCity g;
+        std::vector<assets::ResidentClass> classes(5);  // with the original's needs
+        for (std::size_t k = 0; k < classes.size(); ++k) {
+            classes[k].look = static_cast<std::uint8_t>(k);
+        }
+        g.buildings.set_resident_classes(std::move(classes));
+        g.buildings.by_id(20803)->prod_kind = prod;
+        place_working(g, 20803, 16, 60);
+        for (const auto& [x, y, services] :
+             {std::tuple{12, 60, first}, std::tuple{20, 60, second}, std::tuple{20, 30, assets::ServiceBits{0}}}) {
+            sim::House h;
+            h.x = static_cast<std::uint16_t>(x);
+            h.y = static_cast<std::uint16_t>(y);
+            h.city = 0;
+            // The third house, out of reach, lacks everything; only a fire station looks so far.
+            h.resident_class = y == 30 ? std::uint8_t{2} : tier;
+            h.services = services;
+            g.place(20605, x, y);
+            g.world.add_house(h);
+        }
+        sim::Rules rules;
+        rules.fires = fires;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        // The simulation takes the services from the buildings as it starts; these stand for others' reach.
+        for (const auto& [x, services] : {std::pair{12, first}, std::pair{20, second}}) {
+            g.world.house(0, static_cast<std::uint16_t>(x), 60)->services = services;
+        }
+        State state;
+        Engine engine(s, state);
+        auto p = g.player();
+        p.strategy.character = character;
+        p.plans.emplace_back().slots[kSlotHouses].fail_level = kNoSiteLevel;
+        const bool dropped = SupplyTest::drop_service(engine, p, 16, 60);
+        const auto* left = g.buildings.by_sprite(g.world.island(0).map.top(16, 60).sprite);
+        CHECK((left != nullptr && left->id == 20803) == !dropped);
+        CHECK(p.plans[0].slots[kSlotHouses].fail_level == (dropped ? 0 : kNoSiteLevel));
+        return dropped;
+    };
+    constexpr auto kInd = character::kIndustrialist;
+    constexpr auto kFires = sim::Outbreaks::Original;
+    const auto both = [](std::uint32_t a, std::uint32_t b) { return static_cast<assets::ServiceBits>(a | b); };
+    const auto church = both(hs::kKapelle, hs::kKirche);
+    CHECK(drops(kInd, assets::prod::kKapelle, church, church, 1, kFires));
+    CHECK(!drops(kInd, assets::prod::kKapelle, church, hs::kKapelle, 1, kFires));  // one house has no church
+    const auto college = both(hs::kSchule, hs::kHochschule);
+    CHECK(drops(kInd, assets::prod::kSchule, college, college, 2, kFires));
+    CHECK(!drops(kInd, assets::prod::kSchule, hs::kSchule, college, 2, kFires));
+    // Nothing stands in for a tavern, nor for the church where merchants may live.
+    CHECK(!drops(kInd, assets::prod::kWirt, church, church, 2, kFires));
+    CHECK(!drops(kInd, assets::prod::kKirche, church, church, 2, kFires));
+    // Fires start with pioneers and settlers.
+    CHECK(!drops(kInd, assets::prod::kBrunnen, hs::kBrunnen, hs::kBrunnen, 2, kFires));
+    CHECK(!drops(kInd, assets::prod::kBrunnen, hs::kBrunnen, hs::kBrunnen, 1, kFires));
+    CHECK(drops(kInd, assets::prod::kBrunnen, hs::kBrunnen, hs::kBrunnen, 1, sim::Outbreaks::Off));
+    for (const auto other : {character::kSettler, character::kTrader, character::kAggressor, character::kConqueror}) {
+        CHECK(!drops(other, assets::prod::kKapelle, church, church, 1, kFires));
+        CHECK(!drops(other, assets::prod::kBrunnen, hs::kBrunnen, hs::kBrunnen, 2, kFires));
+    }
+}
+
+TEST_CASE("ai: the Industrialist's capital gives up a workshop for houses only once its good arrives from elsewhere") {
+    using namespace sim::ai;
+    struct Case {
+        std::uint8_t character = character::kIndustrialist;
+        std::uint16_t outside = 60;         ///< made in the other city, 1/32 t a minute
+        std::uint32_t stock = 50 * 32;      ///< in the capital's store of 50 t
+        std::uint16_t fail = kNoSiteLevel;  ///< the capital's search for house sites
+        std::int32_t money = 30000;
+        std::vector<std::uint32_t> landed{10, 25, 40, 55};  ///< minutes ago own ships unloaded, within the last hour
+        std::uint32_t load = 10 * 32;                       ///< each time
+        std::uint32_t minutes = 60;                         ///< the ledger has
+        std::uint32_t taken = 0;                            ///< by own ships in that time
+        bool supplied = true;                               ///< whether that counts as supplied (made_elsewhere)
+    };
+    const auto reclaims = [](const Case& k) {
+        LongCity g;
+        auto& shop = *g.buildings.by_id(20990);
+        shop.prod_kind = assets::prod::kWorkshop;
+        shop.ware = assets::ware::kCloth;
+        shop.interval = 10;
+        g.world.player(kComputer)->money = k.money;
+        std::vector<assets::ResidentClass> classes(5);
+        classes[0].needs = {{assets::ware::kCloth, 2}};
+        g.buildings.set_resident_classes(std::move(classes));
+        sim::City other;
+        other.island = 0;
+        other.index = 1;
+        other.owner = kComputer;
+        g.world.add_city(other);
+        auto& capital = *g.world.city(0, 0);
+        capital.inhabitants = {400};
+        capital.ensure_ware(assets::ware::kCloth);
+        capital.goods[assets::ware::kCloth] = k.stock;
+        for (std::uint32_t ago = k.minutes; ago > 0; --ago) {
+            if (std::ranges::find(k.landed, ago) != k.landed.end()) {
+                capital.book(assets::ware::kCloth, sim::GoodsFlow::ShippedIn, k.load);
+            }
+            if (ago == 1 && k.taken != 0) {
+                capital.book(assets::ware::kCloth, sim::GoodsFlow::ShippedOut, k.taken);
+            }
+            capital.ledger.close_minute(capital.goods);
+        }
+        g.prepare_district();
+        // A district about the market, a weaver in it that makes little, and the other city's.
+        const auto weaver = [&](std::uint16_t x, std::uint16_t y, std::uint8_t city, std::uint16_t made) {
+            REQUIRE(g.world.island(0).map.place(shop, x, y, 0, 0, kComputer, city).ok());
+            sim::Production pr;
+            pr.x = x;
+            pr.y = y;
+            pr.elapsed = 60;
+            pr.produced = made;
+            g.world.set_production(pr);
+        };
+        weaver(27, 90, 0, 1);
+        weaver(10, 8, 1, k.outside);
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        capital.capacity = 50 * 32;  // taken from the Kontor as the simulation starts
+        State state;
+        Engine engine(s, state);
+        auto p = g.player();
+        p.strategy.character = k.character;
+        p.town_seed = 1;
+        auto& plan = p.plans.emplace_back();
+        plan.stage = stage::kCitizens;
+        plan.land = 3000;
+        plan.slots[kSlotHouses].count = kDistrictHouses;
+        plan.slots[kSlotHouses].fail_level = k.fail;
+        // While that holds the planner asks for no new weaver either (need).
+        CHECK(SupplyTest::made_elsewhere(engine, p, assets::ware::kCloth) == k.supplied);
+        CHECK(!SupplyTest::made_elsewhere(engine, p, g.buildings.food_ware()));
+        const bool gone = SupplyTest::reclaim(engine, p, 27, 90);
+        CHECK((g.world.production(0, 27, 90) == nullptr) == gone);
+        CHECK(g.world.production(0, 10, 8) != nullptr);
+        return gone;
+    };
+    CHECK(reclaims({}));
+    CHECK(!reclaims({.outside = 1, .supplied = false}));     // the other city makes too little
+    CHECK(!reclaims({.stock = 5 * 32, .supplied = false}));  // the store is not full
+    CHECK(!reclaims({.fail = 0}));                           // houses still find sites
+    // Stranded: a full store here and a surplus there, but no ship brought anything.
+    CHECK(!reclaims({.landed = {}, .supplied = false}));
+    CHECK(!reclaims({.landed = {40, 55}, .supplied = false}));            // the route stopped half an hour ago
+    CHECK(!reclaims({.landed = {10}, .load = 1280, .supplied = false}));  // one big load is no route
+    CHECK(!reclaims({.load = 32, .supplied = false}));                    // less than the inhabitants use
+    CHECK(!reclaims({.taken = 40 * 32, .supplied = false}));              // the ships took it away again
+    CHECK(!reclaims({.minutes = 59, .supplied = false}));                 // too short a record
+    CHECK(!reclaims({.character = character::kSettler, .supplied = false}));
+    CHECK(!reclaims({.character = character::kTrader, .supplied = false}));
+}
+
+TEST_CASE("ai: only mature cities take extra search steps on long roads, bounded by the visit budget") {
+    for (const auto houses : {sim::ai::kDistrictHouses - 1, sim::ai::kDistrictHouses}) {
+        for (const int segments : {11, 12, 120}) {
+            LongCity g;
+            g.prepare_district(houses);
+            g.buildings.by_id(20809)->ware = 1;
+            sim::Simulation s(g.world, g.buildings, g.figures);
+            sim::ai::State state;
+            state.initialised = true;
+            auto& p = state.players.emplace_back(g.player());
+            p.cities = p.surveyed = 1;
+            p.plans.emplace_back().slots[sim::ai::kSlotHouses].count = static_cast<std::uint16_t>(houses);
+            p.stack = {sim::ai::kToolsmith};
+            p.segments.assign(static_cast<std::size_t>(segments), {26, 87, 27, 87, 1, 0, 0, 1, false});
+            p.search.slot = sim::ai::kSlotToolsmith;
+            p.search.building = 20990;
+            p.search.x = p.search.ref_x = 27;
+            p.search.y = p.search.ref_y = 87;
+            sim::ai::Engine engine(s, state);
+            engine.tick(50);
+            REQUIRE(p.search.best > 0);
+            const int expected = houses < sim::ai::kDistrictHouses || segments == 11 ? 1 : segments == 12 ? 2 : 8;
+            CHECK(p.search.segment == expected);
+        }
+    }
+}
+
+TEST_CASE("ai: new workshops open connected land on opposite frontiers without chaining markets") {
+    for (const auto character : {sim::ai::character::kSettler, sim::ai::character::kTrader,
+                                 sim::ai::character::kAggressor, sim::ai::character::kConqueror}) {
+        LongCity g(2, 54);
+        auto& map = g.world.island(0).map;
+        g.world.player(kComputer)->money = 30000;
+        g.world.player(kComputer)->sales = 100 * 480;
+        g.buildings.by_id(20809)->radius = 16;
+        // Two unclaimed woods, one on either side of the town's east-west road.
+        for (const int row : {36, 71}) {
+            for (int y = row - 6; y <= row + 6; ++y) {
+                for (int x = 12; x <= 35; ++x) {
+                    REQUIRE(map.place(*g.buildings.by_id(kTree), x, y, 0, 0).ok());
+                    map.set_city(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y), sim::MapCell::kNoCity,
+                                 sim::kNoPlayer);
+                }
+            }
+        }
+        for (int x = 22; x <= 31; ++x) {
+            g.place(20411, x, 54);
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        sim::ai::State state;
+        state.initialised = true;
+        state.players.push_back(g.player());
+        auto& p = state.players.front();
+        p.strategy.character = character;
+        p.cities = p.surveyed = 1;
+        auto& plan = p.plans.emplace_back();
+        plan.stage = sim::ai::stage::kMain;
+        plan.land = 3600;
+        plan.slots[sim::ai::kSlotHouses].count = 40;
+        plan.slots[sim::ai::kSlotMarket].count = 1;
+        sim::ai::Engine engine(s, state);
+        for (const int y : {52, 55}) {
+            // Resume the workshop search at its winning site. The normal task performs the build.
+            p.stack = {sim::ai::kToolsmith};
+            p.segments.clear();
+            p.search = {};
+            p.search.slot = sim::ai::kSlotToolsmith;
+            p.search.building = 20990;
+            p.search.best = 1;
+            p.search.best_x0 = 27;
+            p.search.best_x1 = 28;
+            p.search.best_y0 = y;
+            p.search.best_y1 = y + 1;
+            const auto target = y == 52 ? 36U : 71U;
+            REQUIRE(map.top(27, target).city == sim::MapCell::kNoCity);
+            engine.tick(50);
+            if (character != sim::ai::character::kSettler) {
+                CHECK(map.top(27, target).city == sim::MapCell::kNoCity);
+                CHECK(plan.slots[sim::ai::kSlotMarket].count == 1);
+                continue;
+            }
+            REQUIRE(map.top(27, target).city == p.city);
+            const auto markets = y == 52 ? 2 : 3;
+            CHECK(plan.slots[sim::ai::kSlotMarket].count == markets);
+            // A new road branches from the old road on this side of the town.
+            bool connected = false;
+            for (std::uint32_t x = 22; x <= 31; ++x) {
+                const auto* tile = g.buildings.by_sprite(map.top(x, y == 52 ? 53U : 55U).sprite);
+                connected = connected || (tile != nullptr && tile->kind == 1);
+            }
+            CHECK(connected);
+            REQUIRE(p.stack.size() == 1);
+            CHECK(p.stack.back() == sim::ai::kLayout);
+            engine.tick(50);
+            CHECK(p.stack.empty());
+            CHECK(plan.slots[sim::ai::kSlotMarket].count == markets);
+        }
+    }
+}
 
 TEST_CASE("ai: an improved computer builds a further Kontor at a coast far from its first (Rules::more_kontors)") {
     LongCity g;
@@ -885,10 +7329,19 @@ TEST_CASE("ai: an improved computer builds a further Kontor at a coast far from 
     p.plans.back().slots[sim::ai::kSlotMarket].count = 1;
     CHECK(engine.need_further_kontor(p));
     CHECK(p.stack.back() == sim::ai::kKontorMore);
+    // Approach from the southern market's coast, within a single course search of both ports.
+    auto ship = sim::make_ship("Merchant", 75, 96, kShipFigure, kComputer, 2);
+    ship.cargo.resize(4);
+    const sim::RouteStop destination[] = {{sim::Target::city_of(0, 0), {}}};
+    const auto before = s.fleet().freight_seconds(ship, destination);
     // With it built, the coast is near a Kontor: no further site.
     g.place(kKontor, site->x, site->y, site->rotation);
     CHECK(sim::city_kontors(g.world, g.buildings, *g.world.city(0, 0)).size() == 2);
     CHECK(!engine.further_kontor_site(p).has_value());
+    const auto after = s.fleet().freight_seconds(ship, destination);
+    REQUIRE(before && after);
+    CHECK(*after < *before);
+    std::printf("extra Kontor estimate before=%u after=%u seconds\n", *before, *after);
 }
 
 TEST_CASE("ai: a computer builds a package's storehouse once its room fills, then its next step") {
@@ -897,8 +7350,8 @@ TEST_CASE("ai: a computer builds a package's storehouse once its room fills, the
     std::vector<std::string> warnings;
     assets::apply_own_buildings_file(
         g.buildings, own, "stores",
-        "[small]\nlike = \"anno1602:20809\"\ngfx = 60\nstorehouse = true\n"
-        "[big]\nlike = \"anno1602:20809\"\ngfx = 70\nstorehouse = true\nupgrade_of = \"stores:small\"\n",
+        "[small]\nlike = \"anno1602:20809\"\ngfx = 420\nstorehouse = true\n"
+        "[big]\nlike = \"anno1602:20809\"\ngfx = 430\nstorehouse = true\nupgrade_of = \"stores:small\"\n",
         warnings);
     REQUIRE(warnings.empty());
     const std::uint32_t small = own[0].number;
@@ -1921,6 +8374,35 @@ TEST_CASE("ai: a computer founds beside a small city on a giant island, well awa
     }
 }
 
+TEST_CASE("ai: a computer founds beside a small city on a giant island, well away from it (Open1602)") {
+    // One island, a human's only city at its northern end, the computer's ship beside that. On 80 x 200
+    // tiles the computer leaves the island to the human, on 80 x 330 (a giant) it settles its south.
+    for (const std::int32_t height : {200, 330}) {
+        Game g;
+        const std::vector<sim::Player> players = g.world.players();
+        g.world = sim::World{120, 350};
+        g.world.set_players(players);
+        const auto island = g.add_coast_island(10, 10, 80, height);
+        REQUIRE(g.world.islands()[island].giant() == (height == 330));
+        sim::City c;
+        c.island = island;
+        c.owner = kHuman;
+        c.inhabitants = {100};
+        c.warehouse_x = 74;
+        c.warehouse_y = 30;
+        g.world.add_city(c);
+        g.add_ship(kComputer, 100, 40);
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        CHECK(run_until(s, 900'000, [&] { return g.cities_of(kComputer) != 0; }) == (height == 330));
+        for (const sim::City& own : g.world.cities()) {
+            if (own.owner == kComputer) {
+                REQUIRE(own.warehouse_y);
+                CHECK(*own.warehouse_y >= 30 + sim::WorldIsland::kGiantSpacing);
+            }
+        }
+    }
+}
+
 TEST_CASE("ai: computers that draw a large first island share a giant one (Open1602)") {
     // A giant beside an ordinary island: both computers draw the giant, though one already goes there.
     // Without room for two (80 x 200) the second takes the ordinary island.
@@ -2615,6 +9097,2692 @@ TEST_CASE("ai: a rich computer buys peace from the pirates, a poor one does not"
         const bool bought = remembers(g.world, kPirates, sim::DiplomacyEventType::PeaceBought, kComputer);
         CHECK(bought == (money > 10'000));
         CHECK((g.world.players()[kComputer].money < money) == bought);
+    }
+}
+
+TEST_CASE("ai: an improved computer pays the pirates once, not at peace; the original's pays every time") {
+    const auto paid = [](bool classic, bool peace) {
+        Game g;
+        add_pirates(g);
+        constexpr sim::PlayerId kPirates = 4;
+        sim::Rules rules;
+        rules.bugs.classic_ai = classic;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        found_city(g, s);
+        std::uint32_t times = 0;
+        for (std::uint32_t k = 0; k < 5; ++k) {
+            sim::Relation& r = g.world.diplomacy().relation(kPirates, kComputer);
+            r.damage = peace ? 0 : 1'000;  // angry again
+            r.tribute = peace ? 500 : 0;   // a mood of about 30: they keep the peace, and it has a price
+            r.peace = peace ? sim::Treaty::Signed : sim::Treaty::None;
+            g.world.player(kComputer)->money = 100'000;
+            // A payment is above 1,000 gold; nothing else costs that much here.
+            times += run_until(s, 6'500, [&] { return g.world.player(kComputer)->money < 99'000; }) ? 1U : 0U;
+        }
+        return times;
+    };
+    CHECK(paid(false, false) == 1);
+    CHECK(paid(true, false) > 1);
+    CHECK(paid(false, true) == 0);
+    CHECK(paid(true, true) > 0);
+}
+
+namespace {
+
+struct FreightGame : Game {
+    std::uint16_t west;
+    std::uint16_t south;
+    sim::ai::AiPlayer p;
+
+    FreightGame(unsigned home, unsigned colony, bool ship = true) : Game(ship) {
+        buildings = make_buildings({}, "    Maxlager: 100\n",
+                                   "Nahrung: 1.3\nObjekt: BGRUPPE\n  Nummer: 0\n  Maxwohn: 2\nEndObj\n");
+        REQUIRE(buildings.resident_classes().size() == 1);
+        west = add_coast_island(1, 30, 26, 26);
+        south = add_coast_island(1, 60, 26, 26);
+        food_port(1, 45, 0);
+        food_port(west, 21, home);
+        food_port(south, 21, colony);
+        p.player = kComputer;
+        p.home_valid = p.has_city = true;
+        p.home_island = p.island = west;
+        p.home_city = p.city = 0;
+        p.budget = 10;
+    }
+
+    sim::Rules merchant_rules(bool large) {
+        auto rules = sim::Rules::open1602();
+        rules.large_ship_holds = large;
+        // Mirror the merchant balance table in this data-free fixture.
+        auto& type = figures.get(kShipFigure)->ship;
+        type.cargo_slots = large ? 8 : 6;
+        type.load_slowdown = large ? 0 : 100;
+        for (auto& ship : world.ships()) {
+            ship.cargo.resize(type.cargo_slots);
+            ship.health = type.max_health;
+        }
+        return rules;
+    }
+
+    void sail(sim::Fleet& fleet, const sim::Ship& ship) {
+        constexpr auto step = sim::Simulation::kTickMs;
+        while (ship.route.active && world.time_ms() < 300000) {
+            world.set_time_ms(world.time_ms() + step);
+            fleet.tick(step);
+        }
+        REQUIRE(!ship.route.active);
+    }
+};
+
+}  // namespace
+
+TEST_CASE("ai: an Industrialist budgets both foreign pickups above its trade reserve") {
+    using namespace sim::ai;
+    const auto planned = [](std::uint8_t character, int extra, bool own = false) {
+        FreightGame g(100, 0);
+        g.p.strategy.character = character;
+        g.world.player(kComputer)->money = static_cast<int>(sim::kComputerTradeReserve) + extra;
+        auto& from = *g.world.city(1, 0);
+        if (!own) {
+            from.owner = kHuman;
+            g.world.island(1).discover(kComputer);
+            g.world.diplomacy().relation(kComputer, kHuman).trade = sim::Treaty::Signed;
+        }
+        for (const auto w : {g.buildings.materials().tools, g.buildings.materials().bricks}) {
+            from.ensure_ware(w);
+            from.goods[w] = 60 * kTon;
+            from.trade.resize(std::max(from.trade.size(), std::size_t{w} + 1));
+            from.trade[w].sell = true;
+            from.trade[w].sell_price = 10;
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        State state;
+        Engine engine(s, state);
+        auto& ship = g.world.ships().front();
+        g.world.city(g.west, 0)->capacity = 100 * kTon;
+        std::uint32_t tons = 0;
+        if (engine.home_supply_route(g.p, ship, *g.world.city(g.west, 0))) {
+            for (const auto& stop : ship.route.stops) {
+                for (const auto& entry : stop.entries) {
+                    if (!entry.unload) {
+                        tons += entry.amount / kTon;
+                    }
+                }
+            }
+        }
+        return tons;
+    };
+    CHECK(planned(character::kIndustrialist, 0) == 0);
+    CHECK(planned(character::kIndustrialist, 159) == 15);
+    CHECK(planned(character::kIndustrialist, 310) == 31);
+    CHECK(planned(character::kIndustrialist, 0, true) > 0);
+    CHECK(planned(character::kSettler, 0) > 0);
+}
+
+TEST_CASE("ai: the Industrialist's idle ship takes its surplus to a Kontor that asks for it") {
+    using namespace sim::ai;
+    struct Sale {
+        std::uint32_t stock = 40;  // t in store at home, 15 t of them kept
+        std::uint16_t pays = 50;   // the partner's price; the home Kontor asks 40
+        bool treaty = true;
+        bool known = true;
+    };
+    const auto sold = [](const Sale& sale) {
+        FreightGame g(100, 0);
+        const auto rules = sim::Rules::open1602();
+        const auto tools = g.buildings.materials().tools;
+        g.p.strategy.character = character::kIndustrialist;
+        auto& home = *g.world.city(g.west, 0);
+        auto& partner = *g.world.city(1, 0);
+        partner.owner = kHuman;
+        if (sale.known) {
+            g.world.island(1).discover(kComputer);
+        }
+        if (sale.treaty) {
+            g.world.diplomacy().relation(kComputer, kHuman).trade = sim::Treaty::Signed;
+        }
+        g.world.player(kHuman)->money = 10000;
+        for (sim::City* c : {&home, &partner}) {
+            c->ensure_ware(tools);
+            c->trade.resize(std::max(c->trade.size(), std::size_t{tools} + 1));
+        }
+        home.goods[tools] = sale.stock * kTon;
+        home.trade[tools].sell = true;
+        home.trade[tools].sell_price = 40;
+        home.trade[tools].keep = 15 * kTon;
+        partner.trade[tools].buy = true;
+        partner.trade[tools].buy_price = sale.pays;
+        partner.trade[tools].limit = 20 * kTon;
+        for (auto& hold : g.world.ships().front().cargo) {
+            hold = {};  // the goods it came to found with
+        }
+        const auto gold = g.world.player(kComputer)->money;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        sim::Fleet fleet(g.world, g.buildings, g.figures, rules);
+        State state;
+        Engine engine(s, state);
+        home.capacity = partner.capacity = 100 * kTon;  // the simulation sets them by the Kontors
+        if (!engine.selling_trip(g.p, home)) {
+            return std::pair{0U, 0};
+        }
+        CHECK(!engine.selling_trip(g.p, home));  // its only ship is under way
+        g.sail(fleet, g.world.ships().front());
+        CHECK(home.stock(tools) == (sale.stock - partner.stock(tools) / kTon) * kTon);
+        return std::pair{partner.stock(tools) / kTon, g.world.player(kComputer)->money - gold};
+    };
+    CHECK((sold({}) == std::pair{20U, 1000}));            // up to what the Kontor asks for
+    CHECK((sold({.stock = 27}) == std::pair{12U, 600}));  // what the home city keeps stays
+    CHECK(sold({.stock = 20}).first == 0);                // too little for a run
+    CHECK(sold({.pays = 39}).first == 0);                 // the free trader at home pays more
+    CHECK(sold({.treaty = false}).first == 0);
+    CHECK(sold({.known = false}).first == 0);
+}
+
+TEST_CASE("ai: freight benchmark compares a second pickup with combining at the first port") {
+    using namespace sim::ai;
+    unsigned combined = 0;
+    for (const bool detour : {false, true}) {
+        FreightGame g(100, 0);
+        const auto rules = sim::Rules::open1602();
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        sim::Fleet fleet(g.world, g.buildings, g.figures, rules);
+        State state;
+        Engine engine(s, state);
+        auto& home = *g.world.city(g.west, 0);
+        home.capacity = 100 * kTon;
+        auto& ship = g.world.ships().front();
+        const auto tools = g.buildings.materials().tools;
+        const auto bricks = g.buildings.materials().bricks;
+        auto& first = *g.world.city(1, 0);
+        auto& second = *g.world.city(detour ? g.south : 1, 0);
+        first.ensure_ware(tools);
+        second.ensure_ware(bricks);
+        first.goods[tools] = second.goods[bricks] = 48 * kTon;
+        REQUIRE(engine.home_supply_route(g.p, ship, home));
+        CHECK(ship.route.stops[detour ? 2 : 1].target == sim::Target::city_of(g.west, 0));
+        g.sail(fleet, ship);
+        CHECK(home.stock(tools) == 20 * kTon);
+        CHECK(home.stock(bricks) == 20 * kTon);
+        const auto elapsed = unsigned(g.world.time_ms());
+        if (detour) {
+            CHECK(elapsed > combined);
+        } else {
+            combined = elapsed;
+        }
+        std::printf("second pickup detour=%d elapsed_ms=%u\n", detour, elapsed);
+    }
+}
+
+TEST_CASE("ai: freight benchmark replaces a lost ship without displacing an active delivery") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    FreightGame g(100, 0);
+    g.add_ship(kComputer, 29, 72);
+    const auto rules = sim::Rules::open1602();
+    sim::Simulation s(g.world, g.buildings, g.figures, rules);
+    sim::Fleet fleet(g.world, g.buildings, g.figures, rules);
+    State state;
+    Engine engine(s, state);
+    auto& home = *g.world.city(g.west, 0);
+    home.capacity = 100 * kTon;
+    auto& supplier = *g.world.city(1, 0);
+    supplier.goods[food] = 29 * kTon;
+    auto& lost = g.world.ships().front();
+    auto& spare = g.world.ships().back();
+    REQUIRE(engine.home_supply_route(g.p, lost, home));
+    const auto order = lost.route;
+    CHECK(!engine.home_supply_route(g.p, spare, home));
+    CHECK(lost.route.stops == order.stops);
+    lost.sinking = true;
+    REQUIRE(engine.home_supply_route(g.p, spare, home));
+    constexpr auto step = sim::Simulation::kTickMs;
+    for (unsigned ms = 0; ms < 300000 && !home.stock(food); ms += step) {
+        g.world.set_time_ms(ms + step);
+        fleet.tick(step);
+    }
+    CHECK(home.stock(food) == 24 * kTon);
+    CHECK(supplier.stock(food) == 5 * kTon);
+}
+
+TEST_CASE("ai: a second ware loaded near the first port is bought only when the city lacks it") {
+    using namespace sim::ai;
+    // Bricks at the eastern port, the southern one (nearer home) or both; tools at the eastern one.
+    // Returns whether a run was planned and whether it loads bricks.
+    const auto plan = [&](bool east, bool south, bool tools, std::uint32_t stock) {
+        FreightGame g(100, 0, false);
+        g.add_ship(kComputer, 29, 72);
+        const auto rules = sim::Rules::open1602();
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        State state;
+        Engine engine(s, state);
+        const auto bricks = g.buildings.materials().bricks;
+        auto& home = *g.world.city(g.west, 0);
+        home.capacity = 100 * kTon;
+        home.ensure_ware(bricks);
+        home.goods[bricks] = stock;
+        for (const auto& [island, offer] : {std::pair{std::uint16_t{1}, east}, std::pair{g.south, south}}) {
+            g.world.city(island, 0)->ensure_ware(bricks);
+            g.world.city(island, 0)->goods[bricks] = offer ? 48 * kTon : 0;
+        }
+        if (tools) {
+            const auto ware = g.buildings.materials().tools;
+            g.world.city(1, 0)->ensure_ware(ware);
+            g.world.city(1, 0)->goods[ware] = 48 * kTon;
+        }
+        auto& ship = g.world.ships().front();
+        const bool planned = engine.home_supply_route(g.p, ship, home);
+        bool loads = false;
+        for (const auto& stop : ship.route.stops) {
+            for (const auto& entry : stop.entries) {
+                loads = loads || (planned && entry.ware == bricks && !entry.unload);
+            }
+        }
+        return std::pair{planned, loads};
+    };
+    // The least stock at which the city sends no ship for bricks from there alone.
+    const auto enough = [&](bool east) {
+        std::uint32_t lo = 0;
+        std::uint32_t hi = 100 * kTon;
+        while (lo < hi) {
+            const auto mid = (lo + hi) / 2;
+            if (plan(east, !east, false, mid).first) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        return lo;
+    };
+    const auto south = enough(false);
+    REQUIRE(south < enough(true));
+    // The ship loads tools in the east, where bricks are also on offer: the city has enough of them.
+    const auto [planned, loads] = plan(true, true, true, south);
+    CHECK(planned);
+    CHECK(!loads);
+    // Short of bricks, the run still takes them as a second ware.
+    CHECK(plan(true, true, true, 0).second);
+}
+
+TEST_CASE("ai: freight benchmark keeps urgent food direct and shares spare holds") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    for (const bool same_port : {false, true}) {
+        for (const int occupied : {0, 3}) {
+            FreightGame g(800, 0);
+            const auto rules = sim::Rules::open1602();
+            sim::Simulation s(g.world, g.buildings, g.figures, rules);
+            sim::Fleet fleet(g.world, g.buildings, g.figures, rules);
+            State state;
+            Engine engine(s, state);
+            auto& p = g.p;
+            auto& ship = g.world.ships().front();
+            for (std::size_t i = 0; i < static_cast<std::size_t>(occupied); ++i) {
+                ship.cargo[i] = {assets::ware::kWood, 50 * kTon};
+            }
+            auto& home = *g.world.city(g.west, 0);
+            home.capacity = 200 * kTon;
+            auto& supplier = *g.world.city(1, 0);
+            supplier.goods[food] = 85 * kTon;
+            const auto tools = g.buildings.materials().tools;
+            auto& store = *g.world.city(same_port ? 1 : g.south, 0);
+            store.ensure_ware(tools);
+            store.goods[tools] = 48 * kTon;
+            REQUIRE(engine.home_supply_route(p, ship, home));
+            const auto amount = occupied ? 50U : 80U;
+            CHECK(ship.route.stops[0].entries[1].amount == amount * kTon);
+            CHECK(ship.route.stops[1].target == sim::Target::city_of(g.west, 0));
+            g.sail(fleet, ship);
+            CHECK(home.stock(food) == amount * kTon);
+            CHECK(ship.load(food) == 0);
+            CHECK(home.stock(tools) == (same_port && !occupied ? 20U : 0U) * kTon);
+            CHECK(ship.load(assets::ware::kWood) == unsigned(occupied) * 50 * kTon);
+            std::printf("direct same_port=%d occupied=%d food=%u tools=%u ms=%u\n", same_port, occupied,
+                        home.stock(food) / kTon, home.stock(tools) / kTon, unsigned(g.world.time_ms()));
+        }
+    }
+}
+
+TEST_CASE("ai: a city out of tools gets a small run from donors just over their reserve") {
+    using namespace sim::ai;
+    // Both donors hold `stock` of `ware` against a 20 t floor; the home city has none. Returns the
+    // tonnes a first run loads (0 for no run) and, sailed, what arrives.
+    const auto run = [&](std::uint8_t ware, std::uint32_t stock, bool drawn) {
+        FreightGame g(100, 0);
+        g.add_ship(kComputer, 29, 72);
+        const auto rules = sim::Rules::open1602();
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        sim::Fleet fleet(g.world, g.buildings, g.figures, rules);
+        State state;
+        Engine engine(s, state);
+        auto& home = *g.world.city(g.west, 0);
+        home.capacity = 100 * kTon;
+        for (const auto island : {std::uint16_t{1}, g.south}) {
+            auto& donor = *g.world.city(island, 0);
+            donor.ensure_ware(ware);
+            // A donor that drew its stock down 10 t over the last ten minutes.
+            for (std::uint32_t minute = 0; drawn && minute <= 10; ++minute) {
+                std::vector<std::uint32_t> closed(ware + 1U, 0);
+                closed[ware] = stock + (10 - minute) * kTon;
+                donor.ledger.close_minute(closed);
+            }
+            donor.goods[ware] = stock;
+        }
+        auto& ship = g.world.ships().front();
+        if (!engine.home_supply_route(g.p, ship, home)) {
+            return std::pair{0U, 0U};
+        }
+        const auto loads = ship.route.stops[0].entries[1].amount / kTon;
+        // A second ship finds the first run already bringing tools.
+        CHECK(!engine.home_supply_route(g.p, g.world.ships().back(), home));
+        g.sail(fleet, ship);
+        return std::pair{loads, home.stock(ware) / kTon};
+    };
+    const auto materials = make_buildings().materials();
+    const auto tools = materials.tools;
+    const auto bricks = materials.bricks;
+    CHECK((run(tools, 23 * kTon, false) == std::pair{3U, 3U}));
+    CHECK((run(tools, 22 * kTon, false) == std::pair{0U, 0U}));   // 2 t spare: below kEmergencyRun
+    CHECK((run(bricks, 23 * kTon, false) == std::pair{0U, 0U}));  // other goods keep the full run
+    CHECK((run(tools, 23 * kTon, true) == std::pair{0U, 0U}));    // a donor drawing its tools down
+    CHECK((run(tools, 48 * kTon, true) == std::pair{20U, 20U}));  // still gives a full run
+}
+
+TEST_CASE("ai: Industrialist prioritises scarce tools for a capital ascent after urgent food") {
+    using namespace sim::ai;
+    FreightGame g(100, 100);
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 20621\n  Kind: 14\n  Gfx: 30\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 1\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Werkzeug: 2\n  EndObj\n",
+        "    Maxlager: 100\n", "Nahrung: 1.3\n");
+    upgrade_classes(g.buildings, 2);
+    sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+    State state;
+    Engine engine(s, state);
+    auto& home = *g.world.city(g.west, 0);
+    auto& capital = *g.world.city(g.south, 0);
+    auto& donor = *g.world.city(1, 0);
+    const auto tools = g.buildings.materials().tools;
+    const auto food = g.buildings.food_ware();
+    auto& plan = g.p.plans.emplace_back();
+    plan.island = capital.island;
+    auto h = ready_house(0);
+    h.island = capital.island;
+    g.world.add_house(h);
+    for (auto* c : {&home, &capital, &donor}) {
+        c->capacity = 100 * kTon;
+        c->ensure_ware(tools);
+        c->goods[food] = 80 * kTon;
+    }
+    donor.goods[tools] = 26 * kTon;
+    g.p.strategy.character = character::kSettler;
+    CHECK(engine.supply_destination(g.p, home) == &home);
+    g.p.strategy.character = character::kIndustrialist;
+    CHECK(engine.supply_destination(g.p, home) == &capital);
+    capital.goods[tools] = 2 * kTon;
+    CHECK(engine.supply_destination(g.p, home) == &home);
+    capital.goods[tools] = 0;
+    home.goods[food] = 0;
+    CHECK(engine.supply_destination(g.p, home) == &home);
+}
+
+TEST_CASE("ai: a ship that fetches a colony's goods brings it building materials on the way out") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    struct Trip {
+        std::uint32_t bricks = 0;  // in the colony once the ship is back, t
+        std::uint32_t left = 0;    // in the home city
+        std::uint32_t food = 0;    // brought home
+    };
+    const auto trip = [](unsigned people, std::uint32_t held, std::uint32_t spare, bool at_home) {
+        FreightGame g(800, people);
+        const auto rules = sim::Rules::open1602();
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        sim::Fleet fleet(g.world, g.buildings, g.figures, rules);
+        State state;
+        Engine engine(s, state);
+        const auto& m = g.buildings.materials();
+        auto& home = *g.world.city(g.west, 0);
+        auto& colony = *g.world.city(g.south, 0);
+        for (auto* c : {&home, &colony}) {
+            c->capacity = 200 * kTon;
+            for (const auto w : {m.tools, m.bricks, m.wood}) {
+                c->ensure_ware(w);
+                c->goods[w] = 30 * kTon;
+            }
+        }
+        home.goods[m.bricks] = spare * kTon;
+        colony.goods[m.bricks] = held * kTon;
+        colony.goods[food] = 185 * kTon;
+        auto& ship = g.world.ships().front();
+        if (at_home) {
+            engine.send_to_city_for(g.p, ship, home);
+            for (int i = 0; i < 20'000 && !engine.ship_at_city_for(ship, home); ++i) {
+                g.world.set_time_ms(g.world.time_ms() + sim::Simulation::kTickMs);
+                fleet.tick(sim::Simulation::kTickMs);
+            }
+            REQUIRE(engine.ship_at_city_for(ship, home));
+        }
+        REQUIRE(engine.home_supply_route(g.p, ship, home));
+        for (int i = 0; i < 40'000 && ship.route.active; ++i) {
+            g.world.set_time_ms(g.world.time_ms() + sim::Simulation::kTickMs);
+            fleet.tick(sim::Simulation::kTickMs);
+        }
+        REQUIRE(!ship.route.active);
+        return Trip{colony.stock(m.bricks) / kTon, home.stock(m.bricks) / kTon, home.stock(food) / kTon};
+    };
+    const Trip out = trip(0, 1, 60, true);
+    CHECK(out.bricks == 21);
+    CHECK(out.left == 40);
+    CHECK(out.food != 0);
+    CHECK(trip(0, 15, 60, true).bricks == 15);  // it has enough
+    CHECK(trip(0, 1, 37, true).left == 37);     // the home city keeps its reserve
+    CHECK(trip(0, 1, 60, false).bricks == 1);   // no way back home first
+}
+
+TEST_CASE("ai: a colony without a farm gets the bricks for its first one") {
+    using namespace sim::ai;
+    FreightGame g(800, 0);
+    sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+    State state;
+    Engine engine(s, state);
+    const auto& m = g.buildings.materials();
+    auto& home = *g.world.city(g.west, 0);
+    auto& colony = *g.world.city(g.south, 0);
+    for (auto* c : {&home, &colony, g.world.city(1, 0)}) {
+        c->capacity = 200 * kTon;
+        for (const auto w : {m.tools, m.bricks, m.wood}) {
+            c->ensure_ware(w);
+            c->goods[w] = 20 * kTon;
+        }
+    }
+    home.goods[g.buildings.food_ware()] = 190 * kTon;
+    home.goods[m.bricks] = 29 * kTon;  // less than a usual run's reserve
+    colony.goods[m.bricks] = 7 * kTon;
+    auto& plan = g.p.plans.emplace_back();
+    plan.island = g.south;
+    plan.city = 0;
+    plan.stage = stage::kColony;
+    CHECK(engine.supply_destination(g.p, home) == &colony);
+    plan.slots[kSlotTobacco].count = 1;  // ships that fetch its goods bring the rest
+    CHECK(engine.supply_destination(g.p, home) == &home);
+    plan.slots[kSlotTobacco].count = 0;
+    colony.goods[m.bricks] = 8 * kTon;  // enough for the farm
+    CHECK(engine.supply_destination(g.p, home) == &home);
+    colony.goods[m.bricks] = 0;
+    home.goods[m.bricks] = 27 * kTon;  // the home city keeps 20 t
+    CHECK(engine.supply_destination(g.p, home) == &home);
+    home.goods[m.bricks] = 80 * kTon;
+    REQUIRE(engine.supply_destination(g.p, home) == &colony);
+    auto& ship = g.world.ships().front();
+    REQUIRE(engine.home_supply_route(g.p, ship, colony));
+    CHECK(ship.route.stops[0].target == sim::Target::city_of(g.west, 0));
+    CHECK(ship.route.stops[0].entries[1].ware == m.bricks);
+    CHECK(ship.route.stops[0].entries[1].amount == 20 * kTon);
+    CHECK(engine.supply_destination(g.p, home) == &home);  // under way: no second one
+}
+
+TEST_CASE("ai: normal and emergency exports respect a donor's upgrade even before its survey") {
+    using namespace sim::ai;
+    FreightGame g(100, 0);
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 20621\n  Kind: 14\n  Gfx: 30\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 1\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Werkzeug: 39\n  EndObj\n",
+        "    Maxlager: 100\n", "Nahrung: 1.3\n");
+    upgrade_classes(g.buildings, 2);
+    sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+    State state;
+    Engine engine(s, state);
+    auto& home = *g.world.city(g.west, 0);
+    auto& donor = *g.world.city(1, 0);
+    home.capacity = donor.capacity = 100 * kTon;
+    const auto tools = g.buildings.materials().tools;
+    donor.ensure_ware(tools);
+    donor.goods[tools] = 40 * kTon;
+    donor.inhabitants = {4};
+    auto h = ready_house(0);
+    h.island = donor.island;
+    g.world.add_house(h);
+    CHECK(engine.supply_need(g.p, home, tools) != 0);
+    donor.material_lock = true;
+    CHECK(engine.supply_need(g.p, home, tools) == 0);
+}
+
+TEST_CASE("ai: a small tool run leaves a mature donor its own tool floor") {
+    using namespace sim::ai;
+    FreightGame g(100, 0);
+    sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+    State state;
+    Engine engine(s, state);
+    auto& home = *g.world.city(g.west, 0);
+    auto& donor = *g.world.city(1, 0);
+    home.capacity = donor.capacity = 100 * kTon;
+    const auto tools = g.buildings.materials().tools;
+    donor.ensure_ware(tools);
+    donor.goods[tools] = 26 * kTon;
+    donor.inhabitants = {2};
+    auto& plan = g.p.plans.emplace_back();
+    plan.island = donor.island;
+    plan.city = donor.index;
+    plan.slots[kSlotHouses].count = kDistrictHouses;
+    auto& ship = g.world.ships().front();
+    CHECK(!engine.home_supply_route(g.p, ship, home));
+    plan.slots[kSlotHouses].count = 0;
+    REQUIRE(engine.home_supply_route(g.p, ship, home));
+    CHECK(ship.route.stops[0].entries[1].amount == 6 * kTon);
+}
+
+TEST_CASE("ai: a small tool run books its cargo and leaves urgent food first") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    {
+        // Home and colony both out of tools; the donor spares 6 t beyond its 20 t floor.
+        FreightGame g(100, 100);
+        g.add_ship(kComputer, 29, 72);
+        const auto rules = sim::Rules::open1602();
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        State state;
+        Engine engine(s, state);
+        const auto tools = g.buildings.materials().tools;
+        auto& home = *g.world.city(g.west, 0);
+        auto& colony = *g.world.city(g.south, 0);
+        home.capacity = colony.capacity = 100 * kTon;
+        auto& donor = *g.world.city(1, 0);
+        donor.ensure_ware(tools);
+        donor.goods[tools] = 26 * kTon;
+        auto& first = g.world.ships().front();
+        auto& other = g.world.ships().back();
+        REQUIRE(engine.home_supply_route(g.p, first, colony));
+        CHECK(first.route.stops[0].entries[1].amount == 6 * kTon);
+        CHECK(engine.supply_need(g.p, home, tools) != 0);
+        CHECK(!engine.home_supply_route(g.p, other, home));
+        // Cancelling the colony's run frees the 6 t for home.
+        first.route.active = false;
+        CHECK(engine.supply_need(g.p, home, tools) == 0);
+        REQUIRE(engine.home_supply_route(g.p, other, home));
+        CHECK(other.route.stops[0].entries[1].amount == 6 * kTon);
+    }
+    for (const bool same_port : {false, true}) {
+        // Home is hungry and out of tools: the food comes first, the tools only from the same port.
+        FreightGame g(800, 0);
+        const auto rules = sim::Rules::open1602();
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        State state;
+        Engine engine(s, state);
+        const auto tools = g.buildings.materials().tools;
+        auto& home = *g.world.city(g.west, 0);
+        home.capacity = 200 * kTon;
+        g.world.city(1, 0)->goods[food] = 85 * kTon;
+        auto& store = *g.world.city(same_port ? 1 : g.south, 0);
+        store.ensure_ware(tools);
+        store.goods[tools] = 23 * kTon;
+        auto& ship = g.world.ships().front();
+        REQUIRE(engine.home_supply_route(g.p, ship, home));
+        const auto& load = ship.route.stops[0];
+        CHECK(load.target == sim::Target::city_of(1, 0));
+        CHECK(load.entries[1].ware == food);
+        CHECK(load.entries[1].amount == 80 * kTon);
+        CHECK(load.entries[2].ware == (same_port ? tools : 0));
+        CHECK(load.entries[2].amount == (same_port ? 3U : 0U) * kTon);
+        CHECK(ship.route.stops[1].target == sim::Target::city_of(g.west, 0));
+    }
+}
+
+TEST_CASE("ai: freight benchmark compares direct service with a staffed relay") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    for (const bool large : {false, true}) {
+        unsigned direct = 0;
+        for (const bool relay : {false, true}) {
+            FreightGame g(100, 100);
+            if (relay) {
+                g.add_ship(kComputer, 28, 40);
+            }
+            const auto rules = g.merchant_rules(large);
+            sim::Fleet fleet(g.world, g.buildings, g.figures, rules);
+            auto& source = *g.world.city(1, 0);
+            auto& hub = *g.world.city(g.west, 0);
+            auto& end = *g.world.city(g.south, 0);
+            hub.capacity = end.capacity = source.capacity = 100 * kTon;
+            source.goods[food] = 29 * kTon;
+            hub.goods[food] = 8 * kTon;
+            const auto dispatch = [&](sim::Ship& ship, const sim::City& from, const sim::City& to) {
+                auto& route = ship.route;
+                route.one_way = true;
+                route.stops[0].target = sim::Target::city_of(from.island, 0);
+                route.stops[0].entries[0] = {food, false, 24 * kTon};
+                route.stops[1].target = sim::Target::city_of(to.island, 0);
+                route.stops[1].entries[0] = {food, true, 24 * kTon};
+                sim::RouteEdit start;
+                start.player = kComputer;
+                start.ship = ship.id;
+                start.op = sim::RouteEdit::Op::Start;
+                REQUIRE(fleet.edit_route(start));
+            };
+            dispatch(g.world.ships().front(), source, relay ? hub : end);
+            constexpr auto step = sim::Simulation::kTickMs;
+            unsigned transfer = 0;
+            while (!end.stock(food) && g.world.time_ms() < 300000) {
+                if (g.world.time_ms() % sim::kCityTickMs == 0) {
+                    sim::consume(hub, g.buildings, nullptr);
+                    // A second ship may collect only after unloading and covering the hub's reserve.
+                    if (relay && !transfer && hub.stock(food) >= 29 * kTon) {
+                        transfer = unsigned(g.world.time_ms());
+                        dispatch(g.world.ships().back(), hub, end);
+                    }
+                }
+                g.world.set_time_ms(g.world.time_ms() + step);
+                fleet.tick(step);
+            }
+            CHECK(source.stock(food) == 5 * kTon);
+            CHECK(end.stock(food) == 24 * kTon);
+            CHECK(hub.stock(food) < 8 * kTon);
+            CHECK(hub.stock(food) >= 5 * kTon);
+            const auto elapsed = unsigned(g.world.time_ms());
+            if (!relay) {
+                direct = elapsed;
+            } else {
+                CHECK(transfer > 0);
+                CHECK(elapsed > direct);
+            }
+            std::printf("relay=%d holds=%u transfer_ms=%u elapsed_ms=%u\n", relay,
+                        unsigned(g.world.ships().front().cargo.size()), transfer, elapsed);
+        }
+    }
+}
+
+TEST_CASE("ai: freight benchmark chooses the quickest pickup for the assigned ship") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    for (const bool first : {false, true}) {
+        for (const bool loaded : {false, true}) {
+            FreightGame g(100, 0, false);
+            g.add_ship(kComputer, first ? 86 : 29, first ? 45 : 72);
+            g.add_ship(kComputer, first ? 29 : 86, first ? 72 : 45);
+            auto& ship = g.world.ships()[first ? 0 : 1];
+            ship.health = g.figures.get(kShipFigure)->ship.max_health / 2;
+            if (loaded) {
+                ship.cargo[0] = {assets::ware::kWood, 50 * kTon};
+                ship.cargo[1] = ship.cargo[0];
+            }
+            const auto rules = sim::Rules::open1602();
+            sim::Simulation s(g.world, g.buildings, g.figures, rules);
+            sim::Fleet fleet(g.world, g.buildings, g.figures, rules);
+            State state;
+            Engine engine(s, state);
+            auto& p = g.p;
+            auto& home = *g.world.city(g.west, 0);
+            home.capacity = 100 * kTon;
+            auto& source = *g.world.city(1, 0);
+            auto& other = g.world.ships()[first ? 1 : 0];
+            other.health = g.figures.get(kShipFigure)->ship.max_health;
+            const auto forecast = engine.freight_forecast(p, source, home);
+            std::swap(ship.health, other.health);
+            std::swap(ship.cargo, other.cargo);
+            CHECK(engine.freight_forecast(p, source, home) == forecast);
+            std::swap(ship.health, other.health);
+            std::swap(ship.cargo, other.cargo);
+            source.goods[food] = 29 * kTon;
+            g.world.city(g.south, 0)->goods[food] = 29 * kTon;
+            REQUIRE(engine.home_supply_route(p, ship, home));
+            const auto eta = fleet.freight_seconds(ship, std::span(ship.route.stops).first(2));
+            REQUIRE(eta.has_value());
+            // The southern port is closer to home. The assigned ship starts beside the eastern one.
+            CHECK(ship.route.stops[0].target == sim::Target::city_of(1, 0));
+            g.sail(fleet, ship);
+            CHECK(home.stock(food) == 24 * kTon);
+            CHECK(*eta * 1000 <= g.world.time_ms() + 2000);
+            CHECK(g.world.time_ms() <= *eta * 1000 + 2000);
+            std::printf("pickup first=%d loaded=%d elapsed_ms=%u\n", first, loaded, unsigned(g.world.time_ms()));
+        }
+    }
+}
+
+TEST_CASE("ai: freight benchmark with competing ports and recurring shortages") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    for (const bool large : {false, true}) {
+        for (const auto& [ships, split, late] :
+             {std::tuple{1, false, false}, {2, false, false}, {1, true, false}, {2, true, false}, {2, true, true}}) {
+            FreightGame g(100, 100);
+            auto& supplier = *g.world.city(1, 0);
+            auto& home = *g.world.city(g.west, 0);
+            auto& colony = *g.world.city(g.south, 0);
+            if (ships == 2) {
+                g.add_ship(kComputer, 29, 72);
+            }
+            const auto rules = g.merchant_rules(large);
+            sim::Simulation s(g.world, g.buildings, g.figures, rules);
+            sim::Fleet fleet(g.world, g.buildings, g.figures, rules);
+            State state;
+            Engine engine(s, state);
+            auto& p = g.p;
+            p.cities = 3;
+            home.capacity = colony.capacity = supplier.capacity = 100 * kTon;
+            supplier.goods[food] = 5 * kTon;
+            unsigned short_ticks[2]{}, episodes = 0, deliveries = 0, delivered = 0, longest = 0;
+            unsigned last[2]{};
+            bool hungry[2]{};
+            sim::City* ports[] = {&home, &colony};
+            constexpr unsigned duration = 60 * 60 * 1000;
+            constexpr auto step = sim::Simulation::kTickMs;
+            for (unsigned ms = 0; ms < duration; ms += step) {
+                // The second batch arrives while the first ship is still sailing.
+                const auto phase = ms % (12 * 60 * 1000);
+                if (phase == 0 || (split && phase == 30000)) {
+                    supplier.goods[food] += (split ? 12 : 24) * kTon;
+                }
+                if (ms % sim::kCityTickMs == 0) {
+                    for (int i = 0; i < 2; ++i) {
+                        auto& city = *ports[i];
+                        sim::consume(city, g.buildings, nullptr);
+                        const auto& need = city.supply[food];
+                        const bool short_now = need.ratio < sim::kFullSupply;
+                        short_ticks[i] += short_now;
+                        episodes += short_now && !hungry[i];
+                        hungry[i] = short_now;
+                    }
+                    p.budget = 10;
+                    // Control: keep only the second ship unavailable until the first unloads.
+                    if (late && ms <= 50000) {
+                        g.world.ships().back().repairing = ms < 50000;
+                    }
+                    engine.logistics_for(p);
+                }
+                const unsigned before[] = {home.stock(food), colony.stock(food)};
+                g.world.set_time_ms(ms + step);
+                fleet.tick(step);
+                if ((ms + step) % 60000 == 0) {
+                    for (auto* port : ports) {
+                        port->ledger.close_minute(port->goods);
+                    }
+                }
+                for (int i = 0; i < 2; ++i) {
+                    if (ports[i]->stock(food) > before[i]) {
+                        delivered += ports[i]->stock(food) - before[i];
+                        ++deliveries;
+                        longest = std::max(longest, ms + step - last[i]);
+                        last[i] = ms + step;
+                    }
+                }
+            }
+            longest = std::max(longest, duration - std::min(last[0], last[1]));
+            for (int i = 0; i < 2; ++i) {
+                const auto totals = ports[i]->ledger.totals(food, 60);
+                const auto consumed = totals.of(sim::GoodsFlow::Residents);
+                const auto received = totals.of(sim::GoodsFlow::ShippedIn);
+                CHECK(received == consumed + ports[i]->stock(food));
+                std::printf("port=%d received=%u consumed=%u short=%u unfilled=%u ", i, unsigned(received),
+                            unsigned(consumed), short_ticks[i], unsigned(totals.of(sim::GoodsFlow::Demand) - consumed));
+            }
+            std::printf(
+                "freight holds=%u ships=%d split=%d late=%d deliveries=%u units=%u longest_ms=%u short_ticks=%u "
+                "episodes=%u\n",
+                unsigned(g.world.ships().front().cargo.size()), ships, split, late, deliveries, delivered, longest,
+                short_ticks[0] + short_ticks[1], episodes);
+            CHECK(last[0] && last[1]);
+            CHECK(episodes > 2);
+            if (split) {
+                const auto home_tons = ships == 2 && !late ? 60U : 72U;
+                CHECK(home.ledger.totals(food, 60).of(sim::GoodsFlow::ShippedIn) == home_tons * kTon);
+            }
+            CHECK(deliveries == (split ? 10U : 5U));
+            CHECK(supplier.stock(food) == 5 * kTon);
+            CHECK(delivered == 120 * kTon);
+        }
+    }
+}
+
+TEST_CASE("ai: food shortage with booked surplus or loaded ships due") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    for (const bool revised : {false, true}) {
+        Game g;
+        const std::string amount = revised ? "2" : "1";
+        g.buildings = make_buildings(
+            "  @Nummer: 13\n  Id: 21503\n  Kind: 14\n  Gfx: 100\n  Size: 1, 1\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 2\n    Ware: 8\n    Rohstoff: 45\n    Rohmenge: 1\n"
+            "    Prodmenge: " +
+                amount +
+                "\n    Interval: 20\n  EndObj\n"
+                "  @Nummer: 14\n  Id: 20502\n  Kind: 14\n  Gfx: 101\n  Size: 1, 1\n"
+                "  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Ware: 9\n    Rohstoff: 8\n"
+                "    Rohmenge: 1\n    Prodmenge: 1\n    Interval: 20\n  EndObj\n"
+                "  @Nummer: 15\n  Id: 20503\n  Kind: 14\n  Gfx: 102\n  Size: 1, 1\n"
+                "  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Ware: 14\n    Rohstoff: 9\n"
+                "    Rohmenge: 2\n    Prodmenge: " +
+                amount + "\n    Interval: 20\n  EndObj\n",
+            "    Maxlager: 100\n", "Nahrung: 1.3\n");
+        const auto source = g.add_coast_island(1, 30, 26, 26);
+        const auto colony = g.add_coast_island(1, 60, 26, 26);
+        const auto port = [&](std::uint16_t island, std::uint16_t x) {
+            sim::City c;
+            c.owner = kComputer;
+            c.island = island;
+            c.index = 0;
+            c.warehouse_x = x;
+            c.warehouse_y = 10;
+            c.ensure_ware(food);
+            g.world.add_city(c);
+            REQUIRE(g.world.island(island).map.place(*g.buildings.by_id(kKontor), x, 10, 0, 0, kComputer, 0).ok());
+        };
+        port(1, 45);
+        port(source, 21);
+        port(colony, 21);
+        auto rules = sim::Rules::open1602();
+        rules.revised_bread = revised;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        State state;
+        Engine engine(s, state);
+        AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = p.has_city = true;
+        p.home_island = p.island = 1;
+        p.home_city = p.city = 0;
+        p.budget = 10;
+        CityPlan& plan = p.plans.emplace_back();
+        plan.island = 1;
+        plan.city = 0;
+        auto& home = *g.world.city(1, 0);
+        home.capacity = 100 * kTon;
+        home.inhabitants = {100};
+        auto& supplier = *g.world.city(source, 0);
+        auto& second = *g.world.city(colony, 0);
+        second.capacity = 100 * kTon;
+        second.inhabitants = {100};
+        // Empty food store and no external supply.
+        CHECK(!engine.home_supply_route(p, g.world.ships().front(), home));
+        // A second settlement's pickup already claims all 20 exportable tons.
+        supplier.goods[food] = 25 * kTon;
+        auto& other = g.add_ship(kComputer, 29, 72);
+        REQUIRE(engine.home_supply_route(p, other, second));
+        REQUIRE(other.route.active);
+        const auto& pickup = other.route.stops[0];
+        REQUIRE(pickup.entries[1].amount == 20 * kTon);
+        auto& free_ship = g.world.ships().front();
+        CHECK(!engine.home_supply_route(p, free_ship, home));
+        CHECK(engine.supply_need(p, home, food) != 0);
+        other.route.active = false;
+        CHECK(engine.supply_need(p, home, food) == 0);
+        other.route.active = true;
+        // Another 10 t becomes available. Send only the uncommitted surplus.
+        supplier.goods[food] += 10 * kTon;
+        CHECK(engine.supply_need(p, home, food) == 0);
+        REQUIRE(engine.home_supply_route(p, free_ship, home));
+        REQUIRE(free_ship.route.active);
+        CHECK(free_ship.route.stops[0].target == pickup.target);
+        CHECK(free_ship.route.stops[0].entries[1].ware == food);
+        CHECK(free_ship.route.stops[0].entries[1].amount == 10 * kTon);
+        CHECK(free_ship.route.stops[1].target == sim::Target::city_of(1, 0));
+        CHECK(free_ship.route.stops[1].entries[0].unload);
+        // Even with more surplus, this destination already has its run.
+        supplier.goods[food] += 20 * kTon;
+        CHECK(engine.supply_need(p, home, food) != 0);
+        // The pickup failed. An empty ship heading home cannot relieve the shortage.
+        free_ship.route.current = 1;
+        CHECK(engine.supply_need(p, home, food) == 0);
+        free_ship.cargo[0] = {food, kTon};
+        CHECK(engine.supply_need(p, home, food) == 0);
+        free_ship.cargo[0] = {food, 50 * kTon};
+        CHECK(engine.more_food(p, home, plan));  // too late for an empty store
+        p.stack.clear();
+        home.goods[food] = kTon;
+        CHECK(!engine.more_food(p, home, plan));
+        free_ship.sinking = true;
+        home.goods[food] = 0;
+        CHECK(engine.supply_need(p, home, food) == 0);
+        CHECK(engine.more_food(p, home, plan));
+        // Restore the two orders and sail them without other AI decisions or consumption.
+        free_ship.sinking = false;
+        free_ship.cargo[0] = {};
+        free_ship.route.current = 0;
+        supplier.goods[food] = 35 * kTon;
+        sim::Fleet fleet(g.world, g.buildings, g.figures, rules);
+        for (int tick = 0; tick < 6000 && (free_ship.route.active || other.route.active); ++tick) {
+            g.world.set_time_ms(g.world.time_ms() + sim::Simulation::kTickMs);
+            fleet.tick(sim::Simulation::kTickMs);
+        }
+        CHECK(home.stock(food) == 10 * kTon);
+        CHECK(second.stock(food) == 20 * kTon);
+        CHECK(supplier.stock(food) == 5 * kTon);
+    }
+}
+
+namespace {
+
+/// A hungry capital in the south, the empty home in the west, food at the eastern port: the least a
+/// donor of nobody's food gives is 10 t beyond 5 t for every computer but the Industrialist.
+struct ReliefGame : FreightGame {
+    explicit ReliefGame(std::uint8_t character, unsigned home = 0, unsigned capital = 800)
+        : FreightGame(home, capital) {
+        p.strategy.character = character;
+        p.cities = 3;
+    }
+
+    /// Room for 400 t in every city; the simulation sets the Kontors' own when it starts.
+    void enlarge() {
+        for (const auto island : {std::uint16_t{1}, west, south}) {
+            at(island).capacity = 400 * sim::ai::kTon;
+        }
+    }
+
+    sim::City& at(std::uint16_t island) { return *world.city(island, 0); }
+
+    /// Armed ships of a player at war off the capital, out of reach of the other ports. One is
+    /// weaker than a healthy ship with 6 cannons, two are as strong.
+    void enemies_off_capital(unsigned count) {
+        for (unsigned i = 0; i < count; ++i) {
+            add_ship(kHuman, 28, 74 + i).cannons = 6;
+            world.ships().back().health = figures.get(kShipFigure)->ship.max_health / 2;
+        }
+        auto& diplomacy = world.diplomacy();
+        for (const auto& [a, b] : {std::pair{kHuman, kComputer}, std::pair{kComputer, kHuman}}) {
+            diplomacy.relation(a, b).peace = sim::Treaty::None;
+        }
+        REQUIRE(diplomacy.hostile(kComputer, kHuman));
+    }
+};
+
+/// Every city's people drink alcohol, or without `all` only the capital's, two classes above the others'. The
+/// Industrialist's Kontors may sell it, and it has a treaty with the human.
+void use_alcohol(ReliefGame& g, bool all = true) {
+    constexpr auto alcohol = assets::ware::kAlcohol;
+    assets::ResidentClass residents;
+    residents.max_per_house = 6;
+    const auto simple = residents;
+    residents.needs.push_back({alcohol, 14});
+    if (all) {
+        g.buildings.set_resident_classes({residents});
+    } else {
+        g.buildings.set_resident_classes({simple, simple, residents});
+        g.at(g.south).inhabitants = {0, 0, 800};
+    }
+    g.buildings.by_id(kKontor)->max_wares = 8;
+    g.p.max_stage = 50;
+    g.p.present[sim::ai::kSlotAlcohol] = true;
+    g.world.player(kComputer)->set_unlocked(assets::infra::kLevel2C, true);
+    for (const auto island : {std::uint16_t{1}, g.west, g.south}) {
+        g.at(island).ensure_ware(alcohol);
+    }
+    for (const auto& [a, b] : {std::pair{kHuman, kComputer}, std::pair{kComputer, kHuman}}) {
+        g.world.diplomacy().relation(a, b).trade = sim::Treaty::Signed;
+    }
+}
+
+}  // namespace
+
+TEST_CASE("ai: an Industrialist's hungry city gets the last free tons, other characters' wait for a full run") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    // Tonnes the first run loads at the eastern port, 0 for none.
+    const auto loads = [&](std::uint8_t who, unsigned people, std::uint32_t stock, std::uint32_t held) {
+        ReliefGame g(who);
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        State state;
+        Engine engine(s, state);
+        auto& donor = g.at(1);
+        donor.inhabitants = {people};
+        donor.goods[food] = stock * kTon;
+        g.at(g.south).goods[food] = held * kTon;
+        auto& ship = g.world.ships().front();
+        if (!engine.home_supply_route(g.p, ship, g.at(g.south))) {
+            return 0U;
+        }
+        return ship.route.stops[0].entries[1].amount / kTon;
+    };
+    CHECK(loads(character::kIndustrialist, 0, 9, 0) == 4);
+    CHECK(loads(character::kIndustrialist, 0, 7, 0) == 0);    // 2 t beyond the reserve are no run
+    CHECK(loads(character::kIndustrialist, 0, 9, 200) == 0);  // the city is well supplied
+    for (const auto other : {character::kSettler, character::kTrader, character::kAggressor}) {
+        CHECK(loads(other, 0, 9, 0) == 0);
+        CHECK(loads(other, 20, 25, 0) == 0);
+    }
+    // A small town keeps what it eats, not a flat 20 t; a larger one keeps all it has.
+    const auto small = loads(character::kIndustrialist, 20, 25, 0);
+    CHECK(small >= 15);
+    CHECK(small <= 20);
+    CHECK(loads(character::kIndustrialist, 400, 25, 0) == 0);
+}
+
+TEST_CASE("ai: a run booked before a sale leaves a small town the goods its people need") {
+    // Seed 19, minutes 277 and 291: a colony of 50 to 100 people held 42 and 48 t of alcohol, the Industrialist's
+    // run booked all but 20 t of it, buyers took 19 and 20 t within the Kontor's limits before the
+    // run called, and the run loaded the rest.
+    using namespace sim::ai;
+    constexpr auto alcohol = assets::ware::kAlcohol;
+    struct Case {
+        std::uint8_t who = character::kIndustrialist;
+        unsigned people = 50;
+        std::uint32_t stock = 42;
+        bool buyer = true;       // a foreign ship at the donor's port is about to load 19 t
+        bool refreshed = false;  // the town looks at its offers again between the booking and the first call
+        bool used = true;        // the donor's people drink it, not only the capital's
+    };
+    struct Result {  // in tons
+        std::uint32_t planned = 0;
+        std::uint32_t sold = 0;
+        std::uint32_t loaded = 0;
+        std::uint32_t left = 0;
+        bool operator==(const Result&) const = default;
+    };
+    const auto trip = [&](const Case& test) {
+        ReliefGame g(test.who);
+        use_alcohol(g, test.used);
+        const auto rules = sim::Rules::open1602();
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        sim::Fleet fleet(g.world, g.buildings, g.figures, rules);
+        g.enlarge();
+        State state;
+        Engine engine(s, state);
+        auto& donor = g.at(1);
+        auto& capital = g.at(g.south);
+        donor.inhabitants = {test.people};
+        donor.goods[alcohol] = test.stock * kTon;
+        SupplyTest::sell_tools(engine, g.p, donor, 0);
+        const auto* trade = donor.trade_of(alcohol);
+        REQUIRE(trade != nullptr);
+        REQUIRE(trade->sell);
+        CHECK(trade->keep == 17 * kTon);
+        g.add_ship(kHuman, 86, 45);
+        auto& ship = g.world.ships().front();
+        auto& other = g.world.ships().back();
+        ship.x = 40;  // off the capital: it calls after the buyer
+        ship.y = 70;
+        if (test.buyer) {
+            other.route.stops[0].target = sim::Target::city_of(1, 0);
+            other.route.stops[0].entries[0] = {alcohol, false, 19 * kTon};
+            other.route.active = other.route.one_way = true;
+            other.target = other.route.stops[0].target;
+        }
+        REQUIRE(engine.home_supply_route(g.p, ship, capital));
+        if (test.refreshed) {
+            SupplyTest::sell_tools(engine, g.p, donor, 0);
+        }
+        REQUIRE(ship.route.stops[0].target == sim::Target::city_of(1, 0));
+        Result r;
+        r.planned = ship.route.stops[0].entries[1].amount / kTon;
+        g.sail(fleet, ship);
+        r.sold = other.load(alcohol) / kTon;
+        r.loaded = capital.stock(alcohol) / kTon;
+        r.left = donor.stock(alcohol) / kTon;
+        CHECK(ship.load(alcohol) == 0);
+        CHECK(r.sold + r.loaded + r.left == test.stock);
+        return r;
+    };
+    // The buyer gets at most what lies beyond the booking and the town's own 17 t. At the refresh
+    // the 3 t left of that are too few to offer.
+    CHECK((trip({}) == Result{22, 3, 22, 17}));
+    CHECK((trip({.refreshed = true}) == Result{22, 0, 22, 20}));
+    CHECK((trip({.buyer = false}) == Result{22, 0, 22, 20}));
+    CHECK((trip({.buyer = false, .refreshed = true}) == Result{22, 0, 22, 20}));
+    // Enough for both.
+    CHECK((trip({.stock = 120}) == Result{50, 19, 50, 51}));
+    CHECK((trip({.stock = 120, .refreshed = true}) == Result{50, 19, 50, 51}));
+    // An emergency run leaves 10 t, less than the 17 t: it still loads all it was sent for, nothing is sold beside it.
+    CHECK((trip({.stock = 28}) == Result{18, 0, 18, 10}));
+    CHECK((trip({.stock = 28, .refreshed = true}) == Result{18, 0, 18, 10}));
+    // Nobody lives there: sale and run share the store as before.
+    CHECK((trip({.people = 0}) == Result{37, 19, 23, 0}));
+    CHECK((trip({.people = 0, .refreshed = true}) == Result{37, 19, 23, 0}));
+    // So they do in the other characters' towns.
+    CHECK((trip({.who = character::kTrader}) == Result{22, 19, 22, 1}));
+    CHECK((trip({.who = character::kTrader, .refreshed = true}) == Result{22, 19, 22, 1}));
+    // Seed 19, minute 294: a run left a town 5 t of a good its people did not use yet, and a buyer
+    // took 10 t of the load 0.65 s after the booking.
+    CHECK((trip({.stock = 27, .used = false}) == Result{22, 0, 22, 5}));
+    CHECK((trip({.stock = 27, .refreshed = true, .used = false}) == Result{22, 0, 22, 5}));
+    CHECK((trip({.stock = 27, .buyer = false, .used = false}) == Result{22, 0, 22, 5}));
+    CHECK((trip({.stock = 120, .used = false}) == Result{50, 19, 50, 51}));
+    CHECK((trip({.stock = 120, .refreshed = true, .used = false}) == Result{50, 19, 50, 51}));
+    CHECK((trip({.people = 0, .stock = 27, .used = false}) == Result{22, 10, 17, 0}));
+    CHECK((trip({.who = character::kTrader, .stock = 27, .used = false}) == Result{22, 10, 17, 0}));
+}
+
+TEST_CASE("ai: an Industrialist's town keeps each own booking from sale once, until it is loaded or called off") {
+    using namespace sim::ai;
+    constexpr auto alcohol = assets::ware::kAlcohol;
+    ReliefGame g(character::kIndustrialist);
+    use_alcohol(g);
+    g.add_ship(kComputer, 40, 70);
+    g.add_ship(kComputer, 40, 71);
+    sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+    g.enlarge();
+    State state;
+    Engine engine(s, state);
+    auto& town = g.at(1);
+    town.inhabitants = {50};
+    town.goods[alcohol] = 120 * kTon;
+    const auto refresh = [&] { SupplyTest::sell_tools(engine, g.p, town, 0); };
+    const auto offers = [&] {
+        return static_cast<std::uint32_t>(engine.kontor_offer(kComputer, town, alcohol)) / kTon;
+    };
+    auto& first = g.world.ships().front();
+    auto& second = g.world.ships()[1];
+    const auto send = [&](const sim::Ship& ship, std::uint32_t tons) {
+        std::array<sim::RouteStop, 2> stops{sim::RouteStop{sim::Target::city_of(1, 0), {}},
+                                            sim::RouteStop{sim::Target::city_of(g.south, 0), {}}};
+        stops[0].entries[1] = {alcohol, false, tons * kTon};
+        stops[1].entries[0] = {alcohol, true, tons * kTon};
+        engine.start_freight(g.p, ship, stops);
+        REQUIRE(ship.route.active);
+    };
+    refresh();
+    CHECK(offers() == 103);
+    send(first, 30);
+    CHECK(offers() == 73);
+    send(second, 20);
+    CHECK(offers() == 53);
+    refresh();
+    CHECK(offers() == 53);
+    // A new order in place of the old one books only its own load, before the refresh and after it.
+    send(first, 10);
+    CHECK(offers() == 73);
+    send(first, 40);
+    CHECK(offers() == 43);
+    refresh();
+    CHECK(offers() == 43);
+    // What a ship has aboard has left the store.
+    first.cargo[0] = {alcohol, 15 * kTon};
+    town.goods[alcohol] -= 15 * kTon;
+    refresh();
+    CHECK(offers() == 43);
+    first.route.current = 1;  // past the stop with a part of its load
+    refresh();
+    CHECK(offers() == 68);
+    second.route.active = false;  // called off: free at the refresh
+    CHECK(offers() == 68);
+    refresh();
+    CHECK(offers() == 88);
+    // The next booking does not add to one that ended since the refresh.
+    send(second, 20);
+    second.route.active = false;
+    first.cargo[0] = {};
+    send(first, 30);
+    CHECK(offers() == 58);
+    first.route.active = false;
+    // Booked down to less than the town keeps: nothing is offered.
+    send(second, 90);
+    CHECK(offers() == 0);
+    refresh();
+    CHECK(offers() == 0);
+    // However much is booked, the sum does not wrap round to a small one, here or in the ship's call.
+    town.goods[alcohol] = 100 * kTon;
+    second.route.active = false;
+    refresh();
+    REQUIRE(offers() == 83);
+    send(first, 30);
+    send(second, 30);
+    for (auto* ship : {&first, &second}) {
+        ship->route.stops[0].entries[1].amount = std::numeric_limits<std::uint32_t>::max();
+    }
+    // The next dispatch counts all of them.
+    send(g.world.ships().back(), 1);
+    CHECK(offers() == 0);
+    CHECK(town.trade_of(alcohol)->keep + kTon > town.stock(alcohol));
+    refresh();
+    CHECK(offers() == 0);
+}
+
+TEST_CASE("ai: an Industrialist's town sells a good its people do not use yet beyond own loads and 5 t") {
+    using namespace sim::ai;
+    constexpr auto alcohol = assets::ware::kAlcohol;
+    constexpr auto ore = assets::ware::kOre;
+    // The keeps, in tons, of 60 t with `tons` booked: when the run is sent, and at the next refresh.
+    const auto keeps = [](std::uint8_t ware, std::uint32_t tons) {
+        ReliefGame g(character::kIndustrialist);
+        use_alcohol(g, false);
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        State state;
+        Engine engine(s, state);
+        auto& town = g.at(1);
+        town.inhabitants = {50};
+        town.ensure_ware(ware);
+        town.goods[ware] = 60 * kTon;
+        SupplyTest::sell_tools(engine, g.p, town, 0);
+        const auto* trade = town.trade_of(ware);
+        REQUIRE(trade != nullptr);
+        REQUIRE(trade->sell);
+        const auto usual = trade->keep / kTon;
+        std::array<sim::RouteStop, 2> stops{sim::RouteStop{sim::Target::city_of(1, 0), {}},
+                                            sim::RouteStop{sim::Target::city_of(g.south, 0), {}}};
+        stops[0].entries[1] = {ware, false, tons * kTon};
+        stops[1].entries[0] = {ware, true, tons * kTon};
+        auto& ship = g.world.ships().front();
+        engine.start_freight(g.p, ship, stops);
+        const auto booked = trade->keep / kTon;
+        SupplyTest::sell_tools(engine, g.p, town, 0);
+        CHECK(trade->sell);
+        CHECK(trade->keep / kTon == booked);
+        // More than 32 bits hold does not wrap round to a small keep.
+        ship.route.stops[0].entries[1].amount = std::numeric_limits<std::uint32_t>::max();
+        SupplyTest::sell_tools(engine, g.p, town, 0);
+        CHECK(trade->sell == (ware != alcohol));
+        return std::pair{usual, booked};
+    };
+    CHECK((keeps(alcohol, 10) == std::pair{17U, 17U}));  // the usual keep covers the load and 5 t
+    CHECK((keeps(alcohol, 12) == std::pair{17U, 17U}));
+    CHECK((keeps(alcohol, 13) == std::pair{17U, 18U}));
+    CHECK((keeps(alcohol, 30) == std::pair{17U, 35U}));
+    const auto material = keeps(ore, 30);  // no good of any residents
+    CHECK(material.first == material.second);
+}
+
+TEST_CASE("ai: a booking an Industrialist's Kontor keeps from sale is not taken off its offer again") {
+    using namespace sim::ai;
+    constexpr auto alcohol = assets::ware::kAlcohol;
+    const auto sells = [&](bool used, std::uint32_t offered, std::uint32_t after) {
+        // The home city holds 80 t, a run to the south has 20 t of them booked. In tons, for a good its
+        // people use or do not use yet: what the Kontor offers beside that, before a selling trip and after it.
+        ReliefGame g(character::kIndustrialist, 50);
+        sim::World::GameSettings settings = g.world.game_settings();
+        settings.difficulty = 3;
+        g.world.set_game_settings(settings);
+        use_alcohol(g, used);
+        g.add_ship(kComputer, 30, 40);
+        for (auto& ship : g.world.ships()) {
+            for (auto& hold : ship.cargo) {
+                hold = {};
+            }
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        State state;
+        state.players.push_back(g.p);
+        Engine engine(s, state);
+        auto& home = g.at(g.west);
+        home.goods[alcohol] = 80 * kTon;
+        SupplyTest::sell_tools(engine, g.p, home, 0);
+        std::array<sim::RouteStop, 2> stops{sim::RouteStop{sim::Target::city_of(g.west, 0), {}},
+                                            sim::RouteStop{sim::Target::city_of(g.south, 0), {}}};
+        stops[0].entries[1] = {alcohol, false, 20 * kTon};
+        stops[1].entries[0] = {alcohol, true, 20 * kTon};
+        engine.start_freight(g.p, g.world.ships().back(), stops);
+        CHECK(engine.kontor_offer(kComputer, home, alcohol) == offered * kTon);
+        // Another computer that sees every ship's route, at the hardest level, buys all of it beyond the usual 5 t.
+        REQUIRE(engine.view(g.p).omniscient_level());
+        AiPlayer buyer;
+        buyer.player = kHuman;
+        g.world.island(g.west).discover(kHuman);
+        CHECK(SupplyTest::partner_spare(engine, buyer, home, alcohol) == (offered - 5) * kTon);
+        // The Industrialist's own idle ship takes to a partner what lies beyond that load and the usual 17 t.
+        auto& partner = g.at(1);
+        partner.owner = kHuman;
+        g.world.island(1).discover(kComputer);
+        g.world.player(kHuman)->money = 10000;
+        partner.trade.resize(std::max(partner.trade.size(), std::size_t{alcohol} + 1));
+        partner.trade[alcohol].buy = true;
+        partner.trade[alcohol].buy_price = 100;
+        partner.trade[alcohol].limit = 100 * kTon;
+        REQUIRE(engine.selling_trip(g.p, home));
+        const auto& trip = g.world.ships().front().route;
+        CHECK(trip.stops[0].entries[0].ware == alcohol);
+        CHECK(trip.stops[0].entries[0].amount == 43 * kTon);
+        CHECK(engine.kontor_offer(kComputer, home, alcohol) == after * kTon);
+    };
+    sells(true, 43, 0);
+    sells(false, 55, 12);  // 5 t stay beside the loads
+}
+
+TEST_CASE("ai: an Industrialist's selling trip takes the Kontor's offer though the town's use rose since") {
+    using namespace sim::ai;
+    constexpr auto alcohol = assets::ware::kAlcohol;
+    // The Kontor offers 10 t beside `booked` t for a run to the south, then `more` people move in. Tons the
+    // trip loads, for a good the home city's people use, or one only the class above them will.
+    const auto loads = [](bool used, std::uint32_t booked, std::uint32_t more) {
+        ReliefGame g(character::kIndustrialist, 50);
+        use_alcohol(g, used);
+        g.add_ship(kComputer, 30, 40);
+        for (auto& ship : g.world.ships()) {
+            for (auto& hold : ship.cargo) {
+                hold = {};
+            }
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        State state;
+        Engine engine(s, state);
+        auto& home = g.at(g.west);
+        home.inhabitants = used ? std::vector<std::uint32_t>{800} : std::vector<std::uint32_t>{0, 800};
+        home.goods[alcohol] = 200 * kTon;
+        SupplyTest::sell_tools(engine, g.p, home, 0);
+        const auto* trade = home.trade_of(alcohol);
+        REQUIRE(trade != nullptr);
+        REQUIRE(trade->sell);
+        const auto usual = trade->keep;
+        CHECK(usual > 17 * kTon);  // 15 minutes of use
+        if (booked != 0) {
+            std::array<sim::RouteStop, 2> stops{sim::RouteStop{sim::Target::city_of(g.west, 0), {}},
+                                                sim::RouteStop{sim::Target::city_of(g.south, 0), {}}};
+            stops[0].entries[1] = {alcohol, false, booked * kTon};
+            stops[1].entries[0] = {alcohol, true, booked * kTon};
+            engine.start_freight(g.p, g.world.ships().back(), stops);
+        }
+        CHECK(trade->keep == usual + booked * kTon);
+        home.goods[alcohol] = trade->keep + 10 * kTon;
+        home.inhabitants.back() += more;
+        auto& partner = g.at(1);
+        partner.owner = kHuman;
+        g.world.island(1).discover(kComputer);
+        g.world.player(kHuman)->money = 10000;
+        partner.trade.resize(std::max(partner.trade.size(), std::size_t{alcohol} + 1));
+        partner.trade[alcohol].buy = true;
+        partner.trade[alcohol].buy_price = 100;
+        partner.trade[alcohol].limit = 100 * kTon;
+        const auto& trip = g.world.ships().front().route;
+        const auto tons = engine.selling_trip(g.p, home) ? trip.stops[0].entries[0].amount / kTon : 0U;
+        // The next refresh keeps what the new people use as well.
+        if (more != 0) {
+            g.world.ships().front().route.active = false;
+            SupplyTest::sell_tools(engine, g.p, home, 0);
+            CHECK(engine.kontor_offer(kComputer, home, alcohol) < 10 * kTon);
+        }
+        return tons;
+    };
+    for (const std::uint32_t more : {0U, 20U}) {
+        CHECK(loads(true, 0, more) == 10);
+        CHECK(loads(true, 20, more) == 10);
+        CHECK(loads(false, 0, more) == 10);
+    }
+}
+
+TEST_CASE("ai: an Industrialist's supply run takes the cannons of two towers to an outpost, home keeps its own") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    constexpr auto cannons = assets::ware::kCannons;
+    // Tonnes of cannons loaded at home and unloaded at the outpost.
+    const auto takes = [&](std::uint8_t who, std::uint32_t held, std::uint32_t there = 0) {
+        ReliefGame g(who, 800, 0);
+        g.buildings = make_buildings(
+            "  @Nummer: 13\n  Id: 20305\n  Kind: 4\n  Gfx: 30\n  Size: 1, 1\n"
+            "  Objekt: HAUS_BAUKOST\n    Kanon: 2\n    Money: 100\n  EndObj\n",
+            "    Maxlager: 100\n", "Nahrung: 1.3\nObjekt: BGRUPPE\n  Nummer: 0\n  Maxwohn: 2\nEndObj\n");
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        State state;
+        Engine engine(s, state);
+        auto& home = g.at(g.west);
+        auto& outpost = g.at(1);
+        for (auto* c : {&home, &outpost}) {
+            c->ensure_ware(cannons);
+        }
+        outpost.goods[food] = 60 * kTon;
+        home.goods[cannons] = held * kTon;
+        outpost.goods[cannons] = there * kTon;
+        auto& ship = g.world.ships().front();
+        const auto [x, y] = std::pair{*home.warehouse_x, *home.warehouse_y};
+        const auto& isl = g.world.islands()[g.west];
+        ship.place(isl.x + 24, isl.y + y);
+        REQUIRE(sim::building_in_reach(g.world, g.buildings, g.west, x, y, ship.x, ship.y));
+        REQUIRE(engine.home_supply_route(g.p, ship, home));
+        std::uint32_t loads = 0;
+        std::uint32_t unloads = 0;
+        for (const sim::RouteStop& stop : ship.route.stops) {
+            for (const sim::RouteEntry& e : stop.entries) {
+                if (e.ware == cannons) {
+                    (e.unload ? unloads : loads) += e.amount / kTon;
+                }
+            }
+        }
+        CHECK(loads == unloads);
+        return loads;
+    };
+    CHECK(takes(character::kIndustrialist, 10) == 4);
+    CHECK(takes(character::kIndustrialist, 6) == 4);      // 2 t stay for home's tower
+    CHECK(takes(character::kIndustrialist, 5) == 2);      // 3 t to spare pay for one
+    CHECK(takes(character::kIndustrialist, 10, 2) == 2);  // the second tower's
+    CHECK(takes(character::kIndustrialist, 3, 2) == 0);
+    CHECK(takes(character::kIndustrialist, 10, 4) == 0);
+    CHECK(takes(character::kIndustrialist, 2) == 0);
+    CHECK(takes(character::kIndustrialist, 3) == 2);  // the first tower's, as every computer sends
+    CHECK(takes(character::kSettler, 10) == 2);
+    CHECK(takes(character::kSettler, 10, 2) == 0);
+}
+
+TEST_CASE("ai: an Industrialist's emergency run fills the ship unless another city is short too") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    const auto loads = [&](std::uint8_t who, unsigned home) {
+        ReliefGame g(who, home, 1500);
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        State state;
+        Engine engine(s, state);
+        g.at(1).goods[food] = 300 * kTon;
+        auto& ship = g.world.ships().front();
+        REQUIRE(ship.cargo.size() == 4);
+        REQUIRE(engine.home_supply_route(g.p, ship, g.at(g.south)));
+        return ship.route.stops[0].entries[1].amount / kTon;
+    };
+    CHECK(loads(character::kSettler, 0) == 100);  // half of the holds
+    CHECK(loads(character::kIndustrialist, 0) > 150);
+    CHECK(loads(character::kIndustrialist, 100) == 100);  // home is hungry as well
+}
+
+TEST_CASE("ai: supply runs fill an Industrialist city up to the stock that ends its pause") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    struct Case {
+        std::uint8_t character = character::kIndustrialist;
+        bool paused = true;
+        std::uint32_t donor = 300;
+        std::uint32_t minutes = 12;  ///< the city's stock, in minutes of its next rise's use
+        std::int32_t net = 0;
+        std::uint32_t made = 0;  ///< percent of what its people eat now
+    };
+    // Tonnes the run loads at the eastern port, 0 for none.
+    const auto loads = [&](const Case& k) {
+        ReliefGame g(k.character, 0, 0);
+        assets::ResidentClass type;
+        std::vector<assets::ResidentClass> classes;
+        for (const std::uint32_t people : {2U, 6U, 15U, 25U}) {
+            type.max_per_house = people;
+            classes.push_back(type);
+        }
+        g.buildings.set_resident_classes(std::move(classes));
+        auto& c = g.at(g.south);
+        c.inhabitants = {0, 600, 120, 0};
+        auto& farm = *g.buildings.by_id(20401);
+        farm.prod_kind = sim::prod::kWorkshop;
+        farm.ware = food;
+        farm.interval = 10;
+        for (const auto island : {std::uint16_t{1}, g.south}) {
+            REQUIRE(g.world.island(island).map.place(farm, 8, 10, 0, 0, kComputer, 0).ok());
+        }
+        g.buildings.by_id(kKontor)->running_cost = static_cast<std::uint32_t>(-k.net);
+        sim::Production port;
+        port.island = g.south;
+        port.x = 21;
+        port.y = 10;
+        port.enabled = true;
+        g.world.set_production(port);
+        g.world.player(kComputer)->money = 1000;
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        for (std::size_t i = 0; i < 16; ++i) {
+            c.ledger.close_minute(c.goods);
+        }
+        State state;
+        Engine engine(s, state);
+        sim::Production grown;
+        grown.island = g.south;
+        grown.x = 8;
+        grown.y = 10;
+        grown.elapsed = 60;
+        grown.produced = static_cast<std::uint16_t>(SupplyTest::demand(engine, c, food) * k.made / 100);
+        g.world.set_production(grown);
+        grown.island = 1;  // the donor makes more than it uses, or it is no source for a city that does
+        grown.produced = 100;
+        g.world.set_production(grown);
+        REQUIRE(SupplyTest::net_income(engine, g.p) == k.net);
+        c.goods[food] = k.minutes * SupplyTest::rise_use(engine, c, food);
+        c.material_lock = k.paused;
+        g.at(1).goods[food] = k.donor * kTon;
+        auto& ship = g.world.ships().front();
+        return engine.home_supply_route(g.p, ship, c) ? ship.route.stops[0].entries[1].amount / kTon : 0U;
+    };
+    CHECK(loads({}) >= 20);
+    CHECK(loads({.minutes = 13}) >= 5);  // half of the Kontor's 400 t ends the pause
+    CHECK(loads({.minutes = 14}) == 0);
+    CHECK(loads({.paused = false}) == 0);
+    // Its farms feed the people it has, but not those of the next rise.
+    CHECK(loads({.minutes = 4, .made = 130}) >= 10);
+    CHECK(loads({.paused = false, .minutes = 4, .made = 130}) == 0);
+    CHECK(loads({.character = character::kSettler}) == 0);
+    CHECK(loads({.donor = 7}) == 0);  // the donor keeps its reserve
+    CHECK(loads({.net = -50}) == 0);  // gold gone within the hour
+}
+
+TEST_CASE("ai: the Industrialist tells cargo that waits from goods nobody makes") {
+    using namespace sim::ai;
+    using Wait = Engine::CargoWait;
+    constexpr auto food = assets::ware::kFood;
+    ReliefGame g(character::kIndustrialist);
+    g.add_ship(kComputer, 29, 40).cannons = 6;
+    sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+    g.enlarge();
+    State state;
+    Engine engine(s, state);
+    auto& capital = g.at(g.south);
+    auto& donor = g.at(1);
+    const auto wait = [&] { return engine.cargo_wait(g.p, capital, food); };
+    CHECK(wait() == Wait::Missing);
+    for (const auto stock : {1U, 4U, 5U, 7U}) {  // below the 8 t of a small run beyond the reserve
+        donor.goods[food] = stock * kTon;
+        CHECK(wait() == Wait::Reserved);
+    }
+    donor.goods[food] = 8 * kTon;
+    CHECK(wait() == Wait::Ready);
+    donor.goods[food] = 25 * kTon;
+    CHECK(wait() == Wait::Ready);
+    for (auto& ship : g.world.ships()) {
+        ship.repairing = true;
+    }
+    CHECK(wait() == Wait::Capacity);
+    for (auto& ship : g.world.ships()) {
+        ship.repairing = false;
+    }
+    REQUIRE(engine.home_supply_route(g.p, g.world.ships().front(), capital));
+    CHECK(wait() == Wait::Sailing);
+    // The same run for the home city books what the capital waits for.
+    auto& route = g.world.ships().front().route;
+    route.stops[1].target = sim::Target::city_of(g.west, 0);
+    CHECK(wait() == Wait::Booked);
+    donor.goods[food] = 8 * kTon;
+    CHECK(wait() == Wait::Booked);  // a small run's worth too
+    donor.goods[food] = 25 * kTon;
+    route.active = false;
+    for (auto& ship : g.world.ships()) {
+        ship.health = g.figures.get(kShipFigure)->ship.max_health;
+    }
+    g.enemies_off_capital(2);
+    CHECK(wait() == Wait::Danger);
+    donor.goods[food] = 4 * kTon;
+    g.world.ships().front().cargo[0] = {food, 20 * kTon};
+    CHECK(wait() == Wait::Aboard);
+    capital.goods[food] = 300 * kTon;
+    CHECK(wait() == Wait::None);
+    capital.goods[food] = 0;
+    g.p.strategy.character = character::kSettler;
+    CHECK(wait() == Wait::None);
+}
+
+TEST_CASE("ai: an Industrialist's armed ship carries the food past a danger an unarmed one waits for") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    // Which ships sail for the capital after one look: the unarmed, the armed one.
+    const auto sails = [&](std::uint8_t who, unsigned enemies, bool hungry) {
+        ReliefGame g(who);
+        g.add_ship(kComputer, 88, 40).cannons = 6;
+        for (auto& ship : g.world.ships()) {
+            ship.health = g.figures.get(kShipFigure)->ship.max_health;
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        State state;
+        Engine engine(s, state);
+        g.at(1).goods[food] = 85 * kTon;
+        g.at(g.south).goods[food] = (hungry ? 0U : 390U) * kTon;
+        if (enemies != 0) {
+            g.enemies_off_capital(enemies);
+        }
+        engine.logistics_for(g.p);
+        const auto bound = [&](const sim::Ship& ship) {
+            return ship.route.active && ship.route.stops[1].target == sim::Target::city_of(g.south, 0);
+        };
+        return std::pair{bound(g.world.ships()[0]), bound(g.world.ships()[1])};
+    };
+    CHECK((sails(character::kIndustrialist, 1, true) == std::pair{false, true}));
+    CHECK((sails(character::kIndustrialist, 0, true) == std::pair{true, false}));    // no danger
+    CHECK((sails(character::kIndustrialist, 2, true) == std::pair{false, false}));   // outgunned
+    CHECK((sails(character::kIndustrialist, 1, false) == std::pair{false, false}));  // not short
+    CHECK((sails(character::kSettler, 1, true) == std::pair{true, false}));          // sails and turns
+}
+
+TEST_CASE("ai: an Industrialist's ship that turned from a danger hands its cargo to an armed one") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    struct Result {
+        std::uint32_t aboard = 0;  // still on the first ship, t
+        std::uint32_t stored = 0;  // at the port it lies at
+        bool onward = false;       // an armed ship loads it there for the capital
+        bool operator==(const Result&) const = default;
+    };
+    const auto relay = [&](std::uint8_t who, unsigned enemies, unsigned people, bool elsewhere = false) {
+        ReliefGame g(who, people);
+        const bool beside = !elsewhere;
+        g.add_ship(kComputer, beside ? 29 : 88, beside ? 38 : 40).cannons = 6;
+        constexpr auto wood = assets::ware::kWood;
+        for (auto& ship : g.world.ships()) {
+            ship.health = g.figures.get(kShipFigure)->ship.max_health;
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        State state;
+        Engine engine(s, state);
+        // As ships_midroute leaves it: at the western port, its run to the capital off, held there.
+        auto& turned = g.world.ships()[0];
+        turned.x = 25;
+        turned.y = 40;
+        REQUIRE(engine.ship_at_city_for(turned, g.at(g.west)));
+        turned.cargo[0] = {food, 30 * kTon};
+        turned.cargo[1] = {wood, 12 * kTon};
+        // The armed ship lies beside this food and loads it instead.
+        g.at(1).goods[food] = (elsewhere ? 85U : 0U) * kTon;
+        turned.route.stops[0].target = sim::Target::city_of(1, 0);
+        turned.route.stops[0].entries[1] = {food, false, 30 * kTon};
+        turned.route.stops[1].target = sim::Target::city_of(g.south, 0);
+        turned.route.stops[1].entries[0] = {food, true, 50 * kTon};
+        g.p.ships.emplace_back();
+        g.p.ships.back().id = turned.id;
+        g.p.ships.back().cooldown = 10;
+        if (enemies != 0) {
+            g.enemies_off_capital(enemies);
+        }
+        engine.logistics_for(g.p);
+        const auto& strong = g.world.ships()[1].route;
+        CHECK(g.world.ships()[0].load(wood) == 12 * kTon);  // not what the capital waits for
+        CHECK(g.at(g.west).stock(wood) == 0);
+        // The port's books show what it got, nothing for cargo that stayed aboard.
+        g.at(g.west).ledger.close_minute(g.at(g.west).goods);
+        CHECK(g.at(g.west).ledger.totals(food, 1).of(sim::GoodsFlow::ShippedIn) == g.at(g.west).stock(food));
+        if (elsewhere) {
+            CHECK(strong.active);
+            CHECK(strong.stops[0].target == sim::Target::city_of(1, 0));
+        }
+        return Result{g.world.ships()[0].load(food) / kTon, g.at(g.west).stock(food) / kTon,
+                      strong.active && strong.stops[0].target == sim::Target::city_of(g.west, 0) &&
+                          strong.stops[1].target == sim::Target::city_of(g.south, 0) &&
+                          strong.stops[0].entries[1].amount == 25 * kTon};
+    };
+    CHECK((relay(character::kIndustrialist, 1, 0) == Result{0, 30, true}));
+    CHECK((relay(character::kIndustrialist, 2, 0) == Result{30, 0, false}));        // nobody can go on
+    CHECK((relay(character::kIndustrialist, 0, 0) == Result{30, 0, false}));        // the way is clear
+    CHECK((relay(character::kIndustrialist, 1, 800) == Result{30, 0, false}));      // the port would eat it
+    CHECK((relay(character::kIndustrialist, 1, 0, true) == Result{30, 0, false}));  // it loads elsewhere
+    CHECK((relay(character::kSettler, 1, 0) == Result{30, 0, false}));
+}
+
+TEST_CASE("ai: an Industrialist's relay leaves only what runs load there and the port keeps") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    // Tonnes still aboard after 95 t in two holds met an armed ship with one hold.
+    const auto aboard = [&](std::uint32_t held, std::uint32_t booked) {
+        ReliefGame g(character::kIndustrialist);
+        g.add_ship(kComputer, 29, 38).cannons = 6;
+        g.add_ship(kComputer, 88, 40);
+        for (auto& ship : g.world.ships()) {
+            ship.health = g.figures.get(kShipFigure)->ship.max_health;
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        State state;
+        Engine engine(s, state);
+        auto& port = g.at(g.west);
+        port.goods[food] = held * kTon;
+        auto& turned = g.world.ships()[0];
+        turned.x = 25;
+        turned.y = 40;
+        turned.cargo[0] = {food, 50 * kTon};
+        turned.cargo[1] = {food, 45 * kTon};
+        turned.route.stops[1].target = sim::Target::city_of(g.south, 0);
+        turned.route.stops[1].entries[0] = {food, true, 50 * kTon};
+        g.p.ships.emplace_back();
+        g.p.ships.back().id = turned.id;
+        g.p.ships.back().cooldown = 10;
+        g.world.ships()[1].cargo.resize(1);
+        if (booked != 0) {  // another run that loads there
+            auto& route = g.world.ships()[2].route;
+            route.stops[0].target = sim::Target::city_of(g.west, 0);
+            route.stops[0].entries[0] = {food, false, booked * kTon};
+            route.stops[1].target = sim::Target::city_of(1, 0);
+            route.stops[1].entries[0] = {food, true, booked * kTon};
+            route.active = route.one_way = true;
+        }
+        g.enemies_off_capital(1);
+        engine.logistics_for(g.p);
+        const auto& first = g.world.ships()[0];
+        const auto& strong = g.world.ships()[1];
+        REQUIRE(strong.route.active);
+        REQUIRE(strong.route.stops[0].target == sim::Target::city_of(g.west, 0));
+        CHECK(strong.route.stops[0].entries[1].amount == 50 * kTon);
+        CHECK(first.load(food) + port.stock(food) == (95 + held) * kTon);
+        CHECK(port.stock(food) >= (50 + booked + 5) * kTon);  // both runs and the reserve
+        port.ledger.close_minute(port.goods);
+        CHECK(port.ledger.totals(food, 1).of(sim::GoodsFlow::ShippedIn) == port.stock(food) - held * kTon);
+        const auto left = first.load(food) / kTon;
+        // The armed ship finds all it booked.
+        const sim::Rules fleet_rules = sim::Rules::open1602();
+        sim::Fleet fleet(g.world, g.buildings, g.figures, fleet_rules);
+        g.world.ships()[2].route.active = false;
+        for (unsigned ms = 0; ms < 60000 && g.world.ships()[1].load(food) == 0; ms += sim::Simulation::kTickMs) {
+            g.world.set_time_ms(ms + sim::Simulation::kTickMs);
+            fleet.tick(sim::Simulation::kTickMs);
+        }
+        CHECK(g.world.ships()[1].load(food) == 50 * kTon);
+        return left;
+    };
+    CHECK(aboard(0, 0) == 40);    // 50 t for the run, 5 t for the port
+    CHECK(aboard(2, 0) == 42);    // the port has part of its reserve
+    CHECK(aboard(0, 10) == 30);   // another run's 10 t
+    CHECK(aboard(70, 10) == 95);  // the port could fill both without it
+}
+
+TEST_CASE("ai: an Industrialist's ship serves the next needy city when the most urgent one is closed off") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    enum class To { None, Home, Capital, Colony };
+    // Where the unarmed ship sails after one look; the capital is always the hungriest.
+    const auto sails = [&](std::uint8_t who, bool capital_closed, bool colony_closed, bool hungry) {
+        ReliefGame g(who);
+        const auto colony = g.add_coast_island(1, 8, 26, 21);
+        g.food_port(colony, 21, 400);
+        g.p.cities = 4;
+        // Its cannons are what the computer judges the enemy's by; too weak for two of them.
+        g.add_ship(kComputer, 88, 40).cannons = 6;
+        for (auto& ship : g.world.ships()) {
+            ship.health = g.figures.get(kShipFigure)->ship.max_health;
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        g.at(colony).capacity = 400 * kTon;
+        State state;
+        Engine engine(s, state);
+        g.at(1).goods[food] = 85 * kTon;
+        g.at(colony).goods[food] = (hungry ? 1U : 390U) * kTon;
+        const auto tools = g.buildings.materials().tools;
+        g.at(1).ensure_ware(tools);
+        g.at(1).goods[tools] = 60 * kTon;  // the home city takes some when nobody is in need
+        if (capital_closed) {
+            g.enemies_off_capital(2);
+        }
+        if (colony_closed) {
+            for (const auto x : {28U, 27U}) {
+                g.add_ship(kHuman, x, 9).cannons = 6;
+            }
+        }
+        for (const auto island : {g.south, colony}) {
+            g.at(island).ensure_ware(tools);
+            g.at(island).goods[tools] = 100 * kTon;
+        }
+        engine.logistics_for(g.p);
+        const auto& route = g.world.ships().front().route;
+        if (!route.active) {
+            return To::None;
+        }
+        const auto to = route.stops[1].target;
+        return to == sim::Target::city_of(colony, 0)    ? To::Colony
+               : to == sim::Target::city_of(g.south, 0) ? To::Capital
+               : to == sim::Target::city_of(g.west, 0)  ? To::Home
+                                                        : To::None;
+    };
+    CHECK(sails(character::kIndustrialist, false, false, true) == To::Capital);
+    CHECK(sails(character::kIndustrialist, true, false, true) == To::Colony);
+    CHECK(sails(character::kIndustrialist, true, false, false) == To::Home);  // the colony lacks nothing
+    CHECK(sails(character::kIndustrialist, true, true, true) == To::Home);    // both closed off
+    CHECK(sails(character::kSettler, true, false, true) == To::Capital);      // sails and turns
+}
+
+TEST_CASE("ai: an Industrialist's attack still at home gives its ship to food that finds no other") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    struct Case {
+        std::uint8_t who = character::kIndustrialist;
+        std::uint8_t mission = 5;
+        std::uint32_t held = 25;
+        bool ashore = false;
+        bool second = false;  // a free ship lies idle
+    };
+    const auto after = [&](const Case& c) {
+        ReliefGame g(c.who, 100);
+        if (c.second) {
+            g.add_ship(kComputer, 29, 40);
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        State state;
+        Engine engine(s, state);
+        g.at(1).goods[food] = c.held * kTon;
+        // The attack is on a human's city beside its own.
+        sim::City target;
+        target.owner = kHuman;
+        target.island = 1;
+        target.index = 1;
+        g.world.add_city(target);
+        for (const auto& [a, b] : {std::pair{kHuman, kComputer}, std::pair{kComputer, kHuman}}) {
+            g.world.diplomacy().relation(a, b).peace = sim::Treaty::None;
+        }
+        g.p.strategy.war_target = kHuman;
+        if (c.ashore) {
+            sim::Soldier u;
+            u.figure = 1;
+            u.owner = kComputer;
+            u.island = 1;
+            g.world.add_soldier(u);
+        }
+        // On its way home to board: only a call back changes its mission.
+        sim::Ship& ship = g.world.ships().front();
+        ship.order = sim::Target::city_of(g.west, 0);
+        ship.motion.phase = sim::ShipMotion::Phase::Run;
+        const std::uint32_t id = ship.id;
+        ShipNote& n = g.p.ships.emplace_back();
+        n.id = id;
+        n.mission = c.mission;
+        n.param = 1U << 8 | 1U;
+        n.counter = 40;
+        CHECK(engine.frees_for_freight_for(g.p, n) == (c.who == character::kIndustrialist && c.held != 0 &&
+                                                       (!c.ashore || c.mission == kMissionShell) && !c.second));
+        engine.missions_for(g.p);
+        return g.p.ships.front().mission;
+    };
+    CHECK(after({}) == 2);              // home, free for the food after that
+    CHECK(after({.mission = 6}) == 2);  // aboard, not sailed yet
+    CHECK(after({.held = 0}) == 5);     // nothing to carry
+    CHECK(after({.second = true}) == 5);
+    CHECK(after({.ashore = true}) == 5);  // its party waits for it
+    CHECK(after({.who = character::kSettler}) == 5);
+    // The shelling of a Kontor supports no party; that of towers goes on for one ashore.
+    CHECK(after({.mission = kMissionShell}) == 0);
+    CHECK(after({.mission = kMissionShell, .ashore = true}) == 0);
+    CHECK(after({.mission = kMissionShell, .held = 0}) == kMissionShell);
+    CHECK(after({.mission = kMissionShell, .second = true}) == kMissionShell);
+    CHECK(after({.who = character::kSettler, .mission = kMissionShell}) == kMissionShell);
+    CHECK(after({.mission = kMissionBreach}) == 2);
+    CHECK(after({.mission = kMissionBreach, .ashore = true}) == kMissionBreach);
+    CHECK(after({.who = character::kSettler, .mission = kMissionBreach}) == kMissionBreach);
+}
+
+TEST_CASE("ai: the diagnosis of waiting cargo leaves the game as it is") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    ReliefGame g(character::kIndustrialist, 100);
+    g.add_ship(kComputer, 29, 40).cannons = 6;
+    sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+    g.enlarge();
+    State state;
+    Engine engine(s, state);
+    const auto plan = [&] {
+        annokit::core::ByteWriter out;
+        Saver saver(out);
+        io(saver, g.p);
+        return out.take();
+    };
+    CHECK(!engine.freight_waits_for(g.p));  // nothing to carry: its war may go on
+    g.at(1).goods[food] = 25 * kTon;
+    CHECK(engine.freight_waits_for(g.p));
+    REQUIRE(g.p.ships.empty());  // no note yet: the queries of a run would add one per ship
+    const auto before = plan();
+    const auto hash = s.state_hash();
+    CHECK(engine.cargo_wait(g.p, g.at(g.south), food) == Engine::CargoWait::Ready);
+    CHECK(g.p.ships.empty());
+    CHECK(plan() == before);
+    CHECK(s.state_hash() == hash);
+    // Half an hour of supply; the line must be the same with and without O1602_AI_LOG.
+    const sim::Rules fleet_rules = sim::Rules::open1602();
+    sim::Fleet fleet(g.world, g.buildings, g.figures, fleet_rules);
+    constexpr auto step = sim::Simulation::kTickMs;
+    for (unsigned ms = 0; ms < 30 * 60 * 1000; ms += step) {
+        if (ms % sim::kCityTickMs == 0) {
+            for (const auto island : {std::uint16_t{1}, g.west, g.south}) {
+                sim::consume(g.at(island), g.buildings, nullptr);
+            }
+            g.at(1).goods[food] += kTon;
+            engine.logistics_for(g.p);
+        }
+        g.world.set_time_ms(ms + step);
+        fleet.tick(step);
+    }
+    std::uint64_t sum = s.state_hash();
+    for (const auto byte : plan()) {
+        sum = sum * 31 + static_cast<std::uint8_t>(byte);
+    }
+    std::printf("cargo diagnosis state=%016llx\n", static_cast<unsigned long long>(sum));
+}
+
+namespace {
+
+/// The home city in the west makes tools; the colony in the south has nobody and no toolsmith.
+struct ToolColony : ReliefGame {
+    std::uint8_t tools = buildings.materials().tools;
+
+    explicit ToolColony(std::uint8_t character) : ReliefGame(character, 100, 0) {
+        buildings.by_id(kKontor)->max_wares = 8;
+        buildings.by_id(kKontor)->max_wares2 = 8;
+        world.player(kComputer)->set_unlocked(assets::infra::kLevel2C, true);
+        auto& plan = p.plans.emplace_back();
+        plan.island = south;
+        plan.stage = sim::ai::stage::kColony;
+        p.present[sim::ai::kSlotToolsmith] = true;
+        for (const auto island : {std::uint16_t{1}, west, south}) {
+            for (const auto w : {tools, buildings.materials().wood, buildings.materials().bricks}) {
+                at(island).ensure_ware(w);
+                at(island).goods[w] = (w == tools ? 0U : 20U) * sim::ai::kTon;
+            }
+        }
+        at(west).goods[assets::ware::kFood] = 90 * sim::ai::kTon;
+        at(west).goods[tools] = 60 * sim::ai::kTon;
+        at(west).ledger.add(tools, sim::GoodsFlow::Produced, 12 * sim::ai::kTon);
+        at(west).ledger.close_minute(at(west).goods);
+        for (auto& ship : world.ships()) {
+            ship.health = figures.get(kShipFigure)->ship.max_health;
+        }
+    }
+};
+
+}  // namespace
+
+TEST_CASE("ai: an Industrialist's colony without people gets tools an own city has over") {
+    using namespace sim::ai;
+    ToolColony g(character::kIndustrialist);
+    sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+    g.enlarge();
+    State state;
+    Engine engine(s, state);
+    auto& home = g.at(g.west);
+    auto& colony = g.at(g.south);
+    const auto to_colony = [&] { return engine.supply_destination(g.p, home) == &colony; };
+    CHECK(to_colony());
+    colony.goods[g.tools] = 9 * kTon;
+    CHECK(to_colony());
+    colony.goods[g.tools] = 10 * kTon;
+    CHECK(!to_colony());  // what it would bid for is in store
+    colony.goods[g.tools] = 0;
+    home.goods[g.tools] = 22 * kTon;
+    CHECK(!to_colony());  // the home city keeps its 20 t
+    home.goods[g.tools] = 30 * kTon;
+    CHECK(to_colony());
+    home.goods[g.buildings.food_ware()] = 0;
+    g.at(1).goods[g.buildings.food_ware()] = 85 * kTon;
+    CHECK(!to_colony());  // people run out of food
+    home.goods[g.buildings.food_ware()] = 90 * kTon;
+    auto& plan = g.p.plans.front();
+    plan.stage = stage::kTimber;
+    CHECK(!to_colony());
+    plan.stage = stage::kColony;
+    plan.slots[kSlotToolsmith].count = 1;
+    CHECK(!to_colony());
+    plan.slots[kSlotToolsmith].count = 0;
+    g.p.strategy.character = character::kSettler;
+    CHECK(!to_colony());
+    g.p.strategy.character = character::kIndustrialist;
+    auto& ship = g.world.ships().front();
+    REQUIRE(engine.home_supply_route(g.p, ship, colony));
+    CHECK(ship.route.stops[0].target == sim::Target::city_of(g.west, 0));
+    CHECK(ship.route.stops[0].entries[1].ware == g.tools);
+    CHECK(ship.route.stops[0].entries[1].amount == 10 * kTon);
+    CHECK(ship.route.stops[0].entries[2].ware == 0);
+    CHECK(ship.route.stops[1].target == sim::Target::city_of(g.south, 0));
+    ship.route.active = false;
+    home.goods[g.tools] = 60 * kTon;
+    REQUIRE(engine.home_supply_route(g.p, ship, colony));
+    CHECK(ship.route.stops[0].entries[1].amount == 12 * kTon + kTon / 2);  // no more than it would bid for
+    CHECK(!to_colony());                                                   // under way: no second one
+}
+
+TEST_CASE("ai: an Industrialist's ship leaves the timber for no distant food while its home city makes its own") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    constexpr std::uint32_t kNear = 50;  // there and back in under ten minutes
+    struct Home {
+        std::uint8_t who = character::kIndustrialist;
+        std::uint32_t stock = 30;  // t of food in store
+        std::uint16_t made = 90;   // 1/32 t a minute; 100 people eat 39
+        std::uint32_t wood = 12;   // t in store, not yet urgent
+        bool classic = false;
+        std::uint32_t speed = 5;  // of the ship: the partner's Kontor is far away
+        unsigned people = 100;
+    };
+    struct Run {
+        std::uint32_t food = 0;  // t loaded
+        std::uint32_t wood = 0;
+        bool operator==(const Run&) const = default;
+    };
+    const auto run = [&](const Home& at) {
+        FreightGame g(at.people, 0);
+        g.buildings = make_buildings(
+            "  @Nummer: 13\n  Id: 20503\n  Kind: 14\n  Gfx: 102\n  Size: 1, 1\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Ware: 14\n    Rohstoff: 9\n"
+            "    Rohmenge: 1\n    Prodmenge: 1\n    Interval: 20\n  EndObj\n",
+            "    Maxlager: 100\n", "Nahrung: 1.3\n");
+        g.p.strategy.character = at.who;
+        g.figures.get(kShipFigure)->speed = at.speed;
+        auto& home = *g.world.city(g.west, 0);
+        auto& partner = *g.world.city(1, 0);
+        auto& timber = *g.world.city(g.south, 0);
+        const auto wood = g.buildings.materials().wood;
+        partner.owner = kHuman;
+        g.world.island(1).discover(kComputer);
+        g.world.diplomacy().relation(kComputer, kHuman).trade = sim::Treaty::Signed;
+        partner.goods[food] = 90 * kTon;
+        partner.trade.resize(food + 1);
+        partner.trade[food].sell = true;
+        partner.trade[food].sell_price = 13;
+        partner.trade[food].keep = 17 * kTon;
+        home.ensure_ware(wood);
+        timber.ensure_ware(wood);
+        home.goods[food] = at.stock * kTon;
+        home.goods[wood] = at.wood * kTon;
+        timber.goods[wood] = 90 * kTon;
+        REQUIRE(g.world.island(g.west).map.place(*g.buildings.by_id(20503), 12, 12, 0, 0, kComputer, 0).ok());
+        sim::Production farm;
+        farm.island = g.west;
+        farm.x = 12;
+        farm.y = 12;
+        farm.elapsed = 60;
+        farm.produced = at.made;
+        g.world.set_production(farm);
+        auto rules = sim::Rules::open1602();
+        rules.bugs.classic_ai = at.classic;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        home.capacity = partner.capacity = timber.capacity = 100 * kTon;
+        State state;
+        Engine engine(s, state);
+        REQUIRE((at.people != 100 || SupplyTest::demand(engine, home, food) == 39));
+        auto& ship = g.world.ships().front();
+        Run loads;
+        if (engine.home_supply_route(g.p, ship, home)) {
+            for (const auto& stop : ship.route.stops) {
+                for (const auto& e : stop.entries) {
+                    if (!e.unload && e.ware == food) {
+                        loads.food += e.amount / kTon;
+                    } else if (!e.unload && e.ware == wood) {
+                        loads.wood += e.amount / kTon;
+                    }
+                }
+            }
+        }
+        return loads;
+    };
+    // The food would be the first ware and the timber only the second one on the way.
+    const Run timber = run({});
+    CHECK(timber.food == 0);
+    CHECK(timber.wood != 0);
+    CHECK((run({.wood = 90}) == Run{}));  // nothing to fetch: the ship stays free
+    // A run that is back within ten minutes goes on, for the stock its way asks for.
+    CHECK(run({.stock = 14, .wood = 90, .speed = kNear}).food != 0);
+    CHECK(run({.stock = 30, .wood = 90, .speed = kNear}).food == 0);
+    // Whatever really runs out is still fetched, near or far.
+    CHECK(run({.stock = 0, .wood = 90}).food != 0);
+    CHECK(run({.stock = 0, .wood = 90, .speed = kNear}).food != 0);
+    CHECK(run({.stock = 12, .wood = 90}).food != 0);  // less than ten minutes of use
+    CHECK(run({.stock = 14, .wood = 90}).food == 0);
+    CHECK(run({.stock = 8, .wood = 90, .people = 50}).food != 0);  // enough for them, but below the usual 10 t
+    CHECK(run({.made = 0, .wood = 90}).food != 0);                 // it lives on its store
+    CHECK(run({.made = 48, .wood = 90}).food != 0);                // the farms' best is hardly its use
+    CHECK(run({.made = 49, .wood = 90}).food == 0);
+    // The other improved characters and the original's computers go on as before.
+    for (const auto who : {character::kTrader, character::kConqueror, character::kSettler, character::kAggressor}) {
+        CHECK(run({.who = who, .wood = 90}).food != 0);
+    }
+    CHECK(run({.stock = 9, .wood = 90, .classic = true}).food != 0);
+}
+
+TEST_CASE("ai: an Industrialist keeps a colony's tools from sale while a ship can bring them") {
+    using namespace sim::ai;
+    // What the home city keeps of 60 t, in 1/32 t.
+    const auto keeps = [](std::uint8_t who, std::uint32_t held, bool closed, unsigned short_minutes, bool booked) {
+        ToolColony g(who);
+        if (closed) {
+            g.add_ship(kComputer, 88, 40).cannons = 6;  // what the enemy's cannons are judged by
+            for (auto& ship : g.world.ships()) {
+                ship.health = g.figures.get(kShipFigure)->ship.max_health;
+            }
+            g.enemies_off_capital(2);
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        State state;
+        Engine engine(s, state);
+        auto& colony = g.at(g.south);
+        colony.goods[g.tools] = held * kTon;
+        colony.ledger.add(g.tools, sim::GoodsFlow::Bought, kTon);
+        for (unsigned i = 0; i < short_minutes; ++i) {
+            colony.ledger.close_minute(colony.goods);
+        }
+        if (booked) {
+            REQUIRE(engine.home_supply_route(g.p, g.world.ships().front(), colony));
+        }
+        SupplyTest::sell_tools(engine, g.p, g.at(g.west), 0);
+        const auto* trade = g.at(g.west).trade_of(g.tools);
+        return trade != nullptr && trade->sell ? trade->keep : 0U;
+    };
+    const auto usual = keeps(character::kSettler, 0, false, 0, false);
+    REQUIRE(usual != 0);
+    constexpr auto lacks = 12 * kTon + kTon / 2;
+    CHECK(keeps(character::kIndustrialist, 0, false, 0, false) == usual + lacks);
+    CHECK(keeps(character::kIndustrialist, 0, false, 0, true) == usual + lacks);  // booked: counted once
+    CHECK(keeps(character::kIndustrialist, 10, false, 0, false) == usual);        // it lacks none
+    CHECK(keeps(character::kIndustrialist, 0, true, 0, false) == usual);          // no ship gets there
+    CHECK(keeps(character::kIndustrialist, 0, false, 14, false) == usual + lacks);
+    CHECK(keeps(character::kIndustrialist, 0, false, 15, false) == usual);  // no ship has come for it
+}
+
+TEST_CASE("ai: an Industrialist's colony buys no tools while an own ship brings enough") {
+    using namespace sim::ai;
+    ToolColony g(character::kIndustrialist);
+    sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+    g.enlarge();
+    State state;
+    Engine engine(s, state);
+    auto& colony = g.at(g.south);
+    const auto buys = [&](std::uint32_t next = 0) {  // the tools the next building takes
+        SupplyTest::buy_settings(engine, g.p, colony, g.p.plans.front(), 10 * kTon, next);
+        const auto* trade = colony.trade_of(g.tools);
+        return trade != nullptr && trade->buy;
+    };
+    colony.goods[g.tools] = 5 * kTon;
+    CHECK(buys());
+    auto& ship = g.world.ships().front();
+    REQUIRE(engine.home_supply_route(g.p, ship, colony));
+    CHECK(!buys());
+    CHECK(!buys(5 * kTon));
+    CHECK(buys(6 * kTon));  // the next building waits, and the ship has not loaded yet
+    colony.goods[g.tools] = 0;
+    ship.route.stops[0].entries[1].amount = 12 * kTon;
+    ship.cargo[0] = {g.tools, 12 * kTon};
+    CHECK(!buys(6 * kTon));
+    ship.cargo[0].amount = 4 * kTon;
+    ship.route.current = 1;
+    CHECK(buys());  // a partial load does not cover it
+    ship.cargo[0].amount = 12 * kTon;
+    CHECK(!buys());
+    auto& delivery = ship.route.stops[1].entries[0];
+    REQUIRE(delivery.unload && delivery.ware == g.tools);
+    delivery.amount = 4 * kTon;
+    CHECK(buys());  // the other eight tonnes stay aboard
+    delivery.amount = 12 * kTon;
+    CHECK(!buys());
+    ship.route.active = false;  // it turned from a danger
+    CHECK(buys());
+    ship.route.active = true;
+    g.p.strategy.character = character::kSettler;
+    CHECK(buys());
+}
+
+namespace {
+
+/// A capital in the south uses 7 t of tobacco
+/// goods and 8 t of alcohol a minute, a colony in the east holds 199 t of each, and one ship is idle.
+struct GoodsTown : ReliefGame {
+    static constexpr std::array<std::uint8_t, 2> kGoods{assets::ware::kTobaccoGoods, assets::ware::kAlcohol};
+
+    explicit GoodsTown(std::uint8_t character = sim::ai::character::kIndustrialist, bool settlers = true)
+        : ReliefGame(character, 0, 0) {
+        buildings.by_id(kKontor)->max_wares = 8;
+        buildings.by_id(kKontor)->max_wares2 = 8;
+        assets::ResidentClass people;
+        people.max_per_house = 6;
+        people.needs.push_back({kGoods[0], 12});
+        people.needs.push_back({kGoods[1], 14});
+        buildings.set_resident_classes({people, people});
+        for (const auto island : {std::uint16_t{1}, west, south}) {
+            for (const auto w : kGoods) {
+                at(island).ensure_ware(w);
+            }
+        }
+        town().inhabitants = settlers ? std::vector<std::uint32_t>{0, 800} : std::vector<std::uint32_t>{800, 0};
+        p.home_island = south;
+        p.max_stage = 50;
+        p.plans.emplace_back().island = south;
+        p.plans.front().stage = sim::ai::stage::kMerchants;
+        for (auto& ship : world.ships()) {
+            ship.health = figures.get(kShipFigure)->ship.max_health;
+        }
+        hold(60, 199);
+    }
+
+    sim::City& town() { return at(south); }
+    sim::City& colony() { return at(1); }
+
+    /// Tonnes of each of the goods in the town and in the colony.
+    void hold(std::uint32_t here, std::uint32_t there) {
+        for (const auto w : kGoods) {
+            town().goods[w] = here * sim::ai::kTon;
+            colony().goods[w] = there * sim::ai::kTon;
+        }
+    }
+
+    /// How many of the two goods the town asks the free trader for.
+    unsigned bids(sim::ai::Engine& engine) {
+        // Twice: a bid that takes another ware's place at the full Kontor opens a refresh later.
+        for (int i = 0; i < 2; ++i) {
+            sim::ai::SupplyTest::buy_settings(engine, p, town(), p.plans.front());
+        }
+        return static_cast<unsigned>(std::ranges::count_if(kGoods, [&](std::uint8_t w) {
+            const auto* trade = town().trade_of(w);
+            return trade != nullptr && trade->buy;
+        }));
+    }
+};
+
+/// The bids of a town with `here` t whose colony holds `there` t, after `change`.
+template <class F>
+unsigned goods_bids(GoodsTown g, std::uint32_t here, std::uint32_t there, F&& change) {
+    sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+    g.enlarge();
+    g.hold(here, there);
+    change(g);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    return g.bids(engine);
+}
+
+unsigned goods_bids(GoodsTown g, std::uint32_t here, std::uint32_t there) {
+    return goods_bids(std::move(g), here, there, [](GoodsTown&) {});
+}
+
+}  // namespace
+
+TEST_CASE("ai: an Industrialist's town buys no goods its own colony can bring in time") {
+    using namespace sim::ai;
+    // Above the stock where own runs stop and below it, by the need of its pioneers and, once more,
+    // by the rule for 170 settlers.
+    for (const bool settlers : {false, true}) {
+        CHECK(goods_bids(GoodsTown(character::kIndustrialist, settlers), 60, 199) == 0);
+        CHECK(goods_bids(GoodsTown(character::kIndustrialist, settlers), 42, 199) == 0);
+    }
+    // It runs out before a ship is back, or the colony keeps what it has.
+    CHECK(goods_bids(GoodsTown(), 8, 199) == 2);
+    CHECK(goods_bids(GoodsTown(), 60, 14) == 2);
+    CHECK(goods_bids(GoodsTown(), 60, 0) == 2);
+    // A colony that has a run to spare, but less than the bid asks for, does not replace the trader.
+    CHECK(goods_bids(GoodsTown(), 42, 25) == 2);
+    for (const auto other : {character::kSettler, character::kTrader, character::kAggressor}) {
+        CHECK(goods_bids(GoodsTown(other), 60, 199) == 2);
+    }
+    // Twice the people: the next rise asks for more in store than own runs fill up to.
+    CHECK(goods_bids(GoodsTown(), 90, 199, [](GoodsTown& g) { g.town().inhabitants = {0, 1600}; }) == 2);
+    // Another player's goods are no own supply.
+    CHECK(goods_bids(GoodsTown(), 60, 199, [](GoodsTown& g) { g.colony().owner = kHuman; }) == 2);
+}
+
+TEST_CASE("ai: an Industrialist's town buys the goods no own ship can fetch") {
+    using namespace sim::ai;
+    const auto bids = [](std::uint32_t here, auto&& change) { return goods_bids(GoodsTown(), here, 199, change); };
+    const auto busy = [](GoodsTown& g) {
+        auto& route = g.world.ships().front().route;
+        route.stops[0].target = sim::Target::city_of(g.west, 0);
+        route.stops[1].target = sim::Target::city_of(1, 0);
+        route.active = true;
+    };
+    CHECK(bids(60, [](GoodsTown& g) { g.world.ships().front().sinking = true; }) == 2);
+    CHECK(bids(60, [](GoodsTown& g) { g.world.ships().front().held = true; }) == 2);
+    CHECK(bids(60, [](GoodsTown& g) { g.world.ships().front().owner = kHuman; }) == 2);
+    CHECK(bids(60, [](GoodsTown& g) {
+              g.world.ships().front().cannons = 6;  // so it reckons that others carry some too
+              g.enemies_off_capital(2);
+          }) == 2);
+    // A busy ship is no reason to buy before the town wants a run, but it is one after.
+    CHECK(bids(60, busy) == 0);
+    CHECK(bids(42, busy) == 2);
+}
+
+TEST_CASE("ai: an Industrialist's town waits a quarter of an hour at most for own goods") {
+    const auto after = [](unsigned minutes, std::uint32_t before) {
+        return goods_bids(GoodsTown(), 36, 199, [&](GoodsTown& g) {
+            auto& c = g.town();
+            for (const auto w : GoodsTown::kGoods) {
+                c.ledger.add(w, sim::GoodsFlow::Bought, sim::ai::kTon);
+                c.goods[w] = before * sim::ai::kTon;
+            }
+            c.ledger.close_minute(c.goods);
+            g.hold(36, 199);
+            for (unsigned i = 1; i < minutes; ++i) {
+                c.ledger.close_minute(c.goods);
+            }
+        });
+    };
+    CHECK(after(14, 36) == 0);
+    CHECK(after(15, 36) == 2);
+    CHECK(after(15, 90) == 0);  // supplied within the quarter
+    CHECK(after(16, 90) == 2);
+}
+
+TEST_CASE("ai: an Industrialist's town counts the own goods already under way") {
+    using namespace sim::ai;
+    GoodsTown g;
+    sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+    g.enlarge();
+    State state;
+    Engine engine(s, state);
+    g.hold(42, 199);
+    auto& ship = g.world.ships().front();
+    REQUIRE(engine.home_supply_route(g.p, ship, g.town()));
+    CHECK(g.bids(engine) == 0);
+    // Loaded and close, it is in time for a stock that does not last a whole round.
+    ship.route.current = 1;
+    REQUIRE(ship.route.stops[1].target == sim::Target::city_of(g.south, 0));
+    ship.cargo[0] = {GoodsTown::kGoods[0], 40 * kTon};
+    ship.cargo[1] = {GoodsTown::kGoods[1], 40 * kTon};
+    ship.x = 30;
+    ship.y = 70;
+    g.hold(14, 199);
+    CHECK(g.bids(engine) == 0);
+    g.hold(14, 0);
+    CHECK(g.bids(engine) == 2);  // the load alone does not fill the store
+    g.hold(2, 199);
+    CHECK(g.bids(engine) == 2);
+    g.hold(14, 199);
+    ship.cargo[1].amount = 4 * kTon;
+    CHECK(g.bids(engine) == 1);  // a few tonnes do not last until the next run
+    ship.cargo[1] = {};
+    CHECK(g.bids(engine) == 1);  // it comes without the alcohol
+    ship.route.active = false;
+    CHECK(g.bids(engine) == 2);
+}
+
+TEST_CASE("ai: an Industrialist's town counts only what its runs can still bring") {
+    // A run for 40 t of each good sails to the colony (stop 0) and home (stop 1); the town's 42 t last until
+    // it is back. Bids after `change` to it, with `there` t left in the colony.
+    using namespace sim::ai;
+    const auto bids = [](std::uint32_t there, auto&& change) {
+        return goods_bids(GoodsTown(), 42, there, [&](GoodsTown& g) {
+            auto& route = g.world.ships().front().route;
+            route.stops[0].target = sim::Target::city_of(1, 0);
+            route.stops[1].target = sim::Target::city_of(g.south, 0);
+            for (std::size_t i = 0; i < GoodsTown::kGoods.size(); ++i) {
+                route.stops[0].entries[i] = {GoodsTown::kGoods[i], false, 40 * kTon};
+                route.stops[1].entries[i] = {GoodsTown::kGoods[i], true, 40 * kTon};
+            }
+            route.active = route.one_way = true;
+            change(g, g.world.ships().front());
+        });
+    };
+    const auto nothing = [](GoodsTown&, sim::Ship&) {};
+    const auto aboard = [](GoodsTown&, sim::Ship& ship) {
+        ship.cargo[0] = {GoodsTown::kGoods[0], 40 * kTon};
+        ship.cargo[1] = {GoodsTown::kGoods[1], 40 * kTon};
+    };
+    CHECK(bids(40, nothing) == 0);  // all that is left, booked for this run
+    CHECK(bids(12, nothing) == 2);  // less than the bid asks for
+    CHECK(bids(4, nothing) == 2);   // sold or used up since the run was planned
+    CHECK(bids(0, nothing) == 2);
+    CHECK(bids(0, aboard) == 0);
+    // The colony is lost, or its port closed to the ship; what is aboard still comes.
+    const auto lost = [](GoodsTown& g, sim::Ship&) { g.colony().owner = kHuman; };
+    CHECK(bids(40, lost) == 2);
+    CHECK(bids(40, [&](GoodsTown& g, sim::Ship& ship) {
+              aboard(g, ship);
+              lost(g, ship);
+          }) == 0);
+    CHECK(bids(40, [](GoodsTown& g, sim::Ship& ship) {
+              ship.cannons = 6;
+              g.enemies_off_capital(2);
+              for (auto& enemy : g.world.ships()) {
+                  if (enemy.owner == kHuman) {  // off the colony instead
+                      enemy.x = 88;
+                      enemy.y = 9;
+                  }
+              }
+          }) == 2);
+    // Another run takes the rest of the colony's goods.
+    CHECK(bids(45, [](GoodsTown& g, sim::Ship& ship) {
+              const auto route = ship.route;
+              auto& other = g.add_ship(kComputer, 80, 45);
+              other.route = route;
+              other.route.stops[1].target = sim::Target::city_of(g.west, 0);
+          }) == 2);
+    // Unloaded on the way: no planned run does so, but the ship would arrive with the rest only.
+    const auto calls = [&](std::uint32_t tons) {
+        return bids(199, [&](GoodsTown& g, sim::Ship& ship) {
+            aboard(g, ship);
+            ship.route.stops[0].target = sim::Target::city_of(g.west, 0);
+            for (std::size_t i = 0; i < GoodsTown::kGoods.size(); ++i) {
+                ship.route.stops[0].entries[i] = {GoodsTown::kGoods[i], true, tons * kTon};
+            }
+        });
+    };
+    CHECK(calls(40) == 2);
+    CHECK(calls(35) == 2);
+    CHECK(calls(20) == 0);
+}
+
+TEST_CASE("ai: an Industrialist's town lives on its colony's goods without the free trader") {
+    // That town in small: the residents use up their goods, the idle ship runs, and a free
+    // trader fills every open bid each fourth minute.
+    using namespace sim::ai;
+    GoodsTown g;
+    g.add_ship(kComputer, 40, 70).health = g.figures.get(kShipFigure)->ship.max_health;
+    sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+    g.enlarge();
+    g.hold(60, 199);
+    State state;
+    Engine engine(s, state);
+    const sim::Rules fleet_rules = sim::Rules::open1602();
+    sim::Fleet fleet(g.world, g.buildings, g.figures, fleet_rules);
+    std::uint32_t bought = 0;
+    std::uint32_t least = 60 * kTon;
+    constexpr auto step = sim::Simulation::kTickMs;
+    for (std::uint32_t ms = step; ms <= 40U * 60000U; ms += step) {
+        g.world.set_time_ms(ms);
+        fleet.tick(step);
+        if (ms % 1000 == 0) {
+            for (const auto w : GoodsTown::kGoods) {
+                const std::uint32_t use = SupplyTest::demand(engine, g.town(), w);
+                const std::uint32_t second = ms / 1000;
+                const std::uint32_t now = use * second / 60 - use * (second - 1) / 60;
+                g.town().goods[w] -= std::min<std::uint32_t>(g.town().goods[w], now);
+                g.colony().goods[w] = std::min<std::uint32_t>(g.colony().goods[w] + now, 200 * kTon);
+                least = std::min(least, g.town().goods[w]);
+            }
+        }
+        if (ms % 5000 == 0) {
+            g.bids(engine);
+            for (auto& ship : g.world.ships()) {
+                if (!ship.route.active) {
+                    engine.home_supply_route(g.p, ship, g.town());
+                    break;
+                }
+            }
+        }
+        if (ms % 240000 == 0) {
+            for (const auto w : GoodsTown::kGoods) {
+                const auto* trade = g.town().trade_of(w);
+                if (trade != nullptr && trade->buy && trade->limit > g.town().goods[w]) {
+                    bought += trade->limit - g.town().goods[w];
+                    g.town().goods[w] = trade->limit;
+                }
+            }
+        }
+        if (ms % 60000 == 0) {
+            g.town().ledger.close_minute(g.town().goods);
+        }
+    }
+    std::printf("own goods: bought %u t, least in store %u t\n", bought / kTon, least / kTon);
+    CHECK(bought == 0);
+    CHECK(least > 0);
+}
+
+TEST_CASE("ai: an Industrialist's town bids for what a small load on its way leaves short") {
+    // 10 t of each good come in time; the bid waits for the rest only as it would without them.
+    using namespace sim::ai;
+    const auto bids = [](std::uint32_t here, auto&& change) {
+        return goods_bids(GoodsTown(), here, 199, [&](GoodsTown& g) {
+            auto& ship = g.world.ships().front();
+            ship.place(30, 70);
+            ship.route.stops[0].target = sim::Target::city_of(g.south, 0);
+            for (std::size_t i = 0; i < GoodsTown::kGoods.size(); ++i) {
+                ship.route.stops[0].entries[i] = {GoodsTown::kGoods[i], true, 40 * kTon};
+                ship.cargo[i] = {GoodsTown::kGoods[i], 10 * kTon};
+            }
+            ship.route.active = ship.route.one_way = true;
+            change(g);
+        });
+    };
+    const auto slow = [](GoodsTown& g) { g.figures.get(kShipFigure)->speed /= 8; };
+    CHECK(bids(30, [](GoodsTown&) {}) == 0);  // it lands, turns round and is back before the store is empty
+    CHECK(bids(30, slow) == 2);               // too far for that
+    CHECK(bids(75, slow) == 0);               // the load alone fills the store
+    // A second ship brings the rest, unless the yard calls it.
+    const auto second = [&](std::uint32_t health128, bool yard) {
+        return bids(40, [&](GoodsTown& g) {
+            g.world.ships().front().health /= 2;  // the first is due at the yard after this run
+            g.p.yard_valid = yard;
+            g.add_ship(kComputer, 80, 45).health = g.figures.get(kShipFigure)->ship.max_health * health128 / 128;
+        });
+    };
+    CHECK(second(128, true) == 0);
+    CHECK(second(64, true) == 2);
+    CHECK(second(64, false) == 0);
+    // Nobody can call at the colony.
+    CHECK(bids(40, [](GoodsTown& g) {
+              g.world.ships().front().cannons = 6;
+              g.enemies_off_capital(2);
+              for (auto& enemy : g.world.ships()) {
+                  if (enemy.owner == kHuman) {
+                      enemy.place(88, 9);
+                  }
+              }
+          }) == 2);
+    // The next rise asks for more in store than own runs fill up to.
+    CHECK(bids(90, [](GoodsTown& g) { g.town().inhabitants = {0, 1600}; }) == 2);
+}
+
+TEST_CASE("ai: an Industrialist's town does not wait for a ship the yard repairs or calls") {
+    using namespace sim::ai;
+    const auto bids = [](std::uint32_t here, std::uint32_t health128, bool yard, auto&& change) {
+        return goods_bids(GoodsTown(), here, 199, [&](GoodsTown& g) {
+            g.p.yard_valid = yard;
+            auto& ship = g.world.ships().front();
+            ship.health = g.figures.get(kShipFigure)->ship.max_health * health128 / 128;
+            change(g, ship);
+        });
+    };
+    const auto idle = [](GoodsTown&, sim::Ship&) {};
+    const auto repairing = [](GoodsTown&, sim::Ship& ship) { ship.repairing = true; };
+    const auto busy = [](GoodsTown& g, sim::Ship& ship) {
+        ship.route.stops[0].target = sim::Target::city_of(g.west, 0);
+        ship.route.stops[1].target = sim::Target::city_of(1, 0);
+        ship.route.active = true;
+    };
+    const auto loaded = [](GoodsTown& g, sim::Ship& ship) {
+        ship.place(30, 70);
+        ship.route.stops[0].target = sim::Target::city_of(g.south, 0);
+        for (std::size_t i = 0; i < GoodsTown::kGoods.size(); ++i) {
+            ship.route.stops[0].entries[i] = {GoodsTown::kGoods[i], true, 40 * kTon};
+            ship.cargo[i] = {GoodsTown::kGoods[i], 40 * kTon};
+        }
+        ship.route.active = ship.route.one_way = true;
+    };
+    for (const bool yard : {false, true}) {
+        CHECK(bids(60, 128, yard, idle) == 0);
+        CHECK(bids(60, 128, yard, busy) == 0);
+        CHECK(bids(60, 128, yard, repairing) == 2);
+        // Without a yard damaged ships carry the freight, as pick_logistics_ship sends them.
+        CHECK(bids(60, 95, yard, idle) == (yard ? 2U : 0U));
+        CHECK(bids(60, 95, yard, busy) == (yard ? 2U : 0U));
+        // Under way with all the store needs, it lands first; the yard calls only a wreck off its route.
+        CHECK(bids(45, 64, yard, loaded) == 0);
+        CHECK(bids(45, 20, yard, loaded) == (yard ? 2U : 0U));
+    }
+}
+
+TEST_CASE("ai: an Industrialist's town does not run dry behind a bid closed for a small load") {
+    // The near western city spares 10 t of each good, the far colony `far` less its reserve. The only ship is slow and
+    // sent for the 10 t. Free traders call after `first` seconds and at the tenth minute.
+    using namespace sim::ai;
+    struct Result {
+        unsigned bids = 0;      ///< when the first trader calls
+        std::uint32_t dry = 0;  ///< seconds in which one of the goods ran out
+    };
+    const auto play = [](std::uint32_t far, std::uint32_t first) {
+        GoodsTown g;
+        g.figures.get(kShipFigure)->speed /= 8;
+        auto& ship = g.world.ships().front();
+        ship.place(30, 70);
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        g.hold(50, far);
+        for (const auto w : GoodsTown::kGoods) {
+            g.at(g.west).goods[w] = 15 * kTon;
+        }
+        State state;
+        Engine engine(s, state);
+        const sim::Rules fleet_rules = sim::Rules::open1602();
+        sim::Fleet fleet(g.world, g.buildings, g.figures, fleet_rules);
+        REQUIRE(engine.home_supply_route(g.p, ship, g.town()));
+        Result r;
+        std::uint32_t loaded = 0;
+        constexpr auto step = sim::Simulation::kTickMs;
+        for (std::uint32_t ms = step; ms <= 15U * 60000U; ms += step) {
+            g.world.set_time_ms(ms);
+            fleet.tick(step);
+            if (ms % 1000 != 0) {
+                continue;
+            }
+            const std::uint32_t t = ms / 1000;
+            if (t <= 120) {
+                loaded = std::max(loaded, ship.load(GoodsTown::kGoods[0]));
+                REQUIRE((t < 120 || ship.route.active));  // still on its way
+            }
+            bool empty = false;
+            for (const auto w : GoodsTown::kGoods) {
+                const std::uint32_t use = SupplyTest::demand(engine, g.town(), w);
+                const std::uint32_t now = use * t / 60 - use * (t - 1) / 60;
+                empty = empty || g.town().goods[w] < now;
+                g.town().goods[w] -= std::min<std::uint32_t>(g.town().goods[w], now);
+            }
+            r.dry += empty ? 1U : 0U;
+            if (t % 5 == 0) {
+                const unsigned open = g.bids(engine);
+                r.bids = t == first ? open : r.bids;
+                if (!ship.route.active) {
+                    engine.home_supply_route(g.p, ship, g.town());
+                }
+            }
+            if (t == first || t == 600) {
+                for (const auto w : GoodsTown::kGoods) {
+                    const auto* trade = g.town().trade_of(w);
+                    if (trade != nullptr && trade->buy) {
+                        g.town().goods[w] = std::max(g.town().goods[w], trade->limit);
+                    }
+                }
+            }
+        }
+        CHECK(loaded == 10 * kTon);
+        return r;
+    };
+    const auto call = play(199, 120);
+    CHECK(call.bids == 2);
+    CHECK(call.dry == 0);
+    CHECK(play(199, 600).dry != 0);   // the town lives on that call
+    const auto poor = play(14, 120);  // nothing to spare in the colony: never a reason to wait
+    CHECK(poor.bids == 2);
+    CHECK(poor.dry == 0);
+}
+
+TEST_CASE("ai: an Industrialist's urgent cloth sails direct, and an empty ship brings none") {
+    using namespace sim::ai;
+    constexpr auto cloth = assets::ware::kCloth;
+    const auto game = [&](std::uint8_t who) {
+        ReliefGame g(who, 0, 100);
+        assets::ResidentClass people;
+        people.needs.push_back({cloth, 20});
+        g.buildings.set_resident_classes({people});
+        for (const auto island : {std::uint16_t{1}, g.west, g.south}) {
+            g.at(island).ensure_ware(cloth);
+            g.at(island).ensure_ware(g.buildings.materials().tools);
+        }
+        g.at(1).goods[cloth] = 45 * kTon;
+        return g;
+    };
+    // Whether the run for the capital's cloth also calls at the western port for tools.
+    const auto detour = [&](std::uint8_t who, std::uint32_t held) {
+        auto g = game(who);
+        g.p.home_island = g.south;
+        g.at(g.west).goods[g.buildings.materials().tools] = 60 * kTon;
+        g.at(g.south).goods[g.buildings.materials().tools] = 9 * kTon;
+        g.at(g.south).goods[cloth] = held * kTon;
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        State state;
+        Engine engine(s, state);
+        auto& ship = g.world.ships().front();
+        REQUIRE(engine.home_supply_route(g.p, ship, g.at(g.south)));
+        REQUIRE(ship.route.stops[0].entries[1].ware == cloth);
+        return ship.route.stops[1].target == sim::Target::city_of(g.west, 0);
+    };
+    CHECK(detour(character::kSettler, 0));
+    CHECK(!detour(character::kIndustrialist, 0));
+    CHECK(detour(character::kIndustrialist, 9));  // lasts through the way round
+
+    // A ship whose pickup failed heads for the capital with nothing aboard.
+    for (const auto who : {character::kIndustrialist, character::kSettler}) {
+        auto g = game(who);
+        g.add_ship(kComputer, 88, 40);
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        State state;
+        Engine engine(s, state);
+        auto& empty = g.world.ships().front();
+        REQUIRE(engine.home_supply_route(g.p, empty, g.at(g.south)));
+        CHECK(engine.supply_need(g.p, g.at(g.south), cloth) != 0);
+        empty.route.current = 1;
+        CHECK((engine.supply_need(g.p, g.at(g.south), cloth) == 0) == (who == character::kIndustrialist));
+        empty.cargo[0] = {cloth, 20 * kTon};
+        CHECK(engine.supply_need(g.p, g.at(g.south), cloth) != 0);
     }
 }
 
@@ -3460,6 +12628,120 @@ TEST_CASE("ai: a computer at peace walls its coast and the border by free beach,
     for (std::uint32_t y = 0; y < 50; ++y) {
         CHECK(!wall_at(g, *city, 36, y));
     }
+}
+
+namespace {
+
+/// A coastal town at the citizens' level with 60 t of bricks, and what decides on its walls.
+struct WallTown {
+    std::int32_t gold = 13'000;
+    std::int32_t costs = 0;  ///< running costs a minute, with no taxes against them
+    std::int32_t sales = 0;  ///< gold a minute the trade figures show after a sale
+    bool classic = false;
+    std::function<void(Game&, sim::ai::AiPlayer&)> with = {};
+};
+
+/// How many walls and gates the town would order now.
+std::size_t walls_wanted(const WallTown& town) {
+    using namespace sim::ai;
+    Game g(true, 50'000);
+    g.buildings = make_buildings(kWallRecords);
+    sim::Rules rules;
+    rules.bugs.classic_ai = town.classic;
+    sim::Simulation s(g.world, g.buildings, g.figures, rules);
+    found_city(g, s);
+    sim::City* city = computer_city(g);
+    REQUIRE(city != nullptr);
+    const std::uint8_t bricks = g.buildings.materials().bricks;
+    city->ensure_ware(bricks);
+    city->goods[bricks] = 60 * sim::kStockUnitsPerTon;
+    g.buildings.by_id(kKontor)->running_cost = static_cast<std::uint32_t>(town.costs);
+    sim::Player& pl = *g.world.player(kComputer);
+    pl.set_unlocked(25, true);
+    pl.money = town.gold;
+    pl.sales = std::int64_t{480} * town.sales;
+    pl.purchases = 0;
+    State state;
+    Engine engine(s, state);
+    AiPlayer p;
+    p.player = kComputer;
+    p.has_city = true;
+    p.island = city->island;
+    p.city = city->index;
+    if (town.with) {
+        town.with(g, p);
+    }
+    REQUIRE(SupplyTest::net_income(engine, p) == -town.costs);
+    return SupplyTest::wall_sites(engine, p);
+}
+
+}  // namespace
+
+TEST_CASE("ai walls: at peace a computer that loses gold builds none, a single sale does not change it") {
+    // A computer that put up 56 walls from one large sale was back in
+    // debt five minutes later (docs/industrialist.md).
+    CHECK(walls_wanted({.costs = 500}) == 0);
+    CHECK(walls_wanted({.costs = 500, .sales = 600}) == 0);
+    // An income that carries them, or gold for the whole horizon: walls.
+    CHECK(walls_wanted({}) > 0);
+    CHECK(walls_wanted({.gold = 50'000, .costs = 500}) > 0);
+    // Purchases still count against the income.
+    CHECK(walls_wanted({.sales = -500}) == 0);
+    // Every improved computer, whatever its character.
+    for (const auto c : {sim::ai::character::kTrader, sim::ai::character::kConqueror, sim::ai::character::kSettler,
+                         sim::ai::character::kIndustrialist, sim::ai::character::kAggressor}) {
+        const auto as = [c](Game&, sim::ai::AiPlayer& p) { p.strategy.character = c; };
+        CHECK(walls_wanted({.costs = 500, .sales = 600, .with = as}) == 0);
+        CHECK(walls_wanted({.with = as}) > 0);
+    }
+}
+
+TEST_CASE("ai walls: at war or under attack the budget holds no wall back") {
+    const auto losing = [](std::function<void(Game&, sim::ai::AiPlayer&)> with) {
+        return walls_wanted({.costs = 500, .with = std::move(with)});
+    };
+    const auto war = [](Game& g, sim::PlayerId with) {
+        g.world.diplomacy().relation(kComputer, with).peace = sim::Treaty::None;
+        g.world.diplomacy().relation(with, kComputer).peace = sim::Treaty::None;
+    };
+    CHECK(losing([&](Game& g, auto&) {
+              g.world.player(kHuman)->status = sim::PlayerStatus::Playing;  // it has no ship here
+              war(g, kHuman);
+          }) > 0);
+    // Another computer, as long as it plays.
+    for (const auto status : {sim::PlayerStatus::Playing, sim::PlayerStatus::Defeated}) {
+        CHECK((losing([&](Game& g, auto&) {
+                   sim::Player& other = *g.world.player(kTrader);
+                   other = *g.world.player(kComputer);
+                   other.status = status;
+                   war(g, kTrader);
+               }) > 0) == (status == sim::PlayerStatus::Playing));
+    }
+    // Pirates at war with everyone are no reason, an attack on the city is.
+    const auto pirates = [&](Game& g) {
+        sim::make_neutral(*g.world.player(kTrader), sim::faction::kPirates);
+        war(g, kTrader);
+    };
+    CHECK(losing([&](Game& g, auto&) { pirates(g); }) == 0);
+    CHECK(losing([&](Game& g, auto&) {
+              pirates(g);
+              computer_city(g)->last_attacked_ms = g.world.time_ms();
+          }) > 0);
+}
+
+TEST_CASE("ai walls: a founding under way keeps its gold from them") {
+    // 40 a minute over the 30 minutes and the cushion of five: 1,400. The colony keeps 3,000.
+    const auto founding = [](Game&, sim::ai::AiPlayer& p) { p.settle.active = true; };
+    CHECK(walls_wanted({.gold = 4'300, .costs = 40}) > 0);
+    CHECK(walls_wanted({.gold = 4'300, .costs = 40, .with = founding}) == 0);
+    // One wall (10) would fit, not all that a sweep may order at once.
+    CHECK(walls_wanted({.gold = 4'420, .costs = 40, .with = founding}) == 0);
+    CHECK(walls_wanted({.gold = 4'500, .costs = 40, .with = founding}) > 0);
+}
+
+TEST_CASE("ai walls: the original's computers and the pirates wall as before") {
+    CHECK(walls_wanted({.costs = 500, .classic = true}) > 0);
+    CHECK(walls_wanted({.costs = 500, .with = [](Game&, sim::ai::AiPlayer& p) { p.pirates = true; }}) > 0);
 }
 
 TEST_CASE("ai: a computer walls the sea's shore, not a lake's inside its island, the original's both") {
@@ -4531,14 +13813,12 @@ TEST_CASE("ai: a ship buys from a partner on the same island where no trade cart
     sim::ai::AiPlayer p;
     p.player = kComputer;
     p.island = island;
-    std::uint16_t price = 0;
-    const auto source = [&] { return engine.supply_source(p, island, kWare, &price, g.world.city(island, 0)); };
+    const auto source = [&] { return sim::ai::SupplyTest::source(engine, p, *g.world.city(island, 0), kWare); };
     CHECK(!source().has_value());  // open ground between them: the cart's
     for (std::int32_t x = 0; x < 160; ++x) {
         REQUIRE(map.place(*g.buildings.by_id(kTree), x, 60, 0, 0).ok());
     }
     CHECK(source() == std::optional<std::size_t>{1});  // a wood across the island: a ship's
-    CHECK(price == 42);
     REQUIRE(map.place(*g.buildings.by_id(kGround), 50, 60, 0, 0).ok());
     CHECK(!source().has_value());  // a gap in it
 }
@@ -4735,31 +14015,37 @@ TEST_CASE("ai: an improved computer's quarry leaves an ore mountain a place for 
     sim::ai::AiPlayer p;
     p.player = kComputer;
     p.island = 1;
-    CHECK(!engine.ore_mountain(p, 11, 12));  // no deposit yet
+    CHECK(!engine.ore_mountain(p.island, 11, 12));  // no deposit yet
     assets::IslandHeader::Deposit vein;
     vein.ware = assets::ware::kOre;
     vein.x = 10;
     vein.y = 10;
     vein.amount = 100;
     g.world.island(1).header.deposits.push_back(vein);
-    CHECK(engine.ore_mountain(p, 11, 12));
-    CHECK(!engine.ore_mountain(p, 11, 13));  // a slope, not the rock
-    CHECK(!engine.ore_face_left(p, 11, 13, 11, 12));
-    CHECK(!engine.ore_face_left(p, 10, 13, 10, 12));
+    CHECK(engine.ore_mountain(p.island, 11, 12));
+    CHECK(!engine.ore_mountain(p.island, 11, 13));  // a slope, not the rock
+    CHECK(!engine.ore_face_left(p, p.island, 11, 13, 11, 12));
+    CHECK(!engine.ore_face_left(p, p.island, 10, 13, 10, 12));
+    // The first site (ship-only start) takes the same rule: no quarry slope while the quarry would
+    // take the mine's last face.
+    g.world.island(1).explore(kComputer);
+    CHECK(!engine.quarry_slope(p, 1));
     // Slopes along the east side too (column 13): two of them out of the quarry's reach.
     for (std::int32_t y = 10; y <= 12; ++y) {
         REQUIRE(map.place(*g.buildings.by_id(22302), 13, y, 0, 0).ok());
     }
-    CHECK(engine.ore_face_left(p, 11, 13, 11, 12));
+    CHECK(engine.ore_face_left(p, p.island, 11, 13, 11, 12));
+    CHECK(engine.quarry_slope(p, 1));  // room for a quarry and a mine face
     // Built over (13,10..11), only 13,12 is left there: no place for the mine.
     REQUIRE(map.place(*g.buildings.by_id(kTree), 13, 10, 0, 0).ok());
     REQUIRE(map.place(*g.buildings.by_id(kTree), 13, 11, 0, 0).ok());
-    CHECK(!engine.ore_face_left(p, 11, 13, 11, 12));
+    CHECK(!engine.ore_face_left(p, p.island, 11, 13, 11, 12));
+    CHECK(!engine.quarry_slope(p, 1));
     // An iron mine there instead: the deposit has its mine, quarries may take the rest.
     REQUIRE(map.place(*g.buildings.by_id(22401), 13, 10, 0, 0).ok());
-    CHECK(engine.ore_face_left(p, 11, 13, 11, 12));
+    CHECK(engine.ore_face_left(p, p.island, 11, 13, 11, 12));
     g.world.island(1).header.deposits.back().amount = 0;
-    CHECK(!engine.ore_mountain(p, 11, 12));  // a spent vein needs no mine
+    CHECK(!engine.ore_mountain(p.island, 11, 12));  // a spent vein needs no mine
 }
 
 TEST_CASE("ai: an improved computer's guard leaves soldiers on their way aboard a ship") {
@@ -6633,21 +15919,24 @@ TEST_CASE("ai: a market without a road yet is left on every side") {
 }
 
 TEST_CASE("ai: a town walled in by mountains crosses them with two markets and starts roads there") {
-    Basin g;
-    sim::Simulation s(g.world, g.buildings, g.figures);
-    sim::ai::State state;
-    sim::ai::Engine engine(s, state);
-    auto p = g.town();
-    REQUIRE(g.roads_behind() == 0);
-    engine.leave_basin(p);
-    // One at the foot of the range, one behind it, and roads for the sites of the new part.
-    CHECK(p.plans.front().slots[sim::ai::kSlotMarket].count == 3);
-    CHECK(g.roads_behind() >= 5);
-    REQUIRE(!p.stack.empty());
-    CHECK(p.stack.back() == sim::ai::kLayout);
-    // The new part is on foot from its own market now: nothing is left to cross.
-    engine.leave_basin(p);
-    CHECK(p.plans.front().slots[sim::ai::kSlotMarket].count == 3);
+    for (const auto who : {sim::ai::character::kSettler, sim::ai::character::kIndustrialist}) {
+        Basin g;
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        auto p = g.town();
+        p.strategy.character = who;
+        REQUIRE(g.roads_behind() == 0);
+        engine.leave_basin(p);
+        // One at the foot of the range, one behind it, and roads for the sites of the new part.
+        CHECK(p.plans.front().slots[sim::ai::kSlotMarket].count == 3);
+        CHECK(g.roads_behind() >= 5);
+        REQUIRE(!p.stack.empty());
+        CHECK(p.stack.back() == sim::ai::kLayout);
+        // The new part is on foot from its own market now: nothing is left to cross.
+        engine.leave_basin(p);
+        CHECK(p.plans.front().slots[sim::ai::kSlotMarket].count == 3);
+    }
 }
 
 TEST_CASE("ai: a walled-in town short of gold or tools waits, then crosses the mountains at a later survey") {
@@ -6912,6 +16201,619 @@ TEST_CASE("ai: trees bear on every desert tile, corn only on some (issue 949)") 
     CHECK(trees == 50 * 12);
 }
 
+TEST_CASE("ai: ore and gold follow a road around a barrier through successive markets") {
+    for (const bool gold : {false, true}) {
+        Game g;
+        g.buildings = make_buildings(
+            "  @Nummer: 13\n  Id: 20809\n  Kind: 14\n  Gfx: 30\n  Size: 2, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 8\n    Ware: 1\n    Maxlager: 30\n  EndObj\n"
+            "  @Nummer: 14\n  Id: 22302\n  Kind: 31\n  Gfx: 40\n  Size: 1, 1\n"
+            "  @Nummer: 15\n  Id: 22301\n  Kind: 15\n  Gfx: 41\n  Size: 1, 1\n"
+            "  @Nummer: 16\n  Id: 22401\n  Kind: 34\n  Gfx: 42\n  Size: 1, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 2\n  EndObj\n"
+            "  @Nummer: 17\n  Id: 22405\n  Kind: 34\n  Gfx: 50\n  Size: 1, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 3\n  EndObj\n",
+            "    Ware: 1\n    Maxlager: 30\n");
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        found_city(g, s, 300'000);
+        const auto* city = computer_city(g);
+        REQUIRE(city != nullptr);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.has_city = true;
+        p.island = city->island;
+        p.city = city->index;
+        auto& island = g.world.island(p.island);
+        auto& map = island.map;
+        const auto& mine = *g.buildings.by_id(gold ? 22405 : 22401);
+        const auto deposit = [&](int x, int y, bool owned) {
+            assets::IslandHeader::Deposit d;
+            d.ware = mine.ware;
+            d.x = static_cast<std::uint16_t>(x);
+            d.y = static_cast<std::uint16_t>(y);
+            d.kind = 1;
+            d.amount = 500;
+            island.header.deposits.push_back(d);
+            REQUIRE(map.place(*g.buildings.by_id(22301), x, y, 0, 0).ok());
+            if (owned) {
+                // A slope in town, without room for the second half of a mine.
+                REQUIRE(map.place(*g.buildings.by_id(22302), x + 1, y, 0, 0, kComputer, p.city).ok());
+            } else {
+                REQUIRE(map.place(*g.buildings.by_id(22302), x + 1, y, 0, 0).ok());
+                REQUIRE(map.place(*g.buildings.by_id(22302), x + 1, y + 1, 0, 0).ok());
+            }
+        };
+        deposit(39, 20, true);
+        // The closest complete slope pair has no cart stop.
+        deposit(33, 17, false);
+        for (const auto& [x, y] :
+             {std::pair{33, 18}, std::pair{34, 16}, std::pair{34, 19}, std::pair{35, 17}, std::pair{35, 18}}) {
+            REQUIRE(map.place(*g.buildings.by_id(kSea), x, y, 0, 0).ok());
+        }
+        deposit(2, 40, false);
+        // The build removes this treasure before the computer marks the vein as known.
+        assets::IslandHeader::Deposit treasure;
+        treasure.ware = assets::ware::kTreasure;
+        treasure.x = 15;
+        treasure.y = 17;
+        island.header.deposits.push_back(treasure);
+        deposit(14, 17, false);
+        const auto before = island.header.deposits.size();
+        for (int y = 0; y < 25; ++y) {
+            REQUIRE(map.place(*g.buildings.by_id(kSea), 30, y, 0, 0).ok());
+        }
+        int steps = 0;
+        while (steps < 12 && map.top(15, 17).sprite != mine.gfx) {
+            REQUIRE(engine.develop_mine(p, mine, gold ? sim::ai::kSlotGoldMine : sim::ai::kSlotIronMine));
+            ++steps;
+        }
+        CHECK(steps >= 3);
+        REQUIRE(map.top(15, 17).sprite == mine.gfx);
+        CHECK(engine.mine_reached(p, mine, 15, 17, 0, {}));
+        REQUIRE(island.header.deposits.size() + 1 == before);
+        CHECK(island.header.deposits.back().mask.contains(kComputer));
+        CHECK(!island.header.deposits.front().mask.contains(kComputer));
+        CHECK(!island.header.deposits[1].mask.contains(kComputer));
+    }
+}
+
+TEST_CASE("ai: a mine search that floods all ground in vain gives the slot up until re-armed") {
+    Game g;
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 20809\n  Kind: 14\n  Gfx: 30\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 8\n    Ware: 1\n    Maxlager: 30\n  EndObj\n"
+        "  @Nummer: 14\n  Id: 22302\n  Kind: 31\n  Gfx: 40\n  Size: 1, 1\n"
+        "  @Nummer: 15\n  Id: 22301\n  Kind: 15\n  Gfx: 41\n  Size: 1, 1\n"
+        "  @Nummer: 16\n  Id: 22401\n  Kind: 34\n  Gfx: 42\n  Size: 1, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 2\n  EndObj\n",
+        "    Ware: 1\n    Maxlager: 30\n");
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    found_city(g, s, 300'000);
+    const auto* city = computer_city(g);
+    REQUIRE(city != nullptr);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p;
+    p.player = kComputer;
+    p.has_city = true;
+    p.island = city->island;
+    p.city = city->index;
+    auto& island = g.world.island(p.island);
+    auto& map = island.map;
+    const auto& mine = *g.buildings.by_id(22401);
+    assets::IslandHeader::Deposit d;
+    d.ware = mine.ware;
+    d.x = 10;
+    d.y = 40;
+    d.kind = 1;
+    d.amount = 500;
+    island.header.deposits.push_back(d);
+    REQUIRE(map.place(*g.buildings.by_id(22301), 10, 40, 0, 0).ok());
+    REQUIRE(map.place(*g.buildings.by_id(22302), 11, 40, 0, 0).ok());
+    REQUIRE(map.place(*g.buildings.by_id(22302), 11, 41, 0, 0).ok());
+    // Water all around the vein: no road of the city reaches it.
+    for (int i = 7; i <= 14; ++i) {
+        for (const auto& [x, y] : {std::pair{i, 37}, std::pair{i, 44}, std::pair{7, i + 30}, std::pair{14, i + 30}}) {
+            REQUIRE(map.place(*g.buildings.by_id(kSea), x, y, 0, 0).ok());
+        }
+    }
+    CHECK(!engine.develop_mine(p, mine, sim::ai::kSlotIronMine));
+    auto& slot = p.plans.front().slots[sim::ai::kSlotIronMine];
+    CHECK(slot.fail_level == 2);
+    CHECK(slot.attempts == 255);  // past the attempts of any computer order
+    // Given up even at the widest search and with the vein in reach now: no further search.
+    REQUIRE(map.place(*g.buildings.by_id(kGround), 14, 40, 0, 0).ok());
+    slot.attempts = 0;
+    CHECK(!engine.develop_mine(p, mine, sim::ai::kSlotIronMine));
+    CHECK(slot.fail_level == 2);
+    // The widest search no longer falls back to the near one.
+    slot.fail_level = 1;
+    REQUIRE(map.place(*g.buildings.by_id(kSea), 14, 40, 0, 0).ok());
+    CHECK(!engine.develop_mine(p, mine, sim::ai::kSlotIronMine));
+    CHECK(slot.fail_level == 2);
+    // Re-armed (slot_ok, land_freed, the hourly new start), it searches and claims towards the vein.
+    REQUIRE(map.place(*g.buildings.by_id(kGround), 14, 40, 0, 0).ok());
+    slot.fail_level = 0;
+    slot.attempts = 0;
+    CHECK(engine.develop_mine(p, mine, sim::ai::kSlotIronMine));
+}
+
+TEST_CASE("ai: a mine search that reaches the vein but finds no market spot widens once, then gives up") {
+    Game g;
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 20809\n  Kind: 14\n  Gfx: 30\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 8\n    Ware: 1\n    Maxlager: 30\n  EndObj\n"
+        "  @Nummer: 14\n  Id: 22302\n  Kind: 31\n  Gfx: 40\n  Size: 1, 1\n"
+        "  @Nummer: 15\n  Id: 22301\n  Kind: 15\n  Gfx: 41\n  Size: 1, 1\n"
+        "  @Nummer: 16\n  Id: 22401\n  Kind: 34\n  Gfx: 42\n  Size: 1, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 2\n  EndObj\n",
+        "    Ware: 1\n    Maxlager: 30\n");
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    found_city(g, s, 300'000);
+    const auto* city = computer_city(g);
+    REQUIRE(city != nullptr);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p;
+    p.player = kComputer;
+    p.has_city = true;
+    p.island = city->island;
+    p.city = city->index;
+    auto& island = g.world.island(p.island);
+    auto& map = island.map;
+    const auto& mine = *g.buildings.by_id(22401);
+    assets::IslandHeader::Deposit d;
+    d.ware = mine.ware;
+    d.x = 10;
+    d.y = 40;
+    d.kind = 1;
+    d.amount = 500;
+    island.header.deposits.push_back(d);
+    REQUIRE(map.place(*g.buildings.by_id(22301), 10, 40, 0, 0).ok());
+    REQUIRE(map.place(*g.buildings.by_id(22302), 11, 40, 0, 0).ok());
+    REQUIRE(map.place(*g.buildings.by_id(22302), 11, 41, 0, 0).ok());
+    // The vein lies open, but a market of no radius collects only its own ground: no spot on the
+    // city's land reaches the first free tile of the way.
+    auto& market = *g.buildings.by_id(20809);
+    market.radius = 0;
+    CHECK(!engine.develop_mine(p, mine, sim::ai::kSlotIronMine));
+    auto& slot = p.plans.front().slots[sim::ai::kSlotIronMine];
+    CHECK(slot.fail_level == 1);  // the near search reached it: next the whole ground
+    slot.attempts = 0;
+    CHECK(!engine.develop_mine(p, mine, sim::ai::kSlotIronMine));
+    CHECK(slot.fail_level == 2);  // the whole ground in vain: given up
+    // Given up: not searched again, although a market would reach the vein now.
+    market.radius = 8;
+    slot.attempts = 0;
+    CHECK(!engine.develop_mine(p, mine, sim::ai::kSlotIronMine));
+    CHECK(slot.fail_level == 2);
+    CHECK(slot.attempts == 255);
+    slot.fail_level = 0;
+    slot.attempts = 0;
+    CHECK(engine.develop_mine(p, mine, sim::ai::kSlotIronMine));
+}
+
+TEST_CASE("ai: a mine search without a market to claim with and no slope in town waits for supplies") {
+    for (const bool with_market : {true, false}) {
+        Game g;
+        g.buildings =
+            make_buildings(std::string(with_market ? "  @Nummer: 13\n  Id: 20809\n  Kind: 14\n  Gfx: 30\n  Size: 2, 2\n"
+                                                     "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 8\n    Ware: 1\n"
+                                                     "    Maxlager: 30\n  EndObj\n"
+                                                   : "") +
+                               "  @Nummer: 14\n  Id: 22302\n  Kind: 31\n  Gfx: 40\n  Size: 1, 1\n"
+                               "  @Nummer: 15\n  Id: 22301\n  Kind: 15\n  Gfx: 41\n  Size: 1, 1\n"
+                               "  @Nummer: 16\n  Id: 22401\n  Kind: 34\n  Gfx: 42\n  Size: 1, 2\n"
+                               "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 2\n  EndObj\n",
+                           "    Ware: 1\n    Maxlager: 30\n");
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        found_city(g, s, 300'000);
+        const auto* city = computer_city(g);
+        REQUIRE(city != nullptr);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.has_city = true;
+        p.island = city->island;
+        p.city = city->index;
+        auto& island = g.world.island(p.island);
+        auto& map = island.map;
+        const auto& mine = *g.buildings.by_id(22401);
+        assets::IslandHeader::Deposit d;
+        d.ware = mine.ware;
+        d.x = 10;
+        d.y = 40;
+        d.kind = 1;
+        d.amount = 500;
+        island.header.deposits.push_back(d);
+        // The vein lies open on free land: only a market would bring it in.
+        REQUIRE(map.place(*g.buildings.by_id(22301), 10, 40, 0, 0).ok());
+        REQUIRE(map.place(*g.buildings.by_id(22302), 11, 40, 0, 0).ok());
+        REQUIRE(map.place(*g.buildings.by_id(22302), 11, 41, 0, 0).ok());
+        auto& slot = p.plans.emplace_back().slots[sim::ai::kSlotIronMine];
+        p.plans.back().island = p.island;
+        p.plans.back().city = p.city;
+        slot.fail_level = 1;
+        if (!with_market) {
+            // No market building at all: given up at once.
+            CHECK(!engine.develop_mine(p, mine, sim::ai::kSlotIronMine));
+            CHECK(slot.fail_level == 2);
+            CHECK(slot.attempts == 255);
+            continue;
+        }
+        // A market the city cannot pay for: a matter of supplies, the search stays as wide as it was
+        // and the slot waits for the market's bricks.
+        auto& market = *g.buildings.by_id(20809);
+        const auto bricks = g.buildings.materials().bricks;
+        auto* town = computer_city(g);
+        town->goods.resize(std::max<std::size_t>(town->goods.size(), std::size_t{bricks} + 1));
+        town->goods[bricks] = 0;
+        market.build_cost.bricks = sim::kStockUnitsPerTon;
+        CHECK(!engine.develop_mine(p, mine, sim::ai::kSlotIronMine));
+        CHECK(slot.fail_level == 1);
+        CHECK(slot.attempts == 20809);
+        // The market's id above 255 survives a save and load of the computers' state.
+        {
+            sim::ai::State kept;
+            kept.players.push_back(p);
+            annokit::core::ByteWriter out;
+            sim::ai::Saver saver(out);
+            saver(kept);
+            const std::vector<std::uint8_t> bytes = out.take();
+            annokit::core::ByteReader in(bytes);
+            sim::StateIn reader(in);
+            sim::ai::Loader loader(reader);
+            sim::ai::State back;
+            loader(back);
+            REQUIRE(reader.ok());
+            REQUIRE(back.players.size() == 1);
+            p = back.players.front();
+        }
+        auto& loaded = p.plans.back().slots[sim::ai::kSlotIronMine];
+        CHECK(loaded.fail_level == 1);
+        CHECK(loaded.attempts == 20809);
+        // The next refresh with the stocks unchanged leaves it waiting: no search.
+        engine.rearm_mines(p);
+        CHECK(loaded.attempts == 20809);
+        // With the bricks in store the next refresh searches again and claims towards the vein.
+        town->goods[bricks] = sim::kStockUnitsPerTon;
+        engine.rearm_mines(p);
+        CHECK(loaded.attempts == 0);
+        CHECK(engine.develop_mine(p, mine, sim::ai::kSlotIronMine));
+    }
+}
+
+TEST_CASE("ai: a mine search goes to the vein nearest the city's roads, not the first in the island's list") {
+    Game g;
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 20809\n  Kind: 14\n  Gfx: 30\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 8\n    Ware: 1\n    Maxlager: 30\n  EndObj\n"
+        "  @Nummer: 14\n  Id: 22302\n  Kind: 31\n  Gfx: 40\n  Size: 1, 1\n"
+        "  @Nummer: 15\n  Id: 22301\n  Kind: 15\n  Gfx: 41\n  Size: 1, 1\n"
+        "  @Nummer: 16\n  Id: 22401\n  Kind: 34\n  Gfx: 42\n  Size: 1, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 2\n  EndObj\n",
+        "    Ware: 1\n    Maxlager: 30\n");
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    found_city(g, s, 300'000);
+    const auto* city = computer_city(g);
+    REQUIRE(city != nullptr);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p;
+    p.player = kComputer;
+    p.has_city = true;
+    p.island = city->island;
+    p.city = city->index;
+    auto& island = g.world.island(p.island);
+    auto& map = island.map;
+    const auto& mine = *g.buildings.by_id(22401);
+    const auto deposit = [&](int x, int y) {
+        assets::IslandHeader::Deposit d;
+        d.ware = mine.ware;
+        d.x = static_cast<std::uint16_t>(x);
+        d.y = static_cast<std::uint16_t>(y);
+        d.kind = 1;
+        d.amount = 500;
+        island.header.deposits.push_back(d);
+        REQUIRE(map.place(*g.buildings.by_id(22301), x, y, 0, 0).ok());
+        REQUIRE(map.place(*g.buildings.by_id(22302), x + 1, y, 0, 0).ok());
+        REQUIRE(map.place(*g.buildings.by_id(22302), x + 1, y + 1, 0, 0).ok());
+    };
+    // Both on free land; the far one comes first in the island's list.
+    deposit(2, 40);
+    deposit(20, 17);
+    int steps = 0;
+    while (steps < 12 && map.top(21, 17).sprite != mine.gfx && map.top(3, 40).sprite != mine.gfx) {
+        REQUIRE(engine.develop_mine(p, mine, sim::ai::kSlotIronMine));
+        ++steps;
+    }
+    CHECK(map.top(21, 17).sprite == mine.gfx);
+    CHECK(map.top(3, 40).sprite != mine.gfx);
+    CHECK(island.header.deposits[1].mask.contains(kComputer));
+    CHECK(!island.header.deposits[0].mask.contains(kComputer));
+}
+
+namespace {
+
+struct MineGame : Game {
+    sim::ai::AiPlayer p;
+    int road = 0;
+    int row = 0;
+
+    MineGame() {
+        buildings = make_buildings(
+            "  @Nummer: 13\n  Id: 20809\n  Kind: 14\n  Gfx: 30\n  Size: 2, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 8\n    Ware: 1\n    Maxlager: 30\n  EndObj\n"
+            "  @Nummer: 14\n  Id: 22302\n  Kind: 31\n  Gfx: 40\n  Size: 1, 1\n"
+            "  @Nummer: 15\n  Id: 22301\n  Kind: 15\n  Gfx: 41\n  Size: 1, 1\n"
+            "  @Nummer: 16\n  Id: 22401\n  Kind: 34\n  Gfx: 42\n  Size: 1, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 2\n  EndObj\n"
+            "  @Nummer: 17\n  Id: 22403\n  Kind: 34\n  Gfx: 50\n  Size: 1, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 2\n  EndObj\n",
+            "    Ware: 1\n    Maxlager: 30\n");
+    }
+
+    void start(sim::Simulation& s) {
+        found_city(*this, s, 300'000);
+        const auto* city = computer_city(*this);
+        REQUIRE(city != nullptr);
+        p.player = kComputer;
+        p.has_city = true;
+        p.island = city->island;
+        p.city = city->index;
+        auto& map = world.island(p.island).map;
+        for (const auto& pr : world.productions()) {
+            if (pr.used && pr.island == p.island && map.top(pr.x, pr.y).sprite == buildings.by_id(kKontor)->gfx) {
+                road = pr.x - 1;
+                row = pr.y + 1;
+                break;
+            }
+        }
+        // Isolate the approaches west of the Kontor's road, inside its cart circle.
+        REQUIRE(road >= 8);
+        for (int y = -5; y <= 5; ++y) {
+            if (y >= -2 && y <= 2) {
+                REQUIRE(cell(0, y).city == p.city);
+                REQUIRE(buildings.by_sprite(cell(0, y).sprite)->kind == assets::kind::kRoad);
+            }
+            for (int x = 1; x <= 8; ++x) {
+                put(kSea, x, y, false);
+            }
+        }
+    }
+
+    const sim::MapCell& cell(int west, int south) const {
+        return world.islands()[p.island].map.top(static_cast<std::uint32_t>(road - west),
+                                                 static_cast<std::uint32_t>(row + south));
+    }
+
+    void put(std::uint32_t id, int west, int south, bool owned = true) {
+        auto& map = world.island(p.island).map;
+        REQUIRE(map.place(*buildings.by_id(id), road - west, row + south, 0, 0, owned ? kComputer : sim::kNoPlayer,
+                          owned ? p.city : sim::MapCell::kNoCity)
+                    .ok());
+    }
+
+    void vein(int west, int south, bool owned = true, bool deep = false) {
+        auto& d = world.island(p.island).header.deposits.emplace_back();
+        d.x = static_cast<std::uint16_t>(road - west - 1);
+        d.y = static_cast<std::uint16_t>(row + south);
+        d.ware = assets::ware::kOre;
+        d.kind = deep ? 0 : 1;
+        d.amount = 120 * sim::kStockUnitsPerTon;
+        put(22301, west + 1, south, false);
+        put(22302, west, south, owned);
+        put(22302, west, south + 1, owned);
+    }
+};
+
+}  // namespace
+
+TEST_CASE("ai: a mine search takes the cheaper owned detour to the same cart stop") {
+    MineGame g;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    g.start(s);
+    g.vein(5, 0);
+    // Four steps straight across three free tiles cost seven. Five owned steps cost five.
+    for (int x = 1; x <= 4; ++x) {
+        g.put(kGround, x, 0, x == 4);
+        g.put(kGround, x, -1);
+    }
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    const auto& mine = *g.buildings.by_id(22401);
+    REQUIRE(engine.develop_mine(g.p, mine, sim::ai::kSlotIronMine));
+    CHECK(g.cell(5, 0).sprite == mine.gfx);
+    CHECK(g.cell(2, 0).city == sim::MapCell::kNoCity);
+    CHECK(g.buildings.by_sprite(g.cell(2, -1).sprite)->kind == assets::kind::kRoad);
+}
+
+TEST_CASE("ai: a mine search does not cross another city's land, nor take its slopes") {
+    for (const bool foreign : {false, true}) {
+        MineGame g;
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        g.start(s);
+        g.vein(5, -2, false);
+        // The only way to the vein crosses a tile of another city; room for a market in town.
+        for (int x = 1; x <= 4; ++x) {
+            g.put(kGround, x, -2, false);
+        }
+        for (int x : {1, 2}) {
+            g.put(kGround, x, -4);
+            g.put(kGround, x, -3);
+        }
+        auto& map = g.world.island(g.p.island).map;
+        const std::uint8_t other = g.p.city + 1;
+        if (foreign) {
+            REQUIRE(map.place(*g.buildings.by_id(kGround), g.road - 2, g.row - 2, 0, 0, kComputer, other).ok());
+        }
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        const auto& mine = *g.buildings.by_id(22401);
+        CHECK(engine.develop_mine(g.p, mine, sim::ai::kSlotIronMine) == !foreign);
+        CHECK((g.cell(1, -2).city == g.p.city) == !foreign);  // a market claimed towards the vein
+        if (foreign) {
+            CHECK(g.p.plans.front().slots[sim::ai::kSlotIronMine].fail_level == 2);
+        }
+    }
+    // A vein whose slopes all belong to another city has no site for a mine: given up.
+    MineGame g;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    g.start(s);
+    g.vein(1, 0, false);
+    auto& map = g.world.island(g.p.island).map;
+    const std::uint8_t other = g.p.city + 1;
+    for (int south : {0, 1}) {
+        REQUIRE(map.place(*g.buildings.by_id(22302), g.road - 1, g.row + south, 0, 0, kComputer, other).ok());
+    }
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    CHECK(!engine.develop_mine(g.p, *g.buildings.by_id(22401), sim::ai::kSlotIronMine));
+    CHECK(g.p.plans.front().slots[sim::ai::kSlotIronMine].fail_level == 2);
+    CHECK(g.p.plans.front().slots[sim::ai::kSlotIronMine].attempts == 255);
+}
+
+TEST_CASE("ai: a mine search prefers a cheaper claim to a ready mine when it can buy the market") {
+    for (const bool funded : {false, true}) {
+        MineGame g;
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        g.start(s);
+        g.vein(4, 2);
+        for (int x = 1; x <= 3; ++x) {
+            g.put(kGround, x, 2);
+        }
+        g.vein(2, -2, false);
+        g.put(kGround, 1, -2);
+        for (int x : {1, 2}) {
+            g.put(kGround, x, -4);
+            g.put(kGround, x, -3);
+        }
+        if (!funded) {
+            g.buildings.by_id(20809)->build_cost.money = 100'000;
+        }
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        const auto& mine = *g.buildings.by_id(22401);
+        REQUIRE(engine.develop_mine(g.p, mine, sim::ai::kSlotIronMine));
+        CHECK((g.cell(4, 2).sprite == mine.gfx) == !funded);
+        CHECK((g.cell(2, -2).city == g.p.city) == funded);
+    }
+}
+
+TEST_CASE("ai: a mine search tries a shallow mine when the nearer deep mine is unaffordable") {
+    for (const bool funded : {false, true}) {
+        MineGame g;
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        g.start(s);
+        g.vein(1, -2, true, true);
+        g.vein(2, 2);
+        g.put(kGround, 1, 2);
+        auto& deep = *g.buildings.by_id(22403);
+        if (!funded) {
+            deep.build_cost.money = 100'000;
+        }
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        const auto& mine = *g.buildings.by_id(22401);
+        REQUIRE(engine.develop_mine(g.p, mine, sim::ai::kSlotIronMine));
+        CHECK((g.cell(1, -2).sprite == deep.gfx) == funded);
+        CHECK((g.cell(2, 2).sprite == mine.gfx) == !funded);
+    }
+}
+
+TEST_CASE("ai: improved computers re-arm and develop mines in the planner, the original's computers not") {
+    using namespace sim::ai;
+    for (const auto& [who, classic] : {std::pair{character::kAggressor, false}, std::pair{character::kTrader, false},
+                                       std::pair{character::kSettler, false}, std::pair{character::kTrader, true}}) {
+        MineGame g;
+        sim::Rules rules;
+        rules.bugs.classic_ai = classic;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        g.start(s);
+        g.vein(1, 0);
+        g.world.player(kComputer)->money = 100'000;
+        auto balance = g.world.balance();
+        balance.computer_orders = {
+            {sim::ComputerList::Aristocrats2, {{sim::ComputerNeed::Kind::Building, kSlotIronMine, 1}}}};
+        g.world.set_balance(balance);
+        State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.p);
+        p.cities = p.surveyed = 1;
+        p.home_valid = true;
+        p.home_island = p.island;
+        p.home_city = p.city;
+        p.strategy.character = who;
+        p.stack = {kDevelop};
+        p.budget = 1;
+        auto& plan = p.plans.emplace_back();
+        plan.island = p.island;
+        plan.city = p.city;
+        plan.stage = stage::kAristocrats2;
+        plan.slots[kSlotGoldMine].attempts = 255;
+        Engine engine(s, state);
+        engine.tick(50);  // refresh the city
+        REQUIRE(p.refresh_ms == g.world.time_ms());
+        CHECK(plan.slots[kSlotGoldMine].attempts == (classic ? 255 : 0));
+        engine.tick(50);  // run the stage's single order
+        // Improved computers build the mine at once; the original's computers search for it (task_mine).
+        CHECK((g.cell(1, 0).sprite == g.buildings.by_id(22401)->gfx) == !classic);
+        CHECK((std::find(p.stack.begin(), p.stack.end(), kIronMine) != p.stack.end()) == classic);
+    }
+}
+
+TEST_CASE("ai: a ship on fleet defense survives saving, a game without one keeps its version") {
+    Game g;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    run(s, 8'000);
+    const std::uint16_t before = s.computers().state_version();
+    CHECK(before < sim::ai::kStateWithFleetDefense);
+    sim::ai::State state;
+    {
+        const std::vector<std::uint8_t> now = saved(s.computers());
+        annokit::core::ByteReader in(now);
+        sim::StateIn reader(in);
+        sim::ai::Loader loader(reader, before);
+        loader(state);
+        REQUIRE(reader.ok());
+    }
+    REQUIRE(!state.players.empty());
+    sim::ai::ShipNote& n = state.players[0].ships.emplace_back();
+    n.id = 7;
+    n.mission = sim::ai::kMissionDefend;
+    n.param = 3;
+    annokit::core::ByteWriter out;
+    sim::ai::Saver saver(out, sim::ai::kStateWithFleetDefense);
+    saver(state);
+    const std::vector<std::uint8_t> bytes = out.take();
+    annokit::core::ByteReader in(bytes);
+    sim::ComputerPlayers computers(s);
+    REQUIRE(computers.load(in, sim::ai::kStateWithFleetDefense));
+    CHECK(computers.state_version() == sim::ai::kStateWithFleetDefense);
+    CHECK(saved(computers) == bytes);
+    annokit::core::ByteReader back(bytes);
+    sim::StateIn reader(back);
+    sim::ai::State loaded;
+    sim::ai::Loader loader(reader, sim::ai::kStateWithFleetDefense);
+    loader(loaded);
+    REQUIRE(reader.ok());
+    CHECK(loaded.players[0].ships.back().mission == sim::ai::kMissionDefend);
+    CHECK(loaded.players[0].ships.back().param == 3);
+    // The defense over, the state falls back to the version it had.
+    loaded.players[0].ships.back().mission = 0;
+    annokit::core::ByteWriter plain;
+    sim::ai::Saver plain_saver(plain, before);
+    plain_saver(loaded);
+    const auto plain_bytes = plain.take();
+    annokit::core::ByteReader plain_in(plain_bytes);
+    REQUIRE(computers.load(plain_in, before));
+    CHECK(computers.state_version() == before);
+    CHECK(saved(computers) == plain_bytes);
+}
+
 TEST_CASE("ai settle: only an improved computer's first city is founded with goods it was given") {
     // Every colony ship had wood, tools and food put aboard from nowhere, also after its own load.
     for (const auto& [classic, colony] : {std::pair{false, false}, {false, true}, {true, true}}) {
@@ -7101,6 +17003,545 @@ TEST_CASE("ai: the soldiers a storm needs are found in whole numbers and never o
     CHECK(Engine::storm_party(640, 100, 1, kHuge, kHuge) == SIZE_MAX);
     CHECK(Engine::storm_party(kHuge * kHuge / 2 + 640, 1, 1, 1, 1) != 0);
     CHECK(Engine::storm_party(0, 1, 1, 1, 1) == SIZE_MAX);
+}
+
+namespace {
+
+/// A capital whose settlers smoke and a colony with `farms` tobacco plantations and `shops` workshops
+/// (docs/industrialist.md). A plantation makes 60 of the harvest a minute, a workshop 60
+/// of the good from 120 of it.
+struct TobaccoColony {
+    static constexpr std::uint16_t kCapital = 1;
+    static constexpr std::uint32_t kFarm = 20990;
+    static constexpr std::uint32_t kShop = 20991;
+    static constexpr std::uint8_t kGood = assets::ware::kTobaccoGoods;
+    static constexpr std::uint8_t kLeaf = assets::ware::kTobacco;
+    static constexpr std::uint16_t kY = 2;
+    Game g;
+    std::uint16_t island = 0;
+    sim::ai::AiPlayer p;
+
+    TobaccoColony(std::uint32_t people, std::uint16_t farms, std::uint16_t shops) {
+        g.buildings = make_buildings(
+            "  @Nummer: 13\n  Id: 20990\n  Kind: 14\n  Gfx: 40\n  Size: 2, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 1\n  EndObj\n"
+            "  @Nummer: 14\n  Id: 20991\n  Kind: 14\n  Gfx: 50\n  Size: 2, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 1\n  EndObj\n",
+            "    Maxlager: 30\n", "Nahrung: 1.3\n");
+        const auto define = [&](std::uint32_t id, std::int32_t kind, std::uint8_t ware, std::uint8_t raw,
+                                std::uint32_t uses, std::uint32_t cost, std::uint32_t idle) {
+            auto& b = *g.buildings.by_id(id);
+            b.prod_kind = kind;
+            b.ware = ware;
+            b.raw_ware = raw;
+            b.raw_amount = uses;
+            b.produce_amount = 32;
+            b.interval = 32;
+            b.max_stock = 128;
+            b.running_cost = cost;
+            b.idle_cost = idle;
+            b.build_cost.money = 300;
+        };
+        define(kFarm, assets::prod::kFarm, kLeaf, assets::ware::kTobaccoField, 32, 35, 15);
+        define(kShop, assets::prod::kWorkshop, kGood, kLeaf, 64, 60, 10);
+        assets::ResidentClass smokers;
+        smokers.max_per_house = 6;
+        smokers.needs.push_back({kGood, 6});
+        g.buildings.set_resident_classes({smokers});
+        island = g.add_coast_island(40, 72, 50, 17);
+        g.food_port(kCapital, 45, people);
+        g.food_port(island, 45, 0);
+        for (const auto at : {kCapital, island}) {
+            g.world.island(at).explore(kComputer);
+            g.world.island(at).discover(kComputer);
+            g.world.city(at, 0)->ensure_ware(kGood);
+            g.world.city(at, 0)->ensure_ware(kLeaf);
+            auto& plan = p.plans.emplace_back();
+            plan.island = at;
+            plan.land = 3000;
+            plan.stage = at == kCapital ? sim::ai::stage::kMerchants : sim::ai::stage::kColony;
+        }
+        for (std::uint16_t k = 0; k < farms; ++k) {
+            place(kFarm, static_cast<std::uint16_t>(2 * k), kY, true);
+        }
+        for (std::uint16_t k = 0; k < shops; ++k) {
+            place(kShop, static_cast<std::uint16_t>(2 * k), kY + 3, true);
+        }
+        plan().slots[sim::ai::kSlotTobacco].count = farms;
+        plan().slots[sim::ai::kSlotTobaccoGoods].count = shops;
+        p.player = kComputer;
+        p.island = island;
+        p.home_island = kCapital;
+        p.has_city = p.home_valid = true;
+        p.budget = 10;
+        p.cities = 2;
+        p.max_stage = sim::ai::stage::kMerchants;
+        p.strategy.character = sim::ai::character::kIndustrialist;
+        money(100'000);
+    }
+    sim::ai::CityPlan& plan() { return p.plans.back(); }
+    sim::City& home() { return *g.world.city(kCapital, 0); }
+    sim::City& colony() { return *g.world.city(island, 0); }
+    void money(std::int32_t gold) { g.world.player(kComputer)->money = gold; }
+    void place(std::uint32_t id, std::uint16_t x, std::uint16_t y, bool on) {
+        REQUIRE(g.world.island(island).map.place(*g.buildings.by_id(id), x, y, 0, 0, kComputer, 0).ok());
+        sim::Production pr;
+        pr.island = island;
+        pr.x = x;
+        pr.y = y;
+        pr.enabled = on;
+        g.world.set_production(pr);
+    }
+    /// Each producer on or off, with `made` in the last minute.
+    void work(bool on, std::uint32_t made = 0) {
+        for (sim::Production pr : std::vector<sim::Production>(g.world.productions())) {
+            pr.enabled = on;
+            pr.elapsed = 60;
+            pr.produced = static_cast<std::uint16_t>(made);
+            g.world.set_production(pr);
+        }
+    }
+    void store() {  // the simulation recounts it from production records
+        home().capacity = colony().capacity = 145 * assets::kStockUnitsPerTon;
+    }
+    [[nodiscard]] std::uint32_t standing(std::uint32_t id) const {
+        std::uint32_t n = 0;
+        const auto& map = g.world.islands()[island].map;
+        for (const sim::Production& pr : g.world.productions()) {
+            const auto* b =
+                pr.used && pr.island == island ? g.buildings.by_sprite(map.top(pr.x, pr.y).sprite) : nullptr;
+            n += b != nullptr && b->id == id ? 1U : 0U;
+        }
+        return n;
+    }
+    /// `n` game minutes of the capital's books, a loss of `loss` gold in each.
+    void minutes(std::uint32_t n, std::int32_t loss = 0, std::uint32_t sold = 0, std::uint32_t price = 0) {
+        for (std::uint32_t k = 0; k < n; ++k) {
+            home().ledger.add(kGood, sim::GoodsFlow::Sold, sold);
+            home().ledger.add(kGood, sim::GoodsFlow::SoldValue, price);
+            home().ledger.close_minute(home().goods);
+            sim::CitySample s;
+            s.set(sim::CityFigure::RunningCosts, loss);
+            home().history.close_minute(s);
+        }
+    }
+    /// What the colony asks for of `slot` (its fields or its workshop).
+    bool asks(sim::ai::Engine& engine, bool shop) {
+        p.stack.clear();
+        plan().slots[sim::ai::kSlotTobacco].attempts = plan().slots[sim::ai::kSlotTobaccoGoods].attempts = 0;
+        if (shop) {
+            (void)sim::ai::SupplyTest::processing(engine, p);
+        } else {
+            (void)sim::ai::SupplyTest::colony_luxury(engine, p, colony(), plan());
+        }
+        return !p.stack.empty();
+    }
+    /// The colony's look at its producers, `n` times a game minute apart.
+    void shed(sim::ai::Engine& engine, std::uint32_t n) {
+        for (std::uint32_t k = 0; k < n; ++k) {
+            g.world.set_time_ms(g.world.time_ms() + 60'000);
+            sim::ai::SupplyTest::shed_producers(engine, p, colony());
+            p.refresh_ms = g.world.time_ms();
+        }
+    }
+};
+
+}  // namespace
+
+TEST_CASE("ai crop capacity: the Industrialist's colony plants for what its cities use, not for its land") {
+    using namespace sim::ai;
+    TobaccoColony t(600, 4, 2);
+    sim::Simulation s(t.g.world, t.g.buildings, t.g.figures);
+    State state;
+    Engine engine(s, state);
+    t.store();
+    const std::uint32_t used = SupplyTest::demand(engine, t.home(), t.kGood);
+    REQUIRE(used > 60);
+    REQUIRE(used <= 120);  // two of the four plantations' harvest make one workshop's 60
+    t.work(true, 60);
+    // Every plantation at full speed covers the people's use.
+    CHECK(!t.asks(engine, false));
+    t.p.strategy.character = character::kSettler;
+    CHECK(t.asks(engine, false));  // another character goes by the land
+    t.p.strategy.character = character::kIndustrialist;
+    // Switched off they still count; at a third of the speed they do not cover it.
+    t.work(false);
+    CHECK(!t.asks(engine, false));
+    t.work(true, 20);
+    CHECK(t.asks(engine, false));
+    // An hour's use in the colony's store, which no ship has fetched, comes first.
+    t.colony().goods[t.kGood] = 60 * used;
+    CHECK(!t.asks(engine, false));
+    t.colony().goods[t.kGood] = 60 * used - 1;
+    CHECK(t.asks(engine, false));
+    // Nobody wants the good.
+    t.home().inhabitants = {0};
+    t.colony().goods[t.kGood] = 0;
+    CHECK(!t.asks(engine, false));
+}
+
+TEST_CASE("ai crop capacity: repeated sales order the Industrialist's plantations, one bulk sale does not") {
+    using namespace sim::ai;
+    const auto asks = [](std::uint32_t minutes, std::uint32_t sold, std::uint32_t price) {
+        TobaccoColony t(0, 2, 1);
+        sim::Simulation s(t.g.world, t.g.buildings, t.g.figures);
+        State state;
+        Engine engine(s, state);
+        t.store();
+        t.work(true, 60);
+        t.minutes(60);
+        t.minutes(minutes, 0, sold, price);
+        t.minutes(60 - minutes);
+        return t.asks(engine, false);
+    };
+    CHECK(asks(60, 200, 600));
+    CHECK(!asks(1, 12'000, 36'000));  // as much, to one ship
+    CHECK(!asks(60, 200, 20));        // below what it costs to make
+    CHECK(!asks(60, 20, 60));         // what stands makes that much
+}
+
+TEST_CASE("ai crop capacity: the Industrialist adds a workshop only for what its cities need") {
+    using namespace sim::ai;
+    TobaccoColony t(300, 8, 1);
+    sim::Simulation s(t.g.world, t.g.buildings, t.g.figures);
+    State state;
+    Engine engine(s, state);
+    t.store();
+    t.work(true, 60);
+    REQUIRE(SupplyTest::demand(engine, t.home(), t.kGood) <= 60);
+    CHECK(!t.asks(engine, true));
+    t.p.strategy.character = character::kSettler;
+    CHECK(t.asks(engine, true));
+    t.p.strategy.character = character::kIndustrialist;
+    t.home().inhabitants = {600};
+    CHECK(t.asks(engine, true));
+    // The first one always, while somebody wants the good.
+    t.home().inhabitants = {10};
+    t.plan().slots[kSlotTobaccoGoods].count = 0;
+    CHECK(t.asks(engine, true));
+    t.home().inhabitants = {0};
+    CHECK(!t.asks(engine, true));
+}
+
+TEST_CASE("ai crop capacity: an Industrialist in lasting losses sheds its idle plantations down to the need") {
+    using namespace sim::ai;
+    // A full store, 16 plantations and 8 workshops, all off.
+    TobaccoColony t(600, 16, 8);
+    sim::Simulation s(t.g.world, t.g.buildings, t.g.figures);
+    State state;
+    Engine engine(s, state);
+    t.store();
+    t.colony().goods[t.kGood] = 145 * kTon;
+    t.work(false);
+    t.money(-3000);
+    REQUIRE(SupplyTest::net_income(engine, t.p) < 0);
+    // Not before the books show half an hour of losses, nor for another character.
+    t.minutes(29, 300);
+    t.shed(engine, 1);
+    CHECK(t.standing(t.kFarm) == 16);
+    t.minutes(1, 300);
+    t.p.strategy.character = character::kSettler;
+    t.shed(engine, 1);
+    CHECK(t.standing(t.kFarm) == 16);
+    t.p.strategy.character = character::kIndustrialist;
+    // One a minute, however often it looks.
+    t.shed(engine, 1);
+    SupplyTest::shed_producers(engine, t.p, t.colony());
+    SupplyTest::shed_producers(engine, t.p, t.colony());
+    CHECK(t.standing(t.kFarm) + t.standing(t.kShop) == 23);
+    t.shed(engine, 40);
+    const std::uint32_t farms = t.standing(t.kFarm);
+    const std::uint32_t shops = t.standing(t.kShop);
+    const std::uint32_t used = SupplyTest::demand(engine, t.home(), t.kGood);
+    CHECK(farms * 30 * 4 >= used * 5);
+    CHECK(shops * 60 * 4 >= used * 5);
+    CHECK((farms - 1) * 30 * 4 < used * 5);
+    CHECK((shops - 1) * 60 * 4 < used * 5);
+    CHECK(t.plan().slots[kSlotTobacco].count == farms);
+    CHECK(t.plan().slots[kSlotTobaccoGoods].count == shops);
+    // It stays so: nothing more goes, and with gold and an empty store nothing is built again.
+    t.shed(engine, 5);
+    CHECK(t.standing(t.kFarm) == farms);
+    t.colony().goods[t.kGood] = 0;
+    t.money(100'000);
+    CHECK(!t.asks(engine, false));
+    CHECK(!t.asks(engine, true));
+}
+
+TEST_CASE("ai crop capacity: a full colony sheds idle surplus after restart decisions and keeps a working chain") {
+    using namespace sim::ai;
+    TobaccoColony t(600, 16, 8);
+    sim::Simulation s(t.g.world, t.g.buildings, t.g.figures);
+    State state;
+    Engine engine(s, state);
+    t.store();
+    t.home().goods[t.kGood] = t.colony().goods[t.kGood] = 145 * kTon;
+    t.work(false);
+    t.money(-3000);
+    t.minutes(30, 300);
+    for (int visit = 0; visit < 40; ++visit) {
+        SupplyTest::production_switches(engine, t.p, t.colony());
+        t.shed(engine, 1);
+    }
+    CHECK(t.standing(t.kFarm) == 4);
+    CHECK(t.standing(t.kShop) == 2);
+    const auto active_farm = [&] {
+        return std::ranges::any_of(t.g.world.productions(), [&](const sim::Production& pr) {
+            return pr.used && pr.island == t.island && pr.y == t.kY && pr.enabled;
+        });
+    };
+    CHECK(!active_farm());
+    t.home().goods[t.kGood] = t.colony().goods[t.kGood] = 0;
+    SupplyTest::production_switches(engine, t.p, t.colony());
+    CHECK(active_farm());
+}
+
+TEST_CASE("ai crop capacity: the Industrialist keeps running producers, its last chain and what it sells") {
+    using namespace sim::ai;
+    const auto left = [](std::uint32_t people, bool on, std::uint32_t sold, std::int32_t gold = -3000) {
+        TobaccoColony t(people, 6, 3);
+        sim::Simulation s(t.g.world, t.g.buildings, t.g.figures);
+        State state;
+        Engine engine(s, state);
+        t.store();
+        t.work(on, 60);
+        t.money(gold);
+        t.minutes(120, 300, sold, 3 * sold);
+        t.shed(engine, 20);
+        return std::pair{t.standing(t.kFarm), t.standing(t.kShop)};
+    };
+    CHECK(left(10, false, 0) == std::pair(2U, 1U));
+    CHECK(left(0, false, 0) == std::pair(2U, 1U));           // nobody wants it now: the last chain stays
+    CHECK(left(0, false, 0, -20'000) == std::pair(0U, 0U));  // deep in debt nothing is kept for later
+    CHECK(left(10, false, 0, -20'000) == std::pair(2U, 1U));
+    CHECK(left(10, true, 0) == std::pair(6U, 3U));    // at work
+    CHECK(left(0, false, 170) == std::pair(6U, 3U));  // sold every minute
+    CHECK(left(10, false, 0, 100'000) == std::pair(6U, 3U));
+}
+
+namespace {
+
+/// Three towns with nothing to build: two whose visits end at once and one that takes all the calls of
+/// its visit. The refresh interval ends at the same town each time.
+struct QuietTowns {
+    static constexpr std::uint64_t kStep = 50;
+    Game g{false, 1000, false, 26, 160};
+    std::array<std::uint16_t, 3> islands{};
+    sim::Simulation s;
+    sim::ai::State state;
+    std::unique_ptr<sim::ai::Engine> engine;
+
+    explicit QuietTowns(bool classic = false) : s(g.world, g.buildings, g.figures, rules(classic)) {
+        islands = {1, g.add_coast_island(40, 72, 50, 17), g.add_coast_island(100, 72, 50, 17)};
+        auto balance = g.world.balance();
+        balance.computer_orders.clear();
+        for (const auto list : {sim::ComputerList::Colony, sim::ComputerList::ColonyMaterials, sim::ComputerList::Main,
+                                sim::ComputerList::MainRich}) {
+            balance.computer_orders.push_back({list, {}});
+        }
+        g.world.set_balance(balance);
+        state.initialised = true;
+        auto& p = state.players.emplace_back();
+        for (const std::uint16_t at : islands) {
+            g.food_port(at, 45, 0);
+            auto& plan = p.plans.emplace_back();
+            plan.island = at;
+            plan.stage = at == islands[1] ? sim::ai::stage::kMain : sim::ai::stage::kColony;
+        }
+        p.player = kComputer;
+        p.cities = p.surveyed = 3;
+        p.home_valid = true;
+        p.home_island = islands[0];
+        p.strategy.character = sim::ai::character::kIndustrialist;
+        p.strategy.next_ms = std::numeric_limits<std::uint64_t>::max();
+        engine = std::make_unique<sim::ai::Engine>(s, state);
+    }
+    static sim::Rules rules(bool classic) {
+        sim::Rules r;
+        r.bugs.classic_ai = classic;
+        return r;
+    }
+    sim::ai::AiPlayer& p() { return state.players[0]; }
+    sim::ai::CityPlan& plan(std::size_t k) { return p().plans[k]; }
+    std::size_t marked() {
+        return static_cast<std::size_t>(std::ranges::count(p().plans, true, &sim::ai::CityPlan::refreshed));
+    }
+    /// Plays on until a round has begun, one town refreshed; that town's place in `islands`.
+    std::size_t begin_round() {
+        for (int n = 0; n < 2000 && marked() != 1; ++n) {
+            (void)step();
+        }
+        REQUIRE(marked() == 1);
+        return static_cast<std::size_t>(std::ranges::find(p().plans, true, &sim::ai::CityPlan::refreshed) -
+                                        p().plans.begin());
+    }
+    std::vector<std::uint8_t> save(std::uint32_t version) {
+        annokit::core::ByteWriter out;
+        sim::ai::Saver saver(out, version);
+        saver(state);
+        return out.take();
+    }
+    void load(const std::vector<std::uint8_t>& bytes, std::uint32_t version) {
+        annokit::core::ByteReader in(bytes);
+        sim::StateIn reader(in);
+        sim::ai::Loader loader(reader, version);
+        engine.reset();
+        state = {};
+        loader(state);
+        REQUIRE(reader.ok());
+        engine = std::make_unique<sim::ai::Engine>(s, state);
+    }
+    /// One step of the planner; the island whose town it refreshed.
+    std::optional<std::uint16_t> step() {
+        g.world.set_time_ms(g.world.time_ms() + kStep);
+        engine->tick(static_cast<std::uint32_t>(kStep));
+        return p().refresh_ms == g.world.time_ms() ? std::optional{p().island} : std::nullopt;
+    }
+    /// The refreshes of the next `ms`: when and which town.
+    std::vector<std::pair<std::uint64_t, std::uint16_t>> play(std::uint64_t ms) {
+        std::vector<std::pair<std::uint64_t, std::uint16_t>> out;
+        for (std::uint64_t t = 0; t < ms; t += kStep) {
+            if (const auto town = step()) {
+                out.emplace_back(g.world.time_ms(), *town);
+            }
+        }
+        return out;
+    }
+    /// The longest time `island` went without a refresh in the next `ms`.
+    std::uint64_t longest_wait(std::uint16_t island, std::uint64_t ms) {
+        std::uint64_t last = g.world.time_ms();
+        std::uint64_t longest = 0;
+        for (const auto& [at, town] : play(ms)) {
+            if (town == island) {
+                longest = std::max(longest, at - last);
+                last = at;
+            }
+        }
+        return std::max(longest, g.world.time_ms() - last);
+    }
+};
+
+}  // namespace
+
+TEST_CASE("ai refresh: every town of an improved computer gets its turn, whatever steps the visits take") {
+    QuietTowns t;
+    std::array<std::size_t, 3> refreshes{};
+    const auto seen = t.play(1'200'000);
+    for (const auto& [at, town] : seen) {
+        ++refreshes[static_cast<std::size_t>(std::ranges::find(t.islands, town) - t.islands.begin())];
+    }
+    CHECK(std::ranges::min(refreshes) + 1 >= std::ranges::max(refreshes));
+    for (const std::uint16_t island : t.islands) {
+        CHECK(t.longest_wait(island, 1'200'000) < 40'000);
+    }
+}
+
+TEST_CASE("ai refresh: the original's computers and a computer's only town keep the plain clock") {
+    QuietTowns original(true);
+    std::size_t due = 0;
+    for (int n = 0; n < 12'000; ++n) {
+        const auto& p = original.p();
+        const bool develops = !p.stack.empty() && p.stack.back() == sim::ai::kDevelop &&
+                              original.g.world.time_ms() + QuietTowns::kStep - p.refresh_ms >= 5100;
+        due += develops ? 1U : 0U;
+        CHECK(original.step().has_value() == develops);  // whichever town is visited then
+        CHECK(original.marked() == 0);
+    }
+    CHECK(due > 100);
+    QuietTowns one;
+    for (const std::uint16_t lost : {one.islands[1], one.islands[2]}) {
+        one.g.world.city(lost, 0)->owner = kHuman;
+    }
+    one.p().cities = 1;
+    std::size_t refreshes = 0;
+    for (int n = 0; n < 12'000; ++n) {
+        const auto town = one.step();
+        refreshes += town ? 1U : 0U;
+        CHECK((!town || *town == one.islands[0]));
+        CHECK(one.marked() == 0);
+    }
+    CHECK(refreshes > 100);
+}
+
+TEST_CASE("ai refresh: a town lost or given up in the middle of a round does not hold the others up") {
+    enum class End : std::uint8_t { Lost, Destroyed, GivenUp, Both };
+    for (const End end : {End::Lost, End::Destroyed, End::GivenUp, End::Both}) {
+        for (const bool waiting : {true, false}) {  // a town that still waits, or the one that had its turn
+            QuietTowns t;
+            const std::size_t first = t.begin_round();
+            const std::size_t gone = waiting ? (first + 1) % 3 : first;
+            const auto drop = [&](std::size_t k, End how) {
+                sim::City& c = *t.g.world.city(t.islands[k], 0);
+                if (how == End::Lost) {
+                    c.owner = kHuman;
+                } else if (how == End::Destroyed) {
+                    t.g.world.remove_city(t.islands[k], 0);
+                } else {
+                    t.plan(k).flags |= sim::ai::city_flag::kAbandon;
+                }
+            };
+            drop(gone, end == End::Both ? End::Lost : end);
+            if (end == End::Both) {
+                drop((gone + 1) % 3, End::GivenUp);
+            }
+            const std::size_t last = (gone + 2) % 3;
+            CHECK(t.longest_wait(t.islands[last], 120'000) < 40'000);
+            if (end != End::Both) {
+                CHECK(t.longest_wait(t.islands[(gone + 1) % 3], 120'000) < 40'000);
+            }
+        }
+    }
+}
+
+TEST_CASE("ai refresh: a new town joins the round, the hourly new start begins one") {
+    QuietTowns founded;
+    founded.p().plans.pop_back();  // not visited yet
+    CHECK(founded.longest_wait(founded.islands[2], 120'000) < 40'000);
+    CHECK(founded.p().plans.size() == 3);
+    QuietTowns t;
+    (void)t.begin_round();
+    t.g.world.set_time_ms(t.g.world.time_ms() + 4'000'000);
+    const std::uint64_t before = t.p().init_ms;
+    for (int n = 0; n < 100 && t.p().init_ms == before; ++n) {
+        (void)t.step();
+    }
+    REQUIRE(t.p().init_ms != before);
+    CHECK(t.marked() == 0);
+    for (const std::uint16_t island : t.islands) {
+        CHECK(t.longest_wait(island, 120'000) < 40'000);
+    }
+}
+
+TEST_CASE("ai refresh: a game saved in the middle of a round goes on as the unsaved one") {
+    using sim::ai::kStateWithRefreshRound;
+    QuietTowns on;
+    QuietTowns back;
+    REQUIRE(on.begin_round() == back.begin_round());
+    const std::vector<std::uint8_t> bytes = on.save(kStateWithRefreshRound);
+    REQUIRE(back.save(kStateWithRefreshRound) == bytes);
+    back.load(bytes, kStateWithRefreshRound);
+    CHECK(back.marked() == 1);
+    CHECK(back.play(600'000) == on.play(600'000));
+    CHECK(back.save(kStateWithRefreshRound) == on.save(kStateWithRefreshRound));
+
+    // The game writes the version only in a round, and an older save begins a new one.
+    const auto version = [&](const std::vector<std::uint8_t>& state, std::uint32_t written) {
+        annokit::core::ByteReader in(state);
+        sim::ComputerPlayers computers(back.s);
+        REQUIRE(computers.load(in, static_cast<std::uint16_t>(written)).ok());
+        const std::uint16_t now = computers.state_version();
+        CHECK((now != written || saved(computers) == state));
+        return now;
+    };
+    CHECK(version(bytes, kStateWithRefreshRound) == kStateWithRefreshRound);
+    (void)back.begin_round();
+    const std::vector<std::uint8_t> older = back.save(sim::ai::kStateWithIndustrialist);
+    CHECK(version(older, sim::ai::kStateWithIndustrialist) == sim::ai::kStateWithIndustrialist);
+    back.load(older, sim::ai::kStateWithIndustrialist);
+    CHECK(back.marked() == 0);
+    for (const std::uint16_t island : back.islands) {
+        CHECK(back.longest_wait(island, 120'000) < 40'000);
+    }
 }
 
 TEST_CASE("ai: a computer with a strength of its own plays at that level, the others at the game's") {

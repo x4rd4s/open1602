@@ -591,7 +591,7 @@ std::uint32_t Fleet::space_for(const Ship& ship, std::uint8_t ware, std::uint8_t
     return space;
 }
 
-void Fleet::add_cargo(Ship& ship, std::uint8_t ware, std::uint32_t amount, std::uint16_t price) {
+void Fleet::add_cargo(Ship& ship, std::uint8_t ware, std::uint32_t amount, std::uint16_t price) const {
     const std::size_t n = holds(ship);
     const std::uint32_t capacity = hold_capacity(ship);
     // Holds of the same ware first, then empty ones, each in order.
@@ -711,7 +711,7 @@ bool Fleet::cheat_cannon(std::uint32_t id) {
     return true;
 }
 
-std::uint32_t Fleet::remove_cargo(Ship& ship, std::uint8_t ware, std::uint32_t amount, std::uint8_t hold) {
+std::uint32_t Fleet::remove_cargo(Ship& ship, std::uint8_t ware, std::uint32_t amount, std::uint8_t hold) const {
     std::uint32_t taken = 0;
     const std::size_t n = holds(ship);
     for (std::size_t i = 0; i < n && taken < amount; ++i) {
@@ -1295,6 +1295,60 @@ bool Fleet::start_next_run(Ship& ship) {
     m.turn_to = 0xFF;
     ++m.path_index;
     return true;
+}
+
+SeaCourse Fleet::probe_course(const Ship& ship, const Target& target) const {
+    const auto aim = target_point(ship, target);
+    if (!aim) {
+        return {};
+    }
+    // Both callers require a complete local course. A distant city only yields a partial leg.
+    if (target.kind == Target::Kind::City &&
+        (std::abs(aim->first - ship.x) > kPlanRadius || std::abs(aim->second - ship.y) > kPlanRadius)) {
+        return {};
+    }
+    SeaPlan r;
+    r.start_x = ship.x;
+    r.start_y = ship.y;
+    r.radius = kPlanRadius;
+    r.aim_x = aim->first;
+    r.aim_y = aim->second;
+    // For open water only the exact tile counts. A leg to the window edge never reaches it.
+    if (target.kind == Target::Kind::Position && m_sea.sailable(r.aim_x, r.aim_y) &&
+        (std::abs(r.aim_x - r.start_x) > r.radius || std::abs(r.aim_y - r.start_y) > r.radius)) {
+        return {};
+    }
+    r.goal = goal_of(*m_world, *m_buildings, m_sea, target);
+    return m_probe.plan(m_sea, r);
+}
+
+std::optional<std::uint32_t> Fleet::freight_seconds(Ship ship, std::span<const RouteStop> stops) const {
+    std::uint64_t us = 0;
+    for (const auto& stop : stops) {
+        const auto course = probe_course(ship, stop.target);
+        if (!course.reached_goal) {
+            return std::nullopt;
+        }
+        for (const auto code : course.path) {
+            us += run_us(ship, code >> 4U, code & 0x0FU);
+        }
+        ship.place(static_cast<std::uint32_t>(course.end_x), static_cast<std::uint32_t>(course.end_y));
+        if (&stop == &stops.back()) {
+            break;
+        }
+        us += kKontorStopMs * 1000U;
+        for (const auto& entry : stop.entries) {
+            if (entry.ware == 0) {
+                continue;
+            }
+            if (entry.unload) {
+                remove_cargo(ship, entry.ware, entry.amount, 0xFF);
+            } else if (const auto have = ship.load(entry.ware); have < entry.amount) {
+                add_cargo(ship, entry.ware, entry.amount - have, 0);
+            }
+        }
+    }
+    return static_cast<std::uint32_t>((us + 999999) / 1000000);
 }
 
 Fleet::Planned Fleet::plan(Ship& ship, std::int32_t radius) {

@@ -69,7 +69,9 @@ CommandResult Engine::execute(const Command& command) {
         }
     }
     m_census.valid = false;  // a command may add, move or remove units
-    m_flows.valid = false;
+    m_upgrade_ready.clear();
+    m_supply.clear();
+    m_flows.valid = false;  // A command may change a building or its owner.
     return m_sim.execute(command);
 }
 
@@ -218,6 +220,14 @@ void Engine::track(const AiPlayer& p) const {
                 continue;
             }
             const FlowTotals t = c.ledger.totals(ware, kTrackMinutes);
+            if (ware == m_buildings.materials().tools && industrialist(p) &&
+                (t.of(GoodsFlow::SoldValue) || t.of(GoodsFlow::BoughtValue))) {
+                log(p, "track tool gold %u/%u sold %llu bought %llu trader sold %llu bought %llu", unsigned{c.island},
+                    unsigned{c.index}, static_cast<unsigned long long>(t.of(GoodsFlow::SoldValue)),
+                    static_cast<unsigned long long>(t.of(GoodsFlow::BoughtValue)),
+                    static_cast<unsigned long long>(t.of(GoodsFlow::TraderSoldValue)),
+                    static_cast<unsigned long long>(t.of(GoodsFlow::TraderBoughtValue)));
+            }
             const std::uint64_t made = t.of(GoodsFlow::Produced);
             const std::uint64_t in = t.of(GoodsFlow::ShippedIn) + t.of(GoodsFlow::Bought);
             const std::uint64_t used = t.of(GoodsFlow::Residents);
@@ -571,6 +581,10 @@ bool Engine::aggressor(const AiPlayer& p) const {
     return rivals() && p.strategy.character == character::kAggressor;
 }
 
+bool Engine::industrialist(const AiPlayer& p) const {
+    return rivals() && !p.pirates && p.strategy.character == character::kIndustrialist;
+}
+
 bool Engine::built_in(const Player& pl) const {
     // A scripted faction's players are its scripts' (Faction::scripted).
     return (pl.role == PlayerRole::Computer || m_world.behaviour(pl) == FactionBehaviour::Pirates) &&
@@ -590,7 +604,7 @@ bool Engine::set_character(PlayerId player, std::uint8_t character) {
     const Player* pl = m_world.player(player);  // ai-view: Regel: a player's role is public
     // A seat the computer plays: not a person's, whose computer state waits for a later takeover.
     if (!rivals() || pl == nullptr || pl->role != PlayerRole::Computer || !built_in(*pl) ||
-        character == character::kNone || character > character::kCount) {
+        character == character::kNone || character > character::kIndustrialist) {
         return false;
     }
     if (!m_state.initialised) {
@@ -602,7 +616,14 @@ bool Engine::set_character(PlayerId player, std::uint8_t character) {
             p.strategy.character = character;
             if (character != character::kAggressor) {
                 p.strategy.raid = false;
+                p.strategy.raid_until_ms = 0;
                 p.strategy.appeased.clear();  // only the aggressor is appeased (war_plan)
+            }
+            if (character != character::kIndustrialist) {
+                p.strategy.grievances.clear();
+                for (CityPlan& r : p.plans) {
+                    r.plots.clear();
+                }
             }
             return true;
         }
@@ -675,16 +696,23 @@ bool Engine::accepts(const State& state) const {
             if (r.move_x < -1 || r.move_x > kMaxSpan || r.move_y < -1 || r.move_y > kMaxSpan) {
                 return false;
             }
+            if (std::ranges::any_of(r.plots, [&](const ServicePlot& plot) {
+                    const ServiceArea a = plot_area(plot);
+                    return islands == 0 || !island_of(r.island).map.contains(a.x1, a.y1);
+                })) {
+                return false;
+            }
         }
         const Strategy& st = p.strategy;
         const auto bad_ask = [&](const auto& h) {
             return h.first / kHelpKey >= seen.size() || h.first % kHelpKey >= seen.size();
         };
-        if (st.character > character::kCount || st.goal > goal::kLand || st.stances.size() > seen.size() ||
+        const auto bad_other = [&](PlayerId x) { return x >= seen.size() || x == p.player; };
+        if (st.character > character::kIndustrialist || st.goal > goal::kLand || st.stances.size() > seen.size() ||
             std::any_of(st.stances.begin(), st.stances.end(), [](std::uint8_t x) { return x > stance::kHostile; }) ||
             (st.war_target != kNoPlayer && (st.war_target >= seen.size() || st.war_target == p.player)) ||
-            st.appeased.size() > seen.size() ||
-            std::ranges::any_of(st.appeased, [&](PlayerId x) { return x >= seen.size() || x == p.player; }) ||
+            st.appeased.size() > seen.size() || std::ranges::any_of(st.appeased, bad_other) ||
+            st.grievances.size() > seen.size() || std::ranges::any_of(st.grievances, bad_other) ||
             std::ranges::any_of(st.help_asks, bad_ask) || std::ranges::any_of(st.asks_made, bad_ask)) {
             return false;
         }
@@ -713,6 +741,8 @@ void Engine::tick(std::uint32_t dt_ms) {
     }
     const auto dt = static_cast<std::int32_t>(dt_ms);
     m_census.valid = false;
+    m_upgrade_ready.clear();
+    m_supply.clear();
     m_flows.valid = false;
     drop_lost_cities();
     m_budgets.clear();  // gold_budget's flows are worked out anew in each step
@@ -723,6 +753,7 @@ void Engine::tick(std::uint32_t dt_ms) {
         ~Leave() {
             e.m_in_tick = false;
             e.m_census.valid = false;
+            e.m_upgrade_ready.clear();
             e.m_flows.valid = false;
         }
     } leave{*this};
@@ -786,6 +817,7 @@ void Engine::tick(std::uint32_t dt_ms) {
         if (p.has_plan && p.t_6s < 0) {
             if (!tutorial()) {  // the tutorial's computers neither buy peace nor recruit
                 buy_pirate_peace(p);
+                raid_towers(p);
                 recruit(p);
             }
             p.t_6s = 6'000;  // absolute: the period is 6 s plus the wait
@@ -929,7 +961,14 @@ void Engine::run_task(AiPlayer& p) {
             break;
         default:
             if ((id >= kWoodcutter && id <= kDenkmal) || (id >= kOwnPublicFirst && id <= kOwnPublicLast)) {
-                task_building(p, id);
+                // Long road networks need more search steps. Stop as soon as the task ends.
+                const auto* plan = rivals() && !p.pirates ? current_plan(p) : nullptr;
+                const auto steps = plan && plan->slots[kSlotHouses].count >= kDistrictHouses
+                                       ? std::min<std::size_t>(kBudgetMany, 1 + p.segments.size() / 12)
+                                       : 1;
+                for (std::size_t i = 0; i < steps && top(p) == id; ++i) {
+                    task_building(p, id);
+                }
             } else {
                 pop(p);  // unknown ids never stay on the stack
             }
@@ -1083,7 +1122,7 @@ void Engine::root(AiPlayer& p) {
     if (selected) {
         CityPlan& r = plan_of(p, p.island, p.city);
         p.has_plan = true;
-        p.budget = p.cities < 3 ? kBudgetFew : kBudgetMany;
+        p.budget = visit_budget(p);
         if ((r.flags & city_flag::kAbandon) != 0) {
             push(p, kAbandon, false);
             return;
@@ -1103,13 +1142,27 @@ void Engine::root(AiPlayer& p) {
         if (p.settle.active) {
             return;  // the ship is under way
         }
+        // Open1602: a computer that starts with a ship gets its character before it looks for its first
+        // island, not with its first strategy (plan_strategy): the industrialist chooses that island
+        // by its own rules (ranks_first_site), and never did in a new game.
+        if (rivals() && !p.pirates && m_sim.rules().industrialists && p.strategy.character == character::kNone) {
+            deal_character(p);
+        }
         if (!p.settle.failed) {
             // Colonise: the island cursor starts at a random island of the first sixteen (the
             // original takes the clock, GetTickCount() & 15, S-095).
             p.settle.cursor = static_cast<std::uint16_t>(rng().below(16));
+            if (ranks_first_site(p)) {
+                // Open1602: the Industrialist's ranked search starts at its best island.
+                p.settle.cursor = std::numeric_limits<std::uint16_t>::max();
+            }
             p.settle.need = p.pirates ? 150 : kColonyNeed;
             p.settle.floor = kColonyFloor;
-            p.settle.crop = p.pirates ? 0 : first_crop(m_world.balance().computer_orders, p.player);
+            // The Industrialist can import its seat's default crop. Keep explicit first-crop orders.
+            const auto& orders = m_world.balance().computer_orders;
+            const bool land_first = industrialist(p) && std::ranges::find(orders, ComputerList::FirstCrops,
+                                                                          &ComputerOrder::list) == orders.end();
+            p.settle.crop = p.pirates || land_first ? 0 : first_crop(orders, p.player);
             p.settle.active = true;
             if (const auto first = first_island_choice(p)) {
                 // Open1602: the island the scenario chose for its first city is looked at first.
@@ -1203,6 +1256,7 @@ void Engine::init_player(AiPlayer& p) {
                 r.flags = k.flags & city_flag::kAbandon;
                 r.move_x = k.move_x;
                 r.move_y = k.move_y;
+                r.plots = k.plots;  // what stands on them by now would make for another plan
                 r.crossing = k.crossing;
             }
         }
@@ -1254,7 +1308,7 @@ void Engine::city_founded(std::uint16_t island, std::uint8_t index) {
             continue;
         }
         // Open1602: an ally shares the islands.
-        if (m_world.diplomacy().allied(p.player, founder)) {
+        if (m_world.diplomacy().allied(p.player, founder) || welcomes(p, founder, island)) {
             continue;
         }
         for (const City& c : m_world.cities()) {
@@ -1282,10 +1336,11 @@ void Engine::land_freed(std::uint16_t island) {
         }
         // Open1602 (Merlin, 2026-11-24): an island freed while the computer's soldiers fought
         // there is its war's gain; it may settle it above its city limit (beyond_limit). Not when it
-        // gave up a city of its own there.
+        // gave up a city of its own there. The industrialist's only when it needs the island:
+        // retaliation alone leaves it empty.
         const bool own = std::ranges::any_of(
             p.plans, [&](const CityPlan& r) { return r.island == island && city(island, r.city) == nullptr; });
-        if (rivals() && !own &&
+        if (rivals() && !own && (!industrialist(p) || needs_island(p, island)) &&
             std::ranges::any_of(
                 m_world.soldiers(),
                 [&](const Soldier& u) { return u.owner == p.player && u.island == island && !u.away(); }) &&
@@ -1353,7 +1408,9 @@ void Engine::founding_query(PlayerId asker, std::uint16_t island) {
     answer.from = first->owner;
     answer.island = island;
     answer.city = first->index;
-    if (!it->home_valid || it->home_island == island) {
+    if (welcomes(*it, asker, island)) {
+        answer.kind = DiplomacyNotice::Kind::FoundingTolerated;
+    } else if (!it->home_valid || it->home_island == island) {
         answer.kind = DiplomacyNotice::Kind::FoundingProtest;
     } else if (it->max_stage > 0x28 && population(*first) < 10) {
         answer.kind = DiplomacyNotice::Kind::FoundingTolerated;
@@ -1416,15 +1473,22 @@ void Engine::choose_home(AiPlayer& p) {
                          });
     std::uint32_t best = 0;
     std::optional<std::size_t> home;
+    bool timber_home = false;
     for (std::size_t i = 0; i < cities.size(); ++i) {
         const City& c = cities[i];
         if (c.owner != p.player || (peopled && population(c) < kHomePeople)) {
             continue;
         }
         const CityPlan& r = plan_of(p, c.island, c.index);
-        if (has_population(c, 2, 10) || r.land > best) {
+        // A timber outpost only while there is no other city: with more free land than a young home
+        // city it would take its place.
+        if (r.stage == stage::kTimber && home) {
+            continue;
+        }
+        if (has_population(c, 2, 10) || r.land > best || timber_home) {
             home = i;
             best = r.land;
+            timber_home = r.stage == stage::kTimber;
         }
     }
     p.home_valid = home.has_value();
@@ -1598,9 +1662,34 @@ std::uint16_t ComputerPlayers::state_version() const noexcept {
     // Without public buildings of a kind of their own past the 19th bit the state fits version 5, and
     // a game writes the bytes it wrote before.
     constexpr std::uint64_t kNarrow = 0xFFFFFFFFU;
-    if (std::ranges::any_of(m_state->players, [](const auto& p) {
-            return std::ranges::any_of(p.plans, [](const ai::CityPlan& c) { return c.crossing; });
-        })) {
+    // The newest first: an industrialist's game needs its version whatever else it holds (raids).
+    for (const ai::AiPlayer& p : m_state->players) {
+        if (std::ranges::any_of(p.plans, [](const ai::CityPlan& r) { return !r.plots.empty(); })) {
+            return static_cast<std::uint16_t>(ai::kStateWithPlots);
+        }
+    }
+    for (const ai::AiPlayer& p : m_state->players) {
+        if (std::ranges::any_of(p.plans, &ai::CityPlan::refreshed)) {
+            return static_cast<std::uint16_t>(ai::kStateWithRefreshRound);
+        }
+    }
+    if (std::ranges::any_of(m_state->players, [](const auto& p) { return !p.strategy.grievances.empty(); })) {
+        return static_cast<std::uint16_t>(ai::kStateWithGrievances);
+    }
+    if (std::ranges::any_of(m_state->players, ai::holds_timber)) {
+        return static_cast<std::uint16_t>(ai::kStateWithTimber);
+    }
+    if (std::ranges::any_of(m_state->players,
+                            [](const auto& p) { return p.strategy.character == ai::character::kIndustrialist; })) {
+        return static_cast<std::uint16_t>(ai::kStateWithIndustrialist);
+    }
+    for (const ai::AiPlayer& p : m_state->players) {
+        if (std::ranges::any_of(p.ships, [](const ai::ShipNote& n) { return n.mission == ai::kMissionDefend; })) {
+            return static_cast<std::uint16_t>(ai::kStateWithFleetDefense);
+        }
+    }
+    if (std::ranges::any_of(m_state->players,
+                            [](const auto& p) { return std::ranges::any_of(p.plans, &ai::CityPlan::crossing); })) {
         return static_cast<std::uint16_t>(ai::kStateWithCrossing);
     }
     if (std::ranges::any_of(m_state->players, [](const auto& p) { return !p.strategy.asks_made.empty(); })) {
@@ -1731,6 +1820,17 @@ annokit::core::Status ComputerPlayers::load(annokit::core::ByteReader& in, std::
     loader(state);
     if (!reader.ok()) {
         return annokit::core::make_error(annokit::core::ErrorCode::InvalidFormat, "AIST: cut off");
+    }
+    // A character that its version does not know: damage, not a game to play on.
+    if (version < ai::kStateWithIndustrialist && std::ranges::any_of(state.players, [](const auto& p) {
+            return p.strategy.character == ai::character::kIndustrialist;
+        })) {
+        return annokit::core::make_error(annokit::core::ErrorCode::InvalidFormat,
+                                         "AIST: an industrialist in version " + std::to_string(version));
+    }
+    if (version < ai::kStateWithTimber && std::ranges::any_of(state.players, ai::holds_timber)) {
+        return annokit::core::make_error(annokit::core::ErrorCode::InvalidFormat,
+                                         "AIST: a timber outpost in version " + std::to_string(version));
     }
     if (!m_engine->accepts(state)) {
         return annokit::core::make_error(annokit::core::ErrorCode::InvalidFormat,

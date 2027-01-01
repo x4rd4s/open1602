@@ -25,6 +25,10 @@ void Engine::diplomacy(AiPlayer& p) {
         return;
     }
     Diplomacy& d = m_world.diplomacy();
+    // The industrialist fights one war at a time (docs/industrialist.md): it remembers
+    // another attacker and asks it for peace, whatever its mood.
+    remember_attackers(p);
+    const bool one_war = industrialist(p) && p.strategy.war_target != kNoPlayer;
     if (p.previous_mood.size() < m_world.players().size()) {
         p.previous_mood.resize(m_world.players().size(), 0);
     }
@@ -57,17 +61,18 @@ void Engine::diplomacy(AiPlayer& p) {
                 order(DiplomacyOrder::Kind::Trade, Treaty::Signed);
             }
             if (rivals() && m_world.player(b) != nullptr && m_world.player(b)->status == PlayerStatus::Playing) {
-                const std::int32_t m = d.mood(m_world, p.player, b, 0, now_ms());
+                const std::int32_t m = regard(p, b);
                 const std::int32_t prev = p.previous_mood[bi];
                 const std::uint8_t st = stance_of(p, b);
                 const bool waging = p.strategy.war_target == b;  // its own war plan: no peace
-                if (!waging && rel.peace == Treaty::None && m >= prev && m >= 0 && st != stance::kPressure &&
-                    st != stance::kHostile) {
+                if (!waging && rel.peace == Treaty::None &&
+                    (one_war || (m >= prev && m >= 0 && st != stance::kPressure && st != stance::kHostile))) {
                     order(DiplomacyOrder::Kind::Peace, Treaty::Offered);
                     log(p, "offers peace to computer %u (mood %d)", b, m);
-                } else if (!waging && rel.peace == Treaty::Received && (m > -20 || appeasing(b, p.player))) {
+                } else if (!waging && rel.peace == Treaty::Received &&
+                           (m > -20 || appeasing(b, p.player) || industrialist(p))) {
                     // Open1602: an appeased aggressor's offer is signed whatever the mood: the war
-                    // was its.
+                    // was its. The industrialist signs any while it has no war of its own to finish.
                     order(DiplomacyOrder::Kind::Peace, Treaty::Signed);
                     log(p, "signs peace with computer %u (mood %d)", b, m);
                 }
@@ -78,17 +83,20 @@ void Engine::diplomacy(AiPlayer& p) {
         if (role != PlayerRole::Human) {
             continue;
         }
-        const std::int32_t m = d.mood(m_world, p.player, b, 0, now_ms());
+        const std::int32_t m = regard(p, b);
         const std::int32_t prev = p.previous_mood[bi];
         const bool waging = rivals() && p.strategy.war_target == b;  // its own war plan: no peace
         switch (rel.peace) {
             case Treaty::None:
-                if (m >= prev && m > 20 && !waging) {
+                if (!waging && (one_war || (m >= prev && m > 20))) {
                     order(DiplomacyOrder::Kind::Peace, Treaty::Offered);
                 }
                 break;
             case Treaty::Offered:
             case Treaty::Signed:
+                if (industrialist(p)) {
+                    break;  // no war or bribe from mood: it fights for a reason (war_motive)
+                }
                 if (m < -90 || prev - m > 60) {
                     // Open1602: the aggressor declares no war from mood (stage_attack), it still bribes.
                     if (stronger(p, b)) {
@@ -118,20 +126,22 @@ void Engine::diplomacy(AiPlayer& p) {
                 }
                 break;
             case Treaty::Received:
-                if (m > -20 && !waging) {
+                if ((m > -20 || industrialist(p)) && !waging) {
                     order(DiplomacyOrder::Kind::Peace, Treaty::Signed);
                     // Ships on missions against b come home.
                     for (ShipNote& n : p.ships) {
                         if (n.mission == 0) {
                             continue;
                         }
+                        // The parameter names a player from the landing to its end (7 to 9), an island for a
+                        // scout (10), a fetch or a defense, and else a city.
                         const City* c = param_city(n.param);
+                        const bool at_city = (n.mission != 2 && n.mission < kMissionLanding) ||
+                                             n.mission == kMissionBreach || n.mission == kMissionTakeover;
                         const bool against =
                             (n.mission == kMissionStage || n.mission == kMissionSurprise) ? n.param >> 24 == b
-                            : n.mission == kMissionTakeover
-                                ? c != nullptr && c->owner == b
-                                : (n.mission >= 7 && (n.param & 0xFF) == b) ||
-                                      (n.mission != 2 && n.mission < 7 && c != nullptr && c->owner == b);
+                            : at_city ? c != nullptr && c->owner == b
+                                      : n.mission >= kMissionLanding && n.mission <= 9 && (n.param & 0xFF) == b;
                         if (Ship* s = m_world.ship(n.id); against && s != nullptr) {
                             mission_end(p, *s, n, "peace signed");
                         }
@@ -158,15 +168,19 @@ void Engine::diplomacy(AiPlayer& p) {
                             largest > roll ? 1 : 0);
                     }
                 }
-                if (m >= prev && m > -10 && largest > roll) {
+                // The industrialist offers trade broadly and reopens it once peace is signed, whatever
+                // the mood, unless the partner ended a treaty lately.
+                const bool offers =
+                    industrialist(p) ? largest != 0 && !ended_trade(p, b) : m >= prev && m > -10 && largest > roll;
+                if (offers) {
                     order(DiplomacyOrder::Kind::Trade, Treaty::Offered);
                 }
             } else if (trade == Treaty::Offered || trade == Treaty::Signed) {
-                if (m <= -56) {
+                if (m <= -56 && !industrialist(p)) {
                     order(DiplomacyOrder::Kind::Trade, Treaty::None);
                     continue;  // the mood is not remembered after this
                 }
-            } else if (trade == Treaty::Received && m > -21) {
+            } else if (trade == Treaty::Received && (m > -21 || industrialist(p))) {
                 order(DiplomacyOrder::Kind::Trade, Treaty::Signed);
                 continue;
             }

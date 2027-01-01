@@ -173,6 +173,13 @@ std::uint8_t Engine::stance_of(const AiPlayer& p, PlayerId other) const {
 }
 
 std::int32_t Engine::colony_money(const AiPlayer& p) const {
+    return colony_money(p, p.settle.plan_crop);
+}
+
+std::int32_t Engine::colony_money(const AiPlayer& p, std::uint8_t crop) const {
+    if (const std::optional<Commitment> small = gain_colony(p, crop)) {
+        return static_cast<std::int32_t>(small->cost);
+    }
     const std::uint8_t g = p.strategy.goal;
     // Open1602: the aggressor goes after land with that gold whatever its goal.
     if (rivals() && (g == goal::kLand || g == goal::kGold || aggressor(p))) {
@@ -222,36 +229,47 @@ bool Engine::rival_near(const AiPlayer& p, PlayerId b, bool* unseen) {
     return false;
 }
 
+void Engine::deal_character(AiPlayer& p) {
+    // The characters are dealt out: one of those the fewest other computers have, so that four
+    // computers are not all of a kind.
+    std::array<std::uint32_t, character::kIndustrialist + 1> taken{};
+    for (const AiPlayer& o : m_state.players) {
+        if (&o != &p && !o.pirates) {
+            ++taken[o.strategy.character];
+        }
+    }
+    // Keep ties in ID order, even when the saved pool skips the aggressor.
+    const Rules& rules = m_sim.rules();
+    std::uint32_t fewest = taken[character::kTrader];
+    std::vector<std::uint8_t> open;
+    for (std::uint8_t c = character::kTrader; c <= character::kIndustrialist; ++c) {
+        if ((c == character::kAggressor && !rules.aggressors) ||
+            (c == character::kIndustrialist && !rules.industrialists)) {
+            continue;
+        }
+        if (taken[c] < fewest) {
+            fewest = taken[c];
+            open.clear();
+        }
+        if (taken[c] == fewest) {
+            open.push_back(c);
+        }
+    }
+    // Drawn from a copy of the computers' generator, which stays where it was: the games run as
+    // before until the strategy acts.
+    Random draw = rng();
+    for (PlayerId i = 0; i <= p.player; ++i) {
+        draw.next();
+    }
+    p.strategy.character = open[draw.below(static_cast<std::uint32_t>(open.size()))];
+    log(p, "character %u", p.strategy.character);
+}
+
 void Engine::plan_strategy(AiPlayer& p) {
     const Balance& bal = m_world.balance();
     Strategy& st = p.strategy;
     if (st.character == character::kNone) {
-        // The characters are dealt out: one of those the fewest other computers have, so that four
-        // computers are not all of a kind.
-        std::array<std::uint32_t, character::kCount + 1> taken{};
-        for (const AiPlayer& o : m_state.players) {
-            if (&o != &p && !o.pirates) {
-                ++taken[o.strategy.character];
-            }
-        }
-        // Open1602: the aggressor only in games that deal it (Rules::aggressors); a game saved before
-        // deals the three it dealt.
-        const std::uint8_t dealt = m_sim.rules().aggressors ? character::kCount : character::kSettler;
-        const std::uint32_t fewest = *std::min_element(taken.begin() + 1, taken.begin() + 1 + dealt);
-        std::vector<std::uint8_t> open;
-        for (std::uint8_t c = 1; c <= dealt; ++c) {
-            if (taken[c] == fewest) {
-                open.push_back(c);
-            }
-        }
-        // Drawn from a copy of the computers' generator, which stays where it was: the games run as
-        // before until the strategy acts.
-        Random draw = rng();
-        for (PlayerId i = 0; i <= p.player; ++i) {
-            draw.next();
-        }
-        st.character = open[draw.below(static_cast<std::uint32_t>(open.size()))];
-        log(p, "character %u", st.character);
+        deal_character(p);
     }
     // Faster on harder levels: a minute on the easiest, ten seconds less per level.
     const std::uint64_t level_ms = std::uint64_t{bal.ai_strategy_level_seconds} * 1000U * difficulty(p.player);
@@ -302,7 +320,7 @@ void Engine::plan_strategy(AiPlayer& p) {
             continue;
         }
         const Relation& rel = d.relation(p.player, b);
-        const std::int32_t mood = d.mood(m_world, p.player, b, 0, now_ms());
+        const std::int32_t mood = regard(p, b);
         const std::uint32_t theirs = view(p).threat(b);
         bool unseen = false;
         const bool near = rival_near(p, b, &unseen);
@@ -312,7 +330,9 @@ void Engine::plan_strategy(AiPlayer& p) {
         StanceInput in;
         in.allied = d.allied(p.player, b);
         in.team_enemy = team_enemies(m_world, p.player, b);
-        in.trade_partner = rel.trade == Treaty::Signed && st.character == character::kTrader;
+        // Open1602: the industrialist too respects its trading partners (docs/industrialist.md).
+        in.trade_partner = rel.trade == Treaty::Signed &&
+                           (st.character == character::kTrader || st.character == character::kIndustrialist);
         in.mood = mood;
         // An enemy team is fought wherever the computer knows a city of it.
         in.near = near || (in.team_enemy && !view(p).seen_cities(b).empty());
@@ -381,7 +401,8 @@ void Engine::plan_strategy(AiPlayer& p) {
 
     // The goal: the economy first in debt; arms against a stronger enemy nearby or, as a conqueror,
     // against a weaker one; gold once the aristocrats are near without a gold mine; land as a
-    // settler, or with gold to spare and few cities; else the economy.
+    // settler, or with gold to spare and few cities; else the economy. Open1602: the industrialist
+    // has no standing goal of land; its colonies come from its needs (docs/industrialist.md).
     std::uint8_t g = goal::kEconomy;
     const std::int32_t money = player(p).money;
     bool aristocrats_near = false;
@@ -401,7 +422,7 @@ void Engine::plan_strategy(AiPlayer& p) {
     } else if (aristocrats_near && !p.present[kSlotGoldMine]) {
         g = goal::kGold;
     } else if (p.cities < city_room(p) &&
-               (st.character == character::kSettler || aggressor(p) || (money >= 8000 && p.cities < 3)) &&
+               (st.character == character::kSettler || aggressor(p) || (money >= 8000 && settled_cities(p) < 3)) &&
                p.max_stage >= stage::kMain2) {
         g = goal::kLand;
     }
@@ -422,8 +443,8 @@ void Engine::restructure(AiPlayer& p) {
     // running costs are well above its taxes: its buildings cost whether anybody lives there or not,
     // and a colony that cannot pay for itself drags the whole economy down for good. Never the home
     // city or its largest one, nor a city that makes what another of its cities lacks; only one
-    // whose loss covers a good part of the deficit, and one at a time with a pause between, so that
-    // the last one shows in the income first.
+    // whose loss covers a good part of the deficit, or where nobody lives, and one at a time with a
+    // pause between, so that the last one shows in the income first.
     if (!rivals() || p.pirates || player(p).money >= kRestructureMoney) {
         return;
     }
@@ -487,7 +508,7 @@ void Engine::restructure(AiPlayer& p) {
         }
         const auto i = static_cast<std::size_t>(c - m_world.cities().data());
         const std::int32_t net = tax_income(*c, m_buildings) - costs[i];
-        if (-net >= enough && net < worst_net && !supplies(*c)) {
+        if (-net >= (population(*c) == 0 ? kRestructureSaving : enough) && net < worst_net && !supplies(*c)) {
             worst = &r;
             worst_net = net;
         }
@@ -588,6 +609,8 @@ void Engine::end_war(AiPlayer& p, const char* why) {
     Strategy& st = p.strategy;
     const PlayerId b = st.war_target;
     log(p, "ends the war on player %u: %s", b, why);
+    remember_attackers(p);  // one that declared since the last look at the treaties too
+    std::erase(st.grievances, b);
     st.war_target = kNoPlayer;
     st.raid = false;
     st.raid_until_ms = 0;
@@ -686,6 +709,18 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
             end_war(p, now_ms() >= st.war_check_ms ? "raid over" : "raid over: passive or short of gold");
             return;
         }
+        // Open1602 (docs/industrialist.md): the industrialist fights only for a
+        // reason (war_motive). It looks again whether one is left at each war look, and at once when
+        // the target offers peace: an attacker that asks for peace is let off. An ally's
+        // war with the target is no reason.
+        if (industrialist(p) && !team_enemies(m_world, p.player, st.war_target) &&
+            (now_ms() >= st.war_check_ms ||
+             m_world.diplomacy().relation(p.player, st.war_target).peace == Treaty::Received)) {
+            if (war_motive(p, st.war_target) == nullptr) {
+                end_war(p, "its objective is gone");
+                return;
+            }
+        }
         if (now_ms() >= st.war_check_ms) {
             const std::uint32_t m = war_measure(p, st.war_target);
             if (std::uint64_t{m} * 100U <= std::uint64_t{st.war_measure} * 95U) {
@@ -729,8 +764,9 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
             // cash lasts to the next look, until kAggressorSettleFails looks in a row without
             // progress: its own mobilising made the colony's budget fail. Solvent now, by the test
             // of a look without progress (short_of_gold after war_fails).
-            // An enemy team is fought to be razed, whoever settles there afterwards.
-            if (rivals() && !team_enemies(m_world, p.player, st.war_target) &&
+            // Retaliation, and land on an island of its own, need no colony (war_motive).
+            const bool settled = industrialist(p) && !holds_wanted_crop(p, st.war_target);
+            if (rivals() && !settled && !team_enemies(m_world, p.player, st.war_target) &&
                 !war_settles(settle_room(p), war_colony_affordable(p))) {
                 const Budget b = gold_budget(p);
                 if (settle_grace(aggressor(p), st.war_fails, war_carried(p), short_of_gold(p), b.cash, b.net,
@@ -774,9 +810,17 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
         stage_attack(p);
         return;
     }
-    const bool willing = st.character == character::kConqueror || (st.character == character::kSettler && level >= 2) ||
-                         level >= 3 || teams;
-    const char* gap = !willing ? "not willing" : war_supply_gap(p);
+    const bool willing = st.character == character::kConqueror ||
+                         (character::decides_as(st.character) == character::kSettler && level >= 2) || level >= 3 ||
+                         teams;
+    // Open1602 (docs/industrialist.md): the industrialist starts no war without
+    // a reason (war_motive), on any level; it answers a declared war on every level.
+    const bool motive_only = industrialist(p);
+    bool struck = false;
+    for (std::size_t bi = 0; motive_only && bi < st.stances.size(); ++bi) {
+        struck = struck || retaliates(p, static_cast<PlayerId>(bi));
+    }
+    const char* gap = !willing && !struck ? "not willing" : war_supply_gap(p);
     if (gap == nullptr && st.war_ended_ms != 0 && now_ms() - st.war_ended_ms < kWarRestMs) {
         gap = "rest";
     }
@@ -792,32 +836,51 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
     // Merlin (2026-11-24): an island its war frees it may settle above its city limit, so with the
     // scaled limit the limit no longer stops the war.
     // An enemy team is fought to be razed, whoever settles there afterwards.
-    if (rivals() && !teams && !war_settles(settle_room(p), war_colony_affordable(p))) {
+    // The industrialist's retaliation and its war for land beside its capital found none
+    // (holds_wanted_crop asks for the colony itself).
+    if (rivals() && !motive_only && !teams && !war_settles(settle_room(p), war_colony_affordable(p))) {
         held("could not settle what it razes");
         return;
     }
     const std::uint32_t own = view(p).strength(p.player);
     PlayerId best = kNoPlayer;
     std::uint64_t best_ratio = 0;
-    bool best_motive = false;
+    std::uint8_t best_motive = 0;
+    const char* best_why = nullptr;
     for (std::size_t bi = 0; bi < st.stances.size(); ++bi) {
         const auto b = static_cast<PlayerId>(bi);
         const Player* pl = m_world.player(b);
         if (pl == nullptr || (pl->role == PlayerRole::Human && level == 0) || spares(p, b)) {
             continue;
         }
-        if (st.stances[bi] != stance::kPressure || m_world.diplomacy().war_barred(p.player, b, now_ms())) {
+        const bool answers = motive_only && retaliates(p, b);
+        if (st.stances[bi] != stance::kPressure && !answers &&
+            !(motive_only && st.stances[bi] == stance::kHostile && rival_near(p, b, nullptr))) {
+            continue;
+        }
+        if (m_world.diplomacy().war_barred(p.player, b, now_ms())) {
+            continue;
+        }
+        if (motive_only && !answers && !willing) {
             continue;
         }
         const std::uint64_t ratio = std::uint64_t{own} * 1000U / std::max<std::uint32_t>(1, view(p).threat(b));
         // Open1602 (Merlin, 2026-11-23): an improved computer that has to plant a good on
         // half-fertile land, with no free island to grow it fully, turns its war on a rival that
         // holds such an island (holds_wanted_crop) before any other it presses.
-        const bool motive = rivals() && holds_wanted_crop(p, b);
-        if ((motive && !best_motive) || (motive == best_motive && ratio > best_ratio)) {
+        // The industrialist answers an attacker first, and starts nothing against a stronger rival.
+        const char* why = motive_only                           ? war_motive(p, b)
+                          : rivals() && holds_wanted_crop(p, b) ? "an island that grows a crop it lacks"
+                                                                : nullptr;
+        if (motive_only && !team_enemies(m_world, p.player, b) && (why == nullptr || ratio < 1000)) {
+            continue;
+        }
+        const std::uint8_t motive = answers ? 2 : why != nullptr ? 1 : 0;
+        if (motive > best_motive || (motive == best_motive && ratio > best_ratio)) {
             best = b;
             best_ratio = ratio;
             best_motive = motive;
+            best_why = why;
         }
     }
     if (best == kNoPlayer) {
@@ -861,9 +924,127 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
             return;
         }
     }
-    log(p, "declares war on player %u (war plan, %u soldiers, strength %u against %u%s)", best, units, own,
-        view(p).threat(best), best_motive ? ", for an island that grows a crop it lacks" : "");
+    log(p, "%s player %u (war plan, %u soldiers, strength %u against %u%s%s)",
+        best_motive == 2 ? "takes up the war of" : "declares war on", best, units, own, view(p).threat(best),
+        best_why != nullptr ? ", for " : "", best_why != nullptr ? best_why : "");
     start_war(p, best);
+}
+
+bool Engine::war_declared_on(PlayerId a, PlayerId x, std::uint64_t since) const {
+    const Diplomacy& d = m_world.diplomacy();
+    if (d.relation(a, x).peace != Treaty::None) {
+        return false;
+    }
+    const std::uint64_t now = now_ms();
+    return std::ranges::any_of(d.events(a), [&](const DiplomacyEvent& e) {
+        return e.type == DiplomacyEventType::WarDeclared && e.partner == x && e.time_ms >= since && e.time_ms <= now;
+    });
+}
+
+bool Engine::retaliates(const AiPlayer& p, PlayerId b) const {
+    // The event of the declaration is the memory of the attack: it outlives its share of the mood. A
+    // war of its own is remembered by the other side alone, and once its answer is over (war_ended_ms)
+    // only a new declaration calls for another. The pirates' wars are not answered with landings.
+    // An attack while it fought another is remembered apart (grievances) and settled later, by breaking
+    // a peace signed meanwhile too. An attacker that asks for peace now is let off.
+    if (!industrialist(p) || !is_settler(b) || view(p).seen_city_count(b) <= 1) {
+        return false;
+    }
+    const Diplomacy& d = m_world.diplomacy();  // ai-view: eigen: its own treaties
+    return war_declared_on(p.player, b, p.strategy.war_ended_ms) ||
+           (d.relation(p.player, b).peace != Treaty::Received &&
+            std::ranges::find(p.strategy.grievances, b) != p.strategy.grievances.end());
+}
+
+void Engine::remember_attackers(AiPlayer& p) {
+    Strategy& st = p.strategy;
+    if (!industrialist(p) || st.war_target == kNoPlayer) {
+        return;
+    }
+    const Diplomacy& d = m_world.diplomacy();  // ai-view: eigen: what it remembers itself
+    for (const DiplomacyEvent& e : d.events(p.player)) {
+        if (e.type != DiplomacyEventType::WarDeclared || e.partner == st.war_target || !is_settler(e.partner) ||
+            std::ranges::find(st.grievances, e.partner) != st.grievances.end()) {
+            continue;
+        }
+        if (e.time_ms >= st.war_since_ms || war_declared_on(p.player, e.partner, st.war_ended_ms)) {
+            st.grievances.push_back(e.partner);
+            log(p, "remembers the attack of player %u for after its war on player %u", e.partner, st.war_target);
+        }
+    }
+}
+
+const char* Engine::war_motive(const AiPlayer& p, PlayerId b) const {
+    if (retaliates(p, b)) {
+        return "the war it declared";
+    }
+    if (holds_wanted_crop(p, b)) {
+        return "an island that grows a crop it lacks";
+    }
+    const City* capital = growth_capital(p);
+    if (capital != nullptr && !m_world.diplomacy().allied(p.player, b) &&
+        !room_beside(free_land(capital->island, MapCell::kNoCity, nullptr)) &&
+        std::ranges::any_of(view(p).seen_cities(b), [&](const City* c) { return c->island == capital->island; })) {
+        return "land on its capital's full island";
+    }
+    return nullptr;
+}
+
+bool Engine::welcomes(const AiPlayer& p, PlayerId b, std::uint16_t island) const {
+    const Diplomacy& d = m_world.diplomacy();
+    const Relation& rel = d.relation(p.player, b);
+    if (!industrialist(p) || !(d.allied(p.player, b) || (rel.peace == Treaty::Signed && rel.trade == Treaty::Signed))) {
+        return false;
+    }
+    const std::uint64_t now = now_ms();
+    const bool attacked = std::ranges::any_of(d.events(p.player), [&](const DiplomacyEvent& e) {
+        return e.type == DiplomacyEventType::WarDeclared && e.partner == b &&
+               diplomacy_event_value(e.type, now >= e.time_ms ? now - e.time_ms : 0) != 0;
+    });
+    return !attacked && room_beside(free_land(island, MapCell::kNoCity, nullptr));
+}
+
+bool Engine::ended_trade(const AiPlayer& p, PlayerId b) const {
+    const auto& events = m_world.diplomacy().events(p.player);
+    const std::uint64_t now = now_ms();
+    return std::ranges::any_of(events, [&](const DiplomacyEvent& e) {
+        return e.type == DiplomacyEventType::TradeCancelled && e.partner == b &&
+               diplomacy_event_value(e.type, now >= e.time_ms ? now - e.time_ms : 0) != 0 &&
+               std::ranges::none_of(events, [&](const DiplomacyEvent& w) {
+                   return w.type == DiplomacyEventType::WarDeclared && w.partner == b && w.time_ms >= e.time_ms;
+               });
+    });
+}
+
+std::int32_t Engine::regard(const AiPlayer& p, PlayerId b, bool tribute) const {
+    bool shared = false;
+    bool welcome = true;
+    if (industrialist(p)) {
+        const std::vector<const City*> theirs = view(p).seen_cities(b);
+        for (const City* own : view(p).own_cities()) {
+            if (std::ranges::any_of(theirs, [&](const City* c) { return c->island == own->island; })) {
+                shared = true;
+                welcome = welcome && welcomes(p, b, own->island);
+            }
+        }
+    }
+    const bool territory = !(shared && welcome);
+    return m_world.diplomacy().mood(m_world, p.player, b, 0, now_ms(), true, tribute, territory);
+}
+
+bool Engine::good_grown(const AiPlayer& p, std::uint8_t good) const {
+    return std::ranges::any_of(m_crops, [&](const Crop& k) { return k.good == good && crop_available(p, k.field); });
+}
+
+bool Engine::needs_island(const AiPlayer& p, std::uint16_t island) const {
+    // Not asking for an empty store as holds_wanted_crop does: a load may arrive while the war is fought.
+    if (const std::uint8_t crop = goal_crop(p);
+        crop != 0 && knows_crops(p, island) && view(p).free_deposit(island, crop)) {
+        return true;
+    }
+    return knows_crops(p, island) && std::ranges::any_of(m_crops, [&](const Crop& k) {
+               return view(p).grows(island, k.field) && goods_short(p.player, k.good) != 0 && !good_grown(p, k.good);
+           });
 }
 
 bool Engine::presses_team_enemy(const AiPlayer& p) const {
@@ -876,6 +1057,13 @@ bool Engine::presses_team_enemy(const AiPlayer& p) const {
 }
 
 bool Engine::war_target_in_reach(AiPlayer& p, PlayerId b) {
+    // The Industrialist's war for the land beside its capital (war_motive) needs no ship: the soldiers
+    // on that island walk to the city.
+    if (industrialist(p) && std::ranges::any_of(m_world.cities(), [&](const City& c) {  // ai-view: gesehen: city_known
+            return c.owner == b && city_known(p, c) && soldiers_on_island(p.player, c.island) != 0;
+        })) {
+        return true;
+    }
     return !landing_ships(p).empty() &&
            std::ranges::any_of(m_world.cities(), [&](const City& c) {  // ai-view: gesehen: city_known
                std::size_t convoy = 0;
@@ -895,10 +1083,6 @@ bool Engine::holds_wanted_crop(const AiPlayer& p, PlayerId b) const {
     // Open1602 (gate f43 read): lacking as a player sees it. Of 14 crop wars, 6 were declared for
     // crops the attacker's own islands grew already and 3 with 68 t or more of the good in store
     // (x3 o4-808-p0: P3 fell to such a war): used beyond what is made (goods_short) is not enough.
-    const auto grown = [&](std::uint8_t good) {
-        return std::ranges::any_of(m_crops,
-                                   [&](const Crop& k) { return k.good == good && crop_available(p, k.field); });
-    };
     const auto dry = [&](std::uint8_t good) {
         return std::ranges::any_of(m_world.cities(), [&](const City& c) {
             return c.owner == p.player && demand(c, good) != 0 && c.stock(good) == 0;
@@ -907,7 +1091,7 @@ bool Engine::holds_wanted_crop(const AiPlayer& p, PlayerId b) const {
     for (const Crop& k : m_crops) {
         const std::uint8_t field = k.field;
         const std::uint8_t good = k.good;
-        if (!crop_war_motive(crop_lacking(goods_short(p.player, good) != 0, grown(good), dry(good)),
+        if (!crop_war_motive(crop_lacking(goods_short(p.player, good) != 0, good_grown(p, good), dry(good)),
                              room && colony_affordable(p, field), fertile_island_free(p, field))) {
             continue;
         }
@@ -984,6 +1168,11 @@ const char* Engine::war_supply_gap(AiPlayer& p, bool raid) {
     const City* home = home_city(p);
     if (home == nullptr) {
         return "home missing";
+    }
+    // Open1602 (docs/industrialist.md): the industrialist rebuilds a lost capital first,
+    // then takes revenge.
+    if (industrialist(p) && plan_of(p, home->island, home->index).stage < stage::kMain) {
+        return "home not rebuilt";
     }
     // Open1602 (lever S): a shortfall of alcohol or cloth the cities' stock covers for a war's
     // shortest span (kPartyRunwayMinutes, its kWarFails looks) does not hold the war back; each
@@ -1469,9 +1658,9 @@ void Engine::alliances(AiPlayer& p, std::uint64_t last_look_ms, bool broke) {
             continue;  // the treaties of fixed teams stay as they are
         }
         const Relation& rel = d.relation(p.player, b);
-        const std::int32_t mood = d.mood(m_world, p.player, b, 0, now);
+        const std::int32_t mood = regard(p, b);
         // Gold buys no alliance, so that nobody pays for a look at an ally's island and attacks it.
-        const std::int32_t unpaid = d.mood(m_world, p.player, b, 0, now, true, false);
+        const std::int32_t unpaid = regard(p, b, false);
         switch (rel.alliance) {
             case Treaty::Signed:
                 if (mood < kAllianceEndMood || st.war_target == b || rel.trust < wanted / 2) {
@@ -1538,6 +1727,11 @@ void Engine::alliances(AiPlayer& p, std::uint64_t last_look_ms, bool broke) {
             }
             // Its ally was attacked within the last half hour: it joins that war, unless it rests
             // after a war of its own (as before a war plan).
+            // The industrialist stays neutral (docs/industrialist.md): it fights only for a
+            // reason of its own, which its war plan weighs without the ally.
+            if (industrialist(p)) {
+                continue;
+            }
             // Not on a player that appeased it while its peace offer waits.
             if (aggressor(p)) {
                 const Player* xp = m_world.player(x);  // ai-view: Regel: public role

@@ -13,6 +13,15 @@
 #include "o1602/sim/computer_slots.hpp"
 
 namespace o1602::sim::ai {
+
+TEST_CASE("ai growth: a large city buffers the projected food deficit, not its gross consumption") {
+    CHECK(feeds_batch(751, 778 + 30, 11582));  // Zwackau plus one block
+    CHECK(!feeds_batch(751, 778 + 30, 640));
+    CHECK(!feeds_batch(599, 800, 20000));  // too dependent on imports
+    CHECK(feeds_batch(600, 800, 6640));
+    CHECK(!feeds_batch(600, 800, 6639));
+    CHECK(feeds_batch(800, 800, 0));
+}
 namespace {
 
 /// The survey's switch before the table (MD-4), kept as the reference.

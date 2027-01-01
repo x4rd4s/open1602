@@ -189,6 +189,9 @@ inline constexpr std::int32_t kColonyFloor = 300;
 /// The fail level at which a slot's site search gave up (slot_fail: "no site after repeated tries").
 inline constexpr std::uint16_t kNoSiteLevel = 2;
 
+/// Once the city has a substantial core, another market can anchor a neighbourhood.
+inline constexpr std::uint32_t kDistrictHouses = 48;
+
 /// Open1602: a city's economy follows what its inhabitants need. Food: with less than kFoodStock
 /// tons in stock, a city whose producers make less than its inhabitants eat and kFoodMargin
 /// sixteenths more (for the next inhabitants) builds food producers first and no new houses.
@@ -200,6 +203,12 @@ inline constexpr std::uint32_t kFoodMinutes = 15;
 /// Open1602: an improved rival's home grows beyond its order with three quarters of its food its
 /// own while the stock feeds its inhabitants for kFoodAheadMinutes minutes (supplies_growth).
 inline constexpr std::uint32_t kFoodAheadMinutes = 30;
+/// Keep an emergency reserve and cover thirty minutes of the projected deficit.
+/// Thirty minutes of gross consumption can exceed the entire warehouse.
+inline constexpr bool feeds_batch(std::uint64_t made, std::uint64_t used, std::uint64_t stock) noexcept {
+    return made >= used ||
+           (made * 4 >= used * 3 && stock >= kFoodStock * kStockUnitsPerTon + (used - made) * kFoodAheadMinutes);
+}
 /// Open1602: how far about a road's end an improved computer counts the open land its new roads
 /// lead to (Engine::task_roads).
 inline constexpr std::int32_t kOpenLandRange = 6;
@@ -226,10 +235,24 @@ inline constexpr std::uint8_t kContentForGrowth = 100;
 /// Open1602: a city whose houses wait for wood builds woodcutters up to one for every four houses,
 /// at most kMostWoodcutters that way.
 inline constexpr std::uint32_t kMostWoodcutters = 4;
+/// Open1602 (Industrialist, docs/industrialist.md): the foresters of its timber outpost, the
+/// longest way there one way, and the minutes the search for its island may take and the home city
+/// then waits for the first wood.
+inline constexpr std::uint32_t kTimberForesters = 5;
+inline constexpr std::uint32_t kTimberSailSeconds = 90;
+inline constexpr std::uint64_t kTimberMinutes = 10;
+/// Open1602 (Industrialist): how long its first ship looks for a better capital than it knows. The
+/// player's capital on seed 20 stood between minutes 6 and 11 (docs/industrialist.md).
+inline constexpr std::uint64_t kFirstScoutMinutes = 10;
 /// A producer is not built while its good fills kFullStock sixteenths of the city's room, and an
 /// order's producers grow with the land only while the city has less than kGrowStock tons of it.
 inline constexpr std::uint32_t kFullStock = 12;
 inline constexpr std::uint32_t kGrowStock = 20;
+/// The Industrialist holds other buildings for its first tool chain only while the missing gold and
+/// materials come within this time (within_reach), and at most kToolGrowthMinutes of a stage while
+/// the mine is locked or its running costs are not earned yet (tools_first).
+inline constexpr std::uint64_t kToolWaitMinutes = 20;
+inline constexpr std::uint64_t kToolGrowthMinutes = 40;
 /// Open1602: a colony moves its Kontor up to the level of the computer's best Kontor once a good
 /// fills kFullStock sixteenths of its room, or once the computer has kColonyKontorMoney gold, and
 /// keeps kColonyKontorReserve gold after paying for it. The original moves up only the Kontor of

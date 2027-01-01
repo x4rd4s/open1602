@@ -51,6 +51,8 @@ public:
     /// A vein of the ware (ore, gold) on the island outside every city's land, on an island whose
     /// crops (and so veins) the viewer knows.
     [[nodiscard]] bool free_deposit(std::uint16_t island, std::uint8_t ware) const;
+    /// How many of them.
+    [[nodiscard]] std::uint32_t free_deposits(std::uint16_t island, std::uint8_t ware) const;
     /// An island's size class: its outline is on every player's map from the start (the minimap
     /// draws an undiscovered island's ground), so it is not gated.
     [[nodiscard]] std::uint32_t island_size(std::uint16_t island) const;

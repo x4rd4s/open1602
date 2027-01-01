@@ -147,6 +147,7 @@ void print_world_line(const sim::World& world, const sim::Simulation& simulation
 
 /// Per player: cities, inhabitants, gold, units and castles (--per-player).
 void print_players(const sim::World& world, const assets::BuildingTable& buildings) {
+    static const bool trace_food = annokit::core::environment_variable("O1602_AI_LOG").has_value();
     const std::vector<std::int32_t> costs = sim::running_costs(world, buildings);
     for (std::size_t i = 0; i < world.players().size(); ++i) {
         const sim::Player& p = world.players()[i];
@@ -166,6 +167,18 @@ void print_players(const sim::World& world, const assets::BuildingTable& buildin
                 continue;
             }
             ++cities;
+            if (trace_food) {
+                // Last closed minute, in 1/32 t. An order in the AI log does not imply a delivery.
+                const auto food = buildings.food_ware();
+                const auto totals = c.ledger.totals(food, 1);
+                using enum sim::GoodsFlow;
+                std::fprintf(stderr, "food %llu %zu %u/%u stock %u asked %llu ate %llu in %llu out %llu upkeep %d\n",
+                             static_cast<unsigned long long>(world.time_ms() / 60000), i, c.island, c.index,
+                             c.stock(food), static_cast<unsigned long long>(totals.of(Demand)),
+                             static_cast<unsigned long long>(totals.of(Residents)),
+                             static_cast<unsigned long long>(totals.of(ShippedIn)),
+                             static_cast<unsigned long long>(totals.of(ShippedOut)), k < costs.size() ? costs[k] : 0);
+            }
             taxes += sim::tax_income(c, buildings);
             running += k < costs.size() ? costs[k] : 0;
             classes.resize(std::max(classes.size(), c.inhabitants.size()));
@@ -527,11 +540,6 @@ int cmd_bench(const Args& args) {
             }
             world = std::move(again);
         }
-        // The game's values, classes and levels in the tables, as the game sets them when it starts.
-        sim::apply_building_values(*buildings, original_buildings, world->balance());
-        sim::apply_resident_classes(*buildings, original_buildings, world->resident_classes());
-        sim::apply_infra_levels(*buildings, original_buildings, world->infra_levels());
-        sim::apply_figure_values(*figures, original_figures, world->balance());
         // A new world runs Open1602's rules; --computer-cities original keeps the computers to the
         // original's four cities, to compare.
         // --ai classic plays the original's computers, to compare. --reveal and --reveal-resources
@@ -547,10 +555,7 @@ int cmd_bench(const Args& args) {
         const auto victory_computers = args.number("--victory-computers");
         const auto victory_all = args.number("--victory-all");
         const auto victory_eliminate = args.number("--victory-eliminate");
-        const bool victory = victory_eliminate || victory_islands || victory_computers || victory_all;
-        if ((cities != args.options.end() || ai != args.options.end() || reveal != args.options.end() ||
-             reveal_resources || victory) &&
-            !world->saved_rules()) {
+        if (!world->saved_rules()) {
             sim::Rules r;
             if (cities != args.options.end()) {
                 r.computer_cities =
@@ -577,8 +582,26 @@ int cmd_bench(const Args& args) {
             if (victory_all) {
                 r.victory.all = *victory_all != 0;
             }
+            // --more-kontors: a city may have further Kontors (off by default, as in the game).
+            r.more_kontors = args.flag("--more-kontors");
+            r = r.started();
+            // --industrialists 0|1: a fresh game's pool without or with the industrialist, so one build
+            // measures the legacy pool against the new one (default: as started(), without).
+            if (const auto industrialists = args.number("--industrialists")) {
+                r.industrialists = *industrialists != 0 && !r.bugs.classic_ai;
+            }
+            // The rule's values under the mods', as in the game (MapViewer::make_state).
+            sim::Balance balance = world->balance();
+            sim::add_building_values(balance, sim::rule_building_values(r));
+            sim::add_figure_values(balance, sim::rule_figure_values(r));
+            world->set_balance(balance);
             world->set_saved_rules(r);
         }
+        // The game's values, classes and levels in the tables, as the game sets them when it starts.
+        sim::apply_building_values(*buildings, original_buildings, world->balance());
+        sim::apply_resident_classes(*buildings, original_buildings, world->resident_classes());
+        sim::apply_infra_levels(*buildings, original_buildings, world->infra_levels());
+        sim::apply_figure_values(*figures, original_figures, world->balance());
         // --teams 1,1,2,2: the fixed teams of the settler players in the order of their slots.
         if (const auto teams = args.options.find("--teams"); teams != args.options.end()) {
             std::istringstream list{std::string(teams->second)};
