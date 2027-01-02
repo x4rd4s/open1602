@@ -855,7 +855,7 @@ std::size_t OnlineMenu::field_limit(Id id) {
 }
 
 std::optional<Id> OnlineMenu::resting_field(const Status& status) const {
-    if (status.state == State::SignedOut || status.state == State::SigningIn) {
+    if (!m_rest_in_fields || status.state == State::SignedOut || status.state == State::SigningIn) {
         return std::nullopt;
     }
     if (m_reporting) {

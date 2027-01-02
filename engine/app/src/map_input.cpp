@@ -2267,6 +2267,9 @@ void MapInput::place_screen_keyboard() {
 }
 
 void MapInput::sync_text_input() {
+    if (m_hud) {
+        m_hud->set_pad_typing(m_pad_used);
+    }
     // SDL sends no text (SDL_EVENT_TEXT_INPUT) without it.
     const bool typing = m_hud && m_hud->typing();
     // A phone's keyboard waits for the place of the text (place_screen_keyboard()).

@@ -344,7 +344,30 @@ void MultiplayerMenu::show_lobby() {
     m_chat.clear();
     m_chat_back = 0;
     m_chat_newest = 0;
-    m_form.set_focus(kChat);  // the keys go to the chat
+    m_form.set_focus(resting_chat());  // the keys go to the chat
+}
+
+std::optional<Id> MultiplayerMenu::resting_chat() const noexcept {
+    return m_rest_in_fields ? std::optional<Id>(kChat) : std::nullopt;
+}
+
+void MultiplayerMenu::rest_in_fields(bool on) {
+    if (on == m_rest_in_fields) {
+        return;
+    }
+    m_rest_in_fields = on;
+    m_online.rest_in_fields(on);
+    if (m_screen != Screen::Lobby && m_screen != Screen::Online) {
+        return;
+    }
+    const auto focus = m_form.focus();
+    if (on && !focus && m_screen == Screen::Lobby) {
+        m_form.set_focus(kChat);  // the online lobby finds its own field
+    } else if (!on && focus) {
+        if (const std::string* text = field_text(*focus); text == nullptr || text->empty()) {
+            m_form.set_focus(std::nullopt);
+        }
+    }
 }
 
 void MultiplayerMenu::show_online() {
@@ -457,8 +480,8 @@ std::vector<MultiplayerEvent> MultiplayerMenu::mouse(const MultiplayerModel& mod
         if (const auto under = m_form.hovered(); !under || field_text(*under) == nullptr) {
             if (m_screen == Screen::Online && model.online != nullptr) {
                 m_form.set_focus(m_online.resting_field(*model.online));
-            } else if (m_screen != Screen::Lobby) {
-                m_form.set_focus(std::nullopt);
+            } else {
+                m_form.set_focus(m_screen == Screen::Lobby ? resting_chat() : std::nullopt);
             }
         }
     }
@@ -1316,7 +1339,7 @@ void MultiplayerMenu::click(const MultiplayerModel& model, Id id, std::vector<Mu
         m_form.set_focus(id);
         return;
     }
-    m_form.set_focus(m_screen == Screen::Lobby ? std::optional<Id>(kChat) : std::nullopt);
+    m_form.set_focus(m_screen == Screen::Lobby ? resting_chat() : std::nullopt);
     const auto event = [&](MultiplayerEvent::Kind kind) {
         MultiplayerEvent e;
         e.kind = kind;
@@ -1637,7 +1660,7 @@ std::optional<MultiplayerEvent> MultiplayerMenu::back() {
 void MultiplayerMenu::close_settings() {
     m_screen = m_settings_from;
     if (m_screen == Screen::Lobby) {
-        m_form.set_focus(kChat);  // as the lobby has it
+        m_form.set_focus(resting_chat());  // as the lobby has it
     }
 }
 

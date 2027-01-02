@@ -223,6 +223,9 @@ public:
     void show_connecting(std::string address);
     void show_lobby();
     void show_online();
+    /// Whether the chat (or the field at hand) takes the keys without a click on it. Off for a
+    /// controller: its keyboard on the screen would cover the lobby all the time.
+    void rest_in_fields(bool on);
     /// A button held now may be let go elsewhere: forgotten without a click.
     void cancel_press() noexcept {
         m_form.cancel_press();
@@ -382,6 +385,9 @@ private:
     Screen m_settings_from = Screen::Create;
     // Lobby
     std::string m_chat;
+    /// The field that has the keys in a game's lobby when none was clicked.
+    [[nodiscard]] std::optional<ui::Form::Id> resting_chat() const noexcept;
+    bool m_rest_in_fields = true;
     bool m_ready = false;
     /// A row of the chat as shown: a line wrapped to the chat's width gives one or more.
     struct ChatRow {

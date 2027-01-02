@@ -45,7 +45,7 @@ public:
     [[nodiscard]] double scale() const noexcept { return m_form.scale(); }
 
     /// Shown anew: small letters.
-    void open() noexcept { m_shift = false; }
+    void open() noexcept { m_shift = m_symbols = false; }
     /// The next letter comes as a capital (Shift pressed; one letter long).
     [[nodiscard]] bool shift() const noexcept { return m_shift; }
 
@@ -59,9 +59,12 @@ public:
 
 private:
     void layout();
+    /// The rows on the keys now: rows(), or the symbols.
+    [[nodiscard]] std::array<std::string, 4> shown_rows() const;
 
     ui::Form m_form;
     bool m_shift = false;
+    bool m_symbols = false;  ///< the symbols in place of the letters
 };
 
 }  // namespace o1602::app

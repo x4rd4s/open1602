@@ -1661,7 +1661,8 @@ void Hud::show_keyboard(bool on) {
     m_keyboard_on = on && m_keyboard != nullptr;
     if (m_keyboard_on) {
         m_keyboard->open();
-        m_keyboard_top = m_mouse_y >= m_regions.full.y + m_regions.full.h / 2;
+        // Not over the field clicked, nor over the chat at the foot of the map.
+        m_keyboard_top = (chat_open() && !m_menu_active) || m_mouse_y >= m_regions.full.y + m_regions.full.h / 2;
     }
 }
 

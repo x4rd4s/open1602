@@ -674,6 +674,12 @@ public:
     /// Open1602's keyboard on the screen while a name is typed (screen_keyboard.hpp), on or off. It
     /// stands in the half of the window away from the pointer, where the field typed in is.
     void show_keyboard(bool on);
+    /// The player has a controller in hand: a field of the lobby wants a click before it is typed in.
+    void set_pad_typing(bool on) {
+        if (m_multiplayer) {
+            m_multiplayer->rest_in_fields(!on);
+        }
+    }
     [[nodiscard]] bool keyboard_shown() const noexcept { return m_keyboard_on && m_keyboard != nullptr && typing(); }
     /// The text selected in the field being typed in (Ctrl+C, Ctrl+X), Windows-1252; empty if
     /// nothing is, or the field shows its text as stars.

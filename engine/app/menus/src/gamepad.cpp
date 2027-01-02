@@ -316,6 +316,7 @@ const std::vector<PadBinding>& default_pad_bindings() {
         {PadButton::Back, PadDoes::Key, KeyAction::Pause},
         {PadButton::Back, PadDoes::Key, KeyAction::Help, KeyContext::General, true},
         {PadButton::LeftStick, PadDoes::Key, KeyAction::JumpToMessage},
+        {PadButton::LeftStick, PadDoes::Key, KeyAction::Chat, KeyContext::General, true},
         {PadButton::RightStick, PadDoes::Key, KeyAction::CentreOnSelection},
     };
     return bindings;

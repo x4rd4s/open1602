@@ -296,17 +296,17 @@ TEST_CASE("gamepad: the player's buttons in pad.cfg, what differs from the defau
     const std::vector<PadBinding>& defaults = app::default_pad_bindings();
     std::vector<PadBinding> pad = defaults;
     CHECK(app::write_pad_changes(pad, defaults).empty());
-    // Zoom in on LB+LS instead of RT, no right click, Pause added to RS.
+    // Zoom in on LB+RS instead of RT, no right click, Pause added to RS.
     app::pad_unbind(pad, PadBinding{PadButton::A, PadDoes::Key, KeyAction::ZoomIn});
     const auto taken = app::pad_bind(
-        pad, PadBinding{PadButton::LeftStick, PadDoes::Key, KeyAction::ZoomIn, KeyContext::General, true});
-    CHECK(!taken);  // LB+LS was free: LS alone keeps its jump
+        pad, PadBinding{PadButton::RightStick, PadDoes::Key, KeyAction::ZoomIn, KeyContext::General, true});
+    CHECK(!taken);  // LB+RS was free: RS alone keeps its own
     app::pad_unbind(pad, PadBinding{PadButton::A, PadDoes::RightClick});
     const auto moved = app::pad_bind(pad, PadBinding{PadButton::RightStick, PadDoes::Key, KeyAction::Pause});
     REQUIRE(moved.has_value());
     CHECK(moved->action == KeyAction::CentreOnSelection);
     const std::string text = app::write_pad_changes(pad, defaults);
-    CHECK(text.find("general zoom_in = lb+ls\n") != std::string::npos);
+    CHECK(text.find("general zoom_in = lb+rs\n") != std::string::npos);
     CHECK(text.find("general right_click = none\n") != std::string::npos);
     CHECK(text.find("general pause = back, rs\n") != std::string::npos);
     CHECK(text.find("general centre_on_selection = none\n") != std::string::npos);
@@ -315,7 +315,9 @@ TEST_CASE("gamepad: the player's buttons in pad.cfg, what differs from the defau
     CHECK(app::read_pad_text("# a comment\n\n" + text, read).empty());
     CHECK(app::write_pad_changes(read, defaults) == text);
     app::GamepadMapper mapper(read);
-    CHECK(mapper.find(PadButton::LeftStick, KeyContext::General, true)->action == KeyAction::ZoomIn);
+    CHECK(mapper.find(PadButton::RightStick, KeyContext::General, true)->action == KeyAction::ZoomIn);
+    CHECK(mapper.find(PadButton::RightStick, KeyContext::General, false)->action == KeyAction::Pause);
+    CHECK(mapper.find(PadButton::LeftStick, KeyContext::General, true)->action == KeyAction::Chat);
     CHECK(mapper.find(PadButton::LeftStick, KeyContext::General, false)->action == KeyAction::JumpToMessage);
     CHECK(!mapper.find(PadButton::RightTrigger, KeyContext::General, false));
     CHECK(!mapper.find(PadButton::X, KeyContext::General, false));
