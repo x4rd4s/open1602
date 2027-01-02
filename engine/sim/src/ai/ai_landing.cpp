@@ -171,8 +171,14 @@ std::vector<Soldier*> Engine::muster(const AiPlayer& p, const City& home) {
     // Not those no way leads from to the Kontor: counted for each attack, they never came, and the
     // ships left empty.
     const WorldIsland& isl = island_of(home.island);
-    const std::vector<std::uint8_t> reach = rivals() ? walk_reach_to(p, home, true) : std::vector<std::uint8_t>{};
+    // Worked out for the first soldier it is asked of: the flood of a giant island takes some 10 ms,
+    // and every look of the logistics musters, mostly with no soldier far from the Kontor.
+    std::optional<std::vector<std::uint8_t>> flooded;
     const auto comes = [&](const Soldier& s) {
+        if (!flooded) {
+            flooded = rivals() ? walk_reach_to(p, home, true) : std::vector<std::uint8_t>{};
+        }
+        const std::vector<std::uint8_t>& reach = *flooded;
         const std::int32_t x = s.cell_x() / 2 - static_cast<std::int32_t>(isl.x);
         const std::int32_t y = s.cell_y() / 2 - static_cast<std::int32_t>(isl.y);
         return reach.empty() ||

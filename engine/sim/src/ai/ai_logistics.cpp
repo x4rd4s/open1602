@@ -3004,8 +3004,11 @@ std::int32_t Engine::war_ships_most(const AiPlayer& p) const {
 }
 
 std::int32_t Engine::war_ships_wanted(AiPlayer& p) {
+    if (player(p).money < 0 || (p.strategy.war_target == kNoPlayer && !p.strategy.war_arming)) {
+        return 0;  // before the port: attack_port musters the soldiers of every own island
+    }
     const City* home = rivals() && !p.pirates ? attack_port(p) : nullptr;
-    if (home == nullptr || player(p).money < 0 || (p.strategy.war_target == kNoPlayer && !p.strategy.war_arming)) {
+    if (home == nullptr) {
         return 0;
     }
     const std::size_t near = muster(p, *home).size();
