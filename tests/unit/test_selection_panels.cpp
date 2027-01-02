@@ -1201,6 +1201,19 @@ TEST_CASE("selection panels: the own Kontor shows the city, edits its trade list
     CHECK(std::get<sim::TradeSetting>(typed).amount == std::optional<std::uint32_t>(7 * 32));
     CHECK(std::get<sim::TradeSetting>(typed).mode == sim::TradeSetting::Mode::Sell);
 
+    // So does the price, which stays between the slider's ends.
+    CHECK(p->pad_target(34013));
+    p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 34013}, kontor, c, out);
+    const auto price = p->take_request();
+    REQUIRE((price.has_value() && price->number.has_value()));
+    CHECK(price->number->most == sim::base_price(kSold));
+    CHECK(p->pad_return() == 34013);  // the controller comes back to it
+    CHECK(price->number->least == sim::base_price(kSold) * 300U >> 10U);
+    const sim::Command paid = price->number->order(price->number->most);
+    REQUIRE(std::get_if<sim::TradeSetting>(&paid) != nullptr);
+    CHECK(std::get<sim::TradeSetting>(paid).price == std::optional<std::uint16_t>(sim::base_price(kSold)));
+    CHECK(std::get<sim::TradeSetting>(paid).mode == sim::TradeSetting::Mode::Sell);
+
     // An empty place opens the ware picker; a ware goes into the list, the picker closes.
     p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 34072}, kontor, c, out);
     const ui::Panel* kontor_page = &p->panel();
@@ -1402,6 +1415,15 @@ TEST_CASE("number window: typing replaces the number, only digits count, Enter g
     CHECK(!w.mouse(100, NumberWindow::kHeight - 40, true));
     CHECK(amount(w.mouse(100, NumberWindow::kHeight - 40, false)) == 84U);
     CHECK(!w.is_open());
+    w.open(NumberPrompt{"Price", 20, 26,
+                        [](std::uint32_t gold) {
+                            sim::CityOrder o;
+                            o.amount = gold;
+                            return sim::Command(o);
+                        },
+                        7, "number.price_range"});
+    w.type("2");
+    CHECK(amount(w.key(ui::kKeyEnter)) == 7U);  // the lowest price
 }
 
 TEST_CASE("selection panels: the trade cart button asks where a cart goes, then jumps to it; its window") {

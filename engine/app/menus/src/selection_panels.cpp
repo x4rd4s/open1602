@@ -490,7 +490,8 @@ assets::GadgetLayout with_route_keep_button(assets::GadgetLayout layout) {
 }
 
 /// KONTOR with the limit as a number under its arrow: the original shows it in the help line only.
-assets::GadgetLayout with_limit_text(assets::GadgetLayout layout) {
+/// That number and the price answer a click, which types them; the price's with its coin.
+assets::GadgetLayout with_numbers_to_type(assets::GadgetLayout layout) {
     if (const assets::Gadget* name = layout.find(city_ids::kKName)) {
         assets::Gadget text = *name;
         text.id = city_ids::kKLimitText;
@@ -499,6 +500,14 @@ assets::GadgetLayout with_limit_text(assets::GadgetLayout layout) {
         text.size = {146, 24};
         text.offset = {0, 22};
         layout.gadgets.push_back(text);
+    }
+    for (assets::Gadget& g : layout.gadgets) {
+        if (g.id == city_ids::kKPrice) {  // the original's place of the text in a box to click
+            g.no_select = false;
+            g.pos = {150, 567};
+            g.size = {88, 25};
+            g.offset = {66, 24};
+        }
     }
     return layout;
 }
@@ -562,7 +571,7 @@ public:
     CityPanel(assets::GadgetLayout stadt, assets::GadgetLayout kontor, assets::GadgetLayout lager)
         : m_stadt(with_route_keep_button(std::move(stadt)), 1.0),
           m_route_keep(route_keep_layout(lager, kontor)),
-          m_kontor(with_limit_text(std::move(kontor)), 1.0),
+          m_kontor(with_numbers_to_type(std::move(kontor)), 1.0),
           m_lager(std::move(lager)) {
         const assets::GadgetLayout& k = m_kontor.layout();
         m_gfx_ware = k.constant("GFXWARE").value_or(192);
@@ -747,6 +756,7 @@ public:
         if (e.kind == ui::PanelEvent::Kind::Clicked && e.id >= city_ids::kKFrame &&
             e.id < city_ids::kKFrame + city_ids::kKSlots) {
             m_slot = e.id - city_ids::kKFrame;
+            m_typed = 0;
             if (m_slot >= static_cast<std::int32_t>(list.size()) && m_slot < slots) {
                 m_picker = true;  // an empty slot: choose a ware
             }
@@ -764,12 +774,27 @@ public:
         const std::uint16_t min = static_cast<std::uint16_t>(base * 300U >> 10U);
         const std::uint16_t price = m_sell ? t->sell_price : t->buy_price;
         sim::TradeSetting o = setting(*city, c, w, mode());
+        if (e.kind == ui::PanelEvent::Kind::Clicked) {
+            m_typed = e.id == city_ids::kKLimitText || e.id == city_ids::kKPrice ? e.id : 0;
+        }
         if (e.kind == ui::PanelEvent::Kind::Clicked && e.id == city_ids::kKLimitText) {
             ask_number(ui::tr(m_sell ? "city.sell_to" : "city.buy_to", {c.text("WARE", w)}),
                        m_sell ? t->keep : t->limit, *city, [o](std::uint32_t amount) mutable {
                            o.amount = amount;
                            return sim::Command(o);
                        });
+        } else if (e.kind == ui::PanelEvent::Kind::Clicked && e.id == city_ids::kKPrice) {
+            Request r{Request::Kind::Number};
+            r.number = NumberPrompt{ui::tr(m_sell ? "city.sell_price" : "city.buy_price", {c.text("WARE", w)}),
+                                    price,
+                                    base,
+                                    [o](std::uint32_t gold) mutable {
+                                        o.price = static_cast<std::uint16_t>(gold);
+                                        return sim::Command(o);
+                                    },
+                                    min,
+                                    "number.price_range"};
+            m_request = std::move(r);
         } else if (e.kind == ui::PanelEvent::Kind::Clicked && e.id == city_ids::kKStop) {
             o.mode = sim::TradeSetting::Mode::None;
             out.emplace_back(o);
@@ -881,6 +906,8 @@ public:
                 return line(kHelpCityName);
             case city_ids::kKLimitText:
                 return ui::tr("number.help");
+            case city_ids::kKPrice:
+                return ui::tr("number.price_help");
             case city_ids::kKStop:
                 return line(35 + m);
             case city_ids::kKPriceDown:
@@ -939,16 +966,19 @@ public:
         }
         // The sliders are the shoulder buttons'; the price's arrows are for a coin more or less.
         return (id >= city_ids::kKFrame && id < city_ids::kKFrame + m_slots) ||
-               (m_chosen && (id == city_ids::kKLimitText || id == city_ids::kKStop || id == city_ids::kKPriceDown ||
-                             id == city_ids::kKPriceUp));
+               (m_chosen && (id == city_ids::kKLimitText || id == city_ids::kKPrice || id == city_ids::kKStop ||
+                             id == city_ids::kKPriceDown || id == city_ids::kKPriceUp));
     }
     [[nodiscard]] std::int32_t pad_start() const override {
         return m_page == Page::Stock || m_page == Page::RouteKeep || m_picker ? StockList::first_frame()
                                                                               : city_ids::kKFrame + m_slot;
     }
-    /// The place of the ware just picked: the list keeps the order of the goods.
+    /// The number just typed, or the place of the ware just picked: the list keeps the order of the goods.
     [[nodiscard]] std::optional<std::int32_t> pad_return() const override {
-        return m_page == Page::Kontor && !m_picker ? std::optional(city_ids::kKFrame + m_slot) : std::nullopt;
+        if (m_page != Page::Kontor || m_picker) {
+            return std::nullopt;
+        }
+        return m_typed == 0 ? city_ids::kKFrame + m_slot : m_typed;
     }
     bool pad_back() override {
         if (m_page == Page::City) {
@@ -1312,6 +1342,7 @@ private:
     Page m_page = Page::City;
     bool m_sell = true;
     bool m_picker = false;
+    std::int32_t m_typed = 0;  ///< the number of the Kontor's page clicked last, 0 for another gadget
     std::int32_t m_slot = 0;
     std::int32_t m_slots = 0;  ///< places of the list shown
     bool m_chosen = false;     ///< m_slot holds a ware

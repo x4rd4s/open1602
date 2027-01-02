@@ -18,12 +18,14 @@
 
 namespace o1602::app {
 
-/// A number a window asks for, in tons.
+/// A number a window asks for.
 struct NumberPrompt {
     std::string title;
     std::uint32_t value = 0;  ///< the number now
     std::uint32_t most = 0;   ///< a larger one typed becomes this
     std::function<sim::Command(std::uint32_t)> order;
+    std::uint32_t least = 0;             ///< a smaller one typed becomes this
+    const char* range = "number.range";  ///< says what may be typed: {1} the most, {2} the least
 };
 
 class NumberWindow {

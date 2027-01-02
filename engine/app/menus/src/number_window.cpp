@@ -40,7 +40,7 @@ void NumberWindow::layout() {
     f.field(kField, ui::Rect{kMargin, 56, kButtonW, 34}, m_text);
     f.set_focus(kField);
     f.label(ui::Rect{kMargin + kButtonW + 12, 56, kInner - kButtonW - 12, 34},
-            ui::tr("number.range", {std::to_string(m_prompt->most)}));
+            ui::tr(m_prompt->range, {std::to_string(m_prompt->most), std::to_string(m_prompt->least)}));
     f.button(kOk, ui::Rect{kMargin, kButtonY, kButtonW, 44}, ui::tr("number.ok"), true, true);
     f.button(kCancel, ui::Rect{kWidth - kMargin - kButtonW, kButtonY, kButtonW, 44}, ui::tr("number.cancel"));
 }
@@ -89,7 +89,7 @@ std::optional<sim::Command> NumberWindow::confirm() {
     if (!prompt || std::from_chars(m_text.data(), m_text.data() + m_text.size(), typed).ec != std::errc{}) {
         return std::nullopt;
     }
-    return prompt->order(std::min(typed, prompt->most));
+    return prompt->order(std::clamp(typed, prompt->least, std::max(prompt->least, prompt->most)));
 }
 
 }  // namespace o1602::app

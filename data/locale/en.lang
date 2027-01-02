@@ -662,10 +662,15 @@ city.sell_to = {1}: sell down to
 city.buy_to = {1}: buy up to
 city.sell_to_tons = Sell to {1}
 city.buy_to_tons = Buy to {1}
+city.sell_price = {1}: selling price per ton
+city.buy_price = {1}: buying price per ton
 number.ok = OK
 number.cancel = Cancel
 number.range = 0 to {1} t
 number.help = Type the number of tons
+# {1}: highest price, {2}: lowest price
+number.price_range = {2} to {1} gold
+number.price_help = Type the price per ton
 # The status line over a trade cart on the map
 unit.trade_cart = Trade cart
 # {1}: how many are selected (the heading of a group of land units or ships)

@@ -637,10 +637,15 @@ city.sell_to = {1}: verkaufen bis
 city.buy_to = {1}: einkaufen bis
 city.sell_to_tons = Verkauf bis {1}
 city.buy_to_tons = Kauf bis {1}
+city.sell_price = {1}: Verkaufspreis je Tonne
+city.buy_price = {1}: Kaufpreis je Tonne
 number.ok = OK
 number.cancel = Abbrechen
 number.range = 0 bis {1} t
 number.help = Anzahl der Tonnen eingeben
+# {1}: höchster Preis, {2}: niedrigster Preis
+number.price_range = {2} bis {1} Gold
+number.price_help = Preis je Tonne eingeben
 # The status line over a trade cart on the map
 unit.trade_cart = Fahrender Händler
 # {1}: how many are selected (the heading of a group of land units or ships)
