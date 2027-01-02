@@ -499,6 +499,9 @@ public:
     bool more_food(AiPlayer& p, const City& c, const CityPlan& r, bool ahead = false);
     /// Before dispatch, mean sailing time across the available fleet.
     [[nodiscard]] std::uint32_t freight_forecast(const AiPlayer& p, const City& from, const City& to);
+    /// Open1602: the minimum stocks (City::route_keep) of an improved computer's city where people live, so
+    /// that a run loads nothing of what they use in kSpareKeepMinutes; none elsewhere.
+    void limit_loads(const AiPlayer& p, City& c) const;
     bool home_supply_route(AiPlayer& p, Ship& s, City& home);
     /// Sends the ship on a one-way run over `stops`.
     void start_freight(AiPlayer& p, const Ship& s, std::span<const RouteStop> stops);
@@ -1462,7 +1465,8 @@ private:
     static constexpr std::uint64_t kColonyBricksMs = 30ULL * 60 * 1000;  ///< colony_awaits_bricks
     static constexpr std::uint32_t kColonySaveFrom = 300;                ///< inhabitants of the home city
     static constexpr std::uint32_t kSpareKeepMinutes = 10;
-    static constexpr std::uint32_t kHomeFirstMinutes = 10;  ///< supply_destination
+    static constexpr std::uint32_t kSpareFloor = 20 * kTon;  ///< own_spare leaves where people live
+    static constexpr std::uint32_t kHomeFirstMinutes = 10;   ///< supply_destination
     /// Open1602: what class `k` of the city would use more of `w` once half the class below rose
     /// into it, 1/32 t a minute (an improved rival plans its goods ahead of the rise).
     [[nodiscard]] std::uint32_t ascent_extra(const City& c, std::size_t k, std::uint8_t w) const;

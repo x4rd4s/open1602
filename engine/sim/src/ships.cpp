@@ -2521,9 +2521,6 @@ bool Fleet::route_city_stop(Ship& ship, const RouteStop& stop) {
     }
     city->ships_gave_up = 0;  // a ship got through
     const bool foreign = city->owner != ship.owner;
-    // A person's limits; a computer that plays on for one does not know them.
-    const Player* owner = m_world->player(ship.owner);
-    const bool limited = !foreign && owner != nullptr && owner->role == PlayerRole::Human;
     bool requested = false;
     const std::size_t entries = usable_route_entries(ship, *m_figures);
     // Unloads first, then loads; entries of the same ware add up.
@@ -2550,7 +2547,7 @@ bool Fleet::route_city_stop(Ship& ship, const RouteStop& stop) {
                 request = std::min(amount, have);  // deliver up to the amount
             } else {
                 request = amount > have ? std::min(amount - have, space_in(ship, entry.ware, order)) : 0U;  // fill up
-                if (const std::uint32_t keep = limited ? city->route_keep_of(entry.ware) : 0; keep != 0) {
+                if (const std::uint32_t keep = foreign ? 0 : city->route_keep_of(entry.ware); keep != 0) {
                     // Nothing above the limit is no problem of the route either: the player wants it so.
                     const std::uint32_t stock = city->stock(entry.ware);
                     request = std::min(request, stock > keep ? stock - keep : 0U);

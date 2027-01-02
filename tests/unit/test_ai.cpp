@@ -9445,6 +9445,39 @@ TEST_CASE("ai: freight benchmark keeps urgent food direct and shares spare holds
     }
 }
 
+TEST_CASE("ai: a run leaves a city where people live what they use in ten minutes") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    // What the donor holds once the run has loaded, planned at 85 t, of which 15 t are left by then.
+    const auto left = [](unsigned people, std::uint32_t* keep) {
+        FreightGame g(800, 0);
+        const auto rules = sim::Rules::open1602();
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        sim::Fleet fleet(g.world, g.buildings, g.figures, rules);
+        State state;
+        Engine engine(s, state);
+        g.world.city(g.west, 0)->capacity = 200 * kTon;
+        auto& donor = *g.world.city(1, 0);
+        donor.inhabitants[0] = people;
+        donor.goods[food] = 85 * kTon;
+        donor.set_route_keep(assets::ware::kWood, 50 * kTon);  // of the person who had the seat before
+        auto& ship = g.world.ships().front();
+        REQUIRE(engine.home_supply_route(g.p, ship, *g.world.city(g.west, 0)));
+        engine.limit_loads(g.p, donor);
+        CHECK(donor.route_keep_of(assets::ware::kWood) == 0);
+        *keep = donor.route_keep_of(food);
+        donor.goods[food] = 15 * kTon;
+        g.sail(fleet, ship);
+        return donor.goods[food];
+    };
+    std::uint32_t keep = 0;
+    const auto loaded = left(100, &keep);
+    CHECK((loaded >= keep && loaded < keep + kTon));  // whole tons are loaded
+    CHECK((keep > kTon && keep < 15 * kTon));
+    CHECK(left(0, &keep) == 0);  // nobody lives there: all of it
+    CHECK(keep == 0);
+}
+
 TEST_CASE("ai: a city out of tools gets a small run from donors just over their reserve") {
     using namespace sim::ai;
     // Both donors hold `stock` of `ware` against a 20 t floor; the home city has none. Returns the

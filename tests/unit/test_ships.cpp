@@ -582,11 +582,6 @@ TEST_CASE("ships: a trade route leaves the stock its owner set, loading by hand 
     // By hand all of it.
     CHECK(fleet.transfer(sim::CargoTransfer{0, id, kWood, true, 5 * kTon}) == 5 * kTon);
     CHECK(sea.world.city(0, 0)->goods[kWood] == 45 * kTon + 5);
-    // A computer that plays on for the person does not know the limit.
-    sea.world.player(0)->role = sim::PlayerRole::Computer;
-    REQUIRE(fleet.edit_route(sim::RouteEdit{0, id, Op::Start}));
-    (void)run(fleet, sea.world, 60000);
-    CHECK(sea.world.city(0, 0)->goods[kWood] == 40 * kTon + 5);
 }
 
 TEST_CASE("ships: a route keeps each ware in the holds its entries name, round after round") {

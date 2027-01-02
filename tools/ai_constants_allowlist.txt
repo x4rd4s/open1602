@@ -360,3 +360,5 @@ kStormParty | engine/sim/src/ai/ai_state.hpp | derived from: 21 measured storms:
 8 | engine/sim/src/ai/ai_state.hpp | derived from: the value of kStormParty, measured
 2 | engine/sim/src/ai/ai_ground_war.cpp | derived from: the two half tiles of a tile, from a castle's exit cell to its tile
 kLoad | engine/sim/src/ai/ai_logistics.cpp | derived from: measured on 52 team games: with 4 t of each lacking material at the store repairs run again, and the ships spend 26 % less time damaged
+kSpareFloor | engine/sim/src/ai/ai_engine.hpp | derived from: the 20 t own_spare already left, now named; limit_loads shares it
+20 | engine/sim/src/ai/ai_engine.hpp | derived from: the value of kSpareFloor, moved from own_spare

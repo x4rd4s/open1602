@@ -769,8 +769,9 @@ TEST_CASE("ai arena: an hour of two computers develops the same on every platfor
             // The Industrialist branch's changes to all improved computers (carts, roads to mines, towers against
             // raiders, supply, homes) on top of upstream's convoys, alliances and crops of the building table.
             // A need that stays open is booked once: only the goods statistics differ, not the game.
+            // Improved computers keep a minimum stock for their runs in the cities where people live.
             test::check_golden(aggressors ? "arena after an hour" : "arena after an hour, three characters",
-                               s.state_hash(), aggressors ? 0x24421c60b981df4aULL : 0xfae902cd2390026cULL);
+                               s.state_hash(), aggressors ? 0xf3520f7604ad228fULL : 0x1bee0971e9581b86ULL);
         }
     }
 }

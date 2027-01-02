@@ -364,6 +364,9 @@ void Engine::logistics(AiPlayer& p) {
         give_up(p);
         return;
     }
+    for (const City* c : view(p).own_cities()) {
+        limit_loads(p, *city(c->island, c->index));
+    }
     continue_colony_load(p);
     colony_load_timeout(p);
     // Patrol stops passed since the last look.
@@ -1851,7 +1854,7 @@ std::uint32_t Engine::own_spare(const City& c, std::uint8_t w, std::uint32_t res
     // 18 t ran out of it within the hour. A colony does not: kept back there, the cloth and alcohol
     // it made for the home city lay in its Kontor while the home city went without. A city where
     // nobody lives gives all beyond the reserve.
-    const std::uint32_t floor = 20 * kTon;
+    const std::uint32_t floor = kSpareFloor;
     std::uint32_t keep = reserve;
     if (population(c) != 0 && demand(c, w) != 0) {
         if (supply(c, w) <= demand(c, w)) {
@@ -1882,6 +1885,22 @@ std::uint32_t Engine::own_spare(const City& c, std::uint8_t w, std::uint32_t res
         return 0;
     }
     return c.available(w) >= floor + min_run ? c.available(w) - floor : 0;
+}
+
+void Engine::limit_loads(const AiPlayer& p, City& c) const {
+    // Open1602: own_spare and relief_spare judge the stock when a run is planned. Until the ship or cart
+    // is there the people eat on, and a full load emptied the store they live on. The minimum stock of a
+    // person's window (City::route_keep) holds at the loading: what the people use in kSpareKeepMinutes,
+    // never more than any of the two leaves. A person's own limits in a seat the computer took over go.
+    c.route_keep.clear();
+    if (!rivals() || population(c) == 0) {
+        return;
+    }
+    for (const std::uint8_t w : consumer_goods(m_buildings)) {
+        const std::uint32_t use = demand(c, w);
+        const std::uint32_t keep = kSpareKeepMinutes * use;
+        c.set_route_keep(w, is_home(p, c) || supply(c, w) <= use ? keep : std::min(keep, kSpareFloor));
+    }
 }
 
 std::uint32_t Engine::relief_spare(const City& c, std::uint8_t w, bool home, std::uint32_t added) const {
