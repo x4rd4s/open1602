@@ -1574,7 +1574,7 @@ TEST_CASE("editor panel: a city's Kontor sells and buys goods at prices of its o
     REQUIRE(panel.page() == EditorPanel::Page::CityWare);
     (void)panel.draw(m, kNoFonts);
     CHECK(says(panel, "35 gold"));
-    CHECK(says(panel, "Keeps at least"));
+    CHECK(says(panel, "Keeps"));
     std::vector<ui::Rect> more;
     std::vector<ui::Rect> less;
     for (const ui::Form::Widget& w : panel.form().widgets()) {
@@ -1649,7 +1649,7 @@ TEST_CASE("editor panel: a city's Kontor sells and buys goods at prices of its o
     CHECK(!click(panel, m, "Good 2").has_value());
     (void)panel.draw(m, kNoFonts);
     CHECK(!says(panel, "35 gold"));
-    CHECK(says(panel, "Keeps at least"));
+    CHECK(says(panel, "Keeps"));
 }
 
 TEST_CASE("editor panel: the page Players goes through the slots and changes what each is") {

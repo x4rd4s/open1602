@@ -377,8 +377,10 @@ std::optional<std::pair<std::int32_t, std::int32_t>> pad_navigate(std::int32_t x
         }
         const Span beside = across(from);
         const Span side = across(r);
-        std::int64_t aside = std::max<std::int64_t>({0, side.from - beside.to, beside.from - side.to});
-        if (vertical && aside > 0) {
+        const std::int64_t apart = std::max(side.from - beside.to, beside.from - side.to);
+        std::int64_t aside = std::max<std::int64_t>(0, apart);
+        // Beside it also with edges that overlap a little, as a route's arrow and its good's icon.
+        if (vertical && (apart > 0 || -4 * apart < std::min(side.to - side.from, beside.to - beside.from))) {
             if (sideways && beside_the_menu(r)) {
                 continue;
             }

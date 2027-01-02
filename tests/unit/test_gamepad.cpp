@@ -189,6 +189,16 @@ TEST_CASE("gamepad: the D-pad takes the pointer to the nearest button that way")
     CHECK(!app::pad_navigate(0, 0, PadDirection::Down, {}));
 }
 
+TEST_CASE("gamepad: up a stop's goods goes to the good above, not to the arrow whose edge overlaps it") {
+    // Two rows of a stop's page: arrow, icon with its amount, slider.
+    std::vector<ui::Rect> rows;
+    for (const std::int32_t y : {0, 76}) {
+        rows.insert(rows.end(), {{7, 13 + y, 40, 50}, {45, 11 + y, 48, 48}, {47, 44 + y, 24, 13}, {99, y, 30, 66}});
+    }
+    CHECK((app::pad_navigate(69, 111, PadDirection::Up, rows) == std::pair{69, 35}));
+    CHECK((app::pad_navigate(27, 114, PadDirection::Up, rows) == std::pair{27, 38}));  // arrow to arrow
+}
+
 TEST_CASE("pointer targets: the text field typed in tells the system's input method its place") {
     ui::Form form;
     form.set_scale(2.0);

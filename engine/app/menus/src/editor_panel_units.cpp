@@ -414,8 +414,8 @@ void EditorPanel::layout_city_trade(const EditorModel& model) {
         note += " " + ui::tr("editor.trade.slots",
                              {count(city.sells), count(city.max_sells), count(city.buys), count(city.max_buys)});
     }
-    f.paragraph(Rect{m_x, y, m_w, 3 * 20}, note, Tone::Dim, 20);
-    y += 3 * 20 + 4;
+    f.paragraph(Rect{m_x, y, m_w, 4 * 20}, note, Tone::Dim, 20);
+    y += 4 * 20 + 4;
     // As many rows as fit above the buttons below: the pages, the start's trade, and back.
     const std::int32_t bottom = m_top + m_height - 3 * (kButtonH + kGap) - kGap;
     const std::size_t n = city.trade.size();
@@ -478,8 +478,8 @@ void EditorPanel::layout_city_ware(const EditorModel& model) {
     } else {
         note = ui::tr("editor.trade.range", {count(t.min_price), count(t.max_price)});
     }
-    f.paragraph(Rect{m_x, y, m_w, 3 * 20}, note, Tone::Dim, 20);
-    y += 3 * 20 + 4;
+    f.paragraph(Rect{m_x, y, m_w, 4 * 20}, note, Tone::Dim, 20);
+    y += 4 * 20 + 4;
     // Rows with cycle buttons as the stock's: the left button 10, the right one 1.
     constexpr std::int32_t kStep = 28;
     constexpr std::int32_t kH = 26;
