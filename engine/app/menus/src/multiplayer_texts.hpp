@@ -104,6 +104,7 @@ enum class MpText : std::uint16_t {
     StartFailed,
     HostLeftSaved,
     HostLeftName,
+    CloseLobbyAsk,
     HostMoving,
     HostMoved,
     HostMovedYou,

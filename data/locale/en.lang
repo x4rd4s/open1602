@@ -423,6 +423,7 @@ net.host = (host)
 net.chat = Chat
 net.chat_hint = Message to all (Enter sends)
 net.leave = Leave
+net.close_lobby_ask = Close the lobby?\nThe other players have to leave it too.
 net.start = Start game
 net.start_hint = Start once every player is ready.
 net.wait_host_start = The host starts once everyone is ready.

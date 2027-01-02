@@ -318,6 +318,7 @@ their own (`app::GamepadMapper` in `gamepad.hpp`, SDL's side in `gamepad_input.h
 | LB+Start | the controller as a mouse, and back (see below) |
 | Back / LB+Back | pause / the key overview (F1) |
 | Left stick press / right stick press | jump to the last message / centre on the selection |
+| LB+left stick press | the chat of a multiplayer game |
 
 The quick build menu's button (Y by default, wherever the player put `quick_build`) opens it at the
 pointer at once. While it is open the pointer stays and the left stick points at a category (tilted
@@ -405,9 +406,13 @@ missing there keeps its defaults.
 **Keyboard on the screen.** Where the system has none (`SDL_HasScreenKeyboardSupport`, true with
 Steam on the Steam Deck), a name typed right after a controller's button gets Open1602's own
 (`screen_keyboard.hpp`): the menus' buttons, letters of the player's language (`keyboard.row1..4`
-of the catalogue), Shift for one capital, Space, Delete, Enter and Hide. It stands in the half of
-the window away from the pointer, where the field is, and the D-pad moves between its keys as in a
-window. A key of a real keyboard hides it.
+of the catalogue), Shift for one capital, Space, Delete, Enter and Hide; "@#" puts
+the symbols of ASCII in place of the letters, for mail addresses and passwords. It stands in the
+half of the window away from the pointer, where the field is (with a game's chat open: at the top),
+and the D-pad moves between its keys as in a
+window. A key of a real keyboard hides it. The chat of the multiplayer lobbies, which
+otherwise takes whatever is typed, waits for a click while a controller is in hand, so that the
+keyboard does not stand over the lobby.
 
 ## Consequences
 - Input runs through an action → key table (settings file), not through fixed keys in the

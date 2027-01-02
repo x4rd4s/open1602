@@ -396,6 +396,7 @@ net.host = (Gastgeber)
 net.chat = Chat
 net.chat_hint = Nachricht an alle (Eingabe sendet)
 net.leave = Verlassen
+net.close_lobby_ask = Lobby schließen?\nDie anderen Spieler müssen sie dann auch verlassen.
 net.start = Spiel starten
 net.start_hint = Starten, sobald alle Spieler bereit sind.
 net.wait_host_start = Der Gastgeber startet, sobald alle bereit sind.

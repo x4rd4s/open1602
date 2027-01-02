@@ -1321,6 +1321,7 @@ private:
     bool m_show_fertility = false;       ///< fertility view (Ctrl+B): the build tool's or selected farm's crop
     double m_fps = 0.0;                  ///< frames a second, measured for the title
     bool m_quit_pending = false;         ///< "Ende" waits for the answer to its question
+    bool m_leave_pending = false;        ///< the host's "Leave" waits for the answer to its question
     std::unique_ptr<Updater> m_updater;  ///< the menu "Updates"; null in runs without the menu
     /// Which question of the updates waits for its answer.
     enum class UpdateQuestion : std::uint8_t { None, CheckAtStart, Offer };

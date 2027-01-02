@@ -81,6 +81,8 @@ public:
     [[nodiscard]] static std::size_t field_limit(ui::Form::Id id);
     /// The field that keeps the keys after a click elsewhere.
     [[nodiscard]] std::optional<ui::Form::Id> resting_field(const OnlineService::Status& status) const;
+    /// MultiplayerMenu::rest_in_fields().
+    void rest_in_fields(bool on) noexcept { m_rest_in_fields = on; }
 
 private:
     void layout_accounts(const OnlineService::Status& status);
@@ -117,6 +119,7 @@ private:
 
     ui::Form& m_form;
     const ui::Font* m_font = nullptr;
+    bool m_rest_in_fields = true;
     bool m_in_lobby = false;  ///< the lobby was laid out last
     // Signing in and making an account
     std::string m_name;
