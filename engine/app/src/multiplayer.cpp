@@ -719,8 +719,7 @@ void MapViewer::handle_multiplayer(const MultiplayerEvent& e) {
             }
             break;
         case MultiplayerEvent::Kind::Leave:
-            if (const net::HostSession* host = host_session();
-                host != nullptr && !host->started() && host->roster().size() > 1) {
+            if (host != nullptr && !host->started() && host->roster().size() > 1) {
                 m_leave_pending = true;  // the lobby ends for the others too: not by one press of a button
                 m_hud->ask(mp_text(MpText::CloseLobbyAsk));
                 break;
