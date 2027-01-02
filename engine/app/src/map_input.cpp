@@ -137,7 +137,7 @@ ui::MouseButton mouse_button(const SDL_MouseButtonEvent& b) {
     return b.button == SDL_BUTTON_RIGHT ? ui::MouseButton::Right : ui::MouseButton::Left;
 }
 
-/// What a key types, in Windows-1252, for the one key that comes while SDL sends no text; nothing for
+/// What a key types, in Windows-1252, for a key that comes before SDL sends text; nothing for
 /// keys without a character and with Ctrl, Alt or the system's key held.
 std::string typed_by(const SDL_KeyboardEvent& key) {
     if ((key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) != 0) {
@@ -1807,10 +1807,9 @@ void MapInput::dispatch(const SDL_Event& event) {
                 m_pad_used = false;  // a real keyboard's key, not one the controller sent
                 if (m_hud) {
                     m_hud->show_keyboard(false);
-                    const bool typing = m_hud->typing();
-                    m_hud->set_pad_typing(false);
-                    if (!typing && m_hud->typing()) {
-                        // The lobby's chat takes the keys again, from this one on: SDL sends no text for it yet.
+                    m_hud->set_pad_typing(false);  // the lobby's chat takes the keys again, from this one on
+                    if (!m_text_input && m_hud->typing()) {
+                        // SDL sends no text for it: that is turned on once a frame (sync_text_input()).
                         m_hud->type_text(typed_by(event.key));
                     }
                 }
