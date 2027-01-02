@@ -5183,6 +5183,18 @@ TEST_CASE("ai: the Industrialist's plots stay where they are, whatever is built 
     }
 }
 
+TEST_CASE("ai: an improved computer keeps its town style over the hourly new start") {
+    using namespace sim::ai;
+    for (const std::uint8_t character : {character::kIndustrialist, character::kAggressor, character::kSettler}) {
+        PlannedTown t(character);
+        t.p().town_seed = 7;
+        for (int hour = 0; hour < 3; ++hour) {
+            t.engine->init_player(t.p());
+            CHECK(t.p().town_seed == 7);
+        }
+    }
+}
+
 TEST_CASE("ai: the Industrialist's plots outlast the hourly new start of its computer, not the loss of the town") {
     using namespace sim::ai;
     PlannedTown t;

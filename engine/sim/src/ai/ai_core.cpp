@@ -1199,6 +1199,7 @@ void Engine::init_player(AiPlayer& p) {
     std::vector<CityPlan> kept;
     const std::uint8_t max_stage = p.max_stage;
     const std::uint8_t score = p.score;
+    const std::uint32_t town_seed = p.town_seed;
     const std::uint64_t fleet_ms = p.fleet_ms;
     const std::int32_t fleet_target = p.fleet_target;
     std::vector<std::pair<std::uint16_t, std::uint64_t>> left = std::move(p.left_islands);
@@ -1250,6 +1251,7 @@ void Engine::init_player(AiPlayer& p) {
     if (!classic()) {
         p.max_stage = max_stage;
         p.score = score;
+        p.town_seed = town_seed;
         p.fleet_ms = fleet_ms;
         p.fleet_target = fleet_target;
         p.left_islands = std::move(left);
