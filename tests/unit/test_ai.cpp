@@ -16877,6 +16877,53 @@ TEST_CASE("ai settle: only an improved computer's first city is founded with goo
     }
 }
 
+TEST_CASE("ai settle: a colony ship that pirates robbed of its tools goes home instead of trying on") {
+    for (const bool robbed : {false, true}) {
+        Game g;
+        sim::City home;
+        home.owner = kComputer;
+        home.warehouse_x = 2;
+        home.warehouse_y = 2;
+        g.world.add_city(home);
+        g.buildings.by_id(kKontor)->build_cost.tools = 3 * 32;
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.cities = 1;
+        p.home_valid = true;
+        p.settle.active = true;
+        p.settle.crop = 44;
+        p.settle.island = 1;
+        sim::Ship& ship = g.world.ships().front();
+        p.settle.ship = ship.id;
+        p.settle.regions = {{0, 0, 49, 49, 2000}};
+        engine.settle_site_for(p);
+        REQUIRE(p.settle.sailing);
+        // It lies at the site.
+        ship.place(static_cast<std::uint32_t>(30 + p.settle.site_x), static_cast<std::uint32_t>(20 + p.settle.site_y));
+        ship.target = {};
+        ship.motion = {};
+        const auto& m = g.buildings.materials();
+        ship.cargo = {sim::CargoSlot{m.wood, 20 * 32}};
+        if (!robbed) {
+            ship.cargo.push_back(sim::CargoSlot{m.tools, 20 * 32});
+        }
+        const std::size_t cities = g.world.cities().size();
+        p.stack.clear();
+        engine.settle_land_for(p);
+        CHECK(g.world.cities().size() == cities + (robbed ? 0U : 1U));
+        CHECK(!p.settle.active);
+        CHECK(p.settle.ship == 0);
+        if (robbed) {
+            CHECK(p.settle.previous_crop == 0);
+            CHECK(p.stack.empty());
+            CHECK(!ship.target.empty());  // on its way home
+        }
+    }
+}
+
 TEST_CASE("ai settle: a settlement that ends lets its colony plan go") {
     Game g;
     sim::Simulation s(g.world, g.buildings, g.figures);

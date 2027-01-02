@@ -1649,6 +1649,15 @@ Target Engine::water_near(std::uint16_t island, std::int32_t x, std::int32_t y) 
 // ---------------------------------------------------------------------------------------------
 // Task 4: landing and founding
 
+namespace {
+
+// The ship lacks goods for the Kontor; gold comes in with time.
+bool lacks_materials(BuildRefusal r) {
+    return r == BuildRefusal::Tools || r == BuildRefusal::Wood || r == BuildRefusal::Bricks;
+}
+
+}  // namespace
+
 void Engine::task_settle_land(AiPlayer& p) {
     Settlement& s = p.settle;
     Ship* ship = settle_ship(p);
@@ -1725,6 +1734,16 @@ void Engine::task_settle_land(AiPlayer& p) {
             ? "built"
             : (result.build ? refusal_name(result.build->items.front().refusal) : "?"));
     if (!result.build || result.build->placed == 0) {
+        // Open1602: pirates took the load on the way. No other site helps: the ship went from island
+        // to island with what was left for up to 44 minutes. It takes that home, and a new plan follows.
+        if (rivals() && home_city(p) != nullptr && result.build &&
+            lacks_materials(result.build->items.front().refusal)) {
+            log(p, "colony ship %u: lost its founding goods, goes home", ship->id);
+            return_colony_cargo(p);
+            end_settlement(p);
+            s.previous_crop = 0;  // the crop is as good as before
+            return;
+        }
         push(p, kSettleSite, true);
         return;
     }
@@ -1959,10 +1978,10 @@ void Engine::return_colony_cargo(AiPlayer& p) {
     }
     if (ship_at_city(*ship, *home)) {
         unload_at(*home, *ship, false, false);
-        log(p, "no island for a colony: ship %u unloads its founding goods at home", ship->id);
+        log(p, "colony given up: ship %u unloads its founding goods at home", ship->id);
     } else {
         send_to_city(p, *ship, *home);
-        log(p, "no island for a colony: ship %u takes its founding goods home", ship->id);
+        log(p, "colony given up: ship %u takes its founding goods home", ship->id);
     }
 }
 

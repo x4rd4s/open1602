@@ -410,6 +410,7 @@ public:
     /// The lines fleet_defense writes for its threats (counted with and without O1602_AI_LOG); for tests.
     [[nodiscard]] std::uint32_t fleet_lines_for() const { return m_fleet_lines; }
     void settle_site_for(AiPlayer& p) { task_settle_site(p); }
+    void settle_land_for(AiPlayer& p) { task_settle_land(p); }
     void end_settlement_for(AiPlayer& p) { end_settlement(p); }
     void abandon_for(AiPlayer& p) { task_abandon(p); }
     void end_war_for(AiPlayer& p) { end_war(p, "test"); }
