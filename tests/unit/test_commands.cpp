@@ -158,6 +158,14 @@ TEST_CASE("commands: every kind of command goes to bytes and back") {
         CHECK(back->index() == i);
         CHECK(sim::encode_command(*back) == bytes);
     }
+    sim::CityOrder keep;
+    keep.op = sim::CityOrder::Op::RouteKeep;
+    keep.ware = 19;
+    keep.amount = 1600;
+    const auto kept = std::get<sim::CityOrder>(*sim::decode_command(sim::encode_command(keep)));
+    CHECK(kept.op == sim::CityOrder::Op::RouteKeep);
+    CHECK(kept.ware == 19);
+    CHECK(kept.amount == 1600);
     const auto build = std::get<sim::BuildOrder>(*sim::decode_command(sim::encode_command(all[0])));
     CHECK(build.player == 1);
     REQUIRE(build.items.size() == 2);

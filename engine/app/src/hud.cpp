@@ -324,6 +324,7 @@ Hud::Hud(SDL_Renderer* renderer, const assets::GameDirectory& game, const assets
         m_keys = std::make_unique<KeysMenu>(style);
         m_keyboard = std::make_unique<ScreenKeyboard>(style);
         m_question_form.set_style(style);
+        m_number.set_style(style);
         m_chat = std::make_unique<ChatWindow>(style);
         m_blueprint = std::make_unique<BlueprintWindow>(style);
         m_touch_bar = std::make_unique<TouchBar>(style);
@@ -693,6 +694,13 @@ std::optional<std::pair<std::int32_t, std::int32_t>> Hud::pad_turn_group(bool fo
     return to ? side_panel_middle(p->panel(), *to) : std::nullopt;
 }
 
+std::optional<std::pair<std::int32_t, std::int32_t>> Hud::pad_step(bool down) {
+    std::optional<PanelContext> context;
+    SelectionPanel* p = selection_panel(context);
+    const auto to = p != nullptr && m_in_panel ? p->pad_step(down) : std::nullopt;
+    return to ? side_panel_middle(p->panel(), *to) : std::nullopt;
+}
+
 void Hud::give_orders(std::vector<sim::Command> orders) {
     if (m_local != sim::kNoPlayer) {  // a spectator only reads the windows
         std::ranges::move(orders, std::back_inserter(m_commands));
@@ -1028,7 +1036,7 @@ std::optional<Hud::Action> Hud::pick_quick_build() {
 
 std::uint32_t Hud::window_id() const noexcept {
     // From the top down, as mouse() asks them.
-    enum : std::uint32_t { kMap, kKeyboard, kHelp, kEnd, kKeys, kDisplay, kGoods, kRelations, kPopup };
+    enum : std::uint32_t { kMap, kKeyboard, kHelp, kEnd, kKeys, kDisplay, kGoods, kRelations, kPopup, kNumber };
     constexpr std::uint32_t kMultiplayer = 0x100;  // + its screen
     constexpr std::uint32_t kMenu = 0x200;         // + its screen
     constexpr std::uint32_t kPanel = 0x300;        // + the side panel's page
@@ -1041,6 +1049,9 @@ std::uint32_t Hud::window_id() const noexcept {
     }
     if (m_question) {
         return kQuestion + m_question_number;
+    }
+    if (numbering()) {
+        return kNumber;
     }
     if (m_end_active) {
         return kEnd;
@@ -1279,8 +1290,9 @@ bool Hud::covers(std::int32_t x, std::int32_t y) const noexcept {
     if (m_quick.is_open() || (!m_editing && m_mode == kModeBuild && m_build && m_build->popup_floating())) {
         return true;
     }
-    return m_menu_active || m_question.has_value() || m_display_open || m_goods_open || m_relations_open ||
-           (chat_open() && chat_rect().contains(x, y)) || (m_blueprint_at && blueprint_rect().contains(x, y)) ||
+    return m_menu_active || m_question.has_value() || numbering() || m_display_open || m_goods_open ||
+           m_relations_open || (chat_open() && chat_rect().contains(x, y)) ||
+           (m_blueprint_at && blueprint_rect().contains(x, y)) ||
            (templates_open() && templates_rect().contains(x, y)) ||
            (m_touch_bar && m_touch_bar->covers(x - touch_bar_area().x, y - touch_bar_area().y)) ||
            (!m_editing && x >= m_regions.side_panel.x) ||  // with the strip beside a cutout
@@ -1461,6 +1473,27 @@ void Hud::draw_question() {
     const ui::Rect r = layout_question();
     m_renderer->draw(m_question_form.draw(m_renderer->fonts(m_question_form.scale())), r.x, r.y,
                      m_question_form.scale());
+}
+
+ui::Rect Hud::number_rect() {
+    const double s = m_regions.scale;
+    m_number.set_scale(s);
+    const auto w = static_cast<std::int32_t>(NumberWindow::kWidth * s);
+    const auto h = static_cast<std::int32_t>(NumberWindow::kHeight * s);
+    ui::Rect v = m_regions.game_view;
+    if (keyboard_shown()) {  // in what the keyboard on the screen leaves free
+        const ui::Rect k = keyboard_rect();
+        const std::int32_t bottom = v.y + v.h;
+        v.y = m_keyboard_top ? k.y + k.h : v.y;
+        v.h = (m_keyboard_top ? bottom : k.y) - v.y;
+    }
+    return {v.x + std::max(0, (v.w - w) / 2), v.y + std::max(0, (v.h - h) / 2), w, h};
+}
+
+void Hud::order_number(std::optional<sim::Command> order) {
+    if (order) {
+        give_orders({std::move(*order)});
+    }
 }
 
 namespace {
@@ -1940,6 +1973,7 @@ void Hud::reset_game() {
     m_modal_press = ModalPress::None;
     m_commands.clear();
     m_names.cancel();
+    m_number.close();
     m_minimap_rebuild = true;
     m_tutor_line = 0;
     m_layout_changed = m_layout_changed || m_tutorial.has_value();
@@ -2245,6 +2279,13 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
             return std::nullopt;
         }
         ui::cover_pointer_targets(r);
+    }
+    if (numbering()) {
+        if (button == ui::MouseButton::Left) {
+            const ui::Rect r = number_rect();
+            order_number(m_number.mouse(x - r.x, y - r.y, down));
+        }
+        return std::nullopt;
     }
     if (m_display_open && !m_end_active && !multiplayer_open() && !m_question && !m_help && keys_open()) {
         const ui::Rect r = keys_rect();
@@ -2592,6 +2633,11 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
                         break;
                     case SelectionPanel::Request::Kind::Relations:
                         toggle_relations();
+                        break;
+                    case SelectionPanel::Request::Kind::Number:
+                        if (r->number) {
+                            m_number.open(*r->number);
+                        }
                         break;
                 }
             }
@@ -3277,6 +3323,10 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
         const ui::Rect r = relations_rect();  // as high as just laid out
         draw_parchment(4, r, m_relations->height());
         m_renderer->draw(items, r.x, r.y, m_relations->scale());
+    }
+    if (numbering()) {
+        const ui::Rect r = number_rect();
+        m_renderer->draw(m_number.draw(m_renderer->fonts(m_number.scale())), r.x, r.y, m_number.scale());
     }
     draw_question();
     draw_help();

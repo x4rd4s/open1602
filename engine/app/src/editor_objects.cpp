@@ -629,6 +629,7 @@ void MapViewer::editor_city_model(EditorModel& m) const {
             t.ware = ware;
             t.name = g.name;
             t.stock = g.amount;
+            t.route_keep = c->route_keep_of(ware);
             if (const sim::City::Trade* trade = c->trade_of(ware)) {
                 t.mode = trade->sell  ? EditorTradeMode::Sell
                          : trade->buy ? EditorTradeMode::Buy
@@ -1015,6 +1016,13 @@ void MapViewer::editor_city_request(const EditorRequest& request) {
         } else if (op.error().code == annokit::core::ErrorCode::Unsupported &&
                    setting.mode != sim::TradeSetting::Mode::None && !setting.price && !setting.amount) {
             editor_notice(ui::tr("editor.trade.no_slot"), true, op.error().message);
+        }
+    } else if (request.kind == Kind::CityRouteKeep) {
+        auto op = editor::set_route_keep(world, m_buildings, island, index, static_cast<std::uint8_t>(request.index),
+                                         request.amount);
+        if (op) {
+            m_editor->document.perform(std::move(op).value());
+            m_editor->notice.clear();
         }
     } else if (request.kind == Kind::CityTradeReset) {
         auto op = editor::reset_city_trade(world, island, index);

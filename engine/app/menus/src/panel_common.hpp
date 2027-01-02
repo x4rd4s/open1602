@@ -192,36 +192,51 @@ public:
 
     explicit StockList(assets::GadgetLayout layout);
     [[nodiscard]] ui::Panel& panel() noexcept { return m_panel; }
-    /// As a picker, the 24th place shows the empty frame that chooses no ware. With `trend`, under
-    /// each good what came in more than went out per minute over the last kTrendMinutes (green), or
-    /// the other way round (red); nothing while it is less than 0.05 t (DisplaySettings::goods_trend).
-    /// The original's 23 goods fill the first page; the goods of packages follow on further pages
-    /// (Open1602, docs/modding/goods.md), which a button at the title turns.
-    void refresh(const sim::City& city, const assets::Goods& goods, bool picker, bool trend = false);
+    /// Places of the grid (gadget Ids of LAGER.GAD + place): one per good of the original and one more.
+    static constexpr std::int32_t kFirstPlace = kFirstTradeWare;
+    static constexpr std::int32_t kLastPlace = kLastTradeWare + 1;
+
+    enum class Mode : std::uint8_t {
+        Stock,
+        /// Under each good what came in more than went out per minute over the last kTrendMinutes
+        /// (green), or the other way round (red); nothing while it is less than 0.05 t
+        /// (DisplaySettings::goods_trend).
+        Trend,
+        Picker,     ///< after the goods the empty frame that chooses no ware
+        RouteKeep,  ///< the minimum stocks for trade routes instead of what the Kontor buys and sells
+    };
+    /// Shows the goods from the row scrolled to, the packages' after the original's; the frame of
+    /// `chosen` is marked.
+    void refresh(const sim::City& city, const assets::Goods& goods, Mode mode, std::uint8_t chosen = 0);
     /// The trend of a good as shown: "+1.4", "-0.3"; empty if it is not shown.
     [[nodiscard]] static std::string trend_text(const sim::City& city, std::uint8_t ware);
-    /// The ware of a frame as last refreshed, 0 for the empty frame, nothing for other gadgets.
+    /// The ware of a frame, 0 for the empty frame, nothing for places without one and other gadgets.
     [[nodiscard]] std::optional<std::uint8_t> ware_of(std::int32_t id) const;
-    /// A click on the page button turns to the next page (and from the last to the first).
-    bool turn_page(std::int32_t id);
-    /// The next or previous page, round at the ends.
-    void step_page(bool forward) noexcept { m_page = (m_page + (forward ? 1 : m_pages - 1)) % m_pages; }
-    /// Whether the controller stops at a gadget: the goods, the page button and a picker's empty frame.
-    [[nodiscard]] bool pad_target(std::int32_t id, bool picker) const;
-    /// The frame of the first good, where the controller starts.
+    /// Scrolls by rows, down positive; false if the list ends there.
+    bool scroll(std::int32_t rows) noexcept;
+    void scroll_to_top() noexcept { m_row = 0; }
+    /// Takes an event of the scroll bar; false for any other.
+    bool slid(const ui::PanelEvent& e);
+    /// The controller's D-pad up or down at the grid's edge: a row further. Returns the frame the
+    /// pointer goes to, nothing if it is not at the edge or the list ends there.
+    std::optional<std::int32_t> pad_step(bool down);
+    /// Its shoulder buttons: a screen of goods further, the frame as pad_step().
+    std::optional<std::int32_t> pad_page(bool forward) { return pad_scroll(forward ? kRows : -kRows); }
+    /// The frame of the first good shown, where the controller starts.
     [[nodiscard]] static std::int32_t first_frame() noexcept;
-    /// The page shown, from 0.
-    [[nodiscard]] std::size_t page() const noexcept { return m_page; }
 
 private:
-    /// Places of a page: one per good of the original, 2 to 24 in LAGER.GAD.
-    static constexpr std::size_t kPlaces = kLastTradeWare - kFirstTradeWare + 1;
+    static constexpr std::int32_t kColumns = 4;
+    static constexpr std::int32_t kRows = (kLastPlace - kFirstPlace + 1) / kColumns;
+
+    /// The row at the top when scrolled to the end.
+    [[nodiscard]] std::int32_t last_row() const noexcept;
+    void show_scroll_bar();
+    std::optional<std::int32_t> pad_scroll(std::int32_t rows);
 
     ui::Panel m_panel;
-    std::size_t m_page = 0;
-    std::size_t m_pages = 1;
-    /// The good of each place (by gadget offset 0..kLastTradeWare), 0 for none.
-    std::array<std::uint8_t, kLastTradeWare + 1> m_place_ware{};
+    std::vector<std::uint8_t> m_wares;  ///< the goods listed, 0 for the empty frame
+    std::int32_t m_row = 0;             ///< the first row shown
     std::int32_t m_gfx_ware = 192;
     std::int32_t m_gfx_empty = 189;
     std::int32_t m_corner = 634;

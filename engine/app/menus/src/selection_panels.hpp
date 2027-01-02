@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "name_edit.hpp"
+#include "number_window.hpp"
 #include "selection.hpp"
 #include "tutorial.hpp"
 
@@ -165,6 +166,9 @@ public:
                                                        std::vector<sim::Command>& /*out*/) {
         return std::nullopt;
     }
+    /// There: the D-pad up or down where a list goes on beyond its edge: scrolls it. Returns the gadget
+    /// the pointer goes to, nothing if there is no more to scroll to.
+    virtual std::optional<std::int32_t> pad_step(bool /*down*/) { return std::nullopt; }
     /// Whether the window shows a city's stock, whose goods open their page in the window "Warenbilanz".
     [[nodiscard]] virtual bool shows_stock() const { return false; }
     /// The window was opened anew (lists start at their first page).
@@ -175,14 +179,16 @@ public:
     struct Request {
         /// FoundKontor: the building tool places a Kontor; SelectShip: select `ship` and look at it;
         /// Centre: look at world tile (x, y); Goods: the page of `ware` in the window "Warenbilanz",
-        /// for the cities on `island`; Relations: the window "Diplomatie: alle Spieler".
-        enum class Kind : std::uint8_t { FoundKontor, SelectShip, Centre, Goods, Relations };
+        /// for the cities on `island`; Relations: the window "Diplomatie: alle Spieler"; Number: the
+        /// window that asks for `number`.
+        enum class Kind : std::uint8_t { FoundKontor, SelectShip, Centre, Goods, Relations, Number };
         Kind kind = Kind::FoundKontor;
         std::uint32_t ship = 0;  ///< FoundKontor: the ship whose cargo pays
         std::uint8_t ware = 0;
         std::uint16_t island = 0;
         double x = 0.0;
         double y = 0.0;
+        std::optional<NumberPrompt> number{};
     };
     [[nodiscard]] virtual std::optional<Request> take_request() { return std::nullopt; }
     /// What the tutorial reads of the window (the ship window's page and the ware it shows).

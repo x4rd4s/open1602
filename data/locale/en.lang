@@ -649,6 +649,22 @@ ship.cannons_unmount = {1} (Shift+click: all that fit into the hold)
 # The castle's send-out arrow ({1}: its help line from the game's texts)
 # The city window's trade cart button while another cart is allowed ({1}: its help line from the game's texts)
 city.cart_more = {1} (Shift+click: another trade cart)
+city.route_keep.title = Minimum stock for routes
+city.route_keep.help = Minimum stock that automatic trade routes leave here
+city.route_keep.none = no limit
+city.route_keep.limit = {1}: minimum stock for routes {2}
+city.route_keep.less = {1}: minimum stock 1 t less
+city.route_keep.more = {1}: minimum stock 1 t more
+city.route_keep.remove = {1}: remove the minimum stock
+city.route_keep.ask = {1}: minimum stock for routes
+city.sell_to = {1}: sell down to
+city.buy_to = {1}: buy up to
+city.sell_to_tons = Sell to {1}
+city.buy_to_tons = Buy to {1}
+number.ok = OK
+number.cancel = Cancel
+number.range = 0 to {1} t
+number.help = Type the number of tons
 # The status line over a trade cart on the map
 unit.trade_cart = Trade cart
 # {1}: how many are selected (the heading of a group of land units or ships)
@@ -721,6 +737,7 @@ route.current_stop = {1} (the ship sails here now)
 route.stop_wares = Show all {1} wares of this stop
 route.show_stop = Show stop {1}
 route.back = To the route
+route.amount = {1}: amount at this stop
 route.back_to_ship = Back to the ship, where the route is started (also right click)
 route.no_hold = No hold free on this ship: the ware stays in the route for larger ships
 
@@ -2008,6 +2025,7 @@ editor.trade.price = Price
 editor.trade.gold = {1} gold
 editor.trade.keep = Keeps at least
 editor.trade.limit = Buys up to
+editor.trade.route_keep = Routes leave
 editor.trade.back = Back to the goods
 editor.trade.no_slot = The Kontor trades in no further good.
 editor.trade.reset = The trade of the city is set back.

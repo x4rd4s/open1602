@@ -624,6 +624,22 @@ ship.cannons_unmount = {1} (Umschalt+Klick: so viele, wie in den Laderaum passen
 # The castle's send-out arrow ({1}: its help line from the game's texts)
 # The city window's trade cart button while another cart is allowed ({1}: its help line from the game's texts)
 city.cart_more = {1} (Umschalt+Klick: ein weiterer fahrender Händler)
+city.route_keep.title = Mindestbestand für Routen
+city.route_keep.help = Mindestbestand, den automatische Handelsrouten hier lassen
+city.route_keep.none = kein Limit
+city.route_keep.limit = {1}: Mindestbestand für Routen {2}
+city.route_keep.less = {1}: Mindestbestand um 1 t senken
+city.route_keep.more = {1}: Mindestbestand um 1 t erhöhen
+city.route_keep.remove = {1}: Mindestbestand entfernen
+city.route_keep.ask = {1}: Mindestbestand für Routen
+city.sell_to = {1}: verkaufen bis
+city.buy_to = {1}: einkaufen bis
+city.sell_to_tons = Verkauf bis {1}
+city.buy_to_tons = Kauf bis {1}
+number.ok = OK
+number.cancel = Abbrechen
+number.range = 0 bis {1} t
+number.help = Anzahl der Tonnen eingeben
 # The status line over a trade cart on the map
 unit.trade_cart = Fahrender Händler
 # {1}: how many are selected (the heading of a group of land units or ships)
@@ -695,6 +711,7 @@ route.current_stop = {1} (wird gerade angefahren)
 route.stop_wares = Alle {1} Waren dieses Zielpunkts zeigen
 route.show_stop = Zielpunkt {1} zeigen
 route.back = Zur Route
+route.amount = {1}: Menge an diesem Halt
 route.back_to_ship = Zurück zum Schiff, wo die Route gestartet wird (auch Rechtsklick)
 route.no_hold = Kein Laderaum frei: die Ware bleibt für größere Schiffe in der Route
 
@@ -1933,6 +1950,7 @@ editor.trade.price = Preis
 editor.trade.gold = {1} Gold
 editor.trade.keep = Behält mindestens
 editor.trade.limit = Kauft bis
+editor.trade.route_keep = Routen lassen
 editor.trade.back = Zurück zu den Waren
 editor.trade.no_slot = Das Kontor handelt mit keiner weiteren Ware.
 editor.trade.reset = Der Handel der Stadt ist zurückgesetzt.

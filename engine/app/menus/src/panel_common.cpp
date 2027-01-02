@@ -27,13 +27,18 @@ constexpr std::int32_t kLDeadSlider = 44171;
 constexpr std::int32_t kLTrendUp = 44301;
 constexpr std::int32_t kLTrendDown = 44331;
 constexpr std::int32_t kLTrendGround = 44361;
-/// Open1602's own: the button that turns to the next page of goods, at the title's right end.
-constexpr std::int32_t kLPage = 44391;
+// Open1602's own: the scroll bar right of the goods, its ground and its thumb.
+constexpr std::int32_t kLScroll = 44391;
+constexpr std::int32_t kLTrack = 44392;
+constexpr std::int32_t kLThumb = 44393;
+constexpr std::int32_t kScrollWidth = 6;
+constexpr std::int32_t kThumbColour = 215;  // the gold of the original's arrows
+constexpr std::int32_t kWhite = 0;          // text colour
 
 /// LAGER.GAD with small text at the foot of every good's icon, left of its bar, in green or in
-/// red, on a half dark ground so that it reads over the picture.
+/// red, on a half dark ground so that it reads over the picture, and with a scroll bar.
 assets::GadgetLayout with_trend(assets::GadgetLayout layout) {
-    for (std::uint8_t w = kFirstTradeWare; w <= kLastTradeWare; ++w) {
+    for (std::int32_t w = StockList::kFirstPlace; w <= StockList::kLastPlace; ++w) {
         const assets::Gadget* found = layout.find(kLIcon + w);
         if (found == nullptr) {
             continue;
@@ -62,14 +67,29 @@ assets::GadgetLayout with_trend(assets::GadgetLayout layout) {
         g.colour = {ui::kTextBrightRed, ui::kTextBrightRed};
         layout.gadgets.push_back(g);
     }
-    if (const assets::Gadget* title = layout.find(kLTitle)) {
-        assets::Gadget page = *title;
-        page.id = kLPage;
-        page.kind = assets::GadgetKind::TextRight;
-        page.no_select = false;
-        page.menu = true;
-        page.offset = {static_cast<std::int16_t>(title->size[0] - 4), title->offset[1]};
-        layout.gadgets.push_back(page);
+    const assets::Gadget* first = layout.find(kLIcon + StockList::kFirstPlace);
+    const assets::Gadget* last = layout.find(kLIcon + StockList::kLastPlace);
+    if (first != nullptr && last != nullptr) {
+        assets::Gadget track;
+        track.id = kLTrack;
+        track.kind = assets::GadgetKind::Fill;
+        track.no_select = true;
+        track.half = true;
+        track.pos = {last->pos[0] + last->size[0] + 6, first->pos[1]};
+        track.size = {kScrollWidth, last->pos[1] + last->size[1] - first->pos[1]};
+        assets::Gadget thumb = track;
+        thumb.id = kLThumb;
+        thumb.half = false;
+        // Wider than it looks, to be hit with the mouse or a finger.
+        assets::Gadget area;
+        area.id = kLScroll;
+        area.kind = assets::GadgetKind::Area;
+        area.slider = true;
+        area.slider_y = true;
+        area.pos = {track.pos[0] - 2, track.pos[1]};
+        area.size = {kScrollWidth + 6, track.size[1]};
+        area.slider_size = {0, static_cast<std::int16_t>(track.size[1])};
+        layout.gadgets.insert(layout.gadgets.end(), {track, thumb, area});
     }
     return layout;
 }
@@ -83,9 +103,6 @@ StockList::StockList(assets::GadgetLayout layout) : m_panel(with_trend(std::move
         m_corner = g->gfx;
     }
     m_panel.set_visible(kLDeadSlider, false);
-    m_panel.set_visible(kLPage, false);
-    m_panel.set_visible(kLMarker + kLastTradeWare + 1, false);  // marker and corner of the 24th place:
-    m_panel.set_visible(kLCorner + kLastTradeWare + 1, false);  // never shown
 }
 
 std::string StockList::trend_text(const sim::City& city, std::uint8_t ware) {
@@ -94,45 +111,31 @@ std::string StockList::trend_text(const sim::City& city, std::uint8_t ware) {
     return text == "0" || text == "-" ? std::string() : text;
 }
 
-void StockList::refresh(const sim::City& city, const assets::Goods& goods, bool picker, bool trend) {
+void StockList::refresh(const sim::City& city, const assets::Goods& goods, Mode mode, std::uint8_t chosen) {
     m_panel.set_text(kLTitle, city_name(city));
-    // The original's goods on the first page, the packages' in the original's order of places after.
-    const std::vector<std::uint8_t>& all = goods.trade_wares();
-    const std::size_t own = all.size() > kPlaces ? all.size() - kPlaces : 0;
-    m_pages = 1 + (own + kPlaces - 1) / kPlaces;
-    m_page = std::min(m_page, m_pages - 1);
-    m_place_ware.fill(0);
-    for (std::size_t k = 0; k < kPlaces; ++k) {
-        const std::size_t i = m_page == 0 ? k : kPlaces + (m_page - 1) * kPlaces + k;
-        m_place_ware[kFirstTradeWare + k] = i < all.size() ? all[i] : std::uint8_t{0};
+    m_wares = goods.trade_wares();
+    if (mode == Mode::Picker) {
+        m_wares.push_back(0);  // the empty frame that closes the picker
     }
-    m_panel.set_visible(kLPage, m_pages > 1);
-    if (m_pages > 1) {
-        m_panel.set_text(kLPage, std::to_string(m_page + 1) + "/" + std::to_string(m_pages) + " >");
-    }
+    scroll(0);  // the list may have become shorter
     const auto cap = static_cast<std::int32_t>(std::max<std::uint32_t>(city.capacity, 1));
-    for (std::uint8_t place = kFirstTradeWare; place <= kLastTradeWare; ++place) {
-        const std::uint8_t w = m_place_ware[place];
-        const std::string rate = w != 0 && trend && !picker ? trend_text(city, w) : std::string();
-        const bool up = !rate.empty() && rate.front() == '+';
-        m_panel.set_visible(kLTrendGround + place, !rate.empty());
-        m_panel.set_visible(kLTrendUp + place, up);
-        m_panel.set_visible(kLTrendDown + place, !rate.empty() && !up);
-        m_panel.set_text(up ? kLTrendUp + place : kLTrendDown + place, rate);
-        // A free place (on a later page) shows the empty slot (water), without a frame or a bar.
-        m_panel.set_visible(kLIcon + place, true);
-        for (const std::int32_t id : {kLFrame, kLBar}) {
-            m_panel.set_visible(id + place, w != 0);
-        }
+    for (std::int32_t place = kFirstPlace; place <= kLastPlace; ++place) {
+        const std::optional<std::uint8_t> good = ware_of(kLFrame + place);
+        const std::uint8_t w = good.value_or(0);
+        m_panel.set_visible(kLIcon + place, good.has_value());
+        m_panel.set_visible(kLFrame + place, good.has_value());
+        m_panel.set_selected(kLFrame + place, w != 0 && w == chosen);
+        m_panel.set_visible(kLBar + place, w != 0);
+        std::string note;  // at the icon's foot
+        bool up = true;
+        const sim::City::Trade* t = nullptr;
         if (w == 0) {
             m_panel.set_graphic(kLIcon + place, m_gfx_empty, 0);
-            m_panel.set_visible(kLMarker + place, false);
-            m_panel.set_visible(kLCorner + place, false);
-            continue;
+        } else {
+            m_panel.set_graphic(kLIcon + place, ui::ware_sprite(m_gfx_ware, goods, w), 0);
+            m_panel.set_slider(kLBar + place, 1, static_cast<std::int32_t>(city.stock(w)), cap);
+            t = mode == Mode::RouteKeep ? nullptr : city.trade_of(w);
         }
-        const sim::City::Trade* t = city.trade_of(w);
-        m_panel.set_graphic(kLIcon + place, ui::ware_sprite(m_gfx_ware, goods, w), 0);
-        m_panel.set_slider(kLBar + place, 1, static_cast<std::int32_t>(city.stock(w)), cap);
         const bool buy = t != nullptr && t->buy;
         const bool sell = t != nullptr && t->sell;
         m_panel.set_visible(kLMarker + place, buy || sell);
@@ -146,47 +149,88 @@ void StockList::refresh(const sim::City& city, const assets::Goods& goods, bool 
             const std::int32_t level = std::clamp(((price - min) * 5 - 1) / std::max(1, base - min), 0, 4);
             m_panel.set_graphic(kLCorner + place, m_corner + (buy ? 0 : 5) + level, 0);
         }
+        if (w != 0 && mode == Mode::Trend) {
+            note = trend_text(city, w);
+            up = note.starts_with('+');
+        } else if (const std::uint32_t keep = city.route_keep_of(w); mode == Mode::RouteKeep && keep != 0) {
+            note = std::to_string(keep / sim::kStockUnitsPerTon);
+            m_panel.set_visible(kLMarker + place, true);
+            m_panel.set_slider(kLMarker + place, 1, static_cast<std::int32_t>(keep), cap);
+        }
+        m_panel.set_visible(kLTrendGround + place, !note.empty());
+        m_panel.set_visible(kLTrendUp + place, !note.empty() && up);
+        m_panel.set_visible(kLTrendDown + place, !note.empty() && !up);
+        m_panel.set_colour(kLTrendUp + place, mode == Mode::RouteKeep ? std::optional(kWhite) : std::nullopt);
+        m_panel.set_text(up ? kLTrendUp + place : kLTrendDown + place, note);
     }
-    // The 24th place: the empty frame that closes the picker.
-    const std::int32_t last = kLastTradeWare + 1;
-    m_panel.set_visible(kLIcon + last, picker);
-    m_panel.set_visible(kLFrame + last, picker);
-    // It holds no good: no stock bar, no trade marks (they showed as a red stroke in the empty place).
-    for (const std::int32_t id : {kLBar, kLMarker, kLCorner}) {
-        m_panel.set_visible(id + last, false);
+    show_scroll_bar();
+}
+
+std::int32_t StockList::last_row() const noexcept {
+    return std::max(0, (static_cast<std::int32_t>(m_wares.size()) + kColumns - 1) / kColumns - kRows);
+}
+
+void StockList::show_scroll_bar() {
+    const bool scrolls = last_row() > 0;
+    for (const std::int32_t id : {kLScroll, kLTrack, kLThumb}) {
+        m_panel.set_visible(id, scrolls);
     }
-    if (picker) {
-        m_panel.set_graphic(kLIcon + last, m_gfx_empty, 0);
+    const assets::Gadget* track = m_panel.layout().find(kLTrack);
+    if (!scrolls || track == nullptr) {
+        return;
     }
+    const std::int32_t height = track->size[1];
+    const std::int32_t thumb = height * kRows / (kRows + last_row());
+    m_panel.set_position(kLThumb, track->pos[0], track->pos[1] + (height - thumb) * m_row / last_row());
+    m_panel.set_size(kLThumb, track->size[0], thumb);
+    m_panel.set_colour(kLThumb, kThumbColour);
+}
+
+bool StockList::scroll(std::int32_t rows) noexcept {
+    const std::int32_t before = m_row;
+    m_row = std::clamp(m_row + rows, 0, last_row());
+    return m_row != before;
+}
+
+bool StockList::slid(const ui::PanelEvent& e) {
+    if (e.id != kLScroll) {
+        return false;
+    }
+    if (e.kind == ui::PanelEvent::Kind::Slid) {
+        m_row = last_row() - m_panel.slider(kLScroll, 1, last_row());
+    }
+    return true;
 }
 
 std::optional<std::uint8_t> StockList::ware_of(std::int32_t id) const {
     const std::int32_t place = id - kLFrame;
-    if (place >= kFirstTradeWare && place <= kLastTradeWare) {
-        const std::uint8_t w = m_place_ware[static_cast<std::size_t>(place)];
-        return w != 0 ? std::optional(w) : std::nullopt;
+    if (place < kFirstPlace || place > kLastPlace) {
+        return std::nullopt;
     }
-    if (place == kLastTradeWare + 1) {
-        return std::uint8_t{0};
-    }
-    return std::nullopt;
+    const auto i = static_cast<std::size_t>(m_row * kColumns + place - kFirstPlace);
+    return i < m_wares.size() ? std::optional(m_wares[i]) : std::nullopt;
 }
 
-bool StockList::turn_page(std::int32_t id) {
-    if (id != kLPage || m_pages <= 1) {
-        return false;
+std::optional<std::int32_t> StockList::pad_scroll(std::int32_t rows) {
+    if (!scroll(rows)) {
+        return std::nullopt;
     }
-    step_page(true);
-    return true;
+    // On at the same place, or on the last good where the list ends before it.
+    std::int32_t id = std::clamp(m_panel.hovered().value_or(0), first_frame(), kLFrame + kLastPlace);
+    while (id > first_frame() && !ware_of(id)) {
+        --id;
+    }
+    return id;
 }
 
-bool StockList::pad_target(std::int32_t id, bool picker) const {
-    const auto ware = ware_of(id);
-    return ware ? *ware != 0 || picker : id == kLPage && m_pages > 1;
+std::optional<std::int32_t> StockList::pad_step(bool down) {
+    const std::int32_t place = m_panel.hovered().value_or(0) - kLFrame;
+    const std::int32_t edge = down ? kLastPlace - kColumns + 1 : kFirstPlace;
+    return place >= edge && place < edge + kColumns ? pad_scroll(down ? 1 : -1) : std::nullopt;
 }
 
 std::int32_t StockList::first_frame() noexcept {
-    return kLFrame + kFirstTradeWare;
+    return kLFrame + kFirstPlace;
 }
 
 void set_city_plate(ui::Panel& panel, const sim::City& city, const PanelContext& c) {

@@ -434,7 +434,9 @@ namespace city_ids {
 constexpr std::int32_t kTitle = 43002;
 constexpr std::int32_t kSell = 43003;
 constexpr std::int32_t kBuy = 43004;
-constexpr std::int32_t kDemandButton = 43005;  // "Bedarf": no function in the original
+/// "Bedarf", without a function in the original: Open1602's minimum stocks for trade routes.
+constexpr std::int32_t kRouteKeep = 43005;
+constexpr std::int32_t kRouteKeepShip = 43901;  ///< Open1602's own: the ship on its crate
 constexpr std::int32_t kStock = 43006;
 constexpr std::int32_t kMaterialLock = 43025;
 constexpr std::int32_t kTrader = 43026;
@@ -458,16 +460,111 @@ constexpr std::int32_t kKIcon = 34031;   // + slot, 11
 constexpr std::int32_t kKBar = 34051;    // + slot
 constexpr std::int32_t kKFrame = 34071;  // + slot
 constexpr std::int32_t kKSlots = 11;
+constexpr std::int32_t kKeepTitle = 34901;   // Open1602's own: the heading of the minimum stocks
+constexpr std::int32_t kKLimitText = 34902;  // and the limit of the buy or sell list as a number
 }  // namespace city_ids
 
 constexpr std::int32_t kPriceSteps = 1024;
 
-/// STADT (the city), KONTOR (the buy or sell list, with the LAGER layout as the ware picker) and
-/// LAGER (the stock).
+/// STADT with the button to the minimum stocks for trade routes beside the one to the stock: the same
+/// crate with the ship of the trade routes on it.
+assets::GadgetLayout with_route_keep_button(assets::GadgetLayout layout) {
+    const auto button = layout.index_of(city_ids::kRouteKeep);
+    const assets::Gadget* stock = layout.find(city_ids::kStock);
+    if (!button || stock == nullptr) {
+        return layout;
+    }
+    assets::Gadget crate = *stock;
+    crate.id = city_ids::kRouteKeep;
+    crate.pos[0] -= crate.size[0];
+    assets::Gadget ship = crate;
+    ship.id = city_ids::kRouteKeepShip;
+    ship.no_select = true;
+    ship.gfx = layout.constant("GFXSHIP").value_or(363) + 20;
+    ship.press_offset = 1;
+    ship.pos = {crate.pos[0] + 8, crate.pos[1] + 22};
+    ship.size = {36, 42};
+    layout.gadgets[*button] = crate;
+    layout.gadgets.push_back(ship);
+    return layout;
+}
+
+/// KONTOR with the limit as a number under its arrow: the original shows it in the help line only.
+assets::GadgetLayout with_limit_text(assets::GadgetLayout layout) {
+    if (const assets::Gadget* name = layout.find(city_ids::kKName)) {
+        assets::Gadget text = *name;
+        text.id = city_ids::kKLimitText;
+        text.no_select = false;
+        text.pos = {24, 474};
+        text.size = {146, 20};
+        text.offset = {0, 18};
+        layout.gadgets.push_back(text);
+    }
+    return layout;
+}
+
+/// The page of the minimum stocks for trade routes: the goods of LAGER moved down and closer together,
+/// above them the chosen good with the stock bar, the limit's arrow, - and + and the bin of KONTOR.
+assets::GadgetLayout route_keep_layout(assets::GadgetLayout lager, const assets::GadgetLayout& kontor) {
+    constexpr std::int32_t kTop = 51;    // down from LAGER's first row
+    constexpr std::int32_t kCloser = 6;  // each row
+    const auto place = [](std::int32_t id) {
+        return id >= 44019 && id < 44169 ? (id - 44019) % 30 : 0;  // icon, bar, frame, marker, corner
+    };
+    for (assets::Gadget& g : lager.gadgets) {
+        if (const std::int32_t p = place(g.id); p >= StockList::kFirstPlace && p <= StockList::kLastPlace) {
+            g.pos[1] += kTop - kCloser * ((p - StockList::kFirstPlace) / 4);
+        }
+    }
+    const auto add = [&](std::int32_t from, std::int32_t id, std::int32_t x, std::int32_t y) -> assets::Gadget* {
+        const assets::Gadget* g = kontor.find(from);
+        if (g == nullptr) {
+            return nullptr;
+        }
+        lager.gadgets.push_back(*g);
+        lager.gadgets.back().id = id;
+        lager.gadgets.back().base = 0;
+        lager.gadgets.back().pos = {x, y};
+        return &lager.gadgets.back();
+    };
+    // Texts stand on the bottom of their line.
+    const auto text = [&](std::int32_t from, std::int32_t id, std::int32_t x, std::int32_t y) {
+        assets::Gadget* g = add(from, id, x, y);
+        if (g != nullptr) {
+            g->offset = {0, 0};
+        }
+        return g;
+    };
+    if (assets::Gadget* title = text(city_ids::kKName, city_ids::kKeepTitle, 12, 417)) {
+        title->block = 1;  // ZEILITTLE
+    }
+    text(city_ids::kKName, city_ids::kKName, 14, 441);
+    if (assets::Gadget* value = text(city_ids::kKStockValue, city_ids::kKStockValue, 126, 422)) {
+        value->no_select = false;  // a click types the number
+        value->size = {80, 20};
+        value->offset = {80, 19};
+    }
+    add(city_ids::kKStockBar - 1, city_ids::kKStockBar - 1, 38, 442);  // the bar's frame
+    add(city_ids::kKStockBar, city_ids::kKStockBar, 42, 445);
+    if (assets::Gadget* arrow = add(city_ids::kKLimit, city_ids::kKLimit, 31, 442)) {
+        arrow->size[1] = 34;  // up to the goods
+        arrow->offset[1] = 13;
+    }
+    add(city_ids::kKPriceDown, city_ids::kKPriceDown, 3, 437);
+    add(city_ids::kKPriceUp, city_ids::kKPriceUp, 182, 439);
+    add(city_ids::kKStop, city_ids::kKStop, 213, 420);
+    return lager;
+}
+
+/// STADT (the city), KONTOR (the buy or sell list, with the LAGER layout as the ware picker),
+/// LAGER (the stock) and Open1602's minimum stocks for trade routes.
 class CityPanel final : public SelectionPanel {
 public:
     CityPanel(assets::GadgetLayout stadt, assets::GadgetLayout kontor, assets::GadgetLayout lager)
-        : m_stadt(std::move(stadt), 1.0), m_kontor(std::move(kontor), 1.0), m_lager(std::move(lager)) {
+        : m_stadt(with_route_keep_button(std::move(stadt)), 1.0),
+          m_route_keep(route_keep_layout(lager, kontor)),
+          m_kontor(with_limit_text(std::move(kontor)), 1.0),
+          m_lager(std::move(lager)) {
         const assets::GadgetLayout& k = m_kontor.layout();
         m_gfx_ware = k.constant("GFXWARE").value_or(192);
         m_gfx_empty = k.constant("GFXWARELEER").value_or(188) + kEmptyHold;
@@ -477,15 +574,14 @@ public:
         if (const assets::Gadget* g = m_stadt.layout().find(city_ids::kTrader)) {
             m_cart_icon = g->gfx;
         }
-        // The demand button between buy and stock does nothing in the original: Open1602 hides it
-        // (free for a function of its own later).
-        m_stadt.set_visible(city_ids::kDemandButton, false);
+        m_stadt.set_fitted(city_ids::kRouteKeepShip, true);
     }
 
     void set_scale(double scale) override {
         m_stadt.set_scale(scale);
         m_kontor.set_scale(scale);
         m_lager.panel().set_scale(scale);
+        m_route_keep.panel().set_scale(scale);
     }
     [[nodiscard]] bool shows_stock() const override { return m_page == Page::Stock; }
     ui::Panel& panel() override {
@@ -494,6 +590,8 @@ public:
                 return m_picker ? m_lager.panel() : m_kontor;
             case Page::Stock:
                 return m_lager.panel();
+            case Page::RouteKeep:
+                return m_route_keep.panel();
             default:
                 return m_stadt;
         }
@@ -502,7 +600,8 @@ public:
     void refresh(const Selection& s, const PanelContext& c) override {
         // A new selection starts with the city, also the same Kontor selected anew after it was
         // deselected; the same Kontor or market place clicked again shows the stock.
-        switch (m_pages.update(s)) {
+        const SelectionPages::Change change = m_pages.update(s);
+        switch (change) {
             case SelectionPages::Change::Opened:
                 m_page = Page::City;
                 m_picker = false;
@@ -516,6 +615,10 @@ public:
             case SelectionPages::Change::None:
                 break;
         }
+        if (change != SelectionPages::Change::None) {
+            m_lager.scroll_to_top();
+            m_route_keep.scroll_to_top();
+        }
         const sim::City* city = city_at(s, c);
         if (city == nullptr) {
             return;
@@ -526,13 +629,17 @@ public:
                 break;
             case Page::Kontor:
                 if (m_picker) {
-                    m_lager.refresh(*city, c.world().goods(), true);
+                    m_lager.refresh(*city, c.world().goods(), StockList::Mode::Picker);
                 } else {
                     refresh_kontor(*city, c);
                 }
                 break;
             case Page::Stock:
-                m_lager.refresh(*city, c.world().goods(), false, c.goods_trend);
+                m_lager.refresh(*city, c.world().goods(),
+                                c.goods_trend ? StockList::Mode::Trend : StockList::Mode::Stock);
+                break;
+            case Page::RouteKeep:
+                refresh_route_keep(*city, c);
                 break;
         }
     }
@@ -556,6 +663,8 @@ public:
                 m_slot = 0;
             } else if (e.id == city_ids::kStock) {
                 m_page = Page::Stock;
+            } else if (e.id == city_ids::kRouteKeep) {
+                m_page = Page::RouteKeep;
             } else if (e.id == city_ids::kTrader) {
                 // With a cart on the island the view jumps to it and selects it, else the next
                 // click on the map sends one out of this Kontor or market. Open1602: Shift asks for
@@ -590,10 +699,7 @@ public:
         if (m_page == Page::Kontor && m_picker) {
             // The ware picker: a ware goes into the list (and out of the other one), the empty
             // frame closes the picker.
-            if (e.kind != ui::PanelEvent::Kind::Clicked) {
-                return;
-            }
-            if (m_lager.turn_page(e.id)) {
+            if (m_lager.slid(e) || e.kind != ui::PanelEvent::Kind::Clicked) {
                 return;
             }
             const std::optional<std::uint8_t> picked = m_lager.ware_of(e.id);
@@ -616,7 +722,7 @@ public:
         }
         if (m_page == Page::Stock) {
             // Open1602's own: a good of the stock opens its page in the window "Warenbilanz".
-            if (e.kind == ui::PanelEvent::Kind::Clicked && m_lager.turn_page(e.id)) {
+            if (m_lager.slid(e)) {
                 return;
             }
             const std::optional<std::uint8_t> w = m_lager.ware_of(e.id);
@@ -629,7 +735,8 @@ public:
             }
             return;
         }
-        if (m_page != Page::Kontor) {
+        if (m_page == Page::RouteKeep) {
+            clicked_route_keep(e, *city, c, out);
             return;
         }
         if (e.kind == ui::PanelEvent::Kind::Clicked && e.id == city_ids::kKTitle) {
@@ -658,7 +765,13 @@ public:
         const std::uint16_t min = static_cast<std::uint16_t>(base * 300U >> 10U);
         const std::uint16_t price = m_sell ? t->sell_price : t->buy_price;
         sim::TradeSetting o = setting(*city, c, w, mode());
-        if (e.kind == ui::PanelEvent::Kind::Clicked && e.id == city_ids::kKStop) {
+        if (e.kind == ui::PanelEvent::Kind::Clicked && e.id == city_ids::kKLimitText) {
+            ask_number(ui::tr(m_sell ? "city.sell_to" : "city.buy_to", {c.text("WARE", w)}),
+                       m_sell ? t->keep : t->limit, *city, [o](std::uint32_t amount) mutable {
+                           o.amount = amount;
+                           return sim::Command(o);
+                       });
+        } else if (e.kind == ui::PanelEvent::Kind::Clicked && e.id == city_ids::kKStop) {
             o.mode = sim::TradeSetting::Mode::None;
             out.emplace_back(o);
         } else if (e.kind == ui::PanelEvent::Kind::Clicked &&
@@ -707,6 +820,8 @@ public:
                     return line(152);
                 case city_ids::kStock:
                     return line(153);
+                case city_ids::kRouteKeep:
+                    return ui::tr("city.route_keep.help");
                 case city_ids::kMaterialLock:
                     return line(154 + (city->material_lock ? 1 : 0));
                 case city_ids::kTrader:
@@ -736,6 +851,27 @@ public:
             }
             return std::nullopt;
         }
+        if (m_page == Page::RouteKeep) {
+            const std::string good = c.text("WARE", m_keep_ware);
+            switch (id) {
+                case city_ids::kKStockValue:
+                    return ui::tr("number.help");
+                case city_ids::kKLimit:
+                    return ui::tr("city.route_keep.limit", {good, route_keep_text(*city, m_keep_ware, c)});
+                case city_ids::kKPriceDown:
+                    return ui::tr("city.route_keep.less", {good});
+                case city_ids::kKPriceUp:
+                    return ui::tr("city.route_keep.more", {good});
+                case city_ids::kKStop:
+                    return ui::tr("city.route_keep.remove", {good});
+                default:
+                    break;
+            }
+            const std::uint8_t w = m_route_keep.ware_of(id).value_or(0);
+            return w != 0
+                       ? std::optional(ui::tr("city.route_keep.limit", {stock_text(w), route_keep_text(*city, w, c)}))
+                       : std::nullopt;
+        }
         const std::vector<std::uint8_t> list = wares(*city, c.world().goods());
         if (id >= city_ids::kKFrame && id < city_ids::kKFrame + city_ids::kKSlots) {
             const auto k = static_cast<std::size_t>(id - city_ids::kKFrame);
@@ -744,6 +880,8 @@ public:
         switch (id) {
             case city_ids::kKTitle:
                 return line(kHelpCityName);
+            case city_ids::kKLimitText:
+                return ui::tr("number.help");
             case city_ids::kKStop:
                 return line(35 + m);
             case city_ids::kKPriceDown:
@@ -789,19 +927,25 @@ public:
     bool back() override { return std::exchange(m_cart_pick, false); }
 
     [[nodiscard]] std::uint32_t pad_page() const override {
-        constexpr std::uint32_t kPicker = 3;  // after the pages
+        constexpr std::uint32_t kPicker = 4;  // after the pages
         return m_page == Page::Kontor && m_picker ? kPicker : static_cast<std::uint32_t>(m_page);
     }
     [[nodiscard]] bool pad_target(std::int32_t id) const override {
         if (m_page == Page::Stock || m_picker) {
-            return m_lager.pad_target(id, m_picker);
+            return m_lager.ware_of(id).has_value();
+        }
+        if (m_page == Page::RouteKeep) {
+            return m_route_keep.ware_of(id) || id == city_ids::kKPriceDown || id == city_ids::kKPriceUp ||
+                   id == city_ids::kKStop || id == city_ids::kKStockValue;
         }
         // The sliders are the shoulder buttons'; the price's arrows are for a coin more or less.
         return (id >= city_ids::kKFrame && id < city_ids::kKFrame + m_slots) ||
-               (m_chosen && (id == city_ids::kKStop || id == city_ids::kKPriceDown || id == city_ids::kKPriceUp));
+               (m_chosen && (id == city_ids::kKLimitText || id == city_ids::kKStop || id == city_ids::kKPriceDown ||
+                             id == city_ids::kKPriceUp));
     }
     [[nodiscard]] std::int32_t pad_start() const override {
-        return m_page == Page::Stock || m_picker ? StockList::first_frame() : city_ids::kKFrame + m_slot;
+        return m_page == Page::Stock || m_page == Page::RouteKeep || m_picker ? StockList::first_frame()
+                                                                              : city_ids::kKFrame + m_slot;
     }
     /// The place of the ware just picked: the list keeps the order of the goods.
     [[nodiscard]] std::optional<std::int32_t> pad_return() const override {
@@ -816,31 +960,45 @@ public:
         }
         return true;
     }
+    std::optional<std::int32_t> pad_step(bool down) override {
+        StockList* list = stock_list();
+        return list != nullptr ? list->pad_step(down) : std::nullopt;
+    }
+    bool wheel(std::int32_t notches) override {
+        StockList* list = stock_list();
+        if (list != nullptr) {
+            list->scroll(-notches);
+        }
+        return list != nullptr;
+    }
     /// The limit of the ware the controller is on.
     void pad_turn(bool more, const Selection& s, const PanelContext& c, std::vector<sim::Command>& out) override {
+        if (const sim::City* city = city_at(s, c); city != nullptr && m_page == Page::RouteKeep) {
+            const std::int32_t on = m_route_keep.panel().hovered().value_or(0);
+            m_keep_ware = m_route_keep.ware_of(on).value_or(m_keep_ware);
+            order_route_keep(*city, c, pad_limit(city->route_keep_of(m_keep_ware), more, *city), out);
+            return;
+        }
         const auto ware = pad_ware(s, c);
         if (!ware) {
             return;
         }
         const auto& [city, w, t] = *ware;
-        // Five tons at once, in a large stock a twentieth of it.
-        constexpr std::uint32_t kStep = 5 * sim::kStockUnitsPerTon;
-        const std::uint32_t step = kStep * std::max<std::uint32_t>(1, (city->capacity + 20 * kStep - 1) / (20 * kStep));
         const std::uint32_t now = m_sell ? t->keep : t->limit;
-        const std::uint32_t next =
-            std::min(more ? (now / step + 1) * step : (std::max(now, 1U) - 1) / step * step, city->capacity);
+        const std::uint32_t next = pad_limit(now, more, *city);
         if (next != now) {
             sim::TradeSetting o = setting(*city, c, w, mode());
             o.amount = next;
             out.emplace_back(o);
         }
     }
-    /// Its price, by a twentieth of the range; in the stock and the picker the page.
+    /// Its price, by a twentieth of the range; in the stock and the other lists of goods a screen of them.
     std::optional<std::int32_t> pad_turn_group(bool forward, const Selection& s, const PanelContext& c,
                                                std::vector<sim::Command>& out) override {
-        if (m_page == Page::Stock || m_picker) {
-            m_lager.step_page(forward);
-        } else if (const auto ware = pad_ware(s, c)) {
+        if (StockList* list = stock_list()) {
+            return list->pad_page(forward);
+        }
+        if (const auto ware = pad_ware(s, c)) {
             const auto& [city, w, t] = *ware;
             const std::int32_t base = c.world().goods().price(w);
             const std::int32_t min = base * 300 / 1024;
@@ -857,7 +1015,100 @@ public:
     }
 
 private:
-    enum class Page : std::uint8_t { City, Kontor, Stock };
+    enum class Page : std::uint8_t { City, Kontor, Stock, RouteKeep };
+
+    /// The list of goods shown, nullptr on the other pages.
+    [[nodiscard]] StockList* stock_list() noexcept {
+        return m_page == Page::RouteKeep ? &m_route_keep : m_page == Page::Stock || m_picker ? &m_lager : nullptr;
+    }
+    /// A limit after a trigger: five tons more or less, in a large stock a twentieth of it.
+    static std::uint32_t pad_limit(std::uint32_t now, bool more, const sim::City& city) {
+        constexpr std::uint32_t kStep = 5 * sim::kStockUnitsPerTon;
+        const std::uint32_t step = kStep * std::max<std::uint32_t>(1, (city.capacity + 20 * kStep - 1) / (20 * kStep));
+        return std::min(more ? (now / step + 1) * step : (std::max(now, 1U) - 1) / step * step, city.capacity);
+    }
+
+    // The minimum stocks for the own trade routes (Open1602).
+    /// "50t", or that there is no limit.
+    static std::string route_keep_text(const sim::City& city, std::uint8_t ware, const PanelContext& c) {
+        const std::uint32_t keep = city.route_keep_of(ware);
+        return keep == 0 ? ui::tr("city.route_keep.none")
+                         : ui::format_text(c.text("GAME", 49), {std::int64_t{keep / sim::kStockUnitsPerTon}});
+    }
+    /// Opens the window to type a limit in, in tons; `order` takes it in the stock's units.
+    void ask_number(std::string title, std::uint32_t now, const sim::City& city,
+                    std::function<sim::Command(std::uint32_t)> order) {
+        Request r{Request::Kind::Number};
+        r.number = NumberPrompt{
+            std::move(title), now / sim::kStockUnitsPerTon, city.capacity / sim::kStockUnitsPerTon,
+            [order = std::move(order)](std::uint32_t tons) { return order(tons * sim::kStockUnitsPerTon); }};
+        m_request = std::move(r);
+    }
+    [[nodiscard]] sim::CityOrder route_keep_order(const sim::City& city, const PanelContext& c,
+                                                  std::uint32_t amount) const {
+        sim::CityOrder o;
+        o.player = c.local;
+        o.island = city.island;
+        o.city = city.index;
+        o.op = sim::CityOrder::Op::RouteKeep;
+        o.ware = m_keep_ware;
+        o.amount = amount;
+        return o;
+    }
+    void order_route_keep(const sim::City& city, const PanelContext& c, std::uint32_t amount,
+                          std::vector<sim::Command>& out) const {
+        if (amount == city.route_keep_of(m_keep_ware)) {
+            return;
+        }
+        out.emplace_back(route_keep_order(city, c, amount));
+    }
+    void clicked_route_keep(const ui::PanelEvent& e, const sim::City& city, const PanelContext& c,
+                            std::vector<sim::Command>& out) {
+        constexpr std::uint32_t kTon = sim::kStockUnitsPerTon;
+        if (m_route_keep.slid(e)) {
+            return;
+        }
+        const std::uint32_t keep = city.route_keep_of(m_keep_ware);
+        if (e.kind == ui::PanelEvent::Kind::Slid && e.id == city_ids::kKLimit) {
+            const auto tons = static_cast<std::int32_t>(city.capacity / kTon);
+            order_route_keep(city, c, static_cast<std::uint32_t>(m_route_keep.panel().slider(e.id, 0, tons)) * kTon,
+                             out);
+        } else if (e.kind != ui::PanelEvent::Kind::Clicked) {
+            return;
+        } else if (e.id == city_ids::kKPriceDown) {
+            order_route_keep(city, c, keep - std::min(keep, kTon), out);
+        } else if (e.id == city_ids::kKPriceUp) {
+            order_route_keep(city, c, std::max(keep, std::min(keep + kTon, city.capacity)), out);
+        } else if (e.id == city_ids::kKStop) {
+            order_route_keep(city, c, 0, out);
+        } else if (e.id == city_ids::kKStockValue) {
+            ask_number(ui::tr("city.route_keep.ask", {c.text("WARE", m_keep_ware)}), keep, city,
+                       [o = route_keep_order(city, c, 0)](std::uint32_t amount) mutable {
+                           o.amount = amount;
+                           return sim::Command(o);
+                       });
+        } else if (const auto w = m_route_keep.ware_of(e.id)) {
+            m_keep_ware = *w;
+        }
+    }
+    void refresh_route_keep(const sim::City& city, const PanelContext& c) {
+        const assets::Goods& goods = c.world().goods();
+        if (!goods.is_trade(m_keep_ware)) {
+            m_keep_ware = goods.trade_wares().front();
+        }
+        m_route_keep.refresh(city, goods, StockList::Mode::RouteKeep, m_keep_ware);
+        ui::Panel& p = m_route_keep.panel();
+        const auto cap = static_cast<std::int32_t>(std::max<std::uint32_t>(city.capacity, 1));
+        const std::uint32_t keep = city.route_keep_of(m_keep_ware);
+        p.set_text(city_ids::kKeepTitle, ui::tr("city.route_keep.title"));
+        p.set_text(city_ids::kKName, c.text("WARE", m_keep_ware));
+        p.set_text(city_ids::kKStockValue, route_keep_text(city, m_keep_ware, c));
+        p.set_slider(city_ids::kKStockBar, 0, static_cast<std::int32_t>(city.stock(m_keep_ware)), cap);
+        if (p.held() != city_ids::kKLimit) {  // held, it shows the mouse
+            p.set_slider(city_ids::kKLimit, 0, static_cast<std::int32_t>(keep), cap);
+        }
+        p.set_faded(city_ids::kKStop, keep == 0);
+    }
 
     struct ListedWare {
         const sim::City* city;
@@ -967,6 +1218,7 @@ private:
         const bool cart = sim::trade_cart_of(c.world(), c.local, city.island) != nullptr;
         m_stadt.set_graphic(city_ids::kTrader, m_cart_icon + (cart ? kCartIconJump : 0), 0);
         m_stadt.set_selected(city_ids::kTrader, m_cart_pick);
+        m_stadt.set_selected(city_ids::kRouteKeepShip, m_stadt.held() == city_ids::kRouteKeep);
     }
 
     void refresh_kontor(const sim::City& city, const PanelContext& c) {
@@ -998,7 +1250,7 @@ private:
         }
         const bool chosen = m_slot < static_cast<std::int32_t>(list.size());
         m_chosen = chosen;
-        for (const std::int32_t id : {city_ids::kKName, city_ids::kKPrice}) {
+        for (const std::int32_t id : {city_ids::kKName, city_ids::kKPrice, city_ids::kKLimitText}) {
             m_kontor.set_visible(id, chosen);
         }
         // The original fades all of 0x84D5 .. 0x84E8 while no ware is chosen.
@@ -1021,6 +1273,10 @@ private:
         const std::int32_t price = t == nullptr ? 0 : (m_sell ? t->sell_price : t->buy_price);
         const std::uint32_t limit = t == nullptr ? 0 : (m_sell ? t->keep : t->limit);
         m_kontor.set_text(city_ids::kKName, c.text("WARE", w));
+        m_kontor.set_text(
+            city_ids::kKLimitText,
+            ui::tr(m_sell ? "city.sell_to_tons" : "city.buy_to_tons",
+                   {ui::format_text(c.text("GAME", 49), {std::int64_t{limit / sim::kStockUnitsPerTon}})}));
         m_kontor.set_text(city_ids::kKPrice, std::to_string(price));
         const std::int32_t span = std::max(1, base - min);
         // A slider the mouse holds shows the mouse, not the game (its command comes a tick later).
@@ -1038,6 +1294,8 @@ private:
     }
 
     ui::Panel m_stadt;
+    StockList m_route_keep;        ///< the page of the minimum stocks
+    std::uint8_t m_keep_ware = 0;  ///< the good chosen there
     ui::Panel m_kontor;
     StockList m_lager;
     std::optional<Request> m_request;

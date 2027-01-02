@@ -341,8 +341,12 @@ and triggers do there is no stop on the way (`SelectionPanel::pad_target`):
 |---|---|---|---|
 | exchange and trade of a ship at a Kontor | goods and holds | group of goods | amount per press |
 | goods to buy or sell of the own Kontor | the places of the list, the price's arrows, "stop" | price, by a twentieth of its range | limit, by 5 t (in a large stock a twentieth of it) |
-| stock, and every choice of a good (Kontor, trade route) | the goods | page of goods | - |
+| stock, and every choice of a good (Kontor, trade route) | the goods | a screen of goods on | - |
+| minimum stocks for trade routes | the goods, - and +, the number, the bin | a screen of goods on | minimum stock, as the limit above |
 | diplomacy | names, treaties, tribute | previous / next partner | tribute |
+
+Up and down at the edge of a list of goods longer than its window scroll it by a row
+(`SelectionPanel::pad_step`).
 
 While the controller steps, the button it is on has a yellow frame and the pointer is hidden; a move
 of the mouse brings the pointer back. A window opens on its button at the top left (the tab shown,

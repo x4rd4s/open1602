@@ -63,6 +63,9 @@ constexpr std::int32_t kWareFrame = 58440;
 constexpr std::int32_t kWareSlider = 58450;
 constexpr std::int32_t kWareArrow = 58460;
 constexpr std::int32_t kWareRowPitch = 76;
+/// Open1602's own: a ware's amount in tons at the foot of its icon, on a dark ground (+ the icon's Id).
+constexpr std::int32_t kAmountText = 1000;
+constexpr std::int32_t kAmountGround = 2000;
 constexpr std::int32_t kStopMoreRim = 58321;    // its plate: a rim
 constexpr std::int32_t kStopMorePlate = 58331;  // and the inside
 constexpr std::int32_t kMoreWidth = 26;         ///< the `+N` at the top right of the second ware
@@ -213,6 +216,37 @@ assets::GadgetLayout with_route_row(assets::GadgetLayout route, const std::optio
     return route;
 }
 
+/// ROUTE.GAD with the amount of every ware as a number on its icon, a click on which types it.
+assets::GadgetLayout with_route_amounts(assets::GadgetLayout route) {
+    const std::size_t n = route.gadgets.size();
+    for (std::size_t i = 0; i < n; ++i) {
+        const assets::Gadget icon = route.gadgets[i];  // copied: the gadgets grow below
+        const auto in = [&icon](std::int32_t first, std::size_t count) {
+            return icon.id >= first && icon.id < first + static_cast<std::int32_t>(count);
+        };
+        if (!in(58101, kStopsShown) && !in(58201, kStopsShown) && !in(kWareIcon, sim::RouteStop::kEntries)) {
+            continue;
+        }
+        assets::Gadget ground;
+        ground.id = icon.id + kAmountGround;
+        ground.kind = assets::GadgetKind::Fill;
+        ground.no_select = true;
+        ground.half = true;
+        ground.pos = {icon.pos[0] + 2, icon.pos[1] + icon.size[1] - 15};
+        ground.size = {24, 13};
+        route.gadgets.push_back(ground);
+        assets::Gadget text = ground;
+        text.id = icon.id + kAmountText;
+        text.kind = assets::GadgetKind::TextLeft;
+        text.no_select = false;
+        text.half = false;
+        text.block = kMoreFont;
+        text.offset = {2, 12};
+        route.gadgets.push_back(text);
+    }
+    return route;
+}
+
 /// SHIP (the ship), TRANSFER (with the own Kontor), TRADE (with a foreign one), ROUTE (the trade
 /// route, with LAGER and HANDEL as ware pickers) and PIRAT/PIRATORD (dealing with the pirates).
 class ShipPanel final : public SelectionPanel {
@@ -221,7 +255,7 @@ public:
         : m_ship(with_hold_counts(with_owner_heading(std::move(l.ship), kHeading), kHoldIcon), 1.0),
           m_transfer(with_hold_counts(std::move(l.transfer), 45051), 1.0),
           m_trade(with_hold_counts(std::move(l.trade), 33051), 1.0),
-          m_route(with_route_row(std::move(l.route), l.musik), 1.0),
+          m_route(with_route_amounts(with_route_row(std::move(l.route), l.musik)), 1.0),
           m_pirat(std::move(l.pirat), 1.0),
           m_piratord(with_pirate_arrows(std::move(l.piratord), m_transfer.layout()), 1.0),
           m_stock(std::move(l.lager)),
@@ -694,7 +728,7 @@ public:
             case Page::Trade:
                 return in(33031, 8) || in(33071, 8);
             case Page::PickOwn:
-                return m_stock.pad_target(id, true);
+                return m_stock.ware_of(id).has_value();
             case Page::PickForeign:
                 return m_lists.ware_of(id).has_value();
             default:
@@ -735,8 +769,9 @@ public:
     std::optional<std::int32_t> pad_turn_group(bool forward, const Selection& /*s*/, const PanelContext& /*c*/,
                                                std::vector<sim::Command>& /*out*/) override {
         if (m_page == Page::PickOwn) {
-            m_stock.step_page(forward);
-        } else if (m_page == Page::Transfer) {
+            return m_stock.pad_page(forward);
+        }
+        if (m_page == Page::Transfer) {
             const std::int32_t next = (category() + (forward ? 1 : 3)) % 4;
             for (std::int32_t k = 0; k < 4; ++k) {
                 m_transfer.set_selected(45141 + k, k == next);
@@ -744,9 +779,16 @@ public:
         }
         return std::nullopt;
     }
-    /// The mouse wheel over the trade route's list of stops: a page (four stops) per notch, as its
-    /// arrows (Open1602).
+    std::optional<std::int32_t> pad_step(bool down) override {
+        return m_page == Page::PickOwn ? m_stock.pad_step(down) : std::nullopt;
+    }
+    /// The mouse wheel over the goods to choose from: a row per notch; over the trade route's list of stops: a page
+    /// (four stops) per notch, as its arrows (Open1602).
     bool wheel(std::int32_t notches) override {
+        if (m_page == Page::PickOwn) {
+            m_stock.scroll(-notches);
+            return true;
+        }
         if (m_page != Page::Route || m_stop_page || !m_route_row || notches == 0) {
             return false;
         }
@@ -1777,6 +1819,12 @@ private:
                 }
             }
         }
+        for (const Wares& all : {list_wares(0), page_wares(0)}) {
+            for (const WareGadgets& w : all) {
+                m_route.set_visible(w.icon + kAmountText, false);
+                m_route.set_visible(w.icon + kAmountGround, false);
+            }
+        }
         for (const WareGadgets& w : wares_shown()) {
             if (!shown(w, ship, c)) {
                 continue;
@@ -1810,6 +1858,9 @@ private:
             m_route.set_graphic(w.arrow, m_gfx_arrow + (entry.unload ? 2 : 0), 0);
             const auto amount = static_cast<std::int32_t>(std::min(entry.amount, sim::hold_capacity(ship)));
             m_route.set_slider(w.bar, 1, off ? 0 : amount, cap);
+            m_route.set_visible(w.icon + kAmountText, !off);
+            m_route.set_visible(w.icon + kAmountGround, !off);
+            m_route.set_text(w.icon + kAmountText, std::to_string(entry.amount / sim::kStockUnitsPerTon));
             if (m_route.held() != w.slider) {
                 m_route.set_slider(w.slider, 1, off ? 0 : amount, cap);
             }
@@ -1904,6 +1955,18 @@ private:
             if (e.kind != ui::PanelEvent::Kind::Clicked) {
                 continue;
             }
+            if (e.id == w.icon + kAmountText && entry.ware != 0) {
+                Request r{Request::Kind::Number};
+                r.number = NumberPrompt{ui::tr("route.amount", {c.text("WARE", entry.ware)}),
+                                        entry.amount / sim::kStockUnitsPerTon,
+                                        sim::hold_capacity(ship) / sim::kStockUnitsPerTon,
+                                        [o = route_entry(ship, c, w.stop, w.entry, entry)](std::uint32_t tons) mutable {
+                                            o.value.amount = tons * sim::kStockUnitsPerTon;
+                                            return sim::Command(o);
+                                        }};
+                m_request = std::move(r);
+                return;
+            }
             if (e.id == w.frame) {
                 m_pick_entry_stop = w.stop;
                 m_pick_entry = w.entry;
@@ -1994,6 +2057,9 @@ private:
             }
         }
         for (const WareGadgets& w : wares_shown()) {
+            if (id == w.icon + kAmountText) {
+                return ui::tr("number.help");
+            }
             if (id != w.frame && id != w.arrow && id != w.slider && id != w.icon) {
                 continue;
             }
@@ -2024,7 +2090,7 @@ private:
             return;
         }
         if (m_page == Page::PickOwn) {
-            m_stock.refresh(*city, c.world().goods(), true);
+            m_stock.refresh(*city, c.world().goods(), StockList::Mode::Picker);
         } else {
             m_lists.refresh(*city, c);
         }
@@ -2033,6 +2099,9 @@ private:
     void clicked_picker(const ui::PanelEvent& e, const sim::Ship& ship, const PanelContext& c,
                         std::vector<sim::Command>& out) {
         const sim::City* city = stop_city(ship, c, m_pick_entry_stop);
+        if (m_page == Page::PickOwn && m_stock.slid(e)) {
+            return;
+        }
         if (e.kind != ui::PanelEvent::Kind::Clicked || city == nullptr) {
             return;
         }

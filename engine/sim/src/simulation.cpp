@@ -797,6 +797,12 @@ bool Simulation::city_order(const CityOrder& o) {
             }
             city->material_lock = o.on;
             return true;
+        case CityOrder::Op::RouteKeep:
+            if (!m_world->goods().is_trade(o.ware)) {
+                return false;
+            }
+            city->set_route_keep(o.ware, o.amount);
+            return true;
     }
     return false;
 }

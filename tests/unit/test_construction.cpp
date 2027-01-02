@@ -2387,6 +2387,13 @@ TEST_CASE("construction: the editor sets what a Kontor sells and buys, and a vil
     (*buy)->revert(island.world);
     CHECK(!island.world.city(0, city)->trade_of(tools)->buy);
 
+    // What the owner's trade routes leave, at most the room.
+    auto leave = editor::set_route_keep(island.world, island.buildings, 0, city, tools, room + 5000);
+    REQUIRE(leave.ok());
+    (*leave)->apply(island.world);
+    CHECK(island.world.city(0, city)->route_keep_of(tools) == room);
+    CHECK(!editor::set_route_keep(island.world, island.buildings, 0, city, 0, 32).ok());
+
     // The scenario keeps it.
     auto bytes = sim::write_game(island.world, island.buildings);
     REQUIRE(bytes.ok());
@@ -2396,6 +2403,7 @@ TEST_CASE("construction: the editor sets what a Kontor sells and buys, and a vil
     const sim::City::Trade* kept = loaded->city(0, city)->trade_of(wood);
     REQUIRE(kept != nullptr);
     CHECK(*kept == *island.world.city(0, city)->trade_of(wood));
+    CHECK(loaded->city(0, city)->route_keep == island.world.city(0, city)->route_keep);
 
     // Wrong goods, cities without a Kontor; no more wares than the Kontor's slots.
     sim::TradeSetting wrong = s;
@@ -2431,6 +2439,7 @@ TEST_CASE("construction: the editor sets what a Kontor sells and buys, and a vil
     auto reset = editor::reset_city_trade(island.world, 0, city);
     REQUIRE(reset.ok());
     (*reset)->apply(island.world);
+    CHECK(island.world.city(0, city)->route_keep_of(tools) == 0);
     for (const sim::City::Trade& each : island.world.city(0, city)->trade) {
         CHECK(!each.sell);
         CHECK(!each.buy);

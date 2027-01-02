@@ -357,6 +357,7 @@ void MapViewer::editor_request(const EditorRequest& request, bool confirmed) {
         case Kind::RenameCity:
         case Kind::CityGoods:
         case Kind::CityTrade:
+        case Kind::CityRouteKeep:
         case Kind::CityTradeReset:
         case Kind::CityOwner:
             editor_city_request(request);

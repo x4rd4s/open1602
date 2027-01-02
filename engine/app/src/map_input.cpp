@@ -984,6 +984,10 @@ MapInput::PadTurned MapInput::pad_turn_group(bool forward) {
     return {true, m_hud->pad_turn_group(forward)};
 }
 
+std::optional<std::pair<std::int32_t, std::int32_t>> MapInput::pad_step(bool down) {
+    return pad_in_panel() && !window_takes_input() ? m_hud->pad_step(down) : std::nullopt;
+}
+
 void MapInput::scroll_with_pad(double x, double y, std::uint32_t delta_ms) {
     const auto mx = static_cast<std::int32_t>(m_mouse_x);
     const auto my = static_cast<std::int32_t>(m_mouse_y);
