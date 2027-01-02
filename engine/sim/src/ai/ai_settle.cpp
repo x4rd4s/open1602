@@ -2733,6 +2733,31 @@ bool Engine::room_saving(const AiPlayer& p) const {
            room_wait(p) == nullptr && p.cities < city_room(p) && earned_income(p) > 0 && room_feasible(p);
 }
 
+bool Engine::crop_saving(const AiPlayer& p) const {
+    // Open1602: a colony is planned only once its gold is there (colony_plan), and until then the houses
+    // took every coin: computers that earned 130 to 330 gold a minute waited more than an hour and a half
+    // for 3,000. So the gold is kept back from when the home city uses a good none of their islands grows
+    // and a free island they know grows it. As colony_crop_missing, not for a small town.
+    if (!rivals() || p.pirates || p.settle.active || p.settle.ship != 0 || p.settle.plan_crop != 0 || p.settle.failed ||
+        p.cities >= city_room(p) || player(p).scenario.has(scenario_flag::kNoColonies)) {
+        return false;
+    }
+    const City* home = p.home_valid ? city(p.home_island, p.home_city) : nullptr;
+    if (home == nullptr || home->owner != p.player || population(*home) < kColonySaveFrom) {
+        return false;
+    }
+    const bool wanted = std::ranges::any_of(m_crop_goods, [&](const CropGood& n) {
+        return demand(*home, n.good) != 0 &&
+               std::ranges::none_of(n.fields, [&](std::uint8_t crop) { return crop_available(p, crop); }) &&
+               std::ranges::any_of(n.fields, [&](std::uint8_t crop) { return fertile_island_free(p, crop); });
+    });
+    // Without a ship the gold lay idle, and kept back it would buy none.
+    return wanted && earned_income(p) > 0 &&
+           std::ranges::any_of(m_world.ships(), [&](const Ship& s) {  // ai-view: eigen: its own ships
+               return s.owner == p.player && !s.sinking && !s.trader && !s.cart();
+           });
+}
+
 bool Engine::room_feasible(const AiPlayer& p) const {
     // colony_reachable's test for a colony on any island, without its bookkeeping (left_lately):
     // asked by every budget of the step, worked out once a step.

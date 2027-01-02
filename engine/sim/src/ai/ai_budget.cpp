@@ -184,14 +184,17 @@ std::int64_t Engine::reserved(const AiPlayer& p) const {
         return timber_commitment().cost;  // its materials are aboard, the rest is the home city's
     }
     // G4b: and from when the colony is planned (colony_plan); the aggressor's room colony while it
-    // saves for it (room_saving).
-    return p.settle.active || p.settle.ship != 0 || p.settle.plan_crop != 0 || room_saving(p) ? planned_money(p) : 0;
+    // saves for it (room_saving), and any computer that saves for a crop (crop_saving).
+    return p.settle.active || p.settle.ship != 0 || p.settle.plan_crop != 0 || room_saving(p) || crop_saving(p)
+               ? planned_money(p)
+               : 0;
 }
 
 std::int64_t Engine::planned_colony_gold(const AiPlayer& p) const {
     // As colony_plan weighs its candidates: the plan's gold is the colony's own, so is the gold the
     // aggressor saves for its room colony.
-    return rivals() && !p.pirates && (p.settle.plan_crop != 0 || room_saving(p)) ? planned_money(p) : 0;
+    return rivals() && !p.pirates && (p.settle.plan_crop != 0 || room_saving(p) || crop_saving(p)) ? planned_money(p)
+                                                                                                   : 0;
 }
 
 Budget Engine::spend_budget(const AiPlayer& p, Spend what, std::int64_t own) const {

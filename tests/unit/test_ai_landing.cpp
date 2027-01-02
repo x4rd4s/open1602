@@ -3159,6 +3159,64 @@ TEST_CASE("ai colony plan: a good the industrialist's home goes without counts w
     CHECK(rank(400, true, false, ai::character::kSettler) == rank(0, true, false, ai::character::kSettler));
 }
 
+TEST_CASE("ai budget: a computer whose people lack a crop's good keeps its gold back before a colony is planned") {
+    namespace ai = sim::ai;
+    // A plan asks for the colony's gold in hand, and until then the houses took every coin.
+    struct Case {
+        std::uint32_t citizens = 400;  ///< they use tobacco goods
+        bool grows = true;             ///< the other island grows tobacco
+        bool home_grows = false;
+        bool taken = false;  ///< the human lives on the other island
+        bool ship = true;
+        std::uint32_t cities = 1;
+    };
+    const auto reserved = [](const Case& k) {
+        Coast a(0, -1, "1.3");
+        a.world.player(kComputer)->money = 1000;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        if (k.taken) {
+            a.build(kKontor, 0, 14, kHuman, 1);
+        }
+        assets::ResidentClass pioneers;
+        pioneers.max_per_house = 8;
+        pioneers.tax = 1;
+        assets::ResidentClass users = pioneers;
+        users.tax = 3;
+        users.needs.push_back({assets::ware::kTobaccoGoods, 100});
+        a.buildings.set_resident_classes({pioneers, users});
+        a.world.city(0, 0)->inhabitants = {0, k.citizens};
+        a.world.island(0).header.fertility = k.home_grows ? 0xFFFFFFFFU : 0U;
+        a.world.island(1).header.fertility = k.grows ? 0xFFFFFFFFU : 0U;
+        a.world.island(1).header.template_number = 1;
+        a.world.island(1).header.template_size = 2;
+        for (const std::uint16_t i : {std::uint16_t{0}, std::uint16_t{1}}) {
+            a.world.island(i).explore(kComputer);
+            a.world.island(i).discover(kComputer);
+        }
+        if (k.ship) {
+            a.world.add_ship(sim::make_ship("Ship", 41, 25, kShipFigure, kComputer, 2));
+        }
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        ai::State state;
+        ai::Engine engine(s, state);
+        ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.cities = k.cities;
+        p.max_stage = ai::stage::kCitizens;
+        p.strategy.character = ai::character::kSettler;
+        return engine.reserved_for(p);
+    };
+    CHECK(reserved({}) > 1000);  // all it has and more is the colony's
+    CHECK(reserved({.citizens = 0}) == 0);
+    CHECK(reserved({.citizens = 200}) == 0);  // a small town builds first
+    CHECK(reserved({.grows = false}) == 0);
+    CHECK(reserved({.home_grows = true}) == 0);
+    CHECK(reserved({.taken = true}) == 0);
+    CHECK(reserved({.ship = false}) == 0);  // nothing to sail with: the gold would lie idle
+    CHECK(reserved({.cities = 99}) == 0);   // at its city limit
+}
+
 TEST_CASE("ai war plan: an industrialist's crop war ends at the look once the rival holds no crop it lacks") {
     // Slice B2: below the hardest level the industrialist wars only for a crop (A2); once the
     // rival's island no longer grows a crop it lacks, it offers peace at the next look. The settler's
