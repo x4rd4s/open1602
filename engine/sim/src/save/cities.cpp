@@ -94,6 +94,14 @@ void io_give_up_count(A& a, C& c) {
     a.u8(c.ships_gave_up);
 }
 
+/// RKEP: what trade routes leave in a City (writing) or of Decoded::RouteKeep (reading).
+template <class A, class C>
+void io_route_keep(A& a, C& c) {
+    a.u16(c.island);
+    a.u8(c.index);
+    a.u32s(c.route_keep);
+}
+
 /// GLDG: one good of a GoodsLedger, with the first `flows` flows (kGoodsFlowsV1 up to version 1).
 template <class A, class W>
 void io_ledger_ware(A& a, W& w, std::size_t flows) {
@@ -258,6 +266,16 @@ void write_give_up_counts(Writer& out, const World& w) {
 std::vector<Decoded::GiveUpCount> read_give_up_counts(Reader& in) {
     std::vector<Decoded::GiveUpCount> list;
     in.list(list, 4, [&](Decoded::GiveUpCount& c) { io_give_up_count(in, c); });
+    return list;
+}
+
+void write_route_keeps(Writer& out, const World& w) {
+    out.list(w.cities(), 7, [&](const City& c) { io_route_keep(out, c); });
+}
+
+std::vector<Decoded::RouteKeep> read_route_keeps(Reader& in) {
+    std::vector<Decoded::RouteKeep> list;
+    in.list(list, 7, [&](Decoded::RouteKeep& c) { io_route_keep(in, c); });
     return list;
 }
 

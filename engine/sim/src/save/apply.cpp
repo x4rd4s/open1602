@@ -455,6 +455,13 @@ annokit::core::Status apply_decoded(World& world, Decoded& d) {
                 }
             }
         }
+        if (d.route_keeps) {
+            for (Decoded::RouteKeep& st : *d.route_keeps) {
+                if (City* c = world.city(st.island, st.index)) {
+                    c->route_keep = std::move(st.route_keep);
+                }
+            }
+        }
         if (d.ledgers) {
             for (Decoded::CityLedger& st : *d.ledgers) {
                 if (City* c = world.city(st.island, st.index)) {

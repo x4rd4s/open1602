@@ -240,11 +240,13 @@ void io(A& a, T& t)
     a(t.player);
     a(t.island);
     a(t.city);
-    a.enumeration(t.op, CityOrder::Op::MaterialLock);
+    a.enumeration(t.op, CityOrder::Op::RouteKeep);
     a(t.resident_class);
     a(t.rate);
     a(t.on);
     a(t.name);
+    a(t.ware);
+    a(t.amount);
 }
 
 template <class A, class T>

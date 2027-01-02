@@ -170,6 +170,8 @@ public:
     /// A graphic drawn without the shadows baked into its art (the build menu's buttons away from
     /// the panel they cast them on).
     void set_unshadowed(std::int32_t id, bool on);
+    /// A graphic made smaller (or larger) to fit its gadget's size, its proportions kept.
+    void set_fitted(std::int32_t id, bool on);
     /// Open1602's look for a button that does nothing now: a graphic faded, as the original's
     /// inactive buttons; another kind greyed, since fading would leave a text unchanged.
     void set_inactive(std::int32_t id, bool on);
@@ -233,6 +235,7 @@ private:
         bool disabled = false;
         bool faded = false;
         bool unshadowed = false;
+        bool fitted = false;
         bool no_select = false;
         bool hover_only = false;
         std::array<std::int32_t, 2> slider{};

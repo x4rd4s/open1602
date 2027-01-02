@@ -30,9 +30,12 @@
 #include "o1602/sim/world.hpp"
 #include "o1602/ui/localization.hpp"
 #include "o1602/ui/package_icons.hpp"
+#include "o1602/ui/text_caret.hpp"
 #include "o1602/ui/unit_selection.hpp"
 
 using namespace o1602;
+using app::NumberPrompt;
+using app::NumberWindow;
 using app::PanelContext;
 using app::Selection;
 using app::SelectionPanel;
@@ -73,7 +76,7 @@ void write(const std::filesystem::path& file, const std::string& text) {
 
 /// An installation with the PROD (37002..37041), SHIPLIST (61002..61063), STADTLST (63002..63063),
 /// SIEDLER (36002..36100), WERFT (39002..39042), BAUSHIP (60002..60052), MILITAR (40002..40130),
-/// STADT (43002..43030), KONTOR (34002..34081), LAGER (44002..44400), SKSHIP (51002..51100),
+/// STADT (43002..43030), KONTOR (34002..34081), LAGER (44002..44171), SKSHIP (51002..51100),
 /// MKSHIP (50002..50040), SKSOLDAT (65002..65030), MKSOLDAT (52002..52040), VERTRAG (56001..56070),
 /// TRIBUT (64001..64030), INFRA (62002..62021), HANDEL (53002..53100) and the ship window's (SHIP,
 /// TRANSFER, TRADE, ROUTE, PIRAT, PIRATORD, TRADER) layouts and the GAME and
@@ -143,7 +146,7 @@ struct Game {
         }
         write(root / "GADDATA" / "KONTOR.GAD", gad(ids));
         ids.clear();
-        for (std::int32_t id = 44002; id <= 44400; ++id) {
+        for (std::int32_t id = 44002; id <= 44171; ++id) {
             ids.push_back(id);
         }
         write(root / "GADDATA" / "LAGER.GAD", gad(ids));
@@ -1188,6 +1191,16 @@ TEST_CASE("selection panels: the own Kontor shows the city, edits its trade list
     CHECK(keep->amount == std::optional<std::uint32_t>(5 * 32));
     out.clear();
 
+    // The limit as a number: a click asks for it.
+    p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 34902}, kontor, c, out);
+    const auto number = p->take_request();
+    REQUIRE((number.has_value() && number->number.has_value()));
+    CHECK(number->number->most == 30);
+    const sim::Command typed = number->number->order(7);
+    REQUIRE(std::get_if<sim::TradeSetting>(&typed) != nullptr);
+    CHECK(std::get<sim::TradeSetting>(typed).amount == std::optional<std::uint32_t>(7 * 32));
+    CHECK(std::get<sim::TradeSetting>(typed).mode == sim::TradeSetting::Mode::Sell);
+
     // An empty place opens the ware picker; a ware goes into the list, the picker closes.
     p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 34072}, kontor, c, out);
     const ui::Panel* kontor_page = &p->panel();
@@ -1225,6 +1238,170 @@ TEST_CASE("selection panels: the own Kontor shows the city, edits its trade list
     CHECK(p->pad_back());
     CHECK(p->pad_page() == 0);  // the city
     CHECK(!p->pad_back());
+}
+
+TEST_CASE("selection panels: the goods of packages scroll at the Kontor; minimum stocks for trade routes") {
+    Game g("o1602-test-selection-route-keep");
+    Town t;
+    constexpr std::int32_t kFrame = 44079;
+    constexpr std::uint8_t kFirst = sim::ware::kFirstTrade;
+    assets::Goods goods;
+    for (int n = 0; n < 6; ++n) {  // 29 goods: eight rows, six of them shown
+        assets::OwnGood good;
+        good.id = "test:good" + std::to_string(n);
+        good.price = 10;
+        good.icon = 5;
+        REQUIRE(goods.add(good).ok());
+    }
+    const std::vector<std::uint8_t> all = goods.trade_wares();
+    REQUIRE(all.size() == 29);
+    t.world.set_goods(goods);
+    sim::City haven;
+    haven.island = 0;
+    haven.index = 3;
+    haven.owner = kLocal;
+    haven.warehouse_x = 4;
+    haven.warehouse_y = 0;
+    haven.capacity = 100 * 32;
+    t.world.add_city(haven);
+    sim::Simulation simulation(t.world, t.buildings, t.figures);
+    SelectionPanels panels(*g.dir);
+    const PanelContext c{simulation, t.buildings, t.figures, &g.texts, kLocal};
+    Selection kontor = building(4, 0);
+    kontor.serial = 1;
+    SelectionPanel* p = panels.panel_for(kontor, c);
+    REQUIRE(p != nullptr);
+    p->refresh(kontor, c);
+    std::vector<sim::Command> out;
+    const auto click = [&](std::int32_t id) {
+        p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, id}, kontor, c, out);
+        p->refresh(kontor, c);
+    };
+    const auto point = [&](std::int32_t id) {
+        const auto r = p->panel().rect_of(id);
+        REQUIRE(r.has_value());
+        (void)p->panel().mouse(r->x + 1, r->y + 1, false);
+        REQUIRE(p->panel().hovered() == id);
+    };
+    const auto opened = [&](std::int32_t place) {  // the good whose page a click opens
+        click(kFrame + place);
+        const auto request = p->take_request();
+        return request ? request->ware : std::uint8_t{0};
+    };
+
+    // The stock: the wheel scrolls by rows and stops at the ends; no stop where there is no good.
+    click(43006);
+    CHECK(opened(kFirst) == all[0]);
+    CHECK(p->wheel(1));
+    CHECK(opened(kFirst) == all[0]);
+    CHECK(p->wheel(-1));
+    CHECK(opened(kFirst) == all[4]);
+    CHECK(p->wheel(-5));
+    CHECK(opened(kFirst) == all[8]);
+    CHECK(opened(kFirst + 20) == all[28]);
+    CHECK(p->pad_target(kFrame + kFirst + 20));
+    CHECK(!p->pad_target(kFrame + kFirst + 21));
+    // The controller: the D-pad scrolls only at the grid's edge, the shoulder buttons by a screen; the
+    // pointer goes to the last good where the list ends before its place.
+    point(kFrame + kFirst);
+    CHECK(!p->pad_step(true));
+    CHECK(p->pad_step(false) == kFrame + kFirst);
+    CHECK(opened(kFirst) == all[4]);
+    CHECK(p->pad_turn_group(false, kontor, c, out) == kFrame + kFirst);
+    CHECK(!p->pad_step(false));
+    CHECK(opened(kFirst) == all[0]);
+    point(kFrame + kFirst + 23);
+    CHECK(p->pad_step(true) == kFrame + kFirst + 23);
+    CHECK(p->pad_step(true) == kFrame + kFirst + 20);
+    CHECK(p->pad_back());
+
+    // The minimum stocks: the button beside the stock's, a good chosen, - and +, the bin.
+    click(43005);
+    CHECK(p->pad_page() != 0);
+    constexpr std::uint8_t kGood = kFirst + 2;
+    click(kFrame + kGood);
+    REQUIRE(out.empty());
+    sim::City& city = *t.world.city(0, 3);
+    city.capacity = 100 * 32;
+    const auto ordered = [&]() -> std::optional<std::uint32_t> {
+        if (out.size() != 1) {
+            return std::nullopt;
+        }
+        const auto* o = std::get_if<sim::CityOrder>(&out[0]);
+        if (o == nullptr || o->op != sim::CityOrder::Op::RouteKeep || o->ware != kGood || o->city != 3) {
+            return std::nullopt;
+        }
+        const std::uint32_t amount = o->amount;
+        out.clear();
+        city.set_route_keep(kGood, amount);
+        p->refresh(kontor, c);
+        return amount;
+    };
+    click(34022);  // less than none
+    CHECK(out.empty());
+    click(34023);
+    CHECK(ordered() == 32U);
+    p->pad_turn(true, kontor, c, out);
+    CHECK(ordered() == 5U * 32);
+    click(34022);
+    CHECK(ordered() == 4U * 32);
+    auto shown = texts(*p);
+    CHECK(std::find(shown.begin(), shown.end(), "4") != shown.end());  // on the good's icon
+    click(34016);
+    CHECK(ordered() == 0U);
+    shown = texts(*p);
+    CHECK(std::find(shown.begin(), shown.end(), "no limit") != shown.end());
+
+    // A click on the number asks for it in a window of its own, up to the stock's room.
+    click(34015);
+    const auto asked = p->take_request();
+    REQUIRE(asked.has_value());
+    CHECK(asked->kind == SelectionPanel::Request::Kind::Number);
+    REQUIRE(asked->number.has_value());
+    CHECK(asked->number->value == 0);
+    CHECK(asked->number->most == 100);
+    out.push_back(asked->number->order(50));
+    CHECK(ordered() == 50U * 32);
+}
+
+TEST_CASE("number window: typing replaces the number, only digits count, Enter gives the order") {
+    NumberWindow w;
+    const auto ask = [&] {
+        w.open(NumberPrompt{"Silk", 84, 100, [](std::uint32_t tons) {
+                                sim::CityOrder o;
+                                o.amount = tons;
+                                return sim::Command(o);
+                            }});
+    };
+    const auto amount = [](const std::optional<sim::Command>& c) -> std::optional<std::uint32_t> {
+        const auto* o = c ? std::get_if<sim::CityOrder>(&*c) : nullptr;
+        return o != nullptr ? std::optional(o->amount) : std::nullopt;
+    };
+    ask();
+    CHECK(w.text() == "84");
+    w.type("-");  // no digit: the old number stays selected
+    w.type("5");
+    w.type("0t");
+    CHECK(w.text() == "50");
+    CHECK(amount(w.key(ui::kKeyEnter)) == 50U);
+    CHECK(!w.is_open());
+    ask();
+    w.type("99999999999");
+    CHECK(amount(w.key(ui::kKeyEnter)) == 100U);  // what there is room for
+    ask();
+    w.type("7");
+    CHECK(!w.key(ui::kKeyEscape));
+    CHECK(!w.is_open());
+    ask();
+    (void)w.key(ui::kKeyBackspace);
+    CHECK(w.text().empty());
+    CHECK(!w.key(ui::kKeyEnter));  // nothing typed changes nothing
+    CHECK(!w.is_open());
+    // "OK" with the mouse: pressed and released on it.
+    ask();
+    CHECK(!w.mouse(100, NumberWindow::kHeight - 40, true));
+    CHECK(amount(w.mouse(100, NumberWindow::kHeight - 40, false)) == 84U);
+    CHECK(!w.is_open());
 }
 
 TEST_CASE("selection panels: the trade cart button asks where a cart goes, then jumps to it; its window") {
@@ -2154,6 +2331,17 @@ TEST_CASE("selection panels: a route stop's ware without a ware or trade rights 
     std::vector<sim::Command> out;
     p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 38021}, s, c, out);  // the route editor
     p->refresh(s, c);
+    // The amount of a ware as a number on its icon: a click asks for it.
+    p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 59101}, s, c, out);
+    CHECK(!p->take_request());  // no ware
+    p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 59102}, s, c, out);
+    const auto asked = p->take_request();
+    REQUIRE((asked.has_value() && asked->number.has_value()));
+    const sim::Command typed = asked->number->order(3);
+    REQUIRE(std::get_if<sim::RouteEdit>(&typed) != nullptr);
+    CHECK(std::get<sim::RouteEdit>(typed).stop == 1);
+    CHECK(std::get<sim::RouteEdit>(typed).value.ware == sim::ware::kMeat);
+    CHECK(std::get<sim::RouteEdit>(typed).value.amount == 3 * 32);
     constexpr std::int32_t kFrame = 58131;
     constexpr std::int32_t kSlider = 58141;
     constexpr std::int32_t kArrow = 58151;

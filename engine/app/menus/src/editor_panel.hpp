@@ -244,9 +244,10 @@ struct EditorTrade {
     std::uint8_t ware = 0;
     std::string name;  ///< Windows-1252
     EditorTradeMode mode = EditorTradeMode::None;
-    std::uint16_t price = 0;   ///< per ton: what a ship pays (Sell) or gets (Buy)
-    std::uint32_t amount = 0;  ///< 1/32 t: what the city keeps (Sell) or buys up to (Buy)
-    std::uint32_t stock = 0;   ///< 1/32 t in the warehouses
+    std::uint16_t price = 0;       ///< per ton: what a ship pays (Sell) or gets (Buy)
+    std::uint32_t amount = 0;      ///< 1/32 t: what the city keeps (Sell) or buys up to (Buy)
+    std::uint32_t stock = 0;       ///< 1/32 t in the warehouses
+    std::uint32_t route_keep = 0;  ///< 1/32 t the owner's trade routes leave in store
     std::uint16_t min_price = 0;
     std::uint16_t max_price = 0;
 };
@@ -644,6 +645,7 @@ struct EditorRequest {
         /// The city's Kontor trading ware `index` as `trade` says: its mode, and the price and
         /// amount where they are given (else the mode's defaults).
         CityTrade,
+        CityRouteKeep,   ///< `amount` of the ware `index` that the owner's trade routes leave
         CityTradeReset,  ///< the city's trade as its owner starts with it (a village's offer, else none)
         ShipCargo,       ///< the selected ship's hold `index` with `amount` (1/32 t) of `ware`
         HoldUnits,       ///< the selected ship's hold `index` with `amount` land units of the type in it
@@ -735,7 +737,7 @@ struct EditorRequest {
     EditorTerrain terrain{};          ///< Terrain
     EditorObjects objects{};          ///< Objects
     EditorPlayer player{};            ///< SetPlayer
-    std::uint32_t amount = 0;         ///< CityGoods, ShipCargo, HoldUnits; ShipSale: the price in 1/128
+    std::uint32_t amount = 0;         ///< CityGoods, CityRouteKeep, ShipCargo, HoldUnits; ShipSale: the price in 1/128
     std::uint8_t ware = 0;            ///< ShipCargo
     /// CityTrade: what the Kontor does with the ware.
     struct Trade {

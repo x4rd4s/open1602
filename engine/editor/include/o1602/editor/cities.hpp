@@ -51,6 +51,14 @@ inline constexpr std::size_t kMaxCityName = 40;
                                                                                std::uint16_t island, std::uint8_t city,
                                                                                const sim::TradeSetting& setting);
 
+/// The city with `amount` (1/32 t, at most city_room()) of `ware` that its owner's trade routes leave
+/// in store (sim::City::route_keep). Fails (NotFound) without the city or without room (no Kontor),
+/// (InvalidFormat) for a ware that is no trade good.
+[[nodiscard]] annokit::core::Result<std::unique_ptr<Operation>> set_route_keep(const sim::World& world,
+                                                                               const assets::BuildingTable& buildings,
+                                                                               std::uint16_t island, std::uint8_t city,
+                                                                               std::uint8_t ware, std::uint32_t amount);
+
 /// The city's trade as its owner starts with it: a native village's offer
 /// (sim::native_village_offer), nothing for everybody else. Fails (NotFound) without the city.
 [[nodiscard]] annokit::core::Result<std::unique_ptr<Operation>> reset_city_trade(const sim::World& world,

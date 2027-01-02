@@ -637,7 +637,7 @@ private:
     /// The selected building's city on the panel: its name, owner and stock.
     void editor_city_model(EditorModel& m) const;
     /// A city renamed, its stock, trade or owner changed (EditorRequest RenameCity, CityGoods, CityTrade,
-    /// CityTradeReset, CityOwner).
+    /// CityRouteKeep, CityTradeReset, CityOwner).
     void editor_city_request(const EditorRequest& request);
     /// The selected ship's holds for the page "Cargo".
     void editor_ship_model(EditorModel& m) const;

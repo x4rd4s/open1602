@@ -1550,6 +1550,7 @@ TEST_CASE("editor panel: a city's Kontor sells and buys goods at prices of its o
         }
         city.trade.push_back(t);
     }
+    city.room = 100 * 32;
     city.sells = 1;
     city.max_sells = 4;
     city.max_buys = 4;
@@ -1583,8 +1584,8 @@ TEST_CASE("editor panel: a city's Kontor sells and buys goods at prices of its o
             less.push_back(w.rect);
         }
     }
-    REQUIRE(more.size() == 2);
-    REQUIRE(less.size() == 2);
+    REQUIRE(more.size() == 3);
+    REQUIRE(less.size() == 3);
     const auto press = [&](const ui::Rect& at, ui::MouseButton button) {
         const std::int32_t x = at.x + at.w / 2;
         const std::int32_t y = at.y + at.h / 2;
@@ -1609,6 +1610,12 @@ TEST_CASE("editor panel: a city's Kontor sells and buys goods at prices of its o
     r = press(less[1], ui::MouseButton::Left);
     REQUIRE(r.has_value());
     CHECK(*r->trade.amount == 0U);
+    // What trade routes leave in store.
+    r = press(more[2], ui::MouseButton::Left);
+    REQUIRE(r.has_value());
+    CHECK(r->kind == EditorRequest::Kind::CityRouteKeep);
+    CHECK(r->index == 2);
+    CHECK(r->amount == 10U * 32U);
 
     // Sell again stops the trade, Buy switches to buying.
     r = click(panel, m, "Sell");

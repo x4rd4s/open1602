@@ -435,7 +435,8 @@ public:
     /// A question, the key overview or the window "Einstellungen", "Warenbilanz" or "Diplomatie: alle
     /// Spieler" is open: it takes every click.
     [[nodiscard]] bool modal() const noexcept {
-        return m_question.has_value() || m_help.has_value() || m_display_open || m_goods_open || m_relations_open;
+        return m_question.has_value() || m_help.has_value() || m_display_open || m_goods_open || m_relations_open ||
+               numbering();
     }
     /// The menu or window the controller works on, as a number of its own (each screen of the menus
     /// has one); 0: the map.
@@ -492,6 +493,9 @@ public:
     /// There: a trigger, and a shoulder button (which may send the pointer to a place on the screen).
     void pad_turn(bool more);
     std::optional<std::pair<std::int32_t, std::int32_t>> pad_turn_group(bool forward);
+    /// There: the D-pad up or down at the edge of a list that goes on (SelectionPanel::pad_step);
+    /// where the pointer goes on the screen, nothing if nothing scrolled.
+    std::optional<std::pair<std::int32_t, std::int32_t>> pad_step(bool down);
     /// The game lost the focus: a button held now may be let go elsewhere, so the windows
     /// over the map forget it (else it would keep the other button from clicking).
     void release_mouse() noexcept {
@@ -499,6 +503,7 @@ public:
         cancel(m_goods, m_relations, m_display, m_keys, m_chat, m_blueprint, m_templates, m_editor, m_keyboard, m_menu,
                m_multiplayer);
         m_question_form.cancel_press();
+        m_number.cancel_press();
     }
     /// Escape in the window "Warenbilanz": a good's page back to the table, else the window closes.
     void goods_back() noexcept {
@@ -657,7 +662,7 @@ public:
         if (m_menu_active) {
             return multiplayer_open() ? m_multiplayer->typing() : m_menu && m_menu->typing();
         }
-        if (chat_open()) {
+        if (numbering() || chat_open()) {
             return true;
         }
         if (templates_open() && m_templates->typing()) {
@@ -689,6 +694,8 @@ public:
             form = &m_multiplayer->form();
         } else if (m_menu_active) {
             return m_menu ? m_menu->selected_text() : std::string();
+        } else if (numbering()) {
+            return m_number.selected_text();
         } else if (chat_open()) {
             form = &m_chat->form();
         } else if (templates_open() && m_templates->typing()) {
@@ -707,6 +714,8 @@ public:
             m_multiplayer->type(text);
         } else if (m_menu_active && m_menu) {
             m_menu->type(text);
+        } else if (numbering()) {
+            m_number.type(text);
         } else if (chat_open()) {
             m_chat->type(text);
         } else if (templates_open() && m_templates->typing()) {
@@ -725,7 +734,9 @@ public:
                            !(templates_open() && m_templates->typing()))) {
             key = 13;
         }
-        if (chat_open()) {
+        if (numbering()) {
+            order_number(m_number.key(key));
+        } else if (chat_open()) {
             if (auto say = m_chat->key(m_chat_model, key)) {
                 m_chat_says.push_back(std::move(*say));
             }
@@ -1074,6 +1085,13 @@ private:
     std::vector<std::int32_t> m_banner_palette;  ///< the banners' colours (ui::rgb_ink)
     std::uint8_t m_other_banner_palette = 0;
     void draw_question();
+    /// The window a number is typed in (Open1602), over the map or beside the keyboard on the screen.
+    NumberWindow m_number;
+    [[nodiscard]] bool numbering() const noexcept {
+        return m_number.is_open() && !m_menu_active && !m_end_active && !m_question && !m_help && !m_display_open;
+    }
+    [[nodiscard]] ui::Rect number_rect();
+    void order_number(std::optional<sim::Command> order);
     /// Lays the question out in m_question_form; its place on the screen.
     [[nodiscard]] ui::Rect layout_question();
     [[nodiscard]] std::optional<Action> question_mouse(std::int32_t x, std::int32_t y, bool down);

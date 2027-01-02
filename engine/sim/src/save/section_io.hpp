@@ -188,6 +188,13 @@ struct Decoded {
         std::uint8_t ships_gave_up = 0;
     };
     std::optional<std::vector<GiveUpCount>> give_up_counts;
+    /// What trade routes leave in a city (RKEP): island, index, City::route_keep.
+    struct RouteKeep {
+        std::uint16_t island = 0;
+        std::uint8_t index = 0;
+        std::vector<std::uint32_t> route_keep;
+    };
+    std::optional<std::vector<RouteKeep>> route_keeps;
     /// The goods statistics of the cities (GLDG): island, index, City::ledger and City::history.
     struct CityLedger {
         std::uint16_t island = 0;
@@ -477,6 +484,8 @@ void write_population_marks(Writer& out, const World& w);
 [[nodiscard]] std::vector<Decoded::PopulationMark> read_population_marks(Reader& in);
 void write_give_up_counts(Writer& out, const World& w);
 [[nodiscard]] std::vector<Decoded::GiveUpCount> read_give_up_counts(Reader& in);
+void write_route_keeps(Writer& out, const World& w);
+[[nodiscard]] std::vector<Decoded::RouteKeep> read_route_keeps(Reader& in);
 /// The version of GLDG: kLedgerWithheld if a ledger booked GoodsFlow::Withheld, else 1.
 [[nodiscard]] std::uint16_t ledgers_version(const World& w);
 void write_ledgers(Writer& out, const World& w, std::uint16_t version);

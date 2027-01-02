@@ -133,6 +133,12 @@ void Panel::set_unshadowed(std::int32_t id, bool on) {
     }
 }
 
+void Panel::set_fitted(std::int32_t id, bool on) {
+    if (const auto i = m_layout.index_of(id)) {
+        m_state[*i].fitted = on;
+    }
+}
+
 void Panel::set_inactive(std::int32_t id, bool on) {
     if (const auto i = m_layout.index_of(id)) {
         const bool graphic = m_layout.gadgets[*i].kind == GadgetKind::Graphic;
@@ -471,8 +477,8 @@ void Panel::draw_gadget(std::vector<DrawItem>& out, std::size_t index, std::uint
             if (icon == nullptr) {
                 icon = interface_icon(g.block, gfx);  // a sprite of the original a package draws anew
             }
-            if (icon != nullptr && (icon->width > static_cast<std::uint32_t>(std::max(g.size[0], 1)) ||
-                                    icon->height > static_cast<std::uint32_t>(std::max(g.size[1], 1)))) {
+            if (s.fitted || (icon != nullptr && (icon->width > static_cast<std::uint32_t>(std::max(g.size[0], 1)) ||
+                                                 icon->height > static_cast<std::uint32_t>(std::max(g.size[1], 1))))) {
                 // A package's icon larger than its place: made smaller to fit it.
                 item.w = trunc_scaled(g.size[0] * k);
                 item.h = trunc_scaled(g.size[1] * k);

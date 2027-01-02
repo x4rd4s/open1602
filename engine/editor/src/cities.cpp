@@ -197,6 +197,22 @@ annokit::core::Result<std::unique_ptr<Operation>> set_city_trade(const sim::Worl
     return edit(std::move(after), "city_trade");
 }
 
+annokit::core::Result<std::unique_ptr<Operation>> set_route_keep(const sim::World& world,
+                                                                 const assets::BuildingTable& buildings,
+                                                                 std::uint16_t island, std::uint8_t city,
+                                                                 std::uint8_t ware, std::uint32_t amount) {
+    const std::uint32_t room = city_room(world, buildings, island, city);
+    if (world.city(island, city) == nullptr || room == 0) {
+        return no_city(island, city);
+    }
+    if (!world.goods().is_trade(ware)) {
+        return make_error(ErrorCode::InvalidFormat, "ware " + std::to_string(ware) + " is no trade good");
+    }
+    sim::World after = world;
+    after.city(island, city)->set_route_keep(ware, std::min(amount, room));
+    return edit(std::move(after), "city_route_keep");
+}
+
 annokit::core::Result<std::unique_ptr<Operation>> reset_city_trade(const sim::World& world, std::uint16_t island,
                                                                    std::uint8_t city) {
     if (world.city(island, city) == nullptr) {
@@ -204,6 +220,7 @@ annokit::core::Result<std::unique_ptr<Operation>> reset_city_trade(const sim::Wo
     }
     sim::World after = world;
     sim::City& c = *after.city(island, city);
+    c.route_keep.clear();
     if (after.acts_as(c.owner, sim::FactionBehaviour::Natives)) {
         sim::native_village_offer(after, after.islands()[island], c);
     } else {
@@ -265,6 +282,7 @@ annokit::core::Result<std::unique_ptr<Operation>> change_city_owner(const sim::W
             t = sim::City::Trade{};
         }
     }
+    changed.route_keep.clear();
     changed.ledger.clear();  // the new owner's statistics start with the city
     changed.history.clear();
     return edit(std::move(after), "city_owner");

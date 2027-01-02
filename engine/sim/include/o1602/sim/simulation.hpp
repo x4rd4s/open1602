@@ -67,6 +67,7 @@ struct CityOrder {
         TaxRate,       ///< `resident_class` pays `rate` (64..192, 128 = normal)
         Rename,        ///< `name`, 1 to kMaxNameLength bytes (Windows-1252)
         MaterialLock,  ///< `on`: the houses do not take the material to rise
+        RouteKeep,     ///< the owner's trade routes leave `amount` of `ware` here (City::route_keep)
     };
     static constexpr std::uint8_t kMinTax = 64;
     static constexpr std::uint8_t kMaxTax = 192;
@@ -79,6 +80,8 @@ struct CityOrder {
     std::uint8_t rate = 128;
     bool on = false;
     std::string name;
+    std::uint8_t ware = 0;
+    std::uint32_t amount = 0;  ///< 1/32 t
 };
 
 /// Game speed and pause (ADR 0004): commands like every other action, so that all computers of a

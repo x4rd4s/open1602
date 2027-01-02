@@ -562,6 +562,33 @@ TEST_CASE("ships: a trade route loads where it should and delivers at the next s
     CHECK(sea.world.ship(id)->route.active);
 }
 
+TEST_CASE("ships: a trade route leaves the stock its owner set, loading by hand does not") {
+    Sea sea(true);
+    sim::City& city = *sea.world.city(0, 0);
+    city.goods[kWood] = 60 * kTon + 5;
+    city.set_route_keep(kWood, 50 * kTon);
+    const std::uint32_t id = sea.add(30, 25).id;
+    sim::Fleet fleet(sea.world, sea.buildings, sea.figures, sea.rules);
+    using Op = sim::RouteEdit::Op;
+    REQUIRE(fleet.edit_route(sim::RouteEdit{0, id, Op::SetStop, 0, 0, sim::Target::city_of(0, 0)}));
+    REQUIRE(fleet.edit_route(sim::RouteEdit{0, id, Op::SetEntry, 0, 0, {}, sim::RouteEntry{kWood, false, 20 * kTon}}));
+    REQUIRE(fleet.edit_route(sim::RouteEdit{0, id, Op::Start}));
+    // Round after round it asks for 20 t and gets the 10 t above the limit, without a complaint.
+    auto events = run(fleet, sea.world, 60000);
+    CHECK(sea.world.city(0, 0)->goods[kWood] == 50 * kTon + 5);
+    CHECK(sea.world.ship(id)->load(kWood) == 10 * kTon);
+    CHECK(count(events, sim::ShipEvent::Kind::Refused) == 0);
+    CHECK(count(events, sim::ShipEvent::Kind::RouteWarning) == 0);
+    // By hand all of it.
+    CHECK(fleet.transfer(sim::CargoTransfer{0, id, kWood, true, 5 * kTon}) == 5 * kTon);
+    CHECK(sea.world.city(0, 0)->goods[kWood] == 45 * kTon + 5);
+    // A computer that plays on for the person does not know the limit.
+    sea.world.player(0)->role = sim::PlayerRole::Computer;
+    REQUIRE(fleet.edit_route(sim::RouteEdit{0, id, Op::Start}));
+    (void)run(fleet, sea.world, 60000);
+    CHECK(sea.world.city(0, 0)->goods[kWood] == 40 * kTon + 5);
+}
+
 TEST_CASE("ships: a route keeps each ware in the holds its entries name, round after round") {
     // A ship of six holds: holds 1+2 spices, 3+4 cocoa, 5+6 cloth, loaded at one city and delivered
     // at another. Part loads (little spice) and part deliveries (a small store) must never push a

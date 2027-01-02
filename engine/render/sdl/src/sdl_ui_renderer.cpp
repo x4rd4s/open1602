@@ -705,6 +705,7 @@ void SdlUiRenderer::draw(const std::vector<ui::DrawItem>& items, std::int32_t ox
                 if (d.w > 0 && d.h > 0 && t.texture != nullptr && t.w > 0 && t.h > 0) {
                     // Fitted into the box, its proportions kept and centred (icons in Open1602's windows).
                     const double fit = std::min(static_cast<double>(d.w) / t.w, static_cast<double>(d.h) / t.h);
+                    filter(t, fit);
                     const double w = std::round(t.w * fit);
                     const double h = std::round(t.h * fit);
                     SDL_SetTextureAlphaMod(t.texture, d.half ? 128 : 255);

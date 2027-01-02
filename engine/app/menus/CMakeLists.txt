@@ -54,6 +54,7 @@ add_library(o1602_menus
     src/multiplayer_texts.cpp
     src/name_edit.cpp
     src/names.cpp
+    src/number_window.cpp
     src/nearest_path.cpp
     src/online_menu.cpp
     src/online_service.cpp

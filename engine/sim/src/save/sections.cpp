@@ -84,6 +84,8 @@ constexpr std::uint32_t kTutorial = tag("TUTR");
 constexpr std::uint32_t kEdited = tag("EDTD");
 /// The ships that gave up their way to each Kontor, only written when one did.
 constexpr std::uint32_t kGiveUps = tag("CGUP");
+/// What trade routes leave in each city (City::route_keep), only written when a player set a limit.
+constexpr std::uint32_t kRouteKeeps = tag("RKEP");
 /// The goods statistics of the cities (City::ledger), only written when one has any.
 constexpr std::uint32_t kLedgers = tag("GLDG");
 /// The world's factions and the players' (ADR 0007), only written when they are not the base game's.
@@ -243,6 +245,7 @@ constexpr std::array kKnownSections = {kRules,
                                        kTutorial,
                                        kEdited,
                                        kGiveUps,
+                                       kRouteKeeps,
                                        kFactions,
                                        kLedgers,
                                        kBalance,
@@ -996,6 +999,11 @@ void encode_sections(annokit::core::ByteWriter& out, const World& world, const a
     section(out, kPopulationMarks, [&](Writer& o) { write_population_marks(o, world); });
     if (std::ranges::any_of(world.cities(), [](const City& c) { return c.ships_gave_up != 0; })) {
         section(out, kGiveUps, [&](Writer& o) { write_give_up_counts(o, world); }, Need::Optional);
+    }
+    if (std::ranges::any_of(world.cities(), [](const City& c) {
+            return std::ranges::any_of(c.route_keep, [](std::uint32_t keep) { return keep != 0; });
+        })) {
+        section(out, kRouteKeeps, [&](Writer& o) { write_route_keeps(o, world); });
     }
     if (block_hashes != nullptr) {
         section(out, kLedgers, [&](Writer& o) { write_ledgers_fingerprint(o, world); }, Need::Optional);
@@ -1966,6 +1974,9 @@ annokit::core::Status apply_sections(World& world, const assets::BuildingTable& 
                 break;
             case kGiveUps:
                 d.give_up_counts = read_give_up_counts(in);
+                break;
+            case kRouteKeeps:
+                d.route_keeps = read_route_keeps(in);
                 break;
             case kPopulationMarks:
                 d.population_marks = read_population_marks(in);

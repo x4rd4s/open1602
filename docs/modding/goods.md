@@ -86,9 +86,8 @@ have no room for those goods.
 ## In the panels
 
 The Kontor and the ship's cargo list the packages' goods after the original's; when there are more
-goods than places, the Kontor has a second page, turned by clicking the page number at the right
-end of its title. The goods window
-lists them under "Further goods".
+goods than places, the Kontor's goods scroll with the mouse wheel or the bar at their right. The
+goods window lists them under "Further goods".
 
 ## In the code
 

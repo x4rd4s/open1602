@@ -46,6 +46,10 @@ levels: a building keeps its level in a byte.
 
 A level, once reached, stays unlocked for the player, as in the original.
 
+**Changed values apply only to games started afterwards**: new games, and scenarios or savegames of
+the original. A game already begun keeps the levels it started with, also when it is loaded after
+the package was changed, added or removed ([Savegames](#savegames)).
+
 ## The message of a level
 
 When a city of the player reaches a level, the original tells what the people now wish for, for
@@ -70,18 +74,49 @@ text.de = "Die Statthalter von {city} wünschen einen Hafen."
 A message no package has is written to the log, and the level gives the original's message, if it
 has one.
 
-### Names of the original's levels
+### The original's levels and their buildings
 
-| Name | Number | Name | Number | Name | Number |
-|---|---|---|---|---|---|
-| `market` | 1 | `doctor` | 9 | `level_2d` | 19 |
-| `chapel` | 2 | `gallows` | 10 | `level_2e` | 20 |
-| `school` | 3 | `castle` | 11 | `level_2f` | 21 |
-| `tavern` | 4 | `cathedral` | 12 | `level_3a` | 22 |
-| `church` | 5 | `triumphal_arch` | 13 | `level_2g` | 23 |
-| `bathhouse` | 6 | `monument` | 14 | `level_3b` .. `level_3f` | 24 .. 28 |
-| `theatre` | 7 | `level_1a` | 15 | `level_4a`, `level_4b` | 29, 30 |
-| `college` | 8 | `level_2a` .. `level_2c` | 16 .. 18 | `level_5a`, `level_5b` | 31, 32 |
+Inhabitants of higher classes count too. The buildings are named as in
+[values.md](values.md#names); one of the build menu that is not listed can always be built.
+
+| Number | Name | Reached at | Buildings |
+|---|---|---|---|
+| 1 | `market` | – | none |
+| 2 | `chapel` | – | none |
+| 3 | `school` | 100 settlers | `school` |
+| 4 | `tavern` | 50 settlers | `tavern` |
+| 5 | `church` | 150 citizens | `church` |
+| 6 | `bathhouse` | 210 citizens | `bathhouse` |
+| 7 | `theatre` | 300 merchants | `theatre` |
+| 8 | `college` | 250 merchants | `college` |
+| 9 | `doctor` | 50 citizens | `doctor` |
+| 10 | `gallows` | 100 citizens | `gallows` |
+| 11 | `castle` | 1,500 aristocrats | `palace` |
+| 12 | `cathedral` | 2,500 aristocrats | `cathedral` |
+| 13 | `triumphal_arch` | by allowance | `triumphal_arch` |
+| 14 | `monument` | by allowance | `monument` |
+| 15 | `level_1a` | 30 pioneers | `butcher`, `cattle_farm` |
+| 16 | `level_2a` | 15 settlers | `paved_road`, `stone_bridge`, `quarry`, `stonemason`, `fire_station` |
+| 17 | `level_2b` | 30 settlers | `warehouse_2`, `palisade`, `wooden_gate` |
+| 18 | `level_2c` | 40 settlers | `tobacco_products`, `rum_distillery`, `tobacco_plantation`, `spice_plantation`, `winery`, `sugarcane_plantation` and their fields |
+| 19 | `level_2d` | 75 settlers | `grain_farm`, `grain_field`, `grain_mill`, `water_mill`, `bakery` |
+| 20 | `level_2e` | 100 settlers | `toolmaker` |
+| 21 | `level_2f` | 120 settlers | `ore_mine`, `ore_smelter`, `small_shipyard` |
+| 22 | `level_3a` | 100 citizens | `warehouse_3` |
+| 23 | `level_2g` | 200 settlers | `castle`, `swordsmith`, `wall`, `gate`, `city_gate`, `watchtower`, `wooden_watchtower`, `square_1` |
+| 24 | `level_3b` | 150 citizens | `gold_mine` |
+| 25 | `level_3c` | 200 citizens | `tailor`, `weaving_mill`, `cotton_plantation`, `cocoa_plantation` and their fields |
+| 26 | `level_3d` | 300 citizens | none |
+| 27 | `level_3e` | 400 citizens | `cannon_foundry` |
+| 28 | `level_3f` | 450 citizens | `deep_ore_mine` |
+| 29 | `level_4a` | 250 merchants | `warehouse_4`, `goldsmith`, `square_2`, `square_3`, `ornamental_tree` |
+| 30 | `level_4b` | 400 merchants | `large_castle`, `musket_maker` |
+| 31 | `level_5a` | 500 merchants | `large_shipyard` |
+| 32 | `level_5b` | 600 aristocrats | `fortress` |
+
+Changing a level changes it for all of its buildings: `level_2f` at 300 settlers holds back the ore
+smelter and the small shipyard along with the ore mine. Note that the level `castle` opens the
+palace; the castles belong to `level_2g`, `level_4b` and `level_5b`.
 
 The triumphal arch and the monument are reached by allowance in the original; their numbers in
 `haeuser.cod` ask for 25,000 aristocrats.

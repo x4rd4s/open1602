@@ -226,6 +226,9 @@ struct City {
         friend bool operator==(const Trade&, const Trade&) = default;
     };
     std::vector<Trade> trade;  ///< per ware
+    /// Stock the owner's own trade routes leave here, per ware in 1/32 t (Open1602's own; loading by
+    /// hand takes it all the same). Empty or 0: they take everything.
+    std::vector<std::uint32_t> route_keep;
     /// Natives: goodwill towards each player; selling to them raises it, buying
     /// from them uses it up. Indexed by PlayerId, one entry per player (fit_goodwill); a player
     /// without an entry gets nothing.
@@ -253,6 +256,16 @@ struct City {
 
     [[nodiscard]] const Trade* trade_of(std::uint8_t ware) const noexcept {
         return ware < trade.size() ? &trade[ware] : nullptr;
+    }
+
+    [[nodiscard]] std::uint32_t route_keep_of(std::uint8_t ware) const noexcept {
+        return ware < route_keep.size() ? route_keep[ware] : 0;
+    }
+    void set_route_keep(std::uint8_t ware, std::uint32_t amount) {
+        if (ware >= route_keep.size()) {
+            route_keep.resize(std::size_t{ware} + 1, 0);
+        }
+        route_keep[ware] = amount;
     }
 
     [[nodiscard]] std::uint32_t stock(std::uint8_t ware) const noexcept {

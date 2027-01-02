@@ -480,11 +480,11 @@ void EditorPanel::layout_city_ware(const EditorModel& model) {
     }
     f.paragraph(Rect{m_x, y, m_w, 3 * 20}, note, Tone::Dim, 20);
     y += 3 * 20 + 4;
+    // Rows with cycle buttons as the stock's: the left button 10, the right one 1.
+    constexpr std::int32_t kStep = 28;
+    constexpr std::int32_t kH = 26;
+    const std::int32_t text_w = m_w - 2 * kStep - 6;
     if (t.mode != EditorTradeMode::None) {
-        // Rows with cycle buttons as the stock's: the left button 10, the right one 1.
-        constexpr std::int32_t kStep = 28;
-        constexpr std::int32_t kH = 26;
-        const std::int32_t text_w = m_w - 2 * kStep - 6;
         if (!city.natives) {
             f.entry(Rect{m_x, y, text_w, kH - 2}, ui::tr("editor.trade.price"),
                     ui::tr("editor.trade.gold", {count(t.price)}));
@@ -496,6 +496,13 @@ void EditorPanel::layout_city_ware(const EditorModel& model) {
                 ui::tr("editor.trade.tons", {count(t.amount / 32)}));
         f.cycle_button(kAmountLess, Rect{m_x + m_w - 2 * kStep - 2, y, kStep, kH - 2}, "-", t.amount > 0);
         f.cycle_button(kAmountMore, Rect{m_x + m_w - kStep, y, kStep, kH - 2}, "+", t.amount < city.room);
+        y += kH + kGap;
+    }
+    if (!city.natives && !city.pirates) {  // neither has trade routes of its own
+        f.entry(Rect{m_x, y, text_w, kH - 2}, ui::tr("editor.trade.route_keep"),
+                ui::tr("editor.trade.tons", {count(t.route_keep / 32)}));
+        f.cycle_button(kRouteKeepLess, Rect{m_x + m_w - 2 * kStep - 2, y, kStep, kH - 2}, "-", t.route_keep > 0);
+        f.cycle_button(kRouteKeepMore, Rect{m_x + m_w - kStep, y, kStep, kH - 2}, "+", t.route_keep < city.room);
         y += kH + kGap;
     }
     f.button(kTradeBack, Rect{m_x, y, m_w, kButtonH}, ui::tr("editor.trade.back"));
@@ -529,7 +536,9 @@ std::optional<EditorRequest> EditorPanel::press_units(Id id, const EditorModel& 
         case kPriceLess:
         case kPriceMore:
         case kAmountLess:
-        case kAmountMore: {
+        case kAmountMore:
+        case kRouteKeepLess:
+        case kRouteKeepMore: {
             if (!model.city || m_ware >= model.city->trade.size()) {
                 return std::nullopt;
             }
@@ -542,13 +551,20 @@ std::optional<EditorRequest> EditorPanel::press_units(Id id, const EditorModel& 
                 r.trade.mode = t.mode == mode ? EditorTradeMode::None : mode;
                 return r;
             }
-            if (t.mode == EditorTradeMode::None) {
-                return std::nullopt;
-            }
             // Down to whole steps, then by steps, as the stock goes.
             const auto down = [](std::uint32_t v, std::uint32_t step) {
                 return v % step != 0 ? v / step * step : v - std::min(v, step);
             };
+            if (id == kRouteKeepLess || id == kRouteKeepMore) {
+                const std::uint32_t step = forward ? 10 * 32 : 32;
+                r.kind = EditorRequest::Kind::CityRouteKeep;
+                r.amount = id == kRouteKeepMore ? std::min(model.city->room, (t.route_keep / step + 1) * step)
+                                                : down(t.route_keep, step);
+                return r;
+            }
+            if (t.mode == EditorTradeMode::None) {
+                return std::nullopt;
+            }
             if (id == kPriceLess || id == kPriceMore) {
                 const std::uint32_t step = forward ? 10 : 1;
                 const std::uint32_t price = id == kPriceMore ? (t.price / step + 1) * step : down(t.price, step);

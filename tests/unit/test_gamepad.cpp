@@ -166,6 +166,14 @@ TEST_CASE("gamepad: the D-pad moves between buttons in a menu, with LB also in t
     CHECK(out[0].direction == app::PadDirection::Left);
 }
 
+TEST_CASE("gamepad: a number on an icon is a stop before the buttons beside it") {
+    // A ware of the trade route: its icon with the amount at the foot, the slider and the next ware.
+    const std::vector<ui::Rect> ware{{30, 100, 48, 48}, {32, 131, 24, 13}, {80, 110, 12, 50}, {30, 176, 48, 48}};
+    CHECK((app::pad_navigate(54, 124, PadDirection::Down, ware) == std::pair{44, 137}));
+    CHECK((app::pad_navigate(44, 137, PadDirection::Up, ware) == std::pair{54, 124}));
+    CHECK((app::pad_navigate(44, 137, PadDirection::Down, ware) == std::pair{54, 200}));
+}
+
 TEST_CASE("gamepad: the D-pad takes the pointer to the nearest button that way") {
     // Three buttons in a column, one beside the middle one.
     const std::vector<ui::Rect> buttons{

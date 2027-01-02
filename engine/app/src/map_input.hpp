@@ -255,6 +255,8 @@ public:
         std::optional<std::pair<std::int32_t, std::int32_t>> to;  ///< where the pointer goes on the screen
     };
     PadTurned pad_turn_group(bool forward);
+    /// The D-pad up or down in the side panel: scrolls a list at its edge (Hud::pad_step).
+    std::optional<std::pair<std::int32_t, std::int32_t>> pad_step(bool down);
     /// The controller is on a page of the side panel, where left and right turn it.
     [[nodiscard]] bool pad_in_panel() const noexcept { return m_hud != nullptr && m_hud->pad_in_panel(); }
     /// The main menu, or a screen it leads to, is shown.
