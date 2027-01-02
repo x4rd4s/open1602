@@ -376,6 +376,7 @@ void Engine::plan_strategy(AiPlayer& p) {
     }
 
     if (logging() && !sees_all(p.player)) {
+        const LogOnly caches(*this);
         // The measurement of the information contract: the cannons and the army target the whole
         // census would give.
         for (std::size_t bi = 0; bi < players; ++bi) {

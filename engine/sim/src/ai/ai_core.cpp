@@ -157,6 +157,7 @@ void Engine::track(const AiPlayer& p) const {
         return;
     }
     m_track_ms[p.player] = now_ms() + kTrackMs;
+    const LogOnly caches(*this);
     log(p, "track gold %d", player(p).money);
     // P2.9: a window with gold above the cushion and no decision: what each city's order did, so that
     // a list gone through (done) tells apart from an entry that held it (holds kind:slot).
@@ -166,13 +167,7 @@ void Engine::track(const AiPlayer& p) const {
     }
     IdleWindow& window = m_idle[p.player];
     if (window.decisions == 0 && m_world.balance().ai_budget_horizon_minutes != 0) {
-        const std::vector<BudgetCache> budgets = m_budgets;
-        const Census census = m_census;
-        const std::vector<OverviewCache> overviews = m_overviews;
         const Budget b = gold_budget(p);
-        m_budgets = budgets;
-        m_census = census;
-        m_overviews = overviews;
         if (b.cash - b.reserved > b.cushion()) {
             std::string cities;
             for (const CityVisits& v : window.cities) {
@@ -258,7 +253,7 @@ void Engine::track(const AiPlayer& p) const {
 void Engine::log_projection(const AiPlayer& p, std::uint32_t every, std::int64_t kontors) const {
     // Open1602 (P2.4): each own city over the budget's horizon, at every `every` minutes of it, for
     // the track lines that come then; and the gold, against the budget's straight line. Only the
-    // log: the budget's caches are put back.
+    // log, called by track alone, which puts the caches back.
     // P2.8: as far as the ledger keeps its minutes one by one, past the budget's horizon, so that the
     // log shows how far the projection still holds (the horizon a value may look ahead).
     const std::uint32_t horizon =
@@ -266,13 +261,7 @@ void Engine::log_projection(const AiPlayer& p, std::uint32_t every, std::int64_t
     if (m_world.balance().ai_budget_horizon_minutes == 0 || every == 0) {
         return;
     }
-    const std::vector<BudgetCache> budgets = m_budgets;
-    const Census census = m_census;
-    const std::vector<OverviewCache> overviews = m_overviews;
     const Budget b = gold_budget(p);
-    m_budgets = budgets;
-    m_census = census;
-    m_overviews = overviews;
     std::vector<std::int64_t> gold(horizon + 1, 0);
     std::vector<std::int64_t> trade(horizon + 1, 0);  // the Kontors' part of gold
     std::vector<std::int64_t> sold(horizon + 1, 0);   // of it, the sales
@@ -402,6 +391,7 @@ void Engine::log_rise_value(AiPlayer& p, const City& c, const assets::BuildingTy
     if (!logging()) {
         return;
     }
+    const LogOnly caches(*this);
     const TownZone& z = land_use(p).zone;
     if (!z.valid) {
         return;
@@ -458,6 +448,7 @@ std::optional<ActionValue> Engine::log_value(const AiPlayer& p, const char* kind
     if (!record_value(p.player, kind, c, ware, full)) {
         return std::nullopt;
     }
+    const LogOnly caches(*this);
     const std::uint32_t horizon = m_world.balance().ai_budget_horizon_minutes;
     const auto baseline = [&](const City& city) -> const CityProjection& {
         const auto [it, first] = m_value_baselines.try_emplace(std::tuple{p.player, city.island, city.index});
@@ -541,14 +532,8 @@ std::optional<ActionValue> Engine::log_value(const AiPlayer& p, const char* kind
 }
 
 Commitment Engine::logged_commitment(const AiPlayer& p, std::uint8_t crop) const {
-    const std::vector<BudgetCache> budgets = m_budgets;
-    const Census census = m_census;
-    const std::vector<OverviewCache> overviews = m_overviews;
-    const Commitment c = colony_commitment(p, crop);
-    m_budgets = budgets;
-    m_census = census;
-    m_overviews = overviews;
-    return c;
+    const LogOnly caches(*this);
+    return colony_commitment(p, crop);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1539,6 +1524,7 @@ void Engine::report(AiPlayer& p) {
         return;
     }
     m_report_ms[p.player] = now_ms() + kReportMs;
+    const LogOnly caches(*this);
     const std::int32_t need = p.player < m_last_need.size() ? m_last_need[p.player] : -1;
     log(p, "report: gold %d, civil %d, net %d, earned %d, stage %u, last need kind %d slot %d", player(p).money,
         civil_income(p), net_income(p), earned_income(p), unsigned{p.max_stage}, need < 0 ? -1 : need >> 8,
@@ -1601,6 +1587,7 @@ void Engine::log_supply() {
     // whether a colony's crop reaches the cities that lack it (only the log).
     const auto& cities = m_world.cities();
     m_supply_logged.resize(cities.size(), 0);
+    const LogOnly caches(*this);
     for (const AiPlayer& p : m_state.players) {
         if (p.pirates) {
             continue;

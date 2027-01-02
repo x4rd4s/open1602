@@ -2723,6 +2723,50 @@ private:
         bool value = false;
     };
     mutable std::vector<RoomFeasible> m_room_feasible;
+    /// Puts the caches the decisions read back as they were: what only the log asks for in between must
+    /// not fill them earlier than a decision would, or a game played with the log takes another course.
+    class LogOnly {
+    public:
+        explicit LogOnly(const Engine& engine)
+            : m_engine(engine),
+              m_census(std::move(engine.m_census)),
+              m_upgrade_ready(std::move(engine.m_upgrade_ready)),
+              m_supply(std::move(engine.m_supply)),
+              m_overviews(std::move(engine.m_overviews)),
+              m_budgets(std::move(engine.m_budgets)),
+              m_flows(std::move(engine.m_flows)),
+              m_room_feasible(std::move(engine.m_room_feasible)) {
+            // The log works on copies: a reference a decision holds into a cache stays valid.
+            engine.m_census = m_census;
+            engine.m_upgrade_ready = m_upgrade_ready;
+            engine.m_supply = m_supply;
+            engine.m_overviews = m_overviews;
+            engine.m_budgets = m_budgets;
+            engine.m_flows = m_flows;
+            engine.m_room_feasible = m_room_feasible;
+        }
+        ~LogOnly() {
+            m_engine.m_census = std::move(m_census);
+            m_engine.m_upgrade_ready = std::move(m_upgrade_ready);
+            m_engine.m_supply = std::move(m_supply);
+            m_engine.m_overviews = std::move(m_overviews);
+            m_engine.m_budgets = std::move(m_budgets);
+            m_engine.m_flows = std::move(m_flows);
+            m_engine.m_room_feasible = std::move(m_room_feasible);
+        }
+        LogOnly(const LogOnly&) = delete;
+        LogOnly& operator=(const LogOnly&) = delete;
+
+    private:
+        const Engine& m_engine;
+        Census m_census;
+        std::vector<UpgradeReady> m_upgrade_ready;
+        std::vector<Supply> m_supply;
+        std::vector<OverviewCache> m_overviews;
+        std::vector<BudgetCache> m_budgets;
+        Flows m_flows;
+        std::vector<RoomFeasible> m_room_feasible;
+    };
     /// Why need_shipyard() builds no yard: the last reason logged per player (only the log).
     enum class YardWait : std::uint8_t {
         Unlogged,

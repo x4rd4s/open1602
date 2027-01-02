@@ -200,6 +200,9 @@ foreach(_part RANGE 1 ${_parts})
     add_test(NAME unit:${_part} COMMAND o1602_tests --no-data --shard ${_part}/${_parts})
     set_tests_properties(unit:${_part} PROPERTIES SKIP_RETURN_CODE 77)
 endforeach()
+# The computers' trace only writes: with it the arena still ends at its golden hash.
+add_test(NAME ai-log COMMAND o1602_tests "ai arena: an hour of two")
+set_tests_properties(ai-log PROPERTIES ENVIRONMENT "O1602_AI_LOG=1")
 add_test(NAME data COMMAND o1602_tests --only-data)
 set_tests_properties(data PROPERTIES SKIP_RETURN_CODE 77)
 set_tests_properties(data PROPERTIES TIMEOUT 3600)  # it plays whole games of the original

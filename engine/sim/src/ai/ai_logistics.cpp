@@ -2110,6 +2110,7 @@ void Engine::cargo_wait_logged(const AiPlayer& p) {
     if (!logging() || !industrialist(p)) {
         return;
     }
+    const LogOnly caches(*this);
     const std::array names{"supplied", "sailing", "none held", "kept where it lies", "booked",
                            "no ship",  "danger",  "ready",     "held up aboard"};
     for (const City* c : view(p).own_cities()) {
@@ -2771,11 +2772,14 @@ bool Engine::home_supply_route(AiPlayer& p, Ship& s, City& home) {
     // alcohol twelve times and came empty each time, while its next farm waited for bricks.
     if (first->own) {
         const bool here = ship_at_city(s, home);
-        auto freight = here || logging() ? colony_freight(p, s, home, src1) : std::vector<RouteEntry>{};
-        if (!here && !freight.empty()) {
-            log(p, "colony freight: ship %u is not at city %u/%u, none for %u/%u", s.id, home.island, home.index,
-                src1.island, src1.index);
-            freight.clear();
+        const auto freight = here ? colony_freight(p, s, home, src1) : std::vector<RouteEntry>{};
+        if (!here && logging()) {
+            const LogOnly caches(*this);
+            AiPlayer copy = p;  // the query adds missing ship notes, which are saved
+            if (!colony_freight(copy, s, home, src1).empty()) {
+                log(p, "colony freight: ship %u is not at city %u/%u, none for %u/%u", s.id, home.island, home.index,
+                    src1.island, src1.index);
+            }
         }
         const bool armed = stops.front().target == Target::city_of(home.island, home.index);  // the cannons' stop
         const std::size_t holds = usable_holds(s, *m_sim.m_figures);

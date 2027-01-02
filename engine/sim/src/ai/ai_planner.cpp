@@ -2837,6 +2837,7 @@ bool Engine::plan_building(AiPlayer& p, std::uint8_t task, const assets::Buildin
     }
     start_search(p, b, slot, from_start);
     if (logging()) {
+        const LogOnly caches(*this);
         // What the building is weighed with today: its price and running costs; no value of its own.
         Commitment c;
         c.cost = b.build_cost.money;

@@ -1794,6 +1794,7 @@ void Engine::log_founded_value(const AiPlayer& p, const City& c, const CityPlan&
     if (home == nullptr || crop == kAnyCrop || crop == 0) {
         return;
     }
+    const LogOnly caches(*this);
     const bool colony = becomes_colony(p, &c, r.land, building_count(c));
     if (!colony) {
         log(p, "value found city %u/%u kind settlement land %u", unsigned{c.island}, unsigned{c.index}, r.land);
@@ -1881,6 +1882,7 @@ void Engine::log_colony_rates(const AiPlayer& p, std::span<const std::uint8_t> c
     if (!logging() || home == nullptr || home->owner != p.player) {
         return;
     }
+    const LogOnly caches(*this);
     const std::uint32_t horizon = m_world.balance().ai_budget_horizon_minutes;
     const HomeBuildValue best = best_home_build(p);
     const std::vector<LuxuryCrop> luxuries = luxury_crops(p);
