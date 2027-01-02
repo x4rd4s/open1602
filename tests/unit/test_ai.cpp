@@ -1347,9 +1347,10 @@ struct SupplyTest {
     static std::uint32_t spare(Engine& engine, AiPlayer& p, const City& from, std::uint8_t w) {
         return engine.city_spare(p, from, w, Engine::kMaterialReserve, Engine::kMinSupplyRun);
     }
-    static std::optional<std::size_t> source(Engine& engine, AiPlayer& p, const City& to, std::uint8_t w) {
+    static std::optional<std::size_t> source(Engine& engine, AiPlayer& p, const City& to, std::uint8_t w,
+                                             const Ship* ship = nullptr) {
         std::uint32_t pickup = 0;
-        return engine.supply_source(p, to, w, &pickup);
+        return engine.supply_source(p, to, w, &pickup, ship);
     }
     static std::int32_t fleet(Engine& engine, AiPlayer& p) {
         p.fleet_target = 0;
@@ -1917,6 +1918,50 @@ TEST_CASE("ai: a timber outpost must deliver to keep the capital from ordering f
         home.ledger.close_minute(home.goods);
     }
     CHECK(!SupplyTest::timber_covers(engine, p, home));
+}
+
+TEST_CASE("ai: a supply run counts the way to the nearest Kontor of a city (Rules::more_kontors)") {
+    using namespace sim::ai;
+    // Two colonies with wood, each farther than a course search looks: the long one's first Kontor at
+    // its far end, its further one nearer than the other colony.
+    for (const bool more : {false, true}) {
+        Game g(true, 10000, false, 26, 420);
+        const std::uint16_t capital = 1;
+        const auto lengthy = g.add_coast_island(180, 15, 200, 30);
+        const auto other = g.add_coast_island(210, 60, 50, 17);
+        g.food_port(capital, 45, 200);
+        g.food_port(lengthy, 195, 0);
+        g.food_port(other, 45, 0);
+        for (std::uint32_t y = 0; y < 30; ++y) {
+            for (std::uint32_t x = 0; x < 197; ++x) {
+                g.world.island(lengthy).map.set_city(x, y, 0, kComputer);
+            }
+        }
+        REQUIRE(g.world.island(lengthy).map.place(*g.buildings.by_id(kKontor), 2, 10, 0, 0, kComputer, 0).ok());
+        const auto wood = g.buildings.materials().wood;
+        for (const auto island : {lengthy, other}) {
+            g.world.city(island, 0)->ensure_ware(wood);
+            g.world.city(island, 0)->goods[wood] = 200 * kTon;
+        }
+        sim::Rules rules;
+        rules.more_kontors = more;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        State state;
+        Engine engine(s, state);
+        AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = capital;
+        p.cities = 3;
+        p.strategy.character = character::kIndustrialist;
+        for (const auto island : {capital, lengthy, other}) {
+            p.plans.emplace_back().island = island;
+            p.plans.back().stage = island == capital ? stage::kFounded : stage::kColony;
+        }
+        const auto source = SupplyTest::source(engine, p, *g.world.city(capital, 0), wood, &g.world.ships().front());
+        REQUIRE(source);
+        CHECK(g.world.cities()[*source].island == (more ? lengthy : other));
+    }
 }
 
 TEST_CASE("ai: the supply runs take a timber outpost's wood down to nothing, a colony's only beyond its reserve") {

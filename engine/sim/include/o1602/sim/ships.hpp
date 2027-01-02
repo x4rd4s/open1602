@@ -132,6 +132,10 @@ inline constexpr std::size_t kMaxCartRuns = 255;
 [[nodiscard]] std::vector<TilePos> city_kontors(const World& world, const assets::BuildingTable& buildings,
                                                 const City& city);
 
+/// The world tile of the city's Kontor nearest to (wx, wy) in a straight line, the first on a tie.
+[[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> nearest_kontor(
+    const World& world, const assets::BuildingTable& buildings, const City& city, std::int32_t wx, std::int32_t wy);
+
 /// The first city with a further Kontor (Rules::more_kontors), standing or a ruin, nullptr if
 /// none: the setting cannot be switched off under it (o1602-tool set-rules).
 [[nodiscard]] const City* city_with_further_kontors(const World& world, const assets::BuildingTable& buildings);

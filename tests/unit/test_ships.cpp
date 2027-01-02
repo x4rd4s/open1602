@@ -1313,6 +1313,62 @@ TEST_CASE("ships: with more than four players a trader also comes to a Kontor fa
     CHECK(choices <= 14);
 }
 
+TEST_CASE("ships: the free trader counts the way to a city's nearest Kontor (Rules::more_kontors)") {
+    // Three cities in a row and a long one east of them, whose first Kontor is at its far end and a
+    // further one at the near end. None trades, so he goes to the nearest first.
+    for (const bool more : {false, true}) {
+        Sea sea;
+        sea.world.set_more_kontors(more);
+        std::vector<sim::Player> players = sea.world.players();
+        players.resize(10);
+        for (std::size_t i = 5; i < players.size(); ++i) {
+            players[i].role = sim::PlayerRole::Computer;
+        }
+        sea.world.set_players(players);
+        for (const std::uint32_t x : {5U, 15U, 25U, 40U}) {
+            const std::uint32_t width = x == 40 ? 70 : 6;
+            sim::IslandMap map(width, 10);
+            for (std::int32_t y = 0; y < 10; ++y) {
+                for (std::int32_t col = 0; col < static_cast<std::int32_t>(width); ++col) {
+                    REQUIRE(map.place(*sea.buildings.by_id(20101), col, y, 0, 0).ok());
+                }
+            }
+            const std::uint32_t first = x == 40 ? width - 6 : 0;
+            REQUIRE(map.place(*sea.buildings.by_id(20103), 0, 4, 0, 0, 0, 0).ok());
+            if (first != 0) {
+                REQUIRE(map.place(*sea.buildings.by_id(20103), static_cast<std::int32_t>(first), 4, 0, 0, 0, 0).ok());
+            }
+            for (std::uint32_t y = 0; y < 10; ++y) {
+                for (std::uint32_t col = 0; col < width; ++col) {
+                    map.set_city(col, y, 0, 0);
+                }
+            }
+            const auto island = static_cast<std::uint16_t>(sea.world.islands().size());
+            REQUIRE(sea.world.add_island(sim::WorldIsland{assets::IslandHeader{}, std::move(map), x, 20}).ok());
+            sim::City city;
+            city.island = island;
+            city.owner = static_cast<sim::PlayerId>(island);
+            city.warehouse_x = static_cast<std::uint16_t>(first);
+            city.warehouse_y = 4;
+            city.capacity = 30 * kTon;
+            city.trade.resize(25);
+            sea.world.add_city(city);
+        }
+        for (std::size_t i = 2; i < 4; ++i) {
+            sea.world.player(static_cast<sim::PlayerId>(i))->role = sim::PlayerRole::Computer;
+        }
+        sim::Ship& trader = sea.add(38, 45, 29, 4);
+        trader.trader = true;
+        trader.trader_goods.resize(25);
+        const std::uint32_t id = trader.id;
+        sim::Fleet fleet(sea.world, sea.buildings, sea.figures, sea.rules);
+        (void)run(fleet, sea.world, 1000);
+        const sim::Target& target = sea.world.ship(id)->target;
+        REQUIRE(target.kind == sim::Target::Kind::City);
+        CHECK(target.island == (more ? 3 : 2));
+    }
+}
+
 TEST_CASE("ships: a shipyard moved while its pack donkey is on its way asks for another one at its new place") {
     Sea sea(true);
     REQUIRE(sea.world.island(0).map.place(*sea.buildings.by_id(20104), 3, 0, 0, 0, 0, 0).ok());

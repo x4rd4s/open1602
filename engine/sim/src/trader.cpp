@@ -236,10 +236,10 @@ void Fleet::trader_choose(Ship& ship) {
                 starved_age = age;
             }
         }
-        const WorldIsland& isl = m_world->islands()[c.island];
-        const auto kx = static_cast<std::int32_t>(isl.x + *c.warehouse_x);
-        const auto ky = static_cast<std::int32_t>(isl.y + *c.warehouse_y);
-        candidates.push_back(Candidate{i, sea_distance(kx - ship.x, ky - ship.y)});
+        // The Kontor he would dock at: the nearest to him, as his course takes it (target_point).
+        if (const auto at = nearest_kontor(*m_world, *m_buildings, c, ship.x, ship.y)) {
+            candidates.push_back(Candidate{i, sea_distance(at->first - ship.x, at->second - ship.y)});
+        }
     }
     if (candidates.empty()) {
         // Open1602 (Rules::trader_reach): at the only Kontor of the world he sails out to the map

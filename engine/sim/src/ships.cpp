@@ -257,6 +257,26 @@ std::vector<TilePos> city_kontors(const World& world, const assets::BuildingTabl
     return out;
 }
 
+std::optional<std::pair<std::int32_t, std::int32_t>> nearest_kontor(const World& world,
+                                                                    const assets::BuildingTable& buildings,
+                                                                    const City& city, std::int32_t wx,
+                                                                    std::int32_t wy) {
+    std::optional<std::pair<std::int32_t, std::int32_t>> best;
+    std::int64_t best_d = 0;
+    for (const TilePos& k : city_kontors(world, buildings, city)) {
+        const WorldIsland& isl = world.islands()[city.island];
+        const std::int32_t kx = static_cast<std::int32_t>(isl.x) + k.x;
+        const std::int32_t ky = static_cast<std::int32_t>(isl.y) + k.y;
+        const std::int64_t dx = kx - wx;
+        const std::int64_t dy = ky - wy;
+        if (const std::int64_t d = dx * dx + dy * dy; !best || d < best_d) {
+            best = std::pair{kx, ky};
+            best_d = d;
+        }
+    }
+    return best;
+}
+
 const City* city_with_further_kontors(const World& world, const assets::BuildingTable& buildings) {
     // Ruins too, which are no ports (city_kontors): without the setting a ruin holds land as the
     // city's Kontor.
@@ -824,20 +844,7 @@ std::optional<std::pair<std::int32_t, std::int32_t>> Fleet::target_point(const S
             }
             // The course search docks at the Kontor nearest by the way once one is in its window
             // (goal_of); until then it heads for the nearest in a straight line, the first on a tie.
-            const WorldIsland& isl = m_world->islands()[t.island];
-            std::optional<std::pair<std::int32_t, std::int32_t>> best;
-            std::int64_t best_d = 0;
-            for (const TilePos& k : city_kontors(*m_world, *m_buildings, *c)) {
-                const std::int32_t kx = static_cast<std::int32_t>(isl.x) + k.x;
-                const std::int32_t ky = static_cast<std::int32_t>(isl.y) + k.y;
-                const std::int64_t dx = kx - ship.x;
-                const std::int64_t dy = ky - ship.y;
-                if (const std::int64_t d = dx * dx + dy * dy; !best || d < best_d) {
-                    best = std::pair{kx, ky};
-                    best_d = d;
-                }
-            }
-            return best;
+            return nearest_kontor(*m_world, *m_buildings, *c, ship.x, ship.y);
         }
         case Target::Kind::Ship:
             if (const Ship* s = m_world->ship(t.ship)) {

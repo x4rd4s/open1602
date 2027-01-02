@@ -1236,18 +1236,23 @@ std::optional<std::size_t> Engine::supply_source(AiPlayer& p, const City& to, st
         // Open1602: an improved computer weighs the way. Its nearest own city with goods to spare,
         // else the partner whose price, raised by the hours at sea, is lowest: ten minutes away
         // count as the price twice.
-        const auto at = city_point(to);
+        const auto nearest_to = [&](std::pair<std::int32_t, std::int32_t> at, const City& c) {
+            return nearest_kontor(m_world, m_buildings, c, at.first, at.second).value_or(city_point(c));
+        };
         // A colony without a farm yet gets its first materials from own cities only, and the
         // Industrialist's colony without people its tools.
         const bool starter = pickup && (((w == m.tools || w == m.bricks || w == m.wood) && awaits_first_farm(p, to)) ||
                                         (w == m.tools && colony_tools_short(p, to) != 0));
         // Compare both legs once a ship is assigned. A second pickup starts at the first port.
         const auto via = [&](const City& source, std::uint32_t available) {
-            const auto port = city_point(source);
             if (!ship) {
                 return freight_forecast(p, source, to);
             }
-            const auto back = sail_seconds(p, port, at, ship);
+            // Each leg to the Kontor the ship would dock at (Rules::more_kontors), the nearest to where it starts.
+            const auto from = previous ? nearest_to({ship->x, ship->y}, *previous)
+                                       : std::pair<std::int32_t, std::int32_t>{ship->x, ship->y};
+            const auto port = nearest_to(from, source);
+            const auto back = sail_seconds(p, port, nearest_to(port, to), ship);
             if (!previous) {
                 RouteStop trip[] = {{Target::city_of(source.island, source.index), {}},
                                     {Target::city_of(to.island, to.index), {}}};
@@ -1256,8 +1261,6 @@ std::optional<std::size_t> Engine::supply_source(AiPlayer& p, const City& to, st
                     return *seconds;
                 }
             }
-            const auto from =
-                previous ? city_point(*previous) : std::pair<std::int32_t, std::int32_t>{ship->x, ship->y};
             return sail_seconds(p, from, port, ship) + back;
         };
         std::optional<std::size_t> nearest;
