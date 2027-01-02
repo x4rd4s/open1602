@@ -4888,7 +4888,7 @@ std::int64_t Engine::colony_savings(AiPlayer& p) {
     // G4b: an improved rival from when the colony is planned (colony_plan); its ship is kept. The
     // aggressor too while it saves for a room colony (room_saving).
     if (rivals() && !p.pirates) {
-        return p.settle.plan_crop != 0 || room_saving(p) ? planned_money(p) : 0;
+        return p.settle.plan_crop != 0 || room_saving(p) || crop_saving(p) ? planned_money(p) : 0;
     }
     // Only with a ship to sail: without one the gold lay idle (update_fleet_target orders one).
     return colony_crop_missing(p) && colony_ship_candidate(p) != 0 ? colony_money(p) : 0;

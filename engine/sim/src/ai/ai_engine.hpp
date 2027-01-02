@@ -1177,6 +1177,8 @@ private:
     [[nodiscard]] const char* room_wait(const AiPlayer& p) const;
     /// Open1602: whether the aggressor keeps its gold back for a room colony that waits for it alone.
     [[nodiscard]] bool room_saving(const AiPlayer& p) const;
+    /// Whether an improved computer without a colony plan keeps gold back for a crop its people lack.
+    [[nodiscard]] bool crop_saving(const AiPlayer& p) const;
     /// Whether some island could take the aggressor's room colony (colony_reachable without its
     /// bookkeeping); once a step.
     [[nodiscard]] bool room_feasible(const AiPlayer& p) const;
