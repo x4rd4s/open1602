@@ -1953,7 +1953,8 @@ void MapInput::dispatch(const SDL_Event& event) {
             break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
             // The controller's click into a field brings the keyboard on the screen back (once hidden).
-            m_pad_click = event.button.which == kPadDeviceId && m_hud && !m_hud->keyboard_shown();
+            m_pad_click = event.button.which == kPadDeviceId && event.button.button == SDL_BUTTON_LEFT && m_hud &&
+                          !m_hud->keyboard_shown();
             if (event.button.button == SDL_BUTTON_LEFT) {
                 m_left_down = true;
             }
@@ -2274,7 +2275,8 @@ void MapInput::sync_text_input() {
     const bool typing = m_hud && m_hud->typing();
     // A phone's keyboard waits for the place of the text (place_screen_keyboard()).
     const bool waits = touch_controls() && SDL_HasScreenKeyboardSupport();
-    if (typing && m_text_input && std::exchange(m_pad_click, false)) {
+    // Once the button is let go: a keyboard under the press would take the click from what was clicked.
+    if (typing && m_text_input && !m_left_down && std::exchange(m_pad_click, false)) {
         m_hud->show_keyboard(!SDL_HasScreenKeyboardSupport());
     }
     if (typing && !waits) {

@@ -136,6 +136,12 @@ void MapViewer::apply_hud(const Hud::Action& action) {
                 editor_request(*pending, true);
                 break;
             }
+            if (std::exchange(m_leave_pending, false)) {
+                if (action.step != 0) {
+                    leave_session();
+                }
+                break;
+            }
             if (std::exchange(m_quit_pending, false)) {
                 const bool in_menu = m_hud && m_hud->menu_active();
                 if (in_menu || (m_test_play && m_test_play->running)) {

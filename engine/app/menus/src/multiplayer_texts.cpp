@@ -105,6 +105,7 @@ constexpr std::array kTexts = {
     Entry{MpText::StartFailed, "net.start_failed"},
     Entry{MpText::HostLeftSaved, "net.host_left_saved"},
     Entry{MpText::HostLeftName, "net.host_left_name"},
+    Entry{MpText::CloseLobbyAsk, "net.close_lobby_ask"},
     Entry{MpText::HostMoving, "net.host_moving"},
     Entry{MpText::HostMoved, "net.host_moved"},
     Entry{MpText::HostMovedYou, "net.host_moved_you"},
