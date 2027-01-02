@@ -273,7 +273,8 @@ void Engine::arm_at_kontors(AiPlayer& p) {
 void Engine::colony_load_timeout(AiPlayer& p) {
     // Open1602: a colony ship called home to load whose city never gathers the wood, tools and
     // bricks lay idle at the Kontor for good, kept from every other job. After kColonyLoadMs it goes
-    // back to work, and the next colony starts over later.
+    // back to work, and the next colony starts over later. load_ms lies ahead by the voyage home while
+    // the ship sails there.
     constexpr std::uint64_t kColonyLoadMs = 10ULL * 60 * 1000;
     Settlement& s = p.settle;
     if (s.load_ms == 0) {
@@ -283,7 +284,7 @@ void Engine::colony_load_timeout(AiPlayer& p) {
         s.load_ms = 0;
         return;
     }
-    if (now_ms() - s.load_ms < kColonyLoadMs) {
+    if (now_ms() < s.load_ms + kColonyLoadMs) {
         return;
     }
     log(p, "colony ship %u: no load after %llu min, back to work", s.ship,

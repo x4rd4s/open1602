@@ -2940,6 +2940,11 @@ bool Engine::want_colony(AiPlayer& p, std::uint8_t mode, bool force, bool food) 
         p.settle.load_food = food;
         Ship* s = m_world.ship(ship);
         if (const City* home = home_city(p); home != nullptr && s != nullptr) {
+            if (!classic() && !ship_at_city(*s, *home)) {
+                // The time to load starts when the ship is home (continue_colony_load), at the latest
+                // after the expected voyage: one called from fourteen minutes away never came to load.
+                p.settle.load_ms += std::uint64_t{sail_seconds(p, {s->x, s->y}, city_point(*home), s)} * 1000;
+            }
             send_to_city(p, *s, *home);
         }
         return true;
@@ -3160,6 +3165,7 @@ void Engine::continue_colony_load(AiPlayer& p) {
         }
         return;
     }
+    s.load_ms = std::min(s.load_ms, std::max<std::uint64_t>(now_ms(), 1));  // home: the time to load starts
     // Open1602: the aggressor's ship called for food its home can no longer spare (spare_food) loads
     // bricks instead, once the home holds them; else it waits until colony_load_timeout frees it.
     const auto& mat = m_buildings.materials();

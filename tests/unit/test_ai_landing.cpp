@@ -2281,6 +2281,113 @@ TEST_CASE(
     CHECK(after_timeout(true, character::kSettler).ship != 0);
 }
 
+TEST_CASE("ai settle: the ten minutes to load a colony's ship count from its arrival at home") {
+    // They ran from the call: a ship called home from a selling trip fourteen minutes away was given
+    // up at sea, with its whole load ready in town.
+    Coast a(0, -1, "1.3");
+    a.build(kKontor, 28, 14, kComputer, 0);
+    a.build(kMarket, 18, 14, kComputer, 0);
+    sim::Ship far = sim::make_ship("Ship", 97, 47, kShipFigure, kComputer, 2);
+    far.cargo.resize(4);
+    a.world.add_ship(far);
+    a.world.island(1).discover(kComputer);
+    a.world.island(1).header.template_number = 1;
+    a.world.island(1).header.template_size = 2;
+    constexpr std::uint64_t kCalled = 3'600'000;
+    constexpr std::uint64_t kLimit = 10 * 60'000;
+    a.world.set_time_ms(kCalled);
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    sim::City& home = *a.world.city(0, 0);
+    const auto& m = a.buildings.materials();
+    for (const std::uint8_t w : {m.wood, m.tools, m.bricks, a.buildings.food_ware()}) {
+        if (home.goods.size() <= w) {
+            home.goods.resize(std::size_t{w} + 1, 0);
+        }
+        home.goods[w] = 40 * 32;
+    }
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p;
+    p.player = kComputer;
+    p.home_valid = true;
+    p.home_island = 0;
+    p.home_city = 0;
+    p.cities = 1;
+    p.max_stage = sim::ai::stage::kCitizens;
+    p.strategy.character = sim::ai::character::kSettler;
+    REQUIRE(engine.want_colony_for(p, 0, true));
+    const std::uint32_t booked = p.settle.ship;
+    REQUIRE(booked != 0);
+    const std::uint64_t due = p.settle.load_ms;
+    CHECK(due > kCalled + 10'000);  // the voyage home comes first
+    CHECK(due < kCalled + kLimit);
+    const sim::ai::Settlement called = p.settle;
+
+    // At sea when ten minutes have passed since the call: still booked.
+    a.world.set_time_ms(kCalled + kLimit);
+    engine.logistics_for(p);
+    CHECK(p.settle.ship == booked);
+    // It never arrives: given up ten minutes after it was due.
+    a.world.set_time_ms(due + kLimit);
+    engine.logistics_for(p);
+    CHECK(p.settle.ship == 0);
+    CHECK(p.settle.load_ms == 0);
+
+    // Home before it was due: the ten minutes count from then, while the town lacks the wood.
+    p.settle = called;
+    home.goods[m.wood] = 0;
+    sim::Ship& ship = *a.world.ship(booked);
+    ship.x = 41;
+    ship.y = 25;
+    ship.target = {};
+    ship.motion = {};
+    a.world.set_time_ms(kCalled + 5'000);
+    engine.continue_colony_load_for(p);
+    CHECK(p.settle.ship == booked);
+    CHECK(p.settle.load_ms == kCalled + 5'000);
+    a.world.set_time_ms(kCalled + 60'000);
+    engine.continue_colony_load_for(p);
+    CHECK(p.settle.load_ms == kCalled + 5'000);  // and do not start again
+}
+
+TEST_CASE("ai settle: a colony's ship under way outlasts the hourly new start of its computer") {
+    // The new start forgot the settlement: the loaded ship turned back two minutes out and unloaded.
+    Coast a(0, -1, "1.3");
+    a.build(kKontor, 28, 14, kComputer, 0);
+    sim::Ship ship = sim::make_ship("Ship", 41, 25, kShipFigure, kComputer, 2);
+    a.world.add_ship(ship);
+    const std::uint32_t id = a.world.ships().back().id;
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    const auto after = [&](std::uint32_t booked, bool pirates) {
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.pirates = pirates;
+        p.settle.ship = booked;
+        p.settle.active = true;
+        p.settle.sailing = true;
+        p.settle.failed = true;
+        p.settle.island = 1;
+        p.settle.site_x = 3;
+        p.settle.plan_crop = 48;
+        p.settle.plan_ship = booked;
+        engine.init_player(p);
+        return p.settle;
+    };
+    const sim::ai::Settlement kept = after(id, false);
+    CHECK(kept.ship == id);
+    CHECK(kept.active);
+    CHECK(kept.sailing);
+    CHECK(kept.island == 1);
+    CHECK(kept.site_x == 3);
+    CHECK(kept.plan_crop == 48);
+    CHECK(kept.plan_ship == id);
+    CHECK(!kept.failed);  // an earlier search's: a computer without a city gives its ships to the pirates for it
+    CHECK(!after(0, false).active);  // without a ship the search starts afresh
+    CHECK(!after(id, true).active);  // the pirates' as before
+}
+
 TEST_CASE("ai settle: a city order that finds the aggressor's ship lost books no other one") {
     // Review round 8: the order's ship search noticed the loss, dropped plan and gold, and booked a
     // second idle ship at once, without a plan and inside the pause.

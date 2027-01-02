@@ -1204,6 +1204,10 @@ void Engine::init_player(AiPlayer& p) {
     const std::int32_t fleet_target = p.fleet_target;
     std::vector<std::pair<std::uint16_t, std::uint64_t>> left = std::move(p.left_islands);
     Strategy strategy = std::move(p.strategy);  // its character, goal and war plan stay
+    // A colony's ship called home, loading or under way goes on too: it took its load back into the
+    // home city and the colony was not founded.
+    const bool settling = !classic() && !pirates && p.settle.ship != 0;
+    Settlement settle = std::move(p.settle);
     if (!classic()) {
         kept = std::move(p.plans);
     }
@@ -1215,6 +1219,10 @@ void Engine::init_player(AiPlayer& p) {
     take_original_jobs(p);
     p.settle.need = pirates ? 150 : kColonyNeed;
     p.settle.floor = kColonyFloor;
+    if (settling) {
+        p.settle = std::move(settle);
+        p.settle.failed = false;  // an earlier search's, forgotten as before
+    }
     // The 6-s, 10-s and 30-s work of the computers spread over their periods by slot, so that
     // they do not all recruit, fetch and talk in one tick (TB-14).
     const auto slots = static_cast<std::int64_t>(std::max<std::size_t>(1, m_world.players().size()));

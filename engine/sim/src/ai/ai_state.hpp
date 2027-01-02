@@ -442,7 +442,8 @@ struct Settlement {
     std::uint8_t retries = 0;
     bool sailing = false;         ///< the ship sails to the site
     std::vector<Region> regions;  ///< result of the area scan
-    /// Open1602: game time an improved computer called `ship` home to load for a colony, 0 none.
+    /// Open1602: game time from which `ship`, called home by an improved computer, loads for a
+    /// colony: its expected arrival until it is home, 0 none.
     std::uint64_t load_ms = 0;
     bool load_food = false;  ///< Open1602: the load holds food instead of bricks
     /// Open1602 (G4b): the crop of the colony an improved computer plans (colony_plan), 0 none;
