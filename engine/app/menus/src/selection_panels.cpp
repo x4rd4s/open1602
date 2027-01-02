@@ -495,9 +495,9 @@ assets::GadgetLayout with_limit_text(assets::GadgetLayout layout) {
         assets::Gadget text = *name;
         text.id = city_ids::kKLimitText;
         text.no_select = false;
-        text.pos = {24, 474};
-        text.size = {146, 20};
-        text.offset = {0, 18};
+        text.pos = {24, 473};
+        text.size = {146, 24};
+        text.offset = {0, 22};
         layout.gadgets.push_back(text);
     }
     return layout;
@@ -535,24 +535,23 @@ assets::GadgetLayout route_keep_layout(assets::GadgetLayout lager, const assets:
         }
         return g;
     };
-    if (assets::Gadget* title = text(city_ids::kKName, city_ids::kKeepTitle, 12, 417)) {
+    if (assets::Gadget* title = text(city_ids::kKName, city_ids::kKeepTitle, 12, 414)) {
         title->block = 1;  // ZEILITTLE
     }
-    text(city_ids::kKName, city_ids::kKName, 14, 441);
-    if (assets::Gadget* value = text(city_ids::kKStockValue, city_ids::kKStockValue, 126, 422)) {
+    text(city_ids::kKName, city_ids::kKName, 14, 438);
+    if (assets::Gadget* value = text(city_ids::kKStockValue, city_ids::kKStockValue, 110, 415)) {
         value->no_select = false;  // a click types the number
-        value->size = {80, 20};
-        value->offset = {80, 19};
+        value->size = {96, 24};
+        value->offset = {96, 23};
     }
-    add(city_ids::kKStockBar - 1, city_ids::kKStockBar - 1, 38, 442);  // the bar's frame
-    add(city_ids::kKStockBar, city_ids::kKStockBar, 42, 445);
-    if (assets::Gadget* arrow = add(city_ids::kKLimit, city_ids::kKLimit, 31, 442)) {
-        arrow->size[1] = 34;  // up to the goods
+    add(city_ids::kKStockBar - 1, city_ids::kKStockBar - 1, 38, 439);  // the bar's frame
+    add(city_ids::kKStockBar, city_ids::kKStockBar, 42, 442);
+    if (assets::Gadget* arrow = add(city_ids::kKLimit, city_ids::kKLimit, 31, 439)) {
         arrow->offset[1] = 13;
     }
-    add(city_ids::kKPriceDown, city_ids::kKPriceDown, 3, 437);
-    add(city_ids::kKPriceUp, city_ids::kKPriceUp, 182, 439);
-    add(city_ids::kKStop, city_ids::kKStop, 213, 420);
+    add(city_ids::kKPriceDown, city_ids::kKPriceDown, 3, 434);
+    add(city_ids::kKPriceUp, city_ids::kKPriceUp, 182, 433);
+    add(city_ids::kKStop, city_ids::kKStop, 213, 417);
     return lager;
 }
 

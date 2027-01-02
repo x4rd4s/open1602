@@ -384,7 +384,10 @@ std::optional<std::pair<std::int32_t, std::int32_t>> pad_navigate(std::int32_t x
             }
             aside += (here.to - here.from) / 2;  // the button right below rather than a row beside it
         }
-        const std::int64_t ahead = std::max<std::int64_t>(0, gap);
+        // A small button on this one's far half (an amount on a good's icon) comes before all around it.
+        const Span whole = along(from);
+        const bool on_it = from.contains(r.x + r.w / 2, r.y + r.h / 2) && 5 * gap > whole.to - whole.from;
+        const std::int64_t ahead = on_it ? 0 : std::max<std::int64_t>(0, gap);
         const auto cx = r.x + r.w / 2;
         const auto cy = r.y + r.h / 2;
         // Down a list its rows count, also from a tab far beside them; left and right the row does.
