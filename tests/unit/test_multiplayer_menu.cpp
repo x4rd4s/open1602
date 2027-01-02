@@ -517,11 +517,11 @@ TEST_CASE("multiplayer menu: the host's lobby: slots, chat and the start") {
     CHECK(events[0].kind == MultiplayerEvent::Kind::Start);
 
     // With a controller in hand the chat waits for a click: its keyboard would cover the lobby.
-    menu.rest_in_fields(false);
+    menu.rest_in_fields(false, model);
     CHECK(!menu.typing());
     (void)click(menu, model, "Open");
     CHECK(!menu.typing());
-    menu.rest_in_fields(true);
+    menu.rest_in_fields(true, model);
     CHECK(menu.typing());
 
     // Escape twice: out of the chat line, then out of the session.
@@ -1471,13 +1471,12 @@ TEST_CASE("multiplayer menu: the online lobby's games, chat and reports") {
     CHECK(find_text(menu, model, "Signed in as Merle").has_value());
     CHECK(find_text(menu, model, "J\xFCrgen").has_value());
     CHECK(find_text(menu, model, "In the lobby (2)").has_value());
-    CHECK(menu.typing());        // the keys go to the chat
-    menu.rest_in_fields(false);  // a controller in hand: only after a click on it
+    CHECK(menu.typing());               // the keys go to the chat
+    menu.rest_in_fields(false, model);  // a controller in hand: only after a click on it
     CHECK(find_text(menu, model, "In the lobby (2)").has_value());
     CHECK(!menu.typing());
-    menu.rest_in_fields(true);
-    CHECK(find_text(menu, model, "In the lobby (2)").has_value());
-    CHECK(menu.typing());
+    menu.rest_in_fields(true, model);
+    CHECK(menu.typing());  // at once: the first key of the keyboard is typed already
 
     // One click chooses, the button or a second click joins.
     CHECK(click(menu, model, "Open game").empty());

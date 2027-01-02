@@ -225,7 +225,7 @@ public:
     void show_online();
     /// Whether the chat (or the field at hand) takes the keys without a click on it. Off for a
     /// controller: its keyboard on the screen would cover the lobby all the time.
-    void rest_in_fields(bool on);
+    void rest_in_fields(bool on, const MultiplayerModel& model);
     /// A button held now may be let go elsewhere: forgotten without a click.
     void cancel_press() noexcept {
         m_form.cancel_press();

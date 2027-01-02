@@ -682,7 +682,7 @@ public:
     /// The player has a controller in hand: a field of the lobby wants a click before it is typed in.
     void set_pad_typing(bool on) {
         if (m_multiplayer) {
-            m_multiplayer->rest_in_fields(!on);
+            m_multiplayer->rest_in_fields(!on, m_multiplayer_model);
         }
     }
     [[nodiscard]] bool keyboard_shown() const noexcept { return m_keyboard_on && m_keyboard != nullptr && typing(); }

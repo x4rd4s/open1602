@@ -351,7 +351,7 @@ std::optional<Id> MultiplayerMenu::resting_chat() const noexcept {
     return m_rest_in_fields ? std::optional<Id>(kChat) : std::nullopt;
 }
 
-void MultiplayerMenu::rest_in_fields(bool on) {
+void MultiplayerMenu::rest_in_fields(bool on, const MultiplayerModel& model) {
     if (on == m_rest_in_fields) {
         return;
     }
@@ -361,8 +361,11 @@ void MultiplayerMenu::rest_in_fields(bool on) {
         return;
     }
     const auto focus = m_form.focus();
-    if (on && !focus && m_screen == Screen::Lobby) {
-        m_form.set_focus(kChat);  // the online lobby finds its own field
+    if (on && !focus) {
+        // At once, not with the next frame: the key that brought the keyboard back is typed already.
+        m_form.set_focus(m_screen == Screen::Lobby ? resting_chat()
+                         : model.online != nullptr ? m_online.resting_field(*model.online)
+                                                   : std::nullopt);
     } else if (!on && focus) {
         if (const std::string* text = field_text(*focus); text == nullptr || text->empty()) {
             m_form.set_focus(std::nullopt);

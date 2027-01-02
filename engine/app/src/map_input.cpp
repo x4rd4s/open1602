@@ -3,6 +3,7 @@
 
 #include <SDL3/SDL.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <limits>
@@ -134,6 +135,21 @@ ui::KeyPress key_press(int key, int scancode, std::uint16_t mod) {
 
 ui::MouseButton mouse_button(const SDL_MouseButtonEvent& b) {
     return b.button == SDL_BUTTON_RIGHT ? ui::MouseButton::Right : ui::MouseButton::Left;
+}
+
+/// What a key types, in Windows-1252, for the one key that comes while SDL sends no text; nothing for
+/// keys without a character and with Ctrl, Alt or the system's key held.
+std::string typed_by(const SDL_KeyboardEvent& key) {
+    if ((key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) != 0) {
+        return {};
+    }
+    const SDL_Keycode code = SDL_GetKeyFromScancode(key.scancode, key.mod, false);
+    if (code < SDLK_SPACE || code == SDLK_DELETE || code > 0x10FFFF) {
+        return {};
+    }
+    std::array<char, 4> utf8{};
+    const char* end = SDL_UCS4ToUTF8(code, utf8.data());
+    return ui::from_utf8(std::string_view(utf8.data(), static_cast<std::size_t>(end - utf8.data())));
 }
 
 }  // namespace
@@ -1791,6 +1807,12 @@ void MapInput::dispatch(const SDL_Event& event) {
                 m_pad_used = false;  // a real keyboard's key, not one the controller sent
                 if (m_hud) {
                     m_hud->show_keyboard(false);
+                    const bool typing = m_hud->typing();
+                    m_hud->set_pad_typing(false);
+                    if (!typing && m_hud->typing()) {
+                        // The lobby's chat takes the keys again, from this one on: SDL sends no text for it yet.
+                        m_hud->type_text(typed_by(event.key));
+                    }
                 }
             }
             if (m_hud && m_hud->typing()) {
