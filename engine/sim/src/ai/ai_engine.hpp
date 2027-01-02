@@ -225,6 +225,8 @@ public:
     /// town style; nothing of `p` is written. The reference stays valid until the island's tiles
     /// change and land_use() is asked again for the city (the scans themselves stay in place).
     [[nodiscard]] const LandUse& land_use(const AiPlayer& p);
+    /// The town zone of land_use() for the log, with the city's scans put back as they were (LogOnly).
+    [[nodiscard]] TownZone logged_zone(const AiPlayer& p);
     /// Scope of housing beyond basic stage orders in the current city. Supply: no houses, but the
     /// Industrialist's capital may order what its people lack. Deficit: its capital's houses while the
     /// taxes fall short of the costs (deficit_houses weighs the gold).

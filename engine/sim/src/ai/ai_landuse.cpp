@@ -104,6 +104,15 @@ std::vector<Catchment> Engine::work_circles(const AiPlayer& p, std::vector<std::
         types);
 }
 
+TownZone Engine::logged_zone(const AiPlayer& p) {
+    CityScans& known = city_scans(p.island, p.city);
+    CityScans kept = std::move(known);  // the log works on the copy, so that references into it stay valid
+    known = kept;
+    TownZone zone = land_use(p).zone;
+    known = std::move(kept);
+    return zone;
+}
+
 const LandUse& Engine::land_use(const AiPlayer& p) {
     CityScans& known = city_scans(p.island, p.city);
     const std::uint64_t revision = island_revision(p.island);

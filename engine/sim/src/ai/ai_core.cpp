@@ -392,7 +392,7 @@ void Engine::log_rise_value(AiPlayer& p, const City& c, const assets::BuildingTy
         return;
     }
     const LogOnly caches(*this);
-    const TownZone& z = land_use(p).zone;
+    const TownZone z = logged_zone(p);
     if (!z.valid) {
         return;
     }

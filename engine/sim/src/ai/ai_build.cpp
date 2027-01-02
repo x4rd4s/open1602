@@ -1600,7 +1600,7 @@ void Engine::mine_roads(AiPlayer& p, const City& c) {
         // For the log only: how much of the road runs through the town zone.
         std::ptrdiff_t in_town = 0;
         if (logging()) {
-            const TownZone& zone = land_use(p).zone;
+            const TownZone zone = logged_zone(p);
             in_town =
                 std::ranges::count_if(road, [&](const BuildItem& t) { return zone.valid && in_zone(zone, t.x, t.y); });
         }
